@@ -1399,6 +1399,32 @@ fn an_effect_drives_the_strip_and_retunes_in_place() {
     assert!(owner.effect_live.is_none());
 }
 
+#[test]
+fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
+    use super::transition::worker_identity;
+    let running = ambilight_mode();
+    let changed = |change: &dyn Fn(&mut LightingModeConfig)| {
+        let mut next = running.clone();
+        change(&mut next);
+        let same = worker_identity(&next) == worker_identity(&running);
+        !same
+    };
+
+    assert!(changed(&|m| m.kind = LightingModeKind::Effect));
+    assert!(changed(&|m| m.targets = Some(vec!["hue".into()])));
+    assert!(changed(&|m| m.display_id = Some("2".into())));
+    assert!(changed(
+        &|m| m.led_calibration = Some(ambilight_calibration_with_total_leds(30))
+    ));
+    assert!(changed(&|m| m.color_correction = Some(Default::default())));
+    assert!(changed(&|m| m.firmware_profile = Some(Default::default())));
+    assert!(changed(&|m| m.chip_type = Some(Default::default())));
+
+    assert!(!changed(&|m| m.ambilight = None));
+    assert!(!changed(&|m| m.effect = Some(super::config::DEFAULT_EFFECT)));
+    assert!(!changed(&|m| m.color_order = Some(Default::default())));
+}
+
 /// A worker that never starts names the effect, not Ambilight, and leaves no
 /// effect cell behind for a later start to find.
 #[test]

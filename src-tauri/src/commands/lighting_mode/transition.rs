@@ -133,6 +133,40 @@ pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) 
             .eq(owner.requested_extras.iter())
 }
 
+/// What a running worker was built from: a change to any of it restarts the worker. Destructured
+/// with no `..`, so a new field does not compile until it is placed.
+pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ {
+    let LightingModeConfig {
+        kind,
+        targets,
+        display_id,
+        // Each is read only when the encoder is built, so retuning atomics ignores them.
+        led_calibration,
+        color_correction,
+        firmware_profile,
+        chip_type,
+        // Written into the running worker's live settings.
+        ambilight: _,
+        effect: _,
+        // The worker re-reads it from `room_geometry_live`; here it would restart per drag commit.
+        room_geometry: _,
+        // The worker re-reads it from `ambilight_live` every frame, and a restart would re-open
+        // capture for what is a byte shuffle.
+        color_order: _,
+        // No worker reads it.
+        solid: _,
+    } = mode;
+    (
+        kind,
+        targets,
+        display_id,
+        led_calibration,
+        color_correction,
+        firmware_profile,
+        chip_type,
+    )
+}
+
 /// Records the serial ports a run now holds, releasing every previous port it no longer uses
 /// first. A port that stays — a mode restart on the ports already in use — is left untouched:
 /// that is the DTR invariant `stop_previous` also protects, see docs/architecture/device-output.md
@@ -426,12 +460,6 @@ fn apply_mode_change_inner(
     // Fast path: ambilight already running and only settings changed (brightness,
     // black border detection, smoothing alpha) — update live atomics in-place
     // without stopping the worker or recreating SCStream.
-    // NOTE: led_calibration, color_correction, firmware_profile and chip_type all force a worker
-    // restart — each is read only when the encoder is built, so retuning atomics ignores them.
-    // room_geometry deliberately does NOT: the worker re-reads it from `room_geometry_live`, so
-    // it is written into that cell below instead — adding it here would restart per drag commit.
-    // color_order does NOT either: the worker re-reads it from `ambilight_live` every frame, and a
-    // restart would re-open capture for what is a byte shuffle.
     // The output the next worker would write to; a retune keeps the running one only when it matches.
     let next_usb_plan = usb_plan.clone().filter(|_| needs_usb);
     // The strips the next run would drive beside the mode's; a retune keeps the running worker
@@ -448,19 +476,13 @@ fn apply_mode_change_inner(
         LightingModeKind::Ambilight | LightingModeKind::Effect
     );
     if worker_kind
-        && normalized_next.kind == owner.active_mode.kind
+        && worker_identity(&normalized_next) == worker_identity(&owner.active_mode)
         && owner.worker.is_some()
         && next_usb_plan == owner.active_usb_plan
         && next_extras
             .iter()
             .map(|(_, record)| record)
             .eq(owner.requested_extras.iter())
-        && normalized_next.targets == owner.active_mode.targets
-        && normalized_next.display_id == owner.active_mode.display_id
-        && normalized_next.led_calibration == owner.active_mode.led_calibration
-        && normalized_next.color_correction == owner.active_mode.color_correction
-        && normalized_next.firmware_profile == owner.active_mode.firmware_profile
-        && normalized_next.chip_type == owner.active_mode.chip_type
         && preview_retune
         && owner.preview.scene.is_some() == owner.preview.scene_worker
         && owner.preview.latency_sink.is_some() == owner.preview.latency_worker
