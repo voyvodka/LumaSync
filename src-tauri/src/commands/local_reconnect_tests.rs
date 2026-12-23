@@ -45,6 +45,7 @@ struct Ports {
     refusals: Mutex<VecDeque<serialport::Error>>,
     /// Opens wait while this is set.
     hold: AtomicBool,
+    listing_fails: AtomicBool,
 }
 
 impl Ports {
@@ -92,6 +93,12 @@ impl SerialRoundTrip for Silent {
 
 impl SerialPortIo for Ports {
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+        if self.listing_fails.load(Ordering::SeqCst) {
+            return Err(serialport::Error::new(
+                serialport::ErrorKind::Unknown,
+                "listing",
+            ));
+        }
         Ok(locked(&self.there)
             .iter()
             .map(|(name, supported)| SerialPortInfo {
@@ -260,6 +267,56 @@ fn a_launch_restore_ahead_of_the_strip_resumes_on_it() {
         shown(&rig).active_targets == vec![Usb]
     });
     assert_eq!(shown(&rig).usb_held_out_reason, None);
+}
+
+/// The launch is the first listing that worked.
+#[test]
+fn a_listing_that_failed_first_only_puts_the_launch_off() {
+    let ports = Ports::with(&[FIRST]);
+    ports.listing_fails.store(true, Ordering::SeqCst);
+    let rig = launching(&ports, json!({}));
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    settle();
+    assert!(ports.opened().is_empty());
+
+    ports.listing_fails.store(false, Ordering::SeqCst);
+    let listed = Instant::now();
+    tick(&rig, &mut watch);
+    wait_until("the launch opened the port", || !ports.opened().is_empty());
+    assert!(listed.elapsed() < REPLUG_DELAY, "taken for a replug");
+    wait_until("the mode never came back on the strip", || {
+        shown(&rig).active_targets == vec![Usb]
+    });
+}
+
+/// The window reloads while the strip is out: its restore waits for the strip as the launch's did.
+#[test]
+fn a_reload_while_the_strip_is_unplugged_waits_for_it_again() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({ "lastOutputTargets": ["usb", "hue"] }));
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    wait_until("both are lit", || {
+        shown(&rig).active_targets == vec![Usb, Hue]
+    });
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    wait_until("Hue goes on alone", || {
+        shown(&rig).active_targets == vec![Hue]
+    });
+
+    boot(&rig);
+    assert_eq!(shown(&rig).active_targets, vec![Hue]);
+
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+    wait_until("the strip is lit again", || {
+        shown(&rig).active_targets == vec![Usb, Hue]
+    });
 }
 
 /// Not there is not refused: the strip may be a slow enumeration, or unplugged.
@@ -719,6 +776,44 @@ fn a_second_strip_replugged_joins_the_running_mode() {
     let first = ports.opened().iter().filter(|port| *port == FIRST).count();
     assert_eq!(first, 1);
     assert!(!rig.log.forgotten().contains(&FIRST.to_string()));
+}
+
+/// A hub pulled out takes both strips in one poll.
+#[test]
+fn both_strips_unplugged_at_once_end_the_mode_and_both_come_back() {
+    let ports = Ports::with(&[FIRST, SECOND]);
+    let rig = launching(
+        &ports,
+        json!({ "ledStrips": [strip("strip-1", FIRST), strip("strip-2", SECOND)] }),
+    );
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    let drives = |port: &str| rig.state().drives_serial(port);
+    wait_until("both strips are lit", || drives(FIRST) && drives(SECOND));
+
+    ports.unplug(FIRST);
+    ports.unplug(SECOND);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    wait_until("the unplug ended the mode", || {
+        shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
+    });
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+
+    ports.plug(FIRST);
+    ports.plug(SECOND);
+    tick(&rig, &mut watch);
+    wait_until("both are connected again", || connected(&rig).len() == 2);
+    settle();
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+    ask(
+        &rig,
+        Some(LightingModeKind::Ambilight),
+        None,
+        LightingOrigin::User,
+    );
+    assert!(drives(FIRST) && drives(SECOND));
 }
 
 #[test]
