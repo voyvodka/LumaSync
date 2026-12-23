@@ -18,21 +18,23 @@
     color: var(--lm-ink);
   }
 
-  /* Rows come and go with the state (Reveal): the line between two sits on the second, and a
-     closed one draws none. */
+  /* Rows come and go with the state (Reveal): the line between two sits on the second. A closed one
+     draws none, and neither does the first open one, whatever closed rows stand before it. */
   .rows > [data-reveal] + [data-reveal] {
-    border-top: 1px solid var(--lm-line);
+    border-top: 1px solid transparent;
     transition: border-color var(--lm-dur-base) linear;
   }
-  .rows > [data-reveal][data-open="false"] { border-top-color: transparent; }
+  .rows > [data-reveal][data-open="true"] ~ [data-reveal][data-open="true"] { border-top-color: var(--lm-line); }
   :global(:root[data-reduced-motion]) .rows > [data-reveal] + [data-reveal] { transition: none; }
 
   /* A row's right side that changes with the state: the word and its actions pass over together,
-     right-aligned, tall enough that a focus ring is not clipped. */
+     right-aligned, tall enough that a focus ring is not clipped. The margins take the ring's room
+     back: the last button ends on the column's edge and the row is as tall as the others. */
   .swap {
     --page-height: 36px;
     --page-inset: 3px;
     --page-gap: 8px;
+    margin: -2px -3px;
   }
   .swap > span { justify-content: flex-end; }
 
