@@ -94,6 +94,7 @@ export default {
       passed: "All steps passed · {{time}}",
       never: "Not run yet",
       problem: "Found a problem",
+      inUse: "The lights are using this strip. Turn them off, then check again.",
     },
     add: {
       title: "Add a strip",

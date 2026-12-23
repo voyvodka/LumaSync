@@ -86,7 +86,11 @@ first is opening fails on the OS lock, which the registry would record against a
 `port_gate.rs` gives each port name one turn at a time: `connect_serial_port` holds it from the open to
 the announced answer, and a connect that waited for another gets that one's answer instead of opening
 again. A health check takes the same turn but shares nothing, in either direction: its answer is not a
-connect's. No lighting call is made while the turn is held.
+connect's. It opens the port itself, and the lighting's cached writer holds that port exclusively,
+through a mode and after Off. So the check first drops a writer no run uses
+(`release_idle_writer`), and the strip's page does not ask for one while a mode lights the strip: the
+row says the lights are using it. It used to fail there and blame the cable of a strip that was lit.
+No other lighting call is made while the turn is held.
 
 **Which strips are driven is resolved once per apply: `resolve_strips` → `StripSet`
 (`lighting_mode/strip_set.rs`).** It matches the registry's connected outputs, in connect order, to

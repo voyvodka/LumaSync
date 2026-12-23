@@ -96,6 +96,7 @@ const device: Catalogue<typeof enDevice> = {
       passed: "Tüm adımlar geçti · {{time}}",
       never: "Henüz çalıştırılmadı",
       problem: "Sorun bulundu",
+      inUse: "Işıklar şu an bu şeridi kullanıyor. Işıkları kapat, sonra tekrar kontrol et.",
     },
     add: {
       title: "Şerit ekle",

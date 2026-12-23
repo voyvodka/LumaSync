@@ -11,6 +11,11 @@ import {
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 
+import {
+  LightingControlProvider,
+  type LightingControlActions,
+  type LightingControlState,
+} from "@/features/mode/state/lightingControl";
 import type { UseDeviceConnectionResult } from "../../useDeviceConnection";
 import type { FlashOutcome } from "../../state/stripFlash";
 
@@ -463,6 +468,48 @@ describe("StripPage — health", () => {
     const note = screen.getByTestId("strip-health-failed");
     expect(note).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint");
     expect(note).toHaveTextContent("could not read the reply: device not configured");
+  });
+
+  /** The page beside the lights, with `kind` running on `targets`. */
+  const lit = (dev: UseDeviceConnectionResult, kind: string, targets: string[]) => (
+    <LightingControlProvider
+      state={{ lightingMode: { kind }, outputTargets: targets } as unknown as LightingControlState}
+      actions={{} as LightingControlActions}
+    >
+      <StripPage isActive strip={strip()} name="USB strip" device={dev} />
+    </LightingControlProvider>
+  );
+
+  // The running mode holds the port, so the check could only fail on a strip that is fine.
+  it("a strip the lights are using is not checked; the row says why until they are off", async () => {
+    registry("connected");
+    const dev = device();
+    const view = render(lit(dev, "ambilight", ["usb"]));
+    await act(async () => {});
+
+    expect(screen.queryByTestId("strip-health-in-use")).toBeNull();
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    expect(dev.runHealthCheck).not.toHaveBeenCalled();
+    expect(screen.getByTestId("strip-health-in-use")).toHaveTextContent("device:strip.health.inUse");
+
+    view.rerender(lit(dev, "off", ["usb"]));
+    await waitFor(() => expect(screen.queryByTestId("strip-health-in-use")).toBeNull());
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
+
+    // Lit again later: nobody has asked for a check since.
+    view.rerender(lit(dev, "ambilight", ["usb"]));
+    expect(screen.queryByTestId("strip-health-in-use")).toBeNull();
+  });
+
+  it("lights running without the strip do not hold it", async () => {
+    registry("connected");
+    const dev = device();
+    render(lit(dev, "ambilight", ["hue"]));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
   });
 
   it("a strip not connected offers no check, only its value", async () => {

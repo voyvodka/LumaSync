@@ -710,10 +710,12 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
     let port_access = app.state::<SerialPortAccess>();
     let io = port_access.io();
     let port = port_name.clone();
+    let handle = app.clone();
     port_access
         .gates
         .check(&port, async {
             tokio::task::spawn_blocking(move || {
+                release_idle_writer(&handle, &port_name);
                 run_serial_health_check_blocking(io.as_ref(), port_name)
             })
             .await
@@ -728,6 +730,19 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
                 details: Some(join_error.to_string()),
             }])
         })
+}
+
+/// The lighting keeps a strip's writer after Off, so that the next mode does not reset the board, and
+/// the writer holds the port exclusively. A running mode's is left: its next frame would open the port
+/// again, under the check.
+fn release_idle_writer<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    if !lighting.drives_serial(port_name) {
+        lighting.forget_serial_session(port_name);
+    }
 }
 
 /// Synchronous core of `run_serial_health_check`, run on the blocking pool.
