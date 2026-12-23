@@ -44,7 +44,7 @@ use super::sender::signal_shutdown_complete;
 use super::sender::{
     apply_channel_placements, build_hue_sender, deactivate_with_token, fetch_area_channels,
     fetch_lights_for_channels, is_shutdown_signaled, wait_for_shutdown, HueLightFetch,
-    HueLightMetadata, SpawnedHueSender,
+    HueLightMetadata, ShutdownSignal, SpawnedHueSender,
 };
 use super::state_store::{
     acquire_hue_runtime, channels_to_info_via_owner, commit_solid_color, flush_pending_solid_color,
@@ -1084,7 +1084,9 @@ pub(crate) async fn refresh_hue_stream_status(
     }
 
     // 2. If stream is active, check readiness async -- no lock held.
-    if let Some((bridge_ip, username, area_id, _)) = active_stream_params.filter(|_| bridge_check) {
+    if let Some((bridge_ip, username, area_id, asked)) =
+        active_stream_params.filter(|_| bridge_check)
+    {
         // During a health poll the area's active_streamer is us. The readiness
         // check treats a streamer as "not ready" to prevent hijacking a foreign
         // stream; `Ours` tells it this one is our own session, so it neither
@@ -1097,30 +1099,10 @@ pub(crate) async fn refresh_hue_stream_status(
             ActiveStreamerView::Ours,
         )
         .await;
-        let gate = HueRuntimeGateEvidence {
-            bridge_configured: true,
-            credentials_valid: true,
-            area_selected: true,
-            readiness_current: readiness.status.code != "HUE_STREAM_READINESS_FAILED",
-            ready: readiness.readiness.ready,
-            auth_invalid_evidence: is_auth_rejection(&readiness.status.code),
-            readiness_blockers: readiness_blockers(&readiness),
-        };
-        // No "not ready" details on a healthy poll: leaking them into the
-        // Running status reads as a misleading "Adjust Entertainment Area".
-        let details = if readiness.readiness.ready {
-            None
-        } else {
-            readiness
-                .status
-                .details
-                .clone()
-                .or_else(|| Some(readiness.status.message.clone()))
-        };
 
         // 3. Lock briefly to apply the refreshed state.
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
-        let _ = status_refresh_with_evidence(&mut owner, &gate, details);
+        apply_health_answer(&mut owner, &asked, &readiness);
         // Flush any solid color that was queued during the stream-starting window.
         flush_pending_solid_color(&mut owner);
         return refreshed(make_result(&owner), Some(readiness));
@@ -1131,6 +1113,45 @@ pub(crate) async fn refresh_hue_stream_status(
     let mut owner = acquire_hue_runtime(&runtime_state.runtime);
     flush_pending_solid_color(&mut owner);
     refreshed(make_result(&owner), None)
+}
+
+/// Moves the runtime by a health poll's answer, unless the stream it asked
+/// about (`asked`, its shutdown signal) is no longer the live one: the bridge
+/// can take the whole request timeout to answer. docs/architecture/hue.md.
+fn apply_health_answer(
+    owner: &mut HueRuntimeOwner,
+    asked: &ShutdownSignal,
+    readiness: &HueStreamReadinessResponse,
+) {
+    let still_live = owner
+        .active_stream
+        .as_ref()
+        .is_some_and(|stream| Arc::ptr_eq(&stream.shutdown_signal, asked))
+        && !is_shutdown_signaled(asked);
+    if !still_live || owner.reconnect_in_progress {
+        return;
+    }
+    let gate = HueRuntimeGateEvidence {
+        bridge_configured: true,
+        credentials_valid: true,
+        area_selected: true,
+        readiness_current: readiness.status.code != "HUE_STREAM_READINESS_FAILED",
+        ready: readiness.readiness.ready,
+        auth_invalid_evidence: is_auth_rejection(&readiness.status.code),
+        readiness_blockers: readiness_blockers(readiness),
+    };
+    // No "not ready" details on a healthy poll: leaking them into the
+    // Running status reads as a misleading "Adjust Entertainment Area".
+    let details = if readiness.readiness.ready {
+        None
+    } else {
+        readiness
+            .status
+            .details
+            .clone()
+            .or_else(|| Some(readiness.status.message.clone()))
+    };
+    let _ = status_refresh_with_evidence(owner, &gate, details);
 }
 
 // ---------------------------------------------------------------------------
@@ -1181,6 +1202,7 @@ pub fn simulate_hue_fault() -> CommandStatus {
 
 #[cfg(test)]
 mod tests {
+    use super::super::state_store::test_helpers::dummy_active_stream_context;
     use super::*;
 
     fn channel(index: usize) -> HueAreaChannelInfo {
@@ -1256,6 +1278,95 @@ mod tests {
 
         let ready = start_gate_evidence(&request(), &readiness("HUE_STREAM_READY", true, &[]));
         assert!(ready.readiness_blockers.is_empty());
+    }
+
+    fn owner_streaming(state: HueRuntimeState) -> (HueRuntimeOwner, ShutdownSignal) {
+        let mut owner = HueRuntimeOwner::default();
+        let context = dummy_active_stream_context();
+        let signal = Arc::clone(&context.shutdown_signal);
+        owner.set_active_stream(Some(context));
+        owner.state = state;
+        (owner, signal)
+    }
+
+    /// The answer of a health poll that asked about the live stream still
+    /// moves the runtime; every test below pins one way it must not.
+    #[test]
+    fn a_health_answer_about_the_live_stream_is_applied() {
+        let (mut owner, asked) = owner_streaming(HueRuntimeState::Running);
+        apply_health_answer(
+            &mut owner,
+            &asked,
+            &readiness("HUE_STREAM_READINESS_FAILED", false, &["no answer"]),
+        );
+        assert_eq!(owner.reconnect_attempt, 1);
+        assert_eq!(owner.state, HueRuntimeState::Reconnecting);
+    }
+
+    #[test]
+    fn a_late_health_failure_does_not_spend_a_second_slot_on_a_claimed_death() {
+        let (mut owner, asked) = owner_streaming(HueRuntimeState::Reconnecting);
+        owner.reconnect_in_progress = true;
+        owner.reconnect_attempt = 1;
+
+        apply_health_answer(
+            &mut owner,
+            &asked,
+            &readiness("HUE_STREAM_READINESS_FAILED", false, &["no answer"]),
+        );
+
+        assert_eq!(owner.reconnect_attempt, 1);
+    }
+
+    /// The sender died while the poll was out and the monitor has not claimed
+    /// it yet: the death is the monitor's to count.
+    #[test]
+    fn a_late_health_failure_leaves_an_unclaimed_death_to_the_monitor() {
+        let (mut owner, asked) = owner_streaming(HueRuntimeState::Running);
+        super::super::sender::signal_shutdown_complete(&asked);
+
+        apply_health_answer(
+            &mut owner,
+            &asked,
+            &readiness("HUE_STREAM_READINESS_FAILED", false, &["no answer"]),
+        );
+
+        assert_eq!(owner.reconnect_attempt, 0);
+        assert_eq!(owner.state, HueRuntimeState::Running);
+    }
+
+    /// `stop_hue_runtime` waits for a reconnect it finds `Starting`; a late
+    /// success writing `Running` over it made the stop skip that wait.
+    #[test]
+    fn a_late_health_success_does_not_hide_a_reconnects_build() {
+        let (mut owner, asked) = owner_streaming(HueRuntimeState::Starting);
+        owner.set_active_stream(None);
+        owner.reconnect_in_progress = true;
+        owner.reconnect_attempt = 1;
+
+        apply_health_answer(
+            &mut owner,
+            &asked,
+            &readiness("HUE_STREAM_READY", true, &[]),
+        );
+
+        assert_eq!(owner.state, HueRuntimeState::Starting);
+        assert_eq!(owner.reconnect_attempt, 1);
+    }
+
+    #[test]
+    fn a_health_answer_about_a_stopped_stream_does_not_land_on_the_next_one() {
+        let (_, asked) = owner_streaming(HueRuntimeState::Running);
+        let (mut owner, _) = owner_streaming(HueRuntimeState::Running);
+
+        apply_health_answer(
+            &mut owner,
+            &asked,
+            &readiness("AUTH_INVALID_RE_PAIR_REQUIRED", false, &["key refused"]),
+        );
+
+        assert_eq!(owner.state, HueRuntimeState::Running);
+        assert!(owner.active_stream.is_some());
     }
 
     #[test]

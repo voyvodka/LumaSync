@@ -381,6 +381,12 @@ What it reads, and when:
   leaves a death the reconnect monitor has claimed to the monitor, and the monitor does not count
   one the probe already counted. Both used to count it, so the budget of three allowed one restart
   instead of two.
+- **A health answer moves only the stream it asked about.** The bridge may take the whole request
+  timeout to answer, and by then the sender may have died, a reconnect may be running, or a stop
+  and a new start may have replaced the stream. `apply_health_answer` drops an answer whose stream
+  is gone, dead or being reconnected. A late failure used to spend a second retry slot, or land on
+  the next session; a late success wrote `Running` over a reconnect's `Starting`, and a stop then
+  skipped its wait for that reconnect.
 - **Hidden means nothing new.** The old loops paused while hidden too, so the idle tray costs what
   it cost before — one probe at launch and nothing after, bar the bounded window above while a boot
   resume waits — and now also with the Devices view open behind it.
