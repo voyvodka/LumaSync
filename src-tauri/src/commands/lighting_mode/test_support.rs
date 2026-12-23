@@ -151,7 +151,7 @@ impl LedPacketSender for RecordingUsb {
     fn send(&self, _port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         let failing = self
             .failures
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
         if failing {
             self.log.record("usb:write-failed");
