@@ -111,14 +111,20 @@
 
   /* Narrower: the shortcut goes first, then the second line; at compact widths the icon sits over
      the name. */
-  @container mstrip (max-width: 640px) { .badge { display: none; } }
+  @container mstrip (max-width: 640px) {
+    .badge { display: none; }
+    /* Room for the longest effect and its brightness on the second line at the 800 px floor. */
+    .power { width: 44px; }
+    .tile { gap: 6px; padding-inline: 8px 6px; }
+    .icon { width: 20px; }
+    .sub { font-size: 11px; }
+  }
   .sub[data-swapped] { animation: sub-in var(--lm-dur-base) var(--lm-ease-out); }
   @keyframes sub-in { from { opacity: 0; transform: translateY(3px); } }
   :global(:root[data-reduced-motion]) .sub[data-swapped] { animation: none; }
   /* 480, not 600: the full window's 800 floor leaves the strip ~510 px, room enough for the line. */
   @container mstrip (max-width: 480px) { .sub { display: none; } }
   @container mstrip (max-width: 420px) {
-    .power { width: 44px; }
     .tile { flex-direction: column; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 4px; text-align: center; }
     .text { align-items: center; }
     .name { font-size: 11.5px; }
