@@ -1,7 +1,7 @@
 /**
  * An HSV picker in place of `<input type="color">`, with the same value/onChange shape: a hue ring,
- * a saturation/value square, a hex field and the last eight colours (`localStorage`,
- * `lm-recent-colors`). Both handles are sliders driven by the arrow keys (Shift for bigger steps).
+ * a saturation/value square, a hex field (`HexField`) and the last eight colours
+ * (`useRecentColors`). Both handles are sliders driven by the arrow keys (Shift for bigger steps).
  *
  * A pointer drag fires at 60–240 Hz and each `onChange` can be a lighting IPC call, so while a drag
  * runs `onChange` is held to one per `DRAG_COMMIT_MIN_INTERVAL_MS` — the Hue floor, as the
@@ -19,6 +19,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { clamp } from "@/shared/lib/math";
 import { parseHex, rgbToHex, type Rgb } from "@/shared/lib/color";
+import { HexField } from "./HexField";
+import { useRecentColors } from "./recentColors";
 import { SectionLabel } from "./SectionLabel";
 import { cx } from "@/shared/lib/cx";
 import { useThrottledCommit } from "@/shared/lib/useThrottledCommit";
@@ -32,14 +34,6 @@ interface Hsv {
   h: number;
   s: number;
   v: number;
-}
-
-/** Digits the hex field accepts — `#` lives outside the input. */
-export const HEX_DIGITS = 6;
-
-/** Filter before capping, so `#1A2B3C` keeps six digits instead of losing one to the `#`. */
-export function sanitizeHexInput(raw: string): string {
-  return raw.replace(/[^0-9a-fA-F]/g, "").slice(0, HEX_DIGITS).toUpperCase();
 }
 
 function rgbToHsv({ r, g, b }: Rgb): Hsv {
@@ -79,38 +73,6 @@ function hsvToRgb({ h, s, v }: Hsv): Rgb {
     g: Math.round((gp + m) * 255),
     b: Math.round((bp + m) * 255),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Recent colors persistence
-// ---------------------------------------------------------------------------
-
-const RECENT_KEY = "lm-recent-colors";
-const RECENT_MAX = 8;
-
-function loadRecent(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((v): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v))
-      .slice(0, RECENT_MAX);
-  } catch (e) {
-    console.error("[LumaSync] HsvColorPicker recent load failed", e);
-    return [];
-  }
-}
-
-function saveRecent(next: string[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, RECENT_MAX)));
-  } catch (e) {
-    console.error("[LumaSync] HsvColorPicker recent save failed", e);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -216,10 +178,11 @@ export function HsvColorPicker({
     }
   }, [parsedHsv]);
 
-  const [hexDraft, setHexDraft] = useState<string>(() => sanitizeHexInput(value));
-  useEffect(() => setHexDraft(sanitizeHexInput(value)), [value]);
+  // What the hex field shows: the colour under the pointer, ahead of `value` during a drag.
+  const [shownHex, setShownHex] = useState(value);
+  useEffect(() => setShownHex(value), [value]);
 
-  const [recent, setRecent] = useState<string[]>(() => loadRecent());
+  const [recent, pushRecent] = useRecentColors();
 
   // ── Drag-throttled onChange dispatch ──────────────────────────────────
   // Every drag tick updates the local HSV at once, so the handles track the
@@ -237,7 +200,7 @@ export function HsvColorPicker({
     const hex = rgbToHex(hsvToRgb(next));
     lastParsedHex.current = hex;
     setHsv(next);
-    setHexDraft(sanitizeHexInput(hex));
+    setShownHex(hex);
     return hex;
   }, []);
 
@@ -250,16 +213,6 @@ export function HsvColorPicker({
   }, [sync, flush]);
 
   const commitImmediate = useCallback((next: Hsv) => dispatchNow(showColor(next)), [dispatchNow, showColor]);
-
-  const pushRecent = useCallback((hex: string) => {
-    const normalised = hex.toLowerCase();
-    setRecent((prev) => {
-      const filtered = prev.filter((c) => c.toLowerCase() !== normalised);
-      const next = [normalised, ...filtered].slice(0, RECENT_MAX);
-      saveRecent(next);
-      return next;
-    });
-  }, []);
 
   // ── Hue ring drag ─────────────────────────────────────────────────────
   const [draggingHue, setDraggingHue] = useState(false);
@@ -373,35 +326,18 @@ export function HsvColorPicker({
     [disabled, hsv, commitImmediate],
   );
 
-  // ── Hex input handlers ────────────────────────────────────────────────
-  const commitHexDraft = useCallback(() => {
-    const rgb = parseHex(hexDraft);
-    if (!rgb) {
-      // Reset visible draft to last good value.
-      setHexDraft(sanitizeHexInput(value));
-      return;
-    }
-    const hex = rgbToHex(rgb);
-    lastParsedHex.current = hex;
-    setHsv(rgbToHsv(rgb));
-    setHexDraft(sanitizeHexInput(hex));
-    pushRecent(hex);
-    dispatchNow(hex);
-  }, [hexDraft, value, pushRecent, dispatchNow]);
-
-  // `maxLength` would truncate a pasted `#1A2B3C` (or a whitespace-padded one)
-  // before the sanitiser ever saw it, so paste is merged by hand instead.
-  const handleHexPaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData?.getData("text") ?? "";
-    if (!pasted) return;
-    e.preventDefault();
-    const input = e.currentTarget;
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
-    setHexDraft(sanitizeHexInput(input.value.slice(0, start) + pasted + input.value.slice(end)));
-  }, []);
-
-  const hexDraftComplete = hexDraft.length === HEX_DIGITS;
+  const commitHex = useCallback(
+    (hex: string) => {
+      const rgb = parseHex(hex);
+      if (!rgb) return;
+      lastParsedHex.current = hex;
+      setHsv(rgbToHsv(rgb));
+      setShownHex(hex);
+      pushRecent(hex);
+      dispatchNow(hex);
+    },
+    [pushRecent, dispatchNow],
+  );
 
   // ── Compute handle positions ──────────────────────────────────────────
   const ringHandleAngleRad = (hsv.h * Math.PI) / 180;
@@ -572,52 +508,10 @@ export function HsvColorPicker({
           the 160 px picker frame without wrapping the label. */}
       {!hideHex && (
         <div className="flex items-center gap-2">
-          {/* `htmlFor` rather than a wrapping label: the static `#` must not
-              leak into the input's accessible name. */}
           <SectionLabel as="label" tone="dim" htmlFor={hexInputId}>
             {t("common:ui.colorPicker.hexLabel")}
           </SectionLabel>
-          <span
-            className={[
-              "flex flex-1 items-center gap-0.5 rounded border border-line-2 font-mono",
-              "focus-within:border-amber",
-              "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-amber/60",
-              "forced-colors:border-[color:CanvasText]",
-              compact ? "h-8 min-w-0 px-1.5 text-[11px]" : "h-8 max-w-[120px] px-2 text-[11px]",
-            ].join(" ")}
-          >
-            <span aria-hidden="true" className="select-none text-ink-faint">
-              #
-            </span>
-            <input
-              id={hexInputId}
-              type="text"
-              value={hexDraft}
-              disabled={disabled}
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              inputMode="text"
-              maxLength={HEX_DIGITS}
-              pattern="[0-9A-Fa-f]{6}"
-              placeholder={t("common:ui.colorPicker.hexPlaceholder")}
-              aria-invalid={!hexDraftComplete}
-              className="w-full min-w-0 flex-1 border-0 bg-transparent p-0 font-[inherit] text-[length:inherit] text-ink focus:outline-none"
-              onChange={(e) => setHexDraft(sanitizeHexInput(e.target.value))}
-              onPaste={handleHexPaste}
-              onBlur={commitHexDraft}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitHexDraft();
-                }
-                if (e.key === "Escape") {
-                  setHexDraft(sanitizeHexInput(value));
-                }
-              }}
-            />
-          </span>
+          <HexField id={hexInputId} value={shownHex} onCommit={commitHex} disabled={disabled} compact={compact} />
         </div>
       )}
 
@@ -651,7 +545,7 @@ export function HsvColorPicker({
                   const rgb = parseHex(hex);
                   if (rgb) {
                     setHsv(rgbToHsv(rgb));
-                    setHexDraft(sanitizeHexInput(hex));
+                    setShownHex(hex);
                     dispatchNow(hex);
                   }
                 }}

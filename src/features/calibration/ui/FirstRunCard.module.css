@@ -49,7 +49,8 @@
   .primary:disabled { opacity: 0.4; cursor: not-allowed; }
   .primary:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
   .note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--lm-ink-faint); }
-  .skip { align-self: flex-start; padding: 2px; border-radius: 4px; font-size: 11.5px; color: var(--lm-ink-dim); }
+  /* 32 px to the pointer, its words on the card's left edge. */
+  .skip { align-self: flex-start; min-height: 32px; margin: -6px; padding: 0 6px; border-radius: 6px; font-size: 11.5px; color: var(--lm-ink-dim); }
   .skip:hover { color: var(--lm-ink); text-decoration: underline; }
   .skip:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 

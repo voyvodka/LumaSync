@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -30,16 +30,17 @@ interface ShellNoticeSlotProps {
  * Tracks whether a one-line message is cut by its ellipsis. Measures only
  * while the line is unwrapped — wrapped, it never overflows — so the answer
  * from before the toggle wrapped it keeps that toggle on screen to unwrap it.
+ * Takes the element, not a ref: the strip's `Reveal` mounts the line a commit after
+ * the notice, and nothing here would run again for a ref filled that late.
  */
 function useLineOverflow(
-  ref: RefObject<HTMLElement | null>,
+  element: HTMLElement | null,
   active: boolean,
   content: string,
   setOverflowing: (overflowing: boolean) => void,
 ) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `content` is the trigger — a new message needs a new measurement
   useLayoutEffect(() => {
-    const element = ref.current;
     if (!element || !active) return;
     // Rounding can put scrollWidth a pixel past a line that fits.
     const measure = () => setOverflowing(element.scrollWidth > element.clientWidth + 1);
@@ -48,7 +49,7 @@ function useLineOverflow(
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, active, content, setOverflowing]);
+  }, [element, active, content, setOverflowing]);
 }
 
 /**
@@ -75,14 +76,14 @@ export function ShellNoticeSlot({
   useEffect(() => releaseHold, [releaseHold]);
 
   const compact = variant === "compact";
-  const messageRef = useRef<HTMLParagraphElement | null>(null);
+  const [message, setMessage] = useState<HTMLParagraphElement | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   // A cut sentence can expand on its own, so the whole of it is reachable
   // without a pointer to hover the tooltip. So can a compact line that holds a
   // second action back.
   const canExpand = rest.length > 0 || overflowing || (compact && top?.notice.secondaryAction !== undefined);
   const shownExpanded = expanded && canExpand;
-  useLineOverflow(messageRef, !shownExpanded, top ? `${top.key}\u0001${top.notice.message}` : "", setOverflowing);
+  useLineOverflow(message, !shownExpanded, top ? `${top.key}\u0001${top.notice.message}` : "", setOverflowing);
 
   const reserve = top === undefined && holdSpace && occupied;
   // It grows in above the content and closes with its last notice still inside, so the page below
@@ -140,7 +141,7 @@ export function ShellNoticeSlot({
           stackActions={compact}
           onDismiss={handleDismiss}
           toggle={canExpand ? toggle : undefined}
-          messageRef={messageRef}
+          messageRef={setMessage}
           overflowing={overflowing}
         />
       )}

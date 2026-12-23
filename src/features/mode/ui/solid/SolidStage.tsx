@@ -2,14 +2,17 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SolidColorPayload } from "@/shared/contracts/mode";
+import { cx } from "@/shared/lib/cx";
 import { parseHex, rgbToHex } from "@/shared/lib/color";
 import { useArrivals } from "@/shared/lib/useArrivals";
 import { useFlip } from "@/shared/lib/useFlip";
+import { HexField } from "@/shared/ui/HsvColorPicker/HexField";
+import { useRecentColors } from "@/shared/ui/HsvColorPicker/recentColors";
 import { HsvColorPicker } from "@/shared/ui/HsvColorPicker/HsvColorPicker";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
-import { Stage, StageGrid } from "@/shared/ui/Stage/Stage";
+import { Stage, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
 import { DEFAULT_WHITE_KELVIN, KelvinSlider, type SolidTone } from "./SolidWhite";
 import { useSolidColorDraft, type SolidDraft } from "./useSolidColorDraft";
 import styles from "./SolidStage.module.css";
@@ -55,6 +58,10 @@ export function SolidStage({
     const rgb = parseHex(next);
     if (rgb) setColor(rgb);
   };
+  const [, rememberColour] = useRecentColors();
+  const hexId = useId();
+  // The wheel with its hex and brightness beside it, rather than the hex alone on a line under it.
+  const wheel = tone === "colour" && !dense;
 
   return (
     <Stage dense={dense} testId="solid-stage">
@@ -71,10 +78,10 @@ export function SolidStage({
         ]}
       />
       <div ref={bodyRef} className={styles.body}>
-      <StageGrid lead={tone === "colour" && !dense}>
+      <StageGrid lead={wheel}>
         <div
           key={tone}
-          className={styles.toneBody}
+          className={cx(styles.toneBody, wheel && styles.wheel)}
           data-entering={arrived.has(tone) || undefined}
           onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) settled(tone);
@@ -86,11 +93,27 @@ export function SolidStage({
             <SwatchPicker hex={hex} disabled={disabled} onChange={pickColour} />
           ) : (
             <div className={styles.colour}>
-              <HsvColorPicker value={hex} onChange={pickColour} disabled={disabled} ariaLabel={t("common:mode.solidColor")} />
+              <HsvColorPicker hideHex value={hex} onChange={pickColour} disabled={disabled} ariaLabel={t("common:mode.solidColor")} />
             </div>
           )}
         </div>
-        <div data-flip-id="brightness">
+        {wheel ? (
+          <div className={cx(styles.toneBody, styles.hexRow)} data-entering={arrived.has(tone) || undefined}>
+            <StageRow label={<label htmlFor={hexId}>{t("common:ui.colorPicker.hexLabel")}</label>}>
+              <HexField
+                id={hexId}
+                value={hex}
+                disabled={disabled}
+                className={styles.hexField}
+                onCommit={(next) => {
+                  rememberColour(next);
+                  pickColour(next);
+                }}
+              />
+            </StageRow>
+          </div>
+        ) : null}
+        <div data-flip-id="brightness" className={cx(wheel && styles.beside)}>
         <RangeRow
           label={t("common:mode.brightness")}
           valueLabel={(v) => t("common:percent", { value: Math.round(v) })}

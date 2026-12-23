@@ -188,6 +188,21 @@ describe("ShellNoticeSlot", () => {
     expect(screen.getByTestId("notice-toggle")).toHaveAttribute("aria-label", "shell:notices.showLess");
   });
 
+  // The strip mounts its line a render after the notice: measured before that, a notice that arrived
+  // on an open window was never found to be cut.
+  it("finds a cut sentence in a notice that arrives later", async () => {
+    stubCutLines();
+    const { rerender } = render(<Harness input={{}} variant="compact" />);
+    expect(rows()).toHaveLength(0);
+
+    rerender(<Harness input={{ availability: "none" }} variant="compact" />);
+
+    const message = await screen.findByText("shell:notices.messages.outputNone");
+    expect(message).toHaveAttribute("title", "shell:notices.messages.outputNone");
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(screen.getByTestId("output-none-notice")).toHaveAttribute("data-wrapped");
+  });
+
   it("offers no toggle, and no tooltip, for a lone sentence that fits", () => {
     render(<Harness input={{ availability: "none" }} variant="compact" />);
 

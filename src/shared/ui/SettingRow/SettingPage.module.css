@@ -18,6 +18,9 @@
     color: var(--lm-ink);
   }
 
+  /* Wide enough for the longest name with its ⓘ in either language. */
+  .rows { --row-label: 148px; }
+
   /* Rows come and go with the state (Reveal): the line between two sits on the second. A closed one
      draws none, and neither does the first open one, whatever closed rows stand before it. */
   .rows > [data-reveal] + [data-reveal] {
@@ -37,6 +40,8 @@
     margin: -2px -3px;
   }
   .swap > span { justify-content: flex-end; }
+  /* The page on view is in the flow, so the row knows how wide it is; the one leaving floats. */
+  .swap > span:not([aria-hidden]) { position: relative; inset: 0; height: 100%; padding: 0 var(--page-inset); }
 
   /* A short typed value in a row: an address, a port. */
   .input {

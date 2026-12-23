@@ -1,4 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "@/shared/lib/cx";
 import { RowButton } from "../SettingRow/SettingRow";
@@ -32,7 +33,8 @@ interface ConfirmDialogProps {
  * A yes/no over the page, for a question nothing on screen asked — leaving LED Setup with a layout
  * unsaved. A question a control asks floats beside it instead (`ConfirmPopover`). In-app rather than
  * `window.confirm`, which blocks the webview's event loop — and every automation driving it — until
- * answered. Escape and a backdrop click cancel; focus is trapped and restored.
+ * answered. Escape and a backdrop click cancel; focus is trapped and restored. It is drawn from the
+ * body: the shell's content is a transformed box, and `fixed` inside it is measured from that box.
  */
 export function ConfirmDialog({
   title,
@@ -65,7 +67,7 @@ export function ConfirmDialog({
     handleKeyDown(event);
   };
 
-  return (
+  return createPortal(
     <div
       ref={containerRef}
       onKeyDown={onKeyDown}
@@ -105,6 +107,7 @@ export function ConfirmDialog({
           </RowButton>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

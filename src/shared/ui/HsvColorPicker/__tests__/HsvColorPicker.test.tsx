@@ -17,11 +17,8 @@
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  DRAG_COMMIT_MIN_INTERVAL_MS,
-  HsvColorPicker,
-  sanitizeHexInput,
-} from "../HsvColorPicker";
+import { sanitizeHexInput } from "../HexField";
+import { DRAG_COMMIT_MIN_INTERVAL_MS, HsvColorPicker } from "../HsvColorPicker";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),

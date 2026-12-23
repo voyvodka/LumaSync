@@ -46,6 +46,14 @@ function Harness({
   );
 }
 
+// The shell's content sits in a transformed box under the title bar, which becomes what `fixed` is
+// measured from: placed inside it, the scrim began half-way down the page's own top bar.
+it("is placed against the window, not the box it is asked from", async () => {
+  render(<Harness />);
+  await userEvent.click(screen.getByRole("button", { name: "open" }));
+  expect(screen.getByRole("dialog").parentElement).toBe(document.body);
+});
+
 async function openDialog() {
   await userEvent.click(screen.getByText("open"));
   return screen.getByRole("dialog", { name: "Discard changes?" });

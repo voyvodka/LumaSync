@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ShortcutsHelp } from "../ShortcutsHelp";
@@ -18,6 +18,11 @@ describe("ShortcutsHelp", () => {
     const room = open(true);
     expect(room).toHaveTextContent("roomMap:shortcuts.raise");
     expect(room).not.toHaveTextContent("roomMap:shortcuts.boxSelect");
+  });
+
+  it("draws every key as its own cap", () => {
+    const redo = within(open(false)).getByText("roomMap:shortcuts.redo").parentElement!;
+    expect(Array.from(redo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["Ctrl", "Shift", "Z"]);
   });
 
   // A carry in the room snaps as the plan's does, so ⌥ frees it there too.
