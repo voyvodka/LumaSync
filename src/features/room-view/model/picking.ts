@@ -19,6 +19,8 @@ export interface Pickable {
   line?: boolean;
   /** Carried up and down as well, with ⇧: the TV and a Hue light. */
   rises?: boolean;
+  /** A one-sided light, which a facing turns. */
+  aims?: boolean;
   /** A bent strip's straight runs, picked and marked one by one; the box above is round them all. */
   legs?: readonly PickLeg[];
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */

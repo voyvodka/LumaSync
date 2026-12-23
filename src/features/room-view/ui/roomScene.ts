@@ -306,6 +306,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       // A downlight's lens is a centimetre thick: as thin, it was hard to click.
       half: [rx, Math.max(ry, 0.04), rz],
       angle: facing,
+      aims: ONE_SIDED.has(family),
       rises: true,
       stored: point,
     });
@@ -624,7 +625,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     holdZone: zoneBoxes.hold,
     holdLight(objectId, at, facing) {
       const item = at && pickables.find((p) => p.id === objectId && p.kind === "light");
-      const by = item && facing !== undefined ? (facing * Math.PI) / 180 - item.angle : 0;
+      // A facing stays stored when the model changes to one that shines all round.
+      const turned = item?.aims && facing !== undefined ? (facing * Math.PI) / 180 : undefined;
+      const by = item && turned !== undefined ? turned - item.angle : 0;
       const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
       throws?.turn(index, item?.stored ?? { x: 0, y: 0, z: 0 }, by);
       if (!at || !item) {
@@ -636,7 +639,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       const from = item.stored ?? item.centre;
       heldLight.scale.set(hx * 2, Math.max(hy * 2, 0.05), hz * 2);
       heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
-      heldLight.rotation.y = 0 - (facing === undefined ? item.angle : (facing * Math.PI) / 180);
+      heldLight.rotation.y = 0 - (turned ?? item.angle);
       heldLight.visible = true;
       return true;
     },
