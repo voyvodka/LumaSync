@@ -44,7 +44,7 @@ export function ViewLightCard({ light, connection, port = null, level, blink, on
 
   const status = (): Card["status"] => {
     if (light.ghost) return { text: t("roomMap:inspector.hueGhostShort"), warn: true };
-    if (blink?.failure) return { text: blink.failure, warn: true };
+    if (blink?.failure) return { text: t("roomMap:view.blinkFailed"), warn: true, title: blink.failure };
     if (light.kind === "decor") return { text: facts };
     // What stops it comes first, since a narrow card cuts the line's end.
     const away =
@@ -83,6 +83,11 @@ export function ViewLightCard({ light, connection, port = null, level, blink, on
           }}
         />
       </div>
+      {blink?.failure && (
+        <p className={styles.why} role="status">
+          {blink.failure}
+        </p>
+      )}
       <div className={parts.tail}>
         {main && <MainButton main={main} />}
         <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />

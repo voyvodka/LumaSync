@@ -31,8 +31,6 @@ export interface RoomViewDockProps {
   blink: StripBlink;
   canIdentify: boolean;
   level: number | null;
-  /** Hue is streaming: the bridge will not blink a light, so the card says so before the press. */
-  hueStreaming?: boolean;
   lit?: LitLamps | null;
   channels?: readonly HueChannelPlacement[];
   onSelect: (id: string) => void;
@@ -61,7 +59,6 @@ export function RoomViewDock({
   blink,
   canIdentify,
   level,
-  hueStreaming = false,
   lit = null,
   channels = [],
   onSelect,
@@ -139,7 +136,7 @@ export function RoomViewDock({
   const stripFailure = selected && blink.failure?.id === selected.id ? blink.failure.outcome : null;
   const blinkFor = (light: ViewLight): Blink | null => {
     if (light.kind === "decor") return null;
-    if (light.kind === "hue") return hueBlink(identify, light, { canIdentify, hueStreaming }, t);
+    if (light.kind === "hue") return hueBlink(identify, light, canIdentify, t);
     return {
       busy: blink.busyId === light.id,
       blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.status === "connected" ? null : t("roomMap:view.blinkOffline"),

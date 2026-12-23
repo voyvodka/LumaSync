@@ -61,7 +61,6 @@ function Harness({
   onEdit = vi.fn<(id: string) => void>(),
   hueIdentify = identify(),
   canIdentify = true,
-  hueStreaming = false,
   blink = stripBlink(),
   strip = "connected",
   tv = TV,
@@ -73,7 +72,6 @@ function Harness({
   onEdit?: (id: string) => void;
   hueIdentify?: HueIdentify;
   canIdentify?: boolean;
-  hueStreaming?: boolean;
   blink?: StripBlink;
   strip?: UsbStripConnectionStatus;
   tv?: TvAnchorPlacement | null;
@@ -94,7 +92,6 @@ function Harness({
       blink={blink}
       level={level}
       canIdentify={canIdentify}
-      hueStreaming={hueStreaming}
       onSelect={setSelectedId}
       onBack={() => setSelectedId(null)}
       onEdit={onEdit}
@@ -191,20 +188,12 @@ describe("RoomViewDock", () => {
     expect(none.identify).not.toHaveBeenCalled();
   });
 
-  // It used to be offered while Hue streamed and then fail on the press.
-  it("holds Blink while Hue streams and says why before the press", () => {
-    const hueIdentify = identify();
-    render(<Harness initial="hue-0" hueIdentify={hueIdentify} hueStreaming />);
-    const button = liveButton("dock-blink");
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(button.getAttribute("title")).toBe("hue:channelMap.identifyBlocked");
-    fireEvent.click(button);
-    expect(hueIdentify.identify).not.toHaveBeenCalled();
-  });
-
   it("says why identify failed, and that a stream holds the lights", () => {
     render(<Harness initial="hue-0" hueIdentify={identify({ failure: { id: "hue-0", code: "HUE_IDENTIFY_BLOCKED_STREAMING" } })} />);
-    expect(screen.getByText("hue:channelMap.identifyBlocked")).toBeTruthy();
+    expect(screen.getByText("hue:channelMap.identifyBlocked")).toHaveAttribute("role", "status");
+    expect(screen.getByText("roomMap:view.blinkFailed")).toBeInTheDocument();
+    // Its stream may reach the light in a moment, so the press stays.
+    expect(liveButton("dock-blink")).not.toHaveAttribute("aria-disabled");
   });
 
   it("shows a strip's port and a ghost's warning instead of facts", () => {

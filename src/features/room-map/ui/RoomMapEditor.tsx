@@ -88,7 +88,7 @@ import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } fro
 import { useSnapGuides } from "../state/useSnapGuides";
 import { useStandingSpot } from "../state/useStandingSpot";
 import { HoverChip } from "./view/HoverChip";
-import { hueBlink } from "./view/hueBlink";
+import { type BlinkTarget, hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls, EDIT_STAGES, type EditStage } from "./CornerControls";
@@ -128,8 +128,6 @@ export interface RoomMapEditorProps {
   onApplyTemplate?: (room: RoomMapConfig) => void;
   /** Whether the room can be edited in 3D; a WebGL failure reports through `onRoomFail`. */
   room3d?: boolean;
-  /** Hue is streaming: a light's Blink waits until it stops. */
-  hueStreaming?: boolean;
   onRoomFail?: (error: unknown) => void;
 }
 
@@ -168,7 +166,6 @@ export function RoomMapEditor({
   lampFamilies = NO_FAMILIES,
   onApplyTemplate,
   room3d = false,
-  hueStreaming = false,
   onRoomFail,
 }: RoomMapEditorProps) {
   const { t } = useTranslation();
@@ -722,6 +719,10 @@ export function RoomMapEditor({
 
   const identify = useHueIdentify(doc.hueBridgeIp);
   const { report: reportSpot, follow: followSpot } = useStandingSpot();
+  const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
+  // and leaves with the light it is about.
+  const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false }).failure : null;
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
     const rows = buildObjectList(docScopedConfig, t);
@@ -1117,8 +1118,8 @@ export function RoomMapEditor({
           }}
         />
 
-        <Reveal open={Boolean(error || imageError || hueZoneRejection)} className={styles.alerts}>
-          {error || imageError || hueZoneRejection ? (
+        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure)} className={styles.alerts}>
+          {error || imageError || hueZoneRejection || blinkFailure ? (
             <div className={styles.alertList}>
               {error && (
                 <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
@@ -1132,6 +1133,7 @@ export function RoomMapEditor({
                     : t("roomMap:imageImportError")}
                 </Callout>
               )}
+              {blinkFailure && <Callout tone="warning">{blinkFailure}</Callout>}
               {hueZoneRejection && (
                 <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
                   {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
@@ -1148,7 +1150,7 @@ export function RoomMapEditor({
           activeHueZoneId={activeHueZoneId}
           group={groupSelection()}
           followSpot={inRoom && !preview ? followSpot : null}
-          blinkOf={(target) => hueBlink(identify, target, { canIdentify: hueBridgeConfigured && doc.hueBridgeIp !== null, hueStreaming }, t)}
+          blinkOf={blinkOf}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}

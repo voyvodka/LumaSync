@@ -14,7 +14,8 @@ export interface BlinkTarget {
   ghost: boolean;
 }
 
-/** Whether a light can be blinked now and how the last try went, one answer for View and Edit. */
+/** Whether a light can be blinked and how the last try went, one answer for View and Edit. A running
+ *  stream blinks its own lights, so it is no reason to hold the button; what it cannot reach it refuses. */
 export interface Blink {
   busy: boolean;
   /** Why it cannot be blinked, or null when it can. */
@@ -26,7 +27,7 @@ export interface Blink {
 export function hueBlink(
   identify: HueIdentify,
   target: BlinkTarget,
-  { canIdentify, hueStreaming }: { canIdentify: boolean; hueStreaming: boolean },
+  canIdentify: boolean,
   t: TFunction,
 ): Blink {
   const failed = identify.failure?.id === target.id ? identify.failure.code : null;
@@ -36,11 +37,9 @@ export function hueBlink(
       ? t("roomMap:inspector.hueGhostShort")
       : target.lightIds.length === 0
         ? t("roomMap:view.identifyUnmatched")
-        : !canIdentify
-          ? t("roomMap:view.identifyUnavailable")
-          : hueStreaming
-            ? t("hue:channelMap.identifyBlocked")
-            : null,
+        : canIdentify
+          ? null
+          : t("roomMap:view.identifyUnavailable"),
     failure:
       failed === null
         ? null

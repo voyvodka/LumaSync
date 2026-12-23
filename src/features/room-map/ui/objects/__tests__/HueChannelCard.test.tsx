@@ -153,14 +153,14 @@ describe("HueChannelCard — blink", () => {
   });
 
   it("does nothing while it is not to be had, its reason on hover, and says when a try failed", () => {
-    const answer = blink({ blocked: "busy streaming", failure: "did not answer" });
+    const answer = blink({ blocked: "not paired", failure: "did not answer" });
     show({}, { blinkOf: () => answer });
     const button = screen.getByTestId("dock-blink");
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button).toHaveAttribute("title", "busy streaming");
+    expect(button).toHaveAttribute("title", "not paired");
     fireEvent.click(button);
     expect(answer.onPress).not.toHaveBeenCalled();
-    expect(screen.getByText("did not answer")).toBeInTheDocument();
+    expect(screen.getByText("roomMap:view.blinkFailed").closest("[title]")).toHaveAttribute("title", "did not answer");
   });
 });
 

@@ -1,5 +1,5 @@
 /** Blink in Edit, on the editor's real state path: the same command View asks, offered as View offers it. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -14,9 +14,9 @@ vi.mock("@/features/device/state/localOutputsStore", () => ({
   useLocalOutputs: <S,>(select: (state: { snapshot: null; lastLoss: null }) => S) => select({ snapshot: null, lastLoss: null }),
 }));
 
-const identify = vi.hoisted(() => ({ call: null as unknown as ReturnType<typeof vi.fn<HueIdentify["identify"]>> }));
+const identify = vi.hoisted(() => ({ call: null as unknown as ReturnType<typeof vi.fn<HueIdentify["identify"]>>, failure: null as HueIdentify["failure"] }));
 vi.mock("../../state/useHueIdentify", () => ({
-  useHueIdentify: (): HueIdentify => ({ busyId: null, failure: null, identify: identify.call }),
+  useHueIdentify: (): HueIdentify => ({ busyId: null, failure: identify.failure, identify: identify.call }),
 }));
 vi.mock("../../state/useRoomMapHueArea", () => ({
   useRoomMapHueArea: () => ({ hueAreaId: "area", hueBridgeConfigured: true, hueBridgeIp: "192.0.2.1" }),
@@ -43,9 +43,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: { onSaved: () => () => {}, load: () => Promise.resolve(state), save: () => Promise.resolve(), update: () => Promise.resolve(state) },
 }));
 
-const openOnLight = async (hueStreaming: boolean) => {
+const openOnLight = async () => {
   await act(async () => {
-    render(<RoomMapSurface view3dAvailable={false} hueStreaming={hueStreaming} />);
+    render(<RoomMapSurface view3dAvailable={false} />);
   });
   fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
   return screen.getByTestId("dock-blink");
@@ -53,18 +53,20 @@ const openOnLight = async (hueStreaming: boolean) => {
 
 beforeEach(() => {
   identify.call = vi.fn<HueIdentify["identify"]>();
+  identify.failure = null;
 });
 
 describe("RoomMapEditor — Blink", () => {
   it("blinks the picked light's own bulbs", async () => {
-    fireEvent.click(await openOnLight(false));
+    fireEvent.click(await openOnLight());
     expect(identify.call).toHaveBeenCalledWith("hue-0", ["bulb-a", "bulb-b"]);
   });
 
-  it("waits while Hue streams, as in View", async () => {
-    const button = await openOnLight(true);
-    expect(button).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(button);
-    expect(identify.call).not.toHaveBeenCalled();
+  it("says over the dock why it did not, for as long as that light is picked", async () => {
+    identify.failure = { id: "hue-0", code: "HUE_IDENTIFY_BLOCKED_STREAMING" };
+    expect(await openOnLight()).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByText("hue:channelMap.identifyBlocked")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.close" }));
+    await waitFor(() => expect(screen.queryByText("hue:channelMap.identifyBlocked")).toBeNull());
   });
 });

@@ -27,7 +27,6 @@ export interface ViewStageProps {
   lampFamilies: ReadonlyMap<number, LampFamily>;
   roomAware: RoomAwareStatus | null;
   hueReachable?: boolean;
-  hueStreaming?: boolean;
   /** Opens the plan with what is selected. */
   onEdit: () => void;
   onNavigateToDevices?: () => void;
@@ -41,7 +40,6 @@ export function ViewStage({
   lampFamilies,
   roomAware,
   hueReachable,
-  hueStreaming = false,
   onEdit,
   onNavigateToDevices,
   onFail,
@@ -157,7 +155,6 @@ export function ViewStage({
         blink={blink}
         level={mood.level > 0 ? mood.brightness : null}
         canIdentify={hueBridgeConfigured && hueBridgeIp !== null}
-        hueStreaming={hueStreaming}
         lit={lit}
         channels={doc.visibleHueChannels}
         onSelect={selectLight}

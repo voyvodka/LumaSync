@@ -161,7 +161,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     name: hueChannelName(channel, t),
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status: blink.failure
-      ? { text: blink.failure, warn: true }
+      ? { text: t("roomMap:view.blinkFailed"), warn: true, title: blink.failure }
       : ghost
         ? { text: t("roomMap:inspector.hueGhostShort"), warn: true, title: t("roomMap:inspector.hueChannelGhostNote") }
         : channelId == null
