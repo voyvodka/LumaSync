@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { HUE_CREDENTIAL_BACKENDS, HUE_RUNTIME_STATUS } from "@/shared/contracts/hue";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import {
-  isHueStartCodeOk,
   isHueStopCodeOk,
   isSameHueStartConfig,
   toChannelPlacements,
@@ -80,19 +79,7 @@ describe("toHueStartConfig", () => {
   });
 });
 
-describe("isHueStartCodeOk / isHueStopCodeOk", () => {
-  it("accepts all four start-ok codes", () => {
-    expect(isHueStartCodeOk(HUE_RUNTIME_STATUS.STREAM_RUNNING)).toBe(true);
-    expect(isHueStartCodeOk(HUE_RUNTIME_STATUS.STREAM_RUNNING_DTLS)).toBe(true);
-    expect(isHueStartCodeOk(HUE_RUNTIME_STATUS.STREAM_STARTING)).toBe(true);
-    expect(isHueStartCodeOk(HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE)).toBe(true);
-  });
-
-  it("rejects a stop code and an unknown code on the start path", () => {
-    expect(isHueStartCodeOk(HUE_RUNTIME_STATUS.STREAM_STOPPED)).toBe(false);
-    expect(isHueStartCodeOk("HUE_STREAM_NOT_READY_ACTIVE_STREAMER")).toBe(false);
-  });
-
+describe("isHueStopCodeOk", () => {
   it("accepts only a confirmed stop", () => {
     expect(isHueStopCodeOk(HUE_RUNTIME_STATUS.STREAM_STOPPED)).toBe(true);
     expect(isHueStopCodeOk(HUE_RUNTIME_STATUS.STREAM_RUNNING)).toBe(false);

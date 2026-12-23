@@ -1,5 +1,4 @@
-// Shell-state → `startHue` projection plus the code predicates that read its
-// answer. Together because every call site uses them in the same breath.
+// Shell-state → Hue start config projection, and the predicate that reads a stop's answer.
 
 import {
   HUE_CREDENTIAL_BACKENDS,
@@ -83,16 +82,6 @@ export function isSameHueStartConfig(
     a.username === b.username &&
     a.clientKey === b.clientKey &&
     a.areaId === b.areaId
-  );
-}
-
-/** All four codes that mean "the stream is up, or on its way up". */
-export function isHueStartCodeOk(code: string): boolean {
-  return (
-    code === HUE_RUNTIME_STATUS.STREAM_RUNNING ||
-    code === HUE_RUNTIME_STATUS.STREAM_RUNNING_DTLS ||
-    code === HUE_RUNTIME_STATUS.STREAM_STARTING ||
-    code === HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE
   );
 }
 

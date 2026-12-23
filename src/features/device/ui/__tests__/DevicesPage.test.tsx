@@ -235,7 +235,7 @@ describe("DevicesPage — Hue page states", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "hue:page.validate" }).className).toMatch(/primary/);
     });
-    expect(screen.queryByRole("button", { name: "hue:actions.start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
   it("says Streaming when runtimeStatus state is Running", async () => {
@@ -365,7 +365,7 @@ describe("DevicesPage hue runtime controls", () => {
     await waitFor(() => {
       expect(screen.getAllByText("hue:runtime.checklist.revalidate")[0]).toBeInTheDocument();
     });
-    expect(screen.queryByRole("button", { name: "hue:actions.start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
   // Through the mode orchestrator, never `stopHue` itself: a running mode that
