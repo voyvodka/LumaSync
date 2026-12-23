@@ -4,7 +4,7 @@ import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { ResizeHandle } from "./ResizeHandle";
 import { handleSigns } from "./SelectionFrame";
 import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
-import { markDragging, stillAClick, useEscapeCancels } from "./dragIntent";
+import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
@@ -63,96 +63,54 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     setLocalH(placement.height);
   }
 
-  const dragRef = useRef<{
-    active: boolean;
-    startClientX: number;
-    startClientY: number;
-    startX: number;
-    startY: number;
-  }>({ active: false, startClientX: 0, startClientY: 0, startX: 0, startY: 0 });
-
   const resizeRef = useRef<{ active: boolean; start: PieceBox }>({ active: false, start: { x: 0, y: 0, w: 0, h: 0, r: 0 } });
 
   const minSizeM = MIN_SIZE_PX / pxPerMeter;
+
+  /** Where the carried TV is, from where it stood at the press. */
+  const dragTarget = (from: { x: number; y: number }, { dx, dy, altKey }: DragTravel) => {
+    const ppm = pxPerMeter * zoom;
+    return dragTargetOf({ x: from.x + dx / ppm, y: from.y + dy / ppm, w: localW, h: localH, r: 0 }, room, {
+      meet: (at) => onSnapDragMove?.("tv", at.x, at.y, at.w, at.h, { free: altKey }) ?? null,
+      gridStep: snapEnabled ? gridStepPx / pxPerMeter : 0,
+      reach: SNAP_ENGAGE_PX / ppm,
+      free: altKey,
+    });
+  };
+
+  const drag = usePointerDrag<{ x: number; y: number }>({
+    move: (travel, from) => {
+      const next = dragTarget(from, travel);
+      setLocalX(next.x);
+      setLocalY(next.y);
+      onGroupDragMove?.(next.x - from.x, next.y - from.y);
+    },
+    drop: (travel, from) => {
+      const next = dragTarget(from, travel);
+      onSnapDragEnd?.();
+      if (onGroupDragEnd) {
+        onGroupDragEnd(next.x - from.x, next.y - from.y);
+        return;
+      }
+      const x = Math.round(next.x * 100) / 100;
+      const y = Math.round(next.y * 100) / 100;
+      if (x !== placement.x || y !== placement.y) onChange({ ...placement, x, y });
+    },
+    cancel: () => {
+      onSnapDragEnd?.();
+      setLocalX(placement.x);
+      setLocalY(placement.y);
+      onGroupDragEnd?.(0, 0);
+    },
+  });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (resizeRef.current.active) return;
     if (panMode) return;
     onSelect();
     if (placement.locked) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: localX,
-      startY: localY,
-    };
-    tvRef.current = e.currentTarget;
+    drag.start(e, { x: localX, y: localY });
   };
-  const tvRef = useRef<HTMLDivElement | null>(null);
-
-  const dragTarget = (clientX: number, clientY: number, free: boolean) => {
-    const ppm = pxPerMeter * zoom;
-    const d = dragRef.current;
-    return dragTargetOf(
-      { x: d.startX + (clientX - d.startClientX) / ppm, y: d.startY + (clientY - d.startClientY) / ppm, w: localW, h: localH, r: 0 },
-      room,
-      {
-        meet: (at) => onSnapDragMove?.("tv", at.x, at.y, at.w, at.h, { free }) ?? null,
-        gridStep: snapEnabled ? gridStepPx / pxPerMeter : 0,
-        reach: SNAP_ENGAGE_PX / ppm,
-        free,
-      },
-    );
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    if (stillAClick(tvRef.current, dragRef.current.startClientX, dragRef.current.startClientY, e.clientX, e.clientY)) return;
-    markDragging(tvRef.current, true);
-    const next = dragTarget(e.clientX, e.clientY, e.altKey);
-    setLocalX(next.x);
-    setLocalY(next.y);
-    onGroupDragMove?.(next.x - dragRef.current.startX, next.y - dragRef.current.startY);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    const carried = !!tvRef.current?.hasAttribute("data-dragging");
-    markDragging(tvRef.current, false);
-    if (!carried) {
-      onSnapDragEnd?.();
-      setLocalX(placement.x);
-      setLocalY(placement.y);
-      onGroupDragEnd?.(0, 0);
-      return;
-    }
-    const next = dragTarget(e.clientX, e.clientY, e.altKey);
-    onSnapDragEnd?.();
-    if (onGroupDragEnd) {
-      onGroupDragEnd(next.x - dragRef.current.startX, next.y - dragRef.current.startY);
-      return;
-    }
-    const newX = Math.round(next.x * 100) / 100;
-    const newY = Math.round(next.y * 100) / 100;
-    if (newX !== placement.x || newY !== placement.y) {
-      onChange({ ...placement, x: newX, y: newY });
-    }
-  };
-
-  // A drag the system took away (a gesture, a dialog) puts the TV back where it was.
-  const cancelDrag = () => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    markDragging(tvRef.current, false);
-    onSnapDragEnd?.();
-    setLocalX(placement.x);
-    setLocalY(placement.y);
-    onGroupDragEnd?.(0, 0);
-  };
-  useEscapeCancels(() => dragRef.current.active, cancelDrag);
 
   // Resize handlers
   const handleResizeDragStart = (_e: React.PointerEvent) => {
@@ -209,10 +167,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         zIndex: 10,
       }}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={cancelDrag}
-      onLostPointerCapture={cancelDrag}
+      {...drag.bind}
     >
       <span className="pointer-events-none select-none text-[11px] font-semibold text-violet-300">
         {t("roomMap:objectPanel.tvLabel")}
