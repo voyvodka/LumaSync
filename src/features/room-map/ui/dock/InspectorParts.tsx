@@ -247,10 +247,12 @@ export function FieldRow({ fixed = false, children }: { fixed?: boolean; childre
   return <div className={cx(styles.fields, fixed && styles.fixed)}>{children}</div>;
 }
 
+const LINK_SLOT_WIDTH = 150;
+
 /** Held when empty, so the row never moves as its links come and go. */
-export function LinkSlot({ width, children }: { width: number; children?: ReactNode }) {
+export function LinkSlot({ children }: { children?: ReactNode }) {
   return (
-    <span className={styles.linkSlot} style={{ flexBasis: width }}>
+    <span className={styles.linkSlot} style={{ flexBasis: LINK_SLOT_WIDTH }}>
       {children}
     </span>
   );

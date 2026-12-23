@@ -27,7 +27,6 @@ import type { UsbStripConnectionStatus } from "./UsbStripInspector";
 const UNASSIGNED = "unassigned";
 const AUTO = "auto";
 const HEIGHT_WIDTH = 176;
-const LINKS_WIDTH = 150;
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const metresToHue = (metres: number, roomHeight: number) => Math.min(Math.max((metres / roomHeight) * 2 - 1, -1), 1);
 /** On the top, give or take a Play bar's middle above it. */
@@ -171,8 +170,8 @@ export function HueChannelInspector({
     const z = metresToHue(metres, roomHeightMeters);
     return z <= maxZ + 0.005 ? Math.max(minZ, z) : null;
   };
-  // A bulb on a piece is a lamp's: offering the ceiling too would contradict "Stand on".
-  const hangTo = drawnAs === "bulb" && seat ? null : hangZ(drawnAs);
+  // A light on a piece is a lamp's: offering the ceiling too would contradict "Stand on".
+  const hangTo = seat && !HANGING_FIXTURES.has(drawnAs) ? null : hangZ(drawnAs);
   const pickFixture = (next: LampFamily | typeof AUTO) => {
     const picked = next === AUTO ? undefined : next;
     const family = picked ?? bridgeFixture ?? "bulb";
@@ -285,7 +284,7 @@ export function HueChannelInspector({
             }
           />
           {/* Held while empty: a link that came with a new height shrank the slider under the thumb. */}
-          <LinkSlot width={LINKS_WIDTH}>
+          <LinkSlot>
             {hangTo !== null && !locked && <RowLink onClick={() => onHeightChange(hangTo)}>{t("roomMap:inspector.hueHang")}</RowLink>}
             {seat && !HANGING_FIXTURES.has(drawnAs) && !standsOn(shownMetres, seat.top) && !locked && (
               <RowLink onClick={() => onHeightChange(metresToHue(seat.top, roomHeightMeters))}>

@@ -567,6 +567,13 @@ describe("HueChannelInspector standing on a piece", () => {
     expect(offered.flex).toBe("0 1 176px");
   });
 
+  // Two links shared one slot, and both were cut short.
+  it("offers a spot over a piece the piece only, not the ceiling too", () => {
+    renderSeat(-1, { fixture: "spot" });
+    expect(screen.getByText("roomMap:inspector.hueSeatOn")).toBeInTheDocument();
+    expect(screen.queryByText("roomMap:inspector.hueHang")).toBeNull();
+  });
+
   it("offers no piece to stand a pendant or a ceiling light on", () => {
     renderSeat(0, { fixture: "pendant" });
     expect(screen.queryByText("roomMap:inspector.hueSeatOn")).toBeNull();

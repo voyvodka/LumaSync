@@ -131,7 +131,8 @@ and its edge grows from the base as the grips do, the base giving way only once 
 ceiling. Both fields follow the same rule while dragged across: the 3D room shows the cube
 held, and release writes once and calls `update_hue_zone` once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
-carried light's amber box where the fields put it (`holdLight`), and release writes once. Carried or raised, only its centre is written, so a zone
+carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
+is held during a drag the same way, the box turning with the field. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
 light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
@@ -711,8 +712,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   draws a ceiling light on the ceiling and a pendant under it whatever the stored height says, and
   the stream samples the stored height, so a light set to Ceiling on the floor glowed overhead and
   was coloured as if at the floor. Choosing Ceiling or Pendant now moves it in the same undo step —
-  the ceiling, or a shade 0.75 m below it — unless it hangs already or its zone stops short; a spot,
-  or a bulb on nothing, is offered "Hang from the ceiling". The plan rings a light that hangs
+  the ceiling, or a shade 0.75 m below it — unless it hangs already or its zone stops short; a spot
+  or a bulb on nothing is offered "Hang from the ceiling", and over a piece only "Stand on {piece}". The plan rings a light that hangs
   overhead in a dashed circle, as a reflected ceiling plan draws what is above the floor, and its
   name reads "— overhead".
 - **The room's own build — columns, beams, windows, doors, niches, and the house's own ceiling
