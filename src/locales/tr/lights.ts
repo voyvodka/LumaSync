@@ -207,7 +207,7 @@ const lights: Catalogue<typeof enLights> = {
       wledName: "WLED",
       wledSub: "{{count}} LED · <b>UDP</b>",
       wledSubSilent: "{{count}} LED · <b>yanıt vermiyor</b>",
-      hueName: "HUE",
+      hueName: "Hue",
       hueType: "ışıklar",
       hueSubStreaming: "Hue Bridge · <b>canlı · {{hz}} Hz</b>",
       hueSubIdle: "Hue Bridge · <b>hazır</b>",
