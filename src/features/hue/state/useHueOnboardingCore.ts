@@ -97,6 +97,24 @@ async function persistResumeState(step: HueStep): Promise<void> {
   await shellStore.save({ hueOnboardingStep: toPersistedStep(step) });
 }
 
+type AreaListResponse = Awaited<ReturnType<typeof listHueEntertainmentAreas>>;
+
+/** `null` when the bridge answered. A failure comes back with the same empty list as a bridge with
+ *  no areas; applying it drops the saved area and turns Start off. */
+function areaListFailure(response: AreaListResponse) {
+  const { code } = response.status;
+  if (code === HUE_STATUS.AREA_LIST_OK || code === HUE_STATUS.AREA_LIST_EMPTY) return null;
+  return (prev: HueOnboardingState): HueOnboardingState => ({
+    ...prev,
+    isLoadingAreas: false,
+    credentialState:
+      code === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
+        ? HUE_CREDENTIAL_STATUS.NEEDS_REPAIR
+        : prev.credentialState,
+    status: response.status,
+  });
+}
+
 /** One-shot cleanup for pre-keychain installs; deliberately not a store
  * migration — see docs/architecture/hue.md. */
 async function migrateStoredCredentialsToKeychain(storedState: ShellState): Promise<void> {
@@ -272,21 +290,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
     try {
       const response = await listHueEntertainmentAreas(bridge.ip, credentials.username);
-      // A failure comes back with the same empty list as a bridge with no
-      // areas. Reconciling it would delete the saved area and turn Start off,
-      // so only a real answer moves the selection.
-      const answered =
-        response.status.code === HUE_STATUS.AREA_LIST_OK || response.status.code === HUE_STATUS.AREA_LIST_EMPTY;
-      if (!answered) {
-        patchState((prev) => ({
-          ...prev,
-          isLoadingAreas: false,
-          credentialState:
-            response.status.code === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
-              ? HUE_CREDENTIAL_STATUS.NEEDS_REPAIR
-              : prev.credentialState,
-          status: response.status,
-        }));
+      const failed = areaListFailure(response);
+      if (failed) {
+        patchState(failed);
         return;
       }
       const normalizedGroups = normalizeAreas(response.areas, readinessById);
@@ -376,6 +382,12 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       const areas = await listHueEntertainmentAreas(bridge.ip, credentials.username);
       if (isCancelled()) {
+        return;
+      }
+
+      const failed = areaListFailure(areas);
+      if (failed) {
+        patchState(failed);
         return;
       }
 
