@@ -90,8 +90,8 @@ driven as it always was); a saved strip that matches no connected output is left
 `NotConnected`, and a second one on a port already taken as `DuplicateTransport`. The mode is for
 one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
 setting with no strip named applies to — when it is connected, else the earliest connected, so a
-setup whose primary is unplugged still lights the strip that is there. `plan_args` is that strip's
-channel arguments. Before, the earliest connected took the mode whatever was saved, and with two
+setup whose primary is unplugged still lights the strip that is there. `primary()` is that strip's
+output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. An Ambilight run also drives the
 strips `fan_out` lets beside it: saved, enabled, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`Disabled`, `NoLayout`,
@@ -99,8 +99,7 @@ like the mode's own — checked in that order and named when one is left out (`D
 from its own saved layout, profile, chip and colour order, and the one top-level colour correction;
 a strip's own copy of the correction is not read yet. An effect, a test pattern, a preview scene and
 a latency run stay on the mode's strip alone, an effect until its engine draws per strip, and a WLED
-device beside another waits until it can be switched off when let go. A caller that names its own
-output (`for_plan`: a stop, a test calling the transition directly) gets that output alone. The
+device beside another waits until it can be switched off when let go. The
 runtime owner keeps what each run actually started (`active_strips`, `active_ports`), not what it
 asked for: a strip beside the mode's that would not open or take its first frame is left out with a
 warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
@@ -197,7 +196,8 @@ fault, not the app's close discipline, so the answer is the code, not a workarou
 
 **Every sink goes through the `LedSink` trait.** Serial and WLED differ in transport, not in what
 they are asked to do. New output types implement the trait rather than branching at the call site,
-and add a variant to `UsbOutputPlan` / `ActiveUsbSink` (`lighting_mode/usb_output.rs`) with their
+and add a variant to `UsbOutputPlan` (`local_outputs.rs`) and `ActiveUsbSink`
+(`lighting_mode/usb_output.rs`) with their
 own config interface in `device.ts` beside `WledUdpSinkConfig`. One sink per output channel; Hue
 and the local sink are separate channels fed by the same capture worker, and run together. There is
 deliberately no generic TypeScript sink union: `SinkRef` claimed to be one, no command ever accepted

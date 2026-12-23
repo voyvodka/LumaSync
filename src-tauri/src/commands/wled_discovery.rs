@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hue::transport::is_valid_bridge_addr;
 use super::led_sink::LedSink;
-use super::local_outputs::{self, LocalOutputRegistry};
+use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::status::CommandStatus;
 use super::wled_sink::{WledProtocol, WledSinkConfig, WledUdpSink};
 use crate::network::mdns::{self, MdnsBrowserError, MdnsWledCandidate};
@@ -799,7 +799,7 @@ pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
         if let Some(snapshot) = registry.wled_forgotten(addr) {
             local_outputs::announce(app, snapshot);
         }
-        if let Err(error) = local_outputs::let_go(app, &local_outputs::Left::Wled(config)).await {
+        if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
             log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
             if let Some(snapshot) = registry.restore_wled(config, connected_at) {
                 local_outputs::announce(app, snapshot);
