@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
@@ -258,6 +258,9 @@ describe("RoomDock", () => {
   });
 
   describe("the templates drawer", () => {
+    // The drawer is a lazy chunk: imported here, so no query races its first load.
+    beforeAll(() => import("../TemplatesPopover"));
+
     const drawer = () => screen.findByRole("dialog", { name: "roomMap:palette.templates" });
 
     it("opens from Templates over the room, its own press closing it and showing the room again", async () => {
