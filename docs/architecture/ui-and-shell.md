@@ -148,7 +148,9 @@ let the three mode strips (`features/mode/ui/ModeStrip.tsx`) gain arrow keys
 without a pixel moving. A slider that commits while it moves goes through `useThrottledCommit`
 (leading and trailing, flushed on release), so a drag neither floods the lighting runtime nor drops
 the value the user let go on. A new control that needs one of these behaviours uses the primitive;
-a feature that is touched for another reason migrates its hand-rolled copy then.
+a feature that is touched for another reason migrates its hand-rolled copy then. A device's state
+row — the Hue bridge, a USB strip, a WLED device — is `DeviceStateRow`: the word and its actions
+swap together, the live region stays outside the swap, and each page passes only what differs.
 
 **Off is a power button, not a fourth mode.** On Lights and in the compact window the strip is a
 power switch followed by the modes that light something. Off as an equal tile made it read as a
