@@ -17,7 +17,7 @@ use tauri::test::MockRuntime;
 use tauri::App;
 
 use super::{invoke, main_webview, mock_app};
-use crate::commands::calibration::{DisplayInfoPayload, TestDisplays};
+use crate::commands::calibration::{DisplayInfoPayload, OverlayState, TestDisplays};
 
 fn app() -> App<MockRuntime> {
     mock_app(tauri::generate_handler![
@@ -56,6 +56,49 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     .expect("open_display_overlay must resolve, never reject");
 
     assert_eq!(response["code"], json!("OVERLAY_OPENED"));
+}
+
+/// An open for a display that is gone lands on another one, while the page
+/// still holds the id it asked for: that id has to close the overlay.
+#[test]
+fn an_overlay_that_fell_back_to_another_display_closes_by_the_id_asked_for() {
+    use tauri::Manager;
+
+    let app = mock_app(tauri::generate_handler![
+        crate::commands::calibration::open_display_overlay,
+        crate::commands::calibration::close_display_overlay
+    ]);
+    app.manage(TestDisplays(vec![DisplayInfoPayload {
+        id: "display-1".into(),
+        label: "Display 1".into(),
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        scale_factor: 1.0,
+        is_primary: true,
+    }]));
+    let webview = main_webview(&app);
+    let gone = json!({ "displayId": "display-gone" });
+
+    let opened = invoke(&webview, "open_display_overlay", gone.clone()).expect("open resolves");
+    assert_eq!(opened["code"], json!("OVERLAY_OPENED"));
+    let label = app
+        .state::<OverlayState>()
+        .runtime
+        .lock()
+        .expect("overlay state")
+        .active_overlay_label
+        .clone();
+    assert!(label.is_some(), "the overlay is recorded");
+
+    let closed = invoke(&webview, "close_display_overlay", gone).expect("close resolves");
+
+    assert_eq!(closed["code"], json!("OVERLAY_CLOSED"));
+    let state = app.state::<OverlayState>();
+    let runtime = state.runtime.lock().expect("overlay state");
+    assert_eq!(runtime.active_overlay_label, None);
+    assert_eq!(runtime.active_display_id, None);
 }
 
 /// Close is reached from unmount and from a display switch, neither of which

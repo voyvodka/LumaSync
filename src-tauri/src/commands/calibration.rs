@@ -823,46 +823,30 @@ pub(crate) fn open_display_overlay_now<R: Runtime>(
     ))
 }
 
+/// Close the calibration overlay, whichever display it is on.
+///
+/// There is only ever one, and `display_id` need not name its display: an open
+/// for a display that is gone lands on another one, and the caller keeps the
+/// id it asked for. So the id is only logged, never a condition for closing.
 #[tauri::command]
 pub fn close_display_overlay<R: Runtime>(
     app: AppHandle<R>,
     overlay_state: State<'_, OverlayState>,
     display_id: String,
 ) -> Result<DisplayOverlayCommandResult, String> {
-    let mut runtime = overlay_state
-        .runtime
-        .lock()
-        .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?;
-
-    if runtime.active_display_id.as_deref() == Some(display_id.as_str())
-        || runtime.active_overlay_label.is_some()
-    {
-        if let Some(active_overlay_label) = runtime.active_overlay_label.as_ref() {
-            close_overlay_window(&app, active_overlay_label.as_str())?;
-        }
-
-        runtime.active_display_id = None;
-        runtime.active_overlay_label = None;
-    }
-
+    log::debug!("[overlay] close requested for display {display_id}");
+    close_any_display_overlay(&app, &overlay_state)?;
     Ok(overlay_result("OVERLAY_CLOSED", "Display overlay closed."))
 }
 
-/// Close whichever calibration overlay is open, on whatever display.
-///
-/// `close_display_overlay` takes a display id because its callers know one.
-/// The tray rescue does not, and must not have to ask the frontend for it —
-/// see `close_all_overlays` in `lib.rs` for why that path stays in the backend.
+/// `close_display_overlay` for the tray rescue, which must not have to ask the
+/// frontend for a display id — see `close_all_overlays` in `lib.rs` for why
+/// that path stays in the backend.
 pub(crate) fn close_any_display_overlay<R: Runtime>(
     app: &AppHandle<R>,
     overlay_state: &OverlayState,
 ) -> Result<(), String> {
-    let mut runtime = overlay_state
-        .runtime
-        .lock()
-        .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?;
-
-    apply_overlay_close_all_transition(&mut runtime, |label| close_overlay_window(app, label))
+    close_active_overlay(overlay_state, |label| close_overlay_window(app, label))
 }
 
 /// Clear the bookkeeping whether or not the destroy worked, then report the
@@ -870,19 +854,27 @@ pub(crate) fn close_any_display_overlay<R: Runtime>(
 /// closed makes the *next* open refuse as well, which turns one stuck overlay
 /// into a permanently unusable surface — and the rescue exists precisely for
 /// the case where things are already going wrong.
-fn apply_overlay_close_all_transition(
-    runtime: &mut OverlayRuntimeState,
+///
+/// `close` runs with the lock released, as `open_display_overlay`'s window
+/// calls do.
+fn close_active_overlay(
+    overlay_state: &OverlayState,
     close: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let close_result = match runtime.active_overlay_label.as_deref() {
-        Some(label) => close(label),
-        None => Ok(()),
+    let runtime = std::mem::take(
+        &mut *overlay_state
+            .runtime
+            .lock()
+            .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?,
+    );
+    let Some(label) = runtime.active_overlay_label else {
+        return Ok(());
     };
-
-    runtime.active_display_id = None;
-    runtime.active_overlay_label = None;
-
-    close_result
+    log::debug!(
+        "[overlay] closing {label} on display {:?}",
+        runtime.active_display_id
+    );
+    close(&label)
 }
 
 /// Push an updated preview payload into the currently open calibration
@@ -947,9 +939,9 @@ mod tests {
     use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, WebviewUrl};
 
     use super::{
-        apply_overlay_close_all_transition, apply_overlay_open_transition,
-        build_overlay_webview_url, frame_on_display, logical_origin, run_overlay_open_transition,
-        DisplayInfoPayload, OverlayOpenOutcome, OverlayRuntimeState,
+        apply_overlay_open_transition, build_overlay_webview_url, close_active_overlay,
+        frame_on_display, logical_origin, run_overlay_open_transition, DisplayInfoPayload,
+        OverlayOpenOutcome, OverlayRuntimeState, OverlayState,
     };
 
     fn display(x: i32, y: i32, width: u32, height: u32, scale_factor: f64) -> DisplayInfoPayload {
@@ -1058,18 +1050,25 @@ mod tests {
         assert_eq!(runtime.active_overlay_label.as_deref(), Some("window-1"));
     }
 
-    /// The tray rescue is reached when an overlay is already misbehaving, so a
-    /// destroy that fails must not leave the label behind — the next open reads
-    /// it as "one is still up" and the surface never recovers.
+    /// A close may find an overlay that is already misbehaving, so a destroy
+    /// that fails must not leave the label behind — the next open reads it as
+    /// "one is still up" and the surface never recovers. Nor may the destroy
+    /// run under the lock, which an event it triggers could ask for.
     #[test]
-    fn close_all_clears_the_bookkeeping_even_when_the_destroy_fails() {
-        let mut runtime = OverlayRuntimeState {
-            active_display_id: Some("display-1".to_string()),
-            active_overlay_label: Some("window-1".to_string()),
+    fn a_close_clears_the_bookkeeping_even_when_the_destroy_fails() {
+        let state = OverlayState {
+            runtime: std::sync::Mutex::new(OverlayRuntimeState {
+                active_display_id: Some("display-1".to_string()),
+                active_overlay_label: Some("window-1".to_string()),
+            }),
         };
 
-        let result = apply_overlay_close_all_transition(&mut runtime, |label| {
+        let result = close_active_overlay(&state, |label| {
             assert_eq!(label, "window-1");
+            assert!(
+                state.runtime.try_lock().is_ok(),
+                "the destroy must not run under the state lock"
+            );
             Err("OVERLAY_WINDOW_CLOSE_FAILED: wedged".to_string())
         });
 
@@ -1077,20 +1076,28 @@ mod tests {
             result.is_err(),
             "the destroy failure must still be reported"
         );
+        let runtime = state.runtime.lock().expect("state lock");
         assert_eq!(runtime.active_display_id, None);
         assert_eq!(runtime.active_overlay_label, None);
     }
 
     #[test]
-    fn close_all_with_no_overlay_open_does_not_reach_the_destroy() {
-        let mut runtime = OverlayRuntimeState::default();
+    fn a_close_with_no_overlay_open_does_not_reach_the_destroy() {
+        let state = OverlayState::default();
 
-        let result = apply_overlay_close_all_transition(&mut runtime, |_| {
+        let result = close_active_overlay(&state, |_| {
             panic!("nothing is open, so nothing should be destroyed")
         });
 
         assert!(result.is_ok());
-        assert_eq!(runtime.active_overlay_label, None);
+        assert_eq!(
+            state
+                .runtime
+                .lock()
+                .expect("state lock")
+                .active_overlay_label,
+            None
+        );
     }
 
     #[test]
