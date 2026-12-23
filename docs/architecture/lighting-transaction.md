@@ -376,7 +376,8 @@ monitor has already settled as unreachable is not tried: the start would sit out
 evidence through typed `shell_state.rs` accessors — paired is a legacy key on disk or the keychain
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
 the keychain. The channel placements are a port of `toChannelPlacements`, and the room geometry a
-port of `toRoomGeometry`. One JSON fixture
+port of `toRoomGeometry`; a room with no TV has no geometry and the mode carries its placements
+alone, never on the wire. One JSON fixture
 (`src/features/hue/model/__tests__/fixtures/channelPlacements.parity.json`) is read by both the
 vitest suite and `cargo test`: change one side without the other and a suite fails.
 

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::{LedSequenceItem, StripShape};
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::RoomSampling;
 
 use super::config::{unix_ms_now, EffectId, EffectPayload};
 use super::effect_source::EffectLiveSlot;
@@ -231,15 +231,15 @@ impl EffectStage {
         sequence: &[LedSequenceItem],
         shape: &StripShape,
         hue_channels: Option<&[HueAreaChannel]>,
-        geometry: Option<&RoomGeometry>,
+        room: Option<&RoomSampling>,
     ) -> Drawn<'_> {
         self.follow_retune();
         let clock = self.advance_clock(now);
         if self.lights.is_none() {
-            let screen = screen_in_room(geometry);
+            let screen = screen_in_room(room.and_then(RoomSampling::geometry));
             let strip = strip_emitters(sequence, shape, &screen);
             let hue = hue_channels
-                .map(|channels| hue_emitters(channels, geometry, &screen))
+                .map(|channels| hue_emitters(channels, room, &screen))
                 .unwrap_or_default();
             let bounds = Bounds::over(strip.iter().chain(hue.iter()), screen);
             self.lights = Some(Lights { strip, hue, bounds });

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::config::AmbilightPayload;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_output::LedColorOrder;
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::RoomSampling;
 
 /// Live-tunable settings shared between the owner and the running ambilight worker.
 ///
@@ -133,18 +133,18 @@ pub(super) fn retune_ambilight_live(live: &AmbilightLiveSettings, cfg: &Ambiligh
 /// stale read then retries next frame instead of being marked current.
 pub(super) struct RoomGeometryLive {
     generation: AtomicU64,
-    slot: Mutex<(u64, Option<RoomGeometry>)>,
+    slot: Mutex<(u64, Option<RoomSampling>)>,
 }
 
 impl RoomGeometryLive {
-    pub(super) fn new(geometry: Option<RoomGeometry>) -> Arc<Self> {
+    pub(super) fn new(geometry: Option<RoomSampling>) -> Arc<Self> {
         Arc::new(Self {
             generation: AtomicU64::new(0),
             slot: Mutex::new((0, geometry)),
         })
     }
 
-    pub(super) fn publish(&self, geometry: Option<RoomGeometry>) {
+    pub(super) fn publish(&self, geometry: Option<RoomSampling>) {
         let mut slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
         let next = slot.0.wrapping_add(1);
         slot.0 = next;
@@ -156,7 +156,7 @@ impl RoomGeometryLive {
         self.generation.load(Ordering::Relaxed)
     }
 
-    pub(super) fn snapshot(&self) -> (u64, Option<RoomGeometry>) {
+    pub(super) fn snapshot(&self) -> (u64, Option<RoomSampling>) {
         let slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
         (slot.0, slot.1.clone())
     }

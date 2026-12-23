@@ -33,7 +33,7 @@ use super::{
     LightingModeKind, LightingRuntimeState,
 };
 use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
-use crate::commands::hue::hue_config::{hue_start_request, room_geometry_from_state};
+use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
@@ -721,7 +721,7 @@ fn payload_for(
                     .unwrap_or_default(),
             );
             mode.ambilight = Some(ambilight);
-            mode.room_geometry = persisted.and_then(room_geometry_from_state);
+            mode.room_geometry = persisted.and_then(room_sampling_from_state);
         }
         LightingModeKind::Effect => {
             mode.effect = stored
@@ -729,7 +729,7 @@ fn payload_for(
                 .clone()
                 .or_else(|| saved_mode.and_then(|saved| saved.effect));
             // Drawn in screen space: Hue samples it by room, as it does the screen.
-            mode.room_geometry = persisted.and_then(room_geometry_from_state);
+            mode.room_geometry = persisted.and_then(room_sampling_from_state);
         }
         LightingModeKind::Off => {}
     }
