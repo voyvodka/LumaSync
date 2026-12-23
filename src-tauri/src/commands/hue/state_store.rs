@@ -2,10 +2,10 @@
 //!
 //! Carved out of the original `hue_stream_lifecycle.rs`. This module owns:
 //!
-//! - The wire-visible request/response/status DTOs (`StartHueStreamRequest`,
-//!   `SetHueSolidColorRequest`, `HueRuntimeStatus`,
-//!   `HueRuntimeCommandResult`, `HueSolidColor`, etc.) — every
-//!   `serde(rename_all = "camelCase")` shape is preserved exactly.
+//! - The start request (`StartHueStreamRequest`, built in Rust) and the
+//!   wire-visible status DTOs (`HueRuntimeStatus`, `HueRuntimeCommandResult`,
+//!   etc.) — every `serde(rename_all = "camelCase")` shape is preserved
+//!   exactly.
 //! - The runtime state machine enums (`HueRuntimeState`,
 //!   `HueRuntimeTriggerSource`, `HueRuntimeActionHint`).
 //! - `HueRuntimeOwner` (the locked-behind-`Mutex` runtime body),
@@ -111,8 +111,7 @@ pub struct HueRuntimeCommandResult {
 
 /// Parameters needed to start (or restart) the Hue entertainment stream for
 /// a given bridge and area.
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct StartHueStreamRequest {
     pub bridge_ip: String,
     pub username: String,

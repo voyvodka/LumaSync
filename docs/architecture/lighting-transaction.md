@@ -25,7 +25,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
-| Devices → Hue start and retry | not a request: `start_hue_stream` / `restart_hue_stream` straight to the Hue runtime (`useHueRuntimeStatus.ts`), outside the transaction's queue and its record of who holds the stream |
+| Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
 | Devices → WLED Forget device | built in Rust (`forget_wled_device`): a `usbUnplug` request without `usb` when that device is the bound local sink |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
@@ -34,11 +34,10 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 
 The main window's orchestrator (`useLightingModeOrchestrator.ts`) is what is left of the frontend
 one: the notices and their timers, and the screen-recording preflight. The bare mode commands it
-replaced — `set_lighting_mode`, `stop_lighting`, `get_lighting_mode_status`, `stop_hue_stream` — are
-no longer registered; their Rust bodies are what the transaction calls, and the tests of the state
-machine under it call them directly. `set_hue_solid_color` is still registered, and its tests grant
-it to the test window, but no window is granted it: a window calling it would skip the ordering and
-the saving below.
+replaced — `set_lighting_mode`, `stop_lighting`, `get_lighting_mode_status`, `start_hue_stream`,
+`restart_hue_stream`, `stop_hue_stream`, `set_hue_solid_color` — are gone: a window calling one would
+skip the ordering and the saving below. The Rust bodies of the starts and stops are what the
+transaction calls, and the tests of the state machines under it call them directly.
 
 ## Why it moved to Rust
 
@@ -97,6 +96,30 @@ port after a replug, a WLED device that stopped answering) beside another output
 starts again without USB and `usb` drops from the session's selection, as a device-gate refusal
 does; a failure of anything else (capture) still ends the mode (`usb_output_failed`, `outputs/mod.rs`).
 It used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
+
+**Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a
+stream beside the mode: on a USB-only mode or under Off the bridge showed Streaming with black
+lamps, and the transaction did not know who held the stream. `restart_hue_output` (`restart_hue_with`,
+`TxKind::HueRestart`) puts `hue` in the intent and takes a ticket under one lock, so an Off arriving
+beside it is either seen or overtakes it, then runs the usual phases with one difference: phase 1
+always opens a fresh stream (`HueDriver::restart`), where a start leaves a live or reconnecting one
+as it is. A mode already on Hue is not re-applied, since its worker follows the slot to the new
+stream, and the strip is not touched.
+
+- It is a press, so `hue` is saved among the outputs, as the Outputs toggle does. What is saved is
+  the *saved* set plus `hue`, never the session's selection: a strip that is only unplugged is
+  missing from that one. A strip selected but not connected raises no "left out" notice; the press
+  was about Hue.
+- While Off there is no mode to join: it answers `OUTPUTS_NOTHING_RUNNING`, takes no ticket and
+  touches nothing. The page disables the button and says so; the code covers a mode that ended just
+  before the press, or before the restart's turn. That includes a launch resume that lapsed, whose
+  way back is choosing a mode on Lights, which starts Hue too.
+- Refused beside a strip, the mode goes on without Hue and carries the reason, as for a choice. The
+  old stream's lights go back, which leaves the runtime reading "stopped"; the page keeps offering
+  Start again from the held-out reason (`leftOut` in `hue.md`).
+- Refused on Hue alone, the mode keeps running without a stream. Ending it would leave Off, where
+  the button that tries again is disabled.
+- A choice it overtook runs in its turn and is saved, as one an unplug overtook is.
 
 **A refused choice says why.** Every refusal used to reach the main window as a status code it did
 not read, so a press that changed nothing changed nothing on screen either:
@@ -375,10 +398,9 @@ monitor has already settled as unreachable is not tried: the start would sit out
 **Hue start requests are built in Rust.** `hue_config.rs` reads the bridge, area and pairing
 evidence through typed `shell_state.rs` accessors — paired is a legacy key on disk or the keychain
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
-the keychain. The channel placements are a port of `toChannelPlacements`, and the room geometry a
-port of `toRoomGeometry`. One JSON fixture
-(`src/features/hue/model/__tests__/fixtures/channelPlacements.parity.json`) is read by both the
-vitest suite and `cargo test`: change one side without the other and a suite fails.
+the keychain. The channel placements and the room geometry are projected there and nowhere else;
+`commands/hue/fixtures/channel_placements.json` holds their cases. The frontend had both projections
+too, for the starts it made itself.
 
 **Settings refresh.** A window's write to the shell state that names a key the running mode reads
 (`selectedDisplayId`, `lightingIntensityPreset`, `colorCorrection`, `firmwareProfile`,
