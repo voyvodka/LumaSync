@@ -13,9 +13,10 @@ use tauri_plugin_fs::FsExt;
 use super::background::{copy_background_into, BACKGROUND_DIR};
 use crate::commands::hue::credential_store::effective_hue_app_key;
 use crate::commands::hue::transport::{
-    blocking_client_for_key, read_body_blocking, send_error_text, validate_bridge_addr,
+    blocking_client_for_key, clip_errors, read_body_blocking, send_clip_blocking,
+    validate_bridge_addr, ClipFailure,
 };
-use crate::commands::hue_http::{classify_hue_response_blocking, HueHttpFault};
+use crate::commands::hue_http::HueHttpFault;
 use crate::commands::status::CommandStatus;
 use crate::models::room_map::HueChannelPlacement;
 
@@ -195,21 +196,12 @@ fn clip_v2_errors(body: &str) -> Option<String> {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return Some(format!("Unreadable bridge response: {body}"));
     };
-    let errors = value.get("errors").and_then(Value::as_array)?;
-    if errors.is_empty() {
-        return None;
-    }
-    Some(
-        errors
-            .iter()
-            .map(|e| {
-                e.get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error")
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-    )
+    let descriptions = clip_errors(&value)?.iter().map(|e| {
+        e.get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error")
+    });
+    Some(descriptions.collect::<Vec<_>>().join("; "))
 }
 
 fn status(code: &str, message: impl Into<String>, details: Option<String>) -> CommandStatus {
@@ -231,7 +223,17 @@ fn re_pair_status(details: &str) -> CommandStatus {
 /// `AuthInvalid` is the sole re-pair trigger and a 404 is the area itself
 /// gone (deleted in the Hue app, or the id belongs to another bridge); every
 /// other fault keeps the stage's own code.
-fn fault_status(fault: HueHttpFault, code: &str, message: &str) -> CommandStatus {
+fn failure_status(failure: ClipFailure, code: &str, message: &str) -> CommandStatus {
+    let fault = match failure {
+        ClipFailure::Send(_) => {
+            return status(
+                "CHAN_WB_NETWORK_ERROR",
+                format!("Could not reach the bridge: {failure}"),
+                None,
+            )
+        }
+        ClipFailure::Refused(fault) => fault,
+    };
     match fault {
         HueHttpFault::AuthInvalid => re_pair_status("The bridge rejected the application key."),
         HueHttpFault::NotFound => status(
@@ -278,23 +280,9 @@ fn write_channel_positions(
     }
 
     let read_failed = "Could not read the entertainment area from the bridge.";
-    let response = match client
-        .get(endpoint)
-        .header("hue-application-key", app_key)
-        .send()
-    {
+    let response = match send_clip_blocking(client.get(endpoint), app_key) {
         Ok(r) => r,
-        Err(e) => {
-            return status(
-                "CHAN_WB_NETWORK_ERROR",
-                format!("Could not reach the bridge: {}", send_error_text(&e)),
-                None,
-            )
-        }
-    };
-    let response = match classify_hue_response_blocking(response) {
-        Ok(r) => r,
-        Err(fault) => return fault_status(fault, "CHAN_WB_NETWORK_ERROR", read_failed),
+        Err(failure) => return failure_status(failure, "CHAN_WB_NETWORK_ERROR", read_failed),
     };
     let body = read_body_blocking(response).unwrap_or_default();
     if let Some(errors) = clip_v2_errors(&body) {
@@ -322,26 +310,13 @@ fn write_channel_positions(
     }
 
     let rejected = "The bridge rejected the positions.";
-    let response = match client
-        .put(endpoint)
-        .header("hue-application-key", app_key)
-        .json(&merge.body)
-        .send()
-    {
+    let response = match send_clip_blocking(client.put(endpoint).json(&merge.body), app_key) {
         Ok(r) => r,
-        Err(e) => {
-            return status(
-                "CHAN_WB_NETWORK_ERROR",
-                format!("Could not reach the bridge: {}", send_error_text(&e)),
-                None,
-            )
-        }
-    };
-    let response = match classify_hue_response_blocking(response) {
-        Ok(r) => r,
-        Err(fault) => {
-            warn!("[hue-writeback] PUT rejected: {fault}");
-            return fault_status(fault, "CHAN_WB_SCHEMA_REJECTED", rejected);
+        Err(failure) => {
+            if let ClipFailure::Refused(fault) = &failure {
+                warn!("[hue-writeback] PUT rejected: {fault}");
+            }
+            return failure_status(failure, "CHAN_WB_SCHEMA_REJECTED", rejected);
         }
     };
     if let Some(errors) = clip_v2_errors(&read_body_blocking(response).unwrap_or_default()) {

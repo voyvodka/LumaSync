@@ -10,9 +10,8 @@ use log::{info, warn};
 use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
-use super::super::super::hue_http::classify_hue_response_blocking;
 use super::super::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueRgb};
-use super::super::transport::send_error_text;
+use super::super::transport::{send_clip_blocking, ClipFailure};
 use super::entertainment::{new_shutdown_signal, signal_shutdown_complete, ShutdownSignal};
 
 // ---------------------------------------------------------------------------
@@ -136,29 +135,18 @@ impl LightPutSink for BridgeLightSink {
             "https://{}/clip/v2/resource/light/{light_id}",
             self.bridge_ip
         );
-        let response = match self
-            .client
-            .put(endpoint)
-            .header("hue-application-key", &self.username)
-            .json(&json!({
-                "on": { "on": true },
-                "dimming": { "brightness": dimming },
-                "color": { "xy": { "x": x, "y": y } }
-            }))
-            .send()
-        {
-            Ok(response) => response,
-            Err(err) => {
-                return LightPutOutcome::Failed(format!(
-                    "failed to send: {}",
-                    send_error_text(&err)
-                ))
-            }
-        };
+        let request = self.client.put(endpoint).json(&json!({
+            "on": { "on": true },
+            "dimming": { "brightness": dimming },
+            "color": { "xy": { "x": x, "y": y } }
+        }));
 
-        match classify_hue_response_blocking(response) {
+        match send_clip_blocking(request, &self.username) {
             Ok(_) => LightPutOutcome::Ok,
-            Err(fault) => match fault.throttle_hint() {
+            Err(failure @ ClipFailure::Send(_)) => {
+                LightPutOutcome::Failed(format!("failed to send: {failure}"))
+            }
+            Err(ClipFailure::Refused(fault)) => match fault.throttle_hint() {
                 Some(retry_after_ms) => {
                     warn!("Hue HTTP fallback: bridge is throttling ({fault}); widening interval.");
                     LightPutOutcome::Throttled(retry_after_ms)

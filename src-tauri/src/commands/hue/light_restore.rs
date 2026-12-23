@@ -16,12 +16,13 @@ use log::{info, warn};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::hue_http::{classify_hue_response_blocking, HueHttpFault};
+use super::super::hue_http::HueHttpFault;
 use super::credential_store::REDACTED;
 use super::sender::{RequestPacer, HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC};
 use super::state_store::HueRuntimeOwner;
 use super::transport::{
-    blocking_client_for_key, is_safe_resource_id, read_body_blocking, send_error_text,
+    blocking_client_for_key, clip_errors, is_safe_resource_id, read_body_blocking,
+    send_clip_blocking, ClipFailure,
 };
 
 /// Ceiling on one interactive restore: a first pass over ~25 lights at the
@@ -762,32 +763,28 @@ impl RestoreRun<'_> {
     }
 
     fn get(&self, endpoint: &str, timeout: Duration) -> Result<Value, ReadFailure> {
-        let response = self
-            .client
-            .get(endpoint)
-            .timeout(timeout)
-            .header("hue-application-key", &self.restore.username)
-            .send()
-            .map_err(|err| {
-                // Clipped to what was left of our own window: the bridge was
-                // not given a full request's time, so this says nothing
-                // about whether it answers. docs/architecture/hue.md
-                if err.is_timeout() && timeout < HUE_LIGHT_RESTORE_REQUEST_TIMEOUT {
-                    ReadFailure::Skip
-                } else {
-                    ReadFailure::Stop(HueLightRestoreStop::Unreachable(send_error_text(&err)))
-                }
-            })?;
-        match classify_hue_response_blocking(response) {
+        let request = self.client.get(endpoint).timeout(timeout);
+        match send_clip_blocking(request, &self.restore.username) {
             Ok(response) => read_body_blocking(response)
                 .ok()
                 .and_then(|body| serde_json::from_str(&body).ok())
                 .ok_or(ReadFailure::Skip),
-            Err(HueHttpFault::AuthInvalid) => {
+            // Clipped to what was left of our own window: the bridge was
+            // not given a full request's time, so this says nothing
+            // about whether it answers. docs/architecture/hue.md
+            Err(ClipFailure::Send(err))
+                if err.is_timeout() && timeout < HUE_LIGHT_RESTORE_REQUEST_TIMEOUT =>
+            {
+                Err(ReadFailure::Skip)
+            }
+            Err(failure @ ClipFailure::Send(_)) => Err(ReadFailure::Stop(
+                HueLightRestoreStop::Unreachable(failure.to_string()),
+            )),
+            Err(ClipFailure::Refused(HueHttpFault::AuthInvalid)) => {
                 Err(ReadFailure::Stop(HueLightRestoreStop::AuthInvalid))
             }
-            Err(HueHttpFault::NotFound) => Err(ReadFailure::Gone),
-            Err(_) => Err(ReadFailure::Skip),
+            Err(ClipFailure::Refused(HueHttpFault::NotFound)) => Err(ReadFailure::Gone),
+            Err(ClipFailure::Refused(_)) => Err(ReadFailure::Skip),
         }
     }
 }
@@ -834,32 +831,21 @@ fn put_light_state(
         "https://{}/clip/v2/resource/light/{}",
         restore.bridge_ip, light.light_id
     );
-    let response = match client
+    let request = client
         .put(endpoint)
         .timeout(timeout)
-        .header("hue-application-key", &restore.username)
-        .json(&restore_body(&light.state))
-        .send()
-    {
-        Ok(response) => response,
-        Err(err) => return PutOutcome::Unreachable(send_error_text(&err)),
-    };
-    match classify_hue_response_blocking(response) {
+        .json(&restore_body(&light.state));
+    match send_clip_blocking(request, &restore.username) {
         Ok(response) => {
-            // A 2xx can still carry per-property refusals in `errors[]`.
             let body = read_body_blocking(response).unwrap_or_default();
-            let errors = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|value| value.get("errors").and_then(Value::as_array).cloned())
-                .unwrap_or_default();
-            if errors.is_empty() {
-                PutOutcome::Restored
-            } else {
-                PutOutcome::Rejected(Value::Array(errors).to_string())
+            match clip_errors(&serde_json::from_str(&body).unwrap_or_default()) {
+                Some(errors) => PutOutcome::Rejected(json!(errors).to_string()),
+                None => PutOutcome::Restored,
             }
         }
-        Err(HueHttpFault::AuthInvalid) => PutOutcome::AuthInvalid,
-        Err(fault) => match fault.throttle_hint() {
+        Err(failure @ ClipFailure::Send(_)) => PutOutcome::Unreachable(failure.to_string()),
+        Err(ClipFailure::Refused(HueHttpFault::AuthInvalid)) => PutOutcome::AuthInvalid,
+        Err(ClipFailure::Refused(fault)) => match fault.throttle_hint() {
             Some(retry_after_ms) => PutOutcome::Throttled(retry_after_ms),
             None => PutOutcome::Rejected(fault.to_string()),
         },

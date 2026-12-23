@@ -10,9 +10,8 @@ use log::warn;
 use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
-use super::super::super::hue_http::classify_hue_response_blocking;
 use super::super::area_cache::invalidate_hue_area_cache;
-use super::super::transport::send_error_text;
+use super::super::transport::{send_clip_blocking, ClipFailure};
 
 // ---------------------------------------------------------------------------
 // Shared shutdown signal — used to detect background thread exit
@@ -151,21 +150,19 @@ fn put_area_action(
 ) -> Result<(), String> {
     let endpoint =
         format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
-    let sent = client
-        .put(&endpoint)
-        .header("hue-application-key", username)
-        .json(&json!({ "action": action }))
-        .send();
+    let request = client.put(&endpoint).json(&json!({ "action": action }));
+    let answer = send_clip_blocking(request, username);
 
     // The area's `status.active` just changed (or may have, on a transport
     // error where the bridge still processed the PUT). Any snapshot taken
     // before this point now describes a state that no longer exists.
     invalidate_hue_area_cache();
 
-    let response = sent.map_err(|e| format!("{unsent}: {}", send_error_text(&e)))?;
-    classify_hue_response_blocking(response)
-        .map(|_| ())
-        .map_err(|fault| format!("{refused}: {fault}"))
+    match answer {
+        Ok(_) => Ok(()),
+        Err(failure @ ClipFailure::Send(_)) => Err(format!("{unsent}: {failure}")),
+        Err(failure @ ClipFailure::Refused(_)) => Err(format!("{refused}: {failure}")),
+    }
 }
 
 /// Tells the bridge to enter entertainment mode for the given area.

@@ -7,12 +7,11 @@ use std::collections::HashMap;
 use log::warn;
 use serde_json::Value;
 
-use super::super::super::hue_http::{classify_hue_response, HueHttpFault};
 use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
 use super::super::state_store::HueChannelPlacementOverride;
-use super::super::transport::{async_client_for_key, read_body, send_error_text};
+use super::super::transport::{async_client_for_key, read_body, send_clip};
 
 // ---------------------------------------------------------------------------
 // Channel resolution from the bridge
@@ -29,20 +28,7 @@ pub(crate) async fn fetch_area_channels(
     let client = async_client_for_key(username).map_err(AreaListError::Other)?;
     let endpoint =
         format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
-    // `error_for_status` bypassed the 403 classifier, so an expired key
-    // surfaced as "this area has no channels" instead of a re-pair prompt.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
-        .await
-        .map_err(|error| AreaListError::Unreachable(send_error_text(&error)))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| match fault {
-            HueHttpFault::AuthInvalid => AreaListError::AuthInvalid,
-            other => AreaListError::Other(other.to_string()),
-        })?;
+    let response = send_clip(client.get(endpoint), username).await?;
     let payload = read_body(response).await.map_err(AreaListError::Other)?;
 
     let parsed: Value =
@@ -136,18 +122,9 @@ async fn fetch_resource(
     rid: &str,
 ) -> Result<Value, String> {
     let endpoint = format!("https://{bridge_ip}/clip/v2/resource/{rtype}/{rid}");
-    // Same classifier bypass the `fetch_area_channels` GET had: bare
-    // `error_for_status` collapses a Hue 403 into a generic status error,
-    // so an expired application key can never promote to AuthInvalid.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
+    let response = send_clip(client.get(endpoint), username)
         .await
-        .map_err(|error| send_error_text(&error))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| fault.to_string())?;
+        .map_err(|failure| failure.to_string())?;
     let payload = read_body(response).await?;
     serde_json::from_str::<Value>(&payload).map_err(|error| error.to_string())
 }
@@ -339,17 +316,9 @@ async fn fetch_light_item_with_client(
     }
 
     let endpoint = format!("https://{bridge_ip}/clip/v2/resource/light/{light_id}");
-    // Classified, not `error_for_status`-ed, so an expired key is named as such
-    // rather than surfacing as a bare 403. Fail-soft contract is unchanged.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
+    let response = send_clip(client.get(endpoint), username)
         .await
-        .map_err(|error| send_error_text(&error))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| fault.to_string())?;
+        .map_err(|failure| failure.to_string())?;
     let body = read_body(response).await?;
     let mut value: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
     value

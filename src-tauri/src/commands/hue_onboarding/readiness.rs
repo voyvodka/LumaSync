@@ -11,9 +11,9 @@ use super::super::hue::area_cache::{read_area_snapshot, HueReadFreshness};
 use super::super::hue::credential_store::effective_hue_app_key;
 use super::super::hue::state_store::{streams_area, HueRuntimeStateStore};
 use super::super::hue::transport::{
-    async_client_for_key, is_valid_bridge_addr, read_body, send_error_text,
+    async_client_for_key, is_valid_bridge_addr, read_body, send_clip, send_error_text, ClipFailure,
 };
-use super::super::hue_http::{classify_hue_response, HueHttpFault};
+use super::super::hue_http::HueHttpFault;
 use super::super::status::CommandStatus;
 use super::NO_APP_KEY_DETAILS;
 
@@ -378,20 +378,7 @@ async fn fetch_entertainment_payload(
     username: &str,
 ) -> Result<String, AreaListError> {
     let endpoint = format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration");
-    let raw = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
-        .await
-        .map_err(|e| AreaListError::Unreachable(send_error_text(&e)))?;
-
-    let response = classify_hue_response(raw)
-        .await
-        .map_err(|fault| match fault {
-            HueHttpFault::AuthInvalid => AreaListError::AuthInvalid,
-            other => AreaListError::Other(other.to_string()),
-        })?;
-
+    let response = send_clip(client.get(endpoint), username).await?;
     read_body(response).await.map_err(AreaListError::Other)
 }
 
@@ -411,6 +398,16 @@ pub(crate) enum AreaListError {
     /// reason to keep showing what we already knew.
     Unreachable(String),
     Other(String),
+}
+
+impl From<ClipFailure> for AreaListError {
+    fn from(failure: ClipFailure) -> Self {
+        match failure {
+            ClipFailure::Send(error) => Self::Unreachable(send_error_text(&error)),
+            ClipFailure::Refused(HueHttpFault::AuthInvalid) => Self::AuthInvalid,
+            ClipFailure::Refused(fault) => Self::Other(fault.to_string()),
+        }
+    }
 }
 
 /// Parse a CLIP v2 `entertainment_configuration` payload into

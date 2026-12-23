@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use reqwest::blocking::Client as BlockingClient;
 use reqwest::redirect::Policy;
+use serde_json::Value;
 
+use super::super::hue_http::{classify_hue_response, classify_hue_response_blocking, HueHttpFault};
 use super::bridge_identity::{
     bridge_id_named_by_leaf, identity_rejection_in, rustls_error_in, BridgeCertVerifier,
     BridgeTrust, IdentityRejection,
@@ -201,6 +203,65 @@ pub(crate) fn cloud_client() -> Result<reqwest::Client, String> {
         .timeout(default_timeout())
         .build()
         .map_err(|error| error.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// CLIP v2 requests
+// ---------------------------------------------------------------------------
+
+const APP_KEY_HEADER: &str = "hue-application-key";
+
+/// Why a CLIP v2 call has no 2xx response to read.
+#[derive(Debug)]
+pub(crate) enum ClipFailure {
+    /// No answer, a refused certificate included.
+    Send(reqwest::Error),
+    Refused(HueHttpFault),
+}
+
+impl std::fmt::Display for ClipFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Send(error) => f.write_str(&send_error_text(error)),
+            Self::Refused(fault) => fault.fmt(f),
+        }
+    }
+}
+
+/// Send a CLIP v2 request with the application key and classify the answer:
+/// `error_for_status` would fold a revoked key into a generic HTTP error that
+/// never reaches re-pair. A 2xx can still carry [`clip_errors`].
+pub(crate) async fn send_clip(
+    request: reqwest::RequestBuilder,
+    app_key: &str,
+) -> Result<reqwest::Response, ClipFailure> {
+    let response = request
+        .header(APP_KEY_HEADER, app_key)
+        .send()
+        .await
+        .map_err(ClipFailure::Send)?;
+    classify_hue_response(response)
+        .await
+        .map_err(ClipFailure::Refused)
+}
+
+/// Blocking twin of [`send_clip`].
+pub(crate) fn send_clip_blocking(
+    request: reqwest::blocking::RequestBuilder,
+    app_key: &str,
+) -> Result<reqwest::blocking::Response, ClipFailure> {
+    let response = request
+        .header(APP_KEY_HEADER, app_key)
+        .send()
+        .map_err(ClipFailure::Send)?;
+    classify_hue_response_blocking(response).map_err(ClipFailure::Refused)
+}
+
+/// What a 2xx body refuses, or `None` when its `errors[]` is empty or absent.
+pub(crate) fn clip_errors(body: &Value) -> Option<&Vec<Value>> {
+    body.get("errors")?
+        .as_array()
+        .filter(|errors| !errors.is_empty())
 }
 
 // ---------------------------------------------------------------------------
@@ -506,6 +567,43 @@ mod tests {
             identity_rejection(&error),
             Some(IdentityRejection::CertificateChanged { .. })
         ));
+    }
+
+    #[test]
+    fn a_2xx_refuses_something_only_when_errors_has_an_entry() {
+        let refused = serde_json::json!({ "errors": [{ "description": "bad" }], "data": [] });
+        assert_eq!(clip_errors(&refused).map(Vec::len), Some(1));
+        for accepted in [
+            serde_json::json!({ "errors": [], "data": [] }),
+            serde_json::json!({ "data": [] }),
+            Value::Null,
+        ] {
+            assert_eq!(clip_errors(&accepted), None, "{accepted}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_clip_call_tells_no_answer_from_a_refusal() {
+        let store = Arc::new(MemoryPinStore::default());
+        let refusing = TestBridge::presenting(&self_signed(BRIDGE_A), &[], |_, _, _| {
+            Reply::text(404, String::new())
+        });
+        let impostor = TestBridge::presenting(&self_signed("not-a-bridge"), &[], answering_ok());
+        let client = client(BridgeTrust::any(), &store);
+
+        let refused = send_clip(client.get(url(&refusing)), "app-key").await;
+        assert!(matches!(
+            refused,
+            Err(ClipFailure::Refused(HueHttpFault::NotFound))
+        ));
+
+        let unsent = send_clip(client.get(url(&impostor)), "app-key")
+            .await
+            .unwrap_err();
+        assert!(matches!(unsent, ClipFailure::Send(_)));
+        assert!(unsent
+            .to_string()
+            .starts_with("HUE_BRIDGE_IDENTITY_MISMATCH"));
     }
 
     #[test]
