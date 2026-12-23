@@ -308,7 +308,8 @@ pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
     }
 
     if let Some(overlay_state) = app.try_state::<commands::overlay_window::OverlayState>() {
-        if let Err(error) = commands::overlay_window::close_any_display_overlay(app, &overlay_state) {
+        if let Err(error) = commands::overlay_window::close_any_display_overlay(app, &overlay_state)
+        {
             log::warn!("[tray] closing the calibration overlay failed: {error}");
         }
     }
