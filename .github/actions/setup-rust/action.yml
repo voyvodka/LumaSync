@@ -47,3 +47,6 @@ runs:
         # Bump the number to force a cold rebuild.
         prefix-key: v1.6-rust-cache
         shared-key: ${{ inputs.shared-key }}
+        # Nothing can restore a tag's cache, and next to nothing a Dependabot PR's; each set
+        # is gigabytes that push main's caches out of the repository's 10 GB.
+        save-if: ${{ !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.user.login != 'dependabot[bot]' }}
