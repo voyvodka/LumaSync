@@ -81,6 +81,13 @@ once, closes the port before reporting the writer gone, and waits at most `OUTPU
 once its two ping-pong buffers have grown; the allocation guard runs the production writer to prove
 it (`capture-and-pipeline.md`).
 
+**One attempt per port.** An open asserts DTR and resets the board, and a second open of a port the
+first is opening fails on the OS lock, which the registry would record against a strip that is fine.
+`port_gate.rs` gives each port name one turn at a time: `connect_serial_port` holds it from the open to
+the announced answer, and a connect that waited for another gets that one's answer instead of opening
+again. A health check takes the same turn but shares nothing, in either direction: its answer is not a
+connect's. No lighting call is made while the turn is held.
+
 **Which strips are driven is resolved once per apply: `resolve_strips` → `StripSet`
 (`lighting_mode/strip_set.rs`).** It matches the registry's connected outputs, in connect order, to
 the saved `ledStrips` — a port by name, a WLED device by its address alone, as binding the same
@@ -90,8 +97,9 @@ driven as it always was); a saved strip that matches no connected output is left
 `NotConnected`, and a second one on a port already taken as `DuplicateTransport`. The mode is for
 one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
 setting with no strip named applies to — when it is connected, else the earliest connected, so a
-setup whose primary is unplugged still lights the strip that is there. `primary()` is that strip's
-output. Before, the earliest connected took the mode whatever was saved, and with two
+setup whose primary is unplugged still lights the strip that is there — with that strip's own layout,
+profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration),
+or the primary's when it has no layout that can drive LEDs. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. An Ambilight run also drives the
 strips `fan_out` lets beside it: saved, enabled, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`Disabled`, `NoLayout`,
@@ -104,15 +112,19 @@ runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) th
 of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
 it, for an Off to paint black), held (painted black, its session kept warm) or idle (only its session
 is left). What a run drives is what started, not what was asked for: a strip beside the mode's that
-would not open or take its first frame is left out with a warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
-the worker only when the next apply would ask for the same strips beside it, in the same order. A strip
-that was asked for but dropped at start therefore stays out through a plain refresh — a reconnect of
-the same port included — until the strip or the mode changes; toggling the mode brings it back. A run
-on the mode's strip alone by its kind (an effect, a test pattern, a scene, a latency run) paints the
-strips beside it black but keeps their sessions, so the Ambilight it hands back to finds them warm
-instead of reopening each port and resetting its board; a Solid lets them go. Known gap, older than
-the fan-out: a switch from a serial strip to a WLED device or to Hue alone keeps the old serial
-sessions held.
+would not open or take its first frame is left out with a warning and the run goes on, while the
+mode's own strip failing still fails the run. A retune keeps the worker only when the next apply
+would ask for the same strips beside it, in the same order. A strip that was asked for but dropped
+at start therefore stays out through a plain refresh: opening a port that just refused resets its
+board for nothing. Its own reconnect asks again (`ask_again`), as an unplug forgets it was asked
+for. A strip that connects while the mode already writes another joins it (`output_connected`,
+`TxKind::StripJoin`): the turn re-applies the running mode when the strips it drives are not the
+ones an apply would drive now, so the ones that stay keep their sessions, and a connect that adds
+nothing restarts nothing. A run on the mode's strip alone by its kind (an effect, a test pattern, a
+scene, a latency run) paints the strips beside it black but keeps their sessions, so the Ambilight
+it hands back to finds them warm instead of reopening each port and resetting its board; a Solid
+lets them go. Known gap, older than the fan-out: a switch from a serial strip to a WLED device or to
+Hue alone keeps the old serial sessions held.
 
 **One registry holds what is connected: `LocalOutputRegistry` (`local_outputs.rs`).** It keeps a
 status per serial port that passed admission (connected, failed, lost, let go of) and the bound WLED
@@ -293,19 +305,19 @@ for 2 s; DDP uses the device's own timeout), then went back to its own effect or
 Now, once the mode has stopped, `blank_usb_after_off` sends one all-black frame to every strip the
 run drove through the same Solid path (`SolidUsbOutput::blank`), each from the record the run left
 (the `Ended` strips of `StripRecords`), so its own profile, chip type, colour order and length apply
-and its cached serial session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
-blanked the same way from its record; a Solid after a run of several strips blanks and releases the
-ones beside its own. Black pixels at full brightness rather
-than a zero brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as
-anything but off. For WLED the black frame covers the realtime window and
-`power_off_wled` (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device
-stays dark when realtime ends: WLED restores its own brightness on leaving realtime, and that is now
-0. It still shows realtime frames while off (`realtimeLock` lights an off strip at its last
-brightness), so the next mode needs no switch-on. The write reuses the discovery client —
-redirects never followed, the same address guard (`parse_ipv4`) — with its own 1.5 s bound
-(`WLED_POWER_OFF_TIMEOUT`), and accepts only WLED's `{"success":true}`. A failure is logged with
-its `WledPowerOffError` variant and changes nothing else: the stream has stopped either way, and a
-device that missed the write only returns to its own effect.
+and its cached serial session is reused rather than reopened. A port let go of while lit, by a
+switch or an unplug, is blanked the same way from its record; a Solid after a run of several strips
+blanks and releases the ones beside its own. Black pixels at full brightness rather than a zero
+brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as anything
+but off. For WLED the black frame covers the realtime window and `power_off_wled`
+(`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when
+realtime ends: WLED restores its own brightness on leaving realtime, and that is now 0. It still
+shows realtime frames while off (`realtimeLock` lights an off strip at its last brightness), so the
+next mode needs no switch-on. The write reuses the discovery client — redirects never followed, the
+same address guard (`parse_ipv4`) — with its own 1.5 s bound (`WLED_POWER_OFF_TIMEOUT`), and accepts
+only WLED's `{"success":true}`. A failure is logged with its `WledPowerOffError` variant and changes
+nothing else: the stream has stopped either way, and a device that missed the write only returns to
+its own effect.
 
 **A Solid colour on WLED is resent, because one frame lasted only until the realtime timeout.** Solid
 used to write one frame and stop, which suits a serial strip — it holds its last frame — but a WLED
@@ -355,5 +367,5 @@ address.
 - **A WLED restore probes before it connects, because `connect_wled_sink` cannot fail for an absent device.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind restore reports `WLED_CONNECT_OK` for a device that is powered off. `restoreWledSink` runs `discover_wled_devices` (an HTTP `/json/info` probe) first and only registers the sink once the device has answered. `test_wled_bridge` would prove reachability too, but it sends a red-ramp frame — not something to do to someone's lights at every launch.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/room_map/hue_zone.rs` maps zones onto Hue channels — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.
 - **Every connection controller follows one registry, so a pair in one mount is never invisible to the others.** `useDeviceConnection` is instantiated separately per caller, each with its own controller; before a shared source, a pair completed in `DevicesPage.tsx` left the Lights surface believing USB was still offline until a WebView reload. The controllers now take the connected port from the local-output store (`registryFollower.ts`), which Rust's announcements keep current, so nothing has to be broadcast between them. `connectionEvents.ts` is left carrying what a connect *meant* — the user's own pair (the LED Setup nudge) and a boot reconnect that found the saved port unusable. The store shares *state* only, not the *work* each mount does to get there.
-- **`useDeviceConnection` is mounted twice, each with its own controller instance:** `App.tsx` (Lights surface, StatusBar pill, `usbConnected` prop) and `DevicesPage.tsx` (the pair UI). Only App's owns reconnects (`ownsReconnects`): the launch's one attempt at the saved strip and the replug. The Devices page's used to try the same port at the same moment, and the loser's failed open was recorded against a strip that was fine. Two connects of one port that still meet — a replug in the shell while the user presses Connect — share one attempt (`connectOnce` in `useDeviceConnection.ts`). Each mount still runs its own port scan, once: a controller is built only after the saved port is read, where it used to be built, torn down and built again when the read landed, scanning and reading the registry twice on every visit to Devices. Collapsing the two mounts to one controller remains untaken.
+- **`useDeviceConnection` is mounted twice, each with its own controller instance:** `App.tsx` (Lights surface, StatusBar pill, `usbConnected` prop) and `DevicesPage.tsx` (the pair UI). Only App's owns reconnects (`ownsReconnects`): the launch's one attempt at the saved strip and the replug. The Devices page's used to try the same port at the same moment, and the loser's failed open was recorded against a strip that was fine. Two connects of one port that still meet — a replug in the shell while the user presses Connect — share one attempt ("One attempt per port", above). Each mount still runs its own port scan, once: a controller is built only after the saved port is read, where it used to be built, torn down and built again when the read landed, scanning and reading the registry twice on every visit to Devices. Collapsing the two mounts to one controller remains untaken.
 - **The firmware picker (now the strip page's firmware row) used to be a third full controller mount, solely to read `latestHealthCheck.advertisedFirmwareProfile`.** Fixed: `runHealthCheck` (in `state/healthCheck.ts`) now broadcasts the advertised profile on a dedicated `firmwareProfileEvents` bus, and the row reads it via the lightweight `useAdvertisedFirmwareProfile` hook. This also fixed a latent correctness bug: because each controller mount is fully isolated, the picker's own (never-triggered) health check meant `advertised` was always `undefined` in its mount site at the time (`LightsSection.tsx`; it now sits under Devices → USB Strips, and never passes the `advertisedFirmwareProfile` prop) — the Bug H4 mismatch UX had never actually fired in production. The new bus receives the broadcast from whichever controller (`DevicesPage.tsx`) ran the real health check.

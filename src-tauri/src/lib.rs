@@ -28,6 +28,7 @@ mod commands {
     pub mod notifications;
     pub mod overlay_window;
     pub mod platform;
+    mod port_gate;
     pub mod preview;
     pub mod room_affinity;
     pub mod room_map;
@@ -92,8 +93,8 @@ use commands::hue_onboarding::{
 };
 use commands::launch::{get_launch_context, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, run_tray_lighting, tray_mode_items,
-    TrayLighting, TrayModeItem,
+    apply_outputs, get_lighting_runtime, release_hue_output, rerun_tray_lighting,
+    run_tray_lighting, tray_mode_items, TrayLighting, TrayModeItem,
 };
 use commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
 use commands::lighting_mode::tuning::retune_lighting;
@@ -211,8 +212,7 @@ impl<R: Runtime> TrayState<R> {
 
 /// A click toggles a check item natively, before the choice has run, so the
 /// group is redrawn from what runs at once; the transaction's own publishes
-/// move the check. The mode already running is no choice, as its button in
-/// the main window is none.
+/// move the check.
 fn choose_tray_mode<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
     let mut running = None;
     if let Some(tray) = app.try_state::<TrayState<R>>() {
@@ -222,9 +222,10 @@ fn choose_tray_mode<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
         });
     }
     if running == Some(item.kind()) {
-        return;
+        rerun_tray_lighting(app, item);
+    } else {
+        run_tray_lighting(app, item);
     }
-    run_tray_lighting(app, item);
 }
 
 /// Every snapshot publish lands here. A test app manages no tray.

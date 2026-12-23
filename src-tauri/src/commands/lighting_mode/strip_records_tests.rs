@@ -222,7 +222,6 @@ fn a_switch_to_wled_keeps_the_serial_session_and_leaves_no_session_of_its_own() 
 fn a_forgotten_port_leaves_only_the_run_that_still_names_it() {
     let mut running = a_and_b_running();
     running.forget("B");
-    running.forget("C");
     assert_eq!(running.held_ports(), ["A", "B"]);
     assert_eq!(running.asked_beside().count(), 2);
 
@@ -233,4 +232,22 @@ fn a_forgotten_port_leaves_only_the_run_that_still_names_it() {
     assert_eq!(plans(ended.take_ended()), [serial("A", 30).plan]);
     ended.forget("A");
     assert!(ended.held_ports().is_empty());
+}
+
+#[test]
+fn a_forgotten_port_is_no_longer_asked_for() {
+    let mut records = a_and_b_running();
+    records.forget("C");
+    let asked: Vec<_> = records.asked_beside().cloned().collect();
+    assert_eq!(asked, [serial("B", 20)]);
+}
+
+#[test]
+fn a_strip_that_came_back_is_asked_for_again_unless_it_runs() {
+    let mut records = a_and_b_running();
+    records.ask_again(&serial("B", 20).plan);
+    records.ask_again(&serial("C", 10).plan);
+    let asked: Vec<_> = records.asked_beside().cloned().collect();
+    assert_eq!(asked, [serial("B", 20)]);
+    assert_eq!(records.running().count(), 2);
 }

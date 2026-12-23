@@ -9,7 +9,7 @@ use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{LightingModeConfig, LightingModeKind};
-use super::hydrate::hydrate_mode_payload;
+use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
     accept_retunes_after_restore, apply_and_broadcast, is_ambilight_start_ok,
@@ -105,6 +105,7 @@ pub fn start_scene_lighting<R: Runtime>(
     // room map included — with the layout and output stamps filled after.
     let mut config =
         ambilight_payload_for(&targets, &runtime_state.tuning.stored(), persisted.as_ref());
+    stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
     let measuring = kind == SceneKind::Latency;
     if measuring {
@@ -144,6 +145,7 @@ pub fn start_scene_lighting<R: Runtime>(
                 strips,
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
+                restart_dead_worker: false,
                 test_pattern: None,
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),
@@ -241,7 +243,7 @@ fn restore_interrupted<R: Runtime>(
     .map_err(give_up)?;
     let scene_mode = runtime_state.lock_owner()?.active_mode.clone();
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
     let apply = |mode: LightingModeConfig| apply_with(mode, &strips);
     let restored = apply(restore).map_err(give_up)?;
     // A gated restore (the strip unplugged mid-scene) returns before the

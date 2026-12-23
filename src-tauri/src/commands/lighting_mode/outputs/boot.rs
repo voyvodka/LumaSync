@@ -377,6 +377,36 @@ pub fn note_local_sink_connected<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// `output` was bound: a serial strip connected, or a WLED panel. The launch's wait and a mode running
+/// without the channel take it as `note_local_sink_connected` says; a mode already writing the
+/// channel takes it beside, or under, what it drives. The registry has announced it by now.
+pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
+    if app.try_state::<LightingRuntimeState>().is_none() {
+        return;
+    }
+    note_local_sink_connected(app);
+    let output = output.clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let asked_again = blocking(&app, move |app| {
+            app.state::<LightingRuntimeState>()
+                .lock_owner_recovered()
+                .strips
+                .ask_again(&output);
+            Ok(())
+        });
+        if let Err(error) = asked_again.await {
+            warn!("[outputs] strip join: {error}");
+        }
+        let state = app.state::<LightingRuntimeState>();
+        // The newest ticket as it stands, as the join above takes.
+        let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
+        if let Err(error) = run_ticketed(&app, ticket, TxKind::StripJoin).await {
+            warn!("[outputs] strip join failed: {error}");
+        }
+    });
+}
+
 /// Also called when a test pattern or preview scene gives the lights back: its
 /// restore runs the mode on what ran before it. Off stays Off. See
 /// docs/architecture/lighting-transaction.md ("A strip that connects later").

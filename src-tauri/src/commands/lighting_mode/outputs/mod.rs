@@ -37,7 +37,7 @@ use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_sta
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
-use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
@@ -301,6 +301,9 @@ pub(crate) struct OutputsState {
     /// A save since the last refresh named a setting other than a strip's own,
     /// so the refresh runs whatever the strips say.
     settings_beyond_strips: AtomicBool,
+    /// A save since the last refresh named the captured display, the same one again included: the
+    /// refresh restarts a capture that died.
+    display_chosen: AtomicBool,
     /// A save since the last refresh changed a strip other than the primary.
     other_strips_changed: AtomicBool,
 }
@@ -857,6 +860,10 @@ fn read_running<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, St
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
     Ok(owner.active_mode.clone())
+}
+
+fn worker_dead<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    Ok(app.state::<LightingRuntimeState>().worker_dead())
 }
 
 /// A test pattern or a preview scene owns the strip: its own stop restores the

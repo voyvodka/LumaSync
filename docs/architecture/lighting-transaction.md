@@ -333,14 +333,15 @@ the time. It keeps `usb` selected and runs without it — a `[usb]` restore ends
 one runs on Hue — and used to stay that way, since the hot-plug reconciler sees `usb` already
 selected and does nothing when the strip connects. A restore that left `usb` out for that reason now
 waits for one (`wait_for_local_sink`): the first serial connect or WLED bind within 30 s
-(`BOOT_SINK_WAIT_WINDOW`, `note_local_sink_connected` from `connect_serial_port` and
+(`BOOT_SINK_WAIT_WINDOW`, `output_connected` from `connect_serial_port` and
 `connect_wled_sink`) runs one `BootSinkRetry` transaction that resumes the mode on the strip, or adds
 the strip beside the Hue it runs on. Like the boot restore it saves nothing. Any request that says
 what should run — a choice, an unplug, a newer launch — ends the wait. A strip that connected while
 the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
 the strip resume leaves Hue to it.
 
-**A strip that connects later** joins a mode that is running without it. Past the wait, a mode
+**A strip that connects later** joins a mode that is running without it. (A second strip beside one
+the mode already writes is `StripJoin`, in `device-output.md`, "Which strips are driven".) Past the wait, a mode
 running on Hue with `usb` still selected drove nothing on the strip that bound minutes later, while
 the Lights toggle showed it on. Now any bind outside the wait (`join_local_sink`) checks the same
 thing `sink_join_due` names — a mode runs, it is the one the intent asks for, the selection names

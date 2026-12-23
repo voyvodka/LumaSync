@@ -19,7 +19,7 @@ use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
-    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource,
+    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource, LatestFrame,
 };
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -60,6 +60,8 @@ type AmbilightFrameSourceFactory = dyn Fn(AmbilightCaptureRequest) -> Result<Box
 pub(super) struct LightingWorkerRuntime {
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) handle: JoinHandle<()>,
+    /// The frame source's slot, when the OS pushes frames into it.
+    pub(super) frame_signal: Option<Arc<LatestFrame>>,
     /// The strips whose outputs started, by their place in the strips the worker was given.
     pub(super) started: Vec<usize>,
     /// Holds the frame source alongside the worker thread.
@@ -75,6 +77,12 @@ pub(super) struct LightingWorkerRuntime {
 }
 
 impl LightingWorkerRuntime {
+    /// It sends the last frame at most and never will another: its capture failed, which is final, or
+    /// its thread ended on a panic.
+    pub(super) fn dead(&self) -> bool {
+        self.handle.is_finished() || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+    }
+
     pub(super) fn stop(self) {
         let t0 = std::time::Instant::now();
         self.cancel.store(true, Ordering::Relaxed);
@@ -232,6 +240,14 @@ impl LightingRuntimeState {
             .strips
             .running()
             .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
+    }
+
+    /// The running mode's worker is dead and only a user's repeated choice starts it again.
+    pub(super) fn worker_dead(&self) -> bool {
+        self.lock_owner_recovered()
+            .worker
+            .as_ref()
+            .is_some_and(LightingWorkerRuntime::dead)
     }
 
     /// `port_name` is one of the ports whose cached writers the runtime holds.

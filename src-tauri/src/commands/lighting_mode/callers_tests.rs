@@ -2,22 +2,28 @@
 //! the tray, the settings refresh that replaced the per-panel re-dispatches,
 //! and the coded refusals for a request or a config nothing should run.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, note_settings_saved, refresh_running_with, tray_mode_items, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin, TrayLighting,
-    SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, note_settings_saved, output_connected, refresh_running_with,
+    rerun_tray_lighting, tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult,
+    LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
 };
+use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
-use super::test_support::{Rig, RigSetup};
+use super::strip_records::{StripRecords, StripState};
+use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
+use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
+use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
-use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use tauri::Manager;
@@ -1134,4 +1140,303 @@ fn a_saved_sunrise_the_tray_brings_back_starts_over() {
         "{chosen:?}"
     );
     assert!(running_start(&chosen) >= before);
+}
+
+// -----------------------------------------------------------------------
+// A dead capture or worker, and the choice that starts it again
+// -----------------------------------------------------------------------
+
+/// Ambilight running on a pushed capture, with the slot of every capture opened since.
+fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
+    let rig = Rig::new(RigSetup::default());
+    let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
+    let slots = Arc::clone(&opened);
+    rig.capture_from(move || {
+        let source = PushSource::holding(CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]));
+        slots.lock().unwrap().push(Arc::clone(&source.slot));
+        Box::new(source)
+    });
+    running(&rig, ambilight(), &["usb"]);
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    (rig, opened)
+}
+
+fn again(origin: LightingOrigin) -> ApplyOutputsRequest {
+    request(origin, Some(kind_only(LightingModeKind::Ambilight)), None)
+}
+
+fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
+    let opened = opened.lock().unwrap();
+    opened
+        .last()
+        .unwrap()
+        .fail(AmbilightCaptureError::FrameUnavailable);
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_capture_that_died() {
+    let (rig, opened) = running_on_pushed_capture();
+    apply(&rig, again(LightingOrigin::Popup));
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    for (restarts, origin) in [(1, LightingOrigin::User), (2, LightingOrigin::Popup)] {
+        fail_last(&opened);
+        let chosen = apply(&rig, again(origin));
+        assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+        assert_eq!(opened.lock().unwrap().len(), 1 + restarts);
+        assert!(!rig.state().worker_dead());
+    }
+}
+
+#[test]
+fn a_dead_capture_is_restarted_by_nothing_but_the_users_choice() {
+    let (rig, opened) = running_on_pushed_capture();
+    fail_last(&opened);
+
+    // A setting saved, an output re-chosen, a nudge: none of them asks for the mode again.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    apply(&rig, request(LightingOrigin::User, None, Some(&["usb"])));
+    block_on(super::tuning::retune_lighting(
+        rig.handle(),
+        super::tuning::LightingTuning {
+            ambilight: ambilight().ambilight,
+            ..Default::default()
+        },
+    ))
+    .expect("retunes");
+
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    assert!(rig.state().worker_dead());
+}
+
+#[test]
+fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
+    let (rig, opened) = running_on_pushed_capture();
+    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
+    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE + Duration::from_millis(200));
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    fail_last(&opened);
+    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
+    wait_until("the capture was not reopened", || {
+        opened.lock().unwrap().len() == 2
+    });
+}
+
+#[test]
+fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
+    let (rig, opened) = running_on_pushed_capture();
+    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.state().snapshot.read().last_outcome.unwrap().origin == LightingOrigin::User);
+
+    fail_last(&opened);
+    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    wait_until("the capture was not reopened", || {
+        opened.lock().unwrap().len() == 2
+    });
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+    let rig = Rig::new(RigSetup::default());
+    rig.capture_from(|| {
+        Box::new(ServesOnce::new(
+            CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
+            || panic!("frame source broke mid-run"),
+        ))
+    });
+    running(&rig, ambilight(), &["usb"]);
+    wait_until("the worker did not stop", || rig.state().worker_dead());
+    rig.capture_from(|| {
+        Box::new(PushSource::holding(CapturedFrame::new(
+            2,
+            2,
+            vec![[10, 20, 30]; 4],
+        )))
+    });
+
+    let chosen = apply(&rig, again(LightingOrigin::User));
+
+    assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+    assert!(!rig.state().worker_dead());
+}
+
+// -----------------------------------------------------------------------
+// A strip that comes back beside, or under, the one that lights
+// -----------------------------------------------------------------------
+
+/// Ambilight on the primary alone, with the second strip saved and not connected.
+fn running_on_the_first_of_two() -> Rig {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": two_strips(layout_of(30), layout_of(20)) }),
+        ..RigSetup::default()
+    });
+    running(&rig, ambilight(), &["usb"]);
+    assert_eq!(driven_lengths(&rig), vec![59]);
+    rig
+}
+
+/// The registry's half of a connect, without telling the lighting.
+fn plug_in_second(rig: &Rig) -> UsbOutputPlan {
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests(SECOND_PORT, true, 0);
+    UsbOutputPlan::Serial(SECOND_PORT.to_string())
+}
+
+#[test]
+fn a_second_strip_joins_without_reopening_the_first() {
+    let rig = running_on_the_first_of_two();
+    let saved = rig.written_keys();
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+
+    wait_until("the second strip never joined", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+    assert!(rig.log.forgotten().is_empty(), "a session was closed");
+    assert_eq!(rig.written_keys(), saved, "a join saves nothing");
+}
+
+/// A strip the run would not drive restarts nothing: one that already runs, or one no strip names.
+#[test]
+fn a_connect_that_adds_nothing_leaves_the_run_alone() {
+    let rig = running_on_two_strips();
+    let stray = UsbOutputPlan::Serial("COM-Z".to_string());
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests("COM-Z", true, 0);
+
+    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+    output_connected(&rig.handle(), &stray);
+
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
+}
+
+#[test]
+fn a_replug_clears_a_strip_that_did_not_start() {
+    let rig = running_on_two_strips();
+    {
+        let state = rig.state();
+        let mut owner = state.lock_owner_recovered();
+        let run: Vec<ActiveStrip> = owner.strips.running().cloned().collect();
+        owner.strips = StripRecords::of(
+            run.into_iter()
+                .zip([StripState::Running, StripState::Refused])
+                .collect(),
+        );
+    }
+    // A plain refresh keeps it out: opening a port that just refused resets its board for nothing.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    assert_eq!(driven_lengths(&rig), vec![59]);
+
+    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+
+    wait_until("the strip never came back", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+}
+
+/// The connect's own turn can be overtaken by a choice; that choice then plans with the strip, though
+/// it names the mode and the outputs that already run.
+#[test]
+fn choosing_the_running_mode_again_takes_in_a_strip_that_came_since() {
+    let rig = running_on_the_first_of_two();
+    plug_in_second(&rig);
+
+    apply(&rig, again(LightingOrigin::Popup));
+
+    assert_eq!(driven_lengths(&rig), vec![59, 49]);
+}
+
+#[test]
+fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
+    let rig = running_on_the_first_of_two();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(driven_lengths(&rig), vec![59], "the scene keeps its strip");
+    assert!(rig.state().scene_active());
+
+    stop_scene_lighting(&rig.handle()).unwrap();
+
+    wait_until("the second strip never joined after the scene", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+}
+
+fn run_test_pattern(rig: &Rig) {
+    let prior = rig.running();
+    start_test(rig);
+    rig.state().lock_owner_recovered().preview.test_prior = Some(prior);
+}
+
+#[test]
+fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
+    let rig = running_on_the_first_of_two();
+    run_test_pattern(&rig);
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(driven_lengths(&rig), vec![59], "the test keeps its strip");
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    wait_until("the second strip never joined after the test", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+}
+
+/// It used to run with the unplugged primary's layout, chip and colour order.
+#[test]
+fn the_remaining_strip_uses_its_own_layout() {
+    let mut strips = two_strips(layout_of(30), layout_of(20));
+    strips[1]["hardware"] =
+        json!({ "chipType": "sk6812-rgbw", "firmwareProfile": "adalight", "colorOrder": "rgb" });
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": strips }),
+        ..RigSetup::default()
+    });
+    plug_in_second(&rig);
+    running(&rig, ambilight(), &["usb"]);
+    let own: Vec<ActiveStrip> = {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.strips.running().skip(1).cloned().collect()
+    };
+    assert_eq!(own.len(), 1);
+
+    rig.set_serial_connected(false);
+    crate::commands::device_connection::follow_lost_ports(
+        &rig.handle(),
+        &[super::TEST_PORT.to_string()],
+    );
+
+    let remaining = || -> Vec<ActiveStrip> {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.strips.running().cloned().collect()
+    };
+    wait_until("the mode never moved onto the remaining strip", || {
+        remaining() == own
+    });
+
+    // The restore after a test pattern applies the mode by another door.
+    run_test_pattern(&rig);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(remaining(), own);
 }

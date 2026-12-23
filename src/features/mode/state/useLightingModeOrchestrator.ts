@@ -26,7 +26,9 @@ import {
   type LightingModeConfig,
   type SolidColorPayload,
 } from "@/shared/contracts/mode";
+import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
+import { readRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
 
 import { getScreenCapturePermission } from "../captureApi";
@@ -56,6 +58,10 @@ const HUE_LEFT_OUT_NOTICE_MS = 8_000;
 export const BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS = 8_000;
 
 const OFF: LightingModeConfig = { kind: LIGHTING_MODE_KIND.OFF };
+
+function lightsStalled(health: RuntimeHealth): boolean {
+  return health.captureFailureCode !== null || health.workerStopped;
+}
 
 function isPermissionNotice(notice: CaptureFailureNotice | null): boolean {
   return notice?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION;
@@ -347,8 +353,13 @@ export function useLightingModeOrchestrator({
       // drag commits many of them: they go through the coalescer as retunes.
       if (next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
         const tuning = tuningOf(next);
-        if (tuning) retunes.push(tuning);
-        return;
+        if (tuning) {
+          retunes.push(tuning);
+          return;
+        }
+        // The mode pressed again: nothing to do while it runs, and how the user restarts one whose
+        // capture or worker died. Rust decides whether it did.
+        if (!lightsStalled(readRuntimeHealth())) return;
       }
 
       retunes.reset();
