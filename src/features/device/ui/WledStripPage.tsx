@@ -5,12 +5,10 @@ import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shar
 import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip, StripTransport } from "@/shared/contracts/strips";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
-import { Menu } from "@/shared/ui/Menu/Menu";
-import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
+import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
@@ -148,25 +146,18 @@ export function WledStripPage({
       <StripName stripId={strip.id} name={name} renamed={strip.name !== undefined} headingId={headingId} />
       <div className={pageStyles.rows}>
         <Reveal open>
-          <SettingRow
+          <DeviceStateRow
             label={t("device:strip.row.device")}
             hint={t("device:strip.wledProtocol", { protocol: strip.transport.sink.protocol.toUpperCase(), port: strip.transport.sink.port })}
             value={ip}
             testId="strip-controller"
-            controlFills
-            control={
-              <PageSwap id={state} way="fade" className={pageStyles.swap}>
-                <StateWord tone={view.tone} live={false}>
-                  {t(view.word)}
-                </StateWord>
-                {action}
-                <Menu label={t("device:strip.action.more", { name })} items={menuItems} testId="strip-more" />
-              </PageSwap>
-            }
+            stateKey={state}
+            word={t(view.word)}
+            tone={view.tone}
+            stateTestId="strip-state"
+            actions={action}
+            menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
-            <span className="sr-only" role="status" aria-live="polite" data-testid="strip-state">
-              {t(view.word)}
-            </span>
             <Reveal open={shownFailure !== null}>
               {shownFailure ? (
                 <WledCodedNote
@@ -193,7 +184,7 @@ export function WledStripPage({
             <Reveal open={state === "unlit"}>
               <UnlitHelp />
             </Reveal>
-          </SettingRow>
+          </DeviceStateRow>
         </Reveal>
 
         <Reveal open>
