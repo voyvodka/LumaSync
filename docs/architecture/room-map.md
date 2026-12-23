@@ -21,12 +21,13 @@ a different zone let its dots drift out of their parent's box and the next save 
 that no longer round-tripped. If you touch one of the three, check the other two: they have to
 agree on which zone a channel belongs to or the contract breaks on save, not on screen.
 
-**Editing is local-first and optimistic; the Tauri call mirrors, it does not confirm.** Every zone
-and channel handler mutates the local `RoomMapConfig` and then fires its command. The local config
-is the persistence source of truth — the Rust side keeps its own copy only so the runtime sampler
-can see the change. A failed invoke is logged, never swallowed, but the local edit stands: reverting
-it would flicker the canvas, and the next save round reconciles. That is why a handler that returns
-early on an invoke failure is wrong here even though it would be right elsewhere.
+**Editing is local-first and optimistic; a zone command validates, it does not store.** Every zone
+handler (`state/useRoomMapHueZones.ts`) mutates the local `RoomMapConfig` and then fires its command.
+The local config is the only copy: the four `hue_zone` commands keep nothing, taking the lists as
+they were before the edit and answering with the result or a refusal. A refusal is undone: the lists
+it echoes are adopted back, outside undo history, and the reason is shown. A failed invoke (the call
+itself rejecting) is logged and the local edit stands, so a handler that returns early on one is
+wrong here even though it would be right elsewhere.
 
 **The map belongs to the surface, not to a face.** `useRoomMapDocument` — the config, history,
 selection and save queue, the Hue area the map is bound to, and the bridge's channel seeding — runs
