@@ -932,7 +932,7 @@ where
     // 1. Stop first -- brief lock, no I/O. Extract DTLS deactivation params
     //    + dedupe token before the lock is released so we can deactivate
     //    outside the lock without re-PUTing what the sender thread already did.
-    let (sender, session, stops_before) = {
+    let (sender, session, reconnect_building, stops_before) = {
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
         let sender = owner
             .active_stream
@@ -942,16 +942,26 @@ where
             .active_stream
             .as_ref()
             .and_then(AreaSession::of_stream);
+        // As in a stop: its build may have activated the area, and it gives
+        // the area back before it clears the flag.
+        let reconnect_building =
+            owner.reconnect_in_progress && owner.state == HueRuntimeState::Starting;
         let trigger = BringUpKind::Restart.trigger(request);
         let _ = mark_stopped(&mut owner, trigger);
-        (sender, session, owner.stops)
+        (sender, session, reconnect_building, owner.stops)
     }; // lock released before async I/O
 
     // The bridge admits one streamer, and readiness reads any as foreign: read
     // before the old session is off it, a restart was refused by itself.
+    let runtime = runtime_state.runtime_arc();
     let _ = tokio::task::spawn_blocking(move || {
         if !release_area(session.as_ref(), sender.as_ref(), &|ceiling| ceiling) {
             warn!("[hue] the old sender still ran when the restart read the bridge");
+        }
+        if reconnect_building
+            && !wait_for_overtaken_reconnect(&runtime, Duration::from_secs(HUE_STOP_TIMEOUT_SECS))
+        {
+            warn!("[hue] an overtaken reconnect still held the area when the restart read it");
         }
     })
     .await;
