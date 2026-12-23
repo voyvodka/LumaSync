@@ -8,6 +8,7 @@ import { APP_VERSION } from "@/shared/constants/app";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import { ShortcutList } from "@/shared/ui/ShortcutList/ShortcutList";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { getKeybindDefinition, KEYBIND_ACTIONS, resolveKeybindPlatform } from "@/shared/contracts/shell";
 import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL } from "../helpLinks";
@@ -135,18 +136,7 @@ export function ShortcutsRow() {
             label={label}
             role="dialog"
           >
-            <dl className={styles.shortcuts}>
-              {items.map(({ id, label: itemLabel, keys }) => (
-                <div key={id} className={styles.shortcut}>
-                  <dt>{itemLabel}</dt>
-                  <dd>
-                    {keys.map((key) => (
-                      <kbd key={key}>{key}</kbd>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <ShortcutList items={items} />
           </Popover>
         </>
       }
