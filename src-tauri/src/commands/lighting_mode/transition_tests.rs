@@ -10,8 +10,11 @@ use std::time::{Duration, Instant};
 use super::live::AmbilightLiveSettings;
 use super::pacing::resolve_quality_config;
 use super::runtime::LightingRuntimeOwner;
-use super::strip_set::StripSpec;
-use super::transition::{apply_mode_change, set_active_ports, stop_previous, Outgoing};
+use super::strip_set::{resolve_strips, strips_from, StripSpec};
+use super::transition::{
+    apply_mode_change, apply_mode_change_traced, set_active_ports, stop_previous, ApplyRequest,
+    Outgoing,
+};
 use super::tuning::solid_output_for;
 use super::usb_output::UsbOutputPlan;
 use super::worker::start_ambilight_worker;
@@ -26,6 +29,7 @@ use crate::commands::ambilight_capture::{
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_quality::RuntimeQualityConfig;
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
@@ -360,19 +364,21 @@ fn solid_mode_routes_to_wled_sink_and_never_touches_the_serial_bridge() {
     let (mut owner, recorder) = owner_with_recording_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_mode(),
-        true,
-        Some("COM1"), // stale/irrelevant serial connection
-        Some(wled_config_fixture(30)),
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest {
+            strips: resolve_strips(
+                &[],
+                vec![
+                    UsbOutputPlan::Wled(wled_config_fixture(30)),
+                    UsbOutputPlan::Serial("COM1".to_string()),
+                ],
+            ),
+            ..ApplyRequest::unconnected(solid_mode())
+        },
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     // Proof the registered WLED sink was used, not serial, even though a
-    // serial port was also nominally connected.
+    // serial port was also connected.
     let writes = recorder.writes.lock().expect("writes lock poisoned");
     assert!(
         writes.is_empty(),
@@ -395,14 +401,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_mode(),
-        false,
-        None,
-        Some(config),
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on(solid_mode(), UsbOutputPlan::Wled(config)),
     );
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     assert!(owner.solid_hold.is_some(), "Solid on WLED runs a hold");
@@ -445,14 +444,7 @@ fn solid_mode_usb_gate_passes_when_only_a_wled_sink_is_registered() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_mode(),
-        false,
-        None,
-        Some(wled_config_fixture(10)),
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on(solid_mode(), UsbOutputPlan::Wled(wled_config_fixture(10))),
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
@@ -465,17 +457,7 @@ fn switching_ports_through_apply_mode_change_releases_the_old_port_only() {
     // so this goes through the real path to prove the old port survives it.
     let (mut owner, recorder) = owner_with_recording_sender();
     let apply = |owner: &mut LightingRuntimeOwner, port: &str| {
-        apply_mode_change(
-            owner,
-            solid_mode(),
-            true,
-            Some(port),
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        apply_mode_change(owner, ApplyRequest::on_port(solid_mode(), port))
     };
 
     assert_eq!(apply(&mut owner, "COM_A").status.code, "SOLID_MODE_APPLIED");
@@ -494,17 +476,7 @@ fn switching_ports_through_apply_mode_change_releases_the_old_port_only() {
 fn solid_mode_falls_back_to_serial_when_no_wled_sink_is_registered() {
     // wled_sink=None must reproduce the pre-WLED-wiring behavior exactly.
     let mut owner = owner_with_fake_sender();
-    let result = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM9"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM9"));
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 }
@@ -518,14 +490,10 @@ fn ambilight_mode_wled_only_starts_and_sends_frames_with_no_serial_connection() 
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        ambilight_mode(),
-        false,
-        None,
-        Some(wled_config_fixture(10)),
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
+        ApplyRequest::on(
+            ambilight_mode(),
+            UsbOutputPlan::Wled(wled_config_fixture(10)),
+        ),
     );
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
@@ -547,25 +515,23 @@ fn ambilight_mode_wled_only_starts_and_sends_frames_with_no_serial_connection() 
 fn a_preview_only_test_pattern_never_writes_to_an_unconnected_port() {
     let _guard = acquire_worker_test_guard();
     let (mut owner, recorder) = owner_with_recording_sender();
-    owner.preview.pending_test_pattern = Some(crate::commands::test_pattern::TestPatternConfig {
-        kind: crate::commands::test_pattern::TestPatternKind::Solid { r: 255, g: 0, b: 0 },
-        brightness: 1.0,
-        speed: Default::default(),
-        display_aspect: 1.78,
-    });
+    let registry = LocalOutputRegistry::default();
+    registry.set_serial_for_tests("/dev/cu.Bluetooth-Incoming-Port", false, 0);
     let mut mode = ambilight_mode();
     mode.targets = Some(Vec::new());
 
     let result = apply_mode_change(
         &mut owner,
-        mode,
-        false,
-        Some("/dev/cu.Bluetooth-Incoming-Port"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(crate::commands::test_pattern::TestPatternConfig {
+                kind: crate::commands::test_pattern::TestPatternKind::Solid { r: 255, g: 0, b: 0 },
+                brightness: 1.0,
+                speed: Default::default(),
+                display_aspect: 1.78,
+            }),
+            strips: strips_from(&registry, None).unwrap(),
+            ..ApplyRequest::unconnected(mode)
+        },
     );
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
@@ -623,15 +589,9 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
     };
     let mut trace = Vec::new();
 
-    let result = apply_mode_change(
+    let result = apply_mode_change_traced(
         &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM1"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
+        ApplyRequest::on_port(ambilight_mode(), "COM1"),
         Some(&mut trace),
     );
 
@@ -649,17 +609,7 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
 fn set_solid_applies_payload_and_marks_mode_active() {
     SOLID_OUTPUT_ATTEMPTS.store(0, Ordering::SeqCst);
     let mut owner = owner_with_fake_sender();
-    let result = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM4"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM4"));
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     assert_eq!(result.mode.kind, LightingModeKind::Solid);
@@ -678,17 +628,7 @@ fn ambilight_mode_attempts_to_send_at_least_one_frame() {
     AMBILIGHT_CAPTURE_ATTEMPTS.store(0, Ordering::SeqCst);
 
     let mut owner = owner_with_fake_sender();
-    let result = apply_mode_change(
-        &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM7"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM7"));
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
     thread::sleep(Duration::from_millis(20));
@@ -711,47 +651,17 @@ fn repeated_switches_keep_single_active_runtime() {
     let _guard = acquire_worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
-    let first = apply_mode_change(
-        &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM2"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    );
+    let first = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM2"));
     assert_eq!(first.mode.kind, LightingModeKind::Ambilight);
     wait_for_worker_count(1);
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), 1);
 
-    let second = apply_mode_change(
-        &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM2"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    );
+    let second = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM2"));
     assert_eq!(second.mode.kind, LightingModeKind::Ambilight);
     wait_for_worker_count(1);
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), 1);
 
-    let final_state = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM2"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let final_state = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM2"));
     assert_eq!(final_state.mode.kind, LightingModeKind::Solid);
     wait_for_worker_count(0);
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), 0);
@@ -769,17 +679,7 @@ fn solid_to_ambilight_to_solid_keeps_runtime_exclusive() {
     let mut owner = owner_with_fake_sender();
 
     // Solid #1
-    let s1 = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM-EX"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let s1 = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM-EX"));
     assert_eq!(s1.status.code, "SOLID_MODE_APPLIED");
     wait_for_worker_count(0);
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), 0);
@@ -789,14 +689,7 @@ fn solid_to_ambilight_to_solid_keeps_runtime_exclusive() {
     // immediately after the user picked Solid).
     let amb = apply_mode_change(
         &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM-EX"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(ambilight_mode(), "COM-EX"),
     );
     assert_eq!(amb.status.code, "AMBILIGHT_MODE_STARTED");
     wait_for_worker_count(1);
@@ -805,17 +698,7 @@ fn solid_to_ambilight_to_solid_keeps_runtime_exclusive() {
     // Solid #2 — final user intent. Must stop the ambilight worker
     // synchronously and leave zero active workers so the next packet
     // written to the LED bridge is the solid colour, not a stale frame.
-    let s2 = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM-EX"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let s2 = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM-EX"));
     assert_eq!(s2.status.code, "SOLID_MODE_APPLIED");
     assert_eq!(s2.mode.kind, LightingModeKind::Solid);
     wait_for_worker_count(0);
@@ -837,29 +720,9 @@ fn solid_to_ambilight_to_solid_keeps_runtime_exclusive() {
 #[test]
 fn disconnected_mode_change_keeps_existing_runtime_state() {
     let mut owner = owner_with_fake_sender();
-    let _ = apply_mode_change(
-        &mut owner,
-        solid_mode(),
-        true,
-        Some("COM3"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let _ = apply_mode_change(&mut owner, ApplyRequest::on_port(solid_mode(), "COM3"));
 
-    let denied = apply_mode_change(
-        &mut owner,
-        ambilight_mode(),
-        false,
-        None,
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    );
+    let denied = apply_mode_change(&mut owner, ApplyRequest::unconnected(ambilight_mode()));
 
     assert_eq!(denied.status.code, "DEVICE_NOT_CONNECTED");
     assert_eq!(denied.mode.kind, LightingModeKind::Solid);
@@ -869,17 +732,7 @@ fn disconnected_mode_change_keeps_existing_runtime_state() {
 fn ambilight_mode_reports_start_failure_when_capture_is_unavailable() {
     let mut owner = owner_with_unavailable_capture();
 
-    let failed = apply_mode_change(
-        &mut owner,
-        ambilight_mode(),
-        true,
-        Some("COM1"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    );
+    let failed = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM1"));
 
     assert_eq!(failed.status.code, "AMBILIGHT_MODE_START_FAILED");
     assert_eq!(
@@ -1016,14 +869,7 @@ fn ambilight_mode_with_30_led_calibration_emits_per_led_usb_packet() {
     let (mut owner, recorder) = owner_with_recording_sender_for_ambilight();
     let result = apply_mode_change(
         &mut owner,
-        ambilight_mode_with_calibration(30),
-        true,
-        Some("COM-AMB-30"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(ambilight_mode_with_calibration(30), "COM-AMB-30"),
     );
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
@@ -1093,17 +939,7 @@ fn apply_on(
     owner: &mut LightingRuntimeOwner,
     mode: LightingModeConfig,
 ) -> super::LightingModeCommandResult {
-    apply_mode_change(
-        owner,
-        mode,
-        true,
-        Some("COM-ORDER"),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    )
+    apply_mode_change(owner, ApplyRequest::on_port(mode, "COM-ORDER"))
 }
 
 #[test]
@@ -1245,17 +1081,7 @@ fn apply_driving(
     mode: LightingModeConfig,
     port: &str,
 ) -> super::LightingModeCommandResult {
-    apply_mode_change(
-        owner,
-        mode,
-        true,
-        Some(port),
-        None,
-        None,
-        Some(shared_runtime_telemetry()),
-        None,
-        None,
-    )
+    apply_mode_change(owner, ApplyRequest::on_port(mode, port))
 }
 
 // The driven output moved (the strip the worker wrote to left): a retune must start a worker on the
@@ -1330,19 +1156,9 @@ fn effect_mode(effect: super::EffectPayload) -> LightingModeConfig {
 }
 
 fn apply_effect(owner: &mut LightingRuntimeOwner, mode: LightingModeConfig) -> String {
-    apply_mode_change(
-        owner,
-        mode,
-        true,
-        Some("COM-EFFECT"),
-        None,
-        None,
-        Some(SharedRuntimeTelemetry::default()),
-        None,
-        None,
-    )
-    .status
-    .code
+    apply_mode_change(owner, ApplyRequest::on_port(mode, "COM-EFFECT"))
+        .status
+        .code
 }
 
 /// An effect runs on the Ambilight worker from its drawn frames — no capture,
@@ -1434,14 +1250,7 @@ fn an_effect_that_cannot_start_reports_its_own_failure() {
 
     let failed = apply_mode_change(
         &mut owner,
-        effect_mode(super::config::DEFAULT_EFFECT),
-        true,
-        Some("COM-EFFECT"),
-        None,
-        None,
-        Some(SharedRuntimeTelemetry::default()),
-        None,
-        None,
+        ApplyRequest::on_port(effect_mode(super::config::DEFAULT_EFFECT), "COM-EFFECT"),
     );
 
     assert_eq!(failed.status.code, "EFFECT_MODE_START_FAILED");

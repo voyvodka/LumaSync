@@ -15,7 +15,6 @@ use crate::commands::led_output::{
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::{decode_strip, PersistedShellState};
-use crate::commands::wled_sink::WledSinkConfig;
 use crate::models::led_strips::{LedStrip, StripTransport};
 
 /// One strip as the ambilight worker drives it: the output it writes, and what it needs to sample
@@ -183,37 +182,6 @@ impl StripSet {
             }
         }
         fan
-    }
-
-    /// The set a run with `plan` drives: this one when its primary is that plan, else the plan on
-    /// its own with no saved strip behind it — what a caller that names the output itself (a stop,
-    /// a test calling the transition directly) has always meant. Empty with no plan.
-    pub fn for_plan(&self, plan: Option<&UsbOutputPlan>) -> StripSet {
-        let Some(plan) = plan else {
-            return StripSet::default();
-        };
-        if self.primary() == Some(plan) {
-            return self.clone();
-        }
-        StripSet {
-            driven: vec![DrivenStrip {
-                output: plan.clone(),
-                strip_id: None,
-                saved: None,
-                correction: ColorCorrectionConfig::default(),
-            }],
-            left_out: Vec::new(),
-            primary_saved: None,
-        }
-    }
-
-    /// `apply_mode_change`'s three channel arguments.
-    pub fn plan_args(&self) -> (bool, Option<&str>, Option<WledSinkConfig>) {
-        match self.primary() {
-            Some(UsbOutputPlan::Serial(port)) => (true, Some(port.as_str()), None),
-            Some(UsbOutputPlan::Wled(config)) => (false, None, Some(*config)),
-            None => (false, None, None),
-        }
     }
 
     /// One line for the log: each driven output with its strip, then each strip left out and why.

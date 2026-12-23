@@ -2,7 +2,7 @@
 //! `apply_mode_change` under the runtime lock, the turn queue the async
 //! commands wait in.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
@@ -16,6 +16,7 @@ use super::config_check;
 use super::effect_source::worker_ambilight;
 use super::effects::EffectDraw;
 use super::hydrate::hydrate_mode_payload;
+use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink};
@@ -32,7 +33,7 @@ use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryState, SharedRuntimeTelemetry};
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
-use crate::commands::test_pattern::TestPatternLive;
+use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
 use crate::commands::wled_sink::WledSinkConfig;
 
 pub(super) fn command_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
@@ -67,29 +68,27 @@ pub(super) struct Outgoing {
 
 /// The strips an Ambilight run drives beside the mode's own, from the set the apply planned with:
 /// Ambilight on a serial strip only, and never for a test pattern, a preview scene or a latency
-/// run, which are the mode's strip's alone. An effect draws its first strip only until the engine
-/// draws per strip, and a WLED device beside another is left for when it can be switched off.
+/// run (`borrowed`), which are the mode's strip's alone. An effect draws its first strip only until
+/// the engine draws per strip, and a WLED device beside another is left for when it can be switched
+/// off.
 fn planned_extras(
-    owner: &LightingRuntimeOwner,
     strips: &StripSet,
     next: &LightingModeConfig,
     plan: Option<&UsbOutputPlan>,
-    is_test: bool,
+    borrowed: bool,
 ) -> Vec<ActiveStrip> {
     let fans_out = next.kind == LightingModeKind::Ambilight
-        && !is_test
-        && owner.preview.scene.is_none()
-        && owner.preview.latency_sink.is_none()
+        && !borrowed
         && matches!(plan, Some(UsbOutputPlan::Serial(_)));
     if !fans_out {
         return Vec::new();
     }
-    let set = strips.for_plan(plan);
-    let fan = set.fan_out();
-    fan.others
+    strips
+        .fan_out()
+        .others
         .iter()
         .filter_map(|&index| {
-            let strip = &set.driven[index];
+            let strip = &strips.driven[index];
             let setup = strip.saved.as_ref()?;
             if !matches!(strip.output, UsbOutputPlan::Serial(_)) {
                 return None;
@@ -114,9 +113,9 @@ pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) 
     let Some(running) = owner.active_usb_plan.as_ref() else {
         return true;
     };
-    let is_test = owner.preview.active_test_pattern.is_some();
+    let borrowed = owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some();
     strips.primary() == Some(running)
-        && planned_extras(owner, strips, &owner.active_mode, Some(running), is_test)
+        && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
             == owner.requested_extras
 }
 
@@ -264,58 +263,112 @@ pub(super) fn stop_previous(
     );
 }
 
-// Central state machine transition. 9-arg signature is retained to avoid
-// disturbing the many existing call sites (several of which live in
-// lib-tests that carry other outstanding compilation issues). Bundling
-// these into a struct is tracked as a follow-up refactor rather than part
-// of the clippy cleanup pass.
+/// Everything one mode apply depends on besides what runs. It has no `Default`, so a caller that
+/// leaves something out does not compile, rather than inheriting it from the apply before.
+pub(super) struct ApplyRequest {
+    pub(super) mode: LightingModeConfig,
+    /// The connected outputs with their saved setups; `primary` is what the "usb" channel writes.
+    pub(super) strips: StripSet,
+    /// The Hue runtime's live slot, whatever the mode's targets.
+    pub(super) hue_output: Option<Arc<HueOutputLive>>,
+    /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
+    /// settings.
+    pub(super) waive_hue_gate: bool,
+    /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
+    pub(super) test_pattern: Option<TestPatternConfig>,
+    pub(super) preview_scene: bool,
+    /// Where the latency scene's measurement goes.
+    pub(super) latency_sink: Option<LatencySink>,
+    pub(super) telemetry: SharedRuntimeTelemetry,
+    pub(super) twin_sink: Option<TwinFrameSink>,
+    /// The session's `twin_open` flag. Cloned into each worker so a twin
+    /// opened *after* the worker starts turns the feed on without a restart.
+    pub(super) preview_gate: Option<Arc<AtomicBool>>,
+}
+
+impl ApplyRequest {
+    /// Off, which reads none of the rest.
+    pub(super) fn off() -> Self {
+        Self {
+            mode: LightingModeConfig::default(),
+            strips: StripSet::default(),
+            hue_output: None,
+            waive_hue_gate: false,
+            test_pattern: None,
+            preview_scene: false,
+            latency_sink: None,
+            telemetry: SharedRuntimeTelemetry::default(),
+            twin_sink: None,
+            preview_gate: None,
+        }
+    }
+}
+
+/// What the state machine's own tests ask for: a mode on one output, and nothing else.
+#[cfg(test)]
+impl ApplyRequest {
+    pub(super) fn unconnected(mode: LightingModeConfig) -> Self {
+        Self {
+            mode,
+            ..Self::off()
+        }
+    }
+
+    pub(super) fn on_port(mode: LightingModeConfig, port: &str) -> Self {
+        Self::on(mode, UsbOutputPlan::Serial(port.to_string()))
+    }
+
+    pub(super) fn on(mode: LightingModeConfig, output: UsbOutputPlan) -> Self {
+        Self {
+            strips: super::strip_set::resolve_strips(&[], vec![output]),
+            ..Self::unconnected(mode)
+        }
+    }
+}
+
+pub(super) fn apply_mode_change(
+    owner: &mut LightingRuntimeOwner,
+    request: ApplyRequest,
+) -> LightingModeCommandResult {
+    apply_mode_change_traced(owner, request, None)
+}
+
 /// Wraps the mode change so the WLED length advisory is derived once, from the
 /// mode that actually took effect. Attaching it per success branch would mean
 /// every future branch has to remember to, and the ones that refuse a change
 /// must not carry it at all.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn apply_mode_change(
+pub(super) fn apply_mode_change_traced(
     owner: &mut LightingRuntimeOwner,
-    next_mode: LightingModeConfig,
-    device_connected: bool,
-    connected_port: Option<&str>,
-    wled_sink: Option<WledSinkConfig>,
-    hue_output: Option<Arc<HueOutputLive>>,
-    telemetry_snapshot: Option<SharedRuntimeTelemetry>,
-    twin_sink: Option<TwinFrameSink>,
+    request: ApplyRequest,
     trace: Option<&mut Vec<&'static str>>,
 ) -> LightingModeCommandResult {
-    let mut result = apply_mode_change_inner(
-        owner,
-        next_mode,
-        device_connected,
-        connected_port,
-        wled_sink,
-        hue_output,
-        telemetry_snapshot,
-        twin_sink,
-        trace,
-    );
+    let wled_sink = match request.strips.primary() {
+        Some(UsbOutputPlan::Wled(config)) => Some(*config),
+        _ => None,
+    };
+    let mut result = apply_mode_change_inner(owner, request, trace);
     result.wled_advisory = wled_frame_advisory(&result.mode, wled_sink.as_ref());
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_mode_change_inner(
     owner: &mut LightingRuntimeOwner,
-    next_mode: LightingModeConfig,
-    device_connected: bool,
-    connected_port: Option<&str>,
-    // Snapshot of `LocalOutputRegistry::wled_config()`. `Some` means a
-    // WLED device is the most recently connected "usb"-channel sink and
-    // takes priority over `connected_port` for this mode change.
-    wled_sink: Option<WledSinkConfig>,
-    hue_output: Option<Arc<HueOutputLive>>,
-    telemetry_snapshot: Option<SharedRuntimeTelemetry>,
-    twin_sink: Option<TwinFrameSink>,
+    request: ApplyRequest,
     trace: Option<&mut Vec<&'static str>>,
 ) -> LightingModeCommandResult {
-    let normalized_next = normalize_mode_config(next_mode);
+    let ApplyRequest {
+        mode,
+        strips,
+        hue_output,
+        waive_hue_gate,
+        test_pattern,
+        preview_scene,
+        latency_sink,
+        telemetry,
+        twin_sink,
+        preview_gate,
+    } = request;
+    let normalized_next = normalize_mode_config(mode);
 
     // Universal calibration diagnostic — dump the led_calibration shape
     // visible to apply_mode_change for both Solid and Ambilight. The
@@ -334,7 +387,7 @@ fn apply_mode_change_inner(
             .map(|c| c.total_leds as i32)
             .unwrap_or(-1),
         normalized_next.targets,
-        owner.strips.summary(),
+        strips.summary(),
     );
 
     // Checked under the runtime lock, which the quit's own stop also takes: a
@@ -380,25 +433,21 @@ fn apply_mode_change_inner(
     let hue_context = hue_output.as_ref().and_then(|live| live.current());
     // A synthetic test request (the LED preview) bypasses the device/Hue
     // gates so it can run preview-only (twin + edge stream) with no sink.
-    let is_test = owner.preview.pending_test_pattern.is_some();
+    let is_test = test_pattern.is_some();
 
-    // Resolve the "usb" channel once. A registered WLED sink takes priority
-    // over the serial-connection snapshot (see `UsbOutputPlan`). A serial plan
-    // needs a port that is connected now: a name alone was never admitted by
-    // `connect_serial_port`, and opening it would bypass the allowlist.
-    // See docs/architecture/device-output.md.
-    let serial_port = connected_port.filter(|_| device_connected);
-    let usb_plan: Option<UsbOutputPlan> = match wled_sink {
-        Some(cfg) => Some(UsbOutputPlan::Wled(cfg)),
-        None => serial_port.map(|p| UsbOutputPlan::Serial(p.to_string())),
-    };
+    // Resolve the "usb" channel once. A serial plan needs a port that is
+    // connected now: a name alone was never admitted by `connect_serial_port`,
+    // and opening it would bypass the allowlist. The set holds connected
+    // outputs only. See docs/architecture/device-output.md.
+    let usb_plan: Option<UsbOutputPlan> = strips.primary().cloned();
     let usb_available = usb_plan.is_some();
 
     // USB gate: only applies when USB is a required target.
     if normalized_next.kind != LightingModeKind::Off && needs_usb && !usb_available && !is_test {
         log::warn!(
-            "[apply_mode_change] gated DEVICE_NOT_CONNECTED — kind={:?} requested_targets={:?} device_connected={device_connected}",
-            normalized_next.kind, requested_targets,
+            "[apply_mode_change] gated DEVICE_NOT_CONNECTED — kind={:?} requested_targets={:?}",
+            normalized_next.kind,
+            requested_targets,
         );
         return make_result(
             owner.active_mode.clone(),
@@ -415,7 +464,7 @@ fn apply_mode_change_inner(
         && needs_hue
         && hue_context.is_none()
         && !is_test
-        && !owner.hue_gate_waived
+        && !waive_hue_gate
     {
         return make_result(
             owner.active_mode.clone(),
@@ -433,7 +482,7 @@ fn apply_mode_change_inner(
     // frame source re-reads each frame, so only the frame geometry forces a rebuild.
     // Without it every colour commit was a full worker teardown.
     let preview_retune = match (
-        owner.preview.pending_test_pattern.as_ref(),
+        test_pattern.as_ref(),
         owner.preview.active_test_pattern.as_ref(),
     ) {
         (None, None) => true,
@@ -451,13 +500,8 @@ fn apply_mode_change_inner(
     let next_usb_plan = usb_plan.clone().filter(|_| needs_usb);
     // The strips the next run would drive beside the mode's; a retune keeps the running worker
     // only when they are the ones it was asked for, in the same order.
-    let next_extras = planned_extras(
-        owner,
-        &owner.strips,
-        &normalized_next,
-        next_usb_plan.as_ref(),
-        is_test,
-    );
+    let borrowed = is_test || preview_scene || latency_sink.is_some();
+    let next_extras = planned_extras(&strips, &normalized_next, next_usb_plan.as_ref(), borrowed);
     let worker_kind = matches!(
         normalized_next.kind,
         LightingModeKind::Ambilight | LightingModeKind::Effect
@@ -468,8 +512,8 @@ fn apply_mode_change_inner(
         && next_usb_plan == owner.active_usb_plan
         && next_extras == owner.requested_extras
         && preview_retune
-        && owner.preview.scene.is_some() == owner.preview.scene_worker
-        && owner.preview.latency_sink.is_some() == owner.preview.latency_worker
+        && preview_scene == owner.preview.scene_worker
+        && latency_sink.is_some() == owner.preview.latency_worker
     {
         if let Some(live) = &owner.ambilight_live {
             let effect = normalized_next.effect.clone();
@@ -495,7 +539,7 @@ fn apply_mode_change_inner(
                 }
             }
             owner.active_mode = normalized_next;
-            if let Some(next) = owner.preview.pending_test_pattern.take() {
+            if let Some(next) = test_pattern {
                 if let Some(slot) = owner.preview.pattern_live.as_ref() {
                     let mut cell = slot.lock().unwrap_or_else(|err| err.into_inner());
                     *cell = TestPatternLive::from_config(&next);
@@ -685,12 +729,7 @@ fn apply_mode_change_inner(
                 .then(|| normalized_next.effect.clone().unwrap_or(DEFAULT_EFFECT));
             let effect_live = effect.clone().map(|effect| Arc::new(Mutex::new(effect)));
 
-            // Consume any pending synthetic-test request from the LED preview.
-            let test_pattern = if effect.is_some() {
-                None
-            } else {
-                owner.preview.pending_test_pattern.take()
-            };
+            let test_pattern = test_pattern.filter(|_| effect.is_none());
 
             let ambilight_cfg =
                 worker_ambilight(effect.as_ref(), normalized_next.ambilight.as_ref());
@@ -803,7 +842,7 @@ fn apply_mode_change_inner(
             let corrections = normalized_next.color_correction.clone().unwrap_or_default();
             let profile = normalized_next.firmware_profile.unwrap_or_default();
             let chip = normalized_next.chip_type.unwrap_or_default();
-            let preview_ctx = build_preview_emit_context(owner.preview.preview_gate.clone());
+            let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
             // The mode's strip first — the one the "usb" channel drives, or a layout sampled for
@@ -822,7 +861,7 @@ fn apply_mode_change_inner(
                 strips,
                 Arc::clone(&live_settings),
                 frame_source,
-                telemetry_snapshot.unwrap_or_default(),
+                telemetry,
                 hue_output,
                 twin_sink,
                 preview_ctx,
@@ -838,8 +877,8 @@ fn apply_mode_change_inner(
                     // A test pattern paints its frames too.
                     None => WorkerPacing {
                         synthetic: is_test,
-                        preview_scene: owner.preview.scene.is_some(),
-                        latency: owner.preview.latency_sink.clone(),
+                        preview_scene,
+                        latency: latency_sink.clone(),
                         ..WorkerPacing::live(capture_interval)
                     },
                 },
@@ -852,8 +891,8 @@ fn apply_mode_change_inner(
                     owner.active_mode = normalized_next;
                     owner.preview.active_test_pattern = test_pattern;
                     owner.preview.pattern_live = pattern_live;
-                    owner.preview.scene_worker = owner.preview.scene.is_some();
-                    owner.preview.latency_worker = owner.preview.latency_sink.is_some();
+                    owner.preview.scene_worker = preview_scene;
+                    owner.preview.latency_worker = latency_sink.is_some();
                     // What runs is what started: a strip beside the mode's that would not open is
                     // neither held nor recorded.
                     let started: Vec<&ActiveStrip> = next_extras
@@ -1022,40 +1061,30 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         info!("[set_lighting_mode] runtime lock waited {lock_ms}ms");
     }
 
-    let hue_output = Some(hue_output);
-
-    // The LED preview: clear any stale synthetic-test request, and wire the
-    // session's gate so a twin opened mid-run starts receiving without a
-    // worker restart.
-    owner.preview.pending_test_pattern = None;
-    owner.preview.preview_gate = Some(preview_session.twin_open());
     // Read BEFORE apply_mode_change clears it: a live mode change that
     // supersedes a test drops the mode the test would restore.
     let superseded_test = owner.preview.active_test_pattern.is_some();
-    // Before the apply, which reads it: the user's choice ends the scene and
-    // is not undone, so its worker is a plain one.
+    // The user's choice ends the scene and is not undone, so its worker is a
+    // plain one.
     let superseded_scene = owner.preview.scene.take().is_some();
     if superseded_scene {
         owner.preview.session_prior = None;
-        owner.preview.latency_sink = None;
     }
-    let twin_sink = Some(build_twin_sink(app));
-    let (device_connected, connected_port, wled_sink) = strips.plan_args();
-    owner.strips = strips.clone();
-
-    owner.hue_gate_waived = waive_hue_gate;
     let result = apply_mode_change(
         &mut owner,
-        payload,
-        device_connected,
-        connected_port,
-        wled_sink,
-        hue_output,
-        Some(telemetry_state.shared_snapshot()),
-        twin_sink,
-        None,
+        ApplyRequest {
+            mode: payload,
+            strips,
+            hue_output: Some(hue_output),
+            waive_hue_gate,
+            test_pattern: None,
+            preview_scene: false,
+            latency_sink: None,
+            telemetry: telemetry_state.shared_snapshot(),
+            twin_sink: Some(build_twin_sink(app)),
+            preview_gate: Some(preview_session.twin_open()),
+        },
     );
-    owner.hue_gate_waived = false;
     // In the same critical section as the change itself, so a late or racing
     // Stop cannot revive the pre-test mode over the user's new selection.
     if superseded_test {
@@ -1100,18 +1129,7 @@ pub fn stop_lighting_blocking<R: Runtime>(
         let superseded_test = owner.preview.active_test_pattern.is_some();
         let superseded_scene = owner.preview.scene.take().is_some();
         owner.preview.session_prior = None;
-        owner.preview.latency_sink = None;
-        let result = apply_mode_change(
-            &mut owner,
-            LightingModeConfig::default(),
-            true,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
         if superseded_test {

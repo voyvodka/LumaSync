@@ -405,7 +405,7 @@ restores the mode from the saved settings — and does nothing while Off.
   A move the new area refuses leaves Hue out with its reason and keeps the rest running; a Hue-only
   mode with nowhere left to run ends.
 - A refresh keeps Hue in a mode that already runs on it while the stream reconnects
-  (`hue_gate_waived` on the runtime owner, set for that one apply). The Hue gate used to refuse the
+  (`waive_hue_gate` on that apply's `ApplyRequest`). The Hue gate used to refuse the
   whole re-apply, so the strip beside a reconnecting stream ignored colour correction, colour order
   and display changes; the worker follows the live slot, so Hue picks the change up when it is back.
 
