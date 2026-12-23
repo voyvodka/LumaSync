@@ -373,7 +373,11 @@ and the view only moves a ghost (`RoomDropTarget.preview`): a build per pointer 
 carry's lift was made to avoid. The drag listens on the window, since the card goes with the drawer;
 it eats the one click the drag ends with, which on the plan's floor would deselect what just landed,
 and takes Escape in the capture phase, ahead of the editor's own. Strips and zones stay click-only:
-both are placed against a wall or a light, not on the floor. The drawer is its own chunk, fetched when
+both are placed against a wall or a light, not on the floor. On the plan a piece added by a press or
+duplicated lands with a small scale of its drawing alone, its box, frame and handles in place from the
+first frame; `useRoomMapObjects` names it (`addedId`) for the one commit that draws it, so a load, an
+undo, a template or a stage switch draws everything at once. A dropped card does not land again, and
+in 3D an added piece is simply there: only a template raises its pieces. The drawer is its own chunk, fetched when
 Add is reached, to keep the room map's chunk under its budget.
 
 **The View face selects lights, not furniture, and shares the selection with the plan.** The 3D

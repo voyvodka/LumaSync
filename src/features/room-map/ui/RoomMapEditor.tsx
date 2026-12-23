@@ -366,6 +366,7 @@ export function RoomMapEditor({
   const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
 
   const {
+    addedId,
     handleAddTv,
     handleAddFurniture,
     handleAddUsb,
@@ -919,6 +920,7 @@ export function RoomMapEditor({
                 placement={strip}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === usbStripObjectId(strip.stripId)}
+                added={addedId === usbStripObjectId(strip.stripId)}
                 zoom={zoom}
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
@@ -936,6 +938,7 @@ export function RoomMapEditor({
                 model={furnitureModels.get(f.id) ?? BOX_MODEL}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === furnitureObjectId(f.id)}
+                added={addedId === furnitureObjectId(f.id)}
                 grouped={grouped && groupSet.has(furnitureObjectId(f.id))}
                 onGroupDragMove={
                   grouped && groupSet.has(furnitureObjectId(f.id))
@@ -966,6 +969,7 @@ export function RoomMapEditor({
                 placement={config.tvAnchor}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
+                added={addedId === TV_ANCHOR_OBJECT_ID}
                 gridStepPx={gridStepPx}
                 snapEnabled={showGrid}
                 zoom={zoom}

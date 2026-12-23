@@ -1,0 +1,11 @@
+@layer components {
+  /* fill-box: a strip's drawing is a group in an svg as large as the plan. */
+  .landing {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: land var(--lm-dur-base) var(--lm-ease-land);
+  }
+  @keyframes land { from { transform: scale(0.85); opacity: 0; } }
+
+  :global(:root[data-reduced-motion]) .landing { animation: none; }
+}
