@@ -9,7 +9,9 @@ in `ci.yml` and `release.yml`, `force = true` in the repository's `.cargo/config
 `bundle.macOS.minimumSystemVersion`. `tauri build` exports the minimum system version (10.13 when
 unset) as a real env var, and a non-forced Cargo `[env]` entry loses to any pre-set value — each
 layer covers a build path another misses. Lowering it reintroduces the v1.5.2 launch crash — see
-*Resolved* below. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
+*Resolved* below. CI checks the linkage on the binary `tauri build` made for the launch smoke, the
+build that exports the variable; a separate `cargo build` for the check cost a second link and
+skipped that step. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
 `apple-metal`, whose Swift bridge needs the macOS 26 SDK at compile time; its `#available` guard
 keeps the binary runnable on 12.3.
 
