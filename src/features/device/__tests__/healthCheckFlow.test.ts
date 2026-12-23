@@ -172,6 +172,7 @@ describe("health check flow", () => {
     await controller.runHealthCheck();
 
     expect(emit).toHaveBeenCalledWith({
+      portName: "COM4",
       advertisedFirmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1,
       advertisedPixelLayout: FIRMWARE_PIXEL_LAYOUT.RGBW,
     });
@@ -202,6 +203,7 @@ describe("health check flow", () => {
     await controller.runHealthCheck();
 
     expect(emit).toHaveBeenCalledWith({
+      portName: "COM4",
       advertisedFirmwareProfile: undefined,
       advertisedPixelLayout: undefined,
     });
