@@ -39,8 +39,9 @@ count couples the test to how much async work has drained by then.
 ## The CI e2e job (`e2e-macos`)
 
 `.github/workflows/ci.yml`'s `e2e-macos` job runs the WDIO suite and the UI audit probe on
-`macos-latest`, on every PR and every push to `main` — the one OS the `embedded` WebDriver provider
-works on at all (`tauri-driver` is Windows+Linux only, see below). It exists specifically so nobody
+`macos-latest`, on every PR and every push to `main` — the one OS this suite has been run on (the
+`embedded` provider lists Windows and Linux too, but `wdio.conf.ts` and the probe's `/tmp` output
+have not been tried there). It exists specifically so nobody
 has to run this layer on a machine they are also using: a GitHub-hosted runner can never be occluded
 by other work, and its `shell-state.json` is always a fresh file the job's own run created, never a
 maintainer's real one.

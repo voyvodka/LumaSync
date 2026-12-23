@@ -36,9 +36,9 @@ The main window's orchestrator (`useLightingModeOrchestrator.ts`) is what is lef
 one: the notices and their timers, and the screen-recording preflight. The bare mode commands it
 replaced — `set_lighting_mode`, `stop_lighting`, `get_lighting_mode_status`, `stop_hue_stream` — are
 no longer registered; their Rust bodies are what the transaction calls, and the tests of the state
-machine under it call them directly. `set_hue_solid_color` is still registered, and its tests grant
-it to the test window, but no window is granted it: a window calling it would skip the ordering and
-the saving below.
+machine under it call them directly. `set_hue_solid_color` is gone altogether: Solid reaches
+Hue only through the transaction and `retune_lighting`, and `HueOutputLive` keeps its colour for the
+next stream (`hue.md`).
 
 ## Why it moved to Rust
 
@@ -401,7 +401,7 @@ restores the mode from the saved settings — and does nothing while Off.
   save keeps this fast path. A change to any other strip's switch, layout or hardware is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
-  edited without a restart. A transport change names nothing, as a saved port never did.
+  edited without a restart. A transport change names nothing, as a saved port never did, and neither does a name or colour-correction change there.
 - A saved `lastHueAreaId` that differs from the live stream's area moves the stream (phase 1 above).
   A move the new area refuses leaves Hue out with its reason and keeps the rest running; a Hue-only
   mode with nowhere left to run ends.
