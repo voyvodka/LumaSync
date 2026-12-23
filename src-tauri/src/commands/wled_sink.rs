@@ -298,7 +298,7 @@ impl LedSink for CorrectedWledSink {
 fn next_ddp_sequence(counter: &AtomicU8) -> u8 {
     let into_range = |value: u8| value.wrapping_sub(1) % 15 + 1;
     let used = counter
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             Some(into_range(value) % 15 + 1)
         })
         .unwrap_or(1);

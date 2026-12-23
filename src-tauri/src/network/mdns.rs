@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
-use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent};
+use mdns_sd::{instance_name_unescaped, ResolvedService, ServiceDaemon, ServiceEvent};
 
 /// Lightweight DTO returned by Hue mDNS browsing. Mirrors the cloud
 /// discovery output enough that `discover_hue_bridges` can dedupe by
@@ -276,6 +276,9 @@ pub(crate) fn parse_hue_service_info(info: ResolvedService) -> Option<MdnsBridge
                 .map(|v| v.to_string())
         })?;
 
+    // The full name keeps its DNS escapes ("Living\.Room"), so names come from here.
+    let instance = instance_name_unescaped(info.get_fullname());
+
     // TXT record key. Hue v2 bridges advertise `bridgeid=<UPPER_HEX>`.
     let txt_id = info
         .get_property("bridgeid")
@@ -283,17 +286,16 @@ pub(crate) fn parse_hue_service_info(info: ResolvedService) -> Option<MdnsBridge
         .filter(|s| !s.is_empty());
     let id = txt_id.map(|s| s.to_uppercase()).or_else(|| {
         // Fallback: derive an id from the instance name, e.g.
-        // "Hue Bridge - ABCDEF._hue._tcp.local." → "ABCDEF".
-        let full = info.get_fullname();
-        full.split('-')
+        // "Hue Bridge - ABCDEF" → "ABCDEF".
+        instance
+            .split('-')
             .next_back()
-            .map(|s| s.trim_end_matches("._hue._tcp.local.").to_uppercase())
+            .map(str::to_uppercase)
             .filter(|s| !s.is_empty())
     })?;
 
     let name = {
-        let raw = info.get_fullname();
-        let trimmed = raw.strip_suffix("._hue._tcp.local.").unwrap_or(raw).trim();
+        let trimmed = instance.trim();
         if trimmed.is_empty() {
             "Hue Bridge".to_string()
         } else {
@@ -338,15 +340,12 @@ pub(crate) fn parse_wled_service_info(info: ResolvedService) -> Option<MdnsWledC
         return None;
     }
     addresses.sort();
-    let full = info.get_fullname();
-    let name = full
-        .strip_suffix(".")
-        .unwrap_or(full)
-        .strip_suffix(WLED_SERVICE_TYPE.trim_end_matches('.'))
-        .map(|s| s.trim_end_matches('.').trim())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("WLED")
-        .to_string();
+    let instance = instance_name_unescaped(info.get_fullname());
+    let name = match instance.trim() {
+        "" => "WLED",
+        name => name,
+    }
+    .to_string();
     let mac = info
         .get_property("mac")
         .map(|p| p.val_str().to_string())
@@ -662,6 +661,31 @@ mod tests {
         assert_eq!(
             candidate.id, "AABBCCDDEEFF1122",
             "TXT bridgeid must be uppercased to match cloud-discovery dedup key"
+        );
+    }
+
+    #[test]
+    fn a_dotted_instance_name_is_shown_without_its_dns_escapes() {
+        let hue = make_hue_service(
+            "Living.Room - ABCDEF",
+            "bridge.local.",
+            Ipv4Addr::new(10, 0, 0, 5),
+            txt_with_bridgeid("001788FFFE001234"),
+        );
+        assert_eq!(
+            parse_hue_service_info(hue).expect("hue candidate").name,
+            "Living.Room - ABCDEF"
+        );
+
+        let wled = make_service_with_type(
+            WLED_SERVICE_TYPE,
+            "Desk.Left",
+            "wled.local.",
+            Ipv4Addr::new(10, 0, 0, 6),
+        );
+        assert_eq!(
+            parse_wled_service_info(wled).expect("wled candidate").name,
+            "Desk.Left"
         );
     }
 
