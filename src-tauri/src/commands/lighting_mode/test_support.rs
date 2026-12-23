@@ -191,6 +191,28 @@ impl AmbilightFrameSource for StillFrame {
     }
 }
 
+/// Hands out one frame — a worker never starts without its warm-up — then
+/// whatever `then` does on every call after it: an error, or a panic.
+pub(super) struct ServesOnce {
+    frame: Option<Arc<CapturedFrame>>,
+    then: fn() -> AmbilightCaptureError,
+}
+
+impl ServesOnce {
+    pub(super) fn new(frame: CapturedFrame, then: fn() -> AmbilightCaptureError) -> Self {
+        Self {
+            frame: Some(Arc::new(frame)),
+            then,
+        }
+    }
+}
+
+impl AmbilightFrameSource for ServesOnce {
+    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        self.frame.take().ok_or_else(self.then)
+    }
+}
+
 /// A push source, as ScreenCaptureKit and WGC are: the test publishes into its
 /// slot, or fails it, from outside the worker. Counts the worker's reads.
 pub(super) struct PushSource {

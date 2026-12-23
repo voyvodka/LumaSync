@@ -19,7 +19,7 @@ use super::sampling::{
 };
 use super::smoothing::{alpha_for_interval, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
-use super::test_support::PushSource;
+use super::test_support::{PushSource, ServesOnce};
 use super::usb_output::UsbOutputPlan;
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::*;
@@ -2150,29 +2150,12 @@ fn a_steady_effect_step_allocates_nothing() {
     }
 }
 
-/// Hands out one frame for the warm-up, then panics inside the worker's loop.
-struct PanickingFrameSource {
-    frame: Arc<CapturedFrame>,
-    served: bool,
-}
-
-impl AmbilightFrameSource for PanickingFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        if self.served {
-            panic!("frame source broke mid-run");
-        }
-        self.served = true;
-        Ok(Arc::clone(&self.frame))
-    }
-}
-
 #[test]
 fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
     let _guard = WORKER_TEST_GUARD
         .lock()
         .unwrap_or_else(|err| err.into_inner());
     let before = ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst);
-    let frames = scene_frames(FRAME_W, FRAME_H, 1);
     let live = live_settings();
     let room = RoomGeometryLive::new(None);
     let served = Arc::new(AtomicU32::new(0));
@@ -2187,10 +2170,9 @@ fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
             color_order: None,
         }],
         Arc::clone(&live),
-        Box::new(PanickingFrameSource {
-            frame: Arc::clone(&frames[0]),
-            served: false,
-        }),
+        Box::new(ServesOnce::new(scene_frame(FRAME_W, FRAME_H, 0), || {
+            panic!("frame source broke mid-run")
+        })),
         SharedRuntimeTelemetry::default(),
         None,
         None,
