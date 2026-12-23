@@ -195,7 +195,10 @@ flagged as a key auto-repeat, fold into one undo step, and their save waits unti
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider and wheel, and the on-canvas LED count use it. A pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
-and calls back once, on release. Undo can remove the selected object, so the reducer drops a
+and calls back once, on release. On release the object drops that position before it calls back, and is
+drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
+unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
+room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
 selection that no longer resolves. History is snapshots, so undoing past an `adopt` also takes the
 adopted change back; the adopts that exist are rare and re-run on the next bridge read.
 

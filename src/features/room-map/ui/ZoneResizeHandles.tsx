@@ -41,7 +41,11 @@ export function ZoneResizeHandles({
         press.next = resizeZoneRect(press.start, press.handle, dx / scale, dy / scale, widthM, depthM, heightM);
         press.paint(press.next);
       },
-      drop: (_travel, press) => onResize(zone.id, rectToZone(press.next, widthM, depthM, heightM)),
+      drop: (_travel, press) => {
+        // First, or a resize the map refuses stays drawn: React rewrites only a style that changed.
+        press.restore();
+        onResize(zone.id, rectToZone(press.next, widthM, depthM, heightM));
+      },
       cancel: (press, carried) => {
         if (carried) press.restore();
       },
