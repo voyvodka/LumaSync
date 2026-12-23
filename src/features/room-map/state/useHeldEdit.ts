@@ -1,0 +1,30 @@
+import { useState } from "react";
+
+/** A field or slider dragged across: each step is shown without being saved, and release saves once. */
+export function useHeldEdit<T extends object>({
+  preview,
+  same,
+  commit,
+}: {
+  /** Shows the value without saving it, `null` the stored one; false when nothing can show it. */
+  preview: (next: T | null) => boolean;
+  /** Whether the held value is the stored one, so release has nothing to save. */
+  same: (held: T) => boolean;
+  commit: (held: T) => void;
+}) {
+  const [held, setHeld] = useState<T | null>(null);
+  /** False when the value could not be shown held: the caller saves the step instead. */
+  const hold = (next: T) => {
+    if (!preview(next)) return false;
+    setHeld(next);
+    return true;
+  };
+  // Saved, the preview stays until the room is built with it: putting it back first flashed the old value.
+  const release = () => {
+    if (!held) return;
+    setHeld(null);
+    if (same(held)) preview(null);
+    else commit(held);
+  };
+  return { held, hold, release };
+}

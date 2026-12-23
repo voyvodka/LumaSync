@@ -36,8 +36,7 @@ export function createAutoReconnectOnInit(
 
   const tryAutoReconnect = async (targetPort: string, origin: ReconnectOrigin = "boot"): Promise<string | null> => {
     if (store.isDisposed()) return null;
-    // Don't fight an active operation (manual connect, recovery, health
-    // check). The auto-reconnect call is best-effort housekeeping.
+    // Don't fight an active operation (manual connect, health check). The auto-reconnect call is best-effort housekeeping.
     if (store.getState().activeOperation !== DEVICE_OPERATION.IDLE) return null;
 
     // Make sure the port is actually present right now. We already ran

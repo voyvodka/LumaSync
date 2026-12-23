@@ -296,7 +296,6 @@ export const hueHandlers = {
     if (hue.streaming) {
       return {
         active: true,
-        lastSolidColor: null,
         status: runtimeStatus(
           HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE,
           HUE_RUNTIME_STATES.RUNNING,
@@ -309,7 +308,6 @@ export const hueHandlers = {
     if (hue.stopped && !hue.reachable) {
       return {
         active: false,
-        lastSolidColor: null,
         status: runtimeStatus(
           HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
           HUE_RUNTIME_STATES.IDLE,
@@ -323,7 +321,7 @@ export const hueHandlers = {
       });
     }
     if (!hue.reachable || !hue.credentialValid) {
-      return { active: false, status: currentRuntime(), lastSolidColor: null };
+      return { active: false, status: currentRuntime() };
     }
     // `start_with_evidence` fails its strict gate on a held area with the same
     // `details` shape Rust builds (see `CONFIG_NOT_READY_GATE_BLOCKED` in
@@ -331,7 +329,6 @@ export const hueHandlers = {
     if (activeStreamerHeld(hue)) {
       return {
         active: false,
-        lastSolidColor: null,
         status: {
           ...runtimeStatus(
             HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
@@ -347,7 +344,7 @@ export const hueHandlers = {
       w.hue.everActive = true;
       w.hue.stopped = false;
     });
-    return { active: true, status: currentRuntime(), lastSolidColor: null };
+    return { active: true, status: currentRuntime() };
   },
 
   [HUE_COMMANDS.RESTART_STREAM]: () => {
@@ -359,13 +356,12 @@ export const hueHandlers = {
         w.hue.totalReconnects += 1;
       }
     });
-    return { active: getWorld().hue.streaming, status: currentRuntime(), lastSolidColor: null };
+    return { active: getWorld().hue.streaming, status: currentRuntime() };
   },
 
   [HUE_COMMANDS.GET_STREAM_STATUS]: () => ({
     active: getWorld().hue.streaming,
     status: currentRuntime(),
-    lastSolidColor: null,
   }),
 
   /**
@@ -469,22 +465,6 @@ export const hueHandlers = {
     if (!hue.credentialValid) return status(HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED, "Key rejected");
     return status(HUE_IDENTIFY_STATUS.OK, "The light blinks once.");
   },
-
-  [HUE_COMMANDS.SET_SOLID_COLOR]: () => {
-    const { hue } = getWorld();
-    if (hue.channels.length === 0) {
-      return {
-        active: hue.streaming,
-        lastSolidColor: null,
-        status: runtimeStatus(
-          HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
-          HUE_RUNTIME_STATES.IDLE,
-          "No lights in the area",
-        ),
-      };
-    }
-    return { active: hue.streaming, status: currentRuntime(), lastSolidColor: null };
-  },
 } satisfies TypedHandlers;
 
 /**
@@ -498,5 +478,5 @@ export function stopHueStream(): HueRuntimeCommandResult {
     w.hue.streaming = false;
     w.hue.stopped = true;
   });
-  return { active: false, status: currentRuntime(), lastSolidColor: null };
+  return { active: false, status: currentRuntime() };
 }

@@ -3,34 +3,8 @@ import type enDevice from "@/locales/en/device";
 
 const device: Catalogue<typeof enDevice> = {
   status: {
-    idleTitle: "Bağlı şerit yok",
-    idleBody: "Aşağıdaki denetleyicinde Bağlan'a bas.",
-    noPortsTitle: "USB denetleyici bulunamadı",
-    noPortsBody: "LED denetleyicini tak, sonra Yeniden tara'ya bas.",
-    noSupportedTitle: "Desteklenen denetleyici bulunamadı",
-    noSupportedBody: "Burada bulunan portlar LED süremez. LumaSync; CH340, CH341, CP2102, CP2104, FTDI FT232R/FT232H, PL2303 yongalı USB denetleyicilerle veya bir Arduino Uno ile çalışır.",
-    scanningTitle: "Seri portlar yenileniyor",
-    scanningBody: "Tarama arkada çalışırken mevcut liste ekranda kalır.",
-    reconnectingTitle: "Son cihazına yeniden bağlanılıyor",
-    reconnectingBody: "Otomatik kurtarma kısa aralıklarla deniyor. İstediğin an Bağlan'a kendin basabilirsin.",
-    connectingTitle: "Bağlanıyor",
-    connectingBody: "{{port}} açılıyor ve denetleyici kontrol ediliyor. Birkaç saniye sürer.",
-    connectedTitle: "Bağlantı kuruldu",
-    connectedBody: "{{port}} üzerinden bağlandı. LumaSync sonraki açılışta ona yeniden bağlanır.",
-    missingTitle: "Önceki seçili port kayıp",
-    missingBody: "Önceki seçimin artık görünmüyor. Yeni bir port seçip tekrar dene.",
     errorTitle: "Bağlantı denemesi başarısız",
-    errorBody: "Bağlantı tamamlanamadı. Yeniden tara ve Bağlan'a tekrar bas.",
-    hints: {
-      selectedPortMissing: "Başka bir port seçip Bağlan'ı tekrar dene.",
-      refreshRateLimited: "Biraz bekleyip tekrar dene.",
-      recoveryInProgress: "İstediğin an bir portta Bağlan'a kendin basabilirsin.",
-      recoveryCancelled: "Otomatik yeniden bağlanma durdu; bunun yerine seçtiğin port kullanılıyor.",
-      recoveryTimedOut: "Yeniden tara, sonra denetleyicinde Bağlan'a bas.",
-      healthCheckInProgress: "Görünürlük, destek ve bağlantı durumu doğrulanıyor.",
-      healthCheckPassed: "Tüm doğrulama adımları başarıyla tamamlandı.",
-      healthCheckFailed: "Yeniden tara, başka bir port seç ve tekrar dene.",
-    },
+    errorBody: "Bağlantı tamamlanamadı. Tekrar dene.",
   },
   strip: {
     color: {
@@ -100,6 +74,7 @@ const device: Catalogue<typeof enDevice> = {
       no: "Hayır",
       notSent: "Yanıp söndürme şeride değil, yalnızca önizlemeye gitti. Şeridi bağlayıp tekrar dene.",
       failed: "Yanıp söndürme başlayamadı. Hiçbir şey değişmedi.",
+      stopFailed: "Yanıp söndürme durdurulamadı; şerit hâlâ yanıyor olabilir. Durdurmak için modu Kapalı'ya al.",
       help: {
         title: "Kontrol edilecekler, en olasıdan başlayarak:",
         ground: "Şeridin kendi 5 V güç kaynağı var ve bu kaynağın eksisi denetleyicinin eksisine bağlı.",
@@ -150,19 +125,9 @@ const device: Catalogue<typeof enDevice> = {
     hardwareFailed: "Değişiklik kaydedilmedi; şerit önceki ayarında kalıyor.",
     disconnectFailed: "Şeridin bağlantısı kesilmedi: çalışan mod onu bırakmadı.",
   },
-  outputStatus: {
-    DISCONNECTED: {
-      label: "Bağlantı kesildi",
-      hint: "LumaSync artık bu şeride göndermiyor. Yeniden kullanmak için Bağlan'a bas.",
-    },
-  },
   healthCheck: {
-    inProgressTitle: "Sağlık kontrolü sürüyor",
-    inProgressBody: "Görünürlük, destek durumu ve bağlantı doğrulanıyor.",
-    passTitle: "Sağlık kontrolü geçti",
-    passBody: "Seçili port için tüm kurulum kontrolleri başarıyla geçti.",
     failTitle: "Sağlık kontrolü başarısız",
-    failBody: "Aşağıdaki başarısız adıma bak, sonra yeniden tara, başka bir port seç veya tekrar dene.",
+    failBody: "Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
     serialHealthCodes: {
       SERIAL_HEALTH_OK: {
         label: "El sıkışması başarılı",
@@ -190,7 +155,7 @@ const device: Catalogue<typeof enDevice> = {
       },
       LIST_PORTS_FAILED: {
         label: "Seri portlar okunamadı",
-        hint: "Sistem port listesini döndürmedi. Yeniden tara ve portları başka bir uygulamanın tutmadığını kontrol et.",
+        hint: "Sistem port listesini döndürmedi. Portları başka bir uygulamanın tutmadığını kontrol edip tekrar dene.",
       },
       PORT_VISIBLE: {
         label: "Port bulundu",
@@ -198,7 +163,7 @@ const device: Catalogue<typeof enDevice> = {
       },
       PORT_NOT_FOUND: {
         label: "Port bulunamadı",
-        hint: "Seçili port listelenmiyor. Kabloyu kontrol et, sonra yeniden tara.",
+        hint: "Seçili port listelenmiyor. Kabloyu kontrol edip yeniden tak.",
       },
       PORT_SUPPORTED: {
         label: "Desteklenen adaptör",
@@ -214,7 +179,7 @@ const device: Catalogue<typeof enDevice> = {
       },
       CONNECT_FAILED: {
         label: "Port açılamadı",
-        hint: "Yeniden tara, kabloyu yeniden tak ve tekrar dene.",
+        hint: "Kabloyu yeniden tak ve tekrar dene.",
       },
       CONNECT_INVALID_INPUT: {
         label: "Port ayarları reddedildi",
@@ -287,7 +252,7 @@ const device: Catalogue<typeof enDevice> = {
         browseOk: "Arama bitti.",
         browseUnsupported: "Bu bilgisayar ağda cihaz arayamıyor. Adresi elle gir.",
         browseFailed: "Ağda cihaz araması başlamadı.",
-        forgetOk: "Cihaz unutuldu. Kullanmak için yeniden tara.",
+        forgetOk: "Cihaz unutuldu. Kullanmak için yeniden ekle.",
         forgetFailed: "Cihaz unutulamadı. Unut'u tekrar dene.",
       },
     },

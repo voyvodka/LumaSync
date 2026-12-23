@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeHex, parseHex, rgbToHex } from "../color";
+import { parseHex, rgbToHex } from "../color";
 
 describe("rgbToHex", () => {
   it("formats a triplet as lowercase `#rrggbb`", () => {
@@ -48,17 +48,5 @@ describe("parseHex", () => {
       const rgb = { r: v, g: 255 - v, b: (v * 7) % 256 };
       expect(parseHex(rgbToHex(rgb))).toEqual(rgb);
     }
-  });
-});
-
-describe("normalizeHex", () => {
-  it("returns the canonical lowercase `#rrggbb`", () => {
-    expect(normalizeHex("A8AD4C")).toBe("#a8ad4c");
-    expect(normalizeHex(" #A8AD4C ")).toBe("#a8ad4c");
-  });
-
-  it("returns null for anything parseHex rejects", () => {
-    expect(normalizeHex("#abc")).toBeNull();
-    expect(normalizeHex("zzzzzz")).toBeNull();
   });
 });

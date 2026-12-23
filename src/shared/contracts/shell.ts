@@ -718,7 +718,7 @@ export const UI_MODE_MIN_SIZES: Readonly<Record<UIMode, { width: number; height:
 
 /**
  * Canonical identifiers for every global keyboard shortcut the shell wires
- * up. Consumers (`useGlobalKeybinds`, `StatusBar`, `LightsSection`) import
+ * up. Consumers (`useGlobalKeybinds`, `ModeStrip`, `HelpRows`) import
  * from this registry instead of hardcoding `⌥1` / `Alt+1` strings, so a
  * badge rendered in the UI is always backed by a real keydown handler.
  *

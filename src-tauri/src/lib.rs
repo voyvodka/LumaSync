@@ -79,8 +79,8 @@ use commands::device_connection::{
 };
 use commands::displays::list_displays;
 use commands::hue::commands::{
-    get_hue_area_channels, get_hue_stream_status, restart_hue_stream, set_hue_solid_color,
-    simulate_hue_fault, start_hue_stream,
+    get_hue_area_channels, get_hue_stream_status, restart_hue_stream, simulate_hue_fault,
+    start_hue_stream,
 };
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
@@ -942,7 +942,6 @@ pub fn run() {
             check_hue_stream_readiness,
             start_hue_stream,
             restart_hue_stream,
-            set_hue_solid_color,
             get_hue_stream_status,
             get_hue_area_channels,
             get_runtime_telemetry,

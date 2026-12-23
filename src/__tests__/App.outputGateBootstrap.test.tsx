@@ -55,14 +55,23 @@ vi.mock("../features/updater/useAutoUpdater", () => ({
 
 let shellState: Partial<ShellState> = {};
 
+// The store under `shellStore`; `windowLifecycle` re-exports it to App, so both mocks share it.
+function fakeShellStore() {
+  return {
+    loadShellState: () => Promise.resolve(structuredClone(shellState)),
+    saveShellState: (patch: Partial<ShellState>) => {
+      shellState = { ...shellState, ...structuredClone(patch) };
+      return Promise.resolve();
+    },
+    onShellStateSaved: () => () => {},
+  };
+}
+
+vi.mock("../features/persistence/windowShellState", () => fakeShellStore());
+
 vi.mock("../features/shell/windowLifecycle", () => ({
-  loadShellState: () => Promise.resolve(structuredClone(shellState)),
-  saveShellState: (patch: Partial<ShellState>) => {
-    shellState = { ...shellState, ...structuredClone(patch) };
-    return Promise.resolve();
-  },
+  ...fakeShellStore(),
   initWindowLifecycle: () => Promise.resolve(),
-  onShellStateSaved: () => () => {},
   resizeToMode: () => Promise.resolve(),
 }));
 

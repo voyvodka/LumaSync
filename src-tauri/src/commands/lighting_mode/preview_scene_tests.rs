@@ -330,7 +330,6 @@ fn the_latency_scene_measures_on_an_unsmoothed_worker_of_its_own() {
     let state = rig.state();
     {
         let owner = state.runtime.lock().unwrap();
-        assert!(owner.preview.latency_sink.is_some());
         assert!(
             owner.preview.latency_worker,
             "the switch rebuilt the worker"
@@ -342,7 +341,6 @@ fn the_latency_scene_measures_on_an_unsmoothed_worker_of_its_own() {
 
     start(&rig, SceneKind::Sunset);
     let owner = state.runtime.lock().unwrap();
-    assert!(owner.preview.latency_sink.is_none());
     assert!(!owner.preview.latency_worker);
 }
 

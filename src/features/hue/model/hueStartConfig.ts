@@ -1,5 +1,4 @@
-// Shell-state → `startHue` projection plus the code predicates that read its
-// answer. Together because every call site uses them in the same breath.
+// Shell-state → Hue start config projection, and the predicate that reads a stop's answer.
 
 import {
   HUE_CREDENTIAL_BACKENDS,
@@ -20,10 +19,6 @@ export interface HueStartConfig {
   username: string;
   clientKey: string;
   areaId: string;
-  /** The user's placements for the area. Derived here and nowhere else — the
-   * region-override field this replaced was wired only on the Devices surface,
-   * so it silently never rode the paths users actually start modes from. */
-  channelPlacements?: HueChannelPlacementOverride[];
 }
 
 /** The area's placements as the wire shape: resolved to world space (a
@@ -62,7 +57,6 @@ export function toHueStartConfig(state: {
   hueClientKey?: string;
   credentialStorageBackend?: HueCredentialBackend;
   lastHueAreaId?: string;
-  roomMap?: RoomMapConfig;
 }): HueStartConfig | null {
   const bridgeIp = state.lastHueBridge?.ip?.trim();
   const username = state.hueAppKey?.trim() ?? "";
@@ -73,18 +67,10 @@ export function toHueStartConfig(state: {
   const paired =
     !!username || state.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
   if (!bridgeIp || !areaId || !paired) return null;
-  return {
-    bridgeIp,
-    username,
-    clientKey,
-    areaId,
-    channelPlacements: toChannelPlacements(state.roomMap, areaId),
-  };
+  return { bridgeIp, username, clientKey, areaId };
 }
 
-/** Stored blindly, a fresh object restarts every effect keyed on the config.
- * `channelPlacements` is excluded on purpose: comparing it would make each drag
- * an identity change and tear the DTLS stream down mid-edit. */
+/** Stored blindly, a fresh object restarts every effect keyed on the config. */
 export function isSameHueStartConfig(
   a: HueStartConfig | null,
   b: HueStartConfig | null,
@@ -96,16 +82,6 @@ export function isSameHueStartConfig(
     a.username === b.username &&
     a.clientKey === b.clientKey &&
     a.areaId === b.areaId
-  );
-}
-
-/** All four codes that mean "the stream is up, or on its way up". */
-export function isHueStartCodeOk(code: string): boolean {
-  return (
-    code === HUE_RUNTIME_STATUS.STREAM_RUNNING ||
-    code === HUE_RUNTIME_STATUS.STREAM_RUNNING_DTLS ||
-    code === HUE_RUNTIME_STATUS.STREAM_STARTING ||
-    code === HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE
   );
 }
 

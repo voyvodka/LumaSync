@@ -22,9 +22,9 @@ use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
-    apply_mode_change, blank_usb_after_off, note_applied_mode, run_mode_transition,
+    apply_mode_change, blank_usb_after_off, note_applied_mode, run_mode_transition, ApplyRequest,
 };
-use crate::commands::hue::state_store::{snapshot_hue_output_context, HueRuntimeStateStore};
+use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
@@ -88,7 +88,9 @@ pub fn start_scene_lighting<R: Runtime>(
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
-    let hue_up = snapshot_hue_output_context(hue_runtime_state.inner())?
+    let hue_up = hue_runtime_state
+        .output_live()
+        .current()
         .is_some_and(|context| !context.channels.is_empty());
     let targets = scene_targets(
         &runtime_state.outputs.intent().targets,
@@ -116,7 +118,6 @@ pub fn start_scene_lighting<R: Runtime>(
     }
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<PreviewSessionState>();
-    let (device_connected, connected_port, wled_sink) = strips.plan_args();
 
     runtime_state.tuning.close_blocking();
     let (result, failed_prior) = {
@@ -136,26 +137,25 @@ pub fn start_scene_lighting<R: Runtime>(
             }
         }
         owner.preview.scene = Some(kind);
-        owner.preview.latency_sink = measuring.then(|| latency_sink(app));
-        owner.preview.pending_test_pattern = None;
-        owner.preview.preview_gate = Some(preview_session.twin_open());
-        owner.strips = strips.clone();
         let result = apply_mode_change(
             &mut owner,
-            config,
-            device_connected,
-            connected_port,
-            wled_sink,
-            Some(hue_runtime_state.output_live()),
-            Some(telemetry_state.shared_snapshot()),
-            Some(build_twin_sink(app)),
-            None,
+            ApplyRequest {
+                mode: config,
+                strips,
+                hue_output: Some(hue_runtime_state.output_live()),
+                waive_hue_gate: false,
+                test_pattern: None,
+                preview_scene: true,
+                latency_sink: measuring.then(|| latency_sink(app)),
+                telemetry: telemetry_state.shared_snapshot(),
+                twin_sink: Some(build_twin_sink(app)),
+                preview_gate: Some(preview_session.twin_open()),
+            },
         );
         if is_ambilight_start_ok(&result.status.code) {
             (result, None)
         } else {
             owner.preview.scene = None;
-            owner.preview.latency_sink = None;
             let prior = owner.preview.session_prior.take();
             (result, Some(prior))
         }
@@ -197,7 +197,6 @@ pub fn stop_scene_lighting<R: Runtime>(app: &AppHandle<R>) -> Result<SceneRestor
         if owner.preview.scene.take().is_none() {
             return Ok(SceneRestore::NotRunning);
         }
-        owner.preview.latency_sink = None;
         owner.preview.session_prior.take()
     };
     restore_interrupted(app, prior)

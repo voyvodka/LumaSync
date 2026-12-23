@@ -576,6 +576,103 @@ fn a_strips_save_that_changes_the_chip_re_applies_the_mode() {
     });
 }
 
+const SECOND_PORT: &str = "COM-B";
+
+fn layout_of(top: u16) -> serde_json::Value {
+    let mut layout = super::calibration_for_tests();
+    layout["counts"]["top"] = json!(top);
+    layout["totalLeds"] = json!(top + 29);
+    layout
+}
+
+/// Two saved strips, the primary on the rig's port and one on `SECOND_PORT`.
+fn two_strips(primary: serde_json::Value, second: serde_json::Value) -> serde_json::Value {
+    let mut strips = strip(primary, super::TEST_PORT, None);
+    let mut other = strip(second, SECOND_PORT, None);
+    other[0]["id"] = json!("strip-2");
+    strips
+        .as_array_mut()
+        .unwrap()
+        .push(other.as_array_mut().unwrap().remove(0));
+    strips
+}
+
+/// Ambilight on two connected strips of 59 and 49 LEDs.
+fn running_on_two_strips() -> Rig {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": two_strips(layout_of(30), layout_of(20)) }),
+        ..RigSetup::default()
+    });
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests(SECOND_PORT, true, 0);
+    running(&rig, ambilight(), &["usb"]);
+    assert_eq!(driven_lengths(&rig), vec![59, 49]);
+    rig
+}
+
+fn driven_lengths(rig: &Rig) -> Vec<usize> {
+    let state = rig.state();
+    let owner = state.lock_owner_recovered();
+    owner.active_strips.iter().map(|s| s.led_count).collect()
+}
+
+/// Only the primary strip's fields were read from a strips save, so an edit of
+/// the other one waited for the next mode change.
+#[test]
+fn a_save_of_the_second_strips_setup_reaches_the_running_mode_once() {
+    let rig = running_on_two_strips();
+
+    save_strips_as_window(&rig, two_strips(layout_of(30), layout_of(21)));
+
+    wait_until("the second strip kept its old layout", || {
+        driven_lengths(&rig) == [59, 50]
+    });
+    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE * 2);
+    assert_eq!(mode_applies(&rig), 1, "{:?}", rig.log.events());
+
+    let mut switched_off = two_strips(layout_of(30), layout_of(21));
+    switched_off[1]["enabled"] = json!(false);
+    save_strips_as_window(&rig, switched_off);
+
+    wait_until("the strip switched off is still driven", || {
+        driven_lengths(&rig) == [59]
+    });
+}
+
+#[test]
+fn a_primary_layout_save_beside_a_second_strip_keeps_the_calibration_fast_path() {
+    let rig = running_on_two_strips();
+    // Back where it started before the edit settles: the layout is named, and is what runs.
+    save_strips_as_window(&rig, two_strips(layout_of(31), layout_of(20)));
+    save_strips_as_window(&rig, two_strips(layout_of(30), layout_of(20)));
+    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE * 2);
+    assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
+
+    save_strips_as_window(&rig, two_strips(layout_of(31), layout_of(20)));
+
+    wait_until("the primary's layout never reached the mode", || {
+        driven_lengths(&rig) == [60, 49]
+    });
+}
+
+#[test]
+fn a_save_of_a_second_strip_the_mode_does_not_drive_re_applies_nothing() {
+    let rig = running_on_two_strips();
+    let mut third = two_strips(layout_of(30), layout_of(20));
+    let mut unplugged = strip(layout_of(10), "COM-C", None);
+    unplugged[0]["id"] = json!("strip-3");
+    third
+        .as_array_mut()
+        .unwrap()
+        .push(unplugged.as_array_mut().unwrap().remove(0));
+
+    save_strips_as_window(&rig, third);
+
+    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE * 2);
+    assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
+}
+
 #[test]
 fn a_led_layout_save_leaves_a_mode_off_the_strip_alone() {
     let rig = Rig::new(RigSetup::default());

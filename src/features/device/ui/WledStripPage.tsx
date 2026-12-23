@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip, StripTransport } from "@/shared/contracts/strips";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { Menu } from "@/shared/ui/Menu/Menu";
@@ -12,7 +13,7 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
-import { useStripUnlit, type FlashOutcome } from "../state/stripFlash";
+import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
@@ -86,7 +87,8 @@ export function WledStripPage({
       setCheck({ status: (await checkBridge(device)).status, at: Date.now() });
     } catch (error) {
       console.error("[LumaSync] checking the WLED device failed:", error);
-      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: String(error), details: null }, at: Date.now() });
+      const reason = parseCommandError(error).message;
+      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: reason, details: reason }, at: Date.now() });
     } finally {
       setChecking(false);
     }
@@ -177,7 +179,7 @@ export function WledStripPage({
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
-                  {t(flashProblem === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed")}
+                  {t(FLASH_PROBLEM_KEYS[flashProblem])}
                 </RowNote>
               ) : null}
             </Reveal>

@@ -18,7 +18,6 @@ export function DockSlider({
   ariaValueText,
   disabled = false,
   width,
-  note,
   className,
   testId,
 }: {
@@ -38,8 +37,6 @@ export function DockSlider({
   disabled?: boolean;
   /** A fixed width, so the track never grows or shrinks with what shares its row. */
   width?: number;
-  /** A short line under the track, as a limit on its range. */
-  note?: string;
   className?: string;
   testId?: string;
 }) {
@@ -48,7 +45,7 @@ export function DockSlider({
     <label
       className={cx(styles.slider, disabled && styles.disabled, className)}
       style={width ? { flex: `0 1 ${width}px` } : undefined}
-      title={note ? `${label} · ${note}` : label}
+      title={label}
     >
       {prefix !== undefined && (
         <span className={styles.prefix} aria-hidden="true">
@@ -79,11 +76,6 @@ export function DockSlider({
       <span className={styles.readout} aria-hidden="true">
         {readout}
       </span>
-      {note && (
-        <span className={styles.note} aria-hidden="true">
-          {note}
-        </span>
-      )}
     </label>
   );
 }

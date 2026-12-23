@@ -32,7 +32,6 @@ const idle: HueRuntimeStatusView = {
 function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,

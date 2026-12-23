@@ -7,7 +7,7 @@
 import { getCurrentWindow, availableMonitors, PhysicalPosition } from "@tauri-apps/api/window";
 import { UI_MODE_SIZES, type ShellState } from "@/shared/contracts/shell";
 import { clamp } from "@/shared/lib/math";
-import { loadShellState, saveShellState } from "./windowShellState";
+import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
 // ---------------------------------------------------------------------------
 // Monitor bounds guard

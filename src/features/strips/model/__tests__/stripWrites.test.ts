@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COLOR_CORRECTION, type WledUdpSinkConfig } from "@/shared/contracts/device";
 import { DEFAULT_SHELL_STATE, type ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { withColorCorrection, withHardwareOf, withLayoutOf, withoutStrip, withoutWledDevice, withSerialTransport, withStripHardware, withStripLayout, withStripName, withWledSink, withWledTransport } from "../stripWrites";
+import { withColorCorrection, withHardwareOf, withLayoutOf, withoutStrip, withoutWledDevice, withSerialTransport, withStripLayout, withStripName, withWledSink, withWledTransport } from "../stripWrites";
 
 const SINK: WledUdpSinkConfig = { ip: "10.0.0.5", port: 4048, ledCount: 60, protocol: "ddp" };
 const LAYOUT = { totalLeds: 60 } as never;
@@ -42,19 +42,15 @@ describe("the first strip a write creates", () => {
 describe("the strip a write lands on", () => {
   it("is the first enabled one, else the first", () => {
     const both = state({ ledStrips: [strip("a", { enabled: false }), strip("b")] });
-    expect(withStripHardware(both, { chipType: "sk6812-rgbw" }).ledStrips?.[1]?.hardware).toEqual({
-      chipType: "sk6812-rgbw",
-    });
+    expect(withStripLayout(both, LAYOUT).ledStrips?.[1]?.layout).toBe(LAYOUT);
 
     const none = state({ ledStrips: [strip("a", { enabled: false })] });
-    expect(withStripHardware(none, { chipType: "sk6812-rgbw" }).ledStrips?.[0]?.hardware).toEqual({
-      chipType: "sk6812-rgbw",
-    });
+    expect(withStripLayout(none, LAYOUT).ledStrips?.[0]?.layout).toBe(LAYOUT);
   });
 
   it("clears a hardware field set to undefined and keeps the rest", () => {
     const current = state({ ledStrips: [strip("a", { hardware: { chipType: "sk6812-rgbw", colorOrder: "grb" } })] });
-    expect(withStripHardware(current, { colorOrder: undefined }).ledStrips?.[0]?.hardware).toEqual({
+    expect(withHardwareOf(current, "a", { colorOrder: undefined })?.ledStrips?.[0]?.hardware).toEqual({
       chipType: "sk6812-rgbw",
     });
   });

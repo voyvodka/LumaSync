@@ -1,4 +1,3 @@
-import type { TranslationKey } from "@/features/i18n/catalogue";
 import type {
   DeviceOperation,
   DeviceStatus,
@@ -24,8 +23,6 @@ export interface DeviceStatusCard {
   message: string;
   /** Backend text (an OS error, a port name): shown verbatim, never translated. */
   details?: string;
-  /** Advice this controller minted itself; rendered through i18n, and wins over `details`. */
-  detailsKey?: TranslationKey;
 }
 
 export interface DeviceConnectionControllerState {
@@ -37,7 +34,6 @@ export interface DeviceConnectionControllerState {
   statusCard: DeviceStatusCard | null;
   isScanning: boolean;
   isConnecting: boolean;
-  isReconnecting: boolean;
   isHealthChecking: boolean;
   activeOperation: DeviceOperation;
   latestHealthCheck: HealthCheckView | null;
@@ -56,14 +52,7 @@ export interface DeviceConnectionControllerDeps {
   runSerialHealthCheck?: (portName: string) => Promise<HealthCheckResult>;
   persistLastSuccessfulPort: (portName: string) => Promise<void>;
   initialLastSuccessfulPort?: string;
-  refreshMinIntervalMs?: number;
   now?: () => number;
-  scheduleTimeout?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
-  clearScheduledTimeout?: (timer: ReturnType<typeof setTimeout>) => void;
-  recoveryFastDelayMs?: number;
-  recoveryRetryDelayMs?: number;
-  recoveryMaxAttempts?: number;
-  refreshVisibleWaitMs?: number;
   /**
    * Bug 10A — when `true`, `initialize()` will attempt a one-shot
    * `connectSerialPort(initialLastSuccessfulPort)` if Rust reports
@@ -104,7 +93,6 @@ export interface DeviceConnectionController {
   getState: () => DeviceConnectionControllerState;
   subscribe: (listener: Listener) => () => void;
   initialize: () => Promise<void>;
-  refreshPorts: () => Promise<void>;
   selectPort: (portName: string | null) => void;
   /** `true` only when this call left the port connected. */
   connectSelectedPort: () => Promise<boolean>;

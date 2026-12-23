@@ -8,8 +8,8 @@ import styles from "./FurnitureObject.module.css";
 import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
-import { clampInsideRoom, resizeFromHandle, snapToStep } from "../../model/pieceGeometry";
-import { markDragging, stillAClick, useEscapeCancels } from "./dragIntent";
+import { dragTargetOf, resizeFromHandle } from "../../model/pieceGeometry";
+import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
@@ -80,13 +80,6 @@ export const FurnitureObject = memo(function FurnitureObject({
     setLocal({ x: placement.x, y: placement.y, w: placement.width, h: placement.height, r: placement.rotation ?? 0 });
   }
 
-  const dragRef = useRef<{ active: boolean; startClientX: number; startClientY: number; startX: number; startY: number }>({
-    active: false,
-    startClientX: 0,
-    startClientY: 0,
-    startX: 0,
-    startY: 0,
-  });
   const gestureStart = useRef(local);
   const latest = useRef(local);
   latest.current = local;
@@ -95,74 +88,46 @@ export const FurnitureObject = memo(function FurnitureObject({
   const gridStepM = gridStepPx / pxPerMeter;
   const room = { width: roomWidth, depth: roomDepth };
 
-  const pieceRef = useRef<HTMLDivElement | null>(null);
-  useEscapeCancels(
-    () => dragRef.current.active,
-    () => finishDrag(null),
-  );
-
-  /** Where a drag puts the piece: inside the room, on the guide it meets, else on the grid (⌥ free). */
-  const dragTarget = (clientX: number, clientY: number, free: boolean) => {
+  /** Where a carried piece is, from where it stood at the press. */
+  const dragTarget = (from: { x: number; y: number }, { dx, dy, altKey }: DragTravel) => {
     const ppm = pxPerMeter * zoom;
-    const d = dragRef.current;
-    const raw = clampInsideRoom(
-      { x: d.startX + (clientX - d.startClientX) / ppm, y: d.startY + (clientY - d.startClientY) / ppm, w: local.w, h: local.h, r: local.r },
-      room,
-    );
-    const snap = onSnapDragMove?.(furnitureObjectId(placement.id), raw.x, raw.y, local.w, local.h, { r: local.r, free }) ?? null;
-    if (free) return raw;
-    // A grid line catches only as close as a guide does; snapping to every step jumped half a metre.
-    const reach = SNAP_ENGAGE_PX / ppm;
-    const soft = (value: number) => {
-      if (!snapEnabled || gridStepM <= 0) return value;
-      const onLine = snapToStep(value, gridStepM);
-      return Math.abs(onLine - value) <= reach ? onLine : value;
-    };
-    // Per axis: a guide wins where it caught, a nearby grid line holds the other.
-    const x = snap?.snapX ?? soft(raw.x);
-    const y = snap?.snapY ?? soft(raw.y);
-    return clampInsideRoom({ x, y, w: local.w, h: local.h, r: local.r }, room);
+    return dragTargetOf({ x: from.x + dx / ppm, y: from.y + dy / ppm, w: local.w, h: local.h, r: local.r }, room, {
+      meet: (at) => onSnapDragMove?.(furnitureObjectId(placement.id), at.x, at.y, at.w, at.h, { r: at.r, free: altKey }) ?? null,
+      gridStep: snapEnabled ? gridStepM : 0,
+      reach: SNAP_ENGAGE_PX / ppm,
+      free: altKey,
+    });
   };
+
+  const drag = usePointerDrag<{ x: number; y: number }>({
+    move: (travel, from) => {
+      const next = dragTarget(from, travel);
+      setLocal((current) => ({ ...current, x: next.x, y: next.y }));
+      onGroupDragMove?.(next.x - from.x, next.y - from.y);
+    },
+    drop: (travel, from) => {
+      const next = dragTarget(from, travel);
+      onSnapDragEnd?.();
+      if (onGroupDragEnd) {
+        onGroupDragEnd(next.x - from.x, next.y - from.y);
+        return;
+      }
+      const x = Math.round(next.x * 100) / 100;
+      const y = Math.round(next.y * 100) / 100;
+      if (x !== placement.x || y !== placement.y) onChange({ ...placement, x, y });
+    },
+    cancel: () => {
+      onSnapDragEnd?.();
+      setLocal((current) => ({ ...current, x: placement.x, y: placement.y }));
+      onGroupDragEnd?.(0, 0);
+    },
+  });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (panMode) return; // Let event bubble up for canvas pan
     onSelect(placement.id, e.shiftKey);
     if (placement.locked || e.shiftKey) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { active: true, startClientX: e.clientX, startClientY: e.clientY, startX: local.x, startY: local.y };
-    pieceRef.current = e.currentTarget;
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    if (stillAClick(pieceRef.current, dragRef.current.startClientX, dragRef.current.startClientY, e.clientX, e.clientY)) return;
-    markDragging(pieceRef.current, true);
-    const next = dragTarget(e.clientX, e.clientY, e.altKey);
-    setLocal((current) => ({ ...current, x: next.x, y: next.y }));
-    onGroupDragMove?.(next.x - dragRef.current.startX, next.y - dragRef.current.startY);
-  };
-
-  const finishDrag = (commit: { clientX: number; clientY: number; free: boolean } | null) => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    const carried = !!pieceRef.current?.hasAttribute("data-dragging");
-    markDragging(pieceRef.current, false);
-    const d = dragRef.current;
-    if (commit === null || !carried) {
-      onSnapDragEnd?.();
-      setLocal((current) => ({ ...current, x: placement.x, y: placement.y }));
-      onGroupDragEnd?.(0, 0);
-      return;
-    }
-    const next = dragTarget(commit.clientX, commit.clientY, commit.free);
-    onSnapDragEnd?.();
-    if (onGroupDragEnd) {
-      onGroupDragEnd(next.x - d.startX, next.y - d.startY);
-      return;
-    }
-    const x = Math.round(next.x * 100) / 100;
-    const y = Math.round(next.y * 100) / 100;
-    if (x !== placement.x || y !== placement.y) onChange({ ...placement, x, y });
+    drag.start(e, { x: local.x, y: local.y });
   };
 
   const handleResizeStart = () => {
@@ -212,10 +177,7 @@ export const FurnitureObject = memo(function FurnitureObject({
         data-outside={outside || undefined}
         style={{ ...px, transform: `rotate(${local.r}deg)` }}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => finishDrag({ clientX: e.clientX, clientY: e.clientY, free: e.altKey })}
-        onPointerCancel={() => finishDrag(null)}
-        onLostPointerCapture={() => finishDrag(null)}
+        {...drag.bind}
       >
         <FurnitureGlyph model={model} colours={furnitureColours(placement, model)} width={local.w} depth={local.h} />
         {selected ? null : (

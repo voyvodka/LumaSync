@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
-import { HUE_SOLID_COLOR_STATUS } from "@/shared/contracts/hue";
+import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 

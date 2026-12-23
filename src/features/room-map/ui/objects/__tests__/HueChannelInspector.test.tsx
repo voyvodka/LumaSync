@@ -13,7 +13,7 @@ const FIXTURE_LOCALES: Record<string, string> = {
   "roomMap:inspector.hueHeightCeiling": "ceiling level",
   "roomMap:inspector.hueHeightValueText": "{{metres}} m — {{label}}",
   "roomMap:inspector.hueHeightReadout": "{{metres}} m",
-  "roomMap:inspector.hueHeightZoneShort": "zone: {{min}}–{{max}} m",
+  "roomMap:inspector.hueHeightZoneLimit": "{{name}}: {{min}}–{{max}} m",
 };
 
 vi.mock("react-i18next", () => ({
@@ -204,7 +204,34 @@ describe("HueChannelInspector height inside a zone", () => {
     const slider = screen.getByRole("slider");
     expect(slider.getAttribute("aria-valuemin")).toBe("-0.5");
     expect(slider.getAttribute("aria-valuemax")).toBe("0.5");
-    expect(screen.getByText("zone: 0.63–1.88 m")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "common:hintFor" }));
+    expect(screen.getByText("Sofa: 0.63–1.88 m")).toBeInTheDocument();
+  });
+
+  it("keeps the ⓘ's place when nothing limits the height, so no column moves", () => {
+    const columns = (heightRange: { min: number; max: number; zone: typeof zone }) => {
+      render(
+        <HueChannelInspector
+          channel={channel}
+          zones={[]}
+          worldZ={0}
+          heightRange={heightRange}
+          roomHeightMeters={2.5}
+          world={{ x: 0, y: 0 }}
+          roomWidthMeters={5}
+          roomDepthMeters={4}
+          onMove={vi.fn<(x: number, y: number) => void>()}
+          onHeightChange={vi.fn<(worldZ: number) => void>()}
+          onRename={vi.fn<(label: string) => void>()}
+          onToggleLock={vi.fn<() => void>()}
+          onClose={vi.fn<() => void>()}
+        />,
+      );
+      const count = screen.getByRole("slider").closest("label")!.parentElement!.children.length;
+      cleanup();
+      return count;
+    };
+    expect(columns({ min: -0.5, max: 0.5, zone })).toBe(columns({ min: -1, max: 1, zone }));
   });
 
   it("shows no limit for a zone as tall as the room", () => {
@@ -225,7 +252,7 @@ describe("HueChannelInspector height inside a zone", () => {
         onClose={vi.fn<() => void>()}
       />,
     );
-    expect(screen.queryByText(/^zone:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "common:hintFor" })).toBeNull();
   });
 });
 
@@ -412,9 +439,20 @@ describe("HueChannelInspector model and facing", () => {
     expect((screen.getByLabelText("roomMap:inspector.hueFacingLabel") as HTMLInputElement).disabled).toBe(false);
   });
 
-  it("says what Auto means under the model list, with no separate ⓘ", () => {
+  // A tooltip reaches the pointer only; the ⓘ is a button the keys reach too.
+  it("explains the facing behind a focusable ⓘ, on or off", () => {
+    for (const [fixture, text] of [["playBar", "roomMap:inspector.hueFacingInfo"], ["floorLamp", "roomMap:inspector.hueFacingNone"]] as const) {
+      renderModel({}, fixture);
+      const tip = screen.getByRole("button", { name: "common:hintFor" });
+      expect(tip).not.toBeDisabled();
+      fireEvent.click(tip);
+      expect(screen.getByText(text)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("says what Auto means under the model list", () => {
     renderModel({}, "playBar");
-    expect(screen.queryByRole("button", { name: "common:hintFor" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector.modelLabel/ }));
     expect(screen.getByText("roomMap:inspector.hueModelInfo")).toBeInTheDocument();
   });
@@ -555,6 +593,13 @@ describe("HueChannelInspector standing on a piece", () => {
     renderSeat(0.8 / 2.5 * 2 - 1);
     expect(parts()).toEqual(offered);
     expect(offered.flex).toBe("0 1 176px");
+  });
+
+  // Two links shared one slot, and both were cut short.
+  it("offers a spot over a piece the piece only, not the ceiling too", () => {
+    renderSeat(-1, { fixture: "spot" });
+    expect(screen.getByText("roomMap:inspector.hueSeatOn")).toBeInTheDocument();
+    expect(screen.queryByText("roomMap:inspector.hueHang")).toBeNull();
   });
 
   it("offers no piece to stand a pendant or a ceiling light on", () => {

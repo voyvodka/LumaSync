@@ -706,3 +706,54 @@ describe("HueChannelOverlay — lit lights", () => {
     expect(container.querySelector('[data-object-id="hue-0"]')).not.toHaveAttribute("data-lit");
   });
 });
+
+describe("HueChannelOverlay — a stored map with a field missing", () => {
+  it("colours a zone that stores no colour by its place in the list, as the dock does", () => {
+    const { borderColor: _colour, ...bare } = { ...ZONE, id: "zone-2" };
+    const { container } = render(
+      <HueChannelOverlay
+        channels={[{ ...CHANNEL_IN_ZONE, zoneId: "zone-2" }]}
+        pxPerMeter={80}
+        roomWidthM={5}
+        roomDepthM={4}
+        roomHeightM={2.5}
+        selectedId={null}
+        onSelect={() => {}}
+        onChange={() => {}}
+        activeHueZone={bare}
+        allHueZones={[ZONE, bare]}
+      />,
+    );
+    const marker = container.querySelector<HTMLElement>('[data-zone-center-id="zone-2"]')!;
+    expect(marker.style.background).toBe("var(--lm-zone-2)");
+    const dot = container.querySelector<HTMLElement>('[data-zone-channel-id="zone-2"] [role="button"]')!;
+    expect(dot.style.boxShadow).toContain("var(--lm-zone-2)");
+  });
+
+  it("drags a bound light with no relative position by its own, and makes none up", () => {
+    const onChange = vi.fn<(updated: HueChannelPlacement) => void>();
+    const { zoneRelativePosition: _rel, ...bare } = { ...CHANNEL_IN_ZONE, z: 0.8 };
+    const { container } = render(
+      <HueChannelOverlay
+        channels={[bare]}
+        pxPerMeter={80}
+        roomWidthM={5}
+        roomDepthM={4}
+        roomHeightM={2.5}
+        selectedId={null}
+        onSelect={() => {}}
+        onChange={onChange}
+        allHueZones={[ZONE]}
+      />,
+    );
+    const dot = container.querySelector<HTMLDivElement>('[role="button"]')!;
+    fireEvent.pointerDown(dot, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(dot, { clientX: 108, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(dot, { clientX: 108, clientY: 100, pointerId: 1 });
+
+    const updated = onChange.mock.calls[0]![0];
+    expect(updated).not.toHaveProperty("zoneRelativePosition");
+    expect(updated).toMatchObject({ zoneId: "zone-1", z: 0.8 });
+    expect(updated.x).toBeCloseTo(0.14, 10);
+  });
+});

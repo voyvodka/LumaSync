@@ -73,7 +73,6 @@ function Harness() {
   const runtime = useHueRuntimeStatus({ bridge, credentials, areaId: "area-1", onError: () => {} });
   const noop = async () => {};
   const hue: UseHueOnboardingResult = {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,

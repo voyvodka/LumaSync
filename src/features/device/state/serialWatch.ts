@@ -27,8 +27,8 @@ export interface SerialWatchFollower {
  * Follows the Rust serial port watcher. Every controller keeps its port list and connection in step;
  * only the one that `reconnectOnReplug` brings the saved port back when it reappears — once, and once
  * more on a transient failure, never on `CONNECT_REPLUG_REQUIRED` (re-opening a wedged driver is what
- * wedges it). A lost strip is the registry's to say (the follower applies it); the ports are applied
- * here, not through a refresh, whose missing-port path would start auto-recovery in every mount at once.
+ * wedges it). A lost strip is the registry's to say (the follower applies it); only the port list is
+ * applied here.
  */
 export function createSerialWatchFollower(
   store: ConnectionStore,
@@ -92,8 +92,7 @@ export function createSerialWatchFollower(
           if (disposed) stop();
           else unlisten = stop;
         })
-        // Without the listener the controller still works as it did before the watcher: an unplug
-        // is noticed on a failed write or a Rescan.
+        // Without the listener an unplug is still noticed on a failed write.
         .catch((error: unknown) => {
           console.error("[LumaSync] listening for serial port changes failed:", error);
         });

@@ -124,15 +124,20 @@ pub(super) async fn lease_release<R: Runtime>(
     if state.outputs.owner() != HueOwner::Lease {
         return Ok(());
     }
-    let result = driver
-        .stop(
-            HueRuntimeTriggerSource::ModeControl,
-            HueLightsAfterStop::Restore,
-        )
-        .await;
-    state.outputs.set_owner(HueOwner::Nobody);
-    if result.status.code != "HUE_STREAM_STOPPED" {
-        outcome.stop_failed.push(OutputTarget::Hue);
-    }
+    stop_hue_stream(
+        state,
+        driver,
+        HueRuntimeTriggerSource::ModeControl,
+        HueLightsAfterStop::Restore,
+        outcome,
+    )
+    .await;
+    let hue_live = driver.output_live().current().is_some();
+    let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
+    state.snapshot.publish(app, |snapshot| {
+        // The published mode, not the running one: a test pattern publishes nothing.
+        let mode = snapshot.mode.clone();
+        snapshot.set_running(&mode, hue_live, hue_unconfirmed);
+    });
     Ok(())
 }

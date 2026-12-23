@@ -19,7 +19,6 @@ import { primaryStripOf, savedSerialPort } from "@/features/strips/model/stripSe
 
 export interface UseDeviceConnectionResult extends DeviceConnectionControllerState {
   isConnected: boolean;
-  refreshPorts: () => Promise<void>;
   selectPort: (portName: string | null) => void;
   connectSelectedPort: () => Promise<boolean>;
   runHealthCheck: () => Promise<void>;
@@ -141,9 +140,6 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
     };
   }, [initialStore, initialLastSuccessfulPort, ownsReconnects]);
 
-  const refreshPorts = useCallback(async () => {
-    await controllerRef.current?.refreshPorts();
-  }, []);
   const selectPort = useCallback((portName: string | null) => {
     controllerRef.current?.selectPort(portName);
   }, []);
@@ -158,7 +154,6 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
   return {
     ...state,
     isConnected: Boolean(state.connectedPort),
-    refreshPorts,
     selectPort,
     connectSelectedPort,
     runHealthCheck,

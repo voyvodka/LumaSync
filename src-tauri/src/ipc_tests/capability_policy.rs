@@ -200,10 +200,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("download_and_install_update", MAIN_ONLY),
     // Registered, but nothing in the frontend calls it.
     ("request_notification_permission", NO_WINDOW),
-    // The last bare Hue command the lighting transaction replaced. Still
-    // registered, and its tests grant it; a window calling it would skip the
-    // transaction's ordering and saving.
-    ("set_hue_solid_color", NO_WINDOW),
     // Read by the health monitor in Rust; its test grants it.
     ("get_hue_stream_status", NO_WINDOW),
     // The local-output registry: the main window follows it and lets a strip go.

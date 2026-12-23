@@ -28,7 +28,6 @@ export const HUE_COMMANDS = {
   CHECK_STREAM_READINESS: "check_hue_stream_readiness",
   START_STREAM: "start_hue_stream",
   RESTART_STREAM: "restart_hue_stream",
-  SET_SOLID_COLOR: "set_hue_solid_color",
   GET_STREAM_STATUS: "get_hue_stream_status",
   GET_AREA_CHANNELS: "get_hue_area_channels",
   UPDATE_CHANNEL_POSITIONS: "update_hue_channel_positions",
@@ -54,8 +53,7 @@ export type HueCommandId = (typeof HUE_COMMANDS)[keyof typeof HUE_COMMANDS];
  * A short-lived generic `ZONE_COMMANDS` map was rolled back to this
  * Hue-only `HUE_ZONE_COMMANDS` when zones became Hue-only.
  * The map is owned by `roomMap.ts` (zones are persisted on
- * `RoomMapConfig`); the alias here keeps existing imports
- * (`LightsSection`, `RoomMapEditor`) working without source churn.
+ * `RoomMapConfig`); this is an alias of it.
  */
 export const HUE_ZONE_COMMANDS = ROOM_MAP_HUE_ZONE_COMMANDS;
 
@@ -284,15 +282,13 @@ export type HueRuntimeStatusCode =
 /** Exactly what `state_store.rs::status_with` puts on `HueRuntimeStatus.code`.
  * The three excluded members do have producers, but on *other* status shapes:
  * the two `CHANNEL_POSITIONS_*` on the writeback status, `AUTH_INVALID_RE_PAIR_REQUIRED`
- * on the onboarding one. Solid-colour codes share this shape via `set_hue_solid_color`. */
-export type HueRuntimeWireStatusCode =
-  | Exclude<
-      HueRuntimeStatusCode,
-      | typeof HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
-      | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED
-      | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_FAILED
-    >
-  | HueSolidColorStatusCode;
+ * on the onboarding one. */
+export type HueRuntimeWireStatusCode = Exclude<
+  HueRuntimeStatusCode,
+  | typeof HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
+  | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED
+  | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_FAILED
+>;
 
 /**
  * Sentinel inside `HueStreamReadiness.reasons`, which otherwise holds English
@@ -304,19 +300,10 @@ export const HUE_READINESS_REASON = {
 
 export type HueReadinessReason =
   (typeof HUE_READINESS_REASON)[keyof typeof HUE_READINESS_REASON];
-/**
- * `set_hue_solid_color` codes. Only `APPLIED` reached a sender; the rest are
- * queued for replay by `flush_pending_solid_color` and must be surfaced.
- */
-export const HUE_SOLID_COLOR_STATUS = {
-  APPLIED: "HUE_COLOR_APPLIED",
-  QUEUED_PENDING_STREAM: "HUE_COLOR_QUEUED_PENDING_STREAM",
-  APPLY_SKIPPED: "HUE_COLOR_APPLY_SKIPPED",
-  APPLY_SKIPPED_NO_LIGHTS: "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
+/** Why a Solid colour reached no light: the `details` of `SOLID_MODE_HUE_OUTPUT_SKIPPED`. */
+export const HUE_SOLID_SKIP_REASON = {
+  NO_LIGHTS: "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
 } as const;
-
-export type HueSolidColorStatusCode =
-  (typeof HUE_SOLID_COLOR_STATUS)[keyof typeof HUE_SOLID_COLOR_STATUS];
 
 /** `get_hue_area_channels` codes. Its own family, not a reuse of
  * `HUE_AREA_LIST_*` — that one answers "which areas exist", and a shared code
@@ -406,17 +393,6 @@ export type HueChannelWritebackStatusCode =
   | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED;
 
 export type HueChannelWritebackStatus = CommandStatusOf<HueChannelWritebackStatusCode>;
-
-/**
- * True when the bridge did NOT receive the colour — the picker swatch and the
- * bulbs disagree, so the caller must surface a notice.
- */
-export function isHueSolidColorUnapplied(code: string): boolean {
-  return (
-    code === HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED ||
-    code === HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS
-  );
-}
 
 /** `forget_hue_bridge` codes. */
 export const HUE_FORGET_STATUS = {
@@ -816,20 +792,10 @@ export interface HueStreamReadinessResponse {
 // Runtime command responses — mirrors of `hue/state_store.rs`
 // ---------------------------------------------------------------------------
 
-/** Last solid colour applied (or pending) on the Hue lights. */
-export interface HueSolidColorSnapshot {
-  r: number;
-  g: number;
-  b: number;
-  brightness: number;
-}
-
-/** `start_hue_stream`, `restart_hue_stream`, `set_hue_solid_color` and
- * `get_hue_stream_status`. */
+/** `start_hue_stream`, `restart_hue_stream` and `get_hue_stream_status`. */
 export interface HueRuntimeCommandResult {
   active: boolean;
   status: HueRuntimeStatus;
-  lastSolidColor: HueSolidColorSnapshot | null;
 }
 
 /** The `request` of `start_hue_stream` / `restart_hue_stream`. */
@@ -841,13 +807,4 @@ export interface StartHueStreamRequest {
   triggerSource: HueRuntimeTriggerSource;
   /** The user's own placements for the area, addressed by the bridge's channel id. */
   channelPlacements?: HueChannelPlacementOverride[];
-}
-
-/** The `request` of `set_hue_solid_color`. */
-export interface SetHueSolidColorRequest {
-  r: number;
-  g: number;
-  b: number;
-  brightness?: number;
-  triggerSource: HueRuntimeTriggerSource;
 }

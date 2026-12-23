@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
-import { buildDeviceStatusCard } from "../deviceStatusCard";
+import { codedFailureCopy } from "../deviceStatusCard";
 import { wledStatusKey } from "../model/wledStatus";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import styles from "./StripPage.module.css";
@@ -25,17 +25,12 @@ interface CodedFailure {
  */
 export function CodedNote({ failure, testId }: { failure: CodedFailure; testId?: string }) {
   const { t } = useTranslation();
-  const card = buildDeviceStatusCard({
-    status: "error",
-    statusCard: { variant: "error", code: failure.code, message: failure.message, details: failure.details ?? undefined },
-    connectedPort: null,
-  });
+  const card = codedFailureCopy(failure.code, failure.details ?? undefined);
   return (
     <RowNote tone="error" testId={testId}>
       {t(card.titleKey)}{" "}
       <InfoTip label={t("device:strip.codeTip")}>
         {t(card.bodyKey)}
-        {card.detailsKey ? ` ${t(card.detailsKey)}` : null}
         {card.details ? <span className={styles.detail} data-selectable> {card.details}</span> : null}{" "}
         <span className={styles.code} data-testid="strip-fault-code">
           {t("device:strip.codeLabel")} <code>{failure.code}</code>

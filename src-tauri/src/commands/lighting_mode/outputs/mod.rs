@@ -25,7 +25,8 @@ use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
     LightingRuntimeSnapshot, OutputTarget, OutputTargets,
 };
-use super::transition::{apply_config_blocking, blank_usb_after_off};
+use super::strip_set::strips_from;
+use super::transition::{apply_config_blocking, blank_usb_after_off, drives_strips_of};
 use super::tuning::{accepting_for_running, StoredTuning};
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
@@ -40,6 +41,7 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::{self, PersistedShellState};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
+use crate::models::led_strips::OTHER_STRIPS_CHANGED;
 
 mod away_tray;
 mod boot;
@@ -84,6 +86,7 @@ const SETTINGS_THE_MODE_READS: &[&str] = &[
     "roomMap",
     "lastHueAreaId",
     "ledCalibration",
+    OTHER_STRIPS_CHANGED,
 ];
 
 /// Saved keys a Hue pairing lives in. A save that leaves no pairing behind
@@ -295,9 +298,11 @@ pub(crate) struct OutputsState {
     /// Bumped by every save of a setting the mode reads; a refresh runs only
     /// if no later save arrived during its debounce.
     settings_generation: AtomicU64,
-    /// A save since the last refresh named a setting other than the LED
-    /// calibration, so the refresh runs whatever the calibration says.
-    settings_beyond_calibration: AtomicBool,
+    /// A save since the last refresh named a setting other than a strip's own,
+    /// so the refresh runs whatever the strips say.
+    settings_beyond_strips: AtomicBool,
+    /// A save since the last refresh changed a strip other than the primary.
+    other_strips_changed: AtomicBool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

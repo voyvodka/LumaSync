@@ -1,31 +1,22 @@
 import { DEFAULT_STATE } from "./connectionStateHelpers";
 import { createConnectionStore } from "./connectionStore";
-import { createPortDiscovery } from "./portDiscovery";
+import { runInitialScan } from "./portDiscovery";
 import { createConnectionLifecycle } from "./connectionLifecycle";
 import { createHealthCheck } from "./healthCheck";
-import { createAutoRecovery } from "./autoRecovery";
 import { createAutoReconnectOnInit } from "./autoReconnectOnInit";
 import { createRegistryFollower } from "./registryFollower";
 import { createSerialWatchFollower } from "./serialWatch";
 import type { DeviceConnectionController, DeviceConnectionControllerDeps } from "./connectionTypes";
 
-const REFRESH_MIN_VISIBLE_MS = 600;
-
 export function createDeviceConnectionController(
   deps: DeviceConnectionControllerDeps,
 ): DeviceConnectionController {
-  const now = deps.now ?? (() => Date.now());
-  const refreshMinIntervalMs = deps.refreshMinIntervalMs ?? 250;
-  const recoveryFastDelayMs = deps.recoveryFastDelayMs ?? 150;
-  const recoveryRetryDelayMs = deps.recoveryRetryDelayMs ?? 600;
-  const recoveryMaxAttempts = deps.recoveryMaxAttempts ?? 4;
-  const refreshVisibleWaitMs = deps.refreshVisibleWaitMs ?? REFRESH_MIN_VISIBLE_MS;
   const autoReconnectOnInit = deps.autoReconnectOnInit ?? false;
   const connectionEventsBus = deps.connectionEvents ?? null;
   const firmwareProfileEventsBus = deps.firmwareProfileEvents ?? null;
 
   // Connect PINGs the firmware too, so every connect path — manual, the boot
-  // auto-reconnect, recovery — tells the pickers what it found, and a silent
+  // auto-reconnect, the replug one — tells the pickers what it found, and a silent
   // device clears what an earlier one reported.
   const connectDeps: DeviceConnectionControllerDeps = {
     ...deps,
@@ -49,25 +40,7 @@ export function createDeviceConnectionController(
   const follower = createRegistryFollower(store, deps.localOutputs);
   const sync = follower.sync;
 
-  const autoRecovery = createAutoRecovery(
-    store,
-    connectDeps,
-    { recoveryFastDelayMs, recoveryRetryDelayMs, recoveryMaxAttempts },
-    connectionEventsBus,
-    sync,
-  );
-
-  const portDiscovery = createPortDiscovery(
-    store,
-    deps,
-    { refreshMinIntervalMs, refreshVisibleWaitMs, now },
-    { onConnectedPortMissing: (lastSuccessfulPort) => autoRecovery.startAutoRecovery(lastSuccessfulPort) },
-  );
-
-  const lifecycle = createConnectionLifecycle(store, connectDeps, connectionEventsBus, {
-    cancelRecovery: autoRecovery.cancelRecovery,
-    sync,
-  });
+  const lifecycle = createConnectionLifecycle(store, connectDeps, connectionEventsBus, sync);
 
   const healthCheck = createHealthCheck(store, deps, firmwareProfileEventsBus);
   const autoReconnect = createAutoReconnectOnInit(store, connectDeps, connectionEventsBus, sync);
@@ -79,7 +52,7 @@ export function createDeviceConnectionController(
   const initialize = async () => {
     if (store.isDisposed()) return;
     follower.start();
-    await portDiscovery.runInitialScan();
+    await runInitialScan(store, deps);
 
     await sync();
 
@@ -104,7 +77,6 @@ export function createDeviceConnectionController(
 
   const dispose = () => {
     store.dispose();
-    autoRecovery.clearRecoveryTimer();
     follower.stop();
     serialWatch.unsubscribe();
   };
@@ -113,7 +85,6 @@ export function createDeviceConnectionController(
     getState: () => store.getState(),
     subscribe: (listener) => store.subscribe(listener),
     initialize,
-    refreshPorts: portDiscovery.refreshPorts,
     selectPort: lifecycle.selectPort,
     connectSelectedPort: lifecycle.connectSelectedPort,
     runHealthCheck: healthCheck.runHealthCheck,

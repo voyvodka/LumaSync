@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HUE_REGION_PRESET_POSITIONS, type HueRegionPreset } from "../regionPresets";
+import { HUE_REGION_PRESET_POSITIONS, type HueRegionPreset } from "../frozenHueSteps";
 
 const PRESETS: HueRegionPreset[] = ["left", "right", "top", "bottom", "center"];
 

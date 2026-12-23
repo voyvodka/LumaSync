@@ -18,7 +18,7 @@ function deps(started: { active: boolean; previewOnly?: boolean }) {
     }),
     stop: vi.fn<FlashDeps["stop"]>(async () => {
       calls.push("stop");
-      return {} as never;
+      return { status: { code: "LED_TEST_PATTERN_STOPPED" } } as never;
     }),
     wait: vi.fn<FlashDeps["wait"]>(async (ms: number) => {
       calls.push(`wait ${ms}`);
@@ -47,6 +47,12 @@ describe("flashStrip", () => {
     const { d, calls } = deps({ active: true, previewOnly: true });
     expect(await flashStrip(undefined, d)).toBe("notSent");
     expect(calls).toContain("stop");
+  });
+
+  it("a stop that failed is not asked about: the strip may still be lit", async () => {
+    const { d } = deps({ active: true });
+    d.stop.mockResolvedValue({ status: { code: "LED_TEST_PATTERN_RUNTIME_ERROR" } } as never);
+    expect(await flashStrip(undefined, d)).toBe("stopFailed");
   });
 
   it("a flash that could not start changes nothing and has nothing to stop", async () => {

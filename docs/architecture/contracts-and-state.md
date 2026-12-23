@@ -88,14 +88,17 @@ on Windows, `~/.local/share/com.lumasync.app/` on Linux. `ShellStateStore` in
 [Shell-state ownership](#shell-state-ownership) below.
 
 **All frontend reads and writes go through the `shellStore.ts` facade**, and shape changes go
-through `migrations.ts`. Stored keys follow `ShellState` in `shell.ts`.
+through `migrations.ts`. A released step runs copies of the helpers it shipped with
+(`cubeZonesV12.ts`, `frozenHueSteps.ts`), never live feature code; `7 → 8` is the exception,
+because `stripsFromLegacy` is held to Rust's reading by a parity fixture. Stored keys follow `ShellState` in `shell.ts`.
 
 **Import layers are lint-enforced.** `biome.json` (`noRestrictedImports`, run by `bun run lint`)
 holds three rules. `@tauri-apps/*` is imported only by a feature's `*Api.ts` bridge and
 `shared/ipcApi.ts` (the typed `invoke`), plus `main.tsx` (the log bridge and window-label routing, before any feature loads),
 the main window's driver — `shell/windowLifecycle.ts`, `windowGeometry.ts` and `windowAnimator.ts`
-(boot, geometry and the mode resize; the store behind them, `windowShellState.ts`, goes through
-`persistence/shellStateApi.ts`) — and `tray/trayController.ts` (tray events
+(boot, geometry and the mode resize; the store they share with `shellStore`,
+`persistence/windowShellState.ts`, goes through `persistence/shellStateApi.ts`, so `persistence`
+imports nothing from `shell`) — and `tray/trayController.ts` (tray events
 and autostart) — a component or hook that wants the window, an event or a plugin goes through a
 bridge, so a test can mock one module and a capability audit has one caller to read. Events use a
 `*EventsApi.ts` beside the command bridge. `plugin-store` is gone — Rust owns the file — and stays

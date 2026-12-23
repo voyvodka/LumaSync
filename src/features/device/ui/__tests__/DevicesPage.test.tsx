@@ -153,7 +153,6 @@ function defaultDeviceConnectionState() {
 
 function createHueHookState(overrides: Record<string, unknown> = {}) {
   return {
-    step: "ready",
     bridges: [{ id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" }],
     selectedBridgeId: "test-bridge",
     selectedBridge: { id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" },
@@ -184,7 +183,6 @@ function createHueHookState(overrides: Record<string, unknown> = {}) {
     refreshAreas: vi.fn(),
     selectArea: vi.fn(),
     revalidateArea: vi.fn(),
-    startRuntime: vi.fn(),
     areaChannels: [],
     retryRuntimeTarget: vi.fn(),
     forgetBridge: async () => null,
@@ -237,7 +235,7 @@ describe("DevicesPage — Hue page states", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "hue:page.validate" }).className).toMatch(/primary/);
     });
-    expect(screen.queryByRole("button", { name: "hue:actions.start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
   it("says Streaming when runtimeStatus state is Running", async () => {
@@ -367,7 +365,7 @@ describe("DevicesPage hue runtime controls", () => {
     await waitFor(() => {
       expect(screen.getAllByText("hue:runtime.checklist.revalidate")[0]).toBeInTheDocument();
     });
-    expect(screen.queryByRole("button", { name: "hue:actions.start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
   // Through the mode orchestrator, never `stopHue` itself: a running mode that
@@ -392,11 +390,11 @@ describe("DevicesPage hue runtime controls", () => {
     expect(stopHueMock).not.toHaveBeenCalled();
   });
 
-  it("routes reconnect, behind …, to startRuntime when streaming", async () => {
+  it("routes reconnect, behind …, to a restart while streaming", async () => {
     const user = userEvent.setup();
-    const startRuntime = vi.fn();
+    const retryRuntimeTarget = vi.fn();
     await renderHueTab(createHueHookState({
-      startRuntime,
+      retryRuntimeTarget,
       runtimeStatus: {
         state: "Running",
         code: "HUE_STREAM_RUNNING",
@@ -408,7 +406,8 @@ describe("DevicesPage hue runtime controls", () => {
     await user.click(await screen.findByRole("button", { name: "hue:page.more" }));
     await user.click(screen.getByRole("button", { name: "hue:page.reconnectNow" }));
 
-    expect(startRuntime).toHaveBeenCalledTimes(1);
+    // A start is a no-op on a running stream; only a restart reconnects it.
+    expect(retryRuntimeTarget).toHaveBeenCalledWith("hue");
   });
 
   it("calls retryRuntimeTarget with first target when reconnecting", async () => {
@@ -670,6 +669,24 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
       "aria-checked",
       "true",
     );
+  });
+
+  it("goes back to the saved choice when the save fails", async () => {
+    const { shellStore } = await import("@/features/persistence/shellStore");
+    vi.mocked(shellStore.save).mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    await renderHueTab(createHueHookState());
+
+    await user.click(await screen.findByRole("radio", { name: "hue:offBehavior.restore" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "hue:offBehavior.turnOff" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+    consoleError.mockRestore();
   });
 });
 

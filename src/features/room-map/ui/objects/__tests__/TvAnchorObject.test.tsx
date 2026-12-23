@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
+import { SelectionLayerContext } from "../selectionLayer";
 import { TvAnchorObject } from "../TvAnchorObject";
 
 vi.mock("react-i18next", () => ({
@@ -28,12 +29,36 @@ describe("TvAnchorObject", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("snaps a real drag to the grid", () => {
+  it("pulls to a grid line within reach while held, and lands where it was shown", () => {
     const { onChange, root } = renderTv();
     fireEvent.pointerDown(root, { clientX: 50, clientY: 50, pointerId: 1 });
-    fireEvent.pointerMove(root, { clientX: 66, clientY: 50, pointerId: 1 });
-    fireEvent.pointerUp(root, { clientX: 66, clientY: 50, pointerId: 1 });
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.5, y: 0.5 }));
+    fireEvent.pointerMove(root, { clientX: 60, clientY: 50, pointerId: 1 });
+    expect(root.style.left).toBe("120px");
+    expect(root.style.top).toBe("24px");
+    fireEvent.pointerUp(root, { clientX: 60, clientY: 50, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.5, y: 0.3 }));
+  });
+
+  it("shows the guide it meets while held, not only on release", () => {
+    const onChange = vi.fn<(updated: TvAnchorPlacement) => void>();
+    const { container } = render(
+      <TvAnchorObject
+        placement={tv}
+        pxPerMeter={80}
+        selected={false}
+        gridStepPx={40}
+        snapEnabled
+        onSelect={() => {}}
+        onChange={onChange}
+        onSnapDragMove={() => ({ snapX: 2, snapY: null, guides: [] })}
+      />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(root, { clientX: 50, clientY: 50, pointerId: 1 });
+    fireEvent.pointerMove(root, { clientX: 80, clientY: 50, pointerId: 1 });
+    expect(root.style.left).toBe("160px");
+    fireEvent.pointerUp(root, { clientX: 80, clientY: 50, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 2, y: 0.3 }));
   });
 
   it("lands where it is let go with ⌥ held, off the grid", () => {
@@ -44,26 +69,66 @@ describe("TvAnchorObject", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.55, y: 0.3 }));
   });
 
-  describe("its corner handles", () => {
-    const renderSelected = () => {
+  describe("its selection frame", () => {
+    const renderSelected = (placement: TvAnchorPlacement = tv) => {
       const onChange = vi.fn<(updated: TvAnchorPlacement) => void>();
       const onSelect = vi.fn<() => void>();
+      const layer = document.createElement("div");
+      document.body.appendChild(layer);
       const { container } = render(
-        <TvAnchorObject placement={tv} pxPerMeter={80} selected gridStepPx={40} snapEnabled onSelect={onSelect} onChange={onChange} />,
+        <SelectionLayerContext.Provider value={layer}>
+          <TvAnchorObject placement={placement} pxPerMeter={80} selected gridStepPx={40} snapEnabled onSelect={onSelect} onChange={onChange} />
+        </SelectionLayerContext.Provider>,
       );
       const root = container.firstElementChild as HTMLElement;
-      const handle = root.querySelector<HTMLElement>(".cursor-nwse-resize")!;
-      for (const el of [root, handle]) {
-        el.setPointerCapture = () => {};
-        el.releasePointerCapture = () => {};
-      }
-      return { onChange, onSelect, root, handle };
+      root.setPointerCapture = () => {};
+      const handle = (name: string) => layer.querySelector<HTMLElement>(`[data-testid=frame-handle-${name}]`);
+      return { onChange, onSelect, root, layer, handle };
     };
+    const drag = (element: HTMLElement, dx: number, dy: number, shiftKey = false) => {
+      fireEvent.pointerDown(element, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(element, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1, shiftKey });
+      fireEvent.pointerUp(element, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1, shiftKey });
+    };
+
+    it("offers no turn, and a side's middle handle only where the side has room for it", () => {
+      const { layer, handle } = renderSelected();
+      expect(layer.querySelector("[data-testid=frame-rotate]")).toBeNull();
+      for (const name of ["nw", "ne", "sw", "se", "n", "s"]) expect(handle(name)).not.toBeNull();
+      expect(handle("e")).toBeNull();
+      expect(handle("w")).toBeNull();
+    });
+
+    it("draws the frame but no handles when locked", () => {
+      const { layer } = renderSelected({ ...tv, locked: true });
+      expect(layer.querySelector("[data-testid=selection-frame]")).not.toBeNull();
+      expect(layer.querySelectorAll("[data-testid^=frame-handle-]")).toHaveLength(0);
+    });
+
+    it("resizes from a corner about the opposite one, ⇧ or not", () => {
+      const { onChange, handle } = renderSelected();
+      drag(handle("se")!, 40, 24, true);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const next = onChange.mock.calls[0]![0];
+      expect(next.x).toBeCloseTo(1.3);
+      expect(next.y).toBeCloseTo(0.3);
+      expect(next.width).toBeCloseTo(1.5);
+      expect(next.height).toBeCloseTo(0.4);
+    });
+
+    it("never goes under 24 px a side", () => {
+      const { onChange, handle } = renderSelected();
+      drag(handle("nw")!, 200, 50);
+      const next = onChange.mock.calls[0]![0];
+      expect(next.width).toBeCloseTo(0.3);
+      expect(next.height).toBeCloseTo(0.3);
+      expect(next.x + next.width).toBeCloseTo(2.3);
+      expect(next.y + next.height).toBeCloseTo(0.4);
+    });
 
     it("lets go of a press that never moved, so the TV still takes the next one", () => {
       const { onChange, onSelect, root, handle } = renderSelected();
-      fireEvent.pointerDown(handle, { clientX: 10, clientY: 10, pointerId: 1 });
-      fireEvent.pointerUp(handle, { clientX: 10, clientY: 10, pointerId: 1 });
+      drag(handle("nw")!, 0, 0);
       fireEvent.pointerDown(root, { clientX: 50, clientY: 50, pointerId: 2 });
       expect(onSelect).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();
@@ -72,11 +137,12 @@ describe("TvAnchorObject", () => {
     it("puts the size back on Escape mid-resize and writes nothing", () => {
       const { onChange, root, handle } = renderSelected();
       const before = root.style.width;
-      fireEvent.pointerDown(handle, { clientX: 10, clientY: 10, pointerId: 1 });
-      fireEvent.pointerMove(handle, { clientX: -30, clientY: 10, pointerId: 1 });
+      const corner = handle("nw")!;
+      fireEvent.pointerDown(corner, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+      fireEvent.pointerMove(corner, { clientX: -30, clientY: 10, pointerId: 1 });
       expect(root.style.width).not.toBe(before);
       fireEvent.keyDown(window, { key: "Escape" });
-      fireEvent.pointerUp(handle, { clientX: -30, clientY: 10, pointerId: 1 });
+      fireEvent.pointerUp(corner, { clientX: -30, clientY: 10, pointerId: 1 });
       expect(root.style.width).toBe(before);
       expect(onChange).not.toHaveBeenCalled();
     });

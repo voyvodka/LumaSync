@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use super::{DrivenLocal, LocalOutputRegistry, LocalOutputStatus, LocalOutputsSnapshot};
+use super::{LocalOutputRegistry, LocalOutputStatus, LocalOutputsSnapshot, UsbOutputPlan};
 use crate::commands::device_connection::{command_status, SerialConnectionStatus};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
@@ -65,7 +65,7 @@ fn a_wled_device_reads_unreachable_only_for_its_own_binding_and_keeps_driving() 
         .expect("a change is announced");
     assert_eq!(wled_reachable(&down), Some(false));
     // Showing only: the "usb" channel still drives it.
-    assert!(matches!(registry.driven(), Some(DrivenLocal::Wled(_))));
+    assert!(matches!(registry.driven(), Some(UsbOutputPlan::Wled(_))));
     // No change, nothing to announce.
     assert!(registry.wled_reachability(ip, generation, false).is_none());
 
@@ -89,7 +89,10 @@ fn a_connected_strip_is_driven_and_listed() {
     let snapshot = registry.serial_connected(connected("COM3", 5));
 
     assert_eq!(snapshot.revision, 1);
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
     assert_eq!(
         serial_entry(&registry, "COM3"),
         Some((true, "CONNECT_OK".into()))
@@ -104,7 +107,7 @@ fn a_failed_serial_attempt_leaves_a_bound_wled_device_driven() {
 
     registry.serial_failed(Some("COM3"), failed("CONNECT_TIMEOUT"));
 
-    assert_eq!(registry.driven(), Some(DrivenLocal::Wled(wled(42))));
+    assert_eq!(registry.driven(), Some(UsbOutputPlan::Wled(wled(42))));
     assert_eq!(
         serial_entry(&registry, "COM3"),
         Some((false, "CONNECT_TIMEOUT".into()))
@@ -124,7 +127,10 @@ fn binding_wled_leaves_the_connected_strip_driven() {
         Some((true, "CONNECT_OK".into()))
     );
     assert_eq!(registry.wled_config(), Some(wled(42)));
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 }
 
 #[test]
@@ -135,7 +141,7 @@ fn connecting_a_strip_leaves_the_bound_wled_device_driven() {
     registry.serial_connected(connected("COM3", 5));
 
     assert_eq!(registry.wled_config(), Some(wled(42)));
-    assert_eq!(registry.driven(), Some(DrivenLocal::Wled(wled(42))));
+    assert_eq!(registry.driven(), Some(UsbOutputPlan::Wled(wled(42))));
 }
 
 // Only a leave moves what is driven, onto the earliest of what remains.
@@ -147,10 +153,13 @@ fn a_leave_moves_the_drive_onto_the_earliest_remaining_output() {
     registry.serial_connected(connected("COM4", 6));
 
     registry.serial_disconnected("COM3").expect("connected");
-    assert_eq!(registry.driven(), Some(DrivenLocal::Wled(wled(42))));
+    assert_eq!(registry.driven(), Some(UsbOutputPlan::Wled(wled(42))));
 
     registry.wled_forgotten(wled(42).ip).expect("bound");
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM4".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM4".into()))
+    );
 }
 
 // A second connect of a live port (a replug racing a Connect) keeps its place in the order.
@@ -162,7 +171,10 @@ fn connecting_a_connected_port_again_keeps_its_place() {
 
     registry.serial_connected(connected("COM3", 7));
 
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 }
 
 // Bug C: a failed attempt on another port overwrote the one status a live strip lived in.
@@ -173,7 +185,10 @@ fn a_failed_attempt_on_another_port_leaves_the_connected_strip_driven() {
 
     registry.serial_failed(Some("COM4"), failed("CONNECT_IO_ERROR"));
 
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
     assert_eq!(
         serial_entry(&registry, "COM4"),
         Some((false, "CONNECT_IO_ERROR".into()))
@@ -195,7 +210,10 @@ fn a_second_strip_joins_the_first_which_stays_driven() {
         registry.connected_serial_ports(),
         vec!["COM3".to_string(), "COM4".to_string()]
     );
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 }
 
 // A refused name comes straight from IPC; it must not grow the map.
@@ -214,7 +232,10 @@ fn the_watcher_clears_a_lost_strip_only_when_nothing_connected_it_after_the_list
     registry.serial_connected(connected("COM3", 35));
 
     assert!(registry.serial_lost("COM3", 30).is_none());
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 
     let cleared = registry.serial_lost("COM3", 40).expect("cleared");
     assert_eq!(cleared.revision, 2);
@@ -252,7 +273,10 @@ fn a_disconnect_restores_when_the_lighting_refuses_and_nothing_took_the_place() 
     );
 
     registry.restore_serial(previous).expect("restored");
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
     assert_eq!(
         serial_entry(&registry, "COM3"),
         Some((true, "CONNECT_OK".into()))
@@ -269,7 +293,10 @@ fn a_refused_disconnect_is_restored_in_its_old_place() {
 
     registry.restore_serial(previous).expect("restored");
 
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 }
 
 // Connected again since the disconnect: that is newer than what the restore holds.
@@ -282,7 +309,7 @@ fn a_disconnect_is_not_restored_over_the_same_port_connected_since() {
     registry.serial_connected(connected("COM3", 9));
 
     assert!(registry.restore_serial(previous).is_none());
-    assert_eq!(registry.driven(), Some(DrivenLocal::Wled(wled(42))));
+    assert_eq!(registry.driven(), Some(UsbOutputPlan::Wled(wled(42))));
 }
 
 #[test]
@@ -295,7 +322,7 @@ fn a_refused_forget_binds_the_device_again_in_its_old_place() {
 
     registry.restore_wled(wled(42), at).expect("restored");
 
-    assert_eq!(registry.driven(), Some(DrivenLocal::Wled(wled(42))));
+    assert_eq!(registry.driven(), Some(UsbOutputPlan::Wled(wled(42))));
 }
 
 #[test]
@@ -352,7 +379,10 @@ fn a_failed_attempt_on_the_connected_port_leaves_it_connected() {
         serial_entry(&registry, "COM3"),
         Some((true, "CONNECT_OK".into()))
     );
-    assert_eq!(registry.driven(), Some(DrivenLocal::Serial("COM3".into())));
+    assert_eq!(
+        registry.driven(),
+        Some(UsbOutputPlan::Serial("COM3".into()))
+    );
 }
 
 // The frontend reads which output is driven from here, instead of repeating the rule.
@@ -389,7 +419,7 @@ mod disconnect {
     use tauri::async_runtime::block_on;
     use tauri::Manager;
 
-    use super::super::{disconnect_serial_with, DrivenLocal, LocalOutputRegistry};
+    use super::super::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
     use crate::commands::lighting_mode::outputs::{
         apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
     };
@@ -471,7 +501,7 @@ mod disconnect {
         assert_eq!(result.status.code, "SERIAL_DISCONNECT_NOT_CONNECTED");
         assert_eq!(
             rig.app.state::<LocalOutputRegistry>().driven(),
-            Some(DrivenLocal::Serial(PORT.to_string()))
+            Some(UsbOutputPlan::Serial(PORT.to_string()))
         );
     }
 }
@@ -484,7 +514,7 @@ mod leave {
     use tauri::async_runtime::block_on;
     use tauri::Manager;
 
-    use super::super::{disconnect_serial_with, DrivenLocal, LocalOutputRegistry};
+    use super::super::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
     use crate::commands::lighting_mode::outputs::{
         apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
     };
@@ -555,7 +585,7 @@ mod leave {
         assert!(rig.state().drives_wled(wled().ip));
         assert_eq!(
             rig.app.state::<LocalOutputRegistry>().driven(),
-            Some(DrivenLocal::Wled(wled()))
+            Some(UsbOutputPlan::Wled(wled()))
         );
         let (_, black) = rig.log.packets().last().cloned().expect("a packet");
         assert!(

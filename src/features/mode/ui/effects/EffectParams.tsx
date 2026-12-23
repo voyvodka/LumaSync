@@ -10,7 +10,8 @@ import {
 } from "@/shared/contracts/effects";
 import type { EffectPayload } from "@/shared/contracts/mode";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
-import { StageChoice, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
+import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
+import { StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
 import { paramValue, usesParam } from "../../model/effectEdits";
 import styles from "./EffectControls.module.css";
 
@@ -203,8 +204,9 @@ export function EffectParams({
         ? cell(
             "direction",
             <StageRow label={t("lights:effect.direction")}>
-              <StageChoice
-                ariaLabel={t("lights:effect.direction")}
+              <ChoiceStrip
+                look="stage"
+                label={t("lights:effect.direction")}
                 value={effect.direction ?? EFFECT_DEFAULTS.direction}
                 disabled={disabled}
                 onChange={(direction) => onChange({ ...effect, direction })}

@@ -915,6 +915,91 @@ describe("RoomView3D", () => {
     });
   });
 
+  describe("View, which carries nothing", () => {
+    // A room size no other test opens. A Play bar, so there is a throw to draw.
+    const dims = { widthMeters: 5.6, depthMeters: 3.6, heightMeters: 2.5 };
+    const bar = { channelIndex: 0, ...planMetresToHue(3, 2.5, 5.6, 3.6), z: (0.5 / 2.5) * 2 - 1, zOrigin: "bridge" as const, fixture: "playBar" as const };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: undefined, hueChannels: [bar] };
+    const view = (edit: boolean) => (
+      <RoomView3D config={config} label="Room" selectedId={hueChannelObjectId(0)} onPick={() => {}} onFail={() => {}} {...(edit ? { onMovePiece: () => true } : {})} />
+    );
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const open = async (edit: boolean) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const rendered = render(view(edit));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      return rendered;
+    };
+    const point = (type: string, x: number, y: number) => {
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      camera.updateMatrixWorld();
+      const p = new Vector3(x - 2.8, 0.5, y - 1.8).project(camera);
+      gl.renderers[0]!.domElement.dispatchEvent(
+        new PointerEvent(type, { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true }),
+      );
+    };
+    /** The cursor over the selected light, then whether dragging it added a carry's frame. */
+    const dragLight = () => {
+      const canvas = gl.renderers[0]!.domElement;
+      const lines = () => builds.scene!.getObjectsByProperty("type", "LineSegments").length;
+      point("pointermove", 3, 2.5);
+      const cursor = canvas.style.cursor;
+      const before = lines();
+      point("pointerdown", 3, 2.5);
+      point("pointermove", 2, 1.5);
+      const carried = lines() > before;
+      point("pointercancel", 2, 1.5);
+      return { cursor, carried };
+    };
+    const throwsDrawn = () => {
+      let drawn = 0;
+      builds.scene!.traverseVisible((node) => {
+        const material = (node as Mesh).material;
+        if (material && !Array.isArray(material) && material.customProgramCacheKey() === "lm-beam") drawn++;
+      });
+      return drawn;
+    };
+
+    it("does not pick the selected light up, so a drag on it turns the room", async () => {
+      await open(false);
+      expect(dragLight()).toEqual({ cursor: "", carried: false });
+    });
+
+    it("draws no throw, which Edit does", async () => {
+      const first = await open(false);
+      expect(throwsDrawn()).toBe(0);
+      first.unmount();
+      __closeParkedRoomViewForTests();
+      gl.orbits = [];
+      gl.renderers = [];
+      await open(true);
+      expect(throwsDrawn()).toBeGreaterThan(0);
+    });
+
+    it("holds both when it adopts Edit's parked view, and Edit gets them back", async () => {
+      const edit = await open(true);
+      expect(dragLight()).toEqual({ cursor: "grab", carried: true });
+      point("pointermove", 3, 2.5);
+      edit.unmount();
+
+      const looking = render(view(false));
+      expect(gl.renderers).toHaveLength(1);
+      expect(gl.renderers[0]!.domElement.style.cursor).toBe("");
+      expect(throwsDrawn()).toBe(0);
+      expect(dragLight()).toEqual({ cursor: "", carried: false });
+      looking.unmount();
+
+      render(view(true));
+      expect(gl.renderers).toHaveLength(1);
+      expect(throwsDrawn()).toBeGreaterThan(0);
+      expect(dragLight()).toEqual({ cursor: "grab", carried: true });
+    });
+  });
+
   describe("a carried light", () => {
     // A bulb on the floor 5 cm up, and a desk it is carried onto.
     const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 1, width: 1.2, height: 0.6 };

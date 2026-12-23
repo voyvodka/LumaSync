@@ -241,16 +241,23 @@ export function FieldTip({ children }: { children: ReactNode }) {
   return <span className={styles.fieldTip}>{children}</span>;
 }
 
+/** An ⓘ's place beside a control it explains only sometimes: held when empty, so nothing moves. */
+export function TipSlot({ children }: { children?: ReactNode }) {
+  return <span className={styles.tipSlot}>{children}</span>;
+}
+
 /** Numbers side by side, each taking an equal share of the row. `fixed` keeps the row at its
  *  fields' own width, so what follows it never moves when another part of the row changes. */
 export function FieldRow({ fixed = false, children }: { fixed?: boolean; children: ReactNode }) {
   return <div className={cx(styles.fields, fixed && styles.fixed)}>{children}</div>;
 }
 
+const LINK_SLOT_WIDTH = 150;
+
 /** Held when empty, so the row never moves as its links come and go. */
-export function LinkSlot({ width, children }: { width: number; children?: ReactNode }) {
+export function LinkSlot({ children }: { children?: ReactNode }) {
   return (
-    <span className={styles.linkSlot} style={{ flexBasis: width }}>
+    <span className={styles.linkSlot} style={{ flexBasis: LINK_SLOT_WIDTH }}>
       {children}
     </span>
   );

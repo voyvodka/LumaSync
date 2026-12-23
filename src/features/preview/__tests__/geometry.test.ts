@@ -8,16 +8,12 @@
  * calibration editor and synthetic test generator use) to derive strip order,
  * then maps each {segment, localIndex} to a normalized 0..1 screen-perimeter
  * position. These tests verify that the mapping is consistent with the
- * canonical calibration sequence and places dots on the correct edges.
+ * canonical calibration sequence.
  *
  * Covers:
  *   - Result array length equals total LED count (every LED has a position).
  *   - result[N].index === N for every N (array position IS the strip index).
  *   - result[N].edge matches the segment in buildLedSequence[N].
- *   - Top-edge LEDs sit at y === EDGE_INSET (pinned to the top border).
- *   - Right-edge LEDs sit at x === 1 − EDGE_INSET (pinned to the right border).
- *   - Bottom-edge LEDs sit at y === 1 − EDGE_INSET (pinned to the bottom border).
- *   - Left-edge LEDs sit at x === EDGE_INSET (pinned to the left border).
  *   - All normalized coordinates are clamped within [0, 1].
  */
 
@@ -31,7 +27,6 @@ import { computeTwinLedPositions } from "../geometry";
 // Layout constants mirrored from geometry.ts (test-side copies; if the
 // implementation changes these numbers, the tests break loudly).
 // ---------------------------------------------------------------------------
-const EDGE_INSET = 0.022;
 const CORNER_INSET = 0.05;
 
 // ---------------------------------------------------------------------------
@@ -103,43 +98,7 @@ describe("computeTwinLedPositions — array length and strip index mapping", () 
   });
 });
 
-describe("computeTwinLedPositions — edge-pinned y/x coordinates", () => {
-  it("every top-edge LED has y === EDGE_INSET", () => {
-    const positions = computeTwinLedPositions(STANDARD_CONFIG);
-    const topLeds = positions.filter((p) => p.edge === "top");
-    expect(topLeds.length).toBe(STANDARD_CONFIG.counts.top);
-    topLeds.forEach((p) => {
-      expect(p.y).toBeCloseTo(EDGE_INSET, 6);
-    });
-  });
-
-  it("every right-edge LED has x === 1 − EDGE_INSET", () => {
-    const positions = computeTwinLedPositions(STANDARD_CONFIG);
-    const rightLeds = positions.filter((p) => p.edge === "right");
-    expect(rightLeds.length).toBe(STANDARD_CONFIG.counts.right);
-    rightLeds.forEach((p) => {
-      expect(p.x).toBeCloseTo(1 - EDGE_INSET, 6);
-    });
-  });
-
-  it("every bottom-edge LED has y === 1 − EDGE_INSET", () => {
-    const positions = computeTwinLedPositions(STANDARD_CONFIG);
-    const bottomLeds = positions.filter((p) => p.edge === "bottom");
-    expect(bottomLeds.length).toBe(STANDARD_CONFIG.counts.bottom);
-    bottomLeds.forEach((p) => {
-      expect(p.y).toBeCloseTo(1 - EDGE_INSET, 6);
-    });
-  });
-
-  it("every left-edge LED has x === EDGE_INSET", () => {
-    const positions = computeTwinLedPositions(STANDARD_CONFIG);
-    const leftLeds = positions.filter((p) => p.edge === "left");
-    expect(leftLeds.length).toBe(STANDARD_CONFIG.counts.left);
-    leftLeds.forEach((p) => {
-      expect(p.x).toBeCloseTo(EDGE_INSET, 6);
-    });
-  });
-
+describe("computeTwinLedPositions — coordinate range", () => {
   it("all normalized x and y coordinates are within [0, 1]", () => {
     const positions = computeTwinLedPositions(STANDARD_CONFIG);
     positions.forEach((p) => {

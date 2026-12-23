@@ -47,9 +47,7 @@ export const DEVICE_STATUS = {
   CONNECTING: "connecting",
   CONNECTED: "connected",
   DISCONNECTED: "disconnected",
-  RECONNECTING: "reconnecting",
   HEALTH_CHECKING: "health_checking",
-  MANUAL_REQUIRED: "manual_required",
   ERROR: "error",
 } as const;
 
@@ -145,7 +143,6 @@ export type SerialCommandStatus = CommandStatusOf<SerialCommandStatusCode>;
 /** In-flight device operation kind, used to gate concurrent UI actions. */
 export const DEVICE_OPERATION = {
   IDLE: "idle",
-  RECOVERY: "recovery",
   MANUAL_CONNECT: "manual_connect",
   HEALTH_CHECK: "health_check",
 } as const;
