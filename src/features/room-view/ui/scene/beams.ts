@@ -26,8 +26,8 @@ export interface Beams {
   group: Group;
   paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
   /** Turns lamp `index`'s throw by `by` radians of facing about its mount at `pivot`, as a rebuild
-   *  would draw it, and in place: it runs on every pointer move. 0 puts it back. */
-  turn(index: number, pivot: ScenePoint, by: number): boolean;
+   *  would draw it, and in place: it runs on every pointer move. Any other turned one goes back. */
+  turn(index: number, pivot: ScenePoint, by: number): void;
 }
 
 function toRoomEdge(at: Vector3, aim: Vector3, room: { w: number; d: number; h: number }): number {
@@ -85,19 +85,6 @@ function aimCone(mesh: Mesh<BufferGeometry>, lamp: Lamp, light: Throw, room: { w
   mesh.position.set(lamp.at.x, lamp.at.y, lamp.at.z);
 }
 
-function turned(lamp: Lamp, pivot: ScenePoint, by: number): Lamp {
-  const turn = new Quaternion().setFromAxisAngle(UP, -by);
-  const at = new Vector3(lamp.at.x - pivot.x, 0, lamp.at.z - pivot.z).applyQuaternion(turn);
-  const aimed = (light: Throw | undefined) => light && { ...light, aim: light.aim.clone().applyQuaternion(turn) };
-  return {
-    ...lamp,
-    at: { x: pivot.x + at.x, y: lamp.at.y, z: pivot.z + at.z },
-    rotation: turn.clone().multiply(lamp.rotation ?? new Quaternion()),
-    beam: aimed(lamp.beam),
-    back: aimed(lamp.back),
-  };
-}
-
 function softSides(material: MeshBasicMaterial): MeshBasicMaterial {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -114,11 +101,10 @@ function softSides(material: MeshBasicMaterial): MeshBasicMaterial {
 export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number; h: number }): Beams | null {
   const group = new Group();
   group.userData[OVERLAY] = true;
-  const cones: { mesh: Mesh<BufferGeometry, MeshBasicMaterial>; lamp: Lamp; index: number; side: "beam" | "back" }[] = [];
+  const cones: { mesh: Mesh<BufferGeometry, MeshBasicMaterial>; lamp: Lamp; index: number; light: Throw; turned?: boolean }[] = [];
   lamps.forEach((lamp, index) => {
     if (lamp.outside || lamp.own) return;
-    for (const side of ["beam", "back"] as const) {
-      const light = lamp[side];
+    for (const light of [lamp.beam, lamp.back]) {
       if (!light) continue;
       const mesh = new Mesh(
         fan(),
@@ -126,7 +112,7 @@ export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number;
       );
       aimCone(mesh, lamp, light, room);
       group.add(mesh);
-      cones.push({ mesh, lamp, index, side });
+      cones.push({ mesh, lamp, index, light });
     }
   });
   if (cones.length === 0) return null;
@@ -140,14 +126,18 @@ export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number;
       }
     },
     turn(index, pivot, by) {
-      let found = false;
       for (const cone of cones) {
-        if (cone.index !== index) continue;
-        const lamp = by === 0 ? cone.lamp : turned(cone.lamp, pivot, by);
-        aimCone(cone.mesh, lamp, lamp[cone.side]!, room);
-        found = true;
+        const angle = cone.index === index ? by : 0;
+        if (!angle && !cone.turned) continue;
+        cone.turned = !!angle;
+        const { mesh, lamp, light } = cone;
+        const turn = new Quaternion().setFromAxisAngle(UP, -angle);
+        const at = new Vector3(lamp.at.x - pivot.x, lamp.at.y, lamp.at.z - pivot.z).applyQuaternion(turn);
+        at.x += pivot.x;
+        at.z += pivot.z;
+        const rotation = turn.clone().multiply(lamp.rotation ?? new Quaternion());
+        aimCone(mesh, { ...lamp, at, rotation }, { aim: light.aim.clone().applyQuaternion(turn), spread: light.spread }, room);
       }
-      return found;
     },
   };
 }

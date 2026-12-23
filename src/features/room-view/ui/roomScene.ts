@@ -531,13 +531,6 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Built on first show: View has none to draw.
   let throws: Beams | null = null;
   let painted: Parameters<Beams["paint"]> = [null, 1];
-  let turnedThrow: { index: number; pivot: ScenePoint } | null = null;
-  const unturnThrow = () => {
-    if (!turnedThrow) return false;
-    throws?.turn(turnedThrow.index, turnedThrow.pivot, 0);
-    turnedThrow = null;
-    return true;
-  };
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -631,9 +624,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     holdZone: zoneBoxes.hold,
     holdLight(objectId, at, facing) {
       const item = at && pickables.find((p) => p.id === objectId && p.kind === "light");
-      const unturned = unturnThrow();
+      const by = item && facing !== undefined ? (facing * Math.PI) / 180 - item.angle : 0;
+      const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
+      throws?.turn(index, item?.stored ?? { x: 0, y: 0, z: 0 }, by);
       if (!at || !item) {
-        if (!heldLight.visible) return unturned;
+        if (!heldLight.visible) return false;
         heldLight.visible = false;
         return true;
       }
@@ -643,9 +638,6 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
       heldLight.rotation.y = 0 - (facing === undefined ? item.angle : (facing * Math.PI) / 180);
       heldLight.visible = true;
-      const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
-      const pivot = item.stored;
-      if (facing !== undefined && pivot && throws?.turn(index, pivot, (facing * Math.PI) / 180 - item.angle)) turnedThrow = { index, pivot };
       return true;
     },
     showThrows(shown) {
