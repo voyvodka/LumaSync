@@ -89,7 +89,7 @@ describe("useRoomMapHueZones — a light let out of its zone", () => {
   it.each(["the zone is deleted", "it is taken out"])("stays where the zone had it when %s", async (how) => {
     const { result } = await renderZones({ zones: [moved], hueChannels: [bound] });
 
-    act(() => {
+    await act(async () => {
       if (how === "it is taken out") result.current.zones.handleAssignChannelToZone(0, null);
       else result.current.zones.handleDeleteHueZone("zone-a");
     });
@@ -104,9 +104,9 @@ describe("useRoomMapHueZones — a light let out of its zone", () => {
 describe("useRoomMapHueZones — a zone centre stepped by key", () => {
   it("is one gesture for the run, and a drag's drop is its own step", async () => {
     const { result, applied } = await renderZones();
-    act(() => result.current.zones.handleHueZoneCenterChange("zone-a", 0.1, 0, true));
-    act(() => result.current.zones.handleHueZoneCenterChange("zone-a", 0.2, 0, true));
-    act(() => result.current.zones.handleHueZoneCenterChange("zone-a", 0.4, 0));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.1, 0, true));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.2, 0, true));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.4, 0));
     const [first, second, dropped] = applied.mock.calls.map((call) => call[1]);
     expect(first?.gesture).toBeTruthy();
     expect(second?.gesture).toBe(first?.gesture);
@@ -118,7 +118,7 @@ describe("useRoomMapHueZones — a light joining a zone", () => {
   it("from a card, joins it where it stands, without moving to the centre", async () => {
     const { result, zoneNamed } = await renderZones({ hueChannels: [{ ...CHANNEL_0, x: 0.15, y: -0.1875, z: 0.3 }] });
 
-    act(() => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
 
     expect(result.current.store.config.hueChannels[0]!.zoneRelativePosition).toEqual({ x: 0.5, y: -0.5, z: 0.5 });
     expect(zoneNamed("zone-a").channelIndices).toEqual([0]);
@@ -128,7 +128,7 @@ describe("useRoomMapHueZones — a light joining a zone", () => {
     const { result } = await renderZones();
     const channel = { ...CHANNEL_0, zOrigin: "user" as const };
 
-    act(() => result.current.zones.handleAssignChannelToZone(0, "zone-a", { channel, at: { x: 0.5, y: -0.25, z: 0.1 } }));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a", { channel, at: { x: 0.5, y: -0.25, z: 0.1 } }));
 
     expect(result.current.store.config.hueChannels[0]).toMatchObject({
       zoneId: "zone-a",
@@ -156,7 +156,7 @@ describe("useRoomMapHueZones — assignment stays inside the viewed area", () =>
       hueChannels: [otherChannel, ownChannel],
     });
 
-    act(() => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
 
     const { hueChannels } = result.current.store.config;
     expect(hueChannels[0]).toEqual(otherChannel);
@@ -170,7 +170,7 @@ describe("useRoomMapHueZones — assignment stays inside the viewed area", () =>
     const otherZone: HueZone = { ...ZONE_A, id: "zone-b", entertainmentAreaId: "area-2" };
     const { result } = await renderZones({ zones: [ZONE_A, otherZone], hueChannels: [ownChannel] });
 
-    act(() => result.current.zones.handleAssignChannelToZone(0, "zone-b"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-b"));
 
     expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_CHANNEL_NOT_IN_AREA");
     expect(result.current.store.config.hueChannels).toEqual([ownChannel]);
@@ -180,12 +180,12 @@ describe("useRoomMapHueZones — assignment stays inside the viewed area", () =>
 describe("useRoomMapHueZones — a refused edit", () => {
   it("leaves the map, the selection and undo untouched", async () => {
     const { result, applied } = await renderZones({ zones: [ZONE_A, FULL] });
-    act(() => result.current.zones.handleRenameHueZone("zone-a", "Desk"));
-    act(() => result.current.store.selectHueZone("zone-a"));
+    await act(async () => result.current.zones.handleRenameHueZone("zone-a", "Desk"));
+    await act(async () => result.current.store.selectHueZone("zone-a"));
     applied.mockClear();
     const before = result.current.store.config;
 
-    act(() => result.current.zones.handleAssignChannelToZone(0, "zone-full"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-full"));
 
     expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_LIMIT_REACHED");
     expect(applied).not.toHaveBeenCalled();
@@ -200,17 +200,17 @@ describe("useRoomMapHueZones — a refused edit", () => {
 
   it("is said until dismissed", async () => {
     const { result } = await renderZones();
-    act(() => result.current.zones.handleDeleteHueZone("gone"));
+    await act(async () => result.current.zones.handleDeleteHueZone("gone"));
     expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_NOT_FOUND");
 
-    act(() => result.current.zones.dismissHueZoneRejection());
+    await act(async () => result.current.zones.dismissHueZoneRejection());
     expect(result.current.zones.hueZoneRejection).toBeNull();
   });
 
   // The map changed under the edit between the press and the write.
   it("is said, and writes nothing, when only the state it lands on refuses it", async () => {
     const { result } = await renderZones();
-    act(() => {
+    await act(async () => {
       result.current.store.apply({ zones: [] });
       result.current.zones.handleRenameHueZone("zone-a", "Desk");
     });
@@ -223,7 +223,7 @@ describe("useRoomMapHueZones — two edits in one tick", () => {
   // Each wrote the list it had been rendered with, so the second dropped the first.
   it("both land", async () => {
     const { result, zoneNamed } = await renderZones();
-    act(() => {
+    await act(async () => {
       result.current.zones.handleRenameHueZone("zone-a", "Desk");
       result.current.zones.handleAssignChannelToZone(0, "zone-a");
       result.current.zones.handleAddHueZone();
@@ -234,7 +234,7 @@ describe("useRoomMapHueZones — two edits in one tick", () => {
 
   it("lands on an edit made elsewhere in the same tick", async () => {
     const { result, zoneNamed } = await renderZones();
-    act(() => {
+    await act(async () => {
       result.current.store.apply((c) => ({ zones: c.zones.map((z) => ({ ...z, borderColor: "#fff" })) }));
       result.current.zones.handleRenameHueZone("zone-a", "Desk");
     });
@@ -247,7 +247,7 @@ describe("useRoomMapHueZones — two edits in one tick", () => {
       zones: [almost],
       hueChannels: [CHANNEL_0, { ...CHANNEL_0, channelIndex: 1 }],
     });
-    act(() => {
+    await act(async () => {
       result.current.zones.handleAssignChannelToZone(0, "zone-full");
       result.current.zones.handleAssignChannelToZone(1, "zone-full");
     });
@@ -263,7 +263,7 @@ describe("useRoomMapHueZones — drawn and resized zones", () => {
   it("makes a drawn zone a cube where it was drawn, at mid-height, and selects it", async () => {
     const { result } = await renderZones();
 
-    act(() => result.current.zones.handleAddHueZone({ centerX: 0.4, centerY: -0.2, edge: 1.5 }));
+    await act(async () => result.current.zones.handleAddHueZone({ centerX: 0.4, centerY: -0.2, edge: 1.5 }));
 
     const zone = added(result.current.store.config);
     expect(zone).toMatchObject({ centerX: 0.4, centerY: -0.2, centerZ: 0, scaleX: 0.3, scaleY: 0.375, scaleZ: 0.6 });
@@ -276,17 +276,17 @@ describe("useRoomMapHueZones — drawn and resized zones", () => {
   it("adds half the tallest cube at the room's middle by default, and keeps a drawn one inside the room", async () => {
     const { result } = await renderZones();
 
-    act(() => result.current.zones.handleAddHueZone());
+    await act(async () => result.current.zones.handleAddHueZone());
     // 1.25 m, half the room's height.
     expect(added(result.current.store.config)).toMatchObject({ centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 });
 
-    act(() => result.current.zones.handleAddHueZone({ centerX: 0.9, centerY: 0, edge: 1.5 }));
+    await act(async () => result.current.zones.handleAddHueZone({ centerX: 0.9, centerY: 0, edge: 1.5 }));
     expect(added(result.current.store.config).centerX).toBeCloseTo(0.7);
   });
 
   it("makes a size past the ceiling the largest cube the room holds", async () => {
     const { result, zoneNamed } = await renderZones();
-    act(() => result.current.zones.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
+    await act(async () => result.current.zones.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
     expect(zoneNamed("zone-a")).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
     expect(result.current.zones.hueZoneRejection).toBeNull();
   });
@@ -294,7 +294,7 @@ describe("useRoomMapHueZones — drawn and resized zones", () => {
   it("moves a zone up and down, its cube kept under the ceiling", async () => {
     const { result, zoneNamed } = await renderZones();
 
-    act(() => result.current.zones.handleHueZoneCenterChange("zone-a", ZONE_A.centerX, ZONE_A.centerY, false, 2));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", ZONE_A.centerX, ZONE_A.centerY, false, 2));
 
     const zone = zoneNamed("zone-a");
     expect(zone.centerZ).toBeCloseTo(1 - zone.scaleZ);
@@ -304,15 +304,15 @@ describe("useRoomMapHueZones — drawn and resized zones", () => {
     const { result, zoneNamed } = await renderZones({ zones: [{ ...ZONE_A, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 }] });
 
     // From 1.25 m to 0.75 m, its bottom kept at -0.5.
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0, centerY: 0, edge: 0.75 }));
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0, centerY: 0, edge: 0.75 }));
     expect(zoneNamed("zone-a").centerZ).toBeCloseTo(-0.2);
   });
 
   it("writes each resize as its own undo step", async () => {
     const { result, zoneNamed } = await renderZones();
 
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.1, centerY: 0, edge: 2 }));
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.2, centerY: 0, edge: 2.5 }));
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.1, centerY: 0, edge: 2 }));
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.2, centerY: 0, edge: 2.5 }));
     expect(zoneNamed("zone-a")).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
 
     await act(async () => result.current.store.undo());
