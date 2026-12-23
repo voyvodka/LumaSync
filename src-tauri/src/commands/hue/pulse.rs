@@ -170,11 +170,12 @@ impl HuePulse {
         Some(&self.shown)
     }
 
-    /// The packet `over` was asked about is on its way.
+    /// The packet `over` was asked about is on its way. A blink whose asker
+    /// gave up meanwhile ends here, unseen: its first packet weighs nothing.
     pub(super) fn sent(&mut self) {
         let started = self.running.as_mut().and_then(|run| run.started.take());
-        if let Some(started) = started {
-            let _ = started.send(());
+        if started.is_some_and(|started| started.send(()).is_err()) {
+            self.running = None;
         }
     }
 }
@@ -410,5 +411,20 @@ mod tests {
         drop(heard);
         assert!(pulse.over(1, &[[0.8; 3]], 1.0, Instant::now()).is_none());
         assert!(!pulse.is_due());
+    }
+
+    /// The wait can also end between the check and the write.
+    #[test]
+    fn a_blink_given_up_on_during_its_first_packet_goes_no_further() {
+        let (mut pulse, heard) = blinking(&[0]);
+        let from = Instant::now();
+        let picture = [[0.8; 3]];
+        let first = pulse.over(1, &picture, 1.0, from).expect("starting");
+        assert_eq!(first, picture, "nothing to see yet");
+        drop(heard);
+        pulse.sent();
+        assert!(pulse
+            .over(1, &picture, 1.0, from + LENGTH / PULSES / 2)
+            .is_none());
     }
 }

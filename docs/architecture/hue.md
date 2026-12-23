@@ -824,7 +824,8 @@ while the room is open (`useHueLampFamilies`).
     mailbox and the pulse goes with it, and the light restore writes the pre-stream snapshot as always. A
     reconnect does not bring it back. A mode change that keeps Hue pulses on over the new picture.
   - *Answer.* `HUE_IDENTIFY_OK` once a packet with the pulse is written, `HUE_IDENTIFY_FAILED` when none
-    was within two seconds or the stream ended first. A loop that has returned marks its mailbox unread,
+    was within two seconds or the stream ended first. A wait that ends as the first packet is written ends
+    the pulse with it: that packet weighs nothing, so no lamp blinks under "did not blink". A loop that has returned marks its mailbox unread,
     because its thread still has a deactivate PUT to send, up to five seconds in which the runtime holds
     the stream. A pulse cut short after its OK is not reported.
   - *Lights.* A channel is what the protocol addresses, so a light on several channels blinks on all of

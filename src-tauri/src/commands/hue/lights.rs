@@ -1018,6 +1018,32 @@ mod tests {
         assert!(late.send(()).is_err());
     }
 
+    /// Whichever side gets there first, both know it the same way.
+    #[test]
+    fn the_sender_and_the_wait_never_disagree_on_whether_a_blink_began() {
+        let (hand_over, senders) = std::sync::mpsc::channel::<oneshot::Sender<()>>();
+        let (told, outcomes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for started in senders {
+                let _ = told.send(started.send(()).is_ok());
+            }
+        });
+        for round in 0..20_000 {
+            let (started, heard) = oneshot::channel();
+            hand_over.send(started).expect("the other side is up");
+            // Moves the end of the wait across the moment of the send.
+            for _ in 0..round % 400 {
+                std::hint::spin_loop();
+            }
+            let blinks = give_up_on_pulse(heard).is_ok();
+            assert_eq!(
+                outcomes.recv().expect("an outcome"),
+                blinks,
+                "round {round}"
+            );
+        }
+    }
+
     /// A sender thread that never takes the request, as one held in a write.
     /// The stop must not wait for the command, nor the command for its timeout.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
