@@ -468,8 +468,13 @@ through `objects/usePointerDrag.ts`; a strip's cancel writes back only what it h
 the turn knob), and zones have their own grips. Each 10 px mark has a 32 px target that takes only
 4 px of the piece, since centred targets covered a TV a few pixels deep. A middle handle narrows on a
 short side rather than cover the corners, and the front handle, under the turn knob, keeps 24 px on a
-shallow piece (`handleTargets`). The TV drops a middle handle on a side under 40 screen px, and it
-drags to the same live target as furniture (`dragTargetOf`).
+shallow piece (`handleTargets`). A side under 24 px on screen cannot hold two marks apart, so a thin
+piece — the TV, a shelf, a rug zoomed far out — has one handle at the middle of each end, for its
+length, and none over its body (`frameHandles`): in pairs they hid an 8 cm TV and its name. An end
+leaves the depth as it was, even under the 24 px floor a dragged side stops at. A resize keeps the
+handles it began with until it ends; a corner that vanished as it made the piece thin never let go.
+A selected TV is named under the frame, as furniture is, and drags to the same live target
+(`dragTargetOf`).
 
 In Edit's 3D room only the selected object is carried (`pressStartsCarry` in
 `room-view/model/carryIntent.ts`); a drag that starts on anything else turns the room. Carrying from

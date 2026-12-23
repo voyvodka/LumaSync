@@ -1,15 +1,13 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
-import { FRAME_HANDLES, type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
+import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
 const MIN_SIZE_PX = 24;
-/** Screen pixels: two corner targets reach 4 px in from the ends, a middle one is 32 across. */
-const MIN_SIDE_FOR_MIDDLE_PX = 40;
 
 interface TvAnchorObjectProps {
   placement: TvAnchorPlacement;
@@ -147,9 +145,6 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   };
 
   const px = { left: localX * pxPerMeter, top: localY * pxPerMeter, width: localW * pxPerMeter, height: localH * pxPerMeter };
-  // A side too short for three targets keeps its corners only.
-  const roomy = (side: number) => side * zoom >= MIN_SIDE_FOR_MIDDLE_PX;
-  const handles = FRAME_HANDLES.filter((h) => h.length === 2 || roomy(h === "n" || h === "s" ? px.width : px.height));
 
   return (
     <>
@@ -169,16 +164,18 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         onPointerDown={handlePointerDown}
         {...drag.bind}
       >
-        <span className="pointer-events-none select-none text-[11px] font-semibold text-violet-300">
-          {t("roomMap:objectPanel.tvLabel")}
-        </span>
+        {selected ? null : (
+          <span className="pointer-events-none select-none text-[11px] font-semibold text-violet-300">
+            {t("roomMap:objectPanel.tvLabel")}
+          </span>
+        )}
       </div>
       {selected ? (
         <SelectionFrame
           {...px}
           rotation={0}
+          label={t("roomMap:objectPanel.tvLabel")}
           editable={!placement.locked}
-          handles={handles}
           zoom={zoom}
           onResizeStart={handleResizeStart}
           onResizeMove={handleResizeMove}
