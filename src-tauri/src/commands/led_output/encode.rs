@@ -21,6 +21,32 @@ pub fn encode_led_packet(brightness: f32, rgb_triplets: &[[u8; 3]]) -> Vec<u8> {
     encode_lumasync_v1_packet(brightness, rgb_triplets, &EncoderPlan::default())
 }
 
+/// The LumaSync v1 frame around pixels of `N` bytes each:
+/// `[0xAA 0x55] [brightness_u8] [led_count_u16_le] [pixels ...] [xor_checksum]`.
+/// `led_count` counts LEDs, not bytes, whatever `N` is.
+fn lumasync_v1_frame<const N: usize>(
+    brightness: f32,
+    rgb_triplets: &[[u8; 3]],
+    wire_pixel: impl Fn([u8; 3]) -> [u8; N],
+) -> Vec<u8> {
+    let clamped_brightness = (brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
+    let led_count = u16::try_from(rgb_triplets.len()).unwrap_or(u16::MAX);
+
+    let mut packet = Vec::with_capacity(2 + 1 + 2 + (rgb_triplets.len() * N) + 1);
+    packet.push(0xAA);
+    packet.push(0x55);
+    packet.push(clamped_brightness);
+    packet.extend_from_slice(&led_count.to_le_bytes());
+
+    for &pixel in rgb_triplets {
+        packet.extend_from_slice(&wire_pixel(pixel));
+    }
+
+    let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
+    packet.push(checksum);
+    packet
+}
+
 /// Encode a LumaSync v1 packet, applying every correction in `plan`.
 ///
 /// Wire format: `[0xAA 0x55] [brightness_u8] [led_count_u16_le] [R G B ...] [xor_checksum]`
@@ -29,22 +55,7 @@ pub fn encode_lumasync_v1_packet(
     rgb_triplets: &[[u8; 3]],
     plan: &EncoderPlan,
 ) -> Vec<u8> {
-    let clamped_brightness = (brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
-    let led_count = u16::try_from(rgb_triplets.len()).unwrap_or(u16::MAX);
-
-    let mut packet = Vec::with_capacity(2 + 1 + 2 + (rgb_triplets.len() * 3) + 1);
-    packet.push(0xAA);
-    packet.push(0x55);
-    packet.push(clamped_brightness);
-    packet.extend_from_slice(&led_count.to_le_bytes());
-
-    for &pixel in rgb_triplets {
-        packet.extend_from_slice(&plan.wire_rgb(pixel));
-    }
-
-    let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
-    packet.push(checksum);
-    packet
+    lumasync_v1_frame(brightness, rgb_triplets, |pixel| plan.wire_rgb(pixel))
 }
 
 /// Backward-compat wrapper: Kelvin only, saturation defaults to 1.0.
@@ -177,24 +188,10 @@ pub fn encode_sk6812_packet(
     rgb_triplets: &[[u8; 3]],
     plan: &EncoderPlan,
 ) -> Vec<u8> {
-    let clamped_brightness = (brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
-    let led_count = u16::try_from(rgb_triplets.len()).unwrap_or(u16::MAX);
-
-    // 4 bytes per pixel for RGBW
-    let mut packet = Vec::with_capacity(2 + 1 + 2 + (rgb_triplets.len() * 4) + 1);
-    packet.push(0xAA);
-    packet.push(0x55);
-    packet.push(clamped_brightness);
-    packet.extend_from_slice(&led_count.to_le_bytes());
-
-    for &pixel in rgb_triplets {
-        // W is extracted after correction, so it never passes through the LUT.
-        // min() ignores channel order, so reordering first permutes R'G'B'
-        // exactly and W stays in the fourth slot.
-        packet.extend_from_slice(&extract_rgbw(plan.wire_rgb(pixel)));
-    }
-
-    let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
-    packet.push(checksum);
-    packet
+    // W is extracted after correction, so it never passes through the LUT.
+    // min() ignores channel order, so reordering first permutes R'G'B'
+    // exactly and W stays in the fourth slot.
+    lumasync_v1_frame(brightness, rgb_triplets, |pixel| {
+        extract_rgbw(plan.wire_rgb(pixel))
+    })
 }

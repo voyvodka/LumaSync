@@ -367,6 +367,20 @@ impl StripShape {
             item.local_index
         }
     }
+
+    /// Fractional position along the LED's edge, [0, 1]. A lone LED stands for its whole edge, so
+    /// it sits at the middle, where LED Setup draws it — its start corner is another edge's colour.
+    pub fn fraction_of(&self, item: &LedSequenceItem) -> f32 {
+        let pitches = self.pitches(item.segment);
+        let pitch = self.pitch_of(item);
+        if pitches <= 1 {
+            0.5
+        } else if pitch == 0 {
+            0.0
+        } else {
+            pitch as f32 / (pitches - 1) as f32
+        }
+    }
 }
 
 /// Map a `LedSequenceItem` to a normalised screen position `(norm_x, norm_y)`
@@ -377,17 +391,7 @@ impl StripShape {
 /// Used by `sample_frame_for_sequence` and the synthetic test-pattern source
 /// to derive the pixel-averaging window centre for each LED.
 pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f32) {
-    let pitches = shape.pitches(item.segment);
-    let pitch = shape.pitch_of(item);
-    // Fractional position along the segment [0, 1]. A lone LED stands for its whole edge, so it
-    // sits at the middle, where LED Setup draws it — its start corner is another edge's colour.
-    let frac = if pitches <= 1 {
-        0.5_f32
-    } else if pitch == 0 {
-        0.0
-    } else {
-        pitch as f32 / (pitches - 1) as f32
-    };
+    let frac = shape.fraction_of(item);
 
     match item.segment {
         // Top edge: left → right  (y fixed near top)

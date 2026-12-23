@@ -342,23 +342,10 @@ impl AmbilightFrameSource for SyntheticFrameSource {
 // Perimeter arc — weighted by TRUE edge length
 // ---------------------------------------------------------------------------
 
-/// Fraction along its own segment for a strip item, matching `led_to_screen_pos`.
-fn segment_fraction(item: &LedSequenceItem, shape: &StripShape) -> f32 {
-    let pitches = shape.pitches(item.segment);
-    let pitch = shape.pitch_of(item);
-    if pitches <= 1 {
-        0.5
-    } else if pitch == 0 {
-        0.0
-    } else {
-        pitch as f32 / (pitches - 1) as f32
-    }
-}
-
 /// Arc position of an LED, derived from its segment rather than its pixel so a
 /// corner LED cannot be attributed to the neighbouring edge by a distance tie.
 fn led_arc(item: &LedSequenceItem, shape: &StripShape, w: f32, h: f32) -> f32 {
-    let frac = segment_fraction(item, shape);
+    let frac = shape.fraction_of(item);
     let total = 2.0 * (w + h);
     match item.segment {
         LedSegment::Top => frac * w / total,

@@ -615,8 +615,6 @@ fn apply_overlay_open_transition(
     }
 }
 
-/// List every enumerated display for the frontend's display picker. Falls
-/// back to a single placeholder entry when the OS reports no monitors.
 /// The display origin in LOGICAL units, which is what the id is keyed on.
 ///
 /// This is load-bearing on macOS. `tao` builds `Monitor::position()` by
@@ -645,6 +643,8 @@ fn logical_origin(x: i32, y: i32, scale_factor: f64) -> (i32, i32) {
     )
 }
 
+/// List every enumerated display for the frontend's display picker. Falls
+/// back to a single placeholder entry when the OS reports no monitors.
 #[tauri::command]
 pub fn list_displays<R: Runtime>(app: AppHandle<R>) -> Result<Vec<DisplayInfoPayload>, String> {
     #[cfg(test)]

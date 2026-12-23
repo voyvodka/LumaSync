@@ -315,18 +315,16 @@ fn wled_answers(ip: Ipv4Addr) -> bool {
 /// Any status counts, a 503 too: a device too busy to build `/json/info` is still powered.
 /// Only no answer at all is a miss.
 fn probe_answers(url: &str, timeout: Duration) -> bool {
-    let client = match reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            log::warn!("[wled-probe] could not build its HTTP client: {error}");
-            return false;
+    match wled_http_client() {
+        Ok(client) => client.get(url).timeout(timeout).send().is_ok(),
+        Err(status) => {
+            log::warn!(
+                "[wled-probe] could not build its HTTP client: {}",
+                status.details.unwrap_or(status.message)
+            );
+            false
         }
-    };
-    client.get(url).send().is_ok()
+    }
 }
 
 fn fetch_wled_info(ip: &str) -> Result<WledInfoResponse, CommandStatus> {

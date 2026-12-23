@@ -82,10 +82,6 @@ async fn except_from_exclusion(window: Option<u32>) {
     .await;
 }
 
-/// The scene window goes and the session says no scene plays, at once: a
-/// scene started right after finds no window to reuse and builds its own. The
-/// lights are the caller's — restored by a stop, or already the user's after a
-/// mode change. Blocks on the capture filter.
 /// Hidden for the next scene rather than destroyed, as the twin is kept: a
 /// destroyed webview window is never freed.
 fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState, label: String) {
@@ -100,6 +96,10 @@ fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState
     }
 }
 
+/// The scene window goes and the session says no scene plays, at once: a
+/// scene started right after finds no window to reuse and builds its own. The
+/// lights are the caller's — restored by a stop, or already the user's after a
+/// mode change. Blocks on the capture filter.
 fn take_down_scene_blocking<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
     let state = app.state::<PreviewSessionState>();
     let (label, session) = state.clear_scene();

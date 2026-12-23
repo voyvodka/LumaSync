@@ -312,7 +312,19 @@ impl PortRefusal {
             _ => "PORT_UNSUPPORTED",
         }
     }
+
+    fn details(&self) -> Option<String> {
+        match self {
+            PortRefusal::MacosTtySibling { call_out } => Some(format!("use {call_out:?}")),
+            PortRefusal::UnsupportedUsb { vid, pid } => {
+                Some(format!("VID={vid:04X}, PID={pid:04X}"))
+            }
+            PortRefusal::NotFound | PortRefusal::NotUsb => None,
+        }
+    }
 }
+
+const MACOS_TTY_REFUSED: &str = "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.";
 
 /// Admits `port_name` only when `listed_ports` shows it as supported. This is
 /// the one gate between a name — picked, persisted as `lastSuccessfulPort`, or
@@ -515,23 +527,18 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
     // Reject non-USB serial ports up-front — macOS phantom endpoints accept
     // open()/write() and go nowhere. See docs/architecture/device-output.md.
     if let Err(refusal) = admit_port(known_ports, &port_name) {
-        let (message, details) = match &refusal {
-            PortRefusal::NotFound => ("Selected serial port is not available.", None),
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Selected USB serial adapter is not in the supported allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
-            PortRefusal::NotUsb => (
-                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips).",
-                None,
-            ),
+        let message = match &refusal {
+            PortRefusal::NotFound => "Selected serial port is not available.",
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Selected USB serial adapter is not in the supported allowlist."
+            }
+            PortRefusal::NotUsb => {
+                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips)."
+            }
         };
         return ConnectOutcome::Failed {
-            status: failed_connect_status(&port_name, refusal.code(), message, details),
+            status: failed_connect_status(&port_name, refusal.code(), message, refusal.details()),
             admitted: false,
         };
     }
@@ -730,17 +737,13 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
         Err(refusal) => Some(refusal),
     };
     if let Some(refusal) = refusal {
-        let (message, details) = match refusal {
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Port is visible but not in supported adapter allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
+        let message = match &refusal {
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Port is visible but not in supported adapter allowlist."
+            }
             PortRefusal::NotUsb | PortRefusal::NotFound => {
-                ("Only supported USB serial adapters are eligible.", None)
+                "Only supported USB serial adapters are eligible."
             }
         };
         steps.push(HealthStepResult {
@@ -748,7 +751,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             pass: false,
             code: "PORT_UNSUPPORTED".to_string(),
             message: message.to_string(),
-            details,
+            details: refusal.details(),
         });
         return HealthCheckResult::failed(steps);
     }
