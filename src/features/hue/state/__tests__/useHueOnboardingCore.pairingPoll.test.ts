@@ -79,6 +79,7 @@ function cardState(state: ReturnType<typeof useHueOnboardingCore>["state"]) {
     isReadinessStale: false,
     readinessPassed: false,
     areaHeldByAnotherApp: false,
+    leftOutReason: null,
   });
 }
 

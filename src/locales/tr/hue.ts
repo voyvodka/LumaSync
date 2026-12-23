@@ -159,9 +159,17 @@ const hue: Catalogue<typeof enHue> = {
       notConfirmed: "Alanın hazır olduğu doğrulanmadı. Yeniden doğrula, sonra tekrar başlat.",
       bridgeSilent: "Hue başlamaya çalıştığında Hue Bridge yanıt vermedi.",
       canStartNow: "Hue daha önce başlayamamıştı; şimdi başlayabilir.",
+      didNotStart: "Hue daha önce başlayamamıştı.",
     },
     actions: {
       repair: "Yeniden eşleştir",
+    },
+    leftOut: {
+      unreachable: "Hue bu modun dışında kaldı: Hue Bridge yanıt vermedi.",
+      auth: "Hue bu modun dışında kaldı: Hue Bridge anahtarı kabul etmedi.",
+      config: "Hue bu modun dışında kaldı: Hue Bridge ya da eğlence alanı kurulmamıştı.",
+      inUse: "Hue bu modun dışında kaldı: eğlence alanını başka bir uygulama kullanıyordu.",
+      noLights: "Hue bu modun dışında kaldı: eğlence alanında yayın yapılacak ışık yok.",
     },
     partialStop: {
       body: "Hue tam olarak durmadı. Temizliği bitirmek için Hue'yu yeniden durdur.",
@@ -207,6 +215,8 @@ const hue: Catalogue<typeof enHue> = {
     validate: "Yeniden doğrula",
     reconnectNow: "Yeniden bağlan",
     startAgain: "Yeniden başlat",
+    lightingOff: "Aydınlatma kapalı. Önce Işıklar'dan bir mod seç.",
+    restartFailed: "Hue yeniden başlatılamadı. Bir kez daha dene.",
     stopRetrying: "Durdur",
     enterIp: "Bağlan",
     cancel: "Vazgeç",

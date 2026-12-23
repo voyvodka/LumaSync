@@ -70,6 +70,7 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
+    refreshRuntimeStatus: async () => {},
     startRuntime: noop,
     retryRuntimeTarget: noop,
     lightNames: {},
@@ -88,6 +89,9 @@ function renderCategory(hue: UseHueOnboardingResult) {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
     />,
   );
 }

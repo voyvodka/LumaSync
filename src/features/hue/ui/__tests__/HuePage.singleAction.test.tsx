@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 
+import type { HuePageProps } from "../HuePage";
 import { hueState, onboarding, renderPage, runtime } from "./hueFixture";
 
 vi.mock("react-i18next", () => ({
@@ -56,14 +57,14 @@ describe("HuePage — one Validate control", () => {
   });
 
   it("a refused start the bridge has answered since offers the start on the row", () => {
-    const retryRuntimeTarget = vi.fn(async () => {});
-    renderCard(hueState({ runtimeStatus: runtime("Idle", "CONFIG_NOT_READY_GATE_BLOCKED"), retryRuntimeTarget }));
+    const onRestartHue = vi.fn<HuePageProps["onRestartHue"]>(async () => "OUTPUTS_APPLIED");
+    renderPage(hueState({ runtimeStatus: runtime("Idle", "CONFIG_NOT_READY_GATE_BLOCKED") }), { onRestartHue });
     expect(screen.getByTestId("hue-gate-cleared")).toHaveTextContent("hue:runtime.checklist.canStartNow");
     const start = screen.getByRole("button", { name: "hue:page.startAgain" });
     expect(start.className).toMatch(/primary/);
     expect(screen.getByTestId("hue-bridge-row")).toContainElement(start);
     fireEvent.click(start);
-    expect(retryRuntimeTarget).toHaveBeenCalledWith("hue");
+    expect(onRestartHue).toHaveBeenCalledOnce();
   });
 
   it("the busy label stays on the single control while a check runs", () => {

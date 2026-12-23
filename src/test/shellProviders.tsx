@@ -35,6 +35,7 @@ export const DEFAULT_LIGHTING_STATE: LightingControlState = {
   outputTargets: ["usb"],
   isModeTransitioning: false,
   modeLockReason: null,
+  hueHeldOutReason: null,
   calibration: undefined,
   localSink: null,
   bootstrapDone: true,

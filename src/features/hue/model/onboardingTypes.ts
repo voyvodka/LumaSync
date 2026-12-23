@@ -102,6 +102,8 @@ export interface UseHueOnboardingResult {
   refreshAreas: () => Promise<void>;
   selectArea: (areaId: string | null) => void;
   revalidateArea: () => Promise<void>;
+  /** Reads the runtime's state afresh, after a change this window made to it. */
+  refreshRuntimeStatus: () => Promise<void>;
   startRuntime: () => Promise<void>;
   retryRuntimeTarget: (target: HueRuntimeTarget) => Promise<void>;
   /** Light id → the Hue app's name, read once per area; see `useHueLightNames`. */

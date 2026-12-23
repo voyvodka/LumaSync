@@ -4,6 +4,7 @@ import { HUE_RUNTIME_STATES } from "@/shared/contracts/hue";
 
 import type { UseHueOnboardingResult } from "./model/onboardingTypes";
 import { deriveRuntimeTargets } from "./model/runtimeTargets";
+import { refreshHueHealth } from "./state/hueHealthStore";
 import { useHueAreaChannels } from "./state/useHueAreaChannels";
 import { useHueAreaReadiness } from "./state/useHueAreaReadiness";
 import { useHueLightNames } from "./state/useHueLightNames";
@@ -109,6 +110,7 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     refreshAreas: core.refreshAreas,
     selectArea: core.selectArea,
     revalidateArea,
+    refreshRuntimeStatus: refreshHueHealth,
     startRuntime: runtime.startRuntime,
     retryRuntimeTarget: runtime.retryRuntimeTarget,
     lightNames: names.lightNames,

@@ -156,9 +156,17 @@ export default {
       notConfirmed: "The area was not confirmed ready. Revalidate, then start again.",
       bridgeSilent: "The bridge did not answer when Hue tried to start.",
       canStartNow: "Hue couldn't start before. It can now.",
+      didNotStart: "Hue couldn't start before.",
     },
     actions: {
       repair: "Re-pair",
+    },
+    leftOut: {
+      unreachable: "Hue was left out of this mode: the bridge did not answer.",
+      auth: "Hue was left out of this mode: the bridge refused the key.",
+      config: "Hue was left out of this mode: no bridge or entertainment area was set up.",
+      inUse: "Hue was left out of this mode: another app was using the entertainment area.",
+      noLights: "Hue was left out of this mode: the entertainment area has no lights to stream to.",
     },
     partialStop: {
       body: "Hue did not fully stop. Stop Hue again to finish the cleanup.",
@@ -204,6 +212,8 @@ export default {
     validate: "Check again",
     reconnectNow: "Reconnect",
     startAgain: "Start again",
+    lightingOff: "Lighting is off. Choose a mode on Lights first.",
+    restartFailed: "Hue could not be started again. Try once more.",
     stopRetrying: "Stop",
     enterIp: "Connect",
     cancel: "Cancel",

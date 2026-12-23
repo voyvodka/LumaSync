@@ -391,6 +391,7 @@ function Shell() {
       modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED
         ? modeGuard.reason
         : null,
+    hueHeldOutReason: mode.hueHeldOutReason,
     calibration: savedCalibration,
     localSink,
     bootstrapDone,

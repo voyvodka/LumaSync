@@ -5,6 +5,7 @@ import {
   HUE_STATUS,
   type HueCredentialStatus,
 } from "@/shared/contracts/hue";
+import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import {
   HUE_PAIRING_PENDING_LINK_BUTTON,
   type HueOnboardingStatus,
@@ -41,7 +42,23 @@ export function hueStreamFailureReasonKey(code: string | null | undefined): Tran
   return "hue:runtime.failed.body";
 }
 
+const LEFT_OUT_REASONS = {
+  [HUE_LEFT_OUT_REASON.UNREACHABLE]: "hue:runtime.leftOut.unreachable",
+  [HUE_LEFT_OUT_REASON.AUTH]: "hue:runtime.leftOut.auth",
+  [HUE_LEFT_OUT_REASON.CONFIG]: "hue:runtime.leftOut.config",
+  [HUE_LEFT_OUT_REASON.BUSY_GAVE_UP]: "hue:runtime.leftOut.inUse",
+  [HUE_LEFT_OUT_REASON.IN_USE]: "hue:runtime.leftOut.inUse",
+  [HUE_LEFT_OUT_REASON.NO_LIGHTS]: "hue:runtime.leftOut.noLights",
+} as const satisfies Partial<Record<HueLeftOutReason, TranslationKey>>;
+
+/** Why the running mode goes on without Hue; `null` while it does not, or while the launch's own
+ *  wait for a held area is still to bring Hue back. */
+export function hueLeftOutReasonKey(reason: HueLeftOutReason | null): TranslationKey | null {
+  return reason === null || reason === HUE_LEFT_OUT_REASON.BUSY ? null : LEFT_OUT_REASONS[reason];
+}
+
 export type HueBridgeCardState =
+  | "leftOut"
   | "stopPartial"
   | "gateBlocked"
   | "gateCleared"
@@ -80,6 +97,8 @@ export interface HueBridgeCardStateInput {
   readinessPassed: boolean;
   /** The last readiness check found another session streaming to the area. */
   areaHeldByAnotherApp: boolean;
+  /** Why the running mode goes on without Hue. */
+  leftOutReason: HueLeftOutReason | null;
 }
 
 /** Codes a pairing request answers with, which describe the pairing — not a key. */
@@ -101,6 +120,7 @@ export function deriveHueBridgeCardState({
   isReadinessStale,
   readinessPassed,
   areaHeldByAnotherApp,
+  leftOutReason,
 }: HueBridgeCardStateInput): HueBridgeCardState | null {
   if (!selectedBridgeId) return null;
 
@@ -113,9 +133,10 @@ export function deriveHueBridgeCardState({
   if (runtimeStatus?.code === "CONFIG_NOT_READY_GATE_BLOCKED") {
     if (bridgeUnreachable) return "offline";
     if (areaHeldByAnotherApp) return "areaBusy";
-    // The refusal stays the last status until the next start or stop, and a
-    // launch resume that lapsed never comes back on its own: a check that
-    // passes since is the way back, so the card offers the start.
+    // The refusal stays the last status until the next start or stop: a check
+    // that passes since is the way back, so the card offers the start. After a
+    // launch resume that lapsed lighting is Off, and there the offer is
+    // disabled and points at Lights, whose modes start Hue too.
     return readinessPassed ? "gateCleared" : "gateBlocked";
   }
   if (runtimeStatus?.state === "Running") return "streaming";
@@ -160,6 +181,9 @@ export function deriveHueBridgeCardState({
     if (failed) return "streamFailed";
     if (areaHeldByAnotherApp) return "areaBusy";
     if (isReadinessStale) return "stale";
+    // A start refused beside the strip ends in a stop that puts the lights
+    // back, so the runtime's own status no longer says anything went wrong.
+    if (hueLeftOutReasonKey(leftOutReason) !== null) return "leftOut";
     return "idle";
   }
   // A saved key the bridge has not answered about yet.

@@ -67,6 +67,7 @@ function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
+    refreshRuntimeStatus: async () => {},
     startRuntime: noop,
     retryRuntimeTarget: noop,
     forgetBridge: async () => null,
@@ -91,6 +92,9 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
+        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        lightingOff={false}
+        leftOutReason={null}
       />,
     );
 
@@ -112,6 +116,9 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
+        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        lightingOff={false}
+        leftOutReason={null}
       />,
     );
     expect(screen.queryByRole("button", { name: "hue:actions.stop" })).toBeNull();

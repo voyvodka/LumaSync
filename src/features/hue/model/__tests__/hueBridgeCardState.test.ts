@@ -21,6 +21,7 @@ const BASE: HueBridgeCardStateInput = {
   isReadinessStale: false,
   readinessPassed: false,
   areaHeldByAnotherApp: false,
+  leftOutReason: null,
 };
 
 const runtime = (partial: Partial<HueRuntimeStatusView>): HueRuntimeStatusView =>
@@ -31,6 +32,24 @@ const status = (code: HueOnboardingStatus["code"]): HueOnboardingStatus => ({ co
 describe("deriveHueBridgeCardState", () => {
   it("returns null until a bridge is selected", () => {
     expect(deriveHueBridgeCardState({ ...BASE, selectedBridgeId: null })).toBeNull();
+  });
+
+  describe("a mode that goes on without Hue", () => {
+    it("is said once nothing else is wrong", () => {
+      const stopped = runtime({ code: "HUE_STREAM_STOPPED" });
+      for (const leftOutReason of ["unreachable", "auth", "config", "busyGaveUp", "inUse", "noLights"] as const) {
+        expect(deriveHueBridgeCardState({ ...BASE, runtimeStatus: stopped, leftOutReason })).toBe("leftOut");
+      }
+      expect(deriveHueBridgeCardState({ ...BASE, leftOutReason: "unreachable", bridgeUnreachable: true })).toBe("offline");
+      expect(deriveHueBridgeCardState({ ...BASE, leftOutReason: "inUse", areaHeldByAnotherApp: true })).toBe("areaBusy");
+      expect(
+        deriveHueBridgeCardState({ ...BASE, leftOutReason: "inUse", runtimeStatus: runtime({ state: "Running" }) }),
+      ).toBe("streaming");
+    });
+
+    it("is not said while the launch still waits to bring Hue back", () => {
+      expect(deriveHueBridgeCardState({ ...BASE, leftOutReason: "busy" })).toBe("idle");
+    });
   });
 
   describe("runtime states outrank credential states", () => {

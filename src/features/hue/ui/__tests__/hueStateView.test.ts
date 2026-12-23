@@ -30,6 +30,7 @@ const STATES = [
   "statusUnknown",
   "stale",
   "idle",
+  "leftOut",
 ] as const satisfies readonly HueBridgeCardState[];
 
 describe("HUE_STATE_VIEW", () => {

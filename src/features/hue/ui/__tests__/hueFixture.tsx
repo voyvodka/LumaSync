@@ -69,6 +69,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
+    refreshRuntimeStatus: async () => {},
     startRuntime: noop,
     retryRuntimeTarget: noop,
     forgetBridge: async () => null,
@@ -90,6 +91,9 @@ export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePagePr
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
       {...props}
     />,
   );

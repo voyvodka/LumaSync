@@ -6,10 +6,13 @@ import { shellStore } from "@/features/persistence/shellStore";
 import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
 import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
-import { HuePage } from "@/features/hue/ui/HuePage";
+import { HuePage, type HuePageProps } from "@/features/hue/ui/HuePage";
+import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
+import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { LedStrip } from "@/shared/contracts/strips";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
 import {
@@ -61,6 +64,8 @@ export interface DevicesPageProps {
   onLedSetupStripGone?: () => void;
   /** Forwarded to the Hue page; see `HuePageProps.onStopHue`. */
   onStopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** Forwarded to the Hue page; see `HuePageProps.onRestartHue`. */
+  onRestartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** Opens a category from outside, e.g. a notice's "Devices" action for Hue. */
   categoryRequest?: DeviceCategoryRequest | null;
   /** The category on view, and `null` on unmount; the shell's notices defer to it. */
@@ -68,6 +73,17 @@ export interface DevicesPageProps {
   /** A bridge is paired and Hue is streaming: the bridge row's dot. */
   hueActive?: boolean;
   onWledConnected?: () => void;
+}
+
+const selectLightingOff = (state: LightingControlState | null) => state?.lightingMode.kind === LIGHTING_MODE_KIND.OFF;
+const selectHueLeftOut = (state: LightingControlState | null) => state?.hueHeldOutReason ?? null;
+
+/** The Hue page beside the running mode, read here so a mode change re-renders this page and not the rail
+ *  or an open LED Setup. */
+function LitHuePage(props: Omit<HuePageProps, "lightingOff" | "leftOutReason">) {
+  const lightingOff = useOptionalLightingState(selectLightingOff);
+  const leftOutReason = useOptionalLightingState(selectHueLeftOut);
+  return <HuePage {...props} lightingOff={lightingOff} leftOutReason={leftOutReason} />;
 }
 
 export function DevicesPage({
@@ -78,6 +94,7 @@ export function DevicesPage({
   onLedSetupStripGone,
   capturedDisplay = null,
   onStopHueOutput,
+  onRestartHueOutput,
   categoryRequest = null,
   onVisibleCategoryChange,
   hueActive = false,
@@ -355,13 +372,14 @@ export function DevicesPage({
           return null;
         })}
 
-        <HuePage
+        <LitHuePage
           isActive={showsHue}
           hue={hue}
           foundBridge={activeEntry?.kind === "bridge" ? activeEntry.bridge : null}
           {...huePlacements}
           onNavigateToRoomMap={onNavigateToRoomMap}
           onStopHue={onStopHueOutput}
+          onRestartHue={onRestartHueOutput}
           offBehavior={hueOffBehavior}
           onOffBehaviorChange={chooseHueOffBehavior}
         />

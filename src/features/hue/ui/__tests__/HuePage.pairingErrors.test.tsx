@@ -71,6 +71,7 @@ function Harness() {
     refreshAreas: hook.refreshAreas,
     selectArea: hook.selectArea,
     revalidateArea: hook.revalidateArea,
+    refreshRuntimeStatus: async () => {},
     startRuntime: async () => {},
     retryRuntimeTarget: async () => {},
     forgetBridge: async () => null,
@@ -86,6 +87,9 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
     />
   );
 }
