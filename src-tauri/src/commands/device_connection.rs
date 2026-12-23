@@ -1069,12 +1069,14 @@ pub const SERIAL_WATCH_INTERVAL: Duration = Duration::from_millis(1_500);
 /// One listing that misses a port is not an unplug.
 const MISSES_BEFORE_LOST: u8 = 2;
 
-/// What one poll decided: the event to announce, the ports whose cached writers to drop, and the
-/// registry after any port it cleared.
+/// What one poll decided: the event to announce, the ports whose cached writers to drop, the
+/// connected ports that were missing for less than an unplug, and the registry after any port it
+/// cleared.
 #[derive(Default)]
 pub struct SerialWatchOutcome {
     pub event: Option<SerialPortsChangedEvent>,
     pub forget: Vec<String>,
+    pub bounced: Vec<String>,
     pub registry: Option<local_outputs::LocalOutputsSnapshot>,
 }
 
@@ -1118,9 +1120,13 @@ impl SerialWatch {
         let mut watched: BTreeSet<String> = present.clone();
         watched.extend(connected.clone());
         let mut lost = Vec::new();
+        let mut bounced = Vec::new();
         for name in &watched {
             if now.contains(name) {
-                self.misses.remove(name);
+                let missed = self.misses.remove(name).unwrap_or(0);
+                if (1..MISSES_BEFORE_LOST).contains(&missed) && connected.contains(name) {
+                    bounced.push(name.clone());
+                }
                 continue;
             }
             let count = self
@@ -1167,7 +1173,10 @@ impl SerialWatch {
         }
 
         if appeared.is_empty() && lost.is_empty() && cleared.is_none() {
-            return SerialWatchOutcome::default();
+            return SerialWatchOutcome {
+                bounced,
+                ..SerialWatchOutcome::default()
+            };
         }
         SerialWatchOutcome {
             event: Some(SerialPortsChangedEvent {
@@ -1176,6 +1185,7 @@ impl SerialWatch {
                 lost,
             }),
             forget,
+            bounced,
             registry: cleared,
         }
     }
@@ -1246,6 +1256,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             log::warn!("[serial-watch] could not announce the change: {error}");
         }
     }
+    local_reconnect::ports_bounced(app, &outcome.bounced);
     follow_lost_ports(app, &outcome.forget, strip_lost);
 }
 
@@ -1378,6 +1389,30 @@ mod tests {
             back.event.expect("the return is announced").appeared,
             vec!["COM3".to_string()]
         );
+    }
+
+    // Not an unplug, but the cable may have been out: whoever writes only once has to write again.
+    #[test]
+    fn a_connected_port_back_after_one_missed_poll_has_bounced() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        connected_at(&state, "COM3", 5);
+        let both = || vec![supported("COM3"), supported("COM4")];
+        watch.poll(both(), 10, &state);
+        assert!(watch.poll(Vec::new(), 20, &state).bounced.is_empty());
+
+        let back = watch.poll(both(), 30, &state);
+        // The connected one alone: no strip runs on the other.
+        assert_eq!(back.bounced, vec!["COM3".to_string()]);
+        assert!(back.event.is_none());
+        assert!(back.forget.is_empty());
+        assert!(watch.poll(both(), 40, &state).bounced.is_empty());
+
+        // A whole unplug is a loss and a return, not a bounce.
+        for at in [50, 60, 70] {
+            assert!(watch.poll(Vec::new(), at, &state).bounced.is_empty());
+        }
+        assert!(watch.poll(both(), 80, &state).bounced.is_empty());
     }
 
     // A replug connect that landed after the listing was taken is not wiped by it.

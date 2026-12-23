@@ -191,7 +191,12 @@ announced once, but the clear is retried on every poll while the connected port 
 connect that finished after one listing must not leave the entry "connected" for good. Every lost
 port's writer is dropped, connected or not — a strip WLED replaced is no longer connected, yet its
 cached writer may still hold the port exclusively — unless a connect of it landed after the
-listing. The watcher never unbinds WLED. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
+listing. The watcher never unbinds WLED. A connected
+port that is back after a single miss is no loss, but its cable may have been out and its controller
+restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
+one frame, so `ports_bounced` (`local_reconnect.rs`) has the running mode applied again, whose write
+reopens a dead session and changes nothing on a live one. A cable out for less than one poll is not
+seen at all. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
 exclusive handle, so a very fast replug can find the port held once.
 
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also

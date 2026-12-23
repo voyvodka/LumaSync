@@ -806,6 +806,51 @@ fn a_users_connect_that_meets_a_dropped_attempt_still_connects() {
     assert_eq!(connected(&rig), [FIRST]);
 }
 
+fn solid() -> LightingModeConfig {
+    serde_json::from_value(json!({
+        "kind": "solid",
+        "solid": { "r": 200, "g": 20, "b": 30, "brightness": 1.0 }
+    }))
+    .expect("a solid mode")
+}
+
+/// Out and back between two polls: too short for an unplug, long enough for the controller to start
+/// again without a frame. Solid writes one and then nothing.
+#[test]
+fn a_strip_back_after_one_missed_poll_gets_its_solid_colour_again() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, no_hue());
+    let mut watch = SerialWatch::default();
+    tick(&rig, &mut watch);
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    let request = ApplyOutputsRequest {
+        mode: Some(solid()),
+        targets: Some(vec!["usb".to_string()]),
+        origin: LightingOrigin::User,
+    };
+    block_on(apply_outputs_with(&rig.handle(), request)).expect("the request resolves");
+    let sent = || rig.log.packets().len();
+    let colour = rig.log.packets().last().expect("a frame").1.clone();
+    let before = sent();
+
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    // The cached session died with the cable.
+    rig.fail_usb_writes(1);
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+
+    wait_until("the colour is sent again", || sent() > before);
+    assert_eq!(rig.log.packets().last().expect("a frame").1, colour);
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);
+    assert_eq!(connected(&rig), [FIRST]);
+    // Once: a port that stays is not written to again.
+    let after = sent();
+    tick(&rig, &mut watch);
+    std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
+    assert_eq!(sent(), after);
+}
+
 /// The other strip stays lit through it, and is not opened again.
 #[test]
 fn a_second_strip_replugged_joins_the_running_mode() {

@@ -11,8 +11,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
-use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
-use super::lighting_mode::LightingRuntimeState;
+use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, ConnectedBy, Gone};
+use super::lighting_mode::{LightingModeKind, LightingRuntimeState};
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
 use super::status::CommandStatus;
@@ -203,6 +203,31 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
         let app = app.clone();
         let port = port.clone();
         tauri::async_runtime::spawn(async move { bring_back(&app, &port).await });
+    }
+}
+
+/// Connected ports a listing missed once. The cable may have been out for a second, and a controller
+/// that lost its power comes back dark. A worker's next frame lights it; a Solid colour was one frame,
+/// so it is sent again. The writer is left alone: a dead one fails the write and is reopened by it, and
+/// after a listing that only missed the port the same frame changes nothing.
+pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: &[String]) {
+    for port in bounced.iter().cloned() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(REPLUG_DELAY).await;
+            let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
+                return;
+            };
+            if lighting.snapshot.read().mode.kind != LightingModeKind::Solid
+                || !lighting.drives_serial(&port)
+            {
+                return;
+            }
+            log::info!("[reconnect] {port} was gone for a moment; sending its colour again");
+            if let Err(error) = refresh_running_with(&app).await {
+                log::warn!("[reconnect] {port} did not get its colour again: {error}");
+            }
+        });
     }
 }
 
