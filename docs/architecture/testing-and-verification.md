@@ -24,8 +24,7 @@ so a red run does not block a merge, and it proves only what a macOS runner show
 Windows are still unverified by this layer. **Treat anything this layer asserts on a platform it did
 not just run on as unverified until you have run it yourself.**
 
-Vitest runs on the Linux runner only (`ci.yml` gates `check:all` and `bun run test` on
-`runner.os == 'Linux'`), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
+Vitest runs on the Linux runner only (`ci.yml`'s `Frontend checks` job), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
 regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the e2e
 job. The IPC tests have their own blind spots: `MockRuntime::available_monitors` is
 `unimplemented!()`, so nothing reaching `list_displays` or `open_display_overlay` can run there, nor
@@ -39,14 +38,15 @@ count couples the test to how much async work has drained by then.
 ## The CI e2e job (`e2e-macos`)
 
 `.github/workflows/ci.yml`'s `e2e-macos` job runs the WDIO suite and the UI audit probe on
-`macos-latest`, on every PR and every push to `main` — the one OS the `embedded` WebDriver provider
-works on at all (`tauri-driver` is Windows+Linux only, see below). It exists specifically so nobody
+`macos-latest`, on every PR and every push to `main` — the one OS this suite has been run on (the
+`embedded` provider lists Windows and Linux too, but `wdio.conf.ts` and the probe's `/tmp` output
+have not been tried there). It exists specifically so nobody
 has to run this layer on a machine they are also using: a GitHub-hosted runner can never be occluded
 by other work, and its `shell-state.json` is always a fresh file the job's own run created, never a
 maintainer's real one.
 
-It is **deliberately not a required check** — branch protection pins the four `Build and
-Check (<os>)` / `Analyze (javascript-typescript)` contexts by name, and this job must never take one
+It is **deliberately not a required check** — branch protection pins the `Build and
+Check (<os>)`, `Analyze (javascript-typescript)` and, once added, `Frontend checks` contexts by name, and this job must never take one
 of those names: renaming a workflow job renames its status context, and a required context that
 no job reports any more blocks every PR.
 

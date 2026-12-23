@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::strips_from;
-use super::test_support::ServesOnce;
+use super::test_support::{ServesOnce, StillFrame};
 use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
@@ -35,7 +35,7 @@ use crate::commands::led_output::{
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
-use crate::models::room_map::{RoomDimensions, RoomGeometry, TvAnchorPlacement};
+use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
 
 #[derive(Default)]
 struct FakeLedSender {
@@ -54,27 +54,15 @@ impl LedPacketSender for FakeLedSender {
     fn disconnect_session(&self, _port_name: &str) {}
 }
 
-struct FakeFrameSource {
-    frame: CapturedFrame,
-}
-
-impl AmbilightFrameSource for FakeFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        Ok(Arc::new(self.frame.clone()))
-    }
-}
-
 fn owner_with_fake_sender() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     }
@@ -332,8 +320,8 @@ fn a_channel_height_does_not_reach_the_scene_stage() {
 /// 4 × 5 × 2.5 m room, 1.2 m TV centred on the TV wall, default mount (1.0 m).
 fn room_geometry(
     placements: Vec<crate::commands::hue::state_store::HueChannelPlacementOverride>,
-) -> RoomGeometry {
-    RoomGeometry {
+) -> RoomSampling {
+    RoomSampling::WithScreen(RoomGeometry {
         dimensions: RoomDimensions {
             width_meters: 4.0,
             depth_meters: 5.0,
@@ -348,7 +336,7 @@ fn room_geometry(
             mount_height_meters: None,
         },
         hue_placements: placements,
-    }
+    })
 }
 
 fn placement(
@@ -429,12 +417,60 @@ fn room_geometry_placements_overlay_the_stream_channels_by_channel_id() {
 #[test]
 fn invalid_room_geometry_falls_back_to_the_legacy_table() {
     let channels = [channel(0, -0.7, 0.4, Some(1.0))];
-    let mut broken = room_geometry(vec![placement(0, 0.5, 0.5, None)]);
+    let whole = room_geometry(vec![placement(0, 0.5, 0.5, None)]);
+    let mut broken = whole.geometry().expect("a TV").clone();
     broken.dimensions.width_meters = 0.0;
+    let broken = RoomSampling::WithScreen(broken);
     let table = super::sampling::hue_sample_table(&channels, Some(&broken));
     let legacy = super::sampling::hue_sample_table(&channels, None);
     assert_eq!(table.sample_points, legacy.sample_points);
     assert_eq!(table.affinity, legacy.affinity);
+}
+
+#[test]
+fn without_a_tv_the_placements_move_the_legacy_table() {
+    let channels = [
+        channel(0, -0.7, 0.4, Some(1.0)),
+        channel(3, 0.1, -0.9, None),
+    ];
+    let table = super::sampling::hue_sample_table(
+        &channels,
+        Some(&RoomSampling::PlacementsOnly(vec![placement(
+            3,
+            0.6,
+            0.8,
+            Some(-1.0),
+        )])),
+    );
+    let there = [
+        channel(0, -0.7, 0.4, Some(1.0)),
+        channel(3, 0.6, 0.8, Some(-1.0)),
+    ];
+    let legacy = super::sampling::hue_sample_table(&there, None);
+    assert_eq!(table.sample_points, vec![(-0.7, 0.4), (0.6, 0.8)]);
+    assert_eq!(table.sample_points, legacy.sample_points);
+    assert_eq!(table.affinity, legacy.affinity);
+}
+
+#[test]
+fn a_room_without_a_tv_stays_off_the_wire() {
+    let mode = LightingModeConfig {
+        room_geometry: Some(RoomSampling::PlacementsOnly(vec![placement(
+            0, 0.1, 0.2, None,
+        )])),
+        ..ambilight_with_payload(AmbilightPayload {
+            brightness: 1.0,
+            ..Default::default()
+        })
+    };
+    let bare = LightingModeConfig {
+        room_geometry: None,
+        ..mode.clone()
+    };
+    assert_eq!(
+        serde_json::to_string(&mode).unwrap(),
+        serde_json::to_string(&bare).unwrap()
+    );
 }
 
 #[test]
@@ -566,9 +602,9 @@ fn split_frame_owner() -> LightingRuntimeOwner {
                 std::iter::repeat_n(px, w as usize)
             })
             .collect();
-        Ok(Box::new(FakeFrameSource {
-            frame: CapturedFrame::new(w, h, pixels_rgb),
-        }))
+        Ok(Box::new(StillFrame::new(CapturedFrame::new(
+            w, h, pixels_rgb,
+        ))))
     });
     owner
 }
@@ -1032,6 +1068,21 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
 
 #[test]
 fn a_live_room_geometry_update_reaches_hue_sampling() {
+    // By height, as the TV's mount reads it.
+    a_live_move_crosses_the_picture(|up| room_geometry(vec![placement(0, 0.0, 1.0, Some(up))]));
+}
+
+/// A light dragged where the map has no TV.
+#[test]
+fn a_live_move_in_a_room_without_a_tv_reaches_hue_sampling() {
+    // By depth, as the legacy table reads it; at the far wall a light takes the ambience alone.
+    a_live_move_crosses_the_picture(|up| {
+        RoomSampling::PlacementsOnly(vec![placement(0, 0.0, up * 0.4, None)])
+    });
+}
+
+/// `room(-1.0)` puts the one light on the bottom row, `room(1.0)` on the top one.
+fn a_live_move_crosses_the_picture(room: impl Fn(f32) -> RoomSampling) {
     let _guard = acquire_worker_test_guard();
     let mut owner = split_frame_owner();
     let (color_sender, rx) = HueColorSender::with_mailbox(1);
@@ -1047,7 +1098,7 @@ fn a_live_room_geometry_update_reaches_hue_sampling() {
             ..Default::default()
         }),
         targets: Some(vec!["hue".to_string()]),
-        room_geometry: Some(room_geometry(vec![placement(0, 0.0, 1.0, Some(z))])),
+        room_geometry: Some(room(z)),
         ..LightingModeConfig::default()
     };
     let apply = |owner: &mut LightingRuntimeOwner, mode: LightingModeConfig| {
@@ -1080,7 +1131,7 @@ fn a_live_room_geometry_update_reaches_hue_sampling() {
     );
     assert!(
         wait_for(false),
-        "a floor-level light must sample the bottom (blue) half"
+        "the light must start on the bottom (blue) half"
     );
 
     assert_eq!(
@@ -1681,13 +1732,11 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     };
@@ -2057,6 +2106,7 @@ fn restored_after_test(prior: LightingModeConfig, shell_state: String) -> Lighti
     let mut restore = super::led_test_pattern::restore_mode_after_test(
         Some(prior),
         &super::tuning::StoredTuning::default(),
+        &super::strip_set::StripSet::default(),
         &load,
     );
     super::hydrate::hydrate_mode_payload(&mut restore, &load);

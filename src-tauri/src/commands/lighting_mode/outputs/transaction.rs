@@ -25,6 +25,9 @@ pub(super) enum TxKind {
     /// The Hue page's Start again and Reconnect: a fresh stream, with Hue in
     /// the mode that runs.
     HueRestart,
+    /// A strip connected while the mode already writes another: a run that would drive it beside
+    /// that one, or take the mode to it, is applied again. Saves nothing.
+    StripJoin,
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
@@ -106,6 +109,7 @@ struct Attempt<'t> {
     /// Hue's start had a saved bridge and area to go on.
     had_config: bool,
     waive_hue_gate: bool,
+    restart_dead_worker: bool,
 }
 
 pub(super) struct Transaction<'a, R: Runtime> {
@@ -179,6 +183,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         kind: &LightingModeKind,
         targets: &[OutputTarget],
         waive_hue_gate: bool,
+        restart_dead_worker: bool,
     ) -> Result<LightingModeCommandResult, String> {
         let stored = self.state.tuning.stored();
         self.applied_generation = stored.generation;
@@ -189,7 +194,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             self.ticket, payload.kind, payload.targets
         );
         let result = blocking(self.app, move |app| {
-            let result = apply_config_blocking(app, payload, hue_output, waive_hue_gate)?;
+            let result = apply_config_blocking(
+                app,
+                payload,
+                hue_output,
+                waive_hue_gate,
+                restart_dead_worker,
+            )?;
             publish_running(app, &result.mode);
             Ok(result)
         })
@@ -304,9 +315,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     async fn reconcile(&mut self) -> Result<Ending, String> {
         let intent = self.state.outputs.intent();
-        if self.kind == TxKind::Refresh {
+        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin) {
             if self.state.is_closing() {
                 return Ok(Ending::ShuttingDown);
+            }
+            // A choice still to run shares the ticket, and plans with this strip in its own turn.
+            if self.kind == TxKind::StripJoin
+                && (intent.persist_mode || blocking(self.app, strips_are_current).await?)
+            {
+                return Ok(Ending::Applied);
             }
             let running = blocking(self.app, read_running).await?;
             return self.reconcile_refresh(&intent, &running).await;
@@ -534,6 +551,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             run_on.push(OutputTarget::Hue);
         }
         let mut hue_left_out = want_hue && !hue_ok;
+        // Choosing the running mode again is how the user restarts one whose capture died.
+        let restart_dead_worker = intent.persist_mode && blocking(self.app, worker_dead).await?;
         let attempt = Attempt {
             kind: intent.kind,
             intent,
@@ -541,6 +560,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             hue_ran_before,
             had_config,
             waive_hue_gate,
+            restart_dead_worker,
         };
 
         if run_on.is_empty() {
@@ -570,7 +590,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let unchanged = intent.kind == running.kind
             && run_on == running_before
             && !hue_moved
-            && self.state.tuning.is_current();
+            && !restart_dead_worker
+            && self.state.tuning.is_current()
+            // A strip that came or went since shows only here: the kind and the targets are the same.
+            && blocking(self.app, strips_are_current).await?;
         let mut running_after = running.clone();
         let mut gate_absorbed = false;
         let mut apply_code = None;
@@ -699,6 +722,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         intent: &LightingIntent,
         running: &LightingModeConfig,
     ) -> Result<Ending, String> {
+        let display_chosen = self
+            .state
+            .outputs
+            .display_chosen
+            .swap(false, Ordering::SeqCst);
         if running.kind == LightingModeKind::Off || blocking(self.app, preview_owns_lights).await? {
             return Ok(Ending::Applied);
         }
@@ -737,6 +765,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             hue_ran_before,
             had_config: true,
             waive_hue_gate,
+            restart_dead_worker: display_chosen,
         };
         let result = match self
             .apply_or_refuse(&attempt, &targets, running.clone())
@@ -765,7 +794,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         running_after: LightingModeConfig,
     ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
         match self
-            .apply_waiving(&attempt.kind, targets, attempt.waive_hue_gate)
+            .apply_waiving(
+                &attempt.kind,
+                targets,
+                attempt.waive_hue_gate,
+                attempt.restart_dead_worker,
+            )
             .await
         {
             Ok(result) => Ok(Ok(result)),

@@ -4,7 +4,7 @@ import { clamp } from "@/shared/lib/math";
 
 import { moveTvWithBacklight } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
-import { hueToMetres, planMetresToHue, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
+import { hueToMetres, metresToHue, planMetresToHue, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
 import { updateScopedHueChannel } from "./hueChannelScope";
 import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf } from "./pieceGeometry";
@@ -64,7 +64,7 @@ export function landCarried(
       const hueChannels = updateScopedHueChannel(moved.hueChannels, ctx.hueAreaId, ref.channelIndex, (ch) => {
         // Drawn at the TV's height until its own is known, so that is where the rise starts from.
         const from = ch.zOrigin ? hueToMetres(resolveHueChannelWorldZ(ch, config.zones), H) : tvMountHeight(config.tvAnchor, config.dimensions);
-        return setHueChannelWorldZ(ch, config.zones, (clamp(from + raised.rise, 0, H) / H) * 2 - 1);
+        return setHueChannelWorldZ(ch, config.zones, metresToHue(clamp(from + raised.rise, 0, H), H));
       });
       return { ...moved, hueChannels };
     }

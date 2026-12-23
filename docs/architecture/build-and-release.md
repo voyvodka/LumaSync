@@ -9,7 +9,9 @@ in `ci.yml` and `release.yml`, `force = true` in the repository's `.cargo/config
 `bundle.macOS.minimumSystemVersion`. `tauri build` exports the minimum system version (10.13 when
 unset) as a real env var, and a non-forced Cargo `[env]` entry loses to any pre-set value — each
 layer covers a build path another misses. Lowering it reintroduces the v1.5.2 launch crash — see
-*Resolved* below. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
+*Resolved* below. CI checks the linkage on the binary `tauri build` made for the launch smoke, the
+build that exports the variable; a separate `cargo build` for the check cost a second link and
+skipped that step. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
 `apple-metal`, whose Swift bridge needs the macOS 26 SDK at compile time; its `#available` guard
 keeps the binary runnable on 12.3.
 
@@ -61,10 +63,21 @@ by hand when the disk fills; `cargo clean` remains the blunt alternative.
 
 **The Rust toolchain is pinned to an exact version** in `rust-toolchain.toml`, not `stable`. A new
 stable release brings new clippy lints, and CI runs clippy at deny level, so a floating channel turns
-an unrelated PR red on the day a release ships. The shared Rust setup still runs
-`dtolnay/rust-toolchain` (pinned to a commit of its `stable` branch) for its environment defaults and
-then `rustup toolchain install`, which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
+an unrelated PR red on the day a release ships. The shared Rust setup runs `rustup toolchain install`,
+which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
 to it. Bump the pin deliberately, in a PR that also fixes whatever the new clippy finds.
+
+**CI removes every other toolchain, because the Rust cache keys on all of them.** `Swatinem/rust-cache`
+hashes the version of each toolchain rustup lists, not only the pinned one, and both the runner image
+and `dtolnay/rust-toolchain`, which the setup used to run first, bring a floating `stable`. With the pin
+unchanged at 1.98.1, `stable` moving from 1.99.1 to 1.100.0 in November 2026 gave all four caches a
+new key, and with nothing merged to `main` to save under it, every PR for the next five weeks built cold: 16–21 minutes on
+Windows instead of 7. A job that needs a second toolchain has to install it after the cache step.
+
+**CI also runs on `main` every Monday at 00:30 UTC, to keep the caches alive.** GitHub deletes a
+cache that was not read for seven days, and a cache a PR saves is visible to that PR alone, so after a
+quiet week every PR built cold until something merged. The run comes before Dependabot's. It
+reports a new advisory or a broken runner image too, before a PR meets it.
 
 **The release profile is thin LTO, one codegen unit, stripped — and `panic = "unwind"` on purpose.**
 A panicking worker or command must unwind: its thread dies alone, the locks it held poison and are
@@ -133,7 +146,7 @@ When GitHub retires the 22.04 image the floor rises with whatever replaces it �
 release notes that ship it.
 
 **The setup the workflows share is in local composite actions**, so CI and release cannot drift
-apart: `.github/actions/setup-js` (Bun, Node, the Bun install cache) and
+apart: `.github/actions/setup-js` (Bun, Node) and
 `.github/actions/setup-rust` (the pinned toolchain, Xcode on macOS, the Rust cache). The Bun
 version is `packageManager` in `package.json`; the Node version is stated in `setup-js`. The Linux
 package lists stay in each workflow, because CI's and the release's differ. In a composite action a
@@ -141,12 +154,15 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
 candidate.
 
+**Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
+jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
+install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.
+
 **Every action is pinned to a full commit SHA, with the release it came from as a comment.** A tag
 can be moved to new code by whoever controls the action's repository; a SHA cannot. Dependabot's
 `github-actions` ecosystem reads the `# vX.Y.Z` comment and bumps both together; `/` covers only
 `.github/workflows`, so `dependabot.yml` lists `/.github/actions/*` beside it.
-`dtolnay/rust-toolchain` publishes no releases, so it is pinned to a commit of its `stable` branch
-and has to be bumped by hand. Every `actions/checkout` sets `persist-credentials: false`: no job
+Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
 only exposes it to every later step.
 
@@ -179,10 +195,21 @@ only exposes it to every later step.
 - **CodeQL** analyses `javascript-typescript`, `rust` and `actions`, all with `build-mode: none`;
   only `Analyze (javascript-typescript)` is a required context, so the matrix entry keeps that
   exact name.
-- **Dependabot** runs weekly for cargo, npm (it reads `bun.lock`) and Actions, minor and patch
+- **Dependabot** runs weekly for cargo, Bun and Actions, minor and patch
   grouped per ecosystem, majors alone for individual review. It offers no prerelease unless a
   package is already on a prerelease track, which is what keeps the tree on latest stable without
-  an ignore rule.
+  an ignore rule. Three rules come from PRs that could not pass:
+  - The ecosystem is `bun`, not `npm`. The npm updater refuses a repository locked by `bun.lock`,
+    in its own log and in no PR, so the frontend got no update for months. The Bun
+    updater opens version updates only, no security PRs.
+  - Tauri's crates and its `@tauri-apps/*` packages each have a group of their own. `tauri build`
+    refuses a crate and its npm package on different minors, so a cargo-only PR that raised a
+    plugin's minor failed on every system, and with it every unrelated update in the same group.
+    A Tauri minor still needs both PRs: bring one branch into the other before merging. One PR for
+    both sides was turned down: Dependabot allows one entry per ecosystem and directory, so a
+    multi-ecosystem group would take in every dependency, not only Tauri's.
+  - All `github/codeql-action/*` updates share a PR, because `init` and `analyze` fail at different
+    versions.
 
 **Updates ship through GitHub Releases with minisign verification.** The updater checks on startup
 and then daily while the app runs, retrying a failed check after 1, 5 and 15 minutes. **An update an
@@ -215,13 +242,34 @@ tests. Only add or adjust tests for changed behaviour.
 renames its status context, and a required context that no job produces blocks every PR until an
 admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those four names.
+must never take one of those names.
 
-**CI splits by what actually varies per platform.** `check:all`, `bun run test` and `cargo audit`
-run on Linux only; three OSes would add minutes and no signal. `cargo fmt`, `clippy -D warnings`
+**`Frontend checks` is meant to be the fifth required check.** Vitest, the type checks and the contract
+checks ran inside the required Ubuntu job until they got a job of their own, so while branch protection
+does not list it, a PR with a red `Frontend checks` can merge. A context can only be required once
+`main` produces it, or every open PR waits for a check that never comes.
+`gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
+
+**CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
+`check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
+the Ubuntu build job runs the second with `cargo audit`. Three OSes would add minutes and no signal.
+The frontend half has a job of its own because it was three of the Ubuntu job's eight minutes, which
+made that job the one a PR waited for. A new check that needs no Rust build goes into
+`check:frontend`, and so reaches CI, the pre-push hook and the release at once. `cargo fmt`, `clippy -D warnings`
 and `cargo test` run on all three and are *not* part of `check:all`, so a green `check:all` on a
-Rust branch can still fail CI on formatting. CI cancels superseded runs; `release.yml` never does,
-because a half-published release is worse than a wasted run.
+Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superseded run and never a
+run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
+together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
+half-published release is worse than a wasted run.
+
+**A required job that never gets a runner keeps blocking the merge; rerun only that job.** GitHub
+cancels a job no runner picked up within 15 minutes, with the annotation *"The job was not acquired by
+Runner of type hosted even after multiple attempts"*. It happened to `Build and Check (macos-latest)`
+three times in a row on 2026-12-23, for lack of macOS capacity at GitHub, not for anything in the
+workflow. The check has to stay red: nothing was tested on macOS. Auto-merge stays armed, so when the
+queue clears, `gh run rerun --job <databaseId>` (the id from `gh run view --json jobs`, not from the URL) is all it needs; the jobs that passed keep their result.
+An automatic rerun was left out while this is rare, because it needs a workflow holding an
+`actions: write` token.
 
 There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
 skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
@@ -282,9 +330,9 @@ it overwrites rather than consulting a product version — which is a separate c
 apply to pull requests into `main`; nothing stops a tag on any commit, including one that never saw
 review. The release job therefore asserts the tagged commit is contained in `main` and was
 introduced by a *merged* pull request. Provenance is checked rather than re-running the required
-contexts against the merge commit: `ci.yml` sets `cancel-in-progress`, so a superseded commit's run
-shows `cancelled` even when its PR was fully green — requiring `success` there would block
-legitimate releases. A merged PR cannot exist without the four required checks having passed, which
+contexts against the merge commit: `main`'s own run can be red for a reason that is not the commit's (a
+new advisory, a registry outage, no free runner) when its PR was fully green — requiring `success`
+there would block legitimate releases. A merged PR cannot exist without the required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
 semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see
@@ -298,14 +346,10 @@ equivalents are deliberately copied rather than reimplemented; a check that read
 differently can pass where the gate fails, which is worse than no check. Learning at tag time that a version drifted is the most
 expensive moment to learn it: the work is already merged.
 
-`release.yml` re-runs only part of `check:all`: the Rust checks on all three platforms, and on Linux
-`verify:shell-contracts`, `verify:window-grants`, `typecheck:e2e` and `check:i18n`. `check:i18n` is
-the orphaned-translation-key ratchet, and a tag push runs no CI, so this is the only place it can
-catch one before publication. Its Linux-only steps test `runner.os`, never a runner image name, so
-they survive the next image move. Biome lint, `typecheck:mock`, `verify:event-names`,
-`verify:version-parity` (the tag gate covers most of it), `verify:mock-not-shipped`,
-`verify:design-tokens`, `verify:untyped-mocks` and `verify:chunk-budget` are not re-run at tag
-time.
+`release.yml` runs the whole gate again, because a tag push runs no CI: `check:all`, `bun run test`
+and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all three systems. Clippy with
+the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
+steps test `runner.os`, never a runner image name, so they survive the next image move.
 
 **`CHANGELOG.md` is what a user reads in two minutes, not an audit log** — the commit history is the
 audit log. The same text is the GitHub release, the website's changelog page and the in-app update
@@ -370,7 +414,7 @@ those downloads. `esbuild` genuinely needs its postinstall to fetch a platform b
 - **Log lines twice: `tauri_plugin_log::Builder::new()` already carries `[Stdout, LogDir { file_name: None }]`, and `.target()` appends.** Two `.target()` calls therefore made four sinks: stdout twice (every line doubled in `bun run tauri dev` and in CI's captured stdout), our named file, and a second file named after the package — `LumaSync.log`. In release that second name and our `lumasync.log` are the same file on macOS and Windows, so the release log carried every line twice; in dev it left a stray `LumaSync.log` next to `lumasync-dev.log`, which is the file the smoke `--log-file` deletion below once destroyed. `.targets([...])` replaces the default set instead of adding to it. A line seen once on stdout and once in the file is the two sinks doing their job; the same line twice in one place is a regression of this.
 - **`launch-smoke.mjs --log-file` scans the file from its size at launch and never deletes it.** A stale log would match the startup marker without the app ever starting, so only bytes appended after the script starts count; a file that is *shorter* than it was at launch was rotated or truncated and is read from the top. It used to delete the file instead, which on a developer machine is the live log — and on macOS's case-insensitive filesystem `lumasync.log` and `LumaSync.log` are the same file, so it once destroyed months of history. `overlay-smoke.mjs` follows the same rule.
 - **No duplicate `## [X.Y.Z]` headings in `CHANGELOG.md`.** `release.yml` extracts notes with `awk` and stops at the first match. It also stops at a bare `---` line, so a horizontal rule inside a section silently truncates the published notes.
-- **The bundle has a size gate per chunk class, and it fails.** Vite's 500 kB default measures download cost over a network; a Tauri bundle is read off local disk and never pays it — what matters here is parse time and memory per webview. Vite's `chunkSizeWarningLimit` used to be the ratchet, but it is one number for every chunk and only warns, and nothing fails on a warning: by 2026-10-14 the entry had passed it (329 kB against 300) with every build printing the warning. `verify:chunk-budget` (`scripts/verify/chunk-budget.mjs`, in `check:all`) builds into a temporary directory in under a second and checks two classes from Vite's manifest: the **entry** — the HTML entries and their static imports, what every window including each twin overlay parses at start — and every **lazy** chunk, each against its own budget, with a `NAMED` line for a chunk that is allowed to be bigger on purpose. The budgets sit just above today's sizes (entry 341 kB with its static imports, largest lazy chunk 175 kB), so real growth trips them; raising one is a decision, written here with its reason in the same change. The budgets live in one file, `scripts/verify/chunk-budgets.json`, which `vite.config.ts` reads for `chunkSizeWarningLimit` too, so Vite's own warning cannot drift from the gate; the gate reads the spike flag through Vite's `loadEnv`, as the build does, so a flag set in `.env.local` is not reported as a leak. `RoomView3D` is the named chunk that is big on purpose: three.js and the 3D room view, 700 kB against 660.9 kB measured on 2026-10-15 (578 kB before the parametric furniture models, 588 kB with them, 640.5 kB after the materials pass). The lamp-light pass took it from 640.5 to 660.9 kB, nearly all of it three's post-processing (`EffectComposer`, `UnrealBloomPass`, `OutputPass`) for the bulbs' glow; the glow is what makes a lamp read as lit, and the budget rose to 700 kB for it and for the scene moods that come next. It had passed its old 600 kB budget unseen — at 634.7 kB after the room's surfaces, lamp models and wardrobe — because the gate measures it only in a build with the spike flag, and `check:all` runs without it; check it with `VITE_ROOM_VIEW_SPIKE=1 node scripts/verify/chunk-budget.mjs` after any 3D change. The materials pass (fabric, wood, metal and leaf shading, foliage, soft cushions) added 5.4 kB of it; a studio environment map for reflections cost far less in bytes but lit the evening room like daylight at any useful strength, and was left out. It stood at 699.9 kB on 2026-10-16, 52 bytes under, when a byte count by source map showed three's whole curve family (`Shape`, `Path`, every `Curve` class, `ShapeUtils`, earcut — about 24 kB) in it for one thing: the selection's rounded floor outline drawn with `ShapeGeometry`. The outline is now two matching outlines stitched into a strip by hand (`scene/selection.ts`), and the chunk fell to 676.2 kB with nothing drawn differently. Count the bytes before raising the budget: an import from `three` can carry much more than its class. What is left is mostly irreducible — about 420 kB is three's core and renderer; the animation classes (~14 kB) stay because three assigns to their prototypes at module level, and `treeshake.propertyWriteSideEffects: false` won back only 0.5 kB, not worth an app-wide rule. `OrbitControls` (19.8 kB) is the next largest piece a hand-written orbit could replace, at the cost of its touch, damping and key handling. It is its own lazy chunk, fetched only when the view opens and never warmed on idle, and the view hands its WebGL context back when it closes (`ui-and-shell.md`, "Per-window bundles"). While the view is a spike it is built only into dev builds and a build with `VITE_ROOM_VIEW_SPIKE=1`; a `NAMED` line can carry `spikeOnly`, and the gate fails when that chunk appears in a build without the flag, so a change to the import's condition cannot ship three.js unnoticed. The entry budget rose from 345 to 350 kB on 2026-10-15 for copy, not code: both locales live in the entry, and a pass that rewrote the app's notices, settings and room map in plain words and added the room's floor and wall names took it to 345.3 kB. The lazy budget rose from 180 to 190 kB the same day for the room-map editor, its largest lazy chunk (`RoomMapSurface`), which reached 181.8 kB with code it is meant to hold: one drag rule for every handle with Esc to cancel, a free-floor search for new pieces, Hue lights on one spot fanned out, walls drawn over the furniture, and a retry for a failed save. It rose again to 200 kB that evening, at 190.5 kB, for a Hue light's model and facing in the inspector, the facing wedge on the plan and a moved light sitting on the piece under it — the editor half of the room's lights, with strip mounting and more furniture to follow. It rose to 210 kB on 2026-10-16: the release build stood at 199.1 kB and the spike build, which also carries the 3D view's host, at 202.4 kB, after strip height, density and corners, the Templates entry with the Showroom and the room's finishes. Lazy-loading the template picker was the alternative and was turned down: an empty map opens on it, so first run would wait on a fetch behind a blank panel. It rose to 225 kB the same afternoon, at 208.5 kB in the release build and 211.3 kB in the spike build, for the ceiling lights — a fixture that hangs where it is chosen, "Hang from the ceiling" and the plan's overhead ring — and the 3D room's Daylight setting, with the room's walls, beams, windows and doors next. It rose to 240 kB on 2026-10-17, at 230.4 kB in the release build and 230.1 kB in the spike build: a byte count by source map against the branch before showed 5.7 kB of the 8.7 kB growth in the furnished templates (each now laid out with its windows, doors, ceiling lights and the spots its Hue lights suggest), and the rest in a pass of small editor fixes — a ⇧-picked group moving as its members move alone, Esc putting a gesture back, a failed read offering a retry. The templates are data already written tersely; turning their spots into tuples would win back about half a kilobyte. It rose to 250 kB on 2026-10-18, at 242.3 kB: a byte count by source map against the commit that set 240 kB put 8.6 kB of the 11.8 kB growth in the house lights (their inspector, plan object, "Drive with a Hue light" picker and model) and 2.4 kB in Hue zones becoming cubes (`zoneCube.ts`, the size and height fields). No dead code turned up; lazy-loading the shortcuts list (2.2 kB) was turned down, since its button would open on an empty popover the first time. It rose to 255 kB on 2026-10-19, at 247.9 kB in the release build and 250.4 kB in the spike build: a byte count by source map against the commit that set 250 kB put 3.1 kB of the 6.8 kB growth in snapping — one model for the plan and the 3D room with walls, turned pieces and a light's mirror, its screen-pixel reach and hold, the guides and the "Snap to objects" switch — and 2.4 kB in Hue zones (`zoneCube.ts`, `zoneColor.ts`). No dead code turned up in either. The shell-state migration steps load only for a snapshot older than the current schema (`readSnapshot` in `shell/windowShellState.ts`): statically imported, they and everything they reached — the legacy strip and Hue-position helpers among them — sat in every window's entry for a pass that runs once per upgrade, and the dynamic import took the entry from 351.9 to 333.3 kB on 2026-10-18. A failing entry most likely means something heavy was imported statically from `main.tsx`. For scale, measured the same day: a window's baseline is a 40–190 MB WebContent process, so bundle bytes move parse time by milliseconds and heap by about a megabyte — the gate keeps the entry honest, it is not where the memory goes.
+- **The bundle has a size gate per chunk class, and it fails.** Vite's 500 kB default measures download cost over a network; a Tauri bundle is read off local disk and never pays it — what matters here is parse time and memory per webview. Vite's `chunkSizeWarningLimit` used to be the ratchet, but it is one number for every chunk and only warns, and nothing fails on a warning: by 2026-10-14 the entry had passed it (329 kB against 300) with every build printing the warning. `verify:chunk-budget` (`scripts/verify/chunk-budget.mjs`, in `check:all`) builds into a temporary directory in under a second and checks two classes from Vite's manifest: the **entry** — the HTML entries and their static imports, what every window including each twin overlay parses at start — and every **lazy** chunk, each against its own budget, with a `NAMED` line for a chunk that is allowed to be bigger on purpose. The budgets sit just above today's sizes (entry 341 kB with its static imports, largest lazy chunk 175 kB), so real growth trips them; raising one is a decision, written here with its reason in the same change. The budgets live in one file, `scripts/verify/chunk-budgets.json`, which `vite.config.ts` reads for `chunkSizeWarningLimit` too, so Vite's own warning cannot drift from the gate; the gate reads the spike flag through Vite's `loadEnv`, as the build does, so a flag set in `.env.local` is not reported as a leak. `RoomView3D` is the named chunk that is big on purpose: three.js and the 3D room view, 700 kB against 660.9 kB measured on 2026-10-15 (578 kB before the parametric furniture models, 588 kB with them, 640.5 kB after the materials pass). The lamp-light pass took it from 640.5 to 660.9 kB, nearly all of it three's post-processing (`EffectComposer`, `UnrealBloomPass`, `OutputPass`) for the bulbs' glow; the glow is what makes a lamp read as lit, and the budget rose to 700 kB for it and for the scene moods that come next. It had passed its old 600 kB budget unseen — at 634.7 kB after the room's surfaces, lamp models and wardrobe — because the gate measures it only in a build with the spike flag, and `check:all` runs without it; check it with `VITE_ROOM_VIEW_SPIKE=1 node scripts/verify/chunk-budget.mjs` after any 3D change. The materials pass (fabric, wood, metal and leaf shading, foliage, soft cushions) added 5.4 kB of it; a studio environment map for reflections cost far less in bytes but lit the evening room like daylight at any useful strength, and was left out. It stood at 699.9 kB on 2026-10-16, 52 bytes under, when a byte count by source map showed three's whole curve family (`Shape`, `Path`, every `Curve` class, `ShapeUtils`, earcut — about 24 kB) in it for one thing: the selection's rounded floor outline drawn with `ShapeGeometry`. The outline is now two matching outlines stitched into a strip by hand (`scene/selection.ts`), and the chunk fell to 676.2 kB with nothing drawn differently. Count the bytes before raising the budget: an import from `three` can carry much more than its class. What is left is mostly irreducible — about 420 kB is three's core and renderer; the animation classes (~14 kB) stay because three assigns to their prototypes at module level, and `treeshake.propertyWriteSideEffects: false` won back only 0.5 kB, not worth an app-wide rule. `OrbitControls` (19.8 kB) is the next largest piece a hand-written orbit could replace, at the cost of its touch, damping and key handling. It is its own lazy chunk, fetched only when the view opens and never warmed on idle, and the view hands its WebGL context back when it closes (`ui-and-shell.md`, "Per-window bundles"). While the view is a spike it is built only into dev builds and a build with `VITE_ROOM_VIEW_SPIKE=1`; a `NAMED` line can carry `spikeOnly`, and the gate fails when that chunk appears in a build without the flag, so a change to the import's condition cannot ship three.js unnoticed. The entry budget rose from 345 to 350 kB on 2026-10-15 for copy, not code: both locales live in the entry, and a pass that rewrote the app's notices, settings and room map in plain words and added the room's floor and wall names took it to 345.3 kB. The lazy budget rose from 180 to 190 kB the same day for the room-map editor, its largest lazy chunk (`RoomMapSurface`), which reached 181.8 kB with code it is meant to hold: one drag rule for every handle with Esc to cancel, a free-floor search for new pieces, Hue lights on one spot fanned out, walls drawn over the furniture, and a retry for a failed save. It rose again to 200 kB that evening, at 190.5 kB, for a Hue light's model and facing in the inspector, the facing wedge on the plan and a moved light sitting on the piece under it — the editor half of the room's lights, with strip mounting and more furniture to follow. It rose to 210 kB on 2026-10-16: the release build stood at 199.1 kB and the spike build, which also carries the 3D view's host, at 202.4 kB, after strip height, density and corners, the Templates entry with the Showroom and the room's finishes. Lazy-loading the template picker was the alternative and was turned down: an empty map opens on it, so first run would wait on a fetch behind a blank panel. It rose to 225 kB the same afternoon, at 208.5 kB in the release build and 211.3 kB in the spike build, for the ceiling lights — a fixture that hangs where it is chosen, "Hang from the ceiling" and the plan's overhead ring — and the 3D room's Daylight setting, with the room's walls, beams, windows and doors next. It rose to 240 kB on 2026-10-17, at 230.4 kB in the release build and 230.1 kB in the spike build: a byte count by source map against the branch before showed 5.7 kB of the 8.7 kB growth in the furnished templates (each now laid out with its windows, doors, ceiling lights and the spots its Hue lights suggest), and the rest in a pass of small editor fixes — a ⇧-picked group moving as its members move alone, Esc putting a gesture back, a failed read offering a retry. The templates are data already written tersely; turning their spots into tuples would win back about half a kilobyte. It rose to 250 kB on 2026-10-18, at 242.3 kB: a byte count by source map against the commit that set 240 kB put 8.6 kB of the 11.8 kB growth in the house lights (their inspector, plan object, "Drive with a Hue light" picker and model) and 2.4 kB in Hue zones becoming cubes (`zoneCube.ts`, the size and height fields). No dead code turned up; lazy-loading the shortcuts list (2.2 kB) was turned down, since its button would open on an empty popover the first time. It rose to 255 kB on 2026-10-19, at 247.9 kB in the release build and 250.4 kB in the spike build: a byte count by source map against the commit that set 250 kB put 3.1 kB of the 6.8 kB growth in snapping — one model for the plan and the 3D room with walls, turned pieces and a light's mirror, its screen-pixel reach and hold, the guides and the "Snap to objects" switch — and 2.4 kB in Hue zones (`zoneCube.ts`, `zoneColor.ts`). No dead code turned up in either. The shell-state migration steps load only for a snapshot older than the current schema (`readSnapshot` in `persistence/windowShellState.ts`): statically imported, they and everything they reached — the legacy strip and Hue-position helpers among them — sat in every window's entry for a pass that runs once per upgrade, and the dynamic import took the entry from 351.9 to 333.3 kB on 2026-10-18. A failing entry most likely means something heavy was imported statically from `main.tsx`. For scale, measured the same day: a window's baseline is a 40–190 MB WebContent process, so bundle bytes move parse time by milliseconds and heap by about a megabyte — the gate keeps the entry honest, it is not where the memory goes.
 - **`RoomMapSurface` has its own 265 kB line since 2026-12-23, raised to take the Vite 8.4 update and still to be reviewed.** Vite 8.3.8 (Rolldown 1.2.19) to 8.4.5 (Rolldown 1.5.1): 248.6 to 258.9 kB in the release build, 262.2 kB in the spike build. Cause: the chunk holding `furnitureModel.ts`, `FurnitureGlyph.tsx` and `usePaletteKeys.ts` (16.3 kB), imported only by `RoomMapSurface` and two popovers that import it too, is now folded into it; opening the room map loads 270.8 kB in 4 files before and 265.1 kB in 3 after. A lead for the review: `ViewStage` is imported statically although a release build never renders it; loading it lazily measured 246.3 kB.
 - **`RoomView3D` rose from 700 to 715 kB on 2026-12-23 to take `three` 0.188, still to be reviewed.** Spike build on Vite 8.4.5: 698.1 kB with `three` 0.186.1, 712.5 kB with 0.188.0. Cause: the growth comes with `three` itself (on Vite 8.3.8: 699.8 at 0.186.1, 703.6 at 0.187.0, 714.2 at 0.188.0); which modules grew was not counted.
 - **The test environment installs its own `localStorage`** in `src/test/setup.ts`. Node ≥ 24 defines an experimental `localStorage` global that reads back as `undefined` without `--localstorage-file`, and it shadows the one happy-dom provides. CI runs Node 22 and never saw it; on a newer local Node every `HsvColorPicker` recent-colors read and write threw into its own `catch`, so the feature was inert in tests and nothing failed. Anything reached through `window` deserves the same suspicion when local and CI Node versions differ.
@@ -378,6 +422,7 @@ those downloads. `esbuild` genuinely needs its postinstall to fetch a platform b
 - **Never share `CARGO_TARGET_DIR` across worktrees.** The `lumasync` package hashes collide across checkouts, so tauri-build's generated capability ACL from one branch ended up in another branch's binary, which then refused a command at runtime while its probe still passed. Every worktree builds in its own `src-tauri/target`.
 - **A worktree without its own `node_modules` resolves an ancestor's.** Module resolution walks up the directory tree, so a worktree placed inside the checkout picks up the main copy; a stale one there once dropped the bundled fonts from a build. Run `bun install --frozen-lockfile` in every worktree before building.
 - **sccache was measured and reverted.** A cold `cargo test --no-run` took 79 s without it and 131 s with a warm cache, and the incremental main crate is never cacheable, so it cost time rather than saving it.
+- **On Windows the vendored OpenSSL needs a full perl.** Git Bash puts its own perl first on `PATH`, and that one lacks `Locale::Maketext::Simple`, so a cold build fails there and in git hooks while a warm one passes. Start cargo from PowerShell with Strawberry Perl installed, or set `OPENSSL_SRC_PERL` to its `perl.exe`, which `openssl-src` reads first.
 
 ## The Windows overlay probe
 

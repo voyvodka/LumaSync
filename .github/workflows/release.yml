@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-release:
@@ -40,6 +40,11 @@ jobs:
         # required status contexts; do not mirror this change there.
         os: [macos-latest, ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    # 33 min at the slowest (Windows, cold cache). Without a limit a hung job holds
+    # the draft for GitHub's default six hours.
+    timeout-minutes: 75
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -127,9 +132,9 @@ jobs:
 
       # Branch protection gates pull requests, not tag pushes — a tag on a commit
       # that never saw a PR would build and publish. Provenance is asserted
-      # rather than re-checking contexts here: ci.yml cancels superseded runs, so
-      # a cancelled CI run on a legitimately released commit is expected, while a
-      # merged PR cannot exist without the four required checks having passed.
+      # rather than re-checking contexts here: main's own run can be red for a
+      # reason that is not the commit's, while a merged PR cannot exist without
+      # the required checks having passed.
       - name: Verify the tagged commit reached main through a pull request
         shell: bash
         env:
@@ -194,11 +199,12 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: TypeScript type check
-        run: bun run typecheck
-
-      - name: Rust check (cargo check)
-        run: bun run check:rust
+      # A tag push runs no CI, so everything a PR has to pass is run again here,
+      # split over the systems as ci.yml splits it. The frontend checks read the
+      # same files on every system, and clippy below covers `cargo check`.
+      - name: Full check (Linux only)
+        if: runner.os == 'Linux'
+        run: bun run check:all
 
       - name: Rust format check (cargo fmt)
         run: cargo fmt --all -- --check
@@ -212,34 +218,9 @@ jobs:
         run: cargo test --all-features -- --test-threads=1
         working-directory: src-tauri
 
-      # Frontend-only verification — Linux runner is enough; running it on
-      # all three platforms in the release matrix wastes ~2-4 min per build
-      # without adding signal (the CI gate already covers cross-platform
-      # parity for these JS-only checks).
-      - name: Verify shell contracts (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run verify:shell-contracts
-
-      # A command a window calls without a grant is refused only at runtime, in
-      # that window — the release must not be the first place that shows.
-      - name: Verify window command grants (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run verify:window-grants
-
       - name: Run frontend tests (Linux only)
         if: runner.os == 'Linux'
         run: bun run test
-
-      # check:i18n is the ratchet for an orphaned translation key — exactly what a
-      # release must not carry — and a tag push runs no CI. Which other members of
-      # `check:all` run here: docs/architecture/build-and-release.md.
-      - name: E2E type check (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run typecheck:e2e
-
-      - name: Verify i18n catalogue (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run check:i18n
 
       - name: Rust audit (Linux only)
         if: runner.os == 'Linux'
@@ -256,7 +237,7 @@ jobs:
           # as a stable GitHub Release while `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`,
           # etc. land flagged as prerelease. Installs on the beta channel read
           # `latest-beta.json`, which `publish` refreshes below.
-          TAG="${{ github.ref_name }}"
+          TAG="$GITHUB_REF_NAME"
           if [[ "$TAG" == *-* ]]; then
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "channel=beta" >> "$GITHUB_OUTPUT"
@@ -269,7 +250,7 @@ jobs:
         id: changelog
         shell: bash
         run: |
-          VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
+          VERSION="${GITHUB_REF_NAME#v}"
 
           # A candidate publishes its own section, never the stable one it leads to.
           NOTES=$(awk "/^## \[${VERSION}\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md)
@@ -385,6 +366,7 @@ jobs:
     name: Publish release
     needs: build-and-release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

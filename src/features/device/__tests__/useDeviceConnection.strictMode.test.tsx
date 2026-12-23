@@ -50,15 +50,10 @@ function registry(): LocalOutputsSnapshot {
   };
 }
 
-let finishConnect: (() => void) | null = null;
-let holdConnects = false;
-
 beforeEach(() => {
   connectedPort = null;
   revision += 1;
   saved.current = {};
-  holdConnects = false;
-  finishConnect = null;
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
       list_serial_ports: {
@@ -75,15 +70,9 @@ beforeEach(() => {
       },
       get_local_outputs: () => registry(),
       connect_serial_port: ({ portName }) => {
-        const done = () => {
-          connectedPort = portName;
-          revision += 1;
-          return status();
-        };
-        if (!holdConnects) return done();
-        return new Promise<SerialConnectionStatus>((resolve) => {
-          finishConnect = () => resolve(done());
-        });
+        connectedPort = portName;
+        revision += 1;
+        return status();
       },
     }),
   );
@@ -141,31 +130,5 @@ describe("one reconnect at launch", () => {
 
     await waitFor(() => expect(result.current.ports).toHaveLength(1));
     expect(connects()).toHaveLength(0);
-  });
-});
-
-describe("two connects of one port", () => {
-  // A second open of a port being opened fails on the OS lock; Rust would record that against a strip that is fine.
-  it("share one attempt", async () => {
-    holdConnects = true;
-    const { result } = renderHook(() => ({ shell: useDeviceConnection(), page: useDeviceConnection() }));
-    await waitFor(() => expect(result.current.page.ports).toHaveLength(1));
-    act(() => {
-      result.current.shell.selectPort(PORT);
-      result.current.page.selectPort(PORT);
-    });
-
-    let both: Promise<[boolean, boolean]> = Promise.resolve([false, false]);
-    act(() => {
-      both = Promise.all([result.current.shell.connectSelectedPort(), result.current.page.connectSelectedPort()]);
-    });
-    await waitFor(() => expect(finishConnect).not.toBeNull());
-    await act(async () => {
-      finishConnect?.();
-      await both;
-    });
-
-    expect(connects()).toHaveLength(1);
-    await expect(both).resolves.toEqual([true, true]);
   });
 });

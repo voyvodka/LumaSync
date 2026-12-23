@@ -44,7 +44,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::led_sink::LedSink;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
-use crate::models::room_map::{RoomDimensions, RoomGeometry, TvAnchorPlacement};
+use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -164,8 +164,8 @@ fn placement(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueChannelPlacem
     }
 }
 
-fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomGeometry {
-    RoomGeometry {
+fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomSampling {
+    RoomSampling::WithScreen(RoomGeometry {
         dimensions: RoomDimensions {
             width_meters: 4.0,
             depth_meters: 5.0,
@@ -180,7 +180,7 @@ fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomGeometry {
             mount_height_meters: None,
         },
         hue_placements: placements,
-    }
+    })
 }
 
 fn live_settings() -> Arc<AmbilightLiveSettings> {
@@ -1651,16 +1651,12 @@ fn assert_steady_frames_within_budget(
     (width, height): (u32, u32),
     profile: FirmwareProfile,
     chip_type: LedChipType,
+    room: RoomSampling,
 ) {
     const WARM_FRAMES: usize = 8;
     let frames = scene_frames(width, height, 40);
     let live = live_settings();
-    let room = RoomGeometryLive::new(Some(room_geometry(vec![placement(
-        0,
-        -0.2,
-        0.5,
-        Some(0.8),
-    )])));
+    let room = RoomGeometryLive::new(Some(room));
 
     let writes = Arc::new(AtomicUsize::new(0));
     let writer_allocs = Arc::new(AtomicUsize::new(0));
@@ -1690,9 +1686,13 @@ fn assert_steady_frames_within_budget(
 
     // Past the first border detection, the first two (logged) scene frames and
     // the growth of every scratch buffer.
+    // The writer is let catch up after every send: a frame that replaces one still waiting
+    // leaves the second buffer unused, and its first growth then lands in a measured frame.
     run.warmup(&frames[0], &live);
+    bridge.wait_idle_for_tests(PORT);
     for frame in &frames[1..WARM_FRAMES] {
         run.frame(frame, &live);
+        bridge.wait_idle_for_tests(PORT);
     }
 
     let leds = usize::from(led_calibration.total_leds);
@@ -1708,6 +1708,7 @@ fn assert_steady_frames_within_budget(
             "steady frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) made {allocs} \
              allocations / {bytes} bytes; the budget is {ALLOCS_PER_FRAME} / {max_bytes}"
         );
+        bridge.wait_idle_for_tests(PORT);
         let (allocs, bytes) = alloc_count::measure(|| {
             run.tick(Duration::from_millis(16), &live);
         });
@@ -1717,6 +1718,7 @@ fn assert_steady_frames_within_budget(
              {allocs} allocations / {bytes} bytes; the budget is {ALLOCS_PER_TICK} / \
              {packet_bytes}"
         );
+        bridge.wait_idle_for_tests(PORT);
     }
     assert_eq!(
         lut_builds(),
@@ -1769,23 +1771,28 @@ fn an_unchanged_hue_output_slot_costs_a_frame_no_allocation() {
 
 #[test]
 fn steady_frame_allocations_and_lut_builds_stay_within_budget() {
+    let placements = vec![placement(0, -0.2, 0.5, Some(0.8))];
+    let with_tv = room_geometry(placements.clone());
     assert_steady_frames_within_budget(
         &strip_164(),
         (FRAME_W, FRAME_H),
         FirmwareProfile::LumaSyncV1,
         LedChipType::Ws2812bGrb,
+        with_tv.clone(),
     );
     assert_steady_frames_within_budget(
         &strip_300(),
         (640, 400),
         FirmwareProfile::LumaSyncV1,
         LedChipType::Sk6812Rgbw,
+        with_tv,
     );
     assert_steady_frames_within_budget(
         &strip_300(),
         (640, 400),
         FirmwareProfile::Adalight,
         LedChipType::Ws2812bGrb,
+        RoomSampling::PlacementsOnly(placements),
     );
 }
 

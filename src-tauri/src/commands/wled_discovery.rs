@@ -696,9 +696,9 @@ pub async fn connect_wled_sink<R: tauri::Runtime>(
         };
         (response, None)
     });
-    if let Some(snapshot) = bound {
+    if let Some((snapshot, config)) = bound {
         local_outputs::announce(&app, snapshot);
-        super::lighting_mode::outputs::note_local_sink_connected(&app);
+        super::lighting_mode::outputs::output_connected(&app, &UsbOutputPlan::Wled(config));
     }
     response
 }
@@ -708,7 +708,7 @@ fn connect_wled_sink_blocking(
     registry: &LocalOutputRegistry,
 ) -> (
     WledConnectResponse,
-    Option<local_outputs::LocalOutputsSnapshot>,
+    Option<(local_outputs::LocalOutputsSnapshot, WledSinkConfig)>,
 ) {
     let device = &request.device;
 
@@ -769,7 +769,7 @@ fn connect_wled_sink_blocking(
     let response = WledConnectResponse {
         status: CommandStatus::ok("WLED_CONNECT_OK", "WLED sink connected and registered."),
     };
-    (response, Some(snapshot))
+    (response, Some((snapshot, config)))
 }
 
 /// The body of `forget_wled_device`. Contacts nothing on the network.

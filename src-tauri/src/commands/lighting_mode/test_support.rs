@@ -178,17 +178,39 @@ impl LedPacketSender for RecordingUsb {
     }
 }
 
-struct StillFrame;
+/// The same frame on every capture, at once unless `paced`.
+pub(super) struct StillFrame {
+    frame: CapturedFrame,
+    pace: Duration,
+}
+
+impl StillFrame {
+    pub(super) fn new(frame: CapturedFrame) -> Self {
+        Self {
+            frame,
+            pace: Duration::ZERO,
+        }
+    }
+
+    fn paced(mut self, pace: Duration) -> Self {
+        self.pace = pace;
+        self
+    }
+}
 
 impl AmbilightFrameSource for StillFrame {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        std::thread::sleep(Duration::from_millis(5));
-        Ok(Arc::new(CapturedFrame::new(
-            2,
-            2,
-            vec![[200, 40, 10], [10, 200, 40], [40, 10, 200], [90, 90, 90]],
-        )))
+        std::thread::sleep(self.pace);
+        Ok(Arc::new(self.frame.clone()))
     }
+}
+
+fn rig_frame() -> CapturedFrame {
+    CapturedFrame::new(
+        2,
+        2,
+        vec![[200, 40, 10], [10, 200, 40], [40, 10, 200], [90, 90, 90]],
+    )
 }
 
 /// Hands out one frame — a worker never starts without its warm-up — then
@@ -594,7 +616,10 @@ impl Rig {
             })),
             frame_source_factory: Arc::new(move |_request| match *failure.lock().unwrap() {
                 Some(reason) => Err(AmbilightCaptureError::InvalidFrame(reason)),
-                None => Ok(Box::new(StillFrame) as Box<dyn AmbilightFrameSource>),
+                None => Ok(
+                    Box::new(StillFrame::new(rig_frame()).paced(Duration::from_millis(5)))
+                        as Box<dyn AmbilightFrameSource>,
+                ),
             }),
             ..LightingRuntimeOwner::default()
         };
@@ -738,6 +763,15 @@ impl Rig {
 
     pub(crate) fn fail_capture(&self, reason: Option<&'static str>) {
         self.capture_failure.lock().unwrap().clone_from(&reason);
+    }
+
+    /// Every worker start from here on captures from what `open` hands out.
+    pub(super) fn capture_from(
+        &self,
+        open: impl Fn() -> Box<dyn AmbilightFrameSource> + Send + Sync + 'static,
+    ) {
+        self.state().lock_owner_recovered().frame_source_factory =
+            Arc::new(move |_request| Ok(open()));
     }
 
     pub(crate) fn running(&self) -> super::LightingModeConfig {

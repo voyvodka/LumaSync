@@ -179,7 +179,6 @@ export const TvAnchorObject = memo(function TvAnchorObject({
           rotation={0}
           editable={!placement.locked}
           handles={handles}
-          outwardTargets
           zoom={zoom}
           onResizeStart={handleResizeStart}
           onResizeMove={handleResizeMove}

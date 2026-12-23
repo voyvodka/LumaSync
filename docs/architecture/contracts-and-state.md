@@ -109,7 +109,7 @@ which is why the lighting-mode contract is `shared/contracts/mode.ts`. Tests are
 
 **i18n keys are stable and scoped by feature.** EN and TR move together — a locale-parity test
 enforces it, so a key added to one and not the other fails the suite. `check:i18n`
-(`scripts/verify/i18n-keys.mjs`) ratchets orphans, and a `` t(`prefix.${x}`) `` site references
+(`scripts/verify/i18n-keys.mjs`) ratchets orphans. Tests do not count as usage, so a key only a test mentions is an orphan, and a `` t(`prefix.${x}`) `` site references
 only the children its contract value set can produce — so a key whose value left the contract turns
 orphan instead of hiding under the prefix, and a contract value with no message fails. Neither
 check can see a hardcoded string: an English literal in JSX has no key in either locale, so parity

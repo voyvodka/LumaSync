@@ -253,4 +253,17 @@ describe("CalibrationPage — the monitor picker", () => {
     expect(monitorMenu()).toHaveTextContent("Display 2");
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   });
+
+  // Rust restarts a capture that died on this save; a live one is left alone.
+  it("saves the selected monitor picked again, and moves nothing", async () => {
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 1");
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-1" }));
+    expect(monitorMenu()).toHaveTextContent("Display 1");
+    expect(openedOn).toEqual([]);
+  });
 });

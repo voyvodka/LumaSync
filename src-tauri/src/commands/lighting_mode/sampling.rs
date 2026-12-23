@@ -14,7 +14,7 @@ use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::RoomSampling;
 
 #[cfg(test)]
 thread_local! {
@@ -327,20 +327,27 @@ impl HueSampleTable {
     }
 }
 
-/// `None` geometry, or geometry that fails validation, is exactly the legacy
-/// table. With geometry, the room map's placements are overlaid onto the
+/// No room, or geometry that fails validation, is exactly the legacy table.
+/// With a room, the room map's placements are overlaid onto the
 /// stream's channels by `channel_id` first, because the stream's copy is fixed
-/// at stream start and the room map's is the one a drag moves.
+/// at stream start and the room map's is the one a drag moves. A room with no
+/// TV has nothing to be aware of: it is the legacy table over the overlaid
+/// channels.
 pub(super) fn hue_sample_table(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
-    geometry: Option<&RoomGeometry>,
+    room: Option<&RoomSampling>,
 ) -> HueSampleTable {
-    if let Some(geometry) = geometry {
+    if let Some(room) = room {
         let mut placed = channels.to_vec();
-        crate::commands::hue::sender::apply_channel_placements(
-            &mut placed,
-            &geometry.hue_placements,
-        );
+        crate::commands::hue::sender::apply_channel_placements(&mut placed, room.hue_placements());
+        let Some(geometry) = room.geometry() else {
+            info!(
+                "[room-geometry] no TV — channels={} placements={}",
+                placed.len(),
+                room.hue_placements().len()
+            );
+            return legacy_sample_table(&placed);
+        };
         if let Some(samples) = room_aware_hue_samples(geometry, &placed) {
             info!(
                 "[room-geometry] applied — channels={} placements={}",
@@ -359,6 +366,10 @@ pub(super) fn hue_sample_table(
             room_geometry_rejection(geometry).unwrap_or("invalid geometry")
         );
     }
+    legacy_sample_table(channels)
+}
+
+fn legacy_sample_table(channels: &[crate::commands::hue::frame::HueAreaChannel]) -> HueSampleTable {
     let (topology, affinity) = hue_topology_and_affinity(channels);
     HueSampleTable {
         topology,

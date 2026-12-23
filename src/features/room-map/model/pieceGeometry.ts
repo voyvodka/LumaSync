@@ -125,6 +125,28 @@ export function roomBoxOf(config: { dimensions: { widthMeters: number; depthMete
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
+/** A placed piece slid inside the room and never resized: a turn or a move passes through angles
+ *  where a long piece does not fit, and cutting it there kept it short for good. */
+export function slidInside<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
+  piece: T,
+  room: RoomBox,
+): T {
+  const box = clampInsideRoom({ x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 }, room);
+  const x = mm(box.x);
+  const y = mm(box.y);
+  return x === piece.x && y === piece.y ? piece : { ...piece, x, y };
+}
+
+/** An edited piece kept inside: cut to the room only when its size is what changed. */
+export function keepEditedInside<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
+  before: T,
+  after: T,
+  room: RoomBox,
+): T {
+  const resized = before.width !== after.width || before.height !== after.height;
+  return resized ? keepPlacedInside(after, room) : slidInside(after, room);
+}
+
 /**
  * A placed rectangle (furniture, the TV) kept inside the room whatever put it there — a typed X of
  * −5 sent a sofa off the plan, out of reach of the pointer. A square-turned piece longer than the

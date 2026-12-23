@@ -1,8 +1,7 @@
-// Shell-state → Hue start config projection, and the predicate that reads a stop's answer.
+// Shell-state → Hue start config projection.
 
 import {
   HUE_CREDENTIAL_BACKENDS,
-  HUE_RUNTIME_STATUS,
   type HueCredentialBackend,
 } from "@/shared/contracts/hue";
 
@@ -47,9 +46,4 @@ export function isSameHueStartConfig(
     a.clientKey === b.clientKey &&
     a.areaId === b.areaId
   );
-}
-
-/** Only a confirmed stop counts — anything else leaves the target active. */
-export function isHueStopCodeOk(code: string): boolean {
-  return code === HUE_RUNTIME_STATUS.STREAM_STOPPED;
 }

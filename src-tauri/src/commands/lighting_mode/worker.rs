@@ -435,6 +435,7 @@ pub(super) fn start_ambilight_worker(
     let frame_source_arc: Arc<Mutex<Box<dyn AmbilightFrameSource>>> =
         Arc::new(Mutex::new(frame_source));
     let worker_source = Arc::clone(&frame_source_arc);
+    let kept_signal = frame_signal.clone();
     let seeded_at = (pacing.clock)();
 
     let handle = thread::spawn(move || {
@@ -517,6 +518,7 @@ pub(super) fn start_ambilight_worker(
     Ok(LightingWorkerRuntime {
         cancel,
         handle,
+        frame_signal: kept_signal,
         started,
         telemetry: telemetry_snapshot_for_stop,
         _frame_source: frame_source_arc,

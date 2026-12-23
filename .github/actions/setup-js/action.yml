@@ -1,5 +1,5 @@
 name: Set up Bun and Node
-description: Bun (the version in package.json), Node and the Bun install cache. Needs a checkout first.
+description: Bun (the version in package.json) and Node. Needs a checkout first.
 
 runs:
   using: composite
@@ -16,10 +16,3 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
-
-    - name: Cache Bun install cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-        restore-keys: ${{ runner.os }}-bun-

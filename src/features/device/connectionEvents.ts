@@ -37,7 +37,7 @@ export interface ConnectionEvent {
   readonly unsupportedReason?: ConnectionRejectionCode;
   /**
    * `true` only on the success of a connect the user asked for
-   * (`connectSelectedPort`); absent for the boot auto-reconnect and recovery.
+   * (`connectSelectedPort`); absent for the boot auto-reconnect.
    * The LED Setup nudge keys on it.
    */
   readonly userInitiated?: boolean;

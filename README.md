@@ -121,7 +121,8 @@ bun run tauri build
 - `bunx vitest`: run frontend tests in watch mode
 - `bun run verify:shell-contracts`: validate Rust command handlers match frontend contract definitions
 - `bun run check:rust`: run Rust `cargo check`
-- `bun run check:all`: run JS + Rust + shell contract checks together
+- `bun run check:frontend`: run every check that needs no Rust build (types, lint, contracts, translations, budgets)
+- `bun run check:all`: run `check:frontend` and `check:rust` together
 
 ## Project Structure
 

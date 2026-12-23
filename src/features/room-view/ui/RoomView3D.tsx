@@ -1,7 +1,7 @@
 // Spike: the 3D room, measured in the real app before the room view is built for real. Draws only
 // on a change, and hands back everything — context included — on unmount. The rules it follows are
 // in docs/architecture/ui-and-shell.md, "Per-window bundles".
-import { hueToMetres, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
+import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
@@ -750,7 +750,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!hitUpright(ray, gripPoint)) return false;
       if (z.grip === null) z.grip = onUpright.y - hueToMetres(z.centerZ, heightMeters);
       const s = Math.min(1, (z.rect.x1 - z.rect.x0) / heightMeters);
-      z.centerZ = clamp(((onUpright.y - z.grip) / heightMeters) * 2 - 1, s - 1, 1 - s);
+      z.centerZ = clamp(metresToHue(onUpright.y - z.grip, heightMeters), s - 1, 1 - s);
       return true;
     };
     const floorScale = new Vector3();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { handleCursor, rotationToward } from "../SelectionFrame";
+import { handleCursor, handleTargets, rotationToward } from "../SelectionFrame";
 
 describe("handleCursor", () => {
   it("turns with the piece", () => {
@@ -17,5 +17,17 @@ describe("rotationToward", () => {
     expect(rotationToward(10, 0, false)).toBe(90);
     expect(rotationToward(10, -1, false)).toBe(90);
     expect(rotationToward(10, -1, true)).toBe(84);
+  });
+});
+
+describe("handleTargets", () => {
+  it("gives a middle handle the full 32 px only where the side leaves it beside the corners", () => {
+    expect(handleTargets(200, 24, false)).toEqual({ "--mid-x": "32px", "--mid-y": "16px" });
+  });
+
+  // The knob sits 18 px above the front handle.
+  it("turns the front handle into a deep piece, and keeps its height on a shallow one", () => {
+    expect(handleTargets(100, 64, true)).toMatchObject({ "--front-top": "calc(50% + -8px)", "--front-h": "32px" });
+    expect(handleTargets(100, 63, true)).toMatchObject({ "--front-top": "calc(50% + -12px)", "--front-h": "24px" });
   });
 });

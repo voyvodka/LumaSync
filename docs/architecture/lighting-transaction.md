@@ -37,7 +37,9 @@ one: the notices and their timers, and the screen-recording preflight. The bare 
 replaced — `set_lighting_mode`, `stop_lighting`, `get_lighting_mode_status`, `start_hue_stream`,
 `restart_hue_stream`, `stop_hue_stream`, `set_hue_solid_color` — are gone: a window calling one would
 skip the ordering and the saving below. The Rust bodies of the starts and stops are what the
-transaction calls, and the tests of the state machines under it call them directly.
+transaction calls, and the tests of the state machines under it call them directly. Solid reaches
+Hue only through the transaction and `retune_lighting`, and `HueOutputLive` keeps its colour for the
+next stream (`hue.md`).
 
 ## Why it moved to Rust
 
@@ -356,14 +358,15 @@ the time. It keeps `usb` selected and runs without it — a `[usb]` restore ends
 one runs on Hue — and used to stay that way, since the hot-plug reconciler sees `usb` already
 selected and does nothing when the strip connects. A restore that left `usb` out for that reason now
 waits for one (`wait_for_local_sink`): the first serial connect or WLED bind within 30 s
-(`BOOT_SINK_WAIT_WINDOW`, `note_local_sink_connected` from `connect_serial_port` and
+(`BOOT_SINK_WAIT_WINDOW`, `output_connected` from `connect_serial_port` and
 `connect_wled_sink`) runs one `BootSinkRetry` transaction that resumes the mode on the strip, or adds
 the strip beside the Hue it runs on. Like the boot restore it saves nothing. Any request that says
 what should run — a choice, an unplug, a newer launch — ends the wait. A strip that connected while
 the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
 the strip resume leaves Hue to it.
 
-**A strip that connects later** joins a mode that is running without it. Past the wait, a mode
+**A strip that connects later** joins a mode that is running without it. (A second strip beside one
+the mode already writes is `StripJoin`, in `device-output.md`, "Which strips are driven".) Past the wait, a mode
 running on Hue with `usb` still selected drove nothing on the strip that bound minutes later, while
 the Lights toggle showed it on. Now any bind outside the wait (`join_local_sink`) checks the same
 thing `sink_join_due` names — a mode runs, it is the one the intent asks for, the selection names
@@ -400,7 +403,8 @@ evidence through typed `shell_state.rs` accessors — paired is a legacy key on 
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
 the keychain. The channel placements and the room geometry are projected there and nowhere else;
 `commands/hue/fixtures/channel_placements.json` holds their cases. The frontend had both projections
-too, for the starts it made itself.
+too, for the starts it made itself. A room with no TV has no geometry and the mode carries its
+placements alone, never on the wire.
 
 **Settings refresh.** A window's write to the shell state that names a key the running mode reads
 (`selectedDisplayId`, `lightingIntensityPreset`, `colorCorrection`, `firmwareProfile`,
@@ -423,7 +427,7 @@ restores the mode from the saved settings — and does nothing while Off.
   save keeps this fast path. A change to any other strip's switch, layout or hardware is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
-  edited without a restart. A transport change names nothing, as a saved port never did.
+  edited without a restart. A transport change names nothing, as a saved port never did, and neither does a name or colour-correction change there.
 - A saved `lastHueAreaId` that differs from the live stream's area moves the stream (phase 1 above).
   A move the new area refuses leaves Hue out with its reason and keeps the rest running; a Hue-only
   mode with nowhere left to run ends.

@@ -214,6 +214,9 @@ describe("making and editing a scene", () => {
     await frame();
   }
 
+  // Focus follows the swap by however many frames it takes to go live.
+  const focused = (element: () => HTMLElement) => waitFor(() => expect(element()).toHaveFocus());
+
   it("opens on the row: no edit is open until one is asked for", () => {
     seed([mine("a", "Blue")]);
     renderPage(RED);
@@ -229,7 +232,7 @@ describe("making and editing a scene", () => {
     await frame();
     const name = screen.getByTestId("scene-edit-name");
     expect(bar()).toHaveAccessibleName("lights:scenes.save");
-    expect(name).toHaveFocus();
+    await focused(() => name);
     expect(name).toHaveAttribute("placeholder", "lights:scenes.colourNames.red");
     // Nothing is written while it is open.
     expect(getScenes()).toHaveLength(1);
@@ -244,7 +247,7 @@ describe("making and editing a scene", () => {
     expect(disk.state.scenes).toEqual(saved);
     expect(bar()).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Evening" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "Evening" })).toHaveFocus();
+    await focused(() => screen.getByRole("radio", { name: "Evening" }));
     expect(onApply).not.toHaveBeenCalled();
   });
 
@@ -257,7 +260,7 @@ describe("making and editing a scene", () => {
     expect(bar()).toHaveAccessibleName("lights:scenes.editing(Blue)");
     const name = screen.getByTestId("scene-edit-name");
     expect(name).toHaveValue("Blue");
-    expect(name).toHaveFocus();
+    await focused(() => name);
 
     setLight({ kind: "effect", effect: normalizeEffectPayload({ id: "wave", brightness: 0.5 }) });
     fireEvent.change(name, { target: { value: "Night" } });
@@ -301,10 +304,9 @@ describe("making and editing a scene", () => {
       expect(onApply).toHaveBeenLastCalledWith(RED);
       expect(getPreference("lightingIntensityPreset")).toBe("moderate");
     });
-    await frame();
     expect(getScenes()).toEqual([movie]);
     expect(bar()).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Movie" })).toHaveFocus();
+    await focused(() => screen.getByRole("radio", { name: "Movie" }));
   });
 
   // The scene's smoothing was still being written when Cancel came: Cancel saw nothing moved, and
@@ -328,8 +330,9 @@ describe("making and editing a scene", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("scene-edit-cancel"));
       release();
-      await new Promise((resolve) => setTimeout(resolve, 30));
     });
+    // Cancel's own write lands after the opening one, so the opening play has had its turn by then.
+    await waitFor(() => expect(disk.state.lightingIntensityPreset).toBe("moderate"));
     expect(onApply).not.toHaveBeenCalledWith(toModeConfig(movie));
     expect(getPreference("lightingIntensityPreset")).toBe("moderate");
   });
@@ -469,8 +472,7 @@ describe("making and editing a scene", () => {
     expect(bar()).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled();
     // "+" cannot take focus with the lights off: the library button does.
-    await frame();
-    expect(screen.getByTestId("scene-library-open")).toHaveFocus();
+    await focused(() => screen.getByTestId("scene-library-open"));
   });
 
   it("opens no edit while the scenes are locked", async () => {

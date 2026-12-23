@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { HUE_CREDENTIAL_BACKENDS, HUE_RUNTIME_STATUS } from "@/shared/contracts/hue";
+import { HUE_CREDENTIAL_BACKENDS } from "@/shared/contracts/hue";
 import {
-  isHueStopCodeOk,
   isSameHueStartConfig,
   toHueStartConfig,
 } from "../hueStartConfig";
@@ -74,13 +73,6 @@ describe("toHueStartConfig", () => {
 
   it("tolerates a missing client key — DTLS falls back to the HTTP path", () => {
     expect(toHueStartConfig({ ...complete, hueClientKey: undefined })?.clientKey).toBe("");
-  });
-});
-
-describe("isHueStopCodeOk", () => {
-  it("accepts only a confirmed stop", () => {
-    expect(isHueStopCodeOk(HUE_RUNTIME_STATUS.STREAM_STOPPED)).toBe(true);
-    expect(isHueStopCodeOk(HUE_RUNTIME_STATUS.STREAM_RUNNING)).toBe(false);
   });
 });
 

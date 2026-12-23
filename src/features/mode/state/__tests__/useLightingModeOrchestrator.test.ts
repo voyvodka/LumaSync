@@ -10,6 +10,7 @@ import type {
   LightingRuntimeSnapshot,
 } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
+import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 
 const applyOutputsMock = vi.fn<typeof modeApiModule.applyOutputs>();
 const retuneLightingMock = vi.fn<typeof modeApiModule.retuneLighting>();
@@ -33,6 +34,9 @@ vi.mock("../../lightingRuntimeEventsApi", () => ({
     return Promise.resolve(() => {});
   },
 }));
+
+let health: RuntimeHealth = NO_RUNTIME_HEALTH_ISSUES;
+vi.mock("@/features/telemetry/runtimeHealthSource", () => ({ readRuntimeHealth: () => health }));
 
 vi.mock("../../captureApi", () => ({
   getScreenCapturePermission: () => getScreenCapturePermissionMock(),
@@ -120,6 +124,7 @@ describe("useLightingModeOrchestrator", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     pushSnapshot = null;
+    health = NO_RUNTIME_HEALTH_ISSUES;
     revision = 0;
     vi.spyOn(console, "error").mockImplementation(() => {});
     getLightingRuntimeMock.mockResolvedValue(snapshot());
@@ -378,6 +383,25 @@ describe("useLightingModeOrchestrator", () => {
 
       expect(retuneLightingMock).toHaveBeenCalledTimes(2);
       expect(retuneLightingMock.mock.calls[1][0]).toEqual({ solid: red.solid });
+    });
+
+    // A capture that died, or a worker that stopped, comes back only on the user's word.
+    it.each([
+      { captureFailureCode: AMBILIGHT_CAPTURE_REASON.MONITOR_NOT_FOUND },
+      { workerStopped: true },
+    ])("leave a pressed-again mode to Rust while the lights are stalled (%o)", async (stalled) => {
+      const { view } = mount();
+      await settle(view);
+      publish(running({ kind: "ambilight", ambilight: { brightness: 1 } }));
+
+      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
+      expect(applyOutputsMock).not.toHaveBeenCalled();
+
+      health = { ...NO_RUNTIME_HEALTH_ISSUES, ...stalled };
+      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight", ambilight: { brightness: 0.5 } }));
+      expect(applyOutputsMock).not.toHaveBeenCalled();
+      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
+      expect(applyOutputsMock).toHaveBeenCalledExactlyOnceWith({ mode: { kind: "ambilight" }, origin: "user" });
     });
 
     it("retune the kind a choice in flight is bringing up, rather than choose it again", async () => {

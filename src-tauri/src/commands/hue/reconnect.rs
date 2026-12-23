@@ -660,7 +660,7 @@ async fn internal_restart_stream(
         apply_channel_placements(&mut channels, placements);
     }
 
-    // 4b. Pre-fetch per-light archetype + gamut metadata. Graceful:
+    // 4b. Pre-fetch per-light gamut metadata. Graceful:
     //     any per-light fetch failure simply omits that light from the cache
     //     so the frame builder treats it as `HueGamutType::Other` (no clip).
     let light_metadata = Arc::new(

@@ -16,6 +16,14 @@ bun run tauri dev > /tmp/lumasync-debug-stdout.log 2>&1 &
 echo $!                                               # keep this PID to stop the dev run later
 ```
 
+On Windows, from PowerShell:
+
+```powershell
+Get-NetTCPConnection -LocalPort 1420 -State Listen -ErrorAction Ignore | Select-Object OwningProcess
+Get-Process lumasync -ErrorAction Ignore | Select-Object Id, Path   # stop the ones you started: Stop-Process -Id <pid>
+bun run tauri dev
+```
+
 Stop only processes you started, by their own PID or port listener. A broad `pkill -f` is not used
 here because it matches every process's full command line, including unrelated ones.
 
@@ -30,7 +38,8 @@ exists.
 `src/main.tsx` wraps `console.log/info/warn/error` and forwards them into `tauri-plugin-log`, so
 frontend output lands in the same sink as Rust's `log::info!`/`log::warn!`. On macOS that file is
 `~/Library/Logs/com.lumasync.app/lumasync-dev.log` (dev) / `lumasync.log` (release; an older
-`LumaSync.log` is the same file on a case-insensitive filesystem). Read the file first; terminal
+`LumaSync.log` is the same file on a case-insensitive filesystem). On Windows it is
+`%LOCALAPPDATA%\com.lumasync.app\logs\`, with the same file names. Read the file first; terminal
 stdout only helps for crashes before the sink initialises.
 
 - Frontend lines carry the `[LumaSync]` prefix by convention.

@@ -68,6 +68,13 @@ impl SavedSetup {
             color_order: decoded.color_order.unwrap_or_default(),
         }
     }
+
+    /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.
+    fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
+        self.layout
+            .as_ref()
+            .filter(|layout| layout.total_leds > 1 && layout.validate().is_ok())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +146,17 @@ impl StripSet {
             .or(Some(0))
     }
 
+    /// The setup of the strip that takes the mode while the saved primary is away, when it has a
+    /// layout of its own to run with. `None` for the primary itself, whose setup every reader with
+    /// no strip named already gets.
+    pub fn stand_in(&self) -> Option<&SavedSetup> {
+        let strip = &self.driven[self.payload_index()?];
+        strip
+            .saved
+            .as_ref()
+            .filter(|setup| strip.strip_id != self.primary_saved && setup.usable_layout().is_some())
+    }
+
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
     /// layout comes from the mode, enabled or not — and each other strip must be saved, enabled,
     /// laid out with more than one LED and the same kind of output as the payload's, checked in
@@ -162,16 +180,14 @@ impl StripSet {
             };
             let reason = if !setup.enabled {
                 Some(LeftOutReason::Disabled)
-            } else if let Some(layout) = &setup.layout {
-                if layout.total_leds <= 1 || layout.validate().is_err() {
-                    Some(LeftOutReason::InvalidLayout)
-                } else if matches!(strip.output, UsbOutputPlan::Serial(_)) != payload_is_serial {
-                    Some(LeftOutReason::OtherTransport)
-                } else {
-                    None
-                }
-            } else {
+            } else if setup.layout.is_none() {
                 Some(LeftOutReason::NoLayout)
+            } else if setup.usable_layout().is_none() {
+                Some(LeftOutReason::InvalidLayout)
+            } else if matches!(strip.output, UsbOutputPlan::Serial(_)) != payload_is_serial {
+                Some(LeftOutReason::OtherTransport)
+            } else {
+                None
             };
             match reason {
                 Some(reason) => fan.left_out.push(LeftOutStrip {

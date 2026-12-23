@@ -581,7 +581,7 @@ impl LedOutputBridge {
 
     /// Drop the cached port handle for `port_name`. `SerialSink::stop` still
     /// never calls this on a same-port transition — see the rationale
-    /// comment there — but `set_active_ports` (lighting_mode/transition.rs) calls it
+    /// comment there — but `release_others` (lighting_mode/strip_records.rs) calls it
     /// when the active port switches to a different one, and a failed write
     /// still drops its dead handle on the next `SerialLedPacketSender::send`.
     pub fn disconnect_session(&self, port_name: &str) {
