@@ -127,3 +127,32 @@ describe("removing the bound backlight strip", () => {
     expect(ROOM_OBJECT_KINDS.usb.remove!(config, { kind: "usb", stripId: "b" }).tvAnchor).toBeUndefined();
   });
 });
+
+describe("against a wall", () => {
+  const room = { ...config, dimensions: { ...config.dimensions, widthMeters: 4, depthMeters: 3 } };
+
+  it("keeps a duplicated piece inside the room", () => {
+    const atWall: RoomMapConfig = { ...room, furniture: [{ ...config.furniture[0]!, x: 3, y: 2, rotation: 0 }] };
+    const ref = parseObjectId(furnitureObjectId("f1")) as RoomObjectRef<"furniture">;
+    const copy = ROOM_OBJECT_KINDS.furniture.duplicate(atWall, ref, 0.3)!.patch.furniture![1]!;
+    expect(copy).toMatchObject({ x: 3, y: 2, width: 1, height: 1 });
+  });
+
+  it("keeps a turned piece's corners inside the room", () => {
+    const atWall: RoomMapConfig = { ...room, furniture: [{ ...config.furniture[0]!, x: 0, y: 0, rotation: 0 }] };
+    const ref = parseObjectId(furnitureObjectId("f1")) as RoomObjectRef<"furniture">;
+    const turned = ROOM_OBJECT_KINDS.furniture.rotateBy(atWall, ref, 45).furniture![0]!;
+    // Half of what a 1 m square covers turned 45°, less the half it covers square.
+    expect(turned.x).toBeCloseTo(Math.SQRT1_2 - 0.5, 2);
+    expect(turned.y).toBeCloseTo(Math.SQRT1_2 - 0.5, 2);
+  });
+
+  it("keeps a duplicated strip inside the room", () => {
+    const atWall: RoomMapConfig = {
+      ...room,
+      usbStrips: [{ stripId: "s1", startX: 2, startY: 3, endX: 4, endY: 3, ledCount: 60 }],
+    };
+    const copy = ROOM_OBJECT_KINDS.usb.duplicate!(atWall, { kind: "usb", stripId: "s1" }, 0.3)!.patch.usbStrips![1]!;
+    expect(copy).toMatchObject({ startX: 2, startY: 3, endX: 4, endY: 3 });
+  });
+});

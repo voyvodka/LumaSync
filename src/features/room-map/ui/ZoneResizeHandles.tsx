@@ -1,10 +1,17 @@
-import { useEffect, useRef } from "react";
-
 import type { HueZone } from "@/shared/contracts/roomMap";
 
-import { type CubeFootprint, rectToZone, resizeZoneRect, ZONE_HANDLES, type ZoneHandle, zoneRect } from "../model/zoneRect";
-import { pastSlop } from "./objects/dragIntent";
+import { type CubeFootprint, rectToZone, resizeZoneRect, ZONE_HANDLES, type ZoneHandle, type ZoneRect, zoneRect } from "../model/zoneRect";
+import { usePointerDrag } from "./objects/usePointerDrag";
 import styles from "./ZoneResizeHandles.module.css";
+
+interface GripPress {
+  handle: ZoneHandle;
+  start: ZoneRect;
+  /** The rect as last painted, which is what a release writes. */
+  next: ZoneRect;
+  paint: (rect: ZoneRect) => void;
+  restore: () => void;
+}
 
 /** Pointer only: the dock's size field is the keyboard's way. */
 export function ZoneResizeHandles({
@@ -26,18 +33,28 @@ export function ZoneResizeHandles({
   panMode: boolean;
   onResize: (zoneId: string, footprint: CubeFootprint) => void;
 }) {
-  // An undo or a refusal can take the zone away mid-drag; its window listener must not outlive it.
-  const live = useRef<(() => void) | null>(null);
-  useEffect(() => () => live.current?.(), []);
+  // An undo or a refusal can take the zone away mid-drag: the hook cancels as the grips unmount.
+  const drag = usePointerDrag<GripPress>(
+    {
+      move: ({ dx, dy }, press) => {
+        const scale = pxPerMeter * zoom;
+        press.next = resizeZoneRect(press.start, press.handle, dx / scale, dy / scale, widthM, depthM, heightM);
+        press.paint(press.next);
+      },
+      drop: (_travel, press) => onResize(zone.id, rectToZone(press.next, widthM, depthM, heightM)),
+      cancel: (press, carried) => {
+        if (carried) press.restore();
+      },
+    },
+    { lift: false },
+  );
 
   const begin = (handle: ZoneHandle, e: React.PointerEvent<HTMLSpanElement>) => {
     if (panMode || e.button !== 0) return;
     e.stopPropagation();
-    const grip = e.currentTarget;
-    const box = grip.parentElement;
+    const box = e.currentTarget.parentElement;
     const root = box?.parentElement;
     if (!box || !root) return;
-    grip.setPointerCapture(e.pointerId);
     const start = zoneRect(zone, widthM, depthM);
     const startW = Math.max(start.x1 - start.x0, 1e-6);
     const startD = Math.max(start.y1 - start.y0, 1e-6);
@@ -50,10 +67,8 @@ export function ZoneResizeHandles({
       v: (parseFloat(el.style.top || "0") / ppm - start.y0) / startD,
     }));
     const saved = [box, marker, chip, ...lights.map((l) => l.el)].map((el) => el && { el, left: el.style.left, top: el.style.top, width: el.style.width, height: el.style.height });
-    let next = start;
-    let moved = false;
 
-    const paint = () => {
+    const paint = (next: ZoneRect) => {
       box.style.left = `${next.x0 * ppm}px`;
       box.style.top = `${next.y0 * ppm}px`;
       box.style.width = `${(next.x1 - next.x0) * ppm}px`;
@@ -71,46 +86,13 @@ export function ZoneResizeHandles({
         el.style.top = `${(next.y0 + v * (next.y1 - next.y0)) * ppm}px`;
       }
     };
-    const move = (mv: PointerEvent) => {
-      if (!moved && !pastSlop(e.clientX, e.clientY, mv.clientX, mv.clientY)) return;
-      moved = true;
-      const scale = ppm * zoom;
-      next = resizeZoneRect(start, handle, (mv.clientX - e.clientX) / scale, (mv.clientY - e.clientY) / scale, widthM, depthM, heightM);
-      paint();
-    };
-    const stop = () => {
-      if (grip.hasPointerCapture?.(e.pointerId)) grip.releasePointerCapture(e.pointerId);
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("keydown", esc, true);
-      live.current = null;
-    };
     const restore = () => {
       for (const s of saved) {
         if (!s) continue;
         Object.assign(s.el.style, { left: s.left, top: s.top, width: s.width, height: s.height });
       }
     };
-    const up = () => {
-      stop();
-      if (moved) onResize(zone.id, rectToZone(next, widthM, depthM, heightM));
-    };
-    const cancel = () => {
-      stop();
-      restore();
-    };
-    const esc = (kv: KeyboardEvent) => {
-      if (kv.key !== "Escape") return;
-      kv.preventDefault();
-      kv.stopPropagation();
-      cancel();
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", cancel);
-    window.addEventListener("keydown", esc, true);
-    live.current = stop;
+    drag.start(e, { handle, start, next: start, paint, restore });
   };
 
   // Below three targets a side, its middle grip would cover the corners and the centre marker.
@@ -129,6 +111,7 @@ export function ZoneResizeHandles({
           aria-hidden="true"
           style={{ "--grip-scale": 1 / zoom } as React.CSSProperties}
           onPointerDown={(e) => begin(handle, e)}
+          {...drag.bind}
           onClick={(e) => e.stopPropagation()}
         />
       ))}
