@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, Position, Runtime, Size, State, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position,
+    Runtime, Size, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 use crate::commands::main_thread::on_main;
@@ -129,6 +129,51 @@ fn close_overlay_window<R: Runtime>(app: &AppHandle<R>, window_label: &str) -> R
     Ok(())
 }
 
+/// Where a window covering `display` goes, in the unit its platform places by.
+///
+/// Windows converts a logical position with the scale of the monitor the
+/// window is on *now*, so a window sent to a display of another scale lands
+/// off by their ratio. The monitor's own physical numbers need no conversion.
+/// macOS places in points, which the target's scale gives; the window's own
+/// scale is unreliable there until it has moved.
+fn frame_on_display(display: &DisplayInfoPayload, places_physically: bool) -> (Position, Size) {
+    if places_physically {
+        return (
+            PhysicalPosition::new(display.x, display.y).into(),
+            PhysicalSize::new(display.width.max(1), display.height.max(1)).into(),
+        );
+    }
+    let scale = if display.scale_factor.is_finite() && display.scale_factor > 0.0 {
+        display.scale_factor
+    } else {
+        1.0
+    };
+    (
+        LogicalPosition::new(f64::from(display.x) / scale, f64::from(display.y) / scale).into(),
+        LogicalSize::new(
+            f64::from(display.width) / scale,
+            f64::from(display.height) / scale,
+        )
+        .into(),
+    )
+}
+
+/// Moves `window` onto `display` and sizes it to fill it, whether it was just
+/// built or kept from an earlier session.
+pub(crate) fn place_on_display<R: Runtime>(
+    window: &WebviewWindow<R>,
+    display: &DisplayInfoPayload,
+) -> Result<(), String> {
+    let (position, size) = frame_on_display(display, cfg!(target_os = "windows"));
+    // The position first: it moves the window into the display's DPI context.
+    window
+        .set_position(position)
+        .map_err(|error| format!("OVERLAY_WINDOW_POSITION_FAILED: {error}"))?;
+    window
+        .set_size(size)
+        .map_err(|error| format!("OVERLAY_WINDOW_SIZE_FAILED: {error}"))
+}
+
 /// Build a transparent, click-through, always-on-top overlay window sized and
 /// positioned to fill `target_display`. Extracted from `open_overlay_window`
 /// so the LED-twin overlay can reuse the exact window recipe (transparent
@@ -144,7 +189,7 @@ pub fn build_transparent_overlay<R: Runtime>(
     target_display: &DisplayInfoPayload,
     init_script: Option<&str>,
     visible: bool,
-) -> Result<tauri::WebviewWindow<R>, String> {
+) -> Result<WebviewWindow<R>, String> {
     let mut builder = WebviewWindowBuilder::new(app, window_label, url)
         .title(title)
         .decorations(false)
@@ -171,33 +216,7 @@ pub fn build_transparent_overlay<R: Runtime>(
         .build()
         .map_err(|error| format!("OVERLAY_WINDOW_OPEN_FAILED: {error}"))?;
 
-    // The display's known scale factor is used for logical coordinate
-    // conversion. window.scale_factor() is unreliable immediately after
-    // build() because the window may not have moved to the target monitor's
-    // DPI context yet. Both platform branches used identical math, so this is
-    // a single unified path now.
-    let safe_scale = if target_display.scale_factor.is_finite() && target_display.scale_factor > 0.0
-    {
-        target_display.scale_factor
-    } else {
-        1.0
-    };
-    let logical_x = f64::from(target_display.x) / safe_scale;
-    let logical_y = f64::from(target_display.y) / safe_scale;
-    let logical_width = f64::from(target_display.width) / safe_scale;
-    let logical_height = f64::from(target_display.height) / safe_scale;
-
-    window
-        .set_position(Position::Logical(LogicalPosition::new(
-            logical_x, logical_y,
-        )))
-        .map_err(|error| format!("OVERLAY_WINDOW_POSITION_FAILED: {error}"))?;
-    window
-        .set_size(Size::Logical(LogicalSize::new(
-            logical_width,
-            logical_height,
-        )))
-        .map_err(|error| format!("OVERLAY_WINDOW_SIZE_FAILED: {error}"))?;
+    place_on_display(&window, target_display)?;
     window
         .set_ignore_cursor_events(true)
         .map_err(|error| format!("OVERLAY_WINDOW_CLICKTHROUGH_FAILED: {error}"))?;
@@ -925,13 +944,66 @@ mod tests {
 
     use std::cell::RefCell;
 
-    use tauri::WebviewUrl;
+    use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, WebviewUrl};
 
     use super::{
         apply_overlay_close_all_transition, apply_overlay_open_transition,
-        build_overlay_webview_url, logical_origin, run_overlay_open_transition, OverlayOpenOutcome,
-        OverlayRuntimeState,
+        build_overlay_webview_url, frame_on_display, logical_origin, run_overlay_open_transition,
+        DisplayInfoPayload, OverlayOpenOutcome, OverlayRuntimeState,
     };
+
+    fn display(x: i32, y: i32, width: u32, height: u32, scale_factor: f64) -> DisplayInfoPayload {
+        DisplayInfoPayload {
+            id: "display".to_string(),
+            label: "Display".to_string(),
+            width,
+            height,
+            x,
+            y,
+            scale_factor,
+            is_primary: false,
+        }
+    }
+
+    /// A new window starts on the primary display, and Windows converts what
+    /// it is given with that display's scale, whatever the target's is.
+    #[test]
+    fn on_windows_a_display_of_another_scale_is_reached_from_the_primary() {
+        const PRIMARY_SCALE: f64 = 1.5;
+        for target in [
+            display(2560, 0, 1920, 1080, 1.0),
+            display(-3840, -200, 3840, 2160, 2.0),
+        ] {
+            let (position, size) = frame_on_display(&target, true);
+
+            assert_eq!(
+                position.to_physical::<i32>(PRIMARY_SCALE),
+                PhysicalPosition::new(target.x, target.y)
+            );
+            assert_eq!(
+                size.to_physical::<u32>(PRIMARY_SCALE),
+                PhysicalSize::new(target.width, target.height)
+            );
+        }
+    }
+
+    #[test]
+    fn elsewhere_a_display_is_placed_in_points_of_its_own_scale() {
+        assert_eq!(
+            frame_on_display(&display(-3024, 0, 3024, 1964, 2.0), false),
+            (
+                LogicalPosition::new(-1512.0, 0.0).into(),
+                LogicalSize::new(1512.0, 982.0).into()
+            )
+        );
+        assert_eq!(
+            frame_on_display(&display(1920, 0, 1280, 720, 0.0), false),
+            (
+                LogicalPosition::new(1920.0, 0.0).into(),
+                LogicalSize::new(1280.0, 720.0).into()
+            )
+        );
+    }
 
     /// The case that shipped broken: a Retina panel anywhere but the top-left.
     ///
