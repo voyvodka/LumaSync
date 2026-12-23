@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
@@ -146,6 +146,19 @@ describe("WledStripPage", () => {
       "device:page.wled.status.realtimePortMismatch",
     );
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.problem");
+  });
+
+  it("a check that rejects says why, whatever shape the rejection has", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const checkBridge = vi.fn<NonNullable<WledStripPageProps["checkBridge"]>>(async () => Promise.reject({ message: "socket closed" }));
+    renderPage({ wled: wled({ activeWledIp: IP }), checkBridge });
+
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    const note = await screen.findByTestId("strip-health-failed");
+    fireEvent.click(within(note).getByRole("button", { name: "device:strip.codeTip" }));
+
+    expect(await screen.findByText("socket closed")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("a device not bound offers no check: the test needs the sink running", () => {

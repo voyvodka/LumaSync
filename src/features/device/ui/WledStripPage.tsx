@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip, StripTransport } from "@/shared/contracts/strips";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { Menu } from "@/shared/ui/Menu/Menu";
@@ -86,7 +87,8 @@ export function WledStripPage({
       setCheck({ status: (await checkBridge(device)).status, at: Date.now() });
     } catch (error) {
       console.error("[LumaSync] checking the WLED device failed:", error);
-      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: String(error), details: null }, at: Date.now() });
+      const reason = parseCommandError(error).message;
+      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: reason, details: reason }, at: Date.now() });
     } finally {
       setChecking(false);
     }
