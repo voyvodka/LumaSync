@@ -159,9 +159,15 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
 
-**The effect gallery has 4, 6 or 8 columns, never as many as fit.** Sixteen effects divide into full
-rows at 4 and 8, and at 6 they keep to three rows at the default window size; filling by width left
-one tile alone on a row and cut the longest names.
+**Lights is one column in every mode, with the outputs at the window's edge.** The mode strip, the
+scenes and the stage share 712 px, so there is one left edge; the Effect stage used to grow past the
+others in a wide window, which moved that edge on a change of mode and left its sliders' right side
+empty. The outputs list stays at the window's right edge at every width, however far that is from the
+column: bringing it beside the column in a very wide window was proposed and turned down (2026-12).
+
+**The effect gallery has 4 or 6 columns, never as many as fit.** Sixteen effects make four full rows
+at 4; at 6 they take three, the last holding four tiles, which keeps the sliders in view at the
+default window size. Filling by width left one tile alone on a row and cut the longest names.
 
 **Off is a power button, not a fourth mode.** On Lights and in the compact window the strip is a
 power switch followed by the modes that light something. Off as an equal tile made it read as a

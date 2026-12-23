@@ -4,8 +4,7 @@
   .effect { min-width: 0; }
 
   /* The palettes and the effect's settings as one block, spaced like the stage around it. */
-  /* The Lights column's width even where the gallery above grows: longer sliders are harder to set. */
-  .settings { position: relative; display: flex; flex-direction: column; gap: inherit; min-width: 0; max-width: var(--lights-col, none); }
+  .settings { position: relative; display: flex; flex-direction: column; gap: inherit; min-width: 0; }
   .setting { min-width: 0; }
   /* Beside a slider: a row of its own height, on the middle of the slider's. */
   .setting[data-flip-id="direction"] { align-self: center; }
@@ -147,16 +146,15 @@
   .galleryBox[data-more="both"] {
     mask-image: linear-gradient(to right, transparent, black 44px, black calc(100% - 44px), transparent);
   }
-  /* Sixteen effects in 4, 6 or 8 to a row, by the stage's width: as many as fitted left one or two
+  /* Sixteen effects in 4 or 6 to a row, by the stage's width: as many as fitted left one or two
      alone on the last row and cut the longer names. Six at the default window size, so they take
-     three rows, not four: the speed and brightness under them fell below the fold. */
+     three rows (the last holds four), not four: the speed and brightness fell below the fold. */
   .gallery {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
   }
   @container stage (min-width: 560px) { .gallery { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-  @container stage (min-width: 840px) { .gallery { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
   .tile {
     position: relative;
     display: flex;

@@ -125,9 +125,6 @@ export function LightsPage({
     verdict: hueProbeVerdict,
   });
 
-  // The stage shown is the last lit mode's while the lights are off.
-  const wideStage = (kind === LIGHTING_MODE_KIND.OFF ? lastLit : kind) === LIGHTING_MODE_KIND.EFFECT;
-
   return (
     <div className={styles.page} data-lights>
       <div className={styles.scroll}>
@@ -176,20 +173,18 @@ export function LightsPage({
             onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
           />
           <Scenes mode={normalized} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
-          <div data-wide={wideStage || undefined}>
-            <ModeStage
-              mode={normalized}
-              disabled={calibrationLocked}
-              brightnessLocked={brightnessLocked}
-              brightnessTitle={brightnessTitle}
-              linkNote={linkNote}
-              onModeChange={onModeChange}
-              lastLit={lastLit}
-              // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
-              onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
-              onAddLight={availability === "none" ? onAddOutput : undefined}
-            />
-          </div>
+          <ModeStage
+            mode={normalized}
+            disabled={calibrationLocked}
+            brightnessLocked={brightnessLocked}
+            brightnessTitle={brightnessTitle}
+            linkNote={linkNote}
+            onModeChange={onModeChange}
+            lastLit={lastLit}
+            // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
+            onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
+            onAddLight={availability === "none" ? onAddOutput : undefined}
+          />
         </div>
       </div>
       <OutputsRail

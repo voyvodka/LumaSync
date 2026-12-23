@@ -196,7 +196,7 @@ describe("LightsPage", () => {
     expect(screen.queryByText("Bridge · standby")).not.toBeInTheDocument();
   });
 
-  it("names the page for a screen reader and widens only an Effect stage", () => {
+  it("names the page for a screen reader", () => {
     type Props = ComponentProps<typeof LightsPage>;
     const page = (mode: LightingModeConfig) => (
       <LightsPage
@@ -211,12 +211,8 @@ describe("LightsPage", () => {
         onOutputTargetsChange={vi.fn<Props["onOutputTargetsChange"]>()}
       />
     );
-    const { rerender } = render(page({ kind: "off" }));
+    render(page({ kind: "off" }));
     expect(screen.getByRole("heading", { level: 1, name: "settings:nav.sections.lights" })).toBeInTheDocument();
-    expect(screen.getByTestId("off-stage").closest("[data-wide]")).toBeNull();
-
-    rerender(page({ kind: "effect" }));
-    expect(screen.getByTestId("effect-controls").closest("[data-wide]")).not.toBeNull();
   });
 
   // Rust keeps each mode's last settings; a payload from the page would be taken as a new choice.
