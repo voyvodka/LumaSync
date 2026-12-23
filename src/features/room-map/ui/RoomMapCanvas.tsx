@@ -5,6 +5,7 @@ import { SelectionLayerContext } from "./objects/selectionLayer";
 import { type RoomMapConfig, type ImageLayer, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { gridStepMetres } from "../model/gridStep";
 import { imageLayerObjectId } from "../model/objectId";
 import { CLICK_SLOP_PX } from "../model/snapGeometry";
 import { pastSlop, useEscapeCancels } from "./objects/dragIntent";
@@ -194,21 +195,12 @@ const ImageLayerView = memo(function ImageLayerView({
     if (!canDrag || !(e.ctrlKey || notch)) return;
     e.stopPropagation();
     const factor = e.deltaY > 0 ? 0.95 : 1.05;
-    if (aspectLocked) {
-      // Proportional — multiply both by same factor to preserve ratio
-      const nsx = Math.max(0.05, localSx * factor);
-      const nsy = Math.max(0.05, localSy * factor);
-      setLocalSx(nsx);
-      setLocalSy(nsy);
-      onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
-    } else {
-      const nsx = Math.max(0.05, localSx * factor);
-      const nsy = Math.max(0.05, localSy * factor);
-      setLocalSx(nsx);
-      setLocalSy(nsy);
-      onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
-    }
-  }, [layer.id, layer.scale, localOx, localOy, localSx, localSy, onTransformChange, canDrag, aspectLocked]);
+    const nsx = Math.max(0.05, localSx * factor);
+    const nsy = Math.max(0.05, localSy * factor);
+    setLocalSx(nsx);
+    setLocalSy(nsy);
+    onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
+  }, [layer.id, layer.scale, localOx, localOy, localSx, localSy, onTransformChange, canDrag]);
 
   if (!blobUrl) return null;
 
@@ -383,8 +375,7 @@ export function RoomMapCanvas({
   // A url(#…) reference cannot take the characters React puts in an id.
   const cutPatternId = `room-cut-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 
-  // Grid interval: 0.5m if room width < 4m, else 1.0m
-  const gridInterval = widthMeters < 4 ? 0.5 : 1.0;
+  const gridInterval = gridStepMetres(widthMeters);
 
   // A pan moves the object layer's transform directly and commits the offset
   // once, on release: committing per move re-rendered the editor and every

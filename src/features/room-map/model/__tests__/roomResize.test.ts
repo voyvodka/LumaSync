@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
+
 import { buildFootprint } from "../roomFootprint";
-import { ROOM_SIDE_MIN_M, resizeRoomFromSide } from "../roomResize";
+import { ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide } from "../roomResize";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
 
@@ -35,5 +37,28 @@ describe("resizeRoomFromSide", () => {
   it("refuses a pull that would break the outline", () => {
     const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims);
     expect(resizeRoomFromSide(dims, L, "right", -2)).toBeNull();
+  });
+});
+
+describe("resizeRoom", () => {
+  const config: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    dimensions: dims,
+    furniture: [{ id: "sofa", type: "sofa", x: 2, y: 2, width: 1, height: 1, label: "Sofa" }],
+    imageLayers: [{ id: "plan", label: "Plan", path: "plan.png", offsetX: 10, offsetY: 20, scale: 1 }],
+  };
+
+  it("keeps everything where it stands from the room's middle, image layers in pixels", () => {
+    const patch = resizeRoom(config, { ...dims, widthMeters: 7 }, 100);
+    expect(patch.dimensions?.widthMeters).toBe(7);
+    expect(patch.furniture?.[0]).toMatchObject({ x: 3, y: 2 });
+    expect(patch.imageLayers?.[0]).toMatchObject({ offsetX: 110, offsetY: 20 });
+    expect(patch).not.toHaveProperty("footprint");
+  });
+
+  it("moves a shaped room's outline with its size, and leaves it for a height alone", () => {
+    const footprint = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims);
+    expect(resizeRoom({ ...config, footprint }, { ...dims, widthMeters: 7 }, 100).footprint).not.toEqual(footprint);
+    expect(resizeRoom({ ...config, footprint }, { ...dims, heightMeters: 3 }, 100)).not.toHaveProperty("footprint");
   });
 });
