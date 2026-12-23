@@ -33,6 +33,7 @@ function connects(firmware: SerialFirmwareInfo | null, updatedAtUnixMs: number) 
       },
     ],
     driven: { kind: "serial", portName: "COM3" },
+  wledRestore: null,
   };
 }
 

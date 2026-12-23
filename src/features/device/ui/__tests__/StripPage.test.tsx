@@ -19,7 +19,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 const world = vi.hoisted(() => ({
-  snapshot: { revision: 1, outputs: [], driven: null } as LocalOutputsSnapshot,
+  snapshot: { revision: 1, outputs: [], driven: null, wledRestore: null } as LocalOutputsSnapshot,
   flash: "lit" as FlashOutcome,
   stored: {} as Partial<ShellState>,
   updateFails: false,

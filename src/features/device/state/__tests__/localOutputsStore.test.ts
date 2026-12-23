@@ -12,6 +12,7 @@ const snap = (revision: number, ip: string | null = null): LocalOutputsSnapshot 
   revision,
   outputs: ip === null ? [] : [{ kind: "wled", ip, ledCount: 60, connected: true, reachable: true }],
   driven: ip === null ? null : { kind: "wled", ip },
+  wledRestore: null,
 });
 
 function deferred<T>() {

@@ -90,11 +90,10 @@ vi.mock("../features/device/useDeviceConnection", () => ({
 }));
 
 vi.mock("../features/device/useWledSink", () => ({
-  useWledSinkRestore: () => undefined,
   useActiveWledSink: () => ({
     activeWledIp: null,
     savedSink: null,
-    restoreOutcome: { kind: "idle" },
+    restore: null,
     ready: true,
     markConnected: async () => undefined,
   }),
@@ -168,7 +167,7 @@ beforeEach(() => {
     const hue = hueIpc(command);
     if (hue !== undefined) return Promise.resolve(hue);
     if (command === "list_displays") return Promise.resolve([]);
-    if (command === "get_local_outputs") return Promise.resolve({ revision: 1, outputs: [], driven: null });
+    if (command === "get_local_outputs") return Promise.resolve({ revision: 1, outputs: [], driven: null, wledRestore: null });
     return Promise.resolve({ connected: false, status: ok("OK"), ports: [] });
   });
 });

@@ -20,8 +20,6 @@ import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent 
 import { LIGHTING_EVENTS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
-import { wledSinkEvents } from "../../src/features/device/wledSinkEvents";
-import type { WledRestoreOutcome } from "../../src/features/device/wledSinkRestore";
 import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
 import { __resetMockLightingRuntime } from "../handlers/lighting";
 import { rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
@@ -31,10 +29,6 @@ import { getWorld, setWorld } from "../state";
 const PORT = "/dev/cu.usbserial-1420";
 const WLED_HOST = "192.168.1.42";
 
-let wledSeen: WledRestoreOutcome[];
-/** `Array.prototype.at` is past this tsconfig's lib target. */
-const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
-let unsubscribe: Array<() => void>;
 
 let announcing = false;
 
@@ -48,13 +42,6 @@ beforeEach(() => {
     announcing = true;
   }
   emitted.length = 0;
-  wledSeen = [];
-  unsubscribe = [
-    wledSinkEvents.subscribe((outcome) => wledSeen.push(outcome)),
-  ];
-  return () => {
-    for (const off of unsubscribe) off();
-  };
 });
 
 describe("serial hot-plug", () => {
@@ -148,14 +135,12 @@ describe("boot-time port rejection", () => {
 });
 
 describe("WLED binding", () => {
-  it("publishes the restored sink so the picker and the dock both see it", () => {
+  it("saves the device it binds, and the registry shows it", () => {
     setWledBound(WLED_HOST, true);
 
     expect(getWorld().wled.connectedHost).toBe(WLED_HOST);
-    expect(last(wledSeen)).toEqual({
-      kind: "restored",
-      sink: { ip: WLED_HOST, port: 4048, ledCount: 120, protocol: "ddp" },
-    });
+    expect(savedWledSink(getWorld().shellState)).toEqual({ ip: WLED_HOST, port: 4048, ledCount: 120, protocol: "ddp" });
+    expect(localOutputsSnapshot().outputs).toContainEqual(expect.objectContaining({ kind: "wled", ip: WLED_HOST }));
   });
 
   it("unbinding is not a failure", () => {
@@ -163,13 +148,14 @@ describe("WLED binding", () => {
 
     expect(getWorld().wled.connectedHost).toBeNull();
     expect(savedWledSink(getWorld().shellState)).toBeUndefined();
-    // `failed` would make the picker render a fault the user did not cause.
-    expect(last(wledSeen)).toEqual({ kind: "no-saved-device" });
+    // A restore note would make the page render a fault the user did not cause.
+    expect(localOutputsSnapshot().wledRestore).toBeNull();
   });
 
   it("ignores a host that is not in the world", () => {
+    emitted.length = 0;
     setWledBound("10.0.0.1", true);
     expect(getWorld().wled.connectedHost).toBe(WLED_HOST);
-    expect(wledSeen).toEqual([]);
+    expect(emitted).toEqual([]);
   });
 });

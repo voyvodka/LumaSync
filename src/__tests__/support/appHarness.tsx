@@ -174,7 +174,6 @@ export const mockDeviceConnection = {
 // consumer racing App's bootstrap — the loser silently falls through to the
 // beforeEach default and the persisted targets under test disappear.
 export const mockWledSink = {
-  useWledSinkRestore: () => undefined,
   useActiveWledSink: () => ({
     activeWledIp: env.activeWledIp,
     savedSink: null,
@@ -410,6 +409,7 @@ function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
   return {
     revision: localOutputsRevision,
     outputs,
+    wledRestore: null,
     // What Rust drives, as the test says; never a rule worked out here.
     driven: env.driven !== undefined ? env.driven : connected ? { kind: "serial", portName: TEST_PORT } : null,
   };

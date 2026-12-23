@@ -1,7 +1,8 @@
 //! Brings the saved strips back by themselves: once at launch, and when a port that went away is back.
 //! Every port comes from the watcher's listing and is opened by `connect_port`, the user's own way in,
-//! in that port's turn. Nothing here saves anything. docs/architecture/device-output.md ("Strips
-//! reconnect in Rust").
+//! in that port's turn. A saved WLED device is asked for half a minute from the launch. Nothing here
+//! saves anything but the LED count that device reports. docs/architecture/device-output.md ("Strips
+//! come back by themselves").
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
@@ -12,9 +13,14 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::device_connection::{connect_port, SerialPortDescriptor};
 use super::lighting_mode::outputs::{drop_local_output, Gone};
 use super::lighting_mode::LightingRuntimeState;
-use super::local_outputs::LocalOutputRegistry;
-use super::shell_state;
-use crate::models::led_strips::StripTransport;
+use super::local_outputs::{self, LocalOutputRegistry};
+use super::shell_state::{self, SavedWledSink};
+use super::status::CommandStatus;
+use super::wled_discovery::{
+    discover_wled_devices_blocking, sink_config, wled_connected, WledConnectRequest,
+    WledDeviceInfo, WledDiscoveryRequest,
+};
+use crate::models::led_strips::{self, StripTransport};
 
 /// The driver is still settling when the port is first listed.
 const REPLUG_DELAY: Duration = Duration::from_millis(500);
@@ -33,6 +39,11 @@ const TRANSIENT: &[&str] = &[
 /// The saved port is there and is no strip this session: off the allowlist, or taken by another app,
 /// which Windows reports as a port that does not exist.
 const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND"];
+
+/// A WLED controller on the strip's own supply can take this long to join the network after a power
+/// cut, or after the PC and the room are switched on together. As long as the launch waits for a strip.
+const WLED_RESTORE_EVERY: Duration = Duration::from_secs(5);
+const WLED_RESTORE_WINDOW: Duration = Duration::from_secs(30);
 
 /// What the launch's attempts came to. The outputs are changed only once each has answered: one strip
 /// can be refused at once while another is still in its settle.
@@ -58,6 +69,11 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl LocalReconnect {
+    /// An attempt that does not wait for the listing.
+    fn started(&self) {
+        locked(&self.launch).pending += 1;
+    }
+
     fn listed(&self, attempts: usize) {
         let mut launch = locked(&self.launch);
         launch.listed = true;
@@ -101,18 +117,20 @@ fn saved_ports<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
         .collect()
 }
 
+fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<LightingRuntimeState>()
+        .is_some_and(|lighting| lighting.is_closing())
+}
+
 /// The code the connect was refused with. `None` when it connected, or was not tried: the app is
 /// closing, or by now the port is connected or no strip's.
 async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
-    let closing = app
-        .try_state::<LightingRuntimeState>()
-        .is_some_and(|lighting| lighting.is_closing());
     let connected = app
         .state::<LocalOutputRegistry>()
         .connected_serial_ports()
         .iter()
         .any(|connected| connected == port);
-    if closing || connected || !saved_ports(app).contains(port) {
+    if closing(app) || connected || !saved_ports(app).contains(port) {
         return None;
     }
     let status = connect_port(app, port).await;
@@ -193,6 +211,122 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, port: &str) {
             _ => return,
         }
     }
+}
+
+/// Binds the saved WLED device again, if there is one. Called before the watcher starts, so that a
+/// refused port waits for this device's first answer too.
+pub fn restore_wled<R: Runtime>(app: &AppHandle<R>) {
+    let Some(saved) = saved_wled(app) else {
+        return;
+    };
+    app.state::<LocalReconnect>().started();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { bring_wled_back(&app, saved, ask_wled).await });
+}
+
+fn saved_wled<R: Runtime>(app: &AppHandle<R>) -> Option<SavedWledSink> {
+    shell_state::persisted(app)?.saved_wled_sink()
+}
+
+/// What the device says of itself. Asked first because UDP answers nothing: binding a device that is
+/// not there succeeds, and the frames go nowhere.
+fn ask_wled(ip: &str) -> Result<WledDeviceInfo, CommandStatus> {
+    let mut found = discover_wled_devices_blocking(WledDiscoveryRequest { ip: ip.to_string() });
+    found.devices.pop().ok_or(found.status)
+}
+
+async fn bring_wled_back<R, Ask>(app: &AppHandle<R>, saved: SavedWledSink, ask: Ask)
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Clone + Send + 'static,
+{
+    let registry = app.state::<LocalOutputRegistry>();
+    let ip = saved.ip.as_str();
+    if let Some(snapshot) = registry.wled_restore_started(ip) {
+        local_outputs::announce(app, snapshot);
+    }
+    let started = tokio::time::Instant::now();
+    let mut first = true;
+    loop {
+        let refused = try_wled(app, &saved, ask.clone()).await.err();
+        if std::mem::take(&mut first) {
+            launch_answered(app, false).await;
+        }
+        let Some(status) = refused else {
+            return;
+        };
+        if closing(app) || !registry.wled_restore_wanted(ip) {
+            return;
+        }
+        if started.elapsed() >= WLED_RESTORE_WINDOW {
+            log::warn!(
+                "[reconnect] WLED {ip} did not come back: {} {}",
+                status.code,
+                status.details.as_deref().unwrap_or_default()
+            );
+            if let Some(snapshot) = registry.wled_restore_failed(ip, status) {
+                local_outputs::announce(app, snapshot);
+            }
+            return;
+        }
+        tokio::time::sleep(WLED_RESTORE_EVERY).await;
+    }
+}
+
+/// One try. `Ok` when the device was bound, and when it is not wanted any more.
+async fn try_wled<R, Ask>(
+    app: &AppHandle<R>,
+    saved: &SavedWledSink,
+    ask: Ask,
+) -> Result<(), CommandStatus>
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static,
+{
+    let registry = app.state::<LocalOutputRegistry>();
+    let ip = saved.ip.clone();
+    if closing(app) || !registry.wled_restore_wanted(&ip) {
+        return Ok(());
+    }
+    let asked = ip.clone();
+    let device = tokio::task::spawn_blocking(move || ask(&asked))
+        .await
+        .unwrap_or_else(|error| {
+            Err(CommandStatus::new(
+                "WLED_DISCOVERY_WORKER_FAILED",
+                "WLED discovery worker terminated unexpectedly.",
+                Some(error.to_string()),
+            ))
+        })?;
+    let led_count = device.led_count;
+    let config = sink_config(WledConnectRequest {
+        device,
+        port: saved.port,
+        protocol: saved.protocol.clone(),
+    })
+    .await?;
+    // Another device can be saved in its place by now, or a strip.
+    if closing(app) || saved_wled(app).is_none_or(|now| now.ip != ip) {
+        if let Some(snapshot) = registry.wled_restore_dropped(&ip) {
+            local_outputs::announce(app, snapshot);
+        }
+        return Ok(());
+    }
+    let Some(snapshot) = registry.wled_restored(&ip, config) else {
+        return Ok(());
+    };
+    log::info!("[reconnect] WLED {ip} is back with {led_count} LEDs");
+    wled_connected(app, snapshot, config);
+    // The device owns its LED count: one trimmed in WLED since heals here.
+    if saved.led_count != Some(led_count) {
+        let update = shell_state::update_from_rust(app, |state| {
+            led_strips::set_wled_led_count(state, &ip, led_count)
+        });
+        if let Err(error) = update {
+            log::warn!("[reconnect] the LED count of WLED {ip} was not saved: {error}");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

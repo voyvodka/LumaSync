@@ -68,6 +68,18 @@ pub struct LocalOutputsSnapshot {
     pub revision: u64,
     pub outputs: Vec<LocalOutputStatus>,
     pub driven: Option<DrivenOutputRef>,
+    /// The saved WLED device the launch is binding, or could not. `None` once a device is bound, and
+    /// with none saved.
+    pub wled_restore: Option<WledRestoreStatus>,
+}
+
+/// `WledRestoreStatus` in `src/shared/contracts/device.ts`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WledRestoreStatus {
+    pub ip: String,
+    /// `None` while the launch is still trying; then what the last try was refused with.
+    pub status: Option<CommandStatus>,
 }
 
 /// One output of the "usb" channel — serial and WLED are alternate transports for the same logical
@@ -96,6 +108,9 @@ struct Inner {
     wled_reachable: bool,
     /// Moves with every bind, so a probe of an earlier binding cannot mark the current one.
     wled_generation: u64,
+    /// The launch's restore, until it is over. Under this lock with the binding itself, so a forget
+    /// that lands while the device is being asked keeps it from being bound.
+    wled_restore: Option<WledRestoreStatus>,
 }
 
 pub struct LocalOutputRegistry {
@@ -114,6 +129,7 @@ impl Default for LocalOutputRegistry {
                 wled_connected_at: 0,
                 wled_reachable: true,
                 wled_generation: 0,
+                wled_restore: None,
             }),
         }
     }
@@ -151,6 +167,7 @@ impl Inner {
                         ip: config.ip.to_string(),
                     },
                 }),
+            wled_restore: self.wled_restore.clone(),
         }
     }
 
@@ -198,6 +215,27 @@ fn connected_in(inner: &Inner) -> Vec<UsbOutputPlan> {
     let mut outputs: Vec<(u64, UsbOutputPlan)> = serial.chain(wled).collect();
     outputs.sort_by_key(|(at, _)| *at);
     outputs.into_iter().map(|(_, output)| output).collect()
+}
+
+fn bind_wled(inner: &mut Inner, config: WledSinkConfig) -> LocalOutputsSnapshot {
+    if inner.wled.is_none_or(|bound| bound.ip != config.ip) {
+        inner.wled_connected_at = inner.stamp();
+    }
+    inner.wled = Some(config);
+    inner.wled_restore = None;
+    // Answering until the probe says otherwise: both callers read `/json/info` just before
+    // binding — the add row's discover and the launch's probe.
+    inner.wled_reachable = true;
+    inner.wled_generation += 1;
+    inner.changed()
+}
+
+fn restore_wanted(inner: &Inner, ip: &str) -> bool {
+    inner.wled.is_none()
+        && inner
+            .wled_restore
+            .as_ref()
+            .is_some_and(|restore| restore.status.is_none() && restore.ip == ip)
 }
 
 impl LocalOutputRegistry {
@@ -262,16 +300,57 @@ impl LocalOutputRegistry {
     /// A WLED device bound to the "usb" channel. Connected strips stay connected; the same device bound
     /// again keeps its place in the connect order, a different one takes a new place.
     pub fn wled_bound(&self, config: WledSinkConfig) -> LocalOutputsSnapshot {
+        bind_wled(&mut self.lock(), config)
+    }
+
+    /// The launch starts bringing the saved device at `ip` back. `None` when one is bound already.
+    pub fn wled_restore_started(&self, ip: &str) -> Option<LocalOutputsSnapshot> {
         let mut inner = self.lock();
-        if inner.wled.is_none_or(|bound| bound.ip != config.ip) {
-            inner.wled_connected_at = inner.stamp();
+        if inner.wled.is_some() {
+            return None;
         }
-        inner.wled = Some(config);
-        // Answering until the probe says otherwise: both callers read `/json/info` just before
-        // binding — the add row's discover and the boot restore's probe.
-        inner.wled_reachable = true;
-        inner.wled_generation += 1;
-        inner.changed()
+        inner.wled_restore = Some(WledRestoreStatus {
+            ip: ip.to_string(),
+            status: None,
+        });
+        Some(inner.changed())
+    }
+
+    /// The launch still wants the device at `ip`: nothing was bound, and it was not forgotten.
+    pub fn wled_restore_wanted(&self, ip: &str) -> bool {
+        restore_wanted(&self.lock(), ip)
+    }
+
+    /// The launch gave up on the device at `ip`.
+    pub fn wled_restore_failed(
+        &self,
+        ip: &str,
+        status: CommandStatus,
+    ) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        if !restore_wanted(&inner, ip) {
+            return None;
+        }
+        inner.wled_restore = Some(WledRestoreStatus {
+            ip: ip.to_string(),
+            status: Some(status),
+        });
+        Some(inner.changed())
+    }
+
+    /// The launch binds the saved device, `ip` as it was saved. `None` when it is not wanted any more.
+    pub fn wled_restored(&self, ip: &str, config: WledSinkConfig) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        restore_wanted(&inner, ip).then(|| bind_wled(&mut inner, config))
+    }
+
+    /// The device at `ip` is not to be brought back: it was forgotten, or is no strip's any more.
+    pub fn wled_restore_dropped(&self, ip: &str) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        inner
+            .wled_restore
+            .take_if(|restore| restore.ip.trim() == ip.trim())?;
+        Some(inner.changed())
     }
 
     /// Binds `config` again in the place it had, for a forget the lighting refused. `None` when

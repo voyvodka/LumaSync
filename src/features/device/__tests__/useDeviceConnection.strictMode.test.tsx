@@ -47,6 +47,7 @@ function registry(): LocalOutputsSnapshot {
       ? [{ kind: "serial", portName: connectedPort, connected: true, status: status().status, firmware: null, updatedAtUnixMs: 0 }]
       : [],
     driven: connectedPort ? { kind: "serial", portName: connectedPort } : null,
+    wledRestore: null,
   };
 }
 

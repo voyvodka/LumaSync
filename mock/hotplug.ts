@@ -15,9 +15,7 @@
  *
  * **Direction matters.** `mock/` importing `src/` is fine and already
  * pervasive; the ship-safety rule is that `src/` must never name `mock/`, and
- * `verify:mock-not-shipped` enforces exactly that. Importing these singletons
- * is the only way to reach the same instances the app holds — Vite dedupes by
- * resolved path, so there is one bus per tab.
+ * `verify:mock-not-shipped` enforces exactly that.
  */
 
 import {
@@ -30,7 +28,6 @@ import {
 import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
 import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
-import { wledSinkEvents } from "../src/features/device/wledSinkEvents";
 import type { ShellState } from "../src/shared/contracts/shell";
 import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
 import { getWorld, mutate } from "./state";
@@ -93,7 +90,7 @@ export function rejectSerialPort(
   if (getWorld().wled.connectedHost === null) refuseLocalOutput();
 }
 
-/** Bind or unbind the WLED panel, announcing it the way boot restore does. */
+/** Bind or unbind the WLED panel, the way the launch's bind or a Forget does. */
 export function setWledBound(host: string, bound: boolean): void {
   const device = getWorld().wled.devices.find((d) => d.host === host);
   if (device === undefined) return;
@@ -116,8 +113,6 @@ export function setWledBound(host: string, bound: boolean): void {
     w.shellState = { ...w.shellState, ...strips };
   });
 
-  // `no-saved-device` rather than a synthetic failure: unbinding is not an
-  // error, and a `failed` outcome would make the picker render a fault the
-  // user did not cause.
-  wledSinkEvents.publish(bound ? { kind: "restored", sink } : { kind: "no-saved-device" });
+  if (bound) localOutputConnected();
+  else if (getWorld().serial.connectedPort === null) dropLocalOutput("released");
 }

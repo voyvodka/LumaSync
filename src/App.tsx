@@ -65,7 +65,7 @@ import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
-import { useActiveWledSink, useWledSinkRestore } from "./features/device/useWledSink";
+import { useActiveWledSink } from "./features/device/useWledSink";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
 import {
@@ -161,9 +161,6 @@ function Shell() {
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
   const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
-  // Boot restore of the persisted WLED sink. Mounted here, not in the picker:
-  // the sink must be bound before a lighting mode starts.
-  useWledSinkRestore();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
   // strip connected" and every non-Off mode stays disabled, while Rust is

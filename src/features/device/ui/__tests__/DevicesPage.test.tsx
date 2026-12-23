@@ -60,6 +60,7 @@ vi.mock("@/features/device/state/localOutputsStore", () => ({
                     ]
                   : [],
               driven: drivenMock,
+            wledRestore: null,
             },
     }),
 }));
@@ -73,7 +74,7 @@ vi.mock("@/features/device/useWledSink", () => ({
     return {
       activeWledIp: activeWledIpMock,
       savedSink: null,
-      restoreOutcome: { kind: "idle" },
+      restore: null,
       ready: true,
       markConnected: async () => undefined,
       forget: async () => ({ code: "WLED_FORGET_OK", message: "", details: null }),

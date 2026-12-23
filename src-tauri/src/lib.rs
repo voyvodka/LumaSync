@@ -746,6 +746,7 @@ pub fn run() {
             // After the `manage` calls: its first poll reads the serial state and the lighting runtime,
             // and brings the saved strips back.
             app.manage(LocalReconnect::default());
+            commands::local_reconnect::restore_wled(app.handle());
             commands::device_connection::spawn_serial_watch(app.handle().clone());
             // After the `manage` calls: it reads the local output registry.
             commands::wled_discovery::spawn_wled_probe(app.handle().clone());

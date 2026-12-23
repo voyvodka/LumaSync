@@ -61,7 +61,7 @@ describe("wledOutput", () => {
   it("finds the bound device, or nothing", () => {
     expect(wledOutput(null)).toBeNull();
     expect(
-      wledOutput({ revision: 1, outputs: [{ kind: "wled", ip: "a", ledCount: 1, connected: true, reachable: true }], driven: null })?.ip,
+      wledOutput({ revision: 1, outputs: [{ kind: "wled", ip: "a", ledCount: 1, connected: true, reachable: true }], driven: null, wledRestore: null })?.ip,
     ).toBe("a");
   });
 });
@@ -79,6 +79,7 @@ const registry = (revision: number, ...outputs: LocalOutputsSnapshot["outputs"])
   revision,
   outputs,
   driven: null,
+wledRestore: null,
 });
 
 describe("reading the registry", () => {

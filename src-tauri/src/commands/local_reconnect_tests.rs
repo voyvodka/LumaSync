@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,6 +30,7 @@ use crate::commands::lighting_mode::snapshot::{
 use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup,
 };
+use crate::commands::wled_discovery::forget_wled_with;
 
 const FIRST: &str = "COM3";
 const SECOND: &str = "COM4";
@@ -644,4 +645,284 @@ fn a_mode_on_both_goes_on_with_hue_and_takes_the_strip_back() {
     });
     assert_eq!(shown(&rig).usb_held_out_reason, None);
     assert!(rig.written_keys().is_empty(), "{:?}", rig.written_keys());
+}
+
+// ---------------------------------------------------------------------------
+// The saved WLED device
+// ---------------------------------------------------------------------------
+
+/// An address reserved for documentation (RFC 5737): no device has it.
+const WLED: &str = "192.0.2.10";
+
+fn wled_strip() -> Value {
+    json!({
+        "id": "strip-w", "enabled": true, "hardware": {}, "layout": calibration_for_tests(),
+        "transport": {
+            "kind": "wled",
+            "sink": { "ip": WLED, "port": 21324, "ledCount": 60, "protocol": "drgb" }
+        }
+    })
+}
+
+fn device(led_count: u16) -> WledDeviceInfo {
+    WledDeviceInfo {
+        ip: WLED.to_string(),
+        mac: None,
+        led_count,
+        name: None,
+        version: None,
+    }
+}
+
+fn silent() -> CommandStatus {
+    CommandStatus::new("WLED_DISCOVERY_UNREACHABLE", "no answer", None)
+}
+
+/// A device that answers from its `answers_at`th ask on, and how often it was asked.
+#[derive(Clone)]
+struct Device {
+    asked: Arc<AtomicUsize>,
+    answers_at: usize,
+    led_count: u16,
+}
+
+impl Device {
+    fn answering_at(answers_at: usize) -> Self {
+        Self {
+            asked: Arc::default(),
+            answers_at,
+            led_count: 60,
+        }
+    }
+
+    fn ask(
+        &self,
+    ) -> impl Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Clone + Send + 'static {
+        let this = self.clone();
+        move |ip: &str| {
+            assert_eq!(ip, WLED);
+            let asked = this.asked.fetch_add(1, Ordering::SeqCst) + 1;
+            if asked >= this.answers_at {
+                Ok(device(this.led_count))
+            } else {
+                Err(silent())
+            }
+        }
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+fn wled_launch(rig: &Rig, device: &Device) -> Duration {
+    let handle = rig.handle();
+    let saved = saved_wled(&handle).expect("a WLED device is saved");
+    handle.state::<LocalReconnect>().started();
+    paused(async {
+        let started = tokio::time::Instant::now();
+        bring_wled_back(&handle, saved, device.ask()).await;
+        started.elapsed()
+    })
+}
+
+fn registry(rig: &Rig) -> Value {
+    serde_json::to_value(rig.app.state::<LocalOutputRegistry>().snapshot()).unwrap()
+}
+
+#[test]
+fn a_saved_wled_device_is_bound_again_and_the_launch_resumes_on_it() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    boot(&rig);
+    let device = Device::answering_at(1);
+
+    wled_launch(&rig, &device);
+
+    let bound = rig
+        .app
+        .state::<LocalOutputRegistry>()
+        .wled_config()
+        .unwrap();
+    assert_eq!((bound.port, bound.led_count), (21324, 60));
+    assert_eq!(
+        bound.protocol,
+        crate::commands::wled_sink::WledProtocol::Drgb
+    );
+    assert_eq!(registry(&rig)["wledRestore"], Value::Null);
+    wait_until("the mode never came back on the device", || {
+        shown(&rig).active_targets == vec![Usb]
+    });
+    assert!(rig.written_keys().is_empty());
+}
+
+#[test]
+fn a_wled_device_slow_to_join_the_network_is_asked_again() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let device = Device::answering_at(4);
+
+    let waited = wled_launch(&rig, &device);
+
+    assert_eq!(device.asked(), 4);
+    assert!(waited >= 3 * WLED_RESTORE_EVERY && waited < 4 * WLED_RESTORE_EVERY);
+    assert_eq!(registry(&rig)["outputs"][0]["ip"], json!(WLED));
+}
+
+#[test]
+fn a_wled_device_that_never_answers_is_given_up_and_said() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    boot(&rig);
+    let device = Device::answering_at(usize::MAX);
+
+    let waited = wled_launch(&rig, &device);
+
+    assert!(waited >= WLED_RESTORE_WINDOW && waited < WLED_RESTORE_WINDOW + WLED_RESTORE_EVERY);
+    assert_eq!(device.asked(), 7);
+    let after = registry(&rig);
+    assert_eq!(after["outputs"], json!([]));
+    assert_eq!(after["wledRestore"]["ip"], json!(WLED));
+    assert_eq!(
+        after["wledRestore"]["status"]["code"],
+        json!("WLED_DISCOVERY_UNREACHABLE")
+    );
+    // Not a refused port: the device may only be off.
+    assert_eq!(shown(&rig).selected_targets, vec![Usb]);
+    assert_eq!(shown(&rig).usb_held_out_reason, None);
+}
+
+/// The answer lands after the Forget.
+#[test]
+fn a_forget_during_the_launch_probe_wins() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let handle = rig.handle();
+    let saved = saved_wled(&handle).unwrap();
+    let forgetting = handle.clone();
+
+    paused(bring_wled_back(&handle, saved, move |_ip: &str| {
+        let forgotten = block_on(forget_wled_with(&forgetting, WLED));
+        assert_eq!(forgotten.status.code, "WLED_FORGET_OK");
+        Ok(device(60))
+    }));
+
+    let after = registry(&rig);
+    assert_eq!(after["outputs"], json!([]));
+    assert_eq!(after["wledRestore"], Value::Null);
+    assert_eq!(saved_wled(&handle), None);
+}
+
+/// The check of the saved strips and the binding are two steps; a forget between them still wins.
+#[test]
+fn a_forgotten_restore_can_not_be_bound() {
+    let registry = LocalOutputRegistry::default();
+    registry.wled_restore_started(WLED).unwrap();
+    assert!(registry.wled_restore_dropped(WLED).is_some());
+
+    let config = crate::commands::wled_sink::WledSinkConfig {
+        ip: WLED.parse().unwrap(),
+        port: 21324,
+        led_count: 60,
+        protocol: crate::commands::wled_sink::WledProtocol::Drgb,
+    };
+    assert!(registry.wled_restored(WLED, config).is_none());
+    assert!(registry.wled_config().is_none());
+}
+
+#[test]
+fn a_device_no_strip_is_on_any_more_is_not_bound() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let handle = rig.handle();
+    let saved = saved_wled(&handle).unwrap();
+    // The user moved the strip to a serial port while the device was still being asked.
+    rig.seed(json!({ "ledStrips": [strip("strip-w", FIRST)] }));
+
+    paused(bring_wled_back(
+        &handle,
+        saved,
+        Device::answering_at(1).ask(),
+    ));
+
+    let after = registry(&rig);
+    assert_eq!(after["outputs"], json!([]));
+    assert_eq!(after["wledRestore"], Value::Null);
+}
+
+#[test]
+fn a_device_the_user_bound_meanwhile_is_left_alone() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let handle = rig.handle();
+    let saved = saved_wled(&handle).unwrap();
+    let other = crate::commands::wled_sink::WledSinkConfig {
+        ip: "192.0.2.77".parse().unwrap(),
+        port: 21324,
+        led_count: 30,
+        protocol: crate::commands::wled_sink::WledProtocol::Drgb,
+    };
+    let bound = handle.clone();
+
+    paused(bring_wled_back(&handle, saved, move |_ip: &str| {
+        bound.state::<LocalOutputRegistry>().wled_bound(other);
+        Ok(device(60))
+    }));
+
+    assert_eq!(
+        rig.app.state::<LocalOutputRegistry>().wled_config(),
+        Some(other)
+    );
+}
+
+#[test]
+fn a_restored_device_heals_its_saved_led_count() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let mut trimmed = Device::answering_at(1);
+    trimmed.led_count = 48;
+
+    wled_launch(&rig, &trimmed);
+
+    let saved = saved_wled(&rig.handle()).unwrap();
+    assert_eq!(saved.led_count, Some(48));
+    assert_eq!((saved.ip.as_str(), saved.port), (WLED, Some(21324)));
+    assert_eq!(rig.written_keys(), ["ledStrips"]);
+}
+
+#[test]
+fn a_quit_stops_asking_the_saved_device() {
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    rig.state().mark_closing();
+    let device = Device::answering_at(1);
+
+    wled_launch(&rig, &device);
+
+    assert_eq!(device.asked(), 0);
+    assert_eq!(registry(&rig)["outputs"], json!([]));
+}
+
+/// The refused port alone does not decide: the other strip is a WLED device being asked.
+#[test]
+fn a_refused_port_waits_for_the_wled_devices_first_answer() {
+    for (answers_at, stays) in [(1, true), (usize::MAX, false)] {
+        let ports = Ports::with(&[]);
+        ports.plug_unsupported(FIRST);
+        let rig = launching(
+            &ports,
+            json!({ "ledStrips": [strip("strip-1", FIRST), wled_strip()] }),
+        );
+        let handle = rig.handle();
+        let saved = saved_wled(&handle).unwrap();
+        handle.state::<LocalReconnect>().started();
+        boot(&rig);
+        tick(&rig, &mut SerialWatch::default());
+        settle();
+        assert_eq!(shown(&rig).selected_targets, vec![Usb], "decided too soon");
+
+        let device = Device::answering_at(answers_at);
+        paused(bring_wled_back(&handle, saved, device.ask()));
+
+        wait_until("the launch was decided", || {
+            let refused = shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::PortRefused);
+            refused != stays
+        });
+        let expected = if stays { vec![Usb] } else { vec![Hue] };
+        wait_until("the lights follow the decision", || {
+            shown(&rig).active_targets == expected
+        });
+    }
 }
