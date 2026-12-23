@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { pickObject } from "../../model/picking";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
@@ -535,6 +536,45 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(basic).toBeGreaterThan(0);
     lifted!.restore();
     expect(room.lift(hueChannelObjectId(0))).toBeNull();
+    disposeScene(room.scene);
+  });
+});
+
+describe("a one-sided light that is turned", () => {
+  const turned = (facing: number): RoomMapConfig => ({
+    ...furnished,
+    hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, zOrigin: "bridge", fixture: "playBar", facing }],
+  });
+
+  it("is picked along its turned body", () => {
+    const room = buildRoomScene(turned(90), OPTIONS);
+    const bar = room.pickables.find((p) => p.id === hueChannelObjectId(0))!;
+    // 12 mm along the depth of the room: within the bar's width once turned, past its depth unturned.
+    const down = { origin: { x: bar.centre.x, y: 5, z: bar.centre.z + 0.012 }, direction: { x: 0, y: -1, z: 0 } };
+    expect(pickObject(down, [bar], 0)).toBe(bar.id);
+    disposeScene(room.scene);
+  });
+
+  it("starts its held box turned as it stands", () => {
+    const room = buildRoomScene(turned(90), OPTIONS);
+    const before = new Set<Object3D>();
+    room.scene.traverse((o) => {
+      if (!o.visible) before.add(o);
+    });
+    room.holdLight(hueChannelObjectId(0), roomToScene(2, 1, 1, furnished.dimensions));
+    const held = [...before].find((o) => o.visible)!;
+    expect(held.rotation.y).toBeCloseTo(-Math.PI / 2, 5);
+    disposeScene(room.scene);
+  });
+
+  it("takes its turned box along when its zone is held", () => {
+    const zone = { id: "a", name: "Z", entertainmentAreaId: "x", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [0] };
+    const config = turned(90);
+    const room = buildRoomScene(
+      { ...config, zones: [zone], hueChannels: [{ ...config.hueChannels[0]!, zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }] },
+      OPTIONS,
+    );
+    expect(room.scene.getObjectByName("zone-light")!.rotation.y).toBeCloseTo(-Math.PI / 2, 5);
     disposeScene(room.scene);
   });
 });

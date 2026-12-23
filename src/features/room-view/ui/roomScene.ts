@@ -305,7 +305,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       centre: fixture.glow.at,
       // A downlight's lens is a centimetre thick: as thin, it was hard to click.
       half: [rx, Math.max(ry, 0.04), rz],
-      angle: 0,
+      angle: facing,
       rises: true,
       stored: point,
     });
@@ -557,7 +557,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const pick = pickables.find((p) => p.id === hueChannelObjectId(channel.channelIndex));
     if (!channel.zoneId || !channel.zoneRelativePosition || !pick?.stored) return [];
     const { centre, stored } = pick;
-    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half: pick.half, offset: { x: centre.x - stored.x, y: centre.y - stored.y, z: centre.z - stored.z } }];
+    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half: pick.half, angle: pick.angle, offset: { x: centre.x - stored.x, y: centre.y - stored.y, z: centre.z - stored.z } }];
   });
   const zoneBoxes = buildZoneBoxes(config.zones, dims, { lights: zoneLights, outline: corners });
   scene.add(zoneBoxes.group);
@@ -633,7 +633,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       const from = item.stored ?? item.centre;
       heldLight.scale.set(hx * 2, Math.max(hy * 2, 0.05), hz * 2);
       heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
-      heldLight.rotation.y = facing === undefined ? 0 : (-facing * Math.PI) / 180;
+      heldLight.rotation.y = 0 - (facing === undefined ? item.angle : (facing * Math.PI) / 180);
       heldLight.visible = true;
       return true;
     },
