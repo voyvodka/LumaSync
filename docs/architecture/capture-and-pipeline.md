@@ -437,8 +437,9 @@ roughly 0.8 ms of work a second where it was ~2.9. Debug runs about 16× slower 
 encoders, so it only compares two builds of the same profile. A release build (test or
 `tauri build`) failing with `can't find crate for ctor_proc_macro` on macOS 27 is an old toolchain:
 rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-aligned LINKEDIT string
-pool"); rustc 1.98.1 builds cleanly, so run `rustup update`. `CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none`
-also works around it.
+pool"), and 1.98.1 no longer does. `rust-toolchain.toml` pins a newer one (1.100.1), so something is
+overriding the pin: `rustup show active-toolchain` names it.
+`CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` also works around it.
 It is a plain test, not `criterion`: the
 pipeline's types are crate-private, which a `benches/` target cannot reach without a public facade
 over the hot path, and criterion adds 16–19 crates to the lockfile for a report CI never runs.
