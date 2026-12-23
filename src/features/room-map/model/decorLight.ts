@@ -14,6 +14,7 @@ import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver"
 import {
   detachHueChannel,
   moveHueChannelToWorld,
+  metresToHue,
   planMetresToHue,
   resolveHueChannelWorld,
   resolveHueChannelWorldZ,
@@ -135,7 +136,7 @@ export function driveDecorWithHue(
   if (!light || !removed || channel.locked) return null;
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const at = planMetresToHue(light.x, light.y, widthMeters, depthMeters);
-  const z = (decorLightHeight(light, heightMeters) / heightMeters) * 2 - 1;
+  const z = metresToHue(decorLightHeight(light, heightMeters), heightMeters);
   const place = (from: HueChannelPlacement) =>
     setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, at.x, at.y), fixture: light.fixture }, config.zones, z);
   let placed = place(channel);

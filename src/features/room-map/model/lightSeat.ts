@@ -4,7 +4,7 @@
 import { classifyFurniture, type FurnitureModel, placedSurfaceTop } from "@/features/room-view/model/furnitureModel";
 import { type FurniturePlacement, type HueChannelPlacement, type RoomMapConfig, resolveFurnitureTop } from "@/shared/contracts/roomMap";
 
-import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
+import { hueToPlanMetres, metresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
 
 /** How far above a top a light still counts as standing on it: a Play bar's middle, a Go's dome. */
 export const SITTING_METRES = 0.15;
@@ -46,7 +46,7 @@ export function lightHeightMetres(channel: HueChannelPlacement, config: RoomMapC
 
 /** `channel` at `metres` above the floor, written to whichever height field is live. */
 export function atHeightMetres(channel: HueChannelPlacement, config: RoomMapConfig, metres: number): HueChannelPlacement {
-  return setHueChannelWorldZ(channel, config.zones, (metres / config.dimensions.heightMeters) * 2 - 1);
+  return setHueChannelWorldZ(channel, config.zones, metresToHue(metres, config.dimensions.heightMeters));
 }
 
 function seatOf(channel: HueChannelPlacement, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number {
