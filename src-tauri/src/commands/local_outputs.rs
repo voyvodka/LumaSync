@@ -69,11 +69,10 @@ pub struct LocalOutputsSnapshot {
     pub driven: Option<DrivenOutputRef>,
 }
 
-/// What the "usb" channel drives: the earliest connected of the local outputs. A connect never moves
-/// it — a strip lighting a running mode keeps lighting it when another is connected — only a leave
-/// does.
+/// One output of the "usb" channel — serial and WLED are alternate transports for the same logical
+/// LED-strip output, not separate targets (see docs/architecture/device-output.md).
 #[derive(Clone, Debug, PartialEq)]
-pub enum DrivenLocal {
+pub enum UsbOutputPlan {
     Serial(String),
     Wled(WledSinkConfig),
 }
@@ -146,8 +145,8 @@ impl Inner {
                 .into_iter()
                 .next()
                 .map(|driven| match driven {
-                    DrivenLocal::Serial(port_name) => DrivenOutputRef::Serial { port_name },
-                    DrivenLocal::Wled(config) => DrivenOutputRef::Wled {
+                    UsbOutputPlan::Serial(port_name) => DrivenOutputRef::Serial { port_name },
+                    UsbOutputPlan::Wled(config) => DrivenOutputRef::Wled {
                         ip: config.ip.to_string(),
                     },
                 }),
@@ -179,7 +178,7 @@ impl Inner {
 
 /// Every connected local output, earliest connected first. The sort is stable, so outputs stamped
 /// alike keep the order they are listed in — serial ports by name, then the WLED device.
-fn connected_in(inner: &Inner) -> Vec<DrivenLocal> {
+fn connected_in(inner: &Inner) -> Vec<UsbOutputPlan> {
     let serial = inner
         .serial
         .values()
@@ -190,12 +189,12 @@ fn connected_in(inner: &Inner) -> Vec<DrivenLocal> {
                 .get(&entry.port_name)
                 .copied()
                 .unwrap_or(u64::MAX);
-            (at, DrivenLocal::Serial(entry.port_name.clone()))
+            (at, UsbOutputPlan::Serial(entry.port_name.clone()))
         });
     let wled = inner
         .wled
-        .map(|config| (inner.wled_connected_at, DrivenLocal::Wled(config)));
-    let mut outputs: Vec<(u64, DrivenLocal)> = serial.chain(wled).collect();
+        .map(|config| (inner.wled_connected_at, UsbOutputPlan::Wled(config)));
+    let mut outputs: Vec<(u64, UsbOutputPlan)> = serial.chain(wled).collect();
     outputs.sort_by_key(|(at, _)| *at);
     outputs.into_iter().map(|(_, output)| output).collect()
 }
@@ -400,19 +399,21 @@ impl LocalOutputRegistry {
         inner.changed();
     }
 
-    /// What the "usb" channel drives: the earliest connected output.
-    pub fn driven(&self) -> Option<DrivenLocal> {
+    /// What the "usb" channel drives: the earliest connected of the local outputs. A connect never
+    /// moves it — a strip lighting a running mode keeps lighting it when another is connected — only
+    /// a leave does.
+    pub fn driven(&self) -> Option<UsbOutputPlan> {
         self.connected_outputs().into_iter().next()
     }
 
     /// Every connected output, earliest connected first.
-    pub fn connected_outputs(&self) -> Vec<DrivenLocal> {
+    pub fn connected_outputs(&self) -> Vec<UsbOutputPlan> {
         connected_in(&self.lock())
     }
 
     /// `connected_outputs` for a mode apply, which refuses on a poisoned lock rather than plan an
     /// output from facts a panicking writer may have left half-written.
-    pub fn connected_outputs_checked(&self) -> Result<Vec<DrivenLocal>, String> {
+    pub fn connected_outputs_checked(&self) -> Result<Vec<UsbOutputPlan>, String> {
         self.inner
             .lock()
             .map(|inner| connected_in(&inner))
@@ -583,10 +584,7 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
 }
 
 /// A local output that stopped being connected, for `let_go`.
-pub(crate) enum Left {
-    Serial(String),
-    Wled(WledSinkConfig),
-}
+pub(crate) type Left = UsbOutputPlan;
 
 /// Runs after `left` stopped being connected in the registry. A mode writing to it moves onto what
 /// remains — the earliest connected output — or, with nothing left, drops `usb` as an unplug does
@@ -644,7 +642,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     match left {
         Left::Serial(port) => {
             // Moving onto another strip already painted it black through its session. With nothing
-            // left, no apply reached `set_active_port`, so the runtime still names this port: that
+            // left, no apply reached `set_active_ports`, so the runtime still names this port: that
             // stale record is what tells the blank below to run.
             let blank = drove && lighting.holds_port(port);
             let port = port.clone();

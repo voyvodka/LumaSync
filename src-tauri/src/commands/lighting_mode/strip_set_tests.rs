@@ -8,13 +8,13 @@ use super::strip_set::{
 use super::usb_output::UsbOutputPlan;
 use crate::commands::device_connection::{command_status, SerialConnectionStatus};
 use crate::commands::led_output::{FirmwareProfile, LedChipType, LedColorOrder};
-use crate::commands::local_outputs::{DrivenLocal, LocalOutputRegistry};
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::PersistedShellState;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
 
-fn serial(port: &str) -> DrivenLocal {
-    DrivenLocal::Serial(port.to_string())
+fn serial(port: &str) -> UsbOutputPlan {
+    UsbOutputPlan::Serial(port.to_string())
 }
 
 fn wled_config(last_octet: u8, port: u16, led_count: u16) -> WledSinkConfig {
@@ -49,11 +49,11 @@ fn on_port(id: &str, port: &str) -> LedStrip {
 }
 
 /// A driven strip by what identifies it: the output and the saved strip it is.
-fn driven(output: DrivenLocal, strip_id: Option<&str>) -> (DrivenLocal, Option<String>) {
+fn driven(output: UsbOutputPlan, strip_id: Option<&str>) -> (UsbOutputPlan, Option<String>) {
     (output, strip_id.map(str::to_string))
 }
 
-fn ids(strips: &[DrivenStrip]) -> Vec<(DrivenLocal, Option<String>)> {
+fn ids(strips: &[DrivenStrip]) -> Vec<(UsbOutputPlan, Option<String>)> {
     strips
         .iter()
         .map(|strip| (strip.output.clone(), strip.strip_id.clone()))
@@ -127,11 +127,11 @@ fn a_wled_device_is_matched_by_its_address_whatever_its_saved_port_or_led_count(
         }),
         true,
     );
-    let live = DrivenLocal::Wled(wled_config(42, 4048, 120));
+    let live = UsbOutputPlan::Wled(wled_config(42, 4048, 120));
     let set = resolve_strips(std::slice::from_ref(&wled), vec![live.clone()]);
     assert_eq!(ids(&set.driven), vec![driven(live, Some("strip-2"))]);
 
-    let other = resolve_strips(&[wled], vec![DrivenLocal::Wled(wled_config(43, 21324, 60))]);
+    let other = resolve_strips(&[wled], vec![UsbOutputPlan::Wled(wled_config(43, 21324, 60))]);
     assert_eq!(other.driven[0].strip_id, None);
     assert_eq!(
         other.left_out,
@@ -192,7 +192,7 @@ fn the_primary_gives_the_mode_apply_its_three_channel_arguments() {
     );
     let config = wled_config(42, 4048, 120);
     assert_eq!(
-        resolve_strips(&[], vec![DrivenLocal::Wled(config), serial("COM3")]).plan_args(),
+        resolve_strips(&[], vec![UsbOutputPlan::Wled(config), serial("COM3")]).plan_args(),
         (false, None, Some(config))
     );
 }
@@ -220,7 +220,7 @@ fn the_registry_lists_every_connected_output_earliest_first_and_drives_the_first
         registry.connected_outputs(),
         vec![
             serial("COM4"),
-            DrivenLocal::Wled(wled_config(42, 4048, 120)),
+            UsbOutputPlan::Wled(wled_config(42, 4048, 120)),
             serial("COM3")
         ]
     );
@@ -394,7 +394,7 @@ fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_dr
             serial("COM4"),
             serial("COM5"),
             serial("COM6"),
-            DrivenLocal::Wled(wled),
+            UsbOutputPlan::Wled(wled),
             serial("COM7"),
         ],
     );

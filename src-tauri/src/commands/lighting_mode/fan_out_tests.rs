@@ -22,7 +22,6 @@ use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
-use crate::commands::local_outputs::DrivenLocal;
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
 
@@ -162,8 +161,8 @@ fn two_strips() -> (LightingRuntimeOwner, Arc<Recorder>, Arc<AtomicUsize>) {
                 saved_strip("b", "COM-B", 20, Some("rgb")),
             ],
             vec![
-                DrivenLocal::Serial("COM-A".into()),
-                DrivenLocal::Serial("COM-B".into()),
+                UsbOutputPlan::Serial("COM-A".into()),
+                UsbOutputPlan::Serial("COM-B".into()),
             ],
         ),
         ..Default::default()
@@ -287,8 +286,8 @@ fn a_retune_keeps_the_run_and_a_changed_strip_beside_it_restarts_it() {
             saved_strip("b", "COM-B", 24, Some("rgb")),
         ],
         vec![
-            DrivenLocal::Serial("COM-A".into()),
-            DrivenLocal::Serial("COM-B".into()),
+            UsbOutputPlan::Serial("COM-A".into()),
+            UsbOutputPlan::Serial("COM-B".into()),
         ],
     );
     assert_eq!(apply(&mut owner, brighter), "AMBILIGHT_MODE_STARTED");

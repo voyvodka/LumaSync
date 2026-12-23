@@ -27,7 +27,7 @@ use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
 use crate::commands::hue::state_store::{apply_hue_color_with_context, HueOutputLive};
 use crate::commands::led_output::apply_color_correction_rgb;
-use crate::commands::local_outputs::{DrivenLocal, LocalOutputRegistry};
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryState, SharedRuntimeTelemetry};
 use crate::commands::shell_state;
@@ -75,7 +75,7 @@ fn planned_extras(
     next: &LightingModeConfig,
     plan: Option<&UsbOutputPlan>,
     is_test: bool,
-) -> Vec<(StripSpec, ActiveStrip)> {
+) -> Vec<ActiveStrip> {
     let fans_out = next.kind == LightingModeKind::Ambilight
         && !is_test
         && owner.preview.scene.is_none()
@@ -91,29 +91,19 @@ fn planned_extras(
         .filter_map(|&index| {
             let strip = &set.driven[index];
             let setup = strip.saved.as_ref()?;
-            let DrivenLocal::Serial(port) = &strip.output else {
+            if !matches!(strip.output, UsbOutputPlan::Serial(_)) {
                 return None;
-            };
-            let plan = UsbOutputPlan::Serial(port.clone());
+            }
             let layout = setup.layout.clone()?;
-            let record = ActiveStrip {
-                plan: plan.clone(),
+            Some(ActiveStrip {
+                plan: strip.output.clone(),
                 led_count: usize::from(layout.total_leds),
-                layout: Some(layout.clone()),
+                layout: Some(layout),
                 profile: setup.profile,
                 chip: setup.chip,
                 color_order: setup.color_order,
                 correction: strip.correction.clone(),
-            };
-            let spec = StripSpec {
-                plan: Some(plan),
-                layout: Some(layout),
-                profile: setup.profile,
-                chip: setup.chip,
-                correction: strip.correction.clone(),
-                color_order: Some(setup.color_order),
-            };
-            Some((spec, record))
+            })
         })
         .collect()
 }
@@ -124,13 +114,10 @@ pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) 
     let Some(running) = owner.active_usb_plan.as_ref() else {
         return true;
     };
-    let plan = strips.primary().cloned().map(UsbOutputPlan::from);
     let is_test = owner.preview.active_test_pattern.is_some();
-    plan.as_ref() == Some(running)
-        && planned_extras(owner, strips, &owner.active_mode, plan.as_ref(), is_test)
-            .iter()
-            .map(|(_, record)| record)
-            .eq(owner.requested_extras.iter())
+    strips.primary() == Some(running)
+        && planned_extras(owner, strips, &owner.active_mode, Some(running), is_test)
+            == owner.requested_extras
 }
 
 /// What a running worker was built from: a change to any of it restarts the worker. Destructured
@@ -479,10 +466,7 @@ fn apply_mode_change_inner(
         && worker_identity(&normalized_next) == worker_identity(&owner.active_mode)
         && owner.worker.is_some()
         && next_usb_plan == owner.active_usb_plan
-        && next_extras
-            .iter()
-            .map(|(_, record)| record)
-            .eq(owner.requested_extras.iter())
+        && next_extras == owner.requested_extras
         && preview_retune
         && owner.preview.scene.is_some() == owner.preview.scene_worker
         && owner.preview.latency_sink.is_some() == owner.preview.latency_worker
@@ -753,7 +737,7 @@ fn apply_mode_change_inner(
             };
             let strip_rates: Vec<StripRate> = strip_rates
                 .into_iter()
-                .chain(next_extras.iter().map(|(_, record)| {
+                .chain(next_extras.iter().map(|record| {
                     StripRate::Wire {
                         wire_ms: SerialSendBudget::for_strip(
                             u16::try_from(record.led_count).unwrap_or(u16::MAX),
@@ -832,9 +816,7 @@ fn apply_mode_change_inner(
                 correction: corrections,
                 color_order: None,
             }];
-            let (extra_specs, extra_records): (Vec<StripSpec>, Vec<ActiveStrip>) =
-                next_extras.into_iter().unzip();
-            strips.extend(extra_specs);
+            strips.extend(next_extras.iter().map(ActiveStrip::spec));
             match start_ambilight_worker(
                 owner.output_bridge.clone(),
                 strips,
@@ -874,7 +856,7 @@ fn apply_mode_change_inner(
                     owner.preview.latency_worker = owner.preview.latency_sink.is_some();
                     // What runs is what started: a strip beside the mode's that would not open is
                     // neither held nor recorded.
-                    let started: Vec<&ActiveStrip> = extra_records
+                    let started: Vec<&ActiveStrip> = next_extras
                         .iter()
                         .enumerate()
                         .filter(|(index, _)| {
@@ -933,7 +915,7 @@ fn apply_mode_change_inner(
                         .collect();
                     active_strips.extend(started.into_iter().cloned());
                     owner.active_strips = active_strips;
-                    owner.requested_extras = extra_records;
+                    owner.requested_extras = next_extras;
                     owner.active_usb_plan = usb_plan_for_worker;
                     make_result(owner.active_mode.clone(), worker_started(worker_kind))
                 }
