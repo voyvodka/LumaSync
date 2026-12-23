@@ -21,25 +21,22 @@
  * corner fields.
  */
 
-import {
-  DEFAULT_ROOM_MAP,
-  migrateLegacyHueZone,
-  type HueZone,
-  type LegacyHueZone,
-} from "@/shared/contracts/roomMap";
+import type { HueZone, LegacyHueZone } from "@/shared/contracts/roomMap";
 import {
   SHELL_STATE_SCHEMA_VERSION,
   type ShellState,
 } from "@/shared/contracts/shell";
-import {
-  HUE_REGION_PRESET_POSITIONS,
-  type HueRegionPreset,
-} from "@/features/hue/model/regionPresets";
-import { moveHueChannelToWorld } from "@/features/room-map/model/hueChannelPosition";
 import { stripsFromLegacy } from "@/features/strips/model/legacyStrips";
 import type { LegacyV7StripKeys } from "@/shared/contracts/strips";
 
 import { cubeZonesV12 } from "./cubeZonesV12";
+import {
+  HUE_REGION_PRESET_POSITIONS,
+  ROOM_MAP_V6,
+  migrateLegacyHueZone,
+  moveHueChannelToWorld,
+  type HueRegionPreset,
+} from "./frozenHueSteps";
 
 // ---------------------------------------------------------------------------
 // Legacy ShellState shape — used by the v2 → v3 migration step to read the
@@ -296,7 +293,7 @@ function migrateV5ToV6(state: ShellState): ShellState {
   delete next.hueChannelRegionOverrides;
   if (!legacy || Object.keys(legacy).length === 0) return next;
 
-  const room = next.roomMap ?? DEFAULT_ROOM_MAP;
+  const room = next.roomMap ?? ROOM_MAP_V6;
   const zones = room.zones ?? [];
   const channels = [...(room.hueChannels ?? [])];
   let folded = 0;
