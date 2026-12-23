@@ -574,6 +574,40 @@ describe("RoomView3D", () => {
     unmount();
   });
 
+  describe("what stands beside the selection", () => {
+    const config = {
+      ...DEFAULT_ROOM_MAP,
+      furniture: [{ id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 }],
+      hueChannels: [{ channelIndex: 0, x: 0.8, y: 0.8, z: 0, zOrigin: "bridge" as const }],
+    };
+    const settle = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+
+    it("is told where a light stands with each frame drawn, and nothing while the room is still", async () => {
+      const onSpot = vi.fn<NonNullable<React.ComponentProps<typeof RoomView3D>["onSpot"]>>();
+      const view = (selectedId: string | null) => <RoomView3D config={config} label="Room" selectedId={selectedId} onSpot={onSpot} onFail={() => {}} />;
+      const { rerender, unmount } = render(view(null));
+      await settle();
+      rerender(view(hueChannelObjectId(0)));
+      await settle();
+      expect(onSpot.mock.lastCall?.[0]).toMatchObject({ id: hueChannelObjectId(0) });
+
+      const told = onSpot.mock.calls.length;
+      const drawn = gl.renderers[0]!.render.mock.calls.length;
+      await settle();
+      expect(onSpot).toHaveBeenCalledTimes(told);
+      expect(gl.renderers[0]!.render).toHaveBeenCalledTimes(drawn);
+
+      rerender(view("furniture-sofa"));
+      await settle();
+      expect(onSpot.mock.lastCall?.[0]).toBeNull();
+      unmount();
+      expect(onSpot.mock.lastCall?.[0]).toBeNull();
+    });
+  });
+
   it("frames the next light from the room's view after a click, and forgets it only when the room is turned", async () => {
     const config = {
       ...DEFAULT_ROOM_MAP,

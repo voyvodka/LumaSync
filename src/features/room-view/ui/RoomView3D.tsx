@@ -66,6 +66,7 @@ import { type Morph, startMorph } from "./scene/morph";
 import { type Plumb, PLUMB_FROM, plumbGuide } from "./scene/plumb";
 import { floorBand, floorLift } from "./scene/selection";
 import styles from "./RoomView3D.module.css";
+import { type StandingSpot, standingSpot } from "./standingSpot";
 
 /** What a measuring run varies; absent fields take the defaults below. */
 interface SpikeOptions extends Partial<RoomSceneOptions> {
@@ -119,6 +120,8 @@ export interface RoomDropTarget {
   holdZone(zoneId: string, zone: HueZone | null): void;
   /** The same for a light, shown where `channel` would stand; null hides it. */
   holdLight(channelIndex: number, channel: HueChannelPlacement | null): void;
+  /** The same for any light, `rise` metres from where it stands. */
+  raiseLight(objectId: string, rise: number | null): void;
 }
 
 interface RoomView extends RoomDropTarget {
@@ -313,6 +316,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (bloom) bloom.render(room.scene, camera);
       else renderer.render(room.scene, camera);
       disposeReplaced();
+      handlers.spot()?.(spotOf(selected));
       const now = performance.now();
       if (timings.firstFrameMs === 0) {
         timings.firstFrameAt = now;
@@ -323,6 +327,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       // The last few hundred: a view left open for hours grew this by a number a frame.
       if (timings.draws.push(now - t0) > DRAW_TIMINGS_KEPT) timings.draws.shift();
       if (moving || room.settling()) request();
+    };
+    /** Where a light or the screen stands on screen; null for anything else, and for one in the hand. */
+    const spotOf = (objectId: string | null) => {
+      if (objectId === null || carry || !room || !builtConfig) return null;
+      const item = room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv"));
+      const stage = { width: host.clientWidth, height: host.clientHeight };
+      return item ? standingSpot(item, camera, stage, builtConfig.dimensions.heightMeters, nudged?.id === objectId ? nudged : undefined) : null;
     };
     let away = false;
     const request = () => {
@@ -1302,6 +1313,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const at = channel && hueChannelScenePoint(channel, zones, dimensions, tvMountHeight(tvAnchor, dimensions));
         if (room.holdLight(hueChannelObjectId(channelIndex), at, channel ? resolveHueFacing(channel) : undefined)) request();
       },
+      raiseLight(objectId, rise) {
+        const item = room?.pickables.find((p) => p.id === objectId && p.kind === "light");
+        if (!room || !item) return;
+        const from = item.stored ?? item.centre;
+        if (room.holdLight(objectId, rise === null ? null : { x: from.x, y: from.y + rise, z: from.z })) request();
+      },
       setMood(mood) {
         const same = (m: RoomMood | null) =>
           m !== null &&
@@ -1468,6 +1485,8 @@ interface Handlers {
   snapping: () => Snapping;
   /** Whether this face moves pieces. */
   carries: () => boolean;
+  /** Told where the selection stands after each frame; undefined where nothing stands beside it. */
+  spot: () => ((spot: StandingSpot | null) => void) | undefined;
 }
 const IDLE: Handlers = {
   fail: () => {},
@@ -1479,6 +1498,7 @@ const IDLE: Handlers = {
   drawn: () => {},
   snapping: () => NO_SNAPPING,
   carries: () => false,
+  spot: () => undefined,
 };
 /** A new context, its shaders and the scene paused every face or stage switch; one is kept this long. */
 const PARK_MS = 20_000;
@@ -1553,6 +1573,8 @@ export interface RoomView3DProps {
   onDrawn?: () => void;
   /** Filled while the view is open, for a library card dragged in from the dock and the zone fields. */
   dropRef?: MutableRefObject<RoomDropTarget | null>;
+  /** After each frame drawn: where the selected light or screen stands, null for any other selection. */
+  onSpot?: (spot: StandingSpot | null) => void;
   /** Changed with a room it should become piece by piece, as a template does. */
   morphKey?: number;
 }
@@ -1575,6 +1597,7 @@ export default function RoomView3D({
   onFail,
   onDrawn,
   dropRef,
+  onSpot,
   morphKey,
 }: RoomView3DProps) {
   const shownMorph = useRef(morphKey);
@@ -1592,6 +1615,8 @@ export default function RoomView3D({
   onChangeZoneRef.current = onChangeZone;
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;
+  const onSpotRef = useRef(onSpot);
+  onSpotRef.current = onSpot;
   const onDrawnRef = useRef(onDrawn);
   onDrawnRef.current = onDrawn;
   const selectedRef = useRef(selectedId);
@@ -1623,6 +1648,7 @@ export default function RoomView3D({
       drawn: () => onDrawnRef.current?.(),
       snapping: () => snappingRef.current,
       carries: () => onMoveRef.current !== undefined,
+      spot: () => onSpotRef.current,
     };
     let kept = unpark(host, mine);
     if (!kept) {
@@ -1641,6 +1667,7 @@ export default function RoomView3D({
     if (moodRef.current) view.setMood(moodRef.current);
     return () => {
       viewRef.current = null;
+      onSpotRef.current?.(null);
       view.preview(null);
       park(view, handlers);
     };
