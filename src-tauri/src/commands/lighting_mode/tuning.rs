@@ -22,7 +22,9 @@ use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeKind, LightingRuntimeState, SolidColorPayload,
 };
-use crate::commands::hue::state_store::{apply_hue_color_with_context, HueOutputLive};
+use crate::commands::hue::state_store::{
+    HueOutputLive, HueSolidColorSnapshot, HUE_OUTPUT_CONTEXT_MISSING,
+};
 use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::status::CommandStatus;
@@ -147,15 +149,21 @@ impl Accepting {
                         warn!("[retune] solid USB send failed — {reason}");
                     }
                 }
-                if let Some(context) = hue.as_ref().and_then(|live| live.current()) {
+                if let Some(live) = hue {
                     let (r, g, b) = apply_color_correction_rgb(
                         (payload.r, payload.g, payload.b),
                         hue_correction,
                     );
-                    if let Err(reason) =
-                        apply_hue_color_with_context(&context, r, g, b, payload.brightness)
-                    {
-                        warn!("[retune] solid Hue send skipped — {reason}");
+                    let sent = live.hold_solid(HueSolidColorSnapshot {
+                        r,
+                        g,
+                        b,
+                        brightness: payload.brightness,
+                    });
+                    match sent {
+                        // Between streams: the next one is sent this colour.
+                        Ok(()) | Err(HUE_OUTPUT_CONTEXT_MISSING) => {}
+                        Err(reason) => warn!("[retune] solid Hue send skipped — {reason}"),
                     }
                 }
                 true

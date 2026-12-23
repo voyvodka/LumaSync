@@ -1056,6 +1056,71 @@ mod tests {
         );
     }
 
+    /// Nothing re-sends a Solid colour, so the reconnected session itself has
+    /// to be given it: one that was not sent black from its first keep-alive.
+    #[tokio::test]
+    async fn a_reconnected_stream_is_sent_the_solid_colour() {
+        use super::super::state_store::HueSolidColorSnapshot;
+        use super::super::test_bridge::{light_json, FakeHue};
+
+        let hue = FakeHue::start(
+            &[("living-room", &["light-1"])],
+            &[("light-1", light_json(true, 100.0, None, (0.6, 0.3)))],
+            |_| Reply::ok(),
+        );
+        let mut request = test_request();
+        request.bridge_ip = hue.bridge.authority.clone();
+        let runtime = runtime_reconnecting_without_a_stream();
+        let _ = acquire_hue_runtime(&runtime)
+            .output_live
+            .hold_solid(HueSolidColorSnapshot {
+                r: 200,
+                g: 10,
+                b: 40,
+                brightness: 0.5,
+            });
+
+        let handed = Arc::new(Mutex::new(None));
+        let shutdown = new_shutdown_signal();
+        let build: HueSenderBuild = {
+            let (handed, shutdown) = (Arc::clone(&handed), Arc::clone(&shutdown));
+            Arc::new(move |_request, channels, _metadata, _counter| {
+                let (color_sender, frames) = HueColorSender::recording(channels.len());
+                *handed.lock().unwrap() = Some(frames);
+                SpawnedHueSender {
+                    color_sender,
+                    uses_dtls: true,
+                    shutdown_signal: Arc::clone(&shutdown),
+                    ..SpawnedHueSender::inert()
+                }
+            })
+        };
+        let outcome = internal_restart_stream(
+            &runtime,
+            &request,
+            &ReconnectDeps::assume_ready(build),
+            None,
+        )
+        .await;
+        let first = handed
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|frames| frames.try_recv().ok());
+        // The test runtime waits for the new monitor's blocking wait on drop.
+        let _ = super::super::retry::stop_with_timeout(
+            &mut acquire_hue_runtime(&runtime),
+            false,
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        super::super::sender::signal_shutdown_complete(&shutdown);
+
+        assert!(matches!(outcome, RestartOutcome::Restarted), "{outcome:?}");
+        let first = first.expect("the reconnected sender was handed no colour");
+        assert_eq!(first.rgb8(), vec![(200, 10, 40)]);
+        assert_eq!(first.brightness, 0.5);
+    }
+
     /// One sender death spends one slot of the budget. The monitor wakes on
     /// the death and counts it; the dead-sender probe landing in its backoff
     /// used to count it again — and take the deactivate parameters the

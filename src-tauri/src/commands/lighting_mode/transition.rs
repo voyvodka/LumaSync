@@ -25,7 +25,9 @@ use super::strip_set::{strips_from, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
-use crate::commands::hue::state_store::{apply_hue_color_with_context, HueOutputLive};
+use crate::commands::hue::state_store::{
+    HueOutputLive, HueSolidColorSnapshot, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING,
+};
 use crate::commands::led_output::apply_color_correction_rgb;
 use crate::commands::local_outputs::{DrivenLocal, LocalOutputRegistry};
 use crate::commands::preview::PreviewSessionState;
@@ -205,6 +207,7 @@ pub(super) fn stop_previous(
     let t0 = std::time::Instant::now();
     // First: whatever the next mode writes must not be followed by a resend.
     owner.solid_hold = None;
+    owner.hue_solid_hold = None;
     owner.preview.scene_worker = false;
     owner.preview.latency_worker = false;
     owner.ambilight_live = None;
@@ -607,28 +610,30 @@ fn apply_mode_change_inner(
             // Hue solid output (if hue target requested and context available)
             let mut hue_skip_reason: Option<String> = None;
             if needs_hue {
-                match hue_context.as_ref() {
-                    Some(context) => {
+                let sent = match hue_output.as_ref() {
+                    Some(live) => {
                         let hue_corrections =
                             normalized_next.color_correction.clone().unwrap_or_default();
-                        let (hr, hg, hb) = apply_color_correction_rgb(
+                        let (r, g, b) = apply_color_correction_rgb(
                             (payload.r, payload.g, payload.b),
                             &hue_corrections,
                         );
-                        if let Err(reason) =
-                            apply_hue_color_with_context(context, hr, hg, hb, payload.brightness)
-                        {
-                            warn!("[apply_mode_change] solid Hue send SKIPPED — reason={reason}");
-                            hue_skip_reason = Some(reason);
-                        }
+                        owner.hue_solid_hold = Some(HueSolidHold::over(live));
+                        live.hold_solid(HueSolidColorSnapshot {
+                            r,
+                            g,
+                            b,
+                            brightness: payload.brightness,
+                        })
                     }
-                    None => {
-                        // Only reachable on the preview/test path and a settings
-                        // refresh during a reconnect; the Hue gate above
-                        // rejects a missing context for every other real mode.
-                        warn!("[apply_mode_change] solid Hue send SKIPPED — no output context");
-                        hue_skip_reason = Some("HUE_OUTPUT_CONTEXT_MISSING".to_string());
-                    }
+                    None => Err(HUE_OUTPUT_CONTEXT_MISSING),
+                };
+                // A missing context is only reachable on the preview/test path
+                // and a settings refresh during a reconnect; the Hue gate above
+                // rejects one for every other real mode.
+                if let Err(reason) = sent {
+                    warn!("[apply_mode_change] solid Hue send SKIPPED — reason={reason}");
+                    hue_skip_reason = Some(reason.to_string());
                 }
             }
 

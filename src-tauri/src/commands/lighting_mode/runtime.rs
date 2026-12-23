@@ -21,6 +21,7 @@ use super::usb_output::{ActiveStrip, SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
     create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource,
 };
+use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedOutputBridge;
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
@@ -120,6 +121,8 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) held_strips: Vec<ActiveStrip>,
     /// Resends a Solid colour to a WLED device while Solid runs there (`SolidHold`).
     pub(super) solid_hold: Option<SolidHold>,
+    /// The colour a Solid mode keeps on Hue across its streams.
+    pub(super) hue_solid_hold: Option<HueSolidHold>,
     pub(super) worker: Option<LightingWorkerRuntime>,
     /// Shared settings for the currently running ambilight worker.
     /// Updated in-place when only ambilight settings change, avoiding worker restart.
@@ -154,6 +157,7 @@ impl Default for LightingRuntimeOwner {
             ended_run: Vec::new(),
             held_strips: Vec::new(),
             solid_hold: None,
+            hue_solid_hold: None,
             worker: None,
             ambilight_live: None,
             room_geometry_live: None,

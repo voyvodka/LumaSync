@@ -358,30 +358,81 @@ pub struct HueActiveOutputContext {
 /// Mirrors `HueRuntimeOwner::active_stream` and is written with it in
 /// `set_active_stream`. Its copy of the sender is one of the handles the
 /// sender waits out before it exits — see docs/architecture/hue.md.
+///
+/// It also holds the running Solid mode's colour, because no worker re-sends
+/// that: a stream published while one is held is sent it at once.
 #[derive(Debug)]
 pub struct HueOutputLive {
     generation: AtomicU64,
-    slot: Mutex<(u64, Option<HueActiveOutputContext>)>,
+    slot: Mutex<HueOutputSlot>,
 }
+
+#[derive(Debug, Default)]
+struct HueOutputSlot {
+    generation: u64,
+    context: Option<HueActiveOutputContext>,
+    solid: Option<HueSolidColorSnapshot>,
+}
+
+impl HueOutputSlot {
+    fn send_solid(&self) -> Result<(), &'static str> {
+        let Some(context) = &self.context else {
+            return Err(HUE_OUTPUT_CONTEXT_MISSING);
+        };
+        if context.channels.is_empty() {
+            return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS");
+        }
+        if let Some(color) = &self.solid {
+            context
+                .color_sender
+                .try_send(color.r, color.g, color.b, color.brightness);
+        }
+        Ok(())
+    }
+}
+
+/// No stream is up to take the colour.
+pub(crate) const HUE_OUTPUT_CONTEXT_MISSING: &str = "HUE_OUTPUT_CONTEXT_MISSING";
 
 impl HueOutputLive {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             generation: AtomicU64::new(0),
-            slot: Mutex::new((0, None)),
+            slot: Mutex::default(),
         })
     }
 
     /// Production writes go through `HueRuntimeOwner::set_active_stream`.
     pub(crate) fn publish(&self, context: Option<HueActiveOutputContext>) {
         let replaced = {
-            let mut slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
-            let next = slot.0.wrapping_add(1);
-            slot.0 = next;
+            let mut slot = self.lock();
+            let next = slot.generation.wrapping_add(1);
+            slot.generation = next;
             self.generation.store(next, Ordering::Relaxed);
-            std::mem::replace(&mut slot.1, context)
+            let replaced = std::mem::replace(&mut slot.context, context);
+            // Under the lock, so a retune cannot land between the two.
+            let _ = slot.send_solid();
+            replaced
         };
         drop(replaced);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HueOutputSlot> {
+        self.slot.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// Sends the running Solid mode's colour to every channel and keeps it for
+    /// the streams that follow. An `Err` says why nothing took it now; it is
+    /// kept all the same. Never blocks.
+    pub(crate) fn hold_solid(&self, color: HueSolidColorSnapshot) -> Result<(), &'static str> {
+        let mut slot = self.lock();
+        slot.solid = Some(color);
+        slot.send_solid()
+    }
+
+    /// The Solid mode ended, or Hue was stopped: the next stream starts clean.
+    pub(crate) fn release_solid(&self) {
+        self.lock().solid = None;
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -389,8 +440,8 @@ impl HueOutputLive {
     }
 
     pub(crate) fn snapshot(&self) -> (u64, Option<HueActiveOutputContext>) {
-        let slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
-        (slot.0, slot.1.clone())
+        let slot = self.lock();
+        (slot.generation, slot.context.clone())
     }
 
     pub(crate) fn current(&self) -> Option<HueActiveOutputContext> {
@@ -403,6 +454,22 @@ impl HueOutputLive {
         let live = Self::new();
         live.publish(Some(context));
         live
+    }
+}
+
+/// Held by the lighting runtime while a Solid mode drives Hue, and dropped
+/// before whatever runs next: no later stream is then sent its colour.
+pub(crate) struct HueSolidHold(Arc<HueOutputLive>);
+
+impl HueSolidHold {
+    pub(crate) fn over(live: &Arc<HueOutputLive>) -> Self {
+        Self(Arc::clone(live))
+    }
+}
+
+impl Drop for HueSolidHold {
+    fn drop(&mut self) {
+        self.0.release_solid();
     }
 }
 
@@ -595,22 +662,6 @@ pub fn snapshot_hue_output_context(
             channels: stream.channels.clone(),
             color_sender: stream.color_sender.clone(),
         }))
-}
-
-/// Broadcast one colour to every channel (solid-colour path).
-/// Always returns `Ok(())` immediately -- never blocks the caller.
-pub fn apply_hue_color_with_context(
-    context: &HueActiveOutputContext,
-    r: u8,
-    g: u8,
-    b: u8,
-    brightness: f32,
-) -> Result<(), String> {
-    if context.channels.is_empty() {
-        return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS".to_string());
-    }
-    context.color_sender.try_send(r, g, b, brightness);
-    Ok(())
 }
 
 /// Send individual colours per channel (ambilight path).

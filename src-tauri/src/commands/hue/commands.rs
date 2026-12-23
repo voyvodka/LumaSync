@@ -741,6 +741,7 @@ pub(crate) fn stop_hue_runtime(
         // We pass `timed_out=false` initially; if the wait below times out
         // we will re-lock and update the status.
         let _ = stop_with_timeout(&mut owner, false, trigger.clone());
+        owner.output_live.release_solid();
 
         (signal, dtls_deactivate, light_restore, reconnect_building)
     }; // lock released -- background thread can now observe the channel close.
@@ -1825,6 +1826,33 @@ mod light_restore_flow {
             &three_lights(),
             put_light,
         )
+    }
+
+    /// A stop is the end of the Solid colour on Hue: whatever streams next —
+    /// another mode, or a stream nobody feeds — must not flash it.
+    #[test]
+    fn a_stop_forgets_the_solid_colour() {
+        use super::super::state_store::test_helpers::observable_active_stream_context;
+
+        let runtime = HueRuntimeStateStore::default().runtime_arc();
+        let live = Arc::clone(&acquire_hue_runtime(&runtime).output_live);
+        let _ = live.hold_solid(HueSolidColorSnapshot {
+            r: 200,
+            g: 10,
+            b: 40,
+            brightness: 1.0,
+        });
+
+        stop_hue_runtime(
+            &runtime,
+            HueRuntimeTriggerSource::ModeControl,
+            None,
+            HueLightsAfterStop::Restore,
+        );
+
+        let (context, frames) = observable_active_stream_context();
+        acquire_hue_runtime(&runtime).set_active_stream(Some(context));
+        assert!(frames.try_recv().is_err());
     }
 
     /// The quit path restores every light inside its deadline on a bridge

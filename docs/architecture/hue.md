@@ -602,6 +602,15 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
     frontend code orders these steps any more. Off still stops the worker explicitly: Rust does
     not end a mode because its Hue output ended, so a Hue-only worker would go on capturing the
     screen with nothing to send.
+- **A Solid colour is held in the live slot, because nothing re-sends it.** Solid sends once when it
+  is applied and once per retune, and no worker follows the stream for it. A new DTLS session starts
+  from black and its keep-alive repeats that, so a reconnect or a restart used to leave the lamps
+  black under a card that read Streaming. `HueOutputLive::hold_solid` keeps the colour (after colour
+  correction) beside the stream's context, and `publish` hands it to every stream that comes up while
+  it is held. A retune while no stream is up is held the same way. Letting go matters as much: the
+  lighting runtime's `HueSolidHold` releases it in `stop_previous`, so Off and every other mode or
+  target set end it, and `stop_hue_runtime` releases it with the stream. A `Failed` runtime and a
+  restart keep it: the mode still runs, and the retry has to bring its colour back.
 - **The sender streams the newest frame, never an older one.** The worker hands frames to the
   sender through a newest-wins mailbox (`HueFrameMailbox` in `frame.rs`): a put replaces a frame
   the sender has not taken yet. It replaced a two-slot `sync_channel`, whose `try_send` dropped the
