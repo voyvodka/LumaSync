@@ -238,7 +238,7 @@ pub(super) fn spawn_hue_dtls_sender(
     let shutdown_inner = Arc::clone(&shutdown);
 
     thread::spawn(move || {
-        // Per-light metadata cache (gamut_type / archetype). Read by the
+        // Per-light metadata cache (gamut_type). Read by the
         // frame builder on every send for per-bulb gamut clipping.
         DtlsSendLoop {
             area_id: &target.area_id,

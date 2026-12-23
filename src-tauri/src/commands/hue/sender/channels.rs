@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use log::warn;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::super::hue_http::{classify_hue_response, HueHttpFault};
 use super::super::super::hue_onboarding::AreaListError;
@@ -254,14 +254,12 @@ pub(crate) fn apply_channel_placements(
 }
 
 // ---------------------------------------------------------------------------
-// Per-light archetype + gamut metadata
+// Per-light gamut metadata
 // ---------------------------------------------------------------------------
 //
 // CLIP v2 `/resource/light/{id}` exposes a `color.gamut_type` field
 // (`"A"`, `"B"`, `"C"`, or `"other"`) that we need before applying the
-// per-bulb gamut triangle clip. The archetype string (e.g.
-// `"hue_go"`, `"sultan_bulb"`) is carried for future bulb-specific
-// dimming curves; nothing reads it yet.
+// per-bulb gamut triangle clip.
 //
 // The fetch helper is `async` (uses the same `reqwest::Client` pool as
 // `fetch_area_channels`) and must run **outside** the streaming hot
@@ -301,44 +299,23 @@ impl HueGamutType {
 #[derive(Clone, Debug)]
 pub struct HueLightMetadata {
     pub light_id: String,
-    /// Bulb archetype (e.g. `"sultan_bulb"`, `"hue_go"`) reported by CLIP v2.
-    ///
-    /// Parsed and carried, read by nobody in production. The frame builder
-    /// takes `gamut_type` and not this; the telemetry surface it was meant for
-    /// was never built. Kept because bulb-specific dimming curves need it and
-    /// re-deriving it means another CLIP round trip, but do not read the old
-    /// note as a statement that something consumes it — nothing does.
-    #[allow(dead_code)]
-    pub archetype: Option<String>,
     /// Gamut triangle this bulb supports — read by the frame builder hot
     /// path for per-bulb CIE xy clipping.
     pub gamut_type: HueGamutType,
 }
 
-/// Parse a single CLIP v2 `/resource/light/{id}` response payload and
-/// extract the archetype + gamut type. Public so the unit tests in
-/// `sender::channels_tests` can exercise the parser without a live bridge.
-pub fn parse_light_metadata(light_id: &str, payload: &Value) -> Option<HueLightMetadata> {
-    let item = payload
-        .get("data")
-        .and_then(|v| v.as_array())
-        .and_then(|items| items.first())?;
-    let archetype = item
-        .get("metadata")
-        .and_then(|m| m.get("archetype"))
-        .and_then(|a| a.as_str())
-        .map(|s| s.to_string());
+/// The gamut of one CLIP v2 light item (`data[0]` of `/resource/light/{id}`).
+pub(super) fn parse_light_metadata(light_id: &str, item: &Value) -> HueLightMetadata {
     let gamut_type = item
         .get("color")
         .and_then(|c| c.get("gamut_type"))
         .and_then(|g| g.as_str())
         .map(HueGamutType::from_clip_str)
         .unwrap_or(HueGamutType::Other);
-    Some(HueLightMetadata {
+    HueLightMetadata {
         light_id: light_id.to_string(),
-        archetype,
         gamut_type,
-    })
+    }
 }
 
 /// Fetch `/clip/v2/resource/light/{light_id}` and return its `data[0]` item,
@@ -467,9 +444,8 @@ pub(crate) async fn fetch_lights_for_channels(
                         state,
                     });
                 }
-                if let Some(meta) = parse_light_metadata(&light_id, &json!({ "data": [item] })) {
-                    out.metadata.insert(meta.light_id.clone(), meta);
-                }
+                let meta = parse_light_metadata(&light_id, &item);
+                out.metadata.insert(meta.light_id.clone(), meta);
             }
             Err(err) => {
                 warn!("light metadata fetch failed for `{light_id}`: {err}; falling back to HueGamutType::Other");

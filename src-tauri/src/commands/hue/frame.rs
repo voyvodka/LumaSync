@@ -979,7 +979,6 @@ mod tests {
             "light-cyan".to_string(),
             HueLightMetadata {
                 light_id: "light-cyan".to_string(),
-                archetype: Some("hue_v1".to_string()),
                 gamut_type: HueGamutType::B,
             },
         );
@@ -1054,7 +1053,6 @@ mod tests {
             "light-other".to_string(),
             HueLightMetadata {
                 light_id: "light-other".to_string(),
-                archetype: None,
                 gamut_type: HueGamutType::Other,
             },
         );
@@ -1150,7 +1148,6 @@ mod tests {
             "light-cyan".to_string(),
             HueLightMetadata {
                 light_id: "light-cyan".to_string(),
-                archetype: Some("hue_v1".to_string()),
                 gamut_type: HueGamutType::B,
             },
         );
@@ -1201,7 +1198,6 @@ mod tests {
             "light-edge".to_string(),
             HueLightMetadata {
                 light_id: "light-edge".to_string(),
-                archetype: Some("hue_v1".to_string()),
                 gamut_type: HueGamutType::B,
             },
         );

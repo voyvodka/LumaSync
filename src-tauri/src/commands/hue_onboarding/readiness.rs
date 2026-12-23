@@ -175,10 +175,9 @@ pub(crate) enum ActiveStreamerView {
     Ours,
 }
 
-/// Frontend-facing readiness poll. Runs off the shared area-snapshot cache:
-/// the Devices-tab loop and the App health reconciler (via
-/// `get_hue_stream_status`) ask the same question seconds apart, and only one
-/// of them needs to reach the bridge.
+/// Frontend-facing readiness check. Runs off the shared area-snapshot cache:
+/// the health monitor asks the same question seconds apart, and only one of
+/// them needs to reach the bridge.
 ///
 /// The `Result` is structural (a `State` argument requires it); every path is `Ok`.
 #[tauri::command]
@@ -313,7 +312,7 @@ pub(super) fn evaluate_area_readiness(
     } else if ready {
         info!("Hue stream readiness gate passed for area {area_id}");
     } else if only_active_streamer {
-        // Another client holds the area; the frontend re-asks every 3 s until
+        // Another client holds the area; the health monitor re-asks every 3 s until
         // it lets go, so this stays at debug.
         debug!("Hue stream readiness gate blocked by an active streamer for area {area_id}");
     } else {
@@ -341,10 +340,10 @@ pub(super) fn evaluate_area_readiness(
 
 /// Cache-aware front door to `fetch_hue_entertainment_areas`.
 ///
-/// `check_hue_stream_readiness` and `get_hue_stream_status`'s internal
-/// readiness chain both land here from independent frontend polling loops;
-/// routing them through `hue::area_cache` collapses the overlapping polls
-/// into one bridge round-trip. Callers that gate a mutation pass `Force`.
+/// The health monitor's live-stream and area checks, a user's revalidate and
+/// the launch restore's busy-area wait all land here, sometimes within a
+/// second of each other; `hue::area_cache` collapses the overlap into one
+/// bridge round-trip. Callers that gate a mutation pass `Force`.
 async fn load_hue_entertainment_areas(
     bridge_ip: &str,
     username: &str,

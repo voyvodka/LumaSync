@@ -233,11 +233,6 @@ impl PairingTransportError {
     fn from_fault(fault: HueHttpFault) -> Self {
         match fault {
             HueHttpFault::RateLimited { .. } => Self::RateLimited,
-            HueHttpFault::Transient { status, body } if (500..=599).contains(&status) => {
-                Self::BridgeBusy {
-                    detail: format!("HTTP {status} — {body}"),
-                }
-            }
             HueHttpFault::ServerError { status } => Self::BridgeBusy {
                 detail: format!("HTTP {status}"),
             },

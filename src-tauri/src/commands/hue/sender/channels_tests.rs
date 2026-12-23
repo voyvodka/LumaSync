@@ -6,11 +6,12 @@ use serde_json::json;
 
 use super::super::frame::{HueAreaChannel, HueScreenRegion};
 use super::super::state_store::HueChannelPlacementOverride;
-use super::super::test_bridge::{Reply, TestBridge};
+use super::super::test_bridge::{light_json, Reply, TestBridge};
 use super::super::transport::async_client_for_key;
 use super::channels::{
-    apply_channel_placements, fetch_area_channels, parse_channel_position, parse_light_metadata,
-    resolve_to_light_ids, unique_light_ids, HueGamutType,
+    apply_channel_placements, fetch_area_channels, fetch_lights_for_channels,
+    parse_channel_position, parse_light_metadata, resolve_to_light_ids, unique_light_ids,
+    HueGamutType,
 };
 use super::test_support::bridge_channel;
 
@@ -227,37 +228,45 @@ fn from_clip_str_maps_canonical_gamut_letters() {
 }
 
 #[test]
-fn parse_light_metadata_extracts_archetype_and_gamut() {
-    let payload = serde_json::json!({
-        "data": [{
-            "id": "abc-123",
-            "metadata": { "archetype": "sultan_bulb", "name": "Sofa back" },
-            "color": { "gamut_type": "C" }
-        }]
+fn parse_light_metadata_extracts_the_gamut() {
+    let item = json!({
+        "id": "abc-123",
+        "metadata": { "archetype": "sultan_bulb", "name": "Sofa back" },
+        "color": { "gamut_type": "C" }
     });
-    let meta = parse_light_metadata("abc-123", &payload).expect("metadata parsed");
+    let meta = parse_light_metadata("abc-123", &item);
     assert_eq!(meta.light_id, "abc-123");
-    assert_eq!(meta.archetype.as_deref(), Some("sultan_bulb"));
     assert_eq!(meta.gamut_type, HueGamutType::C);
 }
 
 #[test]
 fn parse_light_metadata_falls_back_to_other_when_gamut_missing() {
-    let payload = serde_json::json!({
-        "data": [{
-            "id": "abc-123",
-            "metadata": { "archetype": "hue_go" }
-        }]
-    });
-    let meta = parse_light_metadata("abc-123", &payload).expect("metadata parsed");
+    let item = json!({ "id": "abc-123", "metadata": { "archetype": "hue_go" } });
+    let meta = parse_light_metadata("abc-123", &item);
     assert_eq!(meta.gamut_type, HueGamutType::Other);
-    assert_eq!(meta.archetype.as_deref(), Some("hue_go"));
 }
 
-#[test]
-fn parse_light_metadata_returns_none_on_empty_payload() {
-    let payload = serde_json::json!({ "data": [] });
-    assert!(parse_light_metadata("nope", &payload).is_none());
+/// A light the bridge answers for with no item is left out; the others keep
+/// their gamut and their state.
+#[tokio::test]
+async fn a_light_the_bridge_returns_nothing_for_is_left_out_alone() {
+    let lit = light_json(true, 40.0, None, (0.3, 0.3));
+    let bridge = TestBridge::start(move |_, path, _| {
+        let data = if path.ends_with("/light-1") {
+            json!([])
+        } else {
+            json!([lit])
+        };
+        Reply::json(200, json!({ "errors": [], "data": data }))
+    });
+    let channels = [bridge_channel(1), bridge_channel(2)];
+
+    let fetched = fetch_lights_for_channels(&bridge.authority, "app-key", &channels).await;
+
+    assert_eq!(fetched.metadata.len(), 1);
+    assert_eq!(fetched.metadata["light-2"].gamut_type, HueGamutType::C);
+    let restorable: Vec<_> = fetched.states.iter().map(|s| s.light_id.as_str()).collect();
+    assert_eq!(restorable, ["light-2"]);
 }
 
 #[test]
