@@ -207,11 +207,8 @@ export function StripPage({
   // Held through a retry: the note stays where it is rather than closing and reopening on the same words.
   const failure = useHeldValue(userFailed ? device.statusCard : entryFailed ? entry.status : null, connecting);
 
-  // The controller keeps one result for whichever port was checked; this page shows it only for the
-  // port it checked, so a strip moved to another controller does not show the old one's pass.
-  const [checkedPort, setCheckedPort] = useState<string | null>(null);
-  const health = checkedPort === port ? device.latestHealthCheck : null;
-  const checking = useHeldFlag(device.isHealthChecking && checkedPort === port);
+  const health = device.healthChecks[port] ?? null;
+  const checking = useHeldFlag(device.healthCheckingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
   const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
   const [askedInUse, setAskedInUse] = useState(false);
@@ -366,7 +363,6 @@ export function StripPage({
                 setAskedInUse(true);
                 return;
               }
-              setCheckedPort(port);
               device.selectPort(port);
               void device.runHealthCheck();
             }}

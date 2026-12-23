@@ -65,9 +65,9 @@ describe("health check flow", () => {
     await controller.runHealthCheck();
 
     expect(runSerialHealthCheck).toHaveBeenCalledWith("COM4");
-    expect(controller.getState().latestHealthCheck?.pass).toBe(true);
-    expect(controller.getState().latestHealthCheck?.steps).toHaveLength(3);
-    expect(controller.getState().latestHealthCheck?.steps.map((step) => step.step)).toEqual([
+    expect(controller.getState().healthChecks.COM4?.pass).toBe(true);
+    expect(controller.getState().healthChecks.COM4?.steps).toHaveLength(3);
+    expect(controller.getState().healthChecks.COM4?.steps.map((step) => step.step)).toEqual([
       "PORT_VISIBLE",
       "PORT_SUPPORTED",
       "CONNECT_AND_VERIFY",
@@ -96,10 +96,43 @@ describe("health check flow", () => {
     await controller.initialize();
     await controller.runHealthCheck();
 
-    expect(controller.getState().latestHealthCheck?.pass).toBe(false);
+    expect(controller.getState().healthChecks.COM4?.pass).toBe(false);
     expect(controller.getState().statusCard?.code).toBe("HEALTH_CHECK_FAIL");
     expect(controller.getState().statusCard?.variant).toBe("error");
     expect(controller.getState().statusCard?.details).toBe("not supported");
+  });
+
+  // Each strip's page is mounted beside the others and reads the same controller.
+  it("keeps one port's result through a check of another, and says which is being checked", async () => {
+    const usb = (name: string) => ({
+      name,
+      kind: "usb" as const,
+      isSupported: true,
+      supportReason: "Supported USB serial adapter",
+      usb: { vid: 0x1a86, pid: 0x7523, manufacturer: null, product: null, serialNumber: null },
+    });
+    const checking: (string | null)[] = [];
+    const controller = createDeviceConnectionController(withRegistry({
+      listSerialPorts: vi.fn<DeviceConnectionControllerDeps["listSerialPorts"]>().mockResolvedValue(listResponse([usb("COM4"), usb("COM5")])),
+      connectSerialPort: vi.fn<DeviceConnectionControllerDeps["connectSerialPort"]>(),
+      persistLastSuccessfulPort: vi.fn<DeviceConnectionControllerDeps["persistLastSuccessfulPort"]>(),
+      runSerialHealthCheck: vi.fn<Required<DeviceConnectionControllerDeps>["runSerialHealthCheck"]>(async (port) => {
+        checking.push(controller.getState().healthCheckingPort);
+        return healthResult(port === "COM4");
+      }),
+    }));
+    await controller.initialize();
+
+    controller.selectPort("COM4");
+    await controller.runHealthCheck();
+    controller.selectPort("COM5");
+    await controller.runHealthCheck();
+
+    const { healthChecks, healthCheckingPort } = controller.getState();
+    expect(healthChecks.COM4?.pass).toBe(true);
+    expect(healthChecks.COM5?.pass).toBe(false);
+    expect(checking).toEqual(["COM4", "COM5"]);
+    expect(healthCheckingPort).toBeNull();
   });
 
   it("rejects manual connect while health check is in progress", async () => {

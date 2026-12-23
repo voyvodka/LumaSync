@@ -72,7 +72,7 @@ export function createHealthCheck(
       store.setState((prev) => ({
         ...prev,
         status: result.pass ? prev.status : DEVICE_STATUS.ERROR,
-        latestHealthCheck: result,
+        healthChecks: { ...prev.healthChecks, [targetPort]: result },
         statusCard: result.pass
           ? {
               variant: "success",

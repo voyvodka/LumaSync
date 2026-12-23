@@ -19,7 +19,8 @@ export const DEFAULT_STATE: DeviceConnectionControllerState = {
   isConnecting: false,
   isHealthChecking: false,
   activeOperation: DEVICE_OPERATION.IDLE,
-  latestHealthCheck: null,
+  healthCheckingPort: null,
+  healthChecks: {},
 };
 
 export function toSortKey(port: SerialPortListResponse["ports"][number]): string {

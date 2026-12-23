@@ -112,7 +112,8 @@ function device(overrides: Partial<UseDeviceConnectionResult> = {}): UseDeviceCo
     isConnecting: false,
     isHealthChecking: false,
     activeOperation: "idle" as UseDeviceConnectionResult["activeOperation"],
-    latestHealthCheck: null,
+    healthCheckingPort: null,
+    healthChecks: {},
     isConnected: false,
     selectPort: vi.fn<UseDeviceConnectionResult["selectPort"]>(),
     connectSelectedPort: vi.fn<UseDeviceConnectionResult["connectSelectedPort"]>(async () => true),
@@ -442,7 +443,7 @@ describe("StripPage — health", () => {
 
   it("a failed check names the failing step and says what to do", async () => {
     registry("connected");
-    await renderPage({ device: device({ latestHealthCheck: failed }) });
+    await renderPage({ device: device({ healthChecks: { [PORT]: failed } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
@@ -462,7 +463,7 @@ describe("StripPage — health", () => {
         { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "", details: "could not read the reply: device not configured" },
       ],
     } as unknown as HealthCheckView;
-    await renderPage({ device: device({ latestHealthCheck: lost }) });
+    await renderPage({ device: device({ healthChecks: { [PORT]: lost } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     const note = screen.getByTestId("strip-health-failed");
@@ -521,35 +522,31 @@ describe("StripPage — health", () => {
 
   it("the check's busy label holds the button's place", async () => {
     registry("connected");
-    const dev = device();
-    dev.runHealthCheck = vi.fn<UseDeviceConnectionResult["runHealthCheck"]>(async () => {
-      dev.isHealthChecking = true;
-    });
-    await renderPage({ device: dev });
-    fireEvent.click(screen.getByTestId("strip-health-run"));
+    await renderPage({ device: device({ isHealthChecking: true, healthCheckingPort: PORT }) });
     expect(screen.getByTestId("strip-health-run")).toHaveAttribute("aria-busy", "true");
   });
 
-  // One result is kept for whichever port was checked; the strip keeps its page when it moves.
-  it("a result from another port is not shown, even on this strip's page", async () => {
+  // Every strip's page is mounted at once; the strip keeps its page when it moves to another port.
+  it("shows the result and the progress of its own port only", async () => {
     registry("connected");
     const passed = { ...failed, pass: true, steps: [] } as unknown as HealthCheckView;
-    const dev = device({ latestHealthCheck: passed });
+    const dev = device({
+      healthChecks: { [PORT]: passed, "/dev/cu.other": failed },
+      isHealthChecking: true,
+      healthCheckingPort: "/dev/cu.other",
+    });
     const view = await renderPage({ device: dev });
-    expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.never");
-
-    fireEvent.click(screen.getByTestId("strip-health-run"));
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.passed");
+    expect(screen.getByTestId("strip-health-run")).not.toHaveAttribute("aria-busy");
 
-    // The strip moves to another controller: the pass was the old one's.
-    view.rerender(
-      <StripPage
-        isActive
-        strip={strip({ transport: { kind: "serial", portName: "/dev/cu.other" } })}
-        name="USB strip"
-        device={dev}
-      />,
+    const moved = (port: string) => (
+      <StripPage isActive strip={strip({ transport: { kind: "serial", portName: port } })} name="USB strip" device={dev} />
     );
+    view.rerender(moved("/dev/cu.other"));
+    expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
+      "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.label",
+    );
+    view.rerender(moved("/dev/cu.third"));
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.never");
   });
 });
