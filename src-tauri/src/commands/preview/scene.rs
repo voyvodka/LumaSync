@@ -319,7 +319,7 @@ pub async fn set_preview_scene_brightness<R: Runtime>(
         // The popup holds a dragged value only while the drag lasts; after it,
         // the session's is the one it shows.
         emit_session(&app);
-        super::feed::refresh(&app);
+        super::feed::refresh_awaited(&app).await?;
     }
     Ok(match updated {
         Some(session) => answer(session, PREVIEW_SCENE_UPDATED, "Scene brightness changed."),
@@ -356,7 +356,7 @@ pub async fn set_preview_scene_black_borders<R: Runtime>(
     };
     if updated.is_some() {
         emit_session(&app);
-        super::feed::refresh(&app);
+        super::feed::refresh_awaited(&app).await?;
     }
     Ok(match updated {
         Some(session) => answer(session, PREVIEW_SCENE_UPDATED, "Scene black bars changed."),
