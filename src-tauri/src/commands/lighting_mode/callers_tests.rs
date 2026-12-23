@@ -614,7 +614,7 @@ fn running_on_two_strips() -> Rig {
 fn driven_lengths(rig: &Rig) -> Vec<usize> {
     let state = rig.state();
     let owner = state.lock_owner_recovered();
-    owner.active_strips.iter().map(|s| s.led_count).collect()
+    owner.strips.running().map(|s| s.led_count).collect()
 }
 
 /// Only the primary strip's fields were read from a strips save, so an edit of

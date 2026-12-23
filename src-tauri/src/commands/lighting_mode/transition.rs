@@ -22,6 +22,7 @@ use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
+use super::strip_records::Beside;
 use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
@@ -59,13 +60,6 @@ fn push_trace(trace: &mut Option<&mut Vec<&'static str>>, step: &'static str) {
     if let Some(events) = trace.as_mut() {
         events.push(step);
     }
-}
-
-/// What was running before this apply: the mode, the output it wrote to, and every strip it drove.
-pub(super) struct Outgoing {
-    pub(super) mode: LightingModeConfig,
-    pub(super) plan: Option<UsbOutputPlan>,
-    pub(super) strips: Vec<ActiveStrip>,
 }
 
 /// The strips an Ambilight run drives beside the mode's own, from the set the apply planned with:
@@ -112,13 +106,14 @@ fn planned_extras(
 /// The running mode writes the strips an apply of it on `strips` would: the same one for itself,
 /// and the same ones beside it with the same setup. A mode that drives none reads none.
 pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) -> bool {
-    let Some(running) = owner.active_usb_plan.as_ref() else {
+    let Some(running) = owner.strips.mode_plan() else {
         return true;
     };
     let borrowed = owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some();
     strips.primary() == Some(running)
         && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
-            == owner.requested_extras
+            .iter()
+            .eq(owner.strips.asked_beside())
 }
 
 /// What a running worker was built from: a change to any of it restarts the worker. Destructured
@@ -153,55 +148,6 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         firmware_profile,
         chip_type,
     )
-}
-
-/// Records the serial ports a run now holds, releasing every previous port it no longer uses
-/// first. A port that stays — a mode restart on the ports already in use — is left untouched:
-/// that is the DTR invariant `stop_previous` also protects, see docs/architecture/device-output.md
-/// (DTR reset). Only a genuine switch releases a handle, so an abandoned port can be opened by
-/// another app (e.g. the Arduino IDE) instead of staying locked until LumaSync quits.
-///
-/// A released port the outgoing run was lighting is painted black first, through the session
-/// still cached: after the release a black frame would reopen the port, and the reopen resets the
-/// board. Each strip is blanked with its own record, the length and encoding it ran with; the
-/// outgoing mode is the fallback for a run recorded without one. The writes run under the runtime
-/// lock, each bounded by the serial write timeout, and each duration is logged so a slow
-/// controller shows up in the log.
-pub(super) fn set_active_ports(
-    owner: &mut LightingRuntimeOwner,
-    new_ports: Vec<String>,
-    outgoing: &Outgoing,
-) {
-    for old_port in std::mem::take(&mut owner.active_ports) {
-        if new_ports.contains(&old_port) {
-            continue;
-        }
-        blank_if_lit(owner, &old_port, outgoing, "release");
-        owner.output_bridge.disconnect_session(&old_port);
-    }
-    owner.active_ports = new_ports;
-}
-
-/// Paints `port` black through its cached session when the outgoing run lit it, from that strip's
-/// own record, or the outgoing mode's for a run recorded without one.
-fn blank_if_lit(owner: &LightingRuntimeOwner, port: &str, outgoing: &Outgoing, why: &str) {
-    let plan = UsbOutputPlan::Serial(port.to_string());
-    let output = match outgoing.strips.iter().find(|strip| strip.plan == plan) {
-        Some(strip) => Some(SolidUsbOutput::for_strip(&owner.output_bridge, strip)),
-        None => (outgoing.plan.as_ref() == Some(&plan))
-            .then(|| SolidUsbOutput::for_mode(&owner.output_bridge, plan.clone(), &outgoing.mode)),
-    };
-    if let Some(output) = output {
-        let started = std::time::Instant::now();
-        match output.blank() {
-            Ok(()) => info!(
-                "[set_active_ports] {port} blanked on {why} in {}ms led_count={}",
-                started.elapsed().as_millis(),
-                output.led_count
-            ),
-            Err(reason) => warn!("[set_active_ports] {port} kept its last frame: {reason}"),
-        }
-    }
 }
 
 /// A worker kind's start, as a literal per kind so the contract verifier finds each code.
@@ -256,13 +202,13 @@ pub(super) fn stop_previous(
     // Do NOT close the cached serial port handle here — reopening the port
     // toggles DTR and resets the MCU before the packet lands. See
     // docs/architecture/device-output.md (DTR reset).
-    // `active_ports` is deliberately kept: it is the only record of which ports
-    // hold a cached session, and `set_active_ports` needs it after this stop
+    // `strips` is deliberately kept: it is the only record of which ports
+    // hold a cached session, and `release_others` needs it after this stop
     // to release those the next mode no longer uses.
     let total_ms = t0.elapsed().as_millis();
     info!(
         "[stop_previous] completed in {total_ms}ms had_worker={had_worker} last_ports={:?} (cached serial sessions preserved to avoid DTR-reset cycle)",
-        owner.active_ports
+        owner.strips.held_ports()
     );
 }
 
@@ -512,8 +458,8 @@ fn apply_mode_change_inner(
     if worker_kind
         && worker_identity(&normalized_next) == worker_identity(&owner.active_mode)
         && owner.worker.is_some()
-        && next_usb_plan == owner.active_usb_plan
-        && next_extras == owner.requested_extras
+        && next_usb_plan.as_ref() == owner.strips.mode_plan()
+        && next_extras.iter().eq(owner.strips.asked_beside())
         && preview_retune
         && preview_scene == owner.preview.scene_worker
         && latency_sink.is_some() == owner.preview.latency_worker
@@ -566,18 +512,10 @@ fn apply_mode_change_inner(
         }
     }
 
-    let outgoing = Outgoing {
-        mode: owner.active_mode.clone(),
-        plan: owner.active_usb_plan.take(),
-        strips: std::mem::take(&mut owner.active_strips),
-    };
-    owner.requested_extras.clear();
-    // Kept past the stop for the Off that may follow, which paints each of them black. Every run
-    // leaves its own record, an empty one when it drove no strip, so an Off never blanks — and
-    // reopens — ports an earlier run held; an Off after an Off keeps the one before.
-    if outgoing.mode.kind != LightingModeKind::Off {
-        owner.ended_run = outgoing.strips.clone();
-    }
+    owner.strips.begin_apply(
+        owner.active_mode.kind != LightingModeKind::Off,
+        normalized_next.kind != LightingModeKind::Off,
+    );
     stop_previous(owner, &mut trace);
 
     match normalized_next.kind {
@@ -672,11 +610,14 @@ fn apply_mode_change_inner(
                 // Solid writes the mode's strip alone: a strip the run before drove beside it is
                 // blanked and let go here, rather than left on its last frame.
                 if let UsbOutputPlan::Serial(port_name) = &plan {
-                    set_active_ports(owner, vec![port_name.clone()], &outgoing);
+                    owner
+                        .strips
+                        .release_others(&owner.output_bridge, std::slice::from_ref(port_name));
                 }
-                owner.active_strips = vec![ActiveStrip::of_mode(plan.clone(), &normalized_next)];
-                owner.held_strips.clear();
-                owner.active_usb_plan = Some(plan);
+                owner.strips.started(
+                    Some(ActiveStrip::of_mode(plan, &normalized_next)),
+                    Vec::new(),
+                );
             }
 
             // Hue solid output (if hue target requested and context available)
@@ -899,68 +840,37 @@ fn apply_mode_change_inner(
                     owner.preview.scene_worker = preview_scene;
                     owner.preview.latency_worker = latency_sink.is_some();
                     // What runs is what started: a strip beside the mode's that would not open is
-                    // neither held nor recorded.
-                    let started: Vec<&ActiveStrip> = next_extras
-                        .iter()
+                    // recorded as asked for, and its port is not held.
+                    let started = owner.worker.as_ref().map(|worker| &worker.started);
+                    let beside: Vec<Beside> = next_extras
+                        .into_iter()
                         .enumerate()
-                        .filter(|(index, _)| {
-                            owner
-                                .worker
-                                .as_ref()
-                                .is_some_and(|w| w.started.contains(&(index + 1)))
+                        .map(|(index, strip)| Beside {
+                            strip,
+                            started: started.is_some_and(|places| places.contains(&(index + 1))),
                         })
-                        .map(|(_, record)| record)
                         .collect();
                     if let Some(UsbOutputPlan::Serial(port)) = &usb_plan_for_worker {
                         let mut ports = vec![port.clone()];
-                        ports.extend(started.iter().filter_map(|strip| match &strip.plan {
-                            UsbOutputPlan::Serial(port) => Some(port.clone()),
-                            UsbOutputPlan::Wled(_) => None,
-                        }));
-                        // A run on the mode's strip alone by its kind — an effect, a test pattern,
-                        // a scene, a latency run — paints the strips beside it black but keeps
-                        // their sessions: the Ambilight it hands back to finds them warm, instead
-                        // of a reopen that resets each board and waits out its settle.
+                        ports.extend(beside.iter().filter(|beside| beside.started).filter_map(
+                            |beside| match &beside.strip.plan {
+                                UsbOutputPlan::Serial(port) => Some(port.clone()),
+                                UsbOutputPlan::Wled(_) => None,
+                            },
+                        ));
                         let alone_by_kind = owner.active_mode.kind == LightingModeKind::Effect
                             || owner.preview.active_test_pattern.is_some()
                             || owner.preview.scene_worker
                             || owner.preview.latency_worker;
-                        let mut held_strips = Vec::new();
                         if alone_by_kind {
-                            let kept: Vec<String> = owner
-                                .active_ports
-                                .iter()
-                                .filter(|held| !ports.contains(held))
-                                .cloned()
-                                .collect();
-                            for held in &kept {
-                                blank_if_lit(owner, held, &outgoing, "hand-over");
-                                // Its record goes with it, so an unplug or a later release blanks
-                                // it at its own length rather than the mode's.
-                                let plan = UsbOutputPlan::Serial(held.clone());
-                                if let Some(record) = outgoing
-                                    .strips
-                                    .iter()
-                                    .chain(owner.held_strips.iter())
-                                    .find(|strip| strip.plan == plan)
-                                {
-                                    held_strips.push(record.clone());
-                                }
-                            }
-                            ports.extend(kept);
+                            owner.strips.hold_others(&owner.output_bridge, &ports);
+                        } else {
+                            owner.strips.release_others(&owner.output_bridge, &ports);
                         }
-                        set_active_ports(owner, ports, &outgoing);
-                        owner.held_strips = held_strips;
                     }
-                    let mut active_strips: Vec<ActiveStrip> = usb_plan_for_worker
-                        .clone()
-                        .map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode))
-                        .into_iter()
-                        .collect();
-                    active_strips.extend(started.into_iter().cloned());
-                    owner.active_strips = active_strips;
-                    owner.requested_extras = next_extras;
-                    owner.active_usb_plan = usb_plan_for_worker;
+                    let mode_strip = usb_plan_for_worker
+                        .map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode));
+                    owner.strips.started(mode_strip, beside);
                     make_result(owner.active_mode.clone(), worker_started(worker_kind))
                 }
                 Err(reason) => {
@@ -1152,7 +1062,7 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
     // Every strip the run drove, each with its own record; taken, so a second Off paints nothing.
     let ran: Vec<ActiveStrip> = app
         .try_state::<LightingRuntimeState>()
-        .map(|state| std::mem::take(&mut state.lock_owner_recovered().ended_run))
+        .map(|state| state.lock_owner_recovered().strips.take_ended())
         .unwrap_or_default();
     // Every run leaves its record, so none means the run drove no strip: painting the registry's
     // strip here would reopen a port no run holds, and the reopen resets its board.
@@ -1191,18 +1101,11 @@ pub(crate) fn blank_wled<R: Runtime>(
     }
 }
 
-/// The record of the strip on `plan` in the run now going, a port it keeps warm, else the run that
-/// went last.
+/// The strip on `plan` as the runtime last wrote it.
 fn recorded_strip<R: Runtime>(app: &AppHandle<R>, plan: &UsbOutputPlan) -> Option<ActiveStrip> {
     let state = app.try_state::<LightingRuntimeState>()?;
     let owner = state.lock_owner_recovered();
-    owner
-        .active_strips
-        .iter()
-        .chain(owner.held_strips.iter())
-        .chain(owner.ended_run.iter())
-        .find(|strip| &strip.plan == plan)
-        .cloned()
+    owner.strips.written(plan).cloned()
 }
 
 fn blank_recorded<R: Runtime>(app: &AppHandle<R>, strip: &ActiveStrip) -> UsbOff {

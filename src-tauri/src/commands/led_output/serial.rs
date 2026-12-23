@@ -62,8 +62,8 @@ pub trait LedPacketSender: Send + Sync {
     /// Block until everything queued for `port_name` has been handled.
     #[cfg(test)]
     fn wait_idle(&self, _port_name: &str) {}
-    /// Drop the cached writer for `port_name`. Called by `set_active_ports`
-    /// (lighting_mode/transition.rs) when the active port switches to a different one,
+    /// Drop the cached writer for `port_name`. Called by `StripRecords::release_others`
+    /// (lighting_mode/strip_records.rs) when the active port switches to a different one,
     /// so the abandoned port's OS handle is released instead of staying open
     /// until the app quits. Never called for a same-port overwrite — that
     /// would reopen the port and toggle DTR — see
