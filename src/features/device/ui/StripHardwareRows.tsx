@@ -28,6 +28,7 @@ import { PickerList } from "@/shared/ui/PickerList/PickerList";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
+import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
 import styles from "./StripPage.module.css";
 
@@ -92,6 +93,9 @@ export function FirmwareRow({ profile, advertised, dontAsk, onChange }: Firmware
   const { t } = useTranslation();
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState<FirmwareProfile | null>(null);
+  // Kept once answered, so the question settles out with its own words rather than vanishing.
+  const [asked, setAsked] = useState<FirmwareProfile | null>(null);
+  if (asking !== null && asking !== asked) setAsked(asking);
   const label = t("device:strip.row.firmware");
   const name = (value: FirmwareProfile) => t(PROFILE_LABEL[value]);
   const mismatch = advertised !== undefined && advertised !== profile;
@@ -127,18 +131,18 @@ export function FirmwareRow({ profile, advertised, dontAsk, onChange }: Firmware
           </RowNote>
         ) : null}
       </Reveal>
-      {asking !== null && advertised !== undefined ? (
+      {asked !== null && advertised !== undefined ? (
         <ConfirmPopover
-          open
+          open={asking !== null}
           anchorRef={anchorRef}
           label={label}
-          text={t("device:strip.firmware.confirm", { advertised: name(advertised), chosen: name(asking) })}
-          confirmLabel={t("device:strip.firmware.confirmYes", { chosen: name(asking) })}
+          text={t("device:strip.firmware.confirm", { advertised: name(advertised), chosen: name(asked) })}
+          confirmLabel={t("device:strip.firmware.confirmYes", { chosen: name(asked) })}
           cancelLabel={t("device:strip.firmware.cancel")}
           danger
           onConfirm={() => {
             setAsking(null);
-            onChange(asking);
+            onChange(asked);
           }}
           onCancel={() => setAsking(null)}
           testId="strip-firmware-confirm"
@@ -304,16 +308,42 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
   );
 }
 
-/** One step of Identify at a time; focus lands on each step's first answer. */
+/** The steps in the order they are walked, so each passes on from the last. */
+const STEP_ORDER = ["probe-0", "probe-1", "probe-2", "result", "verify", "failed"];
+
+/**
+ * One step of Identify at a time; focus lands on each step's first answer. The three questions read
+ * the same, so each one passes on: changed in place, an answer looked as if it had not been taken.
+ */
 function IdentifySteps({ identify }: { identify: ReturnType<typeof useColorOrderIdentify> }) {
+  // The last step shown stays while the popover settles out; emptied, it closed as a bare strip.
+  const [shown, setShown] = useState(identify.state);
+  if (identify.state.step !== "idle" && identify.state !== shown) setShown(identify.state);
+  const stepKey = shown.step === "probe" ? `probe-${shown.slot}` : shown.step;
+  return (
+    <StageSwap stageKey={stepKey} order={STEP_ORDER.indexOf(stepKey)} className={styles.steps}>
+      <IdentifyStep identify={identify} state={shown} stepKey={stepKey} />
+    </StageSwap>
+  );
+}
+
+function IdentifyStep({
+  identify,
+  state,
+  stepKey,
+}: {
+  identify: ReturnType<typeof useColorOrderIdentify>;
+  state: ReturnType<typeof useColorOrderIdentify>["state"];
+  stepKey: string;
+}) {
   const { t } = useTranslation();
-  const { state } = identify;
   const firstRef = useRef<HTMLButtonElement | null>(null);
-  const stepKey = state.step === "probe" ? `probe-${state.slot}` : state.step;
+  // The answers are disabled while the strip changes colour, and a disabled button takes no focus.
+  const pending = "pending" in state && state.pending;
   // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey moves focus to the new step
   useEffect(() => {
-    firstRef.current?.focus();
-  }, [stepKey]);
+    if (!pending) firstRef.current?.focus();
+  }, [stepKey, pending]);
 
   if (state.step === "idle") return null;
   if (state.step === "probe") {

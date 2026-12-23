@@ -37,6 +37,20 @@ describe("FirmwareRow", () => {
     expect(onChange).toHaveBeenCalledWith(ADALIGHT);
   });
 
+  it("keeps the question's words while it settles out, then lets it go", () => {
+    render(<FirmwareRow profile={V1} advertised={V1} dontAsk={false} onChange={() => {}} />);
+    fireEvent.click(screen.getByTestId(`strip-firmware-${ADALIGHT}`));
+    const question = screen.getByTestId("strip-firmware-confirm");
+    const words = question.textContent;
+    fireEvent.click(screen.getByText("device:strip.firmware.cancel"));
+
+    const popover = question.closest<HTMLElement>('[role="dialog"]')!;
+    expect(popover).toHaveAttribute("aria-hidden", "true");
+    expect(question).toHaveTextContent(words!);
+    fireEvent.animationEnd(popover);
+    expect(screen.queryByTestId("strip-firmware-confirm")).toBeNull();
+  });
+
   it("the saved don't-ask choice is honoured", () => {
     const onChange = vi.fn<(next: FirmwareProfile) => void>();
     render(<FirmwareRow profile={V1} advertised={V1} dontAsk onChange={onChange} />);
