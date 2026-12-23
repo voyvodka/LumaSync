@@ -497,3 +497,25 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     expect(saves[saves.length - 1]!.usbStrips[0]).toMatchObject({ ledCount: 120, endX: 1.5, endY: 1.5 });
   });
 });
+
+describe("RoomMapEditor — the frame's knob at a wall", () => {
+  it("keeps the turned piece inside the room, at its own size", async () => {
+    stored({ furniture: [{ ...SOFA, y: 0, width: 2, height: 0.9 }] });
+    await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    const knob = screen.getByTestId("frame-rotate");
+    fireEvent.pointerDown(knob, { button: 0, clientX: 0, clientY: 0, pointerId: 2 });
+    fireEvent.pointerMove(knob, { clientX: 100, clientY: 0, pointerId: 2 });
+    fireEvent.pointerUp(knob, { clientX: 100, clientY: 0, pointerId: 2 });
+    await flush();
+
+    const saves = roomMapSaves();
+    const saved = saves[saves.length - 1]!.furniture[0]!;
+    expect(saved).toMatchObject({ rotation: 90, width: 2, height: 0.9 });
+    // Turned a quarter, half its length reaches up from its middle.
+    expect(saved.y + saved.height / 2).toBeCloseTo(1, 3);
+  });
+});

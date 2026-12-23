@@ -12,6 +12,7 @@ use super::pacing::resolve_quality_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, strips_from, StripSpec};
+use super::test_support::StillFrame;
 use super::transition::{apply_mode_change, apply_mode_change_traced, stop_previous, ApplyRequest};
 use super::tuning::solid_output_for;
 use super::usb_output::{ActiveStrip, UsbOutputPlan};
@@ -64,17 +65,11 @@ impl LedPacketSender for FakeLedSender {
     }
 }
 
-struct FakeFrameSource {
-    frame: CapturedFrame,
-    fail_with_unavailable: bool,
-}
+struct NoFrame;
 
-impl AmbilightFrameSource for FakeFrameSource {
+impl AmbilightFrameSource for NoFrame {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        if self.fail_with_unavailable {
-            return Err(AmbilightCaptureError::FrameUnavailable);
-        }
-        Ok(Arc::new(self.frame.clone()))
+        Err(AmbilightCaptureError::FrameUnavailable)
     }
 }
 
@@ -82,14 +77,11 @@ fn owner_with_fake_sender() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-                fail_with_unavailable: false,
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     }
@@ -99,10 +91,7 @@ fn owner_with_unavailable_capture() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(1, 1, vec![[0, 0, 0]]),
-                fail_with_unavailable: true,
-            }))
+            Ok(Box::new(NoFrame))
         }),
         ..Default::default()
     }
@@ -182,14 +171,11 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-                fail_with_unavailable: false,
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     };
@@ -744,19 +730,16 @@ fn owner_with_recording_sender_for_ambilight() -> (LightingRuntimeOwner, Arc<Fak
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    4,
-                    4,
-                    // 16 unique pixels so per-LED averaging in
-                    // `sample_frame_for_sequence` produces non-zero output
-                    // for every edge LED regardless of segment counts.
-                    (0..16)
-                        .map(|i| [(i * 16) as u8, ((i * 7) % 256) as u8, 200])
-                        .collect(),
-                ),
-                fail_with_unavailable: false,
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                4,
+                4,
+                // 16 unique pixels so per-LED averaging in
+                // `sample_frame_for_sequence` produces non-zero output
+                // for every edge LED regardless of segment counts.
+                (0..16)
+                    .map(|i| [(i * 16) as u8, ((i * 7) % 256) as u8, 200])
+                    .collect(),
+            ))))
         }),
         ..Default::default()
     };
@@ -829,10 +812,11 @@ fn owner_with_red_frame() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(4, 4, vec![[255, 0, 0]; 16]),
-                fail_with_unavailable: false,
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                4,
+                4,
+                vec![[255, 0, 0]; 16],
+            ))))
         }),
         ..Default::default()
     };

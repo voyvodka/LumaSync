@@ -27,6 +27,11 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
     hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
     showDetails: false,
   },
+  SERIAL_HEALTH_IO_ERROR: {
+    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.label",
+    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint",
+    showDetails: true,
+  },
   SERIAL_HEALTH_VERSION_MISMATCH: {
     labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_VERSION_MISMATCH.label",
     hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_VERSION_MISMATCH.hint",

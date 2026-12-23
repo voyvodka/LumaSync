@@ -166,3 +166,41 @@ describe("against a wall", () => {
     expect(copy.endY).toBeCloseTo(2.7);
   });
 });
+
+describe("a copy made where a corner leaves no room", () => {
+  const room: RoomMapConfig = { ...config, dimensions: { ...config.dimensions, widthMeters: 4, depthMeters: 3 } };
+  const spread = (pieces: RoomMapConfig["furniture"]) =>
+    pieces.every((a, i) => pieces.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05));
+  const copyTwice = (start: RoomMapConfig) => {
+    const first = ROOM_OBJECT_KINDS.furniture.duplicate!(start, { kind: "furniture", furnitureId: "f1" }, 0.2)!;
+    const after = { ...start, ...first.patch };
+    const id = after.furniture[after.furniture.length - 1]!.id;
+    return { ...after, ...ROOM_OBJECT_KINDS.furniture.duplicate!(after, { kind: "furniture", furnitureId: id }, 0.2)!.patch };
+  };
+
+  it("does not land the second copy back on the original", () => {
+    const corner = { ...room, furniture: [{ ...config.furniture[0]!, x: 3, y: 2, width: 1, height: 1, rotation: 0 }] };
+    expect(spread(copyTwice(corner).furniture)).toBe(true);
+  });
+
+  it("does not hide the original under a copy a few millimetres off it", () => {
+    const corner = { ...room, furniture: [{ ...config.furniture[0]!, x: 2.79, y: 1.79, width: 1, height: 1, rotation: 45 }] };
+    expect(spread(copyTwice(corner).furniture)).toBe(true);
+  });
+});
+
+describe("turning a piece longer than the room is deep", () => {
+  const room: RoomMapConfig = {
+    ...config,
+    dimensions: { ...config.dimensions, widthMeters: 5, depthMeters: 2.4 },
+    furniture: [{ ...config.furniture[0]!, x: 1, y: 0.5, width: 3, height: 0.9, rotation: 0 }],
+  };
+  const ref = { kind: "furniture", furnitureId: "f1" } as const;
+
+  it("keeps its size through a quarter turn, and through the move after it", () => {
+    let turned = room;
+    for (let i = 0; i < 6; i++) turned = { ...turned, ...ROOM_OBJECT_KINDS.furniture.rotateBy!(turned, ref, 15) };
+    expect(turned.furniture[0]).toMatchObject({ rotation: 90, width: 3, height: 0.9 });
+    expect(ROOM_OBJECT_KINDS.furniture.nudge!(turned, ref, { x: 1, y: 0, coarse: false }).furniture?.[0]).toMatchObject({ width: 3 });
+  });
+});

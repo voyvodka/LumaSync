@@ -1706,7 +1706,7 @@ mod tests {
         let step = handshake_step(&result);
 
         assert!(!step.pass);
-        assert_eq!(step.code, "SERIAL_HEALTH_HANDSHAKE_TIMEOUT");
+        assert_eq!(step.code, "SERIAL_HEALTH_IO_ERROR");
         let details = step.details.as_deref().expect("the reason is carried");
         assert!(details.contains("device not configured"), "got {details}");
         assert!(!details.contains("Adalight"), "got {details}");

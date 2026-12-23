@@ -637,6 +637,18 @@ describe("a throw while its facing is held", () => {
 });
 
 describe("a light held by its dock fields", () => {
+  // The facing stays stored when the model changes, and an all-round light is drawn without it.
+  it("leaves the box of a light with no facing unturned", () => {
+    const room = buildRoomScene(furnished, { ...OPTIONS, lampFamilies: new Map([[0, "bulb"]]) });
+    const hidden = new Set<Object3D>();
+    room.scene.traverse((o) => {
+      if (!o.visible) hidden.add(o);
+    });
+    room.holdLight(hueChannelObjectId(0), roomToScene(2, 1, 1, furnished.dimensions), 90);
+    expect([...hidden].find((o) => o.visible)!.rotation.y).toBe(0);
+    disposeScene(room.scene);
+  });
+
   it("turns its box to the facing being dragged, so the turn shows before the room is built", () => {
     const room = buildRoomScene(furnished, { ...OPTIONS, lampFamilies: new Map([[0, "playBar"]]) });
     const hidden = new Set<Object3D>();

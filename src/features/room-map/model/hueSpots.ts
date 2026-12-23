@@ -1,7 +1,7 @@
 import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
-import { planMetresToHue } from "./hueChannelPosition";
+import { metresToHue, planMetresToHue } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
 
 /** Where a template would put a Hue light, in plan metres and metres above the floor; the first two
@@ -28,7 +28,7 @@ export function lightsOnSpots(config: RoomMapConfig, spots: readonly HueSpot[], 
       ...rest,
       x: clamp(at.x, -1, 1),
       y: clamp(at.y, -1, 1),
-      z: clamp((spot.heightMeters / heightMeters) * 2 - 1, -1, 1),
+      z: clamp(metresToHue(spot.heightMeters, heightMeters), -1, 1),
       zOrigin: HUE_CHANNEL_HEIGHT_ORIGIN.USER,
     });
   });

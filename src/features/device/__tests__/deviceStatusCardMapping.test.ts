@@ -109,4 +109,18 @@ describe("connect failures in the user's language", () => {
       details: "raw",
     });
   });
+
+  it("says the connection was lost when the port fails mid-handshake, with the port's error", () => {
+    const [mapped] = mapHealthSteps(
+      check([
+        { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "failed", details: "could not read the reply: device not configured" },
+      ]),
+    );
+
+    expect(mapped!.text).toEqual({
+      labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.label",
+      hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint",
+      details: "could not read the reply: device not configured",
+    });
+  });
 });

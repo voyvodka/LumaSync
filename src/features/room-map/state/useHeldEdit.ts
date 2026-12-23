@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A field or slider dragged across: each step is shown without being saved, and release saves once. */
 export function useHeldEdit<T extends object>({
@@ -13,6 +13,17 @@ export function useHeldEdit<T extends object>({
   commit: (held: T) => void;
 }) {
   const [held, setHeld] = useState<T | null>(null);
+  const putBack = useRef(preview);
+  putBack.current = preview;
+  const holding = useRef(false);
+  holding.current = held !== null;
+  // A card that goes away mid-drag never sees the release: the preview goes back, unsaved.
+  useEffect(
+    () => () => {
+      if (holding.current) putBack.current(null);
+    },
+    [],
+  );
   /** False when the value could not be shown held: the caller saves the step instead. */
   const hold = (next: T) => {
     if (!preview(next)) return false;

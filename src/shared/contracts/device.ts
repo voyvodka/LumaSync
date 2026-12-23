@@ -354,6 +354,8 @@ export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
  * - `SERIAL_HEALTH_HANDSHAKE_TIMEOUT` — no reply within the handshake
  *   window; usually a wrong baud rate or a port that is not a LumaSync
  *   controller at all.
+ * - `SERIAL_HEALTH_IO_ERROR` — the port failed during the handshake, as when the
+ *   strip is pulled out; `details` carries the port's own error.
  * - `SERIAL_HEALTH_VERSION_MISMATCH` — a warning, not a failure: the
  *   HANDSHAKE step passes with this code when the PONG's version is outside
  *   the host's window (`MIN_FW_VERSION`..`MAX_FW_MAJOR`, `device_handshake.rs`).
@@ -370,6 +372,7 @@ export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
 export const SERIAL_HEALTH_CODES = {
   OK: "SERIAL_HEALTH_OK",
   HANDSHAKE_TIMEOUT: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
+  IO_ERROR: "SERIAL_HEALTH_IO_ERROR",
   VERSION_MISMATCH: "SERIAL_HEALTH_VERSION_MISMATCH",
   FIRMWARE_MISMATCH: "SERIAL_HEALTH_FIRMWARE_MISMATCH",
   PROTOCOL_ERROR: "SERIAL_HEALTH_PROTOCOL_ERROR",
@@ -513,7 +516,8 @@ export interface HealthStepResult {
 /**
  * `run_serial_health_check`. The three handshake fields are `null` unless the
  * HANDSHAKE step completed with `SERIAL_HEALTH_OK` — not run yet,
- * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy
+ * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_IO_ERROR`,
+ * `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy
  * firmware with no profile byte all leave them `null`.
  */
 export interface HealthCheckResult {

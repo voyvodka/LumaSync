@@ -32,6 +32,10 @@ pairing that was fine. A new bridge call goes through `classify_hue_response` (o
 twin) like every existing one; `error_for_status` folds a revoked key into a generic HTTP error that
 never reaches re-pair.
 
+A new CLIP v2 call goes through `send_clip` (or `send_clip_blocking`) in `hue/transport`, which adds
+the key and classifies the answer, and a URL with an id in it comes from `clip_url`, which refuses
+an unsafe id.
+
 **"Hue-shaped" includes the bridge's HTML page, because real bridges do not send JSON here.** On a
 BSB002 (fw 1978293000, API 1.78.0, checked 2026-09-23) CLIP v2 with a bogus or missing
 `hue-application-key` answers `403`, `Content-Type: text/html`, with a ~0.4 KB page titled

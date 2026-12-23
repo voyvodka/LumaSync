@@ -1690,9 +1690,13 @@ fn assert_steady_frames_within_budget(
 
     // Past the first border detection, the first two (logged) scene frames and
     // the growth of every scratch buffer.
+    // The writer is let catch up after every send: a frame that replaces one still waiting
+    // leaves the second buffer unused, and its first growth then lands in a measured frame.
     run.warmup(&frames[0], &live);
+    bridge.wait_idle_for_tests(PORT);
     for frame in &frames[1..WARM_FRAMES] {
         run.frame(frame, &live);
+        bridge.wait_idle_for_tests(PORT);
     }
 
     let leds = usize::from(led_calibration.total_leds);
@@ -1708,6 +1712,7 @@ fn assert_steady_frames_within_budget(
             "steady frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) made {allocs} \
              allocations / {bytes} bytes; the budget is {ALLOCS_PER_FRAME} / {max_bytes}"
         );
+        bridge.wait_idle_for_tests(PORT);
         let (allocs, bytes) = alloc_count::measure(|| {
             run.tick(Duration::from_millis(16), &live);
         });
@@ -1717,6 +1722,7 @@ fn assert_steady_frames_within_budget(
              {allocs} allocations / {bytes} bytes; the budget is {ALLOCS_PER_TICK} / \
              {packet_bytes}"
         );
+        bridge.wait_idle_for_tests(PORT);
     }
     assert_eq!(
         lut_builds(),

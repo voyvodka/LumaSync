@@ -137,6 +137,10 @@ const device: Catalogue<typeof enDevice> = {
         label: "El sıkışması yanıtsız",
         hint: "2 s içinde yanıt gelmedi. LumaSync dışı bir bellenim kullanıyorsan Bellenim satırında Adalight'ı seç.",
       },
+      SERIAL_HEALTH_IO_ERROR: {
+        label: "Bağlantı koptu",
+        hint: "Kontrol sırasında şeritle bağlantı koptu. Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
+      },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protokol sürümü uyumsuz",
         hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; bellenimi veya uygulamayı güncelle.",
