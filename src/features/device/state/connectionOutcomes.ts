@@ -18,10 +18,10 @@ export async function persistSuccessfulPort(
   }
 }
 
-// The success arm of the user's connect. The
-// connection itself is the registry's: `sync` reads it, and a port Rust does not
-// hold connected by then (let go of meanwhile) is not a success. Another strip
-// still connected beside it is: the user's switch lets that one go next.
+// The success arm of the user's connect. The connection itself is the registry's:
+// `sync` reads it, and a port Rust does not hold connected by then (let go of
+// meanwhile) is not a success. Another strip still connected beside it is: the
+// user's switch lets that one go next.
 export async function applySuccessfulConnection(
   store: ConnectionStore,
   deps: DeviceConnectionControllerDeps,
