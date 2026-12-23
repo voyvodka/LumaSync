@@ -128,10 +128,6 @@ const device: Catalogue<typeof enDevice> = {
   healthCheck: {
     failTitle: "Sağlık kontrolü başarısız",
     failBody: "Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
-    portError: {
-      label: "Port yanıt vermeyi bıraktı",
-      hint: "Kontrol sırasında port hata verdi, bu yüzden bellenime ulaşılamadı. Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
-    },
     serialHealthCodes: {
       SERIAL_HEALTH_OK: {
         label: "El sıkışması başarılı",
@@ -140,6 +136,10 @@ const device: Catalogue<typeof enDevice> = {
       SERIAL_HEALTH_HANDSHAKE_TIMEOUT: {
         label: "El sıkışması yanıtsız",
         hint: "2 s içinde yanıt gelmedi. LumaSync dışı bir bellenim kullanıyorsan Bellenim satırında Adalight'ı seç.",
+      },
+      SERIAL_HEALTH_IO_ERROR: {
+        label: "Bağlantı koptu",
+        hint: "Kontrol sırasında şeritle bağlantı koptu. Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
       },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protokol sürümü uyumsuz",

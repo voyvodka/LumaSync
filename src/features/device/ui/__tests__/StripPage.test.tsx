@@ -447,6 +447,23 @@ describe("StripPage — health", () => {
     )).toBeInTheDocument();
   });
 
+  it("a port lost mid-handshake says the connection was lost, with the port's own error", async () => {
+    registry("connected");
+    const lost: HealthCheckView = {
+      pass: false,
+      checkedAtUnixMs: 0,
+      steps: [
+        { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "", details: "could not read the reply: device not configured" },
+      ],
+    } as unknown as HealthCheckView;
+    await renderPage({ device: device({ latestHealthCheck: lost }) });
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+
+    const note = screen.getByTestId("strip-health-failed");
+    expect(note).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint");
+    expect(note).toHaveTextContent("could not read the reply: device not configured");
+  });
+
   it("a strip not connected offers no check, only its value", async () => {
     registry("released");
     await renderPage();

@@ -110,20 +110,17 @@ describe("connect failures in the user's language", () => {
     });
   });
 
-  it("says the port failed, not that the firmware stayed silent, when the handshake carries the port's error", () => {
-    const step = (details: string | null) =>
-      mapHealthSteps({
-        pass: false,
-        steps: [{ step: "HANDSHAKE", pass: false, code: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT", message: "failed", details }],
-      })[0]!.text!;
+  it("says the connection was lost when the port fails mid-handshake, with the port's error", () => {
+    const [mapped] = mapHealthSteps(
+      check([
+        { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "failed", details: "could not read the reply: device not configured" },
+      ]),
+    );
 
-    expect(step("could not read the reply: device not configured")).toMatchObject({
-      hintKey: "device:healthCheck.portError.hint",
+    expect(mapped!.text).toEqual({
+      labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.label",
+      hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint",
       details: "could not read the reply: device not configured",
-    });
-    expect(step(null)).toMatchObject({
-      hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
-      details: null,
     });
   });
 });

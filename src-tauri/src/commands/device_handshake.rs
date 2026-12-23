@@ -168,7 +168,8 @@ impl HandshakeError {
             | Self::BadChecksum
             | Self::UnknownProfile
             | Self::UnknownPixelLayout => "SERIAL_HEALTH_PROTOCOL_ERROR",
-            Self::TooShort | Self::Io(_) => "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
+            Self::TooShort => "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
+            Self::Io(_) => "SERIAL_HEALTH_IO_ERROR",
         }
     }
 }
@@ -821,7 +822,7 @@ mod tests {
                 matches!(&err, HandshakeError::Io(reason) if reason.contains("device not configured")),
                 "got {err:?}"
             );
-            assert_eq!(err.as_status_code(), "SERIAL_HEALTH_HANDSHAKE_TIMEOUT");
+            assert_eq!(err.as_status_code(), "SERIAL_HEALTH_IO_ERROR");
 
             let probe = probe_firmware(
                 &mut UnpluggedPort { write_fails },

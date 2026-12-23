@@ -126,10 +126,6 @@ export default {
   healthCheck: {
     failTitle: "Health check failed",
     failBody: "Check the cable and run the check again.",
-    portError: {
-      label: "Port stopped answering",
-      hint: "The port failed during the check, so the firmware could not be asked. Check the cable and run the check again.",
-    },
     serialHealthCodes: {
       SERIAL_HEALTH_OK: {
         label: "Handshake OK",
@@ -138,6 +134,10 @@ export default {
       SERIAL_HEALTH_HANDSHAKE_TIMEOUT: {
         label: "No handshake response",
         hint: "No reply within 2 s. If using non-LumaSync firmware, pick Adalight in the Firmware row.",
+      },
+      SERIAL_HEALTH_IO_ERROR: {
+        label: "Connection lost",
+        hint: "The connection to the strip was lost during the check. Check the cable and run the check again.",
       },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protocol version mismatch",

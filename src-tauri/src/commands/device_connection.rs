@@ -857,9 +857,7 @@ fn handshake_verdict(
                     pass: false,
                     code: err.as_status_code().to_string(),
                     message,
-                    // Only the port's own error or a protocol hint: the app reads `details` on
-                    // a timeout as what the port said, and words silence itself.
-                    details: (err != HandshakeError::TooShort).then_some(hint),
+                    details: Some(hint),
                 },
                 round_trip_ms: None,
                 pong: None,
@@ -1674,7 +1672,6 @@ mod tests {
         assert!(!step.pass);
         assert!(!result.pass);
         assert_eq!(step.code, "SERIAL_HEALTH_HANDSHAKE_TIMEOUT");
-        assert_eq!(step.details, None, "silence carries no port error");
         assert_eq!(result.advertised_firmware_profile, None);
         assert_eq!(result.round_trip_ms, None);
         assert_eq!(result.firmware, None);
@@ -1709,7 +1706,7 @@ mod tests {
         let step = handshake_step(&result);
 
         assert!(!step.pass);
-        assert_eq!(step.code, "SERIAL_HEALTH_HANDSHAKE_TIMEOUT");
+        assert_eq!(step.code, "SERIAL_HEALTH_IO_ERROR");
         let details = step.details.as_deref().expect("the reason is carried");
         assert!(details.contains("device not configured"), "got {details}");
         assert!(!details.contains("Adalight"), "got {details}");

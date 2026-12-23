@@ -210,8 +210,8 @@ connect status's `details` — and keeps sending v1 frames.
   window — it replaced an open-and-close check that passed a board with nothing flashed. The PING
   goes out whatever profile is selected. A device that does not answer fails the `HANDSHAKE` step non-fatally with
   `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, and the user is told to try the Adalight profile; a malformed
-  reply is `SERIAL_HEALTH_PROTOCOL_ERROR`. An I/O error on the port keeps the timeout's code, with
-  the OS error in the step's `details` and the log instead of the Adalight advice.
+  reply is `SERIAL_HEALTH_PROTOCOL_ERROR`. An I/O error on the port, as when the strip is pulled out
+  mid-check, is `SERIAL_HEALTH_IO_ERROR`, with the OS error in the step's `details` and the log.
 
 A firmware that parses `AA 55` as a data frame without the PING rule below, and without a count
 bound (§1.2), reads a PING as the start of a 61 184-LED frame. Every connect now sends one.
