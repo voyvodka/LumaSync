@@ -11,8 +11,8 @@ use tauri::async_runtime::block_on;
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
     apply_outputs_with, note_settings_saved, output_connected, refresh_running_with,
-    rerun_tray_lighting, tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult,
-    LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
+    rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request, ApplyOutputsRequest,
+    ApplyOutputsResult, LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
@@ -1148,6 +1148,10 @@ fn a_saved_sunrise_the_tray_brings_back_starts_over() {
 
 /// Ambilight running on a pushed capture, with the slot of every capture opened since.
 fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
+    running_on_pushed_capture_to(&["usb"])
+}
+
+fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
     let rig = Rig::new(RigSetup::default());
     let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
     let slots = Arc::clone(&opened);
@@ -1156,7 +1160,7 @@ fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
         slots.lock().unwrap().push(Arc::clone(&source.slot));
         Box::new(source)
     });
-    running(&rig, ambilight(), &["usb"]);
+    running(&rig, ambilight(), targets);
     assert_eq!(opened.lock().unwrap().len(), 1);
     (rig, opened)
 }
@@ -1245,8 +1249,8 @@ fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
     });
 }
 
-#[test]
-fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+/// Ambilight whose worker is gone, over a capture that would work for the next one.
+fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
     let rig = Rig::new(RigSetup::default());
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
@@ -1254,7 +1258,7 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
             || panic!("frame source broke mid-run"),
         ))
     });
-    running(&rig, ambilight(), &["usb"]);
+    running(&rig, ambilight(), targets);
     wait_until("the worker did not stop", || rig.state().worker_dead());
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
@@ -1263,10 +1267,47 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
             vec![[10, 20, 30]; 4],
         )))
     });
+    rig
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+    let rig = running_a_worker_that_panicked(&["usb"]);
 
     let chosen = apply(&rig, again(LightingOrigin::User));
 
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+    assert!(!rig.state().worker_dead());
+}
+
+/// Start again and Reconnect on the Hue page: a new stream over a dead worker would stay dark.
+#[test]
+fn a_hue_restart_restarts_a_dead_capture_and_leaves_a_live_one() {
+    let (rig, opened) = running_on_pushed_capture_to(&["usb", "hue"]);
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
+    assert_eq!(rig.log.events(), vec!["hue:restart"]);
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    fail_last(&opened);
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
+    assert_eq!(opened.lock().unwrap().len(), 2);
+    assert!(!rig.state().worker_dead());
+}
+
+#[test]
+fn a_hue_restart_restarts_a_worker_that_panicked() {
+    let rig = running_a_worker_that_panicked(&["hue"]);
+
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
     assert!(!rig.state().worker_dead());
 }
 

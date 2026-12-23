@@ -551,8 +551,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             run_on.push(OutputTarget::Hue);
         }
         let mut hue_left_out = want_hue && !hue_ok;
-        // Choosing the running mode again is how the user restarts one whose capture died.
-        let restart_dead_worker = intent.persist_mode && blocking(self.app, worker_dead).await?;
+        // Choosing the running mode again is how the user restarts one whose capture died, and a new
+        // Hue stream with no frames to carry would stay dark.
+        let restart_dead_worker =
+            (intent.persist_mode || restarting) && blocking(self.app, worker_dead).await?;
         let attempt = Attempt {
             kind: intent.kind,
             intent,
