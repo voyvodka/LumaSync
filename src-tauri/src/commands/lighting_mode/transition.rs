@@ -15,7 +15,7 @@ use super::config::{
 use super::config_check;
 use super::effect_source::worker_ambilight;
 use super::effects::EffectDraw;
-use super::hydrate::hydrate_mode_payload;
+use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
@@ -947,9 +947,9 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
-    hydrate_mode_payload(&mut payload, &|| persisted.clone());
-
     let strips = strips_from(&local_outputs, persisted.as_ref())?;
+    stamp_stand_in(&mut payload, &strips);
+    hydrate_mode_payload(&mut payload, &|| persisted.clone());
 
     let lock_t = std::time::Instant::now();
     let mut owner = runtime_state.lock_owner()?;

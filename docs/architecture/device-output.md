@@ -97,8 +97,9 @@ driven as it always was); a saved strip that matches no connected output is left
 `NotConnected`, and a second one on a port already taken as `DuplicateTransport`. The mode is for
 one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
 setting with no strip named applies to — when it is connected, else the earliest connected, so a
-setup whose primary is unplugged still lights the strip that is there. `primary()` is that strip's
-output. Before, the earliest connected took the mode whatever was saved, and with two
+setup whose primary is unplugged still lights the strip that is there — with that strip's own layout,
+profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration),
+or the primary's when it has no layout that can drive LEDs. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. An Ambilight run also drives the
 strips `fan_out` lets beside it: saved, enabled, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`Disabled`, `NoLayout`,
@@ -114,12 +115,16 @@ is left). What a run drives is what started, not what was asked for: a strip bes
 would not open or take its first frame is left out with a warning and the run goes on, while the
 mode's own strip failing still fails the run. A retune keeps the worker only when the next apply
 would ask for the same strips beside it, in the same order. A strip that was asked for but dropped
-at start therefore stays out through a plain refresh — a reconnect of the same port included — until
-the strip or the mode changes; toggling the mode brings it back. A run on the mode's strip alone by
-its kind (an effect, a test pattern, a scene, a latency run) paints the strips beside it black but
-keeps their sessions, so the Ambilight it hands back to finds them warm instead of reopening each
-port and resetting its board; a Solid lets them go. Known gap, older than the fan-out: a switch from
-a serial strip to a WLED device or to Hue alone keeps the old serial sessions held.
+at start therefore stays out through a plain refresh: opening a port that just refused resets its
+board for nothing. Its own reconnect asks again (`ask_again`), as an unplug forgets it was asked
+for. A strip that connects while the mode already writes another joins it (`output_connected`,
+`TxKind::StripJoin`): the turn re-applies the running mode when the strips it drives are not the
+ones an apply would drive now, so the ones that stay keep their sessions, and a connect that adds
+nothing restarts nothing. A run on the mode's strip alone by its kind (an effect, a test pattern, a
+scene, a latency run) paints the strips beside it black but keeps their sessions, so the Ambilight
+it hands back to finds them warm instead of reopening each port and resetting its board; a Solid
+lets them go. Known gap, older than the fan-out: a switch from a serial strip to a WLED device or to
+Hue alone keeps the old serial sessions held.
 
 **One registry holds what is connected: `LocalOutputRegistry` (`local_outputs.rs`).** It keeps a
 status per serial port that passed admission (connected, failed, lost, let go of) and the bound WLED

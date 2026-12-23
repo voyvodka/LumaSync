@@ -1400,3 +1400,43 @@ fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
         driven_lengths(&rig) == [59, 49]
     });
 }
+
+/// It used to run with the unplugged primary's layout, chip and colour order.
+#[test]
+fn the_remaining_strip_uses_its_own_layout() {
+    let mut strips = two_strips(layout_of(30), layout_of(20));
+    strips[1]["hardware"] =
+        json!({ "chipType": "sk6812-rgbw", "firmwareProfile": "adalight", "colorOrder": "rgb" });
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": strips }),
+        ..RigSetup::default()
+    });
+    plug_in_second(&rig);
+    running(&rig, ambilight(), &["usb"]);
+    let own: Vec<ActiveStrip> = {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.strips.running().skip(1).cloned().collect()
+    };
+    assert_eq!(own.len(), 1);
+
+    rig.set_serial_connected(false);
+    crate::commands::device_connection::follow_lost_ports(
+        &rig.handle(),
+        &[super::TEST_PORT.to_string()],
+    );
+
+    let remaining = || -> Vec<ActiveStrip> {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.strips.running().cloned().collect()
+    };
+    wait_until("the mode never moved onto the remaining strip", || {
+        remaining() == own
+    });
+
+    // The restore after a test pattern applies the mode by another door.
+    run_test_pattern(&rig);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(remaining(), own);
+}

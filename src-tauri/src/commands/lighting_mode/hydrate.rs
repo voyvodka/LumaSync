@@ -5,7 +5,26 @@
 use log::info;
 
 use super::config::{LightingModeConfig, LightingModeKind};
+use super::strip_set::StripSet;
 use crate::commands::shell_state::PersistedShellState;
+
+/// The saved primary is unplugged and another strip takes the mode: whatever the caller left unset
+/// comes from that strip's own setup. Runs before `hydrate_mode_payload`, which reads the primary's.
+pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet) {
+    let Some(setup) = strips.stand_in() else {
+        return;
+    };
+    let laid_out = payload
+        .led_calibration
+        .as_ref()
+        .is_some_and(|layout| layout.total_leds > 1);
+    if !laid_out {
+        payload.led_calibration.clone_from(&setup.layout);
+    }
+    payload.firmware_profile.get_or_insert(setup.profile);
+    payload.chip_type.get_or_insert(setup.chip);
+    payload.color_order.get_or_insert(setup.color_order);
+}
 
 /// Every payload hydrator, run by both mode entry points (`set_lighting_mode`
 /// and `apply_and_broadcast`). One function so neither can run a subset: when

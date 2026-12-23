@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::config::{
     AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
 };
-use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration};
+use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration, stamp_stand_in};
 use super::outputs::{join_local_sink, restore_payload_for};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
@@ -73,6 +73,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     test_pattern: Option<TestPatternConfig>,
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
+    stamp_stand_in(&mut payload, strips);
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
 
     let starts_a_test = test_pattern.is_some();
@@ -268,6 +269,7 @@ fn start_led_test_pattern_blocking<R: Runtime>(
     // guide is sized for FALLBACK_TOTAL_LEDS — a misleading single-dot
     // preview. Route the user to the calibration flow with a coded status
     // instead. (Never throws — coded status on the Ok result.)
+    stamp_stand_in(&mut config, &strips);
     maybe_hydrate_led_calibration(&mut config, &|| shell_state::persisted(app));
     let effective_total_leds = config
         .led_calibration
@@ -361,10 +363,12 @@ pub(super) fn is_ambilight_start_ok(code: &str) -> bool {
 pub(super) fn restore_mode_after_test(
     prior: Option<LightingModeConfig>,
     stored: &StoredTuning,
+    strips: &StripSet,
     load: &dyn Fn() -> Option<PersistedShellState>,
 ) -> LightingModeConfig {
     let prior = prior.unwrap_or_default();
     let mut restore = restore_payload_for(&prior, stored, load().as_ref());
+    stamp_stand_in(&mut restore, strips);
     if let Some(snapshot_calibration) = prior.led_calibration {
         maybe_hydrate_led_calibration(&mut restore, load);
         if restore.led_calibration.is_none() {
@@ -427,7 +431,7 @@ fn stop_led_test_pattern_blocking<R: Runtime>(
         prior
     };
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
     let mut result = apply_and_broadcast(
         app,
         restore,

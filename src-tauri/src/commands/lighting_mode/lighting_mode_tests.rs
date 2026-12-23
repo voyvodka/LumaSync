@@ -2057,6 +2057,7 @@ fn restored_after_test(prior: LightingModeConfig, shell_state: String) -> Lighti
     let mut restore = super::led_test_pattern::restore_mode_after_test(
         Some(prior),
         &super::tuning::StoredTuning::default(),
+        &super::strip_set::StripSet::default(),
         &load,
     );
     super::hydrate::hydrate_mode_payload(&mut restore, &load);
