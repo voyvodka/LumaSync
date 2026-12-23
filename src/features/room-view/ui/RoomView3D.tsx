@@ -6,7 +6,7 @@ import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
-import { computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
+import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
 import { rectToZone, resizeZoneRect, type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
 import { type MutableRefObject, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -183,28 +183,13 @@ const DOLLY_ZOOM = 1.55;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 const POLAR = 0.8;
-/** A press that moves further than this turns the room; one that stays within it is a click (the
- *  plan's rule, `CLICK_SLOP_PX` in snapGeometry.ts, so a nudge while clicking a lamp does not throw
- *  the selection away). */
-const CLICK_SLOP_PX = 6;
 /** A zone's grip is a 10 px mark taken anywhere within a 32 px target, as the plan's. */
 const GRIP_HIT_PX = 16;
 const DRAW_TIMINGS_KEPT = 600;
 
 /** The renderer, camera and controls live as long as the view; a room-map change swaps only the
  *  scene. Throws when no WebGL context can be had. */
-function openRoomView(
-  firstHost: HTMLElement,
-  onFail: (error: unknown) => void,
-  onPick: (objectId: string | null) => void,
-  onMovePiece: MovePiece | null,
-  onHover: (objectId: string | null, clientX: number, clientY: number) => void = () => {},
-  onDrawn: () => void = () => {},
-  onZone: ZoneEdit | null = null,
-  snapping: () => Snapping = () => NO_SNAPPING,
-  /** Whether the face on screen moves pieces; a parked view changes faces, so it is asked, not built in. */
-  carries: () => boolean = () => false,
-): RoomView {
+function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
   let host = firstHost;
   const options: SpikeOptions = window.__roomViewSpikeOptions ?? {};
   const started = performance.now();
@@ -287,13 +272,16 @@ function openRoomView(
     orbit.maxZoom = 8;
     orbit.enableDamping = !prefersReducedMotion();
 
-    const placeCamera = (current: RoomScene, azimuth: number) => {
+    const cornerAt = (current: RoomScene, azimuth: number) => {
       const distance = current.radius * 4;
-      camera.position.set(
+      return new Vector3(
         current.target.x + distance * Math.sin(POLAR) * Math.sin(azimuth),
         current.target.y + distance * Math.cos(POLAR),
         current.target.z + distance * Math.sin(POLAR) * Math.cos(azimuth),
       );
+    };
+    const placeCamera = (current: RoomScene, azimuth: number) => {
+      camera.position.copy(cornerAt(current, azimuth));
       camera.lookAt(current.target);
     };
     const direction = new Vector3();
@@ -330,7 +318,7 @@ function openRoomView(
         timings.firstFrameAt = now;
         timings.firstFrameMs = now - started;
         host.setAttribute("data-ready", "");
-        onDrawn();
+        handlers.drawn();
       }
       // The last few hundred: a view left open for hours grew this by a number a frame.
       if (timings.draws.push(now - t0) > DRAW_TIMINGS_KEPT) timings.draws.shift();
@@ -497,7 +485,7 @@ function openRoomView(
     const zoneUnder = (clientX: number, clientY: number) => {
       const id = zoneMarks?.held;
       const zone = id && builtConfig ? builtConfig.zones.find((z) => z.id === id) : undefined;
-      if (!onZone || !room || !zone || !builtConfig) return null;
+      if (!room || !zone || !builtConfig) return null;
       const { widthMeters, depthMeters } = builtConfig.dimensions;
       const rect = zoneRect(zone, widthMeters, depthMeters);
       const ray = rayAt(clientX, clientY);
@@ -521,7 +509,7 @@ function openRoomView(
       canvas.style.cursor = "";
       const changed = commit && z.moved && (!sameRect(z.rect, z.origin.rect) || Math.abs(z.centerZ - z.origin.centerZ) > 1e-6);
       // Landed, its whole box stays where it was let go until the room is rebuilt with it there.
-      const landed = changed && onZone?.change(z.id, z.rect, z.handle !== null, z.centerZ) === true;
+      const landed = changed && handlers.changeZone(z.id, z.rect, z.handle !== null, z.centerZ);
       if (!landed && room?.holdZone(z.id, null)) request();
       return z.moved;
     };
@@ -584,8 +572,8 @@ function openRoomView(
       "pointerdown",
       (event) => {
         press = event.button === 0 ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
-        onHover(null, 0, 0);
-        if (!press || !room || (!onMovePiece && !onZone)) return;
+        handlers.hover(null, 0, 0);
+        if (!press || !room) return;
         endMorph();
         settleNow();
         if (!room) return;
@@ -608,7 +596,7 @@ function openRoomView(
           canvas.setPointerCapture(event.pointerId);
           return;
         }
-        if (!onMovePiece || !carries()) return;
+        if (!handlers.carries()) return;
         const ray = rayAt(event.clientX, event.clientY);
         // The selected one is carried when the press lands on it, even behind something nearer:
         // the TV's backlight strip covers the TV and took every press on it.
@@ -680,8 +668,8 @@ function openRoomView(
         if (!carry && !press && room) {
           const ray = rayAt(event.clientX, event.clientY);
           const lit = room.pickables.filter((p) => p.kind === "light" || p.kind === "tv");
-          onHover(pickObject(ray, lit, lightPickHalf(pixelsPerMetre)), event.clientX, event.clientY);
-          if (!onMovePiece || !carries()) return;
+          handlers.hover(pickObject(ray, lit, lightPickHalf(pixelsPerMetre)), event.clientX, event.clientY);
+          if (!handlers.carries()) return;
           // The selected piece says it can be picked up; nothing else changes the cursor.
           const mine = room.pickables.find((p) => p.id === selected);
           const over = mine !== undefined && pickObject(ray, [mine], lightPickHalf(pixelsPerMetre)) === mine.id;
@@ -774,7 +762,7 @@ function openRoomView(
     };
     const snapCarry = (c: NonNullable<typeof carry>, free: boolean): { guides: SnapGuide[]; mirror: boolean } => {
       const cfg = builtConfig;
-      if (!cfg || free || !snapping().on) {
+      if (!cfg || free || !handlers.snapping().on) {
         c.hold = {};
         return { guides: [], mirror: false };
       }
@@ -804,7 +792,7 @@ function openRoomView(
     };
     const showCarry = (c: NonNullable<typeof carry>) => {
       const landing = seatCarry(c);
-      const tag = [c.snapped.mirror ? snapping().symmetric : null, landing !== null ? snapping().seat(landing) : null].filter(Boolean).join(" · ");
+      const tag = [c.snapped.mirror ? handlers.snapping().symmetric : null, landing !== null ? handlers.snapping().seat(landing) : null].filter(Boolean).join(" · ");
       c.guides?.show(c.snapped.guides, c.kind === "light" ? c.ghost.position.y : 0.01, tag ? { text: tag, x: c.ghost.position.x, z: c.ghost.position.z } : null);
     };
     // A Hue light lands on what is under it (`seatMovedLight`): the ghost stands at that height before
@@ -876,7 +864,7 @@ function openRoomView(
       // Landed, it stays where it was let go until the scene is rebuilt from the landed room; a
       // landing refused, or Esc, puts it back.
       const raised = c.rise !== 0 ? { rise: c.rise, centreY: c.fromY + c.rise } : undefined;
-      const landed = commit && c.moved && onMovePiece?.(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, c.lifted?.riders ?? [], raised) === true;
+      const landed = commit && c.moved && handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, c.lifted?.riders ?? [], raised);
       // Still lifted where it was let go: the landed room must be built, not read as a slide of it.
       if (landed && c.lifted) builtConfig = null;
       if (c.lifted && !landed) {
@@ -895,19 +883,17 @@ function openRoomView(
         if (dropZone(true) || drop(true)) return;
         if (!start || start.id !== event.pointerId || !room) return;
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_SLOP_PX) return;
-        const rect = canvas.getBoundingClientRect();
-        pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-        raycaster.setFromCamera(pointer, camera);
-        const hit = pickObject(raycaster.ray, room.pickables, lightPickHalf(pixelsPerMetre));
+        const ray = rayAt(event.clientX, event.clientY);
+        const hit = pickObject(ray, room.pickables, lightPickHalf(pixelsPerMetre));
         // Under everything: a zone is picked where the press found only its floor.
-        const floorAt = hit === null && onZone ? groundAt(raycaster.ray) : null;
+        const floorAt = hit === null ? groundAt(ray) : null;
         const zoneId = floorAt && builtConfig ? zoneAtFloor(floorAt, builtConfig.zones, zoneMarks, builtConfig.dimensions) : null;
-        if (zoneId && onZone) onZone.pick(zoneId);
-        else onPick(hit);
+        if (zoneId) handlers.pickZone(zoneId);
+        else handlers.pick(hit);
       },
       { signal: listening.signal },
     );
-    canvas.addEventListener("pointerleave", () => onHover(null, 0, 0), { signal: listening.signal });
+    canvas.addEventListener("pointerleave", () => handlers.hover(null, 0, 0), { signal: listening.signal });
     canvas.addEventListener(
       "pointercancel",
       () => {
@@ -922,9 +908,7 @@ function openRoomView(
       "dblclick",
       (event) => {
         if (!room) return;
-        const rect = canvas.getBoundingClientRect();
-        pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-        raycaster.setFromCamera(pointer, camera);
+        rayAt(event.clientX, event.clientY);
         const hit = firstSurfaceHit(raycaster.intersectObject(room.scene, true));
         if (!hit) return;
         const shift = hit.point.clone().sub(orbit.target);
@@ -1005,7 +989,7 @@ function openRoomView(
       try {
         if (shownConfig && shownFamilies) build(shownConfig, shownFamilies);
       } catch (error) {
-        onFail(error);
+        handlers.fail(error);
       }
     };
     const show = (config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morphing = false) => {
@@ -1071,7 +1055,7 @@ function openRoomView(
         replaced.push(room.scene);
       }
       room = buildRoomScene(config, { shadows, lambert: options.lambert ?? false, coldKey: options.coldKey, lampFamilies });
-      room.showThrows(carries());
+      room.showThrows(handlers.carries());
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
       if (first || roomKey(config) !== shownRoom) orbit.target.copy(room.target);
@@ -1139,7 +1123,7 @@ function openRoomView(
         fit();
         timings.openMs = performance.now() - started;
       };
-      begin(room).catch(onFail);
+      begin(room).catch((error: unknown) => handlers.fail(error));
     };
 
     window.__roomViewSpikeBench = (n: number) => {
@@ -1359,14 +1343,7 @@ function openRoomView(
       camera(kind) {
         if (!room) return;
         if (kind === "reset") {
-          const distance = room.radius * 4;
-          const azimuth = Math.PI / 4;
-          const position = new Vector3(
-            room.target.x + distance * Math.sin(POLAR) * Math.sin(azimuth),
-            room.target.y + distance * Math.cos(POLAR),
-            room.target.z + distance * Math.sin(POLAR) * Math.cos(azimuth),
-          );
-          moveCamera({ zoom: 1, target: room.target.clone(), position });
+          moveCamera({ zoom: 1, target: room.target.clone(), position: cornerAt(room, Math.PI / 4) });
           return;
         }
         const factor = kind === "in" ? ZOOM_STEP : 1 / ZOOM_STEP;
@@ -1394,7 +1371,7 @@ function openRoomView(
         try {
           show(config, lampFamilies, morphing);
         } catch (error) {
-          onFail(error);
+          handlers.fail(error);
         }
       },
       ready: () => ready,
@@ -1403,7 +1380,7 @@ function openRoomView(
         press = null;
         drop(false);
         dropZone(false);
-        onHover(null, 0, 0);
+        handlers.hover(null, 0, 0);
         observer?.disconnect();
         if (frame !== 0) cancelAnimationFrame(frame);
         frame = 0;
@@ -1415,10 +1392,10 @@ function openRoomView(
         away = false;
         host = next;
         host.appendChild(renderer.domElement);
-        room?.showThrows(carries());
+        room?.showThrows(handlers.carries());
         if (ready) {
           host.setAttribute("data-ready", "");
-          onDrawn();
+          handlers.drawn();
         }
         observer?.disconnect();
         observer = new ResizeObserver(fit);
@@ -1452,6 +1429,8 @@ export interface ZoneEdit {
   change(zoneId: string, rect: ZoneRect, resized: boolean, centerZ: number): boolean;
 }
 
+/** What the face on screen answers with. A parked view is handed the next face's, so each is read off
+ *  this object when called, never kept. */
 interface Handlers {
   fail: (error: unknown) => void;
   pick: (objectId: string | null) => void;
@@ -1461,6 +1440,7 @@ interface Handlers {
   hover: (objectId: string | null, clientX: number, clientY: number) => void;
   drawn: () => void;
   snapping: () => Snapping;
+  /** Whether this face moves pieces. */
   carries: () => boolean;
 }
 const IDLE: Handlers = {
@@ -1518,26 +1498,7 @@ function unpark(host: HTMLElement, handlers: Handlers): { view: RoomView; handle
   return kept;
 }
 
-export default function RoomView3D({
-  config,
-  lampFamilies = NO_FAMILIES,
-  label,
-  selectedId = null,
-  zones = null,
-  bottomInset = 0,
-  topInset = 0,
-  cameraCommand,
-  mood,
-  onPick,
-  onHover,
-  onMovePiece,
-  onPickZone,
-  onChangeZone,
-  onFail,
-  onDrawn,
-  dropRef,
-  morphKey,
-}: {
+export interface RoomView3DProps {
   config: RoomMapConfig;
   /** Each Hue channel's fixture, by channel index; absent ones draw as bulbs. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
@@ -1568,7 +1529,28 @@ export default function RoomView3D({
   dropRef?: MutableRefObject<RoomDropTarget | null>;
   /** Changed with a room it should become piece by piece, as a template does. */
   morphKey?: number;
-}) {
+}
+
+export default function RoomView3D({
+  config,
+  lampFamilies = NO_FAMILIES,
+  label,
+  selectedId = null,
+  zones = null,
+  bottomInset = 0,
+  topInset = 0,
+  cameraCommand,
+  mood,
+  onPick,
+  onHover,
+  onMovePiece,
+  onPickZone,
+  onChangeZone,
+  onFail,
+  onDrawn,
+  dropRef,
+  morphKey,
+}: RoomView3DProps) {
   const shownMorph = useRef(morphKey);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<RoomView | null>(null);
@@ -1620,18 +1602,7 @@ export default function RoomView3D({
     if (!kept) {
       const handlers = { ...mine };
       try {
-        const view = openRoomView(
-          host,
-          (error) => handlers.fail(error),
-          (objectId) => handlers.pick(objectId),
-          (objectId, x, z, turn, riders, raised) => handlers.move(objectId, x, z, turn, riders, raised),
-          (objectId, x, y) => handlers.hover(objectId, x, y),
-          () => handlers.drawn(),
-          { pick: (zoneId) => handlers.pickZone(zoneId), change: (zoneId, rect, resized, centerZ) => handlers.changeZone(zoneId, rect, resized, centerZ) },
-          () => handlers.snapping(),
-          () => handlers.carries(),
-        );
-        kept = { view, handlers };
+        kept = { view: openRoomView(host, handlers), handlers };
       } catch (error) {
         mine.fail(error);
         return;
