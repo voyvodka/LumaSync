@@ -48,23 +48,28 @@ interface SelectionFrameProps {
   /** What the frame names, upright whatever the piece's rotation. */
   label?: string;
   editable: boolean;
+  /** Which resize handles are drawn. */
+  handles?: readonly FrameHandle[];
+  /** 32 px targets reaching out from the frame, for a piece too thin to share them with its body. */
+  outwardTargets?: boolean;
   /** The plan's zoom: the handles keep their size on screen. */
   zoom: number;
   onResizeStart: (handle: FrameHandle) => void;
   /** The pointer's travel since the press, in screen pixels. */
   onResizeMove: (handle: FrameHandle, dx: number, dy: number, keepRatio: boolean) => void;
   onResizeEnd: () => void;
-  onRotateStart: () => void;
-  onRotateMove: (rotation: number) => void;
-  onRotateEnd: () => void;
+  /** Without all three the piece does not turn, and the frame has no knob. */
+  onRotateStart?: () => void;
+  onRotateMove?: (rotation: number) => void;
+  onRotateEnd?: () => void;
   /** Esc, a cancelled pointer or the frame going away mid-gesture: the piece goes back as it was. */
   onCancel: () => void;
 }
 
 /**
  * The selected piece's frame, drawn in the plan's top layer so a rug under a sofa keeps its handles:
- * eight handles that grow it from a side or a corner, and a knob at its front that turns it in 15°
- * steps (⇧ for any angle) and says which way it faces.
+ * handles that grow it from a side or a corner, and for a piece that turns a knob at its front that
+ * does so in 15° steps (⇧ for any angle) and says which way it faces.
  */
 export function SelectionFrame({
   left,
@@ -74,6 +79,8 @@ export function SelectionFrame({
   rotation,
   label,
   editable,
+  handles = FRAME_HANDLES,
+  outwardTargets = false,
   zoom,
   onResizeStart,
   onResizeMove,
@@ -105,7 +112,7 @@ export function SelectionFrame({
     event.currentTarget.setPointerCapture?.(event.pointerId);
     press.current = { kind, handle, x: event.clientX, y: event.clientY, moved: false };
     if (kind === "resize" && handle) onResizeStart(handle);
-    else onRotateStart();
+    else onRotateStart?.();
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const p = press.current;
@@ -119,7 +126,7 @@ export function SelectionFrame({
     }
     const rect = frameRef.current?.getBoundingClientRect();
     if (!rect) return;
-    onRotateMove(rotationToward(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2), event.shiftKey));
+    onRotateMove?.(rotationToward(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2), event.shiftKey));
   };
   const end = () => {
     const p = press.current;
@@ -127,7 +134,7 @@ export function SelectionFrame({
     press.current = null;
     if (!p.moved) return;
     if (p.kind === "resize") onResizeEnd();
-    else onRotateEnd();
+    else onRotateEnd?.();
   };
 
   const scale = 1 / zoom;
@@ -139,7 +146,7 @@ export function SelectionFrame({
     <>
       <div
         ref={frameRef}
-        className={cx(styles.frame, !editable && styles.locked)}
+        className={cx(styles.frame, !editable && styles.locked, outwardTargets && styles.outward)}
         style={{
           left,
           top,
@@ -152,25 +159,29 @@ export function SelectionFrame({
       >
         {editable ? (
           <>
-            <span className={styles.stem} aria-hidden="true" />
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              className={styles.knob}
-              title={t("roomMap:frame.rotate")}
-              data-testid="frame-rotate"
-              onPointerDown={(event) => begin(event, "rotate")}
-              onPointerMove={move}
-              onPointerUp={end}
-              onPointerCancel={cancel}
-              onLostPointerCapture={end}
-            >
-              <svg viewBox="0 0 12 12" aria-hidden="true">
-                <path d="M6 2.5 9 6.5H3Z" fill="currentColor" />
-              </svg>
-            </button>
-            {FRAME_HANDLES.map((handle) => (
+            {onRotateMove ? (
+              <>
+                <span className={styles.stem} aria-hidden="true" />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className={styles.knob}
+                  title={t("roomMap:frame.rotate")}
+                  data-testid="frame-rotate"
+                  onPointerDown={(event) => begin(event, "rotate")}
+                  onPointerMove={move}
+                  onPointerUp={end}
+                  onPointerCancel={cancel}
+                  onLostPointerCapture={end}
+                >
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M6 2.5 9 6.5H3Z" fill="currentColor" />
+                  </svg>
+                </button>
+              </>
+            ) : null}
+            {handles.map((handle) => (
               <span
                 key={handle}
                 className={cx(styles.handle, styles[handle])}
