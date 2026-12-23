@@ -27,6 +27,7 @@ import {
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
+import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
@@ -102,6 +103,8 @@ import { SnapGuideOverlay } from "./SnapGuideOverlay";
 import { ZoneDrawLayer } from "./ZoneDrawLayer";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+/** Past the object menu's exit. */
+const MENU_EXIT_MS = 200;
 
 export interface RoomMapEditorProps {
   /** The map, its history and its Hue area, owned by the surface so they outlive this face. */
@@ -652,6 +655,7 @@ export function RoomMapEditor({
     [apply, docConfig.dimensions],
   );
 
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
       // A right-click in a popover reaches here through the React tree from its portal; only the
@@ -668,9 +672,12 @@ export function RoomMapEditor({
     [selectedId],
   );
 
-  const getContextMenuActions = useCallback((): ContextMenuAction[] => {
-    if (!contextMenu) return [];
-    const id = contextMenu.targetId;
+  // The menu as last opened: it settles out with its items after a pick or a press elsewhere.
+  const lastMenu = useRef(contextMenu);
+  if (contextMenu !== null) lastMenu.current = contextMenu;
+  const menuPresence = usePresence(contextMenu !== null, MENU_EXIT_MS);
+
+  const contextMenuActions = (id: string): ContextMenuAction[] => {
     const actions: ContextMenuAction[] = [];
 
     const parsed = parseObjectId(id);
@@ -704,7 +711,7 @@ export function RoomMapEditor({
     }
 
     return actions;
-  }, [contextMenu, t, handleDuplicate, handleRotate, deleteById, select]);
+  };
 
   // Inline closures: the dock is not memoised, and each reads the saved room now, never a preview.
   const inspectorActions: InspectorActions = {
@@ -1175,8 +1182,14 @@ export function RoomMapEditor({
         />
       </div>
 
-      {contextMenu && (
-        <ContextMenu x={contextMenu.x} y={contextMenu.y} actions={getContextMenuActions()} onClose={() => setContextMenu(null)} />
+      {menuPresence.mounted && lastMenu.current && (
+        <ContextMenu
+          x={lastMenu.current.x}
+          y={lastMenu.current.y}
+          actions={contextMenuActions(lastMenu.current.targetId)}
+          onClose={closeContextMenu}
+          leaving={menuPresence.leaving}
+        />
       )}
     </div>
   );
