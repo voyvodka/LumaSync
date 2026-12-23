@@ -21,7 +21,7 @@ use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
-use super::strip_set::{strips_from, StripSpec};
+use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
@@ -71,6 +71,7 @@ pub(super) struct Outgoing {
 /// draws per strip, and a WLED device beside another is left for when it can be switched off.
 fn planned_extras(
     owner: &LightingRuntimeOwner,
+    strips: &StripSet,
     next: &LightingModeConfig,
     plan: Option<&UsbOutputPlan>,
     is_test: bool,
@@ -83,7 +84,7 @@ fn planned_extras(
     if !fans_out {
         return Vec::new();
     }
-    let set = owner.strips.for_plan(plan);
+    let set = strips.for_plan(plan);
     let fan = set.fan_out();
     fan.others
         .iter()
@@ -115,6 +116,21 @@ fn planned_extras(
             Some((spec, record))
         })
         .collect()
+}
+
+/// The running mode writes the strips an apply of it on `strips` would: the same one for itself,
+/// and the same ones beside it with the same setup. A mode that drives none reads none.
+pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) -> bool {
+    let Some(running) = owner.active_usb_plan.as_ref() else {
+        return true;
+    };
+    let plan = strips.primary().cloned().map(UsbOutputPlan::from);
+    let is_test = owner.preview.active_test_pattern.is_some();
+    plan.as_ref() == Some(running)
+        && planned_extras(owner, strips, &owner.active_mode, plan.as_ref(), is_test)
+            .iter()
+            .map(|(_, record)| record)
+            .eq(owner.requested_extras.iter())
 }
 
 /// Records the serial ports a run now holds, releasing every previous port it no longer uses
@@ -420,7 +436,13 @@ fn apply_mode_change_inner(
     let next_usb_plan = usb_plan.clone().filter(|_| needs_usb);
     // The strips the next run would drive beside the mode's; a retune keeps the running worker
     // only when they are the ones it was asked for, in the same order.
-    let next_extras = planned_extras(owner, &normalized_next, next_usb_plan.as_ref(), is_test);
+    let next_extras = planned_extras(
+        owner,
+        &owner.strips,
+        &normalized_next,
+        next_usb_plan.as_ref(),
+        is_test,
+    );
     let worker_kind = matches!(
         normalized_next.kind,
         LightingModeKind::Ambilight | LightingModeKind::Effect

@@ -397,7 +397,10 @@ restores the mode from the saved settings — and does nothing while Off.
   not drive the strip (`calibration_is_current`).
 - The strips are one key, `ledStrips`, so a save of it is named by what it changed on the primary
   strip — the layout as `ledCalibration`, the hardware as the three keys above — and a layout-only
-  save keeps this fast path. A transport change names nothing, as a saved port never did.
+  save keeps this fast path. A change to any other strip's switch, layout or hardware is named
+  `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
+  strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
+  edited without a restart. A transport change names nothing, as a saved port never did.
 - A saved `lastHueAreaId` that differs from the live stream's area moves the stream (phase 1 above).
   A move the new area refuses leaves Hue out with its reason and keeps the rest running; a Hue-only
   mode with nowhere left to run ends.

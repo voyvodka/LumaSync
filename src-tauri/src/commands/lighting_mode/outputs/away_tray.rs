@@ -115,11 +115,13 @@ pub fn note_settings_saved<'k, R: Runtime>(
     if read.is_empty() {
         return;
     }
-    if read.iter().any(|key| *key != "ledCalibration") {
-        state
-            .outputs
-            .settings_beyond_calibration
-            .store(true, Ordering::SeqCst);
+    for key in &read {
+        let named = match *key {
+            "ledCalibration" => continue,
+            OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
+            _ => &state.outputs.settings_beyond_strips,
+        };
+        named.store(true, Ordering::SeqCst);
     }
     let generation = state
         .outputs
@@ -139,9 +141,16 @@ pub fn note_settings_saved<'k, R: Runtime>(
         // Read here, not in the save: that runs under the shell-state lock.
         let beyond = state
             .outputs
-            .settings_beyond_calibration
+            .settings_beyond_strips
             .swap(false, Ordering::SeqCst);
-        if !beyond && calibration_is_current(&app) {
+        let others = state
+            .outputs
+            .other_strips_changed
+            .swap(false, Ordering::SeqCst);
+        if !beyond
+            && calibration_is_current(&app)
+            && (!others || blocking(&app, strips_are_current).await.unwrap_or(false))
+        {
             return;
         }
         match refresh_running_with(&app).await {
@@ -159,6 +168,19 @@ pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
     !running_targets(&running).contains(&OutputTarget::Usb)
         || running.led_calibration
             == shell_state::persisted(app).and_then(|state| state.led_calibration())
+}
+
+/// The running mode drives the strips the saved setup asks for, each as it is
+/// saved. A strip that is not connected, or that the mode would leave out, is
+/// saved without restarting anything.
+fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    let strips = strips_from(
+        &app.state::<LocalOutputRegistry>(),
+        shell_state::persisted(app).as_ref(),
+    )?;
+    let state = app.state::<LightingRuntimeState>();
+    let owner = state.lock_owner_recovered();
+    Ok(drives_strips_of(&owner, &strips))
 }
 
 /// The tray's mode check group. It runs the transaction from Rust, so it works
