@@ -153,41 +153,14 @@ jobs:
           fi
           echo "Introduced by ${MERGED} merged pull request(s)."
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          bun-version: 1.5.0
-
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      # See ci.yml. Also what `rustup target add` below adds the macOS targets
-      # to, so it has to exist before that step.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # Mirror ci.yml so the release matrix can re-use the per-OS cache
-          # the CI job populated against the same Cargo.lock. v1.6: busted
-          # alongside ci.yml for the Xcode-26 rebuild of the upgraded deps.
-          prefix-key: v1.6-rust-cache
+          # ci.yml's key, so macOS and Windows can restore what CI saved on main.
+          # The 22.04 Linux build has a cache of its own.
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri bundle + xcap (X11 capture)
@@ -217,21 +190,6 @@ jobs:
       - name: Install macOS universal targets
         if: matrix.os == 'macos-latest'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        if: matrix.os == 'macos-latest'
-        run: |
-          # See ci.yml: screencapturekit 8 -> apple-metal 0.8.8 needs the
-          # macOS 26 SDK at compile time (Metal 4 sampler APIs behind an
-          # `#available(macOS 26.0, *)` guard). Select the newest installed
-          # Xcode so the universal release build links the correct SDK; the
-          # availability guard keeps the binary runnable on older macOS.
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
@@ -272,9 +230,9 @@ jobs:
         if: runner.os == 'Linux'
         run: bun run test
 
-      # The two members of `check:all` the release was missing. check:i18n is the
-      # ratchet for an orphaned translation key — exactly what a release must not
-      # carry — and it can only be caught here, since a tag push runs no CI.
+      # check:i18n is the ratchet for an orphaned translation key — exactly what a
+      # release must not carry — and a tag push runs no CI. Which other members of
+      # `check:all` run here: docs/architecture/build-and-release.md.
       - name: E2E type check (Linux only)
         if: runner.os == 'Linux'
         run: bun run typecheck:e2e

@@ -19,12 +19,13 @@ use super::sampling::{
 };
 use super::smoothing::{alpha_for_interval, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
+use super::test_support::{PushSource, ServesOnce};
 use super::usb_output::UsbOutputPlan;
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::*;
 use crate::commands::ambilight_capture::{
     detect_black_borders, AmbilightCaptureError, AmbilightFrameSource, BlackBorderInsets,
-    CapturedFrame, BLACK_BORDER_THRESHOLD,
+    CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD,
 };
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueRgb, HueScreenRegion};
@@ -1029,7 +1030,7 @@ fn a_frame_is_analysed_once_however_often_the_worker_looks() {
 /// worker sleeping a fixed interval and re-reading the slot.
 #[test]
 fn a_published_frame_wakes_a_waiting_reader_at_once() {
-    let latest = crate::commands::ambilight_capture::LatestFrame::new();
+    let latest = LatestFrame::new();
     latest.publish(CapturedFrame::new(1, 1, vec![[0, 0, 0]]));
     let seen = latest.latest().expect("frame").seq;
     assert!(
@@ -1050,6 +1051,89 @@ fn a_published_frame_wakes_a_waiting_reader_at_once() {
     );
     handle.join().expect("publisher");
     assert_eq!(latest.latest().expect("frame").pixels_rgb, vec![[9, 9, 9]]);
+}
+
+#[test]
+fn a_failed_slot_stays_failed_and_never_wakes_its_reader() {
+    let latest = LatestFrame::new();
+    let gone = AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
+    latest.fail(gone.clone());
+    latest.fail(AmbilightCaptureError::FrameUnavailable);
+    // A frame that was still in flight when the capture stopped.
+    latest.publish(CapturedFrame::new(1, 1, vec![[9, 9, 9]]));
+
+    assert_eq!(latest.latest(), Err(gone), "the first reason holds");
+    let started = Instant::now();
+    assert!(!latest.wait_newer(0, Duration::from_millis(20)));
+    assert!(
+        started.elapsed() >= Duration::from_millis(20),
+        "a worker waiting on a failed slot would spin"
+    );
+}
+
+/// A display unplugged under ScreenCaptureKit or WGC: no frame comes any more,
+/// so nothing but the slot can tell the worker. The error is recorded again
+/// and again, since it counts as ongoing only while it is recent.
+#[test]
+fn a_push_capture_that_dies_mid_run_keeps_being_reported() {
+    let _watchdog = Watchdog::arm(
+        "a_push_capture_that_dies_mid_run_keeps_being_reported",
+        Duration::from_secs(60),
+    );
+    let _guard = WORKER_TEST_GUARD
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let telemetry = SharedRuntimeTelemetry::default();
+    let source = PushSource::holding(scene_frame(FRAME_W, FRAME_H, 0));
+    let slot = Arc::clone(&source.slot);
+    let reads = Arc::clone(&source.reads);
+    let runtime = start_ambilight_worker(
+        LedOutputBridge::from_sender(Arc::new(NullSender)),
+        vec![StripSpec {
+            plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
+            layout: Some(strip_164()),
+            profile: FirmwareProfile::LumaSyncV1,
+            chip: LedChipType::Ws2812bGrb,
+            correction: color_correction(),
+            color_order: None,
+        }],
+        live_settings(),
+        Box::new(source),
+        Arc::clone(&telemetry),
+        None,
+        None,
+        None,
+        RoomGeometryLive::new(None),
+        WorkerPacing::live(Duration::from_millis(33)),
+    )
+    .expect("worker starts");
+
+    let reads_before = reads.load(Ordering::SeqCst);
+    let failed_at = Instant::now();
+    slot.fail(AmbilightCaptureError::InvalidFrame(
+        "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+    ));
+    // Longer than an error counts as ongoing after it was last recorded.
+    thread::sleep(Duration::from_millis(4_200));
+    let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry");
+    let failed_for = failed_at.elapsed();
+    let failed_reads = reads.load(Ordering::SeqCst) - reads_before;
+    runtime.stop();
+
+    assert_eq!(
+        snapshot.last_capture_error_code.as_deref(),
+        Some("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND")
+    );
+    assert!(
+        snapshot.last_capture_error_at_secs <= Some(1),
+        "the outage read as over: {:?}",
+        snapshot.last_capture_error_at_secs
+    );
+    let most = failed_for.as_millis() as usize / 400 + 2;
+    assert!(
+        (3..=most).contains(&failed_reads),
+        "{failed_reads} reads of a failed source in {failed_for:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2066,29 +2150,12 @@ fn a_steady_effect_step_allocates_nothing() {
     }
 }
 
-/// Hands out one frame for the warm-up, then panics inside the worker's loop.
-struct PanickingFrameSource {
-    frame: Arc<CapturedFrame>,
-    served: bool,
-}
-
-impl AmbilightFrameSource for PanickingFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        if self.served {
-            panic!("frame source broke mid-run");
-        }
-        self.served = true;
-        Ok(Arc::clone(&self.frame))
-    }
-}
-
 #[test]
 fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
     let _guard = WORKER_TEST_GUARD
         .lock()
         .unwrap_or_else(|err| err.into_inner());
     let before = ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst);
-    let frames = scene_frames(FRAME_W, FRAME_H, 1);
     let live = live_settings();
     let room = RoomGeometryLive::new(None);
     let served = Arc::new(AtomicU32::new(0));
@@ -2103,10 +2170,9 @@ fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
             color_order: None,
         }],
         Arc::clone(&live),
-        Box::new(PanickingFrameSource {
-            frame: Arc::clone(&frames[0]),
-            served: false,
-        }),
+        Box::new(ServesOnce::new(scene_frame(FRAME_W, FRAME_H, 0), || {
+            panic!("frame source broke mid-run")
+        })),
         SharedRuntimeTelemetry::default(),
         None,
         None,

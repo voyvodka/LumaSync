@@ -49,59 +49,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
 
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
           components: rustfmt, clippy
-
-      # rust-toolchain.toml pins the exact version cargo runs under; install it
-      # (with its rustfmt and clippy) up front rather than on first cargo call.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        if: runner.os == 'macOS'
-        run: |
-          # screencapturekit 8 pulls apple-metal 0.8.8, whose Swift bridge
-          # references Metal 4 sampler APIs guarded by `if #available(macOS
-          # 26.0, *)`. Swift still needs those symbols defined at COMPILE time,
-          # i.e. the macOS 26 SDK. The macos-15 runner ships Xcode 26.x but
-          # defaults to Xcode 16.4 (no macOS 26 SDK), so select the newest
-          # installed Xcode explicitly. The availability guard keeps the built
-          # binary runnable on older macOS.
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # v1.6: busted to force a cold rebuild of the upgraded Rust deps
-          # (screencapturekit 8 / keyring 4 / tauri 2.11.3) under Xcode 26.
-          prefix-key: v1.6-rust-cache
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri + xcap (X11 capture)
@@ -279,8 +233,8 @@ jobs:
   # required status check: branch protection pins the four `verify`/`Analyze`
   # contexts by name, and this job must never collide with one of those names
   # (renaming a job renames its context and can deadlock every PR — see
-  # ls-project-bugs, "branch protection deadlock"). Runs on a GitHub-hosted
-  # runner precisely so it never drives a machine someone is using — unlike a
+  # docs/architecture/build-and-release.md). Runs on a GitHub-hosted runner
+  # precisely so it never drives a machine someone is using — unlike a
   # maintainer's desktop, this window can never be occluded by other work, and
   # `shell-state.json` here is always the runner's own fresh file, never a
   # shared one (docs/architecture/testing-and-verification.md).
@@ -295,43 +249,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt, clippy
-
-      # rust-toolchain.toml pins the exact version cargo runs under; install it
-      # up front rather than on first cargo call.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        run: |
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
 
       # Own shared-key, deliberately distinct from the `verify` job's
       # `macos-latest` key: `e2e:build` compiles with `--features e2e` (the
@@ -339,11 +258,10 @@ jobs:
       # plain debug build. Sharing a key would race two jobs writing the same
       # cache entry in one workflow run and buys nothing — the two builds
       # barely overlap in object files.
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          workspaces: src-tauri
-          prefix-key: v1.6-rust-cache
+          components: rustfmt, clippy
           shared-key: macos-latest-e2e
 
       - name: Install frontend dependencies

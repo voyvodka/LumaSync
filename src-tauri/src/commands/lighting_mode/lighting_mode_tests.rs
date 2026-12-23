@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::strips_from;
+use super::test_support::ServesOnce;
 use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
@@ -83,37 +84,19 @@ fn shared_telemetry() -> SharedRuntimeTelemetry {
     SharedRuntimeTelemetry::default()
 }
 
-/// Warms up once, then fails forever — the display-unplugged-mid-stream
-/// shape. The first frame must succeed or `start_ambilight_worker` never
-/// gets past its warm-up retry loop and no worker exists to observe.
-struct FailsAfterFirstFrameSource {
-    frame: CapturedFrame,
-    served: std::sync::atomic::AtomicBool,
-}
-
-impl AmbilightFrameSource for FailsAfterFirstFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        if self.served.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ));
-        }
-        Ok(Arc::new(self.frame.clone()))
-    }
-}
-
+/// A pull source whose display is unplugged mid-stream.
 fn owner_that_fails_after_first_frame() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FailsAfterFirstFrameSource {
-                frame: CapturedFrame::new(
+            Ok(Box::new(ServesOnce::new(
+                CapturedFrame::new(
                     2,
                     2,
                     vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
                 ),
-                served: std::sync::atomic::AtomicBool::new(false),
-            }))
+                || AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+            )))
         }),
         ..Default::default()
     }
@@ -1154,14 +1137,10 @@ fn a_solid_colour_follows_hue_into_the_next_stream() {
     let mut owner = owner_with_fake_sender();
     let applied = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        Some(Arc::clone(&slot)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
     assert_eq!(applied.status.code, "SOLID_MODE_APPLIED");
 
@@ -1182,14 +1161,10 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
     let mut owner = owner_with_fake_sender();
     let _ = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        Some(Arc::clone(&slot)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
     let tuning = TuningCell::default();
     let accepting = Accepting::Solid {
@@ -1236,14 +1211,10 @@ fn a_solid_colour_does_not_outlive_the_mode() {
         ] {
             let _ = apply_mode_change(
                 &mut owner,
-                mode,
-                true,
-                Some("COM-SOLID"),
-                None,
-                hue,
-                Some(shared_telemetry()),
-                None,
-                None,
+                ApplyRequest {
+                    hue_output: hue,
+                    ..ApplyRequest::on_port(mode, "COM-SOLID")
+                },
             );
         }
         assert_eq!(owner.active_mode.targets, next.targets);
