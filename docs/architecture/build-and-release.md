@@ -240,7 +240,13 @@ tests. Only add or adjust tests for changed behaviour.
 renames its status context, and a required context that no job produces blocks every PR until an
 admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those four names.
+must never take one of those names.
+
+**`Frontend checks` is meant to be the fifth required check.** Vitest, the type checks and the contract
+checks ran inside the required Ubuntu job until they got a job of their own, so while branch protection
+does not list it, a PR with a red `Frontend checks` can merge. A context can only be required once
+`main` produces it, or every open PR waits for a check that never comes.
+`gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
 
 **CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
 `check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
@@ -315,7 +321,7 @@ review. The release job therefore asserts the tagged commit is contained in `mai
 introduced by a *merged* pull request. Provenance is checked rather than re-running the required
 contexts against the merge commit: `main`'s own run can be red for a reason that is not the commit's (a
 new advisory, a registry outage, no free runner) when its PR was fully green — requiring `success`
-there would block legitimate releases. A merged PR cannot exist without the four required checks having passed, which
+there would block legitimate releases. A merged PR cannot exist without the required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
 semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see

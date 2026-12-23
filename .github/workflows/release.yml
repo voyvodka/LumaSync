@@ -134,7 +134,7 @@ jobs:
       # that never saw a PR would build and publish. Provenance is asserted
       # rather than re-checking contexts here: main's own run can be red for a
       # reason that is not the commit's, while a merged PR cannot exist without
-      # the four required checks having passed.
+      # the required checks having passed.
       - name: Verify the tagged commit reached main through a pull request
         shell: bash
         env:

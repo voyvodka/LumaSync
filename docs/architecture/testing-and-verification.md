@@ -45,8 +45,8 @@ has to run this layer on a machine they are also using: a GitHub-hosted runner c
 by other work, and its `shell-state.json` is always a fresh file the job's own run created, never a
 maintainer's real one.
 
-It is **deliberately not a required check** — branch protection pins the four `Build and
-Check (<os>)` / `Analyze (javascript-typescript)` contexts by name, and this job must never take one
+It is **deliberately not a required check** — branch protection pins the `Build and
+Check (<os>)`, `Analyze (javascript-typescript)` and, once added, `Frontend checks` contexts by name, and this job must never take one
 of those names: renaming a workflow job renames its status context, and a required context that
 no job reports any more blocks every PR.
 
