@@ -558,11 +558,17 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
 - **A stop or a quit that lands during a start's readiness read stands.** The lighting transaction
   takes turns, but the quit does not wait for it, and the runtime does not rely on its caller for
   this. `open_stream` compares `HueRuntimeOwner::stops` with the count the start was let
-  in at, asks `is_closing`, and gives up if a stop landed or the app is quitting. A restart used to clear the stop it had missed: Off was
+  in at, asks `GiveUp` (the app is quitting, or a newer lighting request runs without Hue), and gives up on either. A restart used to clear the stop it had missed: Off was
   then followed by a stream that no mode fed and that held the bridge's streamer slot. Only a stop
   somebody asked for counts: a restart opens with a stop of its own, and counting that one made a
   restart cancel a start under way. While the app
   quits a restart does not even stop the old stream, since the quit's own stop waits for its sender.
+- **A start nobody wants any more stops short.** Each step before the build can wait seconds on the
+  bridge, so `GiveUp` is asked again before readiness, after the channel read, before and during the
+  switch-on and before the build, which activates the area. The start never writes the lights itself:
+  what it read, lamps it had just switched on included, is held as the session's snapshot
+  (`leave_to_the_next_stop`), because only the stop that follows knows whether they go back or off.
+  Once the stream is stored nothing asks; that stop takes it down like any other.
 - **A restart waits for the old sender before it reads readiness.** The bridge admits one streamer
   and the start gate reads any as foreign. The old sender may already hold the deactivate token, so
   the restart's own deactivate returns at once while that PUT is still on its way; a readiness read
@@ -737,7 +743,8 @@ and hands the stop a `HueLightsAfterStop`.
   of each lamp's own colour before the first frame.
 - **Not covered: a start that a stop overtook.** Such a start restores what it captured when it
   settles (`settle_abandoned_start`), since the stop that overtook it found nothing to act on. The
-  lighting transaction takes turns, so a user's Off cannot overtake a transaction's own start.
+  lighting transaction takes turns, so a user's Off never stops Hue under a transaction's own start;
+  it makes that start give up.
 
 **Forgetting a bridge removes everything the app keeps about it.** The card's Forget used to drop
 the selection in the window and nothing else: `lastHueBridge`, the area and the keychain pair

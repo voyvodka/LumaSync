@@ -32,6 +32,7 @@ use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, LightingRuntimeState,
 };
+use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
 use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -41,10 +42,12 @@ use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
+use crate::commands::wled_sink::WledSinkConfig;
 use crate::models::led_strips::OTHER_STRIPS_CHANGED;
 
 mod away_tray;
 mod boot;
+mod bridge_wait;
 mod lease;
 mod transaction;
 mod wled_off;
@@ -52,6 +55,7 @@ mod wled_off;
 // Every item keeps its `outputs::` path: the callers and the tests name them there.
 pub use away_tray::*;
 pub use boot::*;
+use bridge_wait::*;
 use lease::*;
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
@@ -211,6 +215,8 @@ pub(crate) struct LightingIntent {
     /// The user pressed Off, or went away, and nothing has run it yet. Level, as `persist_mode` is:
     /// whichever transaction ends the mode switches the lights off rather than letting them go back.
     switch_off: bool,
+    /// The ticket of the request that last said what should run.
+    mode_ticket: u64,
     /// The user has `usb` on, and it left `targets` only because its output went away or would not
     /// start: the next one to connect puts it back. Never set for an output the user turned off.
     usb_missing: bool,
@@ -361,6 +367,8 @@ struct BootSinkWait {
 pub(crate) struct OutputsState {
     next_ticket: AtomicU64,
     latest_ticket: AtomicU64,
+    /// Woken by every ticket, for a turn waiting on the bridge (`wait_on_bridge`).
+    arrived: tokio::sync::Notify,
     intent: Mutex<LightingIntent>,
     hue_owner: Mutex<HueOwner>,
     lease: Mutex<LeaseState>,
@@ -410,7 +418,38 @@ impl OutputsState {
     fn issue_ticket(&self) -> u64 {
         let ticket = self.next_ticket.fetch_add(1, Ordering::SeqCst) + 1;
         self.latest_ticket.fetch_max(ticket, Ordering::SeqCst);
+        self.arrived.notify_waiters();
         ticket
+    }
+
+    /// Writes the intent and takes a ticket under one lock, so whoever sees the ticket sees what it
+    /// asked for.
+    fn admit(&self, change: impl FnOnce(&mut LightingIntent)) -> u64 {
+        let mut intent = locked(&self.intent);
+        change(&mut intent);
+        self.issue_ticket()
+    }
+
+    /// `admit` for a request that says what should run.
+    fn admit_mode(&self, change: impl FnOnce(&mut LightingIntent)) -> u64 {
+        let mut intent = locked(&self.intent);
+        change(&mut intent);
+        intent.mode_ticket = self.issue_ticket();
+        intent.mode_ticket
+    }
+
+    /// An Off arrived behind the turn that holds `ticket`, and waits for it.
+    fn off_waits_behind(&self, ticket: u64) -> bool {
+        let intent = locked(&self.intent);
+        self.is_superseded(ticket) && intent.owes_off()
+    }
+
+    /// What arrived behind the turn that holds `ticket` runs without Hue.
+    fn hue_unwanted_behind(&self, ticket: u64) -> bool {
+        let intent = locked(&self.intent);
+        self.is_superseded(ticket)
+            && (intent.kind == LightingModeKind::Off
+                || !intent.targets.contains(&OutputTarget::Hue))
     }
 
     /// An id for a lease operation: unique, but never the newest ticket, so a
@@ -461,6 +500,9 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         let ticket = self.issue_ticket();
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
+        if request.mode.is_some() || request.origin == LightingOrigin::Boot {
+            intent.mode_ticket = ticket;
+        }
         (ticket, to_save)
     }
 
@@ -523,6 +565,7 @@ impl OutputsState {
                 targets: request.targets.clone().unwrap_or_else(saved),
                 persist_mode: false,
                 switch_off: false,
+                mode_ticket: 0,
                 usb_missing: false,
             });
             if self.usb_refused.load(Ordering::SeqCst) {
@@ -537,6 +580,7 @@ impl OutputsState {
                 targets: saved(),
                 persist_mode: false,
                 switch_off: false,
+                mode_ticket: 0,
                 usb_missing: false,
             });
         }
@@ -615,6 +659,15 @@ impl OutputsState {
 
     fn update_intent(&self, change: impl FnOnce(&mut LightingIntent)) {
         change(&mut locked(&self.intent));
+    }
+
+    /// What should run follows what the turn that holds `ticket` came to, unless a newer request has
+    /// said since: an Off that arrived during a slow end was overwritten by the mode still running.
+    fn settle_mode(&self, ticket: u64, change: impl FnOnce(&mut LightingIntent)) {
+        let mut intent = locked(&self.intent);
+        if intent.mode_ticket <= ticket {
+            change(&mut intent);
+        }
     }
 
     fn take_boot_retry(&self) -> Option<BootRetry> {

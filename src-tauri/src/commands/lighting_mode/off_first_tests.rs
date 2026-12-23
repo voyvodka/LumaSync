@@ -7,8 +7,8 @@ use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
 
 use super::outputs::{
-    apply_outputs_with, drop_local_output, release_hue_with, ApplyOutputsRequest,
-    ApplyOutputsResult, Gone, LightingOrigin,
+    apply_outputs_with, drop_local_output, prepare_away, release_hue_with, restart_hue_with,
+    ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin,
 };
 use super::snapshot::OutputTarget::{self, Hue, Usb};
 use super::test_support::{Rig, RigSetup};
@@ -167,4 +167,191 @@ fn an_off_a_hue_release_overtook_still_darkens_everything() {
         rig.log.events()
     );
     assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+// ---------------------------------------------------------------------------
+// The turn held by a call to the bridge
+// ---------------------------------------------------------------------------
+
+/// Nothing writes the strip any more, and it shows black. Asserted while the bridge still holds the
+/// call the turn waits on.
+fn assert_dark_now(rig: &Rig) {
+    wait_until("the strip went dark while the bridge kept the turn", || {
+        !rig.worker_running() && strip_is_black(rig)
+    });
+    let sent = rig.log.packets().len();
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(rig.log.packets().len(), sent, "written after the black");
+}
+
+fn spawn_restart(rig: &Rig) -> Answer {
+    let handle = rig.handle();
+    let entered = rig.hue.starts_entered();
+    let restart = spawn(async move { restart_hue_with(&handle).await });
+    wait_until("the restart reached the bridge", || {
+        rig.hue.starts_entered() > entered
+    });
+    restart
+}
+
+fn assert_off_ran(rig: &Rig) {
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(!rig.hue.streaming());
+    assert!(strip_is_black(rig));
+    assert_eq!(
+        rig.hue.stop_lights().last(),
+        Some(&HueLightsAfterStop::TurnOff)
+    );
+}
+
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_restart_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart(&rig);
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    assert_eq!(
+        rig.state().snapshot.read().mode.kind,
+        LightingModeKind::Off,
+        "every window says so at once"
+    );
+    gate.add_permits(1);
+
+    assert_eq!(code(restart), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+#[test]
+fn a_lock_darkens_the_strip_while_a_hue_restart_waits_on_the_bridge() {
+    let rig = running(solid(200), &[Usb, Hue]);
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart(&rig);
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the lights were on");
+    let handle = rig.handle();
+    let leave = spawn(async move { leave.run(&handle).await });
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    assert_eq!(code(restart), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(leave), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+}
+
+/// Hue added to a mode on the strip: the start holds the turn, and the strip plays on meanwhile.
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_start_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let adding = send(&rig, user(None, Some(&[Usb, Hue])));
+    wait_until("the start reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert!(rig.worker_running(), "a start alone darkens nothing");
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    assert_eq!(code(adding), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+}
+
+/// Hue taken out of the mode: the old stream's stop holds the turn. The transaction then goes on to
+/// save what it ran, which must not count as the Off's own save.
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_stop_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_stops();
+    let removing = send(&rig, user(Some(solid(90)), Some(&[Usb])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(8);
+
+    answer(removing);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// A test pattern borrowing Hue waits on the bridge in the same turn.
+#[test]
+fn an_off_darkens_the_strip_while_a_test_waits_for_hue() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let mut borrowing = user(None, Some(&[Hue]));
+    borrowing.origin = LightingOrigin::LeaseHue;
+    let lease = send(&rig, borrowing);
+    wait_until("the lease reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    answer(lease);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// A choice the backend refuses settles on what still runs. Done after an Off had arrived, it wrote
+/// the running mode over it, and the Off then found nothing to do.
+#[test]
+fn an_off_is_not_overwritten_by_a_refused_choice_that_ends_after_it() {
+    let rig = running(ambilight(), &[Usb]);
+    let mut layout = super::test_support::calibration();
+    layout["totalLeds"] = json!(7);
+    rig.seed(json!({ "ledCalibration": layout }));
+    let gate = rig.hue.hold_stops();
+    // Hue comes up, the layout is refused, and the stream nothing feeds is given back.
+    let refused = send(&rig, user(Some(solid(90)), Some(&[Usb, Hue])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    gate.add_permits(8);
+
+    assert_eq!(code(refused), "OUTPUTS_REFUSED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(strip_is_black(&rig));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// The bridge work itself is told, so it can stop short: by an Off, and by a mode without Hue, but
+/// not by one that still wants the stream it is opening.
+#[test]
+fn a_hue_start_learns_that_nobody_wants_it_any_more() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let adding = send(&rig, user(None, Some(&[Usb, Hue])));
+    wait_until("the start reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert!(!rig.hue.start_unwanted());
+
+    let still_wanting = send(&rig, user(Some(solid(9)), None));
+    wait_until("the choice was recorded", || {
+        rig.state().outputs.intent().kind == LightingModeKind::Solid
+    });
+    assert!(!rig.hue.start_unwanted());
+
+    let stop = send_off(&rig);
+    assert!(rig.hue.start_unwanted());
+
+    gate.add_permits(8);
+    answer(adding);
+    answer(still_wanting);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
 }

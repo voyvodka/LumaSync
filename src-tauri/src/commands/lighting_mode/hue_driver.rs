@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::LightingRuntimeState;
 use crate::commands::hue::area_cache::HueReadFreshness;
 use crate::commands::hue::commands::{
-    restart_hue_stream_on, start_hue_stream_on, stop_hue_stream_on,
+    restart_hue_stream_on, start_hue_stream_on, stop_hue_stream_on, GiveUp,
 };
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
@@ -38,10 +38,19 @@ pub(crate) enum HueAreaVerdict {
 }
 
 pub(crate) trait HueDriver: Send + Sync {
-    fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult>;
+    /// `unwanted` is asked between the steps: once it says so, the start stops short of the next.
+    fn start(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult>;
     /// Lets a live or reconnecting stream go and opens a fresh one, where
     /// `start` leaves it as it is.
-    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult>;
+    fn restart(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult>;
     /// `lights` is what the area's lights get once the stream is down.
     fn stop(
         &self,
@@ -89,22 +98,34 @@ impl<R: Runtime> ProductionHueDriver<R> {
     pub(crate) fn new(app: &AppHandle<R>) -> Self {
         Self { app: app.clone() }
     }
+
+    /// The quit, or whoever the turn that asked was overtaken by.
+    fn or_closing(&self, unwanted: GiveUp) -> GiveUp {
+        let app = self.app.clone();
+        Arc::new(move || app.state::<LightingRuntimeState>().is_closing() || unwanted())
+    }
 }
 
 impl<R: Runtime> HueDriver for ProductionHueDriver<R> {
-    fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+    fn start(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
         Box::pin(async move {
             let store = self.app.state::<HueRuntimeStateStore>();
-            let lighting = self.app.state::<LightingRuntimeState>();
-            start_hue_stream_on(store.inner(), request, &|| lighting.is_closing()).await
+            start_hue_stream_on(store.inner(), request, &self.or_closing(unwanted)).await
         })
     }
 
-    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+    fn restart(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
         Box::pin(async move {
             let store = self.app.state::<HueRuntimeStateStore>();
-            let lighting = self.app.state::<LightingRuntimeState>();
-            restart_hue_stream_on(store.inner(), request, &|| lighting.is_closing()).await
+            restart_hue_stream_on(store.inner(), request, &self.or_closing(unwanted)).await
         })
     }
 

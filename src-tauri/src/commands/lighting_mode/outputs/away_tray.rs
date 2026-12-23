@@ -34,7 +34,7 @@ impl AwayTurn {
 pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Option<AwayTurn> {
     let state = app.state::<LightingRuntimeState>();
     let outputs = &state.outputs;
-    let kind = match edge {
+    let (ticket, kind) = match edge {
         AwayEdge::Leave => {
             if shell_state::persisted(app).is_some_and(|persisted| persisted.away_lights_kept()) {
                 return None;
@@ -49,26 +49,23 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 persist_mode(app, &intent.kind, &state.tuning.stored());
             }
             locked(&outputs.away).replace(intent.kind);
-            outputs.update_intent(|intent| {
+            let ticket = outputs.admit_mode(|intent| {
                 intent.kind = LightingModeKind::Off;
                 intent.persist_mode = false;
                 intent.switch_off = true;
             });
             cancel_boot_retry(app, "the user went away");
             outputs.cancel_boot_sink_wait("the user went away");
-            TxKind::Away { resume: false }
+            (ticket, TxKind::Away { resume: false })
         }
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
             let kind = locked(&outputs.away).take()?;
-            outputs.update_intent(|intent| intent.run(kind));
-            TxKind::Away { resume: true }
+            let ticket = outputs.admit_mode(|intent| intent.run(kind));
+            (ticket, TxKind::Away { resume: true })
         }
     };
-    Some(AwayTurn {
-        ticket: outputs.issue_ticket(),
-        kind,
-    })
+    Some(AwayTurn { ticket, kind })
 }
 
 /// `prepare_away` and its turn in one, for a caller with nothing to order.
@@ -291,11 +288,11 @@ pub(crate) async fn release_hue_with<R: Runtime>(
 ) -> Result<ApplyOutputsResult, String> {
     cancel_boot_retry(app, "Hue was stopped");
     let state = app.state::<LightingRuntimeState>();
-    let ticket = state.outputs.issue_ticket();
-    let previous = state.outputs.intent().targets;
-    state
-        .outputs
-        .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Hue));
+    let mut previous = OutputTargets::new();
+    let ticket = state.outputs.admit(|intent| {
+        previous.clone_from(&intent.targets);
+        intent.targets.remove(&OutputTarget::Hue);
+    });
     run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await
 }
 
