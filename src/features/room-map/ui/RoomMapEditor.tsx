@@ -71,7 +71,7 @@ import {
   type FootprintSide,
 } from "../model/roomFootprint";
 import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
-import { keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
@@ -715,7 +715,7 @@ export function RoomMapEditor({
     },
     onUpdateFurniture: (id, patch) => {
       apply(
-        { furniture: docConfig.furniture.map((f) => (f.id === id ? keepPlacedInside({ ...f, ...patch }, roomBoxOf(docConfig)) : f)) },
+        { furniture: docConfig.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(docConfig)) : f)) },
         { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}` },
       );
     },

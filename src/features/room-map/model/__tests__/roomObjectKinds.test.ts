@@ -188,3 +188,19 @@ describe("a copy made where a corner leaves no room", () => {
     expect(spread(copyTwice(corner).furniture)).toBe(true);
   });
 });
+
+describe("turning a piece longer than the room is deep", () => {
+  const room: RoomMapConfig = {
+    ...config,
+    dimensions: { ...config.dimensions, widthMeters: 5, depthMeters: 2.4 },
+    furniture: [{ ...config.furniture[0]!, x: 1, y: 0.5, width: 3, height: 0.9, rotation: 0 }],
+  };
+  const ref = { kind: "furniture", furnitureId: "f1" } as const;
+
+  it("keeps its size through a quarter turn, and through the move after it", () => {
+    let turned = room;
+    for (let i = 0; i < 6; i++) turned = { ...turned, ...ROOM_OBJECT_KINDS.furniture.rotateBy!(turned, ref, 15) };
+    expect(turned.furniture[0]).toMatchObject({ rotation: 90, width: 3, height: 0.9 });
+    expect(ROOM_OBJECT_KINDS.furniture.nudge!(turned, ref, { x: 1, y: 0, coarse: false }).furniture?.[0]).toMatchObject({ width: 3 });
+  });
+});

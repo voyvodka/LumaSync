@@ -7,7 +7,7 @@ import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 
 type Patch = Partial<RoomMapConfig>;
@@ -114,26 +114,26 @@ export const ROOM_OBJECT_KINDS = {
       if (!src) return null;
       const id = crypto.randomUUID();
       const dup = besideOriginal(
-        (step) => keepPlacedInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
+        (step) => slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
         offset,
         (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
     moveTo: (config, ref, x, y) => ({
-      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? keepPlacedInside({ ...f, x, y }, roomBoxOf(config)) : f)),
+      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? slidInside({ ...f, x, y }, roomBoxOf(config)) : f)),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
         furniture: cfg.furniture.map((f) =>
-          f.id === ref.furnitureId ? keepPlacedInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)) : f,
+          f.id === ref.furnitureId ? slidInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)) : f,
         ),
       };
     },
     rotateBy: (config, ref, degrees) => ({
       furniture: config.furniture.map((f) =>
-        f.id === ref.furnitureId ? keepPlacedInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
+        f.id === ref.furnitureId ? slidInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
       ),
     }),
     rename: (config, ref, label) => ({
