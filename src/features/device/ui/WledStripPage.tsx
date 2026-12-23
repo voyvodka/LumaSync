@@ -8,7 +8,6 @@ import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
-import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
 import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
@@ -16,6 +15,7 @@ import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
 import { StripFlash } from "./StripFlash";
+import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripColorRow } from "./StripColorRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
@@ -91,7 +91,15 @@ export function WledStripPage({
       setChecking(false);
     }
   };
-  const checkPassed = check?.status.code === WLED_STATUS.TEST_LIVE_CONFIRMED;
+  const healthResult: HealthResult | null =
+    check === null
+      ? null
+      : check.status.code === WLED_STATUS.TEST_LIVE_CONFIRMED
+        ? { passedAt: check.at }
+        : {
+            problem: t("device:strip.health.problem"),
+            note: <WledCodedNote status={check.status} testId="strip-health-failed" />,
+          };
 
   // The last failure stays up through the retry and is replaced by its answer, so the note does not blink.
   const connect = async () => {
@@ -209,47 +217,13 @@ export function WledStripPage({
         </Reveal>
 
         <Reveal open>
-          <SettingRow
-            label={t("device:strip.row.health")}
+          <StripHealthRow
             hint={t("device:strip.hint.wledHealth")}
-            value={
-              <span data-testid="strip-health-value">
-                {check === null
-                  ? t("device:strip.health.never")
-                  : checkPassed
-                    ? t("device:strip.health.passed", {
-                        time: new Date(check.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                      })
-                    : t("device:strip.health.problem")}
-              </span>
-            }
-            testId="strip-health"
-            control={
-              // Nothing to check until the device is bound: the row keeps its last result, not a button.
-              !bound ? null : (
-              <RowButton
-                disabled={checking}
-                aria-busy={checking || undefined}
-                onClick={() => void runCheck()}
-                data-testid="strip-health-run"
-              >
-                <StateSwap
-                  fit
-                  state={checking ? "busy" : check === null ? "idle" : "again"}
-                  faces={{
-                    idle: t("device:strip.action.check"),
-                    again: t("device:strip.action.checkAgain"),
-                    busy: t("device:strip.action.checking"),
-                  }}
-                />
-              </RowButton>
-              )
-            }
-          >
-            <Reveal open={check !== null && !checkPassed && !checking}>
-              {check && !checkPassed ? <WledCodedNote status={check.status} testId="strip-health-failed" /> : null}
-            </Reveal>
-          </SettingRow>
+            result={healthResult}
+            checking={checking}
+            canCheck={bound}
+            onCheck={() => void runCheck()}
+          />
         </Reveal>
       </div>
     </section>
