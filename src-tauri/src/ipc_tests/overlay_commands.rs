@@ -17,12 +17,13 @@ use tauri::test::MockRuntime;
 use tauri::App;
 
 use super::{invoke, main_webview, mock_app};
-use crate::commands::calibration::{DisplayInfoPayload, OverlayState, TestDisplays};
+use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
+use crate::commands::overlay_window::OverlayState;
 
 fn app() -> App<MockRuntime> {
     mock_app(tauri::generate_handler![
-        crate::commands::calibration::close_display_overlay,
-        crate::commands::calibration::update_display_overlay_preview,
+        crate::commands::overlay_window::close_display_overlay,
+        crate::commands::overlay_window::update_display_overlay_preview,
         crate::commands::room_map::save_load::update_hue_channel_positions
     ])
 }
@@ -34,7 +35,7 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     use tauri::Manager;
 
     let app = mock_app(tauri::generate_handler![
-        crate::commands::calibration::open_display_overlay
+        crate::commands::overlay_window::open_display_overlay
     ]);
     app.manage(TestDisplays(vec![DisplayInfoPayload {
         id: "display-1".into(),
@@ -65,8 +66,8 @@ fn an_overlay_that_fell_back_to_another_display_closes_by_the_id_asked_for() {
     use tauri::Manager;
 
     let app = mock_app(tauri::generate_handler![
-        crate::commands::calibration::open_display_overlay,
-        crate::commands::calibration::close_display_overlay
+        crate::commands::overlay_window::open_display_overlay,
+        crate::commands::overlay_window::close_display_overlay
     ]);
     app.manage(TestDisplays(vec![DisplayInfoPayload {
         id: "display-1".into(),

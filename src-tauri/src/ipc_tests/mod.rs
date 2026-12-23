@@ -31,7 +31,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime};
 use tauri::webview::InvokeRequest;
 use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use crate::commands::calibration::OverlayState;
+use crate::commands::overlay_window::OverlayState;
 use crate::commands::device_connection::SerialPortAccess;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::lighting_mode::LightingRuntimeState;

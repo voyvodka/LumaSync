@@ -22,7 +22,7 @@ use super::windows::{
     build_scene, next_scene_label, raise_over_scene, reuse_on_display, scene_window_number,
 };
 use crate::commands::ambilight_capture;
-use crate::commands::calibration::list_displays;
+use crate::commands::displays::list_displays;
 use crate::commands::lighting_mode::latency::LatencyResult;
 use crate::commands::lighting_mode::preview_scene::{
     set_scene_black_borders, set_scene_brightness, start_scene_queued, stop_scene_queued,

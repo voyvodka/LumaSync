@@ -52,7 +52,7 @@ export interface DisplayInfo {
 }
 
 /** Closed set — every `overlay_result` / `overlay_error_result` call in
- * `calibration.rs`. Do not add a frontend-only code here. */
+ * `overlay_window.rs`. Do not add a frontend-only code here. */
 export const DISPLAY_OVERLAY_STATUS = {
   OPENED: "OVERLAY_OPENED",
   CLOSED: "OVERLAY_CLOSED",

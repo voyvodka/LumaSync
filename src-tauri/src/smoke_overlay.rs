@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::calibration::{list_displays, open_display_overlay_now, OverlayState};
+use crate::commands::displays::list_displays;
+use crate::commands::overlay_window::{open_display_overlay_now, OverlayState};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_WAIT: Duration = Duration::from_secs(180);

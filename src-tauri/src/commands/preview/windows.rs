@@ -9,14 +9,13 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::commands::calibration::{
-    build_transparent_overlay, place_on_display, DisplayInfoPayload,
-};
+use crate::commands::displays::DisplayInfoPayload;
+use crate::commands::overlay_window::{build_transparent_overlay, place_on_display};
 use crate::commands::shell_state;
 
 /// Mirrors `LED_TWIN_OVERLAY_LABEL_PREFIX` in `src/shared/contracts/preview.ts`.
 /// Both preview labels end in a counter, never given to a second window: a
-/// label stays reserved until its destroy completes (see calibration.rs
+/// label stays reserved until its destroy completes (see overlay_window.rs
 /// `OVERLAY_LABEL_COUNTER`), and a destroyed window's late `Destroyed` must not
 /// be mistaken for the next session's. A kept window keeps its label from one
 /// session to the next.

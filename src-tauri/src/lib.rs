@@ -11,9 +11,9 @@ use tauri::{
 mod commands {
     pub mod ambilight_capture;
     pub mod ambilight_scene;
-    pub mod calibration;
     pub mod device_connection;
     pub mod device_handshake;
+    pub mod displays;
     pub mod hue;
     pub mod hue_http;
     pub mod hue_intensity;
@@ -26,6 +26,7 @@ mod commands {
     pub mod local_outputs;
     pub mod main_thread;
     pub mod notifications;
+    pub mod overlay_window;
     pub mod platform;
     pub mod preview;
     pub mod room_affinity;
@@ -73,13 +74,10 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
-use commands::calibration::{
-    close_display_overlay, list_displays, open_display_overlay, update_display_overlay_preview,
-    OverlayState,
-};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
+use commands::displays::list_displays;
 use commands::hue::commands::{
     get_hue_area_channels, get_hue_stream_status, restart_hue_stream, set_hue_solid_color,
     simulate_hue_fault, start_hue_stream,
@@ -105,6 +103,9 @@ use commands::lighting_mode::{
 };
 use commands::local_outputs::{disconnect_serial_port, get_local_outputs, LocalOutputRegistry};
 use commands::notifications::{request_notification_permission, show_notification};
+use commands::overlay_window::{
+    close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
+};
 use commands::platform::open_log_dir;
 use commands::preview::feed::subscribe_twin_frames;
 use commands::preview::scene::{
@@ -306,8 +307,8 @@ pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
         Err(error) => log::warn!("[tray] closing the preview failed: {error}"),
     }
 
-    if let Some(overlay_state) = app.try_state::<commands::calibration::OverlayState>() {
-        if let Err(error) = commands::calibration::close_any_display_overlay(app, &overlay_state) {
+    if let Some(overlay_state) = app.try_state::<commands::overlay_window::OverlayState>() {
+        if let Err(error) = commands::overlay_window::close_any_display_overlay(app, &overlay_state) {
             log::warn!("[tray] closing the calibration overlay failed: {error}");
         }
     }

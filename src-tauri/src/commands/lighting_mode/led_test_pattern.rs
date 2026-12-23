@@ -20,7 +20,7 @@ use super::transition::{
     apply_mode_change, command_status, note_applied_mode, run_mode_transition,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
-use crate::commands::calibration::list_displays;
+use crate::commands::displays::list_displays;
 use crate::commands::hue::state_store::{snapshot_hue_output_context, HueRuntimeStateStore};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedColorOrder;
