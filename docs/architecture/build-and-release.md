@@ -315,7 +315,7 @@ to twenty bullets. When every PR wrote its own entry, `[Unreleased]` reached 291
 words by 2026-10-16, most of them narrating the bug behind a fix; the same text lands in the GitHub
 release, the site's changelog page and the in-app update notice.
 
-## The package manager and its dependency overrides
+## The package manager and its dependencies
 
 **Bun is the package manager, and `bunfig.toml` pins `linker = "isolated"`.** Bun defaults to the
 hoisted linker for a single-package repo, which flattens every transitive dependency into the top
@@ -331,23 +331,25 @@ several hundred. Do not drop the file to "simplify" the install.
 the right command. Node stays installed (22 in CI) — vitest, wdio, the Tauri CLI and every
 `scripts/verify/*.mjs` run under it — but it is never the package manager.
 
-**Three dependency overrides in `package.json` are security fixes, not preferences.** `package.json`
-is strict JSON and cannot carry the reasoning inline, so it lives here — they were annotated in
-`pnpm-workspace.yaml` before the move to Bun. Each one exists to clear a GitHub advisory that the
-direct dependency tree cannot resolve on its own:
+**`package.json` carries no dependency overrides.** The three it held (`undici`,
+`serialize-javascript`, `@puppeteer/browsers`) each cleared an advisory in the WebdriverIO 9 tree;
+WebdriverIO 10 resolves the patched releases on its own, and an `undici` override to 7 would now drag
+`webdriver` down from the 8 it asks for. Add one only for an advisory the direct tree cannot resolve,
+and record the reason here, since `package.json` cannot carry it. Open advisories as of 2026-12-23
+sit under `cheerio` (`parse5`, `domutils`, `css-what`) and `mocha` (`glob`, `minimatch`): dev-only,
+with no fixed release inside the ranges those packages declare.
 
-- **`undici` → `^7.30.0`.** Reached transitively through the WebdriverIO e2e stack (`webdriver`
-  asks for `^6`, `cheerio` for `^7`), so dev-only. Clears the advisories against `undici` < 7.29.0 — SOCKS5 cross-origin routing and TLS
-  certificate validation bypass among them — and GHSA-2gqq-gqf2-x968 (response truncation in the dump
-  interceptor, fixed in 7.29.1). It stays on the 7 line: `webdriver` already asks for 6, and 8 would
-  move it two majors. The floor is the patched release, not just what the lockfile happens to hold.
-- **`serialize-javascript` → `^7.1.2`.** mocha still pins `^6.0.2`, which both GHSA-5c6j-r48x-rmvq
-  (RCE) and GHSA-qj8w-gfj5-8c6v cover. 7.0.5 was the first release clear of the pair.
-- **`@puppeteer/browsers` → `^3.2.4`.** The 2.x line pulls `extract-zip` (GHSA-jmr9-qjv8-65gv),
-  which is unmaintained and has no patched release. Bumping the parent is the only exit.
+**Two packages are held below their latest release by the chunk budget.** Try each again on the next
+dependency pass, with both builds of `verify:chunk-budget` (with and without
+`VITE_ROOM_VIEW_SPIKE=1`):
 
-Drop one when its upstream ships a clean release, not before — `cargo audit`'s frontend counterpart
-is the weekly `license-scan` and Dependabot, and neither will re-raise a silenced advisory.
+- **`vite` at 8.3.** 8.4 (Rolldown 1.3 and later) folds the chunk that held the furniture model and
+  glyphs into `RoomMapSurface`: 258.9 kB at 8.4.5 against a budget of 255, 248.6 kB at 8.3.8. The
+  `^` range allows 8.4, so `bun.lock` is what holds it.
+- **`three` at 0.186.** `RoomView3D` is 699.8 kB at 0.186.1, 703.6 at 0.187.0 and 714.2 at 0.188.0,
+  against a budget of 700.
+
+**WebdriverIO 10 needs Node 22.23.4, 24.22.1 or 26.12.1 or later in those lines.**
 
 **`trustedDependencies` is limited to `esbuild`.** Bun runs no install scripts unless the package is
 listed. `edgedriver` and `geckodriver` both arrive with `@wdio/cli`, and the e2e suite uses the
