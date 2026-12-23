@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { cx } from "@/shared/lib/cx";
 import { clamp, roundTo } from "@/shared/lib/math";
@@ -94,6 +94,7 @@ export function DecimalField(props: DecimalFieldProps) {
     onScrubEnd,
   } = props;
   const value: number | undefined = props.value;
+  const tipId = useId();
   const format = (v: number | undefined) => (v === undefined ? "" : v.toFixed(decimals));
   const [draft, setDraft] = useState(() => format(value));
   const [editing, setEditing] = useState(false);
@@ -236,7 +237,7 @@ export function DecimalField(props: DecimalFieldProps) {
         aria-valuemin={Number.isFinite(min) ? min : undefined}
         aria-valuemax={Number.isFinite(max) ? max : undefined}
         aria-valuetext={value === undefined ? undefined : `${format(value)}${unit ? ` ${unit}` : ""}`}
-        aria-describedby={describedBy}
+        aria-describedby={[tip && tipId, describedBy].filter(Boolean).join(" ") || undefined}
         disabled={disabled}
         className={styles.input}
         // As wide as the number: the value sits by its mark and unit instead of across the field.
@@ -291,6 +292,11 @@ export function DecimalField(props: DecimalFieldProps) {
             {unit}
           </span>
         ))}
+      {tip && (
+        <span id={tipId} hidden>
+          {tip}
+        </span>
+      )}
     </Box>
   );
 }

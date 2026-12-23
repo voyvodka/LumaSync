@@ -205,6 +205,7 @@ describe("HueChannelInspector height inside a zone", () => {
     expect(slider.getAttribute("aria-valuemin")).toBe("-0.5");
     expect(slider.getAttribute("aria-valuemax")).toBe("0.5");
     expect(screen.getByText("zone: 0.63–1.88 m")).toBeInTheDocument();
+    expect(slider).toHaveAccessibleDescription("zone: 0.63–1.88 m");
   });
 
   it("shows no limit for a zone as tall as the room", () => {
@@ -410,6 +411,15 @@ describe("HueChannelInspector model and facing", () => {
     cleanup();
     renderModel({ fixture: "iris" }, "floorLamp");
     expect((screen.getByLabelText("roomMap:inspector.hueFacingLabel") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  // A tooltip reaches the pointer only.
+  it("describes the facing field with its explanation, on or off", () => {
+    renderModel({}, "playBar");
+    expect(screen.getByLabelText("roomMap:inspector.hueFacingLabel")).toHaveAccessibleDescription("roomMap:inspector.hueFacingInfo");
+    cleanup();
+    renderModel({}, "floorLamp");
+    expect(screen.getByLabelText("roomMap:inspector.hueFacingLabel")).toHaveAccessibleDescription("roomMap:inspector.hueFacingNone");
   });
 
   it("says what Auto means under the model list, with no separate ⓘ", () => {

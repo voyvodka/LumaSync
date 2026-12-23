@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { cx } from "@/shared/lib/cx";
 
@@ -43,6 +43,7 @@ export function DockSlider({
   className?: string;
   testId?: string;
 }) {
+  const noteId = useId();
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <label
@@ -60,6 +61,7 @@ export function DockSlider({
         className={styles.input}
         style={{ "--fill": `${fill}%` } as React.CSSProperties}
         aria-label={label}
+        aria-describedby={note ? noteId : undefined}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={Math.round(value * 100) / 100}
@@ -80,7 +82,7 @@ export function DockSlider({
         {readout}
       </span>
       {note && (
-        <span className={styles.note} aria-hidden="true">
+        <span id={noteId} className={styles.note} aria-hidden="true">
           {note}
         </span>
       )}
