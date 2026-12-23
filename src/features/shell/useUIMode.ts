@@ -23,7 +23,7 @@ export const UI_MODE_FADE_TIMING = "cubic-bezier(0.33, 1, 0.68, 1)";
 const FADE_SAFETY_TIMEOUT_MS = UI_MODE_FADE_DURATION_MS + 120;
 
 /** The window takes its new size at once with motion reduced. */
-const resizeMotion = () => (prefersReducedMotion() ? { animate: false } : undefined);
+const stillResize = () => (prefersReducedMotion() ? [{ animate: false }] : []);
 
 function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
   // Nothing fades: the content only has to be painted hidden, or shown, before the next phase.
@@ -83,7 +83,7 @@ export function useUIMode() {
 
         // Phase 2: resize the Tauri window while the backdrop is the only
         // thing visible, so reflow of either layout is invisible to the user.
-        await resizeToMode(nextMode, resizeMotion());
+        await resizeToMode(nextMode, ...stillResize());
 
         // Phase 3: swap the mode so the new layout mounts at the final
         // window size, wait one paint cycle to ensure it renders at
@@ -140,7 +140,7 @@ export function useUIMode() {
         await resizeToMode(currentModeRef.current, {
           zoom: size / 100,
           fromZoom: from,
-          ...resizeMotion(),
+          ...stillResize()[0],
         });
         await waitForFrames(2);
         setIsContentVisible(true);
