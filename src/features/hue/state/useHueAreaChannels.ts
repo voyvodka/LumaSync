@@ -41,13 +41,8 @@ async function runtimeIsIdle(): Promise<boolean> {
     const health = await getHueHealth();
     return health?.stream?.status?.state === HUE_RUNTIME_STATES.IDLE;
   } catch (error) {
-    // A rejected invoke may carry a plain `{ code, message }`, not an Error.
-    const reason =
-      error !== null && typeof error === "object" && "message" in error
-        ? String((error as { message: unknown }).message)
-        : parseCommandError(error).message;
     console.warn(
-      `[LumaSync] Hue runtime state unreadable, not trusting the channel list as the bridge's: ${reason}`,
+      `[LumaSync] Hue runtime state unreadable, not trusting the channel list as the bridge's: ${parseCommandError(error).message}`,
     );
     return false;
   }

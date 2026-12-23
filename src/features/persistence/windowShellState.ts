@@ -10,14 +10,14 @@ import {
   type ShellState,
   type ShellStateChanged,
 } from "@/shared/contracts/shell";
-import { reportShellStateWrite } from "../persistence/writeHealth";
+import { reportShellStateWrite } from "./writeHealth";
 import {
   getShellState,
   onShellStateChanged,
   patchShellState,
   replaceShellState,
   toShellStatePatch,
-} from "../persistence/shellStateApi";
+} from "./shellStateApi";
 
 /** Tags this window's writes, so it can drop the echo of its own change events. */
 const WRITER_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -41,7 +41,7 @@ async function readSnapshot(saved: Partial<ShellState>): Promise<ShellState> {
   // to the unmigrated shape and the next launch retries.
   if (merged.schemaVersion >= SHELL_STATE_SCHEMA_VERSION) return merged;
   try {
-    const { migrateShellState } = await import("../persistence/migrations");
+    const { migrateShellState } = await import("./migrations");
     return migrateShellState(merged);
   } catch (error) {
     console.warn(

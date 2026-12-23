@@ -71,7 +71,6 @@ export function useHueOnboarding(): UseHueOnboardingResult {
   });
 
   return {
-    step: state.step,
     bridges: state.bridges,
     selectedBridgeId: state.selectedBridgeId,
     selectedBridge: core.selectedBridge,

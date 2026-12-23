@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/window", async () => (await import("./support/appHarnes
 vi.mock("../features/tray/trayController", async () => (await import("./support/appHarness")).mockTrayController);
 vi.mock("../features/tray/trayApi", async () => (await import("./support/appHarness")).mockTrayApi);
 vi.mock("../features/updater/useAutoUpdater", async () => (await import("./support/appHarness")).mockAutoUpdater);
+vi.mock("../features/persistence/windowShellState", async () => (await import("./support/appHarness")).mockWindowShellState);
 vi.mock("../features/shell/windowLifecycle", async () => (await import("./support/appHarness")).mockWindowLifecycle);
 vi.mock("../features/device/useDeviceConnection", async () => (await import("./support/appHarness")).mockDeviceConnection);
 vi.mock("../features/device/useWledSink", async () => (await import("./support/appHarness")).mockWledSink);

@@ -54,8 +54,7 @@ export type HueCommandId = (typeof HUE_COMMANDS)[keyof typeof HUE_COMMANDS];
  * A short-lived generic `ZONE_COMMANDS` map was rolled back to this
  * Hue-only `HUE_ZONE_COMMANDS` when zones became Hue-only.
  * The map is owned by `roomMap.ts` (zones are persisted on
- * `RoomMapConfig`); the alias here keeps existing imports
- * (`LightsSection`, `RoomMapEditor`) working without source churn.
+ * `RoomMapConfig`); this is an alias of it.
  */
 export const HUE_ZONE_COMMANDS = ROOM_MAP_HUE_ZONE_COMMANDS;
 
