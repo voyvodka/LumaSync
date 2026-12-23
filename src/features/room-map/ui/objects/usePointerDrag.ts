@@ -15,7 +15,7 @@ export interface PointerDragHandlers<T> {
   /** Let go after being carried. */
   drop: (travel: DragTravel, data: T) => void;
   /** A click, Esc, a pointer the system took or the object going away: put back, write nothing. */
-  cancel: (data: T) => void;
+  cancel: (data: T, carried: boolean) => void;
 }
 
 /** One press-and-carry on the plan: `start` on pointer down, `bind` on the same element. */
@@ -37,7 +37,7 @@ export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>) {
       const carried = press.element.hasAttribute("data-dragging");
       markDragging(press.element, false);
       if (release && carried) latest.current.drop(travel(press, release), press.data);
-      else latest.current.cancel(press.data);
+      else latest.current.cancel(press.data, carried);
     };
     return {
       start(e: React.PointerEvent, data: T) {
