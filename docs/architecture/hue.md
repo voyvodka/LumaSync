@@ -533,7 +533,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   has begun (`Starting`, `Running`, `Reconnecting`) it writes nothing more. `stop_hue_stream_on`
   already holds starts back (next entry); the guard covers an abandoned start's restore, which has
   no such gate.
-- **A start waits for a stop's restore.** `stop_with_timeout` leaves the runtime `Idle` at once,
+- **A start waits for a stop's restore.** `mark_stopped` leaves the runtime `Idle` at once,
   and the deactivate, the sender wait and the restore all run after it, so a start issued in that
   window (another webview, the test lease, a tray action) used to read the lights while the restore
   was still walking through them: the ones it had not reached yet were snapshotted "on", and that

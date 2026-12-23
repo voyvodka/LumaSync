@@ -40,8 +40,8 @@ use super::reconnect::{
     StartAbortGuard,
 };
 use super::retry::{
-    block_start, register_auth_invalid, register_transient_fault, start_with_evidence,
-    status_refresh_with_evidence, stop_with_timeout,
+    block_start, mark_stopped, register_auth_invalid, register_transient_fault,
+    start_with_evidence, status_refresh_with_evidence,
 };
 #[cfg(debug_assertions)]
 use super::sender::signal_shutdown_complete;
@@ -420,10 +420,7 @@ where
     //     whose channels could not be read.
     let mut channels = {
         let mut owner = acquire_hue_runtime(runtime);
-        if matches!(
-            owner.state,
-            HueRuntimeState::Idle | HueRuntimeState::Stopping | HueRuntimeState::Failed
-        ) {
+        if owner.has_ended() {
             abort_guard.disarm();
             return make_result(&owner);
         }
@@ -470,7 +467,7 @@ where
                 switch_on_lights(
                     &switch_on,
                     Instant::now() + HUE_LIGHT_SWITCH_ON_BUDGET,
-                    &|| a_stop_overtook_the_start(&probe),
+                    &|| acquire_hue_runtime(&probe).has_ended(),
                 )
             })
             .await;
@@ -498,10 +495,7 @@ where
 
         // Second race-condition guard: a stop may have arrived while we were
         // spawning the sender.
-        if matches!(
-            owner.state,
-            HueRuntimeState::Idle | HueRuntimeState::Stopping | HueRuntimeState::Failed
-        ) {
+        if owner.has_ended() {
             abort_guard.disarm();
             // That stop found no context to deactivate and no snapshot to
             // restore; the sender may already have taken the area. Settled
@@ -636,14 +630,6 @@ async fn settle_abandoned_start(
     .await;
 }
 
-/// A start switching lights on stops once a stop has taken the runtime back.
-fn a_stop_overtook_the_start(runtime: &Arc<Mutex<HueRuntimeOwner>>) -> bool {
-    matches!(
-        acquire_hue_runtime(runtime).state,
-        HueRuntimeState::Idle | HueRuntimeState::Stopping | HueRuntimeState::Failed
-    )
-}
-
 /// A stop leaves the runtime `Idle`; any of these means a start has begun
 /// since, and a restore still running must not write under it. The
 /// transaction's stop has its own gate (`stop_in_flight`) that already holds
@@ -738,7 +724,7 @@ pub(crate) fn stop_hue_runtime(
     let (maybe_shutdown, session, light_restore, reconnect_building) = {
         let mut owner = acquire_hue_runtime(runtime);
 
-        // Grab the shutdown signal before stop_with_timeout drops active_stream.
+        // Grab the shutdown signal before mark_stopped drops active_stream.
         let signal = owner
             .active_stream
             .as_ref()
@@ -764,10 +750,9 @@ pub(crate) fn stop_hue_runtime(
         let reconnect_building =
             owner.reconnect_in_progress && owner.state == HueRuntimeState::Starting;
 
-        // Perform synchronous cleanup (drop sender, reset state).
-        // We pass `timed_out=false` initially; if the wait below times out
-        // we will re-lock and update the status.
-        let _ = stop_with_timeout(&mut owner, false, trigger.clone());
+        // Perform synchronous cleanup (drop sender, reset state). If the wait
+        // below times out we will re-lock and update the status.
+        let _ = mark_stopped(&mut owner, trigger.clone());
         owner.output_live.release_solid();
 
         (signal, session, light_restore, reconnect_building)
@@ -942,7 +927,7 @@ where
             .as_ref()
             .and_then(AreaSession::of_stream);
         let trigger = BringUpKind::Restart.trigger(request);
-        let _ = stop_with_timeout(&mut owner, false, trigger);
+        let _ = mark_stopped(&mut owner, trigger);
         (session, owner.stops)
     }; // lock released before async I/O
 
@@ -1640,9 +1625,8 @@ mod light_restore_flow {
         start(&runtime, &request, BringUpKind::Start).await;
 
         hue.set_light("light-1", light_json(true, 100.0, None, (0.6, 0.3)));
-        let _ = stop_with_timeout(
+        let _ = mark_stopped(
             &mut acquire_hue_runtime(&runtime),
-            false,
             HueRuntimeTriggerSource::DeviceSurface,
         );
         let restarted = start(&runtime, &request, BringUpKind::Restart).await;
@@ -1672,9 +1656,8 @@ mod light_restore_flow {
         let app = app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, "area-1"), BringUpKind::Start).await;
-        let _ = stop_with_timeout(
+        let _ = mark_stopped(
             &mut acquire_hue_runtime(&runtime),
-            false,
             HueRuntimeTriggerSource::DeviceSurface,
         );
         // `restart_hue_stream` deactivates and reads readiness here; the old
@@ -1742,9 +1725,8 @@ mod light_restore_flow {
         );
         let racing = Arc::clone(&runtime);
         let build = move |channels, metadata, counter| {
-            let _ = stop_with_timeout(
+            let _ = mark_stopped(
                 &mut acquire_hue_runtime(&racing),
-                false,
                 HueRuntimeTriggerSource::ModeControl,
             );
             fake_sender(true)(channels, metadata, counter)

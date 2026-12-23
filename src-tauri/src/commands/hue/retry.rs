@@ -12,14 +12,15 @@
 //!   `start_hue_stream` and `restart_hue_stream`.
 //! - `status_refresh_with_evidence` — the periodic poll path used by
 //!   `get_hue_stream_status`.
-//! - `stop_with_timeout` — the synchronous cleanup that drops
+//! - `mark_stopped` — the synchronous cleanup that drops
 //!   `active_stream` so the sender's frame mailbox can close.
 
 use std::time::Instant;
 
 use super::state_store::{
     make_result, status_with, HueRetryPolicy, HueRuntimeActionHint, HueRuntimeCommandResult,
-    HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource,
+    HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeStatus,
+    HueRuntimeTriggerSource,
 };
 
 pub(crate) fn next_backoff_ms(policy: &HueRetryPolicy, attempt_index: u8) -> u64 {
@@ -29,11 +30,29 @@ pub(crate) fn next_backoff_ms(policy: &HueRetryPolicy, attempt_index: u8) -> u64
     raw.min(policy.cap_backoff_ms)
 }
 
+/// The one way into `Failed`, with the error recorded for telemetry.
+///
 /// `Failed` is a stopped stream (docs/architecture/hue.md): dropping the
 /// runtime's handle and publishing `None` to the worker's slot is what ends
 /// the sender, which deactivates the area itself on the way out.
-fn let_go_of_the_stream(owner: &mut HueRuntimeOwner) {
+fn fail(
+    owner: &mut HueRuntimeOwner,
+    status: HueRuntimeStatus,
+    hint: HueRuntimeActionHint,
+) -> HueRuntimeCommandResult {
+    owner.state = status.state.clone();
     owner.set_active_stream(None);
+    owner.last_status = status;
+    owner.last_status.action_hint = Some(hint);
+    owner.last_status.remaining_attempts = Some(0);
+    record_error(owner);
+    make_result(owner)
+}
+
+/// Telemetry shows the last fault, which outlives the status that named it.
+fn record_error(owner: &mut HueRuntimeOwner) {
+    owner.last_error_code = Some(owner.last_status.code.clone());
+    owner.last_error_at = Some(Instant::now());
 }
 
 pub(crate) fn register_transient_fault(
@@ -53,25 +72,23 @@ pub(crate) fn register_transient_fault(
         return make_result(owner);
     }
 
-    owner.state = HueRuntimeState::Reconnecting;
     let next_attempt_index = owner.reconnect_attempt.saturating_add(1);
     if next_attempt_index >= owner.retry_policy.max_attempts {
         owner.reconnect_attempt = owner.retry_policy.max_attempts;
-        owner.state = HueRuntimeState::Failed;
-        let_go_of_the_stream(owner);
-        owner.last_status = status_with(
-            HueRuntimeState::Failed,
-            "TRANSIENT_RETRY_EXHAUSTED",
-            "Transient retry budget exhausted. Hue runtime moved to failed state.",
-            Some(details.to_string()),
-            trigger_source,
+        return fail(
+            owner,
+            status_with(
+                HueRuntimeState::Failed,
+                "TRANSIENT_RETRY_EXHAUSTED",
+                "Transient retry budget exhausted. Hue runtime moved to failed state.",
+                Some(details.to_string()),
+                trigger_source,
+            ),
+            HueRuntimeActionHint::Retry,
         );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-        owner.last_status.remaining_attempts = Some(0);
-        owner.last_status.next_attempt_ms = None;
-        return make_result(owner);
     }
 
+    owner.state = HueRuntimeState::Reconnecting;
     owner.reconnect_attempt = next_attempt_index;
     owner.last_status = status_with(
         HueRuntimeState::Reconnecting,
@@ -91,9 +108,7 @@ pub(crate) fn register_transient_fault(
         &owner.retry_policy,
         owner.reconnect_attempt,
     ));
-    // Record error for telemetry.
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
+    record_error(owner);
     make_result(owner)
 }
 
@@ -106,21 +121,18 @@ pub(crate) fn register_area_taken_over(
     if owner.user_override_pending {
         return make_result(owner);
     }
-    owner.state = HueRuntimeState::Failed;
     owner.reconnect_attempt = owner.retry_policy.max_attempts;
-    owner.last_status = status_with(
-        HueRuntimeState::Failed,
-        "HUE_AREA_TAKEN_OVER",
-        "Another app started streaming to the entertainment area.",
-        Some(details.to_string()),
-        HueRuntimeTriggerSource::System,
-    );
-    owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-    owner.last_status.remaining_attempts = Some(0);
-    owner.last_status.next_attempt_ms = None;
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
-    make_result(owner)
+    fail(
+        owner,
+        status_with(
+            HueRuntimeState::Failed,
+            "HUE_AREA_TAKEN_OVER",
+            "Another app started streaming to the entertainment area.",
+            Some(details.to_string()),
+            HueRuntimeTriggerSource::System,
+        ),
+        HueRuntimeActionHint::Retry,
+    )
 }
 
 pub(crate) fn register_auth_invalid(
@@ -128,22 +140,17 @@ pub(crate) fn register_auth_invalid(
     details: &str,
     trigger_source: HueRuntimeTriggerSource,
 ) -> HueRuntimeCommandResult {
-    owner.state = HueRuntimeState::Failed;
-    let_go_of_the_stream(owner);
-    owner.last_status = status_with(
-        HueRuntimeState::Failed,
-        "AUTH_INVALID_CREDENTIALS",
-        "Hue credentials are invalid and require repair.",
-        Some(details.to_string()),
-        trigger_source,
-    );
-    owner.last_status.action_hint = Some(HueRuntimeActionHint::Repair);
-    owner.last_status.remaining_attempts = Some(0);
-    owner.last_status.next_attempt_ms = None;
-    // Record error for telemetry.
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
-    make_result(owner)
+    fail(
+        owner,
+        status_with(
+            HueRuntimeState::Failed,
+            "AUTH_INVALID_CREDENTIALS",
+            "Hue credentials are invalid and require repair.",
+            Some(details.to_string()),
+            trigger_source,
+        ),
+        HueRuntimeActionHint::Repair,
+    )
 }
 
 pub(crate) fn start_with_evidence(
@@ -173,17 +180,11 @@ pub(crate) fn start_with_evidence(
     }
 
     if evidence.auth_invalid_evidence {
-        owner.state = HueRuntimeState::Failed;
-        owner.set_active_stream(None);
-        owner.last_status = status_with(
-            HueRuntimeState::Failed,
-            "AUTH_INVALID_CREDENTIALS",
-            "Hue credentials are invalid. Re-pair is required before starting stream.",
-            Some("Bridge returned explicit auth-invalid evidence.".to_string()),
+        return register_auth_invalid(
+            owner,
+            "Bridge returned explicit auth-invalid evidence.",
             trigger_source,
         );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Repair);
-        return make_result(owner);
     }
 
     let strict_gate_ok = evidence.bridge_configured
@@ -271,7 +272,7 @@ pub(crate) fn status_refresh_with_evidence(
     evidence: &HueRuntimeGateEvidence,
     details: Option<String>,
 ) -> HueRuntimeCommandResult {
-    if owner.user_override_pending || !owner.state.is_active() {
+    if owner.has_ended() {
         return make_result(owner);
     }
 
@@ -320,9 +321,8 @@ pub(crate) fn status_refresh_with_evidence(
     make_result(owner)
 }
 
-pub(crate) fn stop_with_timeout(
+pub(crate) fn mark_stopped(
     owner: &mut HueRuntimeOwner,
-    timed_out: bool,
     trigger_source: HueRuntimeTriggerSource,
 ) -> HueRuntimeCommandResult {
     owner.user_override_pending = true;
@@ -343,24 +343,13 @@ pub(crate) fn stop_with_timeout(
     owner.reconnect_attempt = 0;
     owner.set_active_stream(None);
     owner.state = HueRuntimeState::Idle;
-    if timed_out {
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_STOP_TIMEOUT_PARTIAL",
-            "Hue runtime reached stop timeout; partial-stop cleanup reported.",
-            Some("retry stop to ensure bridge state restore".to_string()),
-            trigger_source,
-        );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-    } else {
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_STREAM_STOPPED",
-            "Hue runtime stopped and state restored to non-stream mode.",
-            None,
-            trigger_source,
-        );
-    }
+    owner.last_status = status_with(
+        HueRuntimeState::Idle,
+        "HUE_STREAM_STOPPED",
+        "Hue runtime stopped and state restored to non-stream mode.",
+        None,
+        trigger_source,
+    );
     make_result(owner)
 }
 
@@ -708,6 +697,11 @@ mod tests {
         }
 
         assert_eq!(owner.last_status.code, "TRANSIENT_RETRY_EXHAUSTED");
+        assert_eq!(
+            owner.last_error_code.as_deref(),
+            Some("TRANSIENT_RETRY_EXHAUSTED"),
+            "telemetry went on naming the retry before it"
+        );
         assert_stream_let_go(&owner, &rx);
     }
 
@@ -750,7 +744,7 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
         owner.active_stream = Some(dummy_active_stream_context());
-        let _ = stop_with_timeout(&mut owner, false, HueRuntimeTriggerSource::DeviceSurface);
+        let _ = mark_stopped(&mut owner, HueRuntimeTriggerSource::DeviceSurface);
 
         let mut transient_fault_gate = strict_gate_ready();
         transient_fault_gate.readiness_current = false;
@@ -764,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_runs_deterministic_cleanup_and_timeout_reports_partial_stop() {
+    fn stop_runs_deterministic_cleanup() {
         let mut owner = HueRuntimeOwner::default();
         let _ = start_with_evidence(
             &mut owner,
@@ -772,14 +766,10 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
 
-        let timeout = stop_with_timeout(&mut owner, true, HueRuntimeTriggerSource::DeviceSurface);
+        let stopped = mark_stopped(&mut owner, HueRuntimeTriggerSource::DeviceSurface);
 
-        assert_eq!(timeout.status.code, "HUE_STOP_TIMEOUT_PARTIAL");
-        assert_eq!(timeout.status.state, HueRuntimeState::Idle);
-        assert_eq!(
-            timeout.status.action_hint,
-            Some(HueRuntimeActionHint::Retry)
-        );
-        assert!(!timeout.active);
+        assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
+        assert_eq!(stopped.status.state, HueRuntimeState::Idle);
+        assert!(!stopped.active);
     }
 }

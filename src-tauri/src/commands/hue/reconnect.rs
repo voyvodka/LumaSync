@@ -314,17 +314,7 @@ enum ReconnectClaim {
 /// abort: the status poll marks the runtime `Reconnecting` for the UI without
 /// launching a restart, and the monitor must still be able to heal that case.
 fn try_claim_reconnect(owner: &mut HueRuntimeOwner) -> ReconnectClaim {
-    if owner.user_override_pending
-        || matches!(
-            owner.state,
-            HueRuntimeState::Idle | HueRuntimeState::Stopping
-        )
-    {
-        return ReconnectClaim::Abort;
-    }
-    // A genuinely exhausted runtime must STILL self-abort — never let the
-    // monitor restart a Failed runtime.
-    if owner.state == HueRuntimeState::Failed {
+    if owner.has_ended() {
         return ReconnectClaim::Abort;
     }
     // If another monitor already claimed the restart, bail (no restart storm).
@@ -340,17 +330,6 @@ fn try_claim_reconnect(owner: &mut HueRuntimeOwner) -> ReconnectClaim {
 /// a `Reconnecting` runtime with no stream while no restart is in flight.
 fn the_probe_counted_this_death(owner: &HueRuntimeOwner) -> bool {
     owner.state == HueRuntimeState::Reconnecting && owner.active_stream.is_none()
-}
-
-/// Should the monitor stop waiting on a shutdown signal that may never fire?
-/// Mirrors [`try_claim_reconnect`]'s abort set, so bailing here only ever
-/// short-circuits a wait whose claim would have been refused anyway.
-fn monitor_wait_is_pointless(owner: &HueRuntimeOwner) -> bool {
-    owner.user_override_pending
-        || matches!(
-            owner.state,
-            HueRuntimeState::Idle | HueRuntimeState::Stopping | HueRuntimeState::Failed
-        )
 }
 
 /// How long each blocking chunk of the shutdown wait lasts. Only bounds how
@@ -428,7 +407,7 @@ pub(crate) fn spawn_reconnect_monitor_with(
                 if wait_for_shutdown(&signal, MONITOR_WAIT_CHUNK) {
                     return true;
                 }
-                if monitor_wait_is_pointless(&acquire_hue_runtime(&probe)) {
+                if acquire_hue_runtime(&probe).has_ended() {
                     return false;
                 }
             })
@@ -492,7 +471,7 @@ pub(crate) fn spawn_reconnect_monitor_with(
             tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
 
             // Check state again before attempting reconnect.
-            if monitor_wait_is_pointless(&acquire_hue_runtime(&runtime)) {
+            if acquire_hue_runtime(&runtime).has_ended() {
                 return;
             }
 
@@ -554,11 +533,6 @@ fn unread_channels(error: AreaListError) -> String {
         AreaListError::AuthInvalid => "the bridge refused the key".to_string(),
         AreaListError::Unreachable(message) | AreaListError::Other(message) => message,
     }
-}
-
-fn a_stop_overtook_the_reconnect(owner: &HueRuntimeOwner) -> bool {
-    owner.user_override_pending
-        || matches!(owner.state, HueRuntimeState::Idle | HueRuntimeState::Failed)
 }
 
 /// A reconnect a stop overtook after its build: nothing will store or stop
@@ -640,7 +614,7 @@ async fn internal_restart_stream(
     //    reconnect as "may hold the area" and waits for it (`stop_hue_runtime`).
     {
         let mut owner = acquire_hue_runtime(runtime);
-        if a_stop_overtook_the_reconnect(&owner) {
+        if owner.has_ended() {
             return RestartOutcome::Abandoned;
         }
         owner.state = HueRuntimeState::Starting;
@@ -652,7 +626,7 @@ async fn internal_restart_stream(
         match fetch_area_channels(&request.bridge_ip, &request.username, &request.area_id).await {
             Ok(channels) if !channels.is_empty() => channels,
             read => {
-                if a_stop_overtook_the_reconnect(&acquire_hue_runtime(runtime)) {
+                if acquire_hue_runtime(runtime).has_ended() {
                     return RestartOutcome::Abandoned;
                 }
                 let why = read.map_or_else(unread_channels, |_| "the area has none".to_string());
@@ -674,7 +648,7 @@ async fn internal_restart_stream(
 
     // The build activates the area; a stop that landed during the fetches
     // must not see it activated only to be given back.
-    if a_stop_overtook_the_reconnect(&acquire_hue_runtime(runtime)) {
+    if acquire_hue_runtime(runtime).has_ended() {
         return RestartOutcome::Abandoned;
     }
 
@@ -699,7 +673,7 @@ async fn internal_restart_stream(
     // 6. Store context and spawn new monitor.
     let abandoned = {
         let mut owner = acquire_hue_runtime(runtime);
-        if a_stop_overtook_the_reconnect(&owner) {
+        if owner.has_ended() {
             Some(spawned)
         } else {
             store_active_stream_context(&mut owner, request, channels, spawned);
@@ -1159,9 +1133,8 @@ mod tests {
             .as_ref()
             .and_then(|frames| frames.try_recv().ok());
         // The test runtime waits for the new monitor's blocking wait on drop.
-        let _ = super::super::retry::stop_with_timeout(
+        let _ = super::super::retry::mark_stopped(
             &mut acquire_hue_runtime(&runtime),
-            false,
             HueRuntimeTriggerSource::ModeControl,
         );
         super::super::sender::signal_shutdown_complete(&shutdown);
@@ -1291,11 +1264,7 @@ mod tests {
             .active_stream
             .as_ref()
             .map(|s| Arc::clone(&s.shutdown_signal));
-        let _ = super::super::retry::stop_with_timeout(
-            &mut owner,
-            false,
-            HueRuntimeTriggerSource::ModeControl,
-        );
+        let _ = super::super::retry::mark_stopped(&mut owner, HueRuntimeTriggerSource::ModeControl);
         drop(owner);
         if let Some(live) = live {
             signal_shutdown_complete(&live);
@@ -1384,7 +1353,7 @@ mod tests {
                     user_override_pending,
                     ..HueRuntimeOwner::default()
                 };
-                let bails = monitor_wait_is_pointless(&owner);
+                let bails = owner.has_ended();
                 let aborts = try_claim_reconnect(&mut owner) == ReconnectClaim::Abort;
                 assert!(
                     !bails || aborts,

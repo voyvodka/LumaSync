@@ -289,6 +289,12 @@ pub(crate) struct HueRuntimeOwner {
 }
 
 impl HueRuntimeOwner {
+    /// The user stopped it, or it stopped itself: whoever is still bringing a
+    /// stream up, or waiting to bring one back, has been overtaken.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.user_override_pending || !self.state.is_active()
+    }
+
     /// Every production write of `active_stream` goes through here, so the
     /// worker's slot never disagrees with the stream the runtime holds.
     pub(crate) fn set_active_stream(&mut self, stream: Option<HueActiveStreamContext>) {
