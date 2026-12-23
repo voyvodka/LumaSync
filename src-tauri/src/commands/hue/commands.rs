@@ -754,42 +754,9 @@ pub(crate) fn stop_hue_runtime(
         (signal, session, light_restore, reconnect_building)
     }; // lock released -- background thread can now observe the channel close.
 
-    // Best-effort, dedupe-aware DTLS deactivation outside the lock to avoid
-    // blocking the mutex. If the sender thread's close_notify cleanup path
-    // already drained the token, this call is a fast in-process no-op.
-    let deactivate = |session: &AreaSession| {
-        let request_timeout = remaining(Duration::from_millis(HUE_HTTP_TIMEOUT_MS));
-        if request_timeout < HUE_STOP_MIN_REQUEST_WINDOW {
-            return Err("no time left before the deadline".to_string());
-        }
-        session.deactivate_within(request_timeout)
-    };
-    let our_deactivate_failed = session
-        .as_ref()
-        .is_some_and(|session| deactivate(session).is_err());
-
-    // 2. If there was an active stream, wait for the sender thread to confirm
-    //    shutdown within HUE_STOP_TIMEOUT_SECS. The sender signals only after
-    //    its own deactivate, so a confirmed shutdown also means the area has
-    //    left entertainment — the order the restore below depends on.
-    let shutdown_ok = maybe_shutdown.is_none_or(|shutdown_signal| {
-        wait_for_shutdown(
-            &shutdown_signal,
-            remaining(Duration::from_secs(HUE_STOP_TIMEOUT_SECS)),
-        )
-    });
-
-    // The deactivate above skips when the sender holds the token; if the
-    // sender's PUT then failed it handed the token back, and nobody else will
-    // send one. Without it the area stays in entertainment and the restore's
-    // writes are overridden. Not after our own PUT failed: that bridge is
-    // not answering, and a second try only doubles the wait.
-    if let Some(session) = session
-        .as_ref()
-        .filter(|session| !our_deactivate_failed && !session.deactivate_taken())
-    {
-        let _ = deactivate(session);
-    }
+    // 2. Give the area back and wait for the sender — the order the restore
+    //    below depends on.
+    let shutdown_ok = release_area(session.as_ref(), maybe_shutdown.as_ref(), &remaining);
 
     let result = {
         let mut owner = acquire_hue_runtime(runtime);
@@ -844,6 +811,49 @@ pub(crate) fn stop_hue_runtime(
     }
 
     result
+}
+
+/// Takes the area out of entertainment and waits for the old session's sender
+/// thread to exit, within `HUE_STOP_TIMEOUT_SECS`; `false` if it did not. The
+/// sender signals only after its own deactivate, so `true` also means the
+/// bridge no longer counts that session as the area's streamer. `remaining`
+/// caps each wait. Blocking, and never under the runtime lock.
+fn release_area(
+    session: Option<&AreaSession>,
+    sender: Option<&ShutdownSignal>,
+    remaining: &dyn Fn(Duration) -> Duration,
+) -> bool {
+    // Best-effort and dedupe-aware. If the sender thread's close_notify
+    // cleanup path already drained the token, this call is a fast in-process
+    // no-op.
+    let deactivate = |session: &AreaSession| {
+        let request_timeout = remaining(Duration::from_millis(HUE_HTTP_TIMEOUT_MS));
+        if request_timeout < HUE_STOP_MIN_REQUEST_WINDOW {
+            return Err("no time left before the deadline".to_string());
+        }
+        session.deactivate_within(request_timeout)
+    };
+    let our_deactivate_failed = session.is_some_and(|session| deactivate(session).is_err());
+
+    let sender_exited = sender.is_none_or(|sender| {
+        wait_for_shutdown(
+            sender,
+            remaining(Duration::from_secs(HUE_STOP_TIMEOUT_SECS)),
+        )
+    });
+
+    // The deactivate above skips when the sender holds the token; if the
+    // sender's PUT then failed it handed the token back, and nobody else will
+    // send one. Without it the area stays in entertainment: a stop's restore
+    // is overridden, and a restart reads its own old session as another app.
+    // Not after our own PUT failed: that bridge is not answering, and a
+    // second try only doubles the wait.
+    if let Some(session) =
+        session.filter(|session| !our_deactivate_failed && !session.deactivate_taken())
+    {
+        let _ = deactivate(session);
+    }
+    sender_exited
 }
 
 /// `false` if the reconnect still runs at `timeout`.
@@ -919,21 +929,29 @@ where
     // 1. Stop first -- brief lock, no I/O. Extract DTLS deactivation params
     //    + dedupe token before the lock is released so we can deactivate
     //    outside the lock without re-PUTing what the sender thread already did.
-    let (session, stops_before) = {
+    let (sender, session, stops_before) = {
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
+        let sender = owner
+            .active_stream
+            .as_ref()
+            .map(|stream| Arc::clone(&stream.shutdown_signal));
         let session = owner
             .active_stream
             .as_ref()
             .and_then(AreaSession::of_stream);
         let trigger = BringUpKind::Restart.trigger(request);
         let _ = mark_stopped(&mut owner, trigger);
-        (session, owner.stops)
+        (sender, session, owner.stops)
     }; // lock released before async I/O
 
-    // Best-effort, dedupe-aware DTLS deactivation outside the lock.
-    if let Some(session) = session {
-        session.deactivate().await;
-    }
+    // The bridge admits one streamer, and readiness reads any as foreign: read
+    // before the old session is off it, a restart was refused by itself.
+    let _ = tokio::task::spawn_blocking(move || {
+        if !release_area(session.as_ref(), sender.as_ref(), &|ceiling| ceiling) {
+            warn!("[hue] the old sender still ran when the restart read the bridge");
+        }
+    })
+    .await;
 
     // 2. Gate and bring-up, readiness first: the deactivate above just changed
     //    the area's state.
@@ -2038,6 +2056,95 @@ mod light_restore_flow {
         assert!(!result.active);
         assert_eq!(result.status.code, "HUE_STREAM_STOPPED");
         assert_eq!(acquire_hue_runtime(&runtime).state, HueRuntimeState::Idle);
+    }
+
+    /// A DTLS sender that is already sending the area's deactivate when its
+    /// handles go, as one woken by the stop is, and takes `sending` over it.
+    /// `lands` says whether the bridge takes it.
+    fn sender_deactivating(
+        sending: Duration,
+        lands: bool,
+        exited: &Arc<AtomicBool>,
+    ) -> impl FnOnce(
+        Vec<HueAreaChannel>,
+        Arc<HashMap<String, HueLightMetadata>>,
+        Arc<AtomicU32>,
+    ) -> SpawnedHueSender
+           + Send
+           + 'static {
+        let exited = Arc::clone(exited);
+        move |channels, _metadata, _counter| {
+            let (color_sender, rx) = HueColorSender::with_mailbox(channels.len());
+            let shutdown = new_shutdown_signal();
+            let signal = Arc::clone(&shutdown);
+            let token = DeactivateToken::new();
+            assert!(token.try_acquire());
+            let held = Arc::clone(&token);
+            std::thread::spawn(move || {
+                while rx.recv().is_ok() {}
+                std::thread::sleep(sending);
+                if !lands {
+                    held.release();
+                }
+                exited.store(true, Ordering::SeqCst);
+                signal_shutdown_complete(&signal);
+            });
+            SpawnedHueSender {
+                color_sender,
+                uses_dtls: true,
+                shutdown_signal: shutdown,
+                cipher_name: None,
+                deactivate_token: token,
+            }
+        }
+    }
+
+    /// Reconnect on a healthy stream read readiness while the old sender's
+    /// deactivate was still on its way, and was refused by its own session.
+    #[tokio::test]
+    async fn a_restart_reads_the_bridge_only_once_the_old_sender_is_off_it() {
+        for lands in [true, false] {
+            let hue = one_area(&[("light-1", before_stream())]);
+            let app = app();
+            let runtime = runtime_of(&app);
+            let first = start_with_evidence(
+                &mut acquire_hue_runtime(&runtime),
+                &strict_gate_ready(),
+                HueRuntimeTriggerSource::ModeControl,
+            );
+            let exited = Arc::new(AtomicBool::new(false));
+            bring_up_stream(
+                &runtime,
+                &request(&hue, AREA),
+                first,
+                BringUpKind::Start,
+                sender_deactivating(Duration::from_millis(150), lands, &exited),
+            )
+            .await;
+
+            let at_readiness = Arc::new(Mutex::new(None));
+            let seen = Arc::clone(&at_readiness);
+            let restarted = restart_stream(
+                app.state::<HueRuntimeStateStore>().inner(),
+                &request(&hue, AREA),
+                &|| false,
+                async {
+                    let stop_puts = hue.bridge.puts_to(STOP_PUT).len();
+                    seen.lock()
+                        .unwrap()
+                        .replace((exited.load(Ordering::SeqCst), stop_puts));
+                    ready()
+                },
+                fake_sender(true),
+            )
+            .await;
+            stop_hue_stream(None, app.state()).await.unwrap();
+
+            assert_eq!(restarted.status.code, "HUE_STREAM_RUNNING_DTLS");
+            // A deactivate the sender could not land is the restart's to send.
+            let expected = (true, usize::from(!lands));
+            assert_eq!(*at_readiness.lock().unwrap(), Some(expected), "{lands}");
+        }
     }
 
     #[tokio::test]
