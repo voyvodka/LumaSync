@@ -111,6 +111,14 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
   },
 };
 
+/** The handshake's timeout code also covers a port that failed mid-check, and then `details` is the
+ *  port's own error: the firmware advice would send an unplug hunting for a setting. */
+const HANDSHAKE_PORT_ERROR_COPY: HealthCodeCopy = {
+  labelKey: "device:healthCheck.portError.label",
+  hintKey: "device:healthCheck.portError.hint",
+  showDetails: true,
+};
+
 function healthCodeCopy(code: string): HealthCodeCopy | null {
   return Object.prototype.hasOwnProperty.call(HEALTH_CODE_COPY, code)
     ? HEALTH_CODE_COPY[code as SerialHealthStepCode] ?? null
@@ -148,7 +156,10 @@ export function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealth
       return left.step.localeCompare(right.step);
     })
     .map((step) => {
-      const known = healthCodeCopy(step.code);
+      const known =
+        step.code === "SERIAL_HEALTH_HANDSHAKE_TIMEOUT" && step.details !== null
+          ? HANDSHAKE_PORT_ERROR_COPY
+          : healthCodeCopy(step.code);
       return {
         step: step.step,
         pass: step.pass,

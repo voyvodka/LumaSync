@@ -109,4 +109,21 @@ describe("connect failures in the user's language", () => {
       details: "raw",
     });
   });
+
+  it("says the port failed, not that the firmware stayed silent, when the handshake carries the port's error", () => {
+    const step = (details: string | null) =>
+      mapHealthSteps({
+        pass: false,
+        steps: [{ step: "HANDSHAKE", pass: false, code: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT", message: "failed", details }],
+      })[0]!.text!;
+
+    expect(step("could not read the reply: device not configured")).toMatchObject({
+      hintKey: "device:healthCheck.portError.hint",
+      details: "could not read the reply: device not configured",
+    });
+    expect(step(null)).toMatchObject({
+      hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
+      details: null,
+    });
+  });
 });

@@ -128,6 +128,10 @@ const device: Catalogue<typeof enDevice> = {
   healthCheck: {
     failTitle: "Sağlık kontrolü başarısız",
     failBody: "Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
+    portError: {
+      label: "Port yanıt vermeyi bıraktı",
+      hint: "Kontrol sırasında port hata verdi, bu yüzden bellenime ulaşılamadı. Kabloyu kontrol et ve kontrolü tekrar çalıştır.",
+    },
     serialHealthCodes: {
       SERIAL_HEALTH_OK: {
         label: "El sıkışması başarılı",
