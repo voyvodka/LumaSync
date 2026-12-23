@@ -639,7 +639,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     match left {
         UsbOutputPlan::Serial(port) => {
             // Moving onto another strip already painted it black through its session. With nothing
-            // left, no apply reached `set_active_ports`, so the runtime still names this port: that
+            // left, no apply reached `release_others`, so the runtime still names this port: that
             // stale record is what tells the blank below to run.
             let blank = drove && lighting.holds_port(port);
             let port = port.clone();

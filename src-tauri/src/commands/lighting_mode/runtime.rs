@@ -15,8 +15,9 @@ use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
+use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
-use super::usb_output::{ActiveStrip, SolidHold, UsbOutputPlan};
+use super::usb_output::{SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
     create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource,
 };
@@ -97,25 +98,10 @@ impl LightingWorkerRuntime {
 
 pub(crate) struct LightingRuntimeOwner {
     pub(super) active_mode: LightingModeConfig,
-    /// The serial ports whose cached sessions the runtime holds, the mode's strip first. Kept by
-    /// `stop_previous`, which deliberately leaves the cached serial handles open — reopening a port
-    /// toggles DTR and resets the MCU; `set_active_ports` lets go of the ones a new run drops.
-    pub(super) active_ports: Vec<String>,
-    /// The output the running mode writes the "usb" channel to, `None` when it writes none. The
-    /// Ambilight fast path compares against it: a retune must not keep a worker on an output that is
-    /// no longer the driven one.
-    pub(super) active_usb_plan: Option<UsbOutputPlan>,
-    /// Every strip the running mode writes, the mode's strip first — what actually started, not
-    /// what was asked for.
-    pub(super) active_strips: Vec<ActiveStrip>,
-    /// The strips the running Ambilight asked for beside the mode's strip, whether or not each
-    /// started: a retune keeps the run only when the next apply would ask for the same.
-    pub(super) requested_extras: Vec<ActiveStrip>,
-    /// The strips the last run wrote — empty when it drove none — kept past its stop so an Off can
-    /// paint each of them black; taken by the Off that does.
-    pub(super) ended_run: Vec<ActiveStrip>,
-    /// Ports a run on the mode's strip alone keeps warm beside it, with the records they ran with.
-    pub(super) held_strips: Vec<ActiveStrip>,
+    /// Every strip the runtime writes, wrote last or holds a session of. Kept by `stop_previous`,
+    /// which deliberately leaves the cached serial handles open — reopening a port toggles DTR and
+    /// resets the MCU; `StripRecords::release_others` lets go of the ones a new run drops.
+    pub(super) strips: StripRecords,
     /// Resends a Solid colour to a WLED device while Solid runs there (`SolidHold`).
     pub(super) solid_hold: Option<SolidHold>,
     /// The colour a Solid mode keeps on Hue across its streams.
@@ -143,12 +129,7 @@ impl Default for LightingRuntimeOwner {
     fn default() -> Self {
         Self {
             active_mode: LightingModeConfig::default(),
-            active_ports: Vec::new(),
-            active_usb_plan: None,
-            active_strips: Vec::new(),
-            requested_extras: Vec::new(),
-            ended_run: Vec::new(),
-            held_strips: Vec::new(),
+            strips: StripRecords::default(),
             solid_hold: None,
             hue_solid_hold: None,
             worker: None,
@@ -238,36 +219,38 @@ impl LightingRuntimeState {
 
     /// The running mode writes the "usb" channel, or one of the strips beside it, to this port.
     pub fn drives_serial(&self, port_name: &str) -> bool {
-        let owner = self.lock_owner_recovered();
-        let names =
-            |plan: &UsbOutputPlan| matches!(plan, UsbOutputPlan::Serial(port) if port == port_name);
-        owner.active_usb_plan.as_ref().is_some_and(names)
-            || owner.active_strips.iter().any(|strip| names(&strip.plan))
+        self.lock_owner_recovered()
+            .strips
+            .running()
+            .any(|strip| matches!(&strip.plan, UsbOutputPlan::Serial(port) if port == port_name))
     }
 
     /// The running mode writes the "usb" channel, or one of the strips beside it, to the WLED
     /// device at `ip`.
     pub fn drives_wled(&self, ip: std::net::Ipv4Addr) -> bool {
-        let owner = self.lock_owner_recovered();
-        let names =
-            |plan: &UsbOutputPlan| matches!(plan, UsbOutputPlan::Wled(config) if config.ip == ip);
-        owner.active_usb_plan.as_ref().is_some_and(names)
-            || owner.active_strips.iter().any(|strip| names(&strip.plan))
+        self.lock_owner_recovered()
+            .strips
+            .running()
+            .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
     }
 
     /// `port_name` is one of the ports whose cached writers the runtime holds.
     pub fn holds_port(&self, port_name: &str) -> bool {
         self.lock_owner_recovered()
-            .active_ports
-            .iter()
-            .any(|port| port == port_name)
+            .strips
+            .held_ports()
+            .contains(&port_name)
     }
 
     /// Drops `port_name`'s cached serial writer, for a strip that was unplugged: the next write
     /// opens the port afresh instead of failing on a dead handle. The bridge is cloned under the
     /// runtime lock and the drop — which may wait for the writer to exit — runs after it.
     pub fn forget_serial_session(&self, port_name: &str) {
-        let bridge = self.lock_owner_recovered().output_bridge.clone();
+        let bridge = {
+            let mut owner = self.lock_owner_recovered();
+            owner.strips.forget(port_name);
+            owner.output_bridge.clone()
+        };
         bridge.disconnect_session(port_name);
     }
 }
