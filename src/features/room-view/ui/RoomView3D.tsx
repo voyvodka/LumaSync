@@ -328,6 +328,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const request = () => {
       if (ready && frame === 0 && !closed && !away) frame = requestAnimationFrame(draw);
     };
+    /** `request` for a change that moves a shadow too. */
+    const redraw = () => {
+      renderer.shadowMap.needsUpdate = shadows;
+      request();
+    };
     let shownRoom = "";
     const views = new Map<string, { position: Vector3; target: Vector3; zoom: number }>();
     const moodNow = { colour: new Color(LAMP_COLOURS[0]), level: 1, ambient: 1, strip: 1, daylight: DUSK_AT };
@@ -345,10 +350,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // again on the next draw, but a view that draws only on a change has to be asked for one.
     renderer.domElement.addEventListener(
       "webglcontextrestored",
-      () => {
-        renderer.shadowMap.needsUpdate = shadows;
-        request();
-      },
+      redraw,
       { signal: listening.signal },
     );
 
@@ -733,15 +735,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       },
       { signal: listening.signal },
     );
+    /** Where the ray meets the upright plane through `at` that faces the camera, into `onUpright`. */
+    const hitUpright = (ray: Ray, at: Vector3) => {
+      upright.normal.set(camera.position.x - at.x, 0, camera.position.z - at.z);
+      if (upright.normal.lengthSq() < 1e-6) return false;
+      upright.normal.normalize();
+      upright.constant = -upright.normal.dot(at);
+      return ray.intersectPlane(upright, onUpright) !== null;
+    };
     const raiseZone = (z: NonNullable<typeof zoneDrag>, ray: Ray) => {
       if (!builtConfig) return false;
       const { widthMeters, depthMeters, heightMeters } = builtConfig.dimensions;
       gripPoint.set((z.rect.x0 + z.rect.x1) / 2 - widthMeters / 2, 0, (z.rect.y0 + z.rect.y1) / 2 - depthMeters / 2);
-      upright.normal.set(camera.position.x - gripPoint.x, 0, camera.position.z - gripPoint.z);
-      if (upright.normal.lengthSq() < 1e-6) return false;
-      upright.normal.normalize();
-      upright.constant = -upright.normal.dot(gripPoint);
-      if (!ray.intersectPlane(upright, onUpright)) return false;
+      if (!hitUpright(ray, gripPoint)) return false;
       if (z.grip === null) z.grip = onUpright.y - hueToMetres(z.centerZ, heightMeters);
       const s = Math.min(1, (z.rect.x1 - z.rect.x0) / heightMeters);
       z.centerZ = clamp(((onUpright.y - z.grip) / heightMeters) * 2 - 1, s - 1, 1 - s);
@@ -825,11 +831,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     // Up and down only, along the upright plane through the piece that faces the camera.
     const raise = (c: NonNullable<typeof carry>, ray: Ray) => {
-      upright.normal.set(camera.position.x - c.ghost.position.x, 0, camera.position.z - c.ghost.position.z);
-      if (upright.normal.lengthSq() < 1e-6) return false;
-      upright.normal.normalize();
-      upright.constant = -upright.normal.dot(c.ghost.position);
-      if (!ray.intersectPlane(upright, onUpright)) return false;
+      if (!hitUpright(ray, c.ghost.position)) return false;
       // Measured from where the ghost stands, seat included, so a light lifted off a desk still stops at the ceiling.
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
@@ -913,7 +915,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         if (!hit) return;
         const shift = hit.point.clone().sub(orbit.target);
         moveCamera({
-          zoom: Math.min(Math.max(camera.zoom * 1.6, orbit.minZoom), orbit.maxZoom),
+          zoom: clamp(camera.zoom * 1.6, orbit.minZoom, orbit.maxZoom),
           target: hit.point.clone(),
           position: camera.position.clone().add(shift),
         });
@@ -1011,8 +1013,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           const shape = nudge.reshape;
           lifted.reshape(shape?.scaleX ?? 1, shape?.scaleY ?? 1, shape?.aboutY ?? 0, shape?.raise ?? 0);
           if (selected === nudge.objectId) room.shiftMark(nudge.dx, nudge.dy);
-          renderer.shadowMap.needsUpdate = shadows;
-          request();
+          redraw();
           settleLater();
           return;
         }
@@ -1099,8 +1100,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const step = () => {
           if (!morph || closed) return;
           const running = morph.step(performance.now());
-          renderer.shadowMap.needsUpdate = shadows;
-          request();
+          redraw();
           morphFrame = running ? requestAnimationFrame(step) : 0;
           if (!running) morph = null;
         };
@@ -1167,7 +1167,6 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     });
     const fillMaterial = bandMaterial.clone();
     fillMaterial.opacity = 0.2;
-    const dropFloor = new Plane(new Vector3(0, 1, 0), 0);
     detachDrop = () => dropGhost?.group.removeFromParent();
     const clearDrop = () => {
       cancelAnimationFrame(settleFrame);
@@ -1189,8 +1188,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!room || !shownConfig || !ghost) {
         if (dropGhost) {
           clearDrop();
-          renderer.shadowMap.needsUpdate = shadows;
-          request();
+          redraw();
         }
         return;
       }
@@ -1228,8 +1226,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       fillMaterial.color.setHex(colour);
       dropMaterial.emissive.setHex(ghost.valid ? DROP_TINT : REFUSED_TINT);
       dropMaterial.emissiveIntensity = DROP_TINT_INTENSITY;
-      renderer.shadowMap.needsUpdate = shadows;
-      request();
+      redraw();
     };
     const settleDrop = () => {
       const held = dropGhost;
@@ -1251,8 +1248,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const k = easeOut(t);
         mesh.position.y = DROP_FLOAT_M * (1 - k);
         dropMaterial.emissiveIntensity = DROP_TINT_INTENSITY * (1 - k);
-        renderer.shadowMap.needsUpdate = shadows;
-        request();
+        redraw();
         settleFrame = requestAnimationFrame(step);
       };
       settleFrame = requestAnimationFrame(step);
@@ -1261,7 +1257,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     return {
       floorAt(clientX, clientY) {
         if (!room) return null;
-        const hit = rayAt(clientX, clientY).intersectPlane(dropFloor, new Vector3());
+        const hit = rayAt(clientX, clientY).intersectPlane(ground, new Vector3());
         return hit ? { x: hit.x, z: hit.z } : null;
       },
       preview: previewDrop,
@@ -1347,7 +1343,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           return;
         }
         const factor = kind === "in" ? ZOOM_STEP : 1 / ZOOM_STEP;
-        moveCamera({ zoom: Math.min(Math.max(camera.zoom * factor, orbit.minZoom), orbit.maxZoom) });
+        moveCamera({ zoom: clamp(camera.zoom * factor, orbit.minZoom, orbit.maxZoom) });
       },
       setInsets(bottom, top) {
         if (bottom === bottomInset && top === topInset) return;
