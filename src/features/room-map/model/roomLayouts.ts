@@ -5,7 +5,8 @@ import {
   type StoredRoomLayout,
   type StoredRoomLayouts,
 } from "@/shared/contracts/roomLayouts";
-import type { HueChannelPlacement, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { ShellState } from "@/shared/contracts/shell";
 
 import { detachHueChannel } from "./hueChannelPosition";
 import { cubeZones } from "./zoneCube";
@@ -181,6 +182,20 @@ export function addRoom(
     { id: room.id, ...(name !== undefined ? { name } : {}) },
   ];
   return { roomMap: room.config, roomLayouts: { activeId: room.id, rooms } };
+}
+
+/** The write that puts an edit into the room it was made in, wherever that room is kept by now:
+ *  `roomMap` while it is the active one, its own entry once another is. `null` when it is gone. */
+export function writeIntoRoom(
+  stored: Pick<ShellState, "roomMap" | "roomLayouts">,
+  roomId: string,
+  edit: (room: RoomMapConfig) => RoomMapConfig,
+): Partial<RoomLayoutsWrite> | null {
+  const layouts = normalizeRoomLayouts(stored.roomLayouts);
+  if (roomId === layouts.activeId) return { roomMap: edit(stored.roomMap ?? DEFAULT_ROOM_MAP) };
+  if (!layouts.rooms.some((room) => room.id === roomId)) return null;
+  const rooms = layouts.rooms.map((room) => (room.id === roomId && room.config ? { ...room, config: edit(room.config) } : room));
+  return { roomLayouts: { ...layouts, rooms } };
 }
 
 export function renameRoom(layouts: StoredRoomLayouts, id: string, name: string): StoredRoomLayouts {

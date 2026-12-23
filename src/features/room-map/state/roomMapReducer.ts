@@ -1,5 +1,6 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { placedByHand, seatBacklight } from "../model/backlight";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
@@ -29,7 +30,13 @@ export interface RoomMapGesture {
 }
 
 export interface RoomMapState {
+  /** The room `config` is. */
+  roomId: string;
   config: RoomMapConfig;
+  /** Bumped each time another room opens in place of this one. */
+  roomSeq: number;
+  /** The room left by the last `open` with edits its write did not carry, which still have to reach it. */
+  left: { roomId: string; config: RoomMapConfig } | null;
   past: RoomMapConfig[];
   future: RoomMapConfig[];
   selection: RoomMapSelection;
@@ -44,7 +51,9 @@ export interface RoomMapState {
 }
 
 export type RoomMapAction =
-  | { type: "hydrate"; config: RoomMapConfig }
+  | { type: "hydrate"; roomId: string; config: RoomMapConfig }
+  /** Another room takes this one's place; `written` is this one as the switch wrote it. */
+  | { type: "open"; roomId: string; config: RoomMapConfig; written: RoomMapConfig }
   | {
       type: "apply";
       patch: RoomMapPatch;
@@ -66,7 +75,10 @@ export type RoomMapAction =
 
 export function initialRoomMapState(): RoomMapState {
   return {
+    roomId: FIRST_ROOM_ID,
     config: DEFAULT_ROOM_MAP,
+    roomSeq: 0,
+    left: null,
     past: [],
     future: [],
     selection: { objectId: null, hueZoneId: null },
@@ -142,6 +154,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const config = settleStrips(action.config, null);
       return {
         ...state,
+        roomId: action.roomId,
         config,
         past: [],
         future: [],
@@ -149,6 +162,21 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         selection: reconcileSelection(config, state.selection),
       };
     }
+    // The selection goes whole: a copied room has pieces with the same ids.
+    case "open":
+      return {
+        roomId: action.roomId,
+        config: action.config,
+        roomSeq: state.roomSeq + 1,
+        left: state.config === action.written ? null : { roomId: state.roomId, config: state.config },
+        past: [],
+        future: [],
+        selection: { objectId: null, hueZoneId: null },
+        gesture: null,
+        saveSeq: state.saveSeq,
+        editSeq: state.editSeq,
+        saveDeferred: false,
+      };
     case "apply": {
       const merges = action.gesture !== undefined && joinsOpenGesture(state.gesture, action.gesture);
       const base = merges ? state.past[state.past.length - 1] : undefined;
@@ -161,6 +189,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       // A drag given up, back where it began: nothing is left to undo.
       const putBack = base !== undefined && changesNothing(base, config);
       return {
+        ...state,
         config,
         past: putBack ? state.past.slice(0, -1) : merges ? state.past : pushBounded(state.past, state.config),
         future: [],
@@ -189,6 +218,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const previous = state.past[state.past.length - 1];
       if (previous === undefined) return state;
       return {
+        ...state,
         config: previous,
         past: state.past.slice(0, -1),
         future: [...state.future, state.config],
@@ -203,6 +233,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const next = state.future[state.future.length - 1];
       if (next === undefined) return state;
       return {
+        ...state,
         config: next,
         past: pushBounded(state.past, state.config),
         future: state.future.slice(0, -1),

@@ -546,6 +546,7 @@ export default {
   },
   rooms: {
     label: "Rooms",
+    defaultName: "Room {{N}}",
     trigger: "Room: {{name}}",
     current: "the lights follow this room",
     rename: "Rename {{name}}",

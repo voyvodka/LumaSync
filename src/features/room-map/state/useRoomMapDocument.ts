@@ -7,6 +7,7 @@ import { scopeHueChannels } from "../model/hueChannelScope";
 import { type RoomMapHueArea, useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
+import { type UseRoomsReturn, useRooms } from "./useRooms";
 import { useSavedStrips } from "./useSavedStrips";
 
 /** The room map both faces read: one config, history, selection and save queue, and the Hue area
@@ -15,6 +16,8 @@ import { useSavedStrips } from "./useSavedStrips";
  *  whichever face is open. */
 export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   hue: UseRoomMapHueChannelsReturn;
+  /** The rooms kept beside the open one, and the ways to change them. */
+  rooms: UseRoomsReturn;
   /** The bound area's channels: the ones the faces draw and select. */
   visibleHueChannels: HueChannelPlacement[];
   /** `config` with only those channels — what the dock, its inspectors and the viewer read. */
@@ -30,12 +33,14 @@ export function useRoomMapDocument(): RoomMapDocument {
   const area = useRoomMapHueArea();
   const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
+    roomId: state.roomId,
     config: state.config,
     adopt: state.adopt,
     hueAreaId: area.hueAreaId,
     hueBridgeConfigured: area.hueBridgeConfigured,
     ready: !state.loading,
   });
+  const rooms = useRooms(state);
 
   // The editor's object ids carry an index and no area, so it shows one area at
   // a time; placing several independently is P3 work and needs a wider id.
@@ -56,5 +61,5 @@ export function useRoomMapDocument(): RoomMapDocument {
 
   // Waited for with the map: read a moment later, they had the room built twice as it opened.
   const loading = state.loading || strips === null;
-  return { ...state, ...area, loading, hue, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
+  return { ...state, ...area, loading, hue, rooms, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
 }

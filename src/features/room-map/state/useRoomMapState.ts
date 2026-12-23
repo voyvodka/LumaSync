@@ -2,14 +2,18 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
+import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
 import { imageLabel } from "../model/imageLabel";
+import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
 import { cubeZones } from "../model/zoneCube";
 import { applyRoomTemplate } from "../model/roomTemplate";
 import {
   GESTURE_COALESCE_MS,
   initialRoomMapState,
+  type RoomMapAction,
   roomMapReducer,
   type RoomMapPatch,
 } from "./roomMapReducer";
@@ -22,7 +26,31 @@ export interface ApplyOptions {
   continued?: boolean;
 }
 
+/** Makes another room the open one: handed the layouts and this room as they are stored, its last
+ *  edits in it. `null` when there is no such change to make. */
+export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig) => RoomLayoutsWrite | null;
+/** `refused`: another change was under way, or this one no longer applies. */
+export type RoomChangeResult = "opened" | "failed" | "refused";
+
+interface RoomRequest {
+  change: RoomChange;
+  resolve: (result: RoomChangeResult) => void;
+}
+
 export interface UseRoomMapStateReturn {
+  /** The open room's id. */
+  roomId: string;
+  /** Bumped each time another room opens in this one's place. */
+  roomSeq: number;
+  /** The rooms as stored, `null` while the file keeps only the one map. */
+  layouts: StoredRoomLayouts | null;
+  changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
+  /** A change to the list that opens no room; false when it did not reach the file. */
+  editLayouts: (edit: (layouts: StoredRoomLayouts) => StoredRoomLayouts | null) => Promise<boolean>;
+  /** A change of rooms, or to their list, is being written. */
+  roomBusy: boolean;
+  /** The last change of rooms, or to their list, did not reach the file. */
+  roomFailed: boolean;
   config: RoomMapConfig;
   selectedId: string | null;
   activeHueZoneId: string | null;
@@ -51,6 +79,43 @@ export interface UseRoomMapStateReturn {
   retrySave: () => void;
 }
 
+// Every room-map write of this window, one after another, so a later one never lands before an
+// earlier one. Outside the hook: the map opened again waits for what the last one was still writing.
+let writes: Promise<void> | null = null;
+
+/** The first starts at once, so the unmount flush is under way before the editor is gone. */
+function enqueue(run: () => Promise<void>): void {
+  const mine = writes === null ? run() : writes.then(run);
+  writes = mine;
+  void mine.finally(() => {
+    if (writes === mine) writes = null;
+  });
+}
+
+/** A stored room as the editor holds it. */
+function openedRoom(stored: RoomMapConfig): RoomMapConfig {
+  const loaded = { ...stored };
+  // Migrate legacy single background → imageLayers
+  if (!loaded.imageLayers) loaded.imageLayers = [];
+  if (loaded.backgroundImagePath && loaded.imageLayers.length === 0) {
+    loaded.imageLayers = [{
+      id: `img-${crypto.randomUUID()}`,
+      path: loaded.backgroundImagePath,
+      label: imageLabel(loaded.backgroundImagePath),
+      offsetX: loaded.backgroundOffsetX ?? 0,
+      offsetY: loaded.backgroundOffsetY ?? 0,
+      scale: loaded.backgroundScale ?? 1,
+    }];
+    delete loaded.backgroundImagePath;
+    delete loaded.backgroundOffsetX;
+    delete loaded.backgroundOffsetY;
+    delete loaded.backgroundScale;
+  }
+  // A file written while zones were cubes in Hue units, or by an older build after 11 → 12, can
+  // hold zones that are not cubes in metres.
+  return cubeZones(loaded);
+}
+
 /** Config, undo history and selection for the room-map editor, in one reducer.
  *  Every change that must reach disk bumps `saveSeq`; a change inside an open
  *  gesture defers its save until the gesture goes quiet, and unmount flushes. */
@@ -60,44 +125,35 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadTry, setLoadTry] = useState(0);
-  // The map as the editor last loaded or wrote it: a save writes only what changed since, so a
+  const [layouts, setLayouts] = useState<StoredRoomLayouts | null>(null);
+  const [request, setRequest] = useState<RoomRequest | null>(null);
+  const [layoutWrites, setLayoutWrites] = useState(0);
+  const [roomFailed, setRoomFailed] = useState(false);
+  // Each room as the editor last loaded or wrote it: a save writes only what changed since, so a
   // strip, LED count or channel another writer stored meanwhile survives (`mergeEditorSave`).
   // Read when a save runs, not when it is asked for: a save queued behind one that fails must
   // write whole, or the failed one's edit never reaches the file.
-  const writtenRef = useRef<RoomMapConfig | null>(DEFAULT_ROOM_MAP);
-  const savingRef = useRef<Promise<void> | null>(null);
+  const writtenRef = useRef(new Map<string, RoomMapConfig>([[FIRST_ROOM_ID, DEFAULT_ROOM_MAP]]));
+  // Set as a room opens and not as it renders: a callback made in the room before reads it to know
+  // its edit belongs there.
+  const openRoomRef = useRef(FIRST_ROOM_ID);
+  // Edits to a room already left that failed to save: the map on screen no longer holds them.
+  const owedRef = useRef<(() => void)[]>([]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reload is the trigger.
   useEffect(() => {
     let cancelled = false;
-    shellStore
-      .load()
+    const load = () => shellStore.load();
+    (writes === null ? load() : writes.then(load))
       .then((stored) => {
         if (cancelled) return;
-        if (stored.roomMap) {
-          const loaded = { ...stored.roomMap };
-          // Migrate legacy single background → imageLayers
-          if (!loaded.imageLayers) loaded.imageLayers = [];
-          if (loaded.backgroundImagePath && loaded.imageLayers.length === 0) {
-            loaded.imageLayers = [{
-              id: `img-${crypto.randomUUID()}`,
-              path: loaded.backgroundImagePath,
-              label: imageLabel(loaded.backgroundImagePath),
-              offsetX: loaded.backgroundOffsetX ?? 0,
-              offsetY: loaded.backgroundOffsetY ?? 0,
-              scale: loaded.backgroundScale ?? 1,
-            }];
-            delete loaded.backgroundImagePath;
-            delete loaded.backgroundOffsetX;
-            delete loaded.backgroundOffsetY;
-            delete loaded.backgroundScale;
-          }
-          // A file written while zones were cubes in Hue units, or by an older build after 11 → 12, can
-          // hold zones that are not cubes in metres.
-          dispatch({ type: "hydrate", config: cubeZones(loaded) });
-          // The stored map as it is, not the converted copy, so the conversion reaches the file.
-          writtenRef.current = stored.roomMap;
-        }
+        const { activeId } = normalizeRoomLayouts(stored.roomLayouts);
+        const config = stored.roomMap ? openedRoom(stored.roomMap) : DEFAULT_ROOM_MAP;
+        openRoomRef.current = activeId;
+        dispatch({ type: "hydrate", roomId: activeId, config });
+        // The stored map as it is, not the converted copy, so the conversion reaches the file.
+        writtenRef.current.set(activeId, stored.roomMap ?? DEFAULT_ROOM_MAP);
+        setLayouts(stored.roomLayouts ? normalizeRoomLayouts(stored.roomLayouts) : null);
         setLoading(false);
       })
       .catch((err) => {
@@ -118,65 +174,98 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     setLoadTry((n) => n + 1);
   }, []);
 
-  const persist = useCallback((next: RoomMapConfig) => {
-    const run = async () => {
-      const base = writtenRef.current;
-      try {
-        await shellStore.update((current) => ({
-          roomMap: mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, next),
-        }));
-        writtenRef.current = next;
-        setError(null);
-      } catch (err) {
-        writtenRef.current = null;
-        const reason = parseCommandError(err).message;
-        console.error(`[LumaSync] Room map save failed: ${reason}`);
-        setError(reason);
-      }
-    };
-    // One after another, so a later save never lands before an earlier one; the first starts at
-    // once, so the unmount flush is under way before the editor is gone.
-    const queued = savingRef.current;
-    const saving = queued === null ? run() : queued.then(run);
-    savingRef.current = saving;
-    void saving.finally(() => {
-      if (savingRef.current === saving) savingRef.current = null;
-    });
-    return saving;
+  const saved = useCallback(() => {
+    if (owedRef.current.length === 0) setError(null);
   }, []);
+  const failedToSave = useCallback((err: unknown) => {
+    const reason = parseCommandError(err).message;
+    console.error(`[LumaSync] Room map save failed: ${reason}`);
+    setError(reason);
+  }, []);
+
+  const persist = useCallback(
+    (roomId: string, next: RoomMapConfig) =>
+      enqueue(async () => {
+        const base = writtenRef.current.get(roomId) ?? null;
+        try {
+          await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => mergeEditorSave(room, base, next)));
+          writtenRef.current.set(roomId, next);
+          saved();
+        } catch (err) {
+          writtenRef.current.delete(roomId);
+          if (roomId !== openRoomRef.current) owedRef.current.push(() => persist(roomId, next));
+          failedToSave(err);
+        }
+      }),
+    [saved, failedToSave],
+  );
+
+  // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
+  // goes to that room's stored copy. The room open now never sees it.
+  const editLeftRoom = useCallback(
+    (roomId: string, action: RoomMapAction) =>
+      enqueue(async () => {
+        try {
+          await shellStore.update((current) =>
+            writeIntoRoom(current, roomId, (config) => roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config),
+          );
+          saved();
+        } catch (err) {
+          owedRef.current.push(() => editLeftRoom(roomId, action));
+          failedToSave(err);
+        }
+      }),
+    [saved, failedToSave],
+  );
 
   const configRef = useRef(state.config);
   configRef.current = state.config;
+  const { roomId, roomSeq, left } = state;
   const retrySave = useCallback(() => {
-    void persist(configRef.current);
-  }, [persist]);
+    for (const again of owedRef.current.splice(0)) again();
+    persist(roomId, configRef.current);
+  }, [persist, roomId]);
 
-  const pendingRef = useRef<RoomMapConfig | null>(null);
+  const pendingRef = useRef<{ roomId: string; config: RoomMapConfig } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledSeqRef = useRef(0);
 
-  const flush = useCallback(() => {
+  /** Takes the save still waiting for its gesture to go quiet. */
+  const takePending = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
     const pending = pendingRef.current;
-    if (pending === null) return;
     pendingRef.current = null;
-    void persist(pending);
-  }, [persist]);
+    return pending;
+  }, []);
+
+  const flush = useCallback(() => {
+    const pending = takePending();
+    if (pending !== null) persist(pending.roomId, pending.config);
+  }, [persist, takePending]);
+
+  // Before the save below: what waits by now was made in the room just left, and `left` has it all.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another room opening is the trigger.
+  useEffect(() => {
+    if (left === null) return;
+    handledSeqRef.current = state.saveSeq;
+    takePending();
+    persist(left.roomId, left.config);
+  }, [roomSeq]);
 
   useEffect(() => {
     if (state.saveSeq === handledSeqRef.current) return;
     handledSeqRef.current = state.saveSeq;
-    pendingRef.current = state.config;
+    pendingRef.current = { roomId: state.roomId, config: state.config };
     if (!state.saveDeferred) {
       flush();
       return;
     }
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flush, GESTURE_COALESCE_MS);
-  }, [state.saveSeq, state.saveDeferred, state.config, flush]);
+  }, [state.saveSeq, state.saveDeferred, state.roomId, state.config, flush]);
 
   // Closing the editor mid-gesture must not drop the last nudge.
   useEffect(() => flush, [flush]);
@@ -191,18 +280,113 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     return () => window.removeEventListener("pointerdown", press, true);
   }, []);
 
-  const apply = useCallback((patch: RoomMapPatch, options?: ApplyOptions) => {
-    dispatch({
-      type: "apply",
-      patch,
-      gesture: options?.gesture
-        ? { key: options.gesture, at: Date.now(), continued: options.continued && !pressedRef.current }
-        : undefined,
+  // From the press until the room is open or the write has failed, so a second one cannot start
+  // from a room on its way out. A ref: two presses can come before a render.
+  const changingRef = useRef(false);
+  const ready = !loading && !loadFailed;
+  const changeRoom = useCallback(
+    (change: RoomChange) => {
+      if (!ready || changingRef.current) return Promise.resolve<RoomChangeResult>("refused");
+      changingRef.current = true;
+      return new Promise<RoomChangeResult>((resolve) => setRequest({ change, resolve }));
+    },
+    [ready],
+  );
+
+  // Run from an effect, so an edit made in the same event as the press is in `state.config`. The
+  // room's last edits, its move into the list and the room that opens are one write: another window
+  // and Rust read either the old pair or the new one, and a failed write leaves the old room whole.
+  const handledRequestRef = useRef<RoomRequest | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the request is the trigger; the room is the one it was made in.
+  useEffect(() => {
+    if (request === null || handledRequestRef.current === request) return;
+    handledRequestRef.current = request;
+    const leaving = { roomId: state.roomId, config: state.config };
+    const waiting = takePending() !== null;
+    enqueue(async () => {
+      const base = writtenRef.current.get(leaving.roomId) ?? null;
+      let result: RoomChangeResult = "refused";
+      try {
+        const write: { opened: RoomLayoutsWrite | null } = { opened: null };
+        await shellStore.update((current) => {
+          const room = mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, leaving.config);
+          const known = normalizeRoomLayouts(current.roomLayouts);
+          write.opened = known.activeId === leaving.roomId ? request.change(known, room) : null;
+          return write.opened ?? writeIntoRoom(current, leaving.roomId, (stored) => mergeEditorSave(stored, base, leaving.config));
+        });
+        writtenRef.current.set(leaving.roomId, leaving.config);
+        if (write.opened) {
+          const { roomMap, roomLayouts } = write.opened;
+          result = "opened";
+          writtenRef.current.set(roomLayouts.activeId, roomMap);
+          openRoomRef.current = roomLayouts.activeId;
+          dispatch({ type: "open", roomId: roomLayouts.activeId, config: openedRoom(roomMap), written: leaving.config });
+          setLayouts(roomLayouts);
+        }
+        setRoomFailed(false);
+        saved();
+      } catch (err) {
+        result = "failed";
+        setRoomFailed(true);
+        console.error(`[LumaSync] Room change failed: ${parseCommandError(err).message}`);
+        // The room's own edits went down with it: the ones still waiting, or an earlier failed save's.
+        if (waiting || base === null) failedToSave(err);
+      }
+      changingRef.current = false;
+      setRequest(null);
+      request.resolve(result);
     });
-    pressedRef.current = false;
+  }, [request]);
+
+  const editLayouts = useCallback((edit: (layouts: StoredRoomLayouts) => StoredRoomLayouts | null) => {
+    setLayoutWrites((n) => n + 1);
+    return new Promise<boolean>((resolve) => {
+      enqueue(async () => {
+        let ok = true;
+        try {
+          const write: { edited: StoredRoomLayouts | null } = { edited: null };
+          await shellStore.update((current) => {
+            write.edited = edit(normalizeRoomLayouts(current.roomLayouts));
+            return write.edited && { roomLayouts: write.edited };
+          });
+          if (write.edited) setLayouts(write.edited);
+          setRoomFailed(false);
+        } catch (err) {
+          ok = false;
+          console.error(`[LumaSync] Room list save failed: ${parseCommandError(err).message}`);
+          setRoomFailed(true);
+        }
+        setLayoutWrites((n) => n - 1);
+        resolve(ok);
+      });
+    });
   }, []);
 
-  const adopt = useCallback((patch: RoomMapPatch) => dispatch({ type: "adopt", patch }), []);
+  const apply = useCallback(
+    (patch: RoomMapPatch, options?: ApplyOptions) => {
+      if (roomId !== openRoomRef.current) {
+        editLeftRoom(roomId, { type: "apply", patch });
+        return;
+      }
+      dispatch({
+        type: "apply",
+        patch,
+        gesture: options?.gesture
+          ? { key: options.gesture, at: Date.now(), continued: options.continued && !pressedRef.current }
+          : undefined,
+      });
+      pressedRef.current = false;
+    },
+    [roomId, editLeftRoom],
+  );
+
+  const adopt = useCallback(
+    (patch: RoomMapPatch) => {
+      if (roomId !== openRoomRef.current) editLeftRoom(roomId, { type: "adopt", patch });
+      else dispatch({ type: "adopt", patch });
+    },
+    [roomId, editLeftRoom],
+  );
   const replace = useCallback(
     (full: RoomMapConfig) => dispatch({ type: "apply", patch: full, replace: true }),
     [],
@@ -222,8 +406,10 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
   const select = useCallback(
-    (objectId: string | null) => dispatch({ type: "select", objectId }),
-    [],
+    (objectId: string | null) => {
+      if (roomId === openRoomRef.current) dispatch({ type: "select", objectId });
+    },
+    [roomId],
   );
   const selectHueZone = useCallback(
     (hueZoneId: string | null) => dispatch({ type: "selectHueZone", hueZoneId }),
@@ -232,6 +418,13 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const clearSelection = useCallback(() => dispatch({ type: "clearSelection" }), []);
 
   return {
+    roomId,
+    roomSeq,
+    layouts,
+    changeRoom,
+    editLayouts,
+    roomBusy: request !== null || layoutWrites > 0,
+    roomFailed,
     config: state.config,
     selectedId: state.selection.objectId,
     activeHueZoneId: state.selection.hueZoneId,

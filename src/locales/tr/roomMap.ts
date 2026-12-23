@@ -548,6 +548,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
   },
   rooms: {
     label: "Odalar",
+    defaultName: "Oda {{N}}",
     trigger: "Oda: {{name}}",
     current: "ışıklar bu odayı izliyor",
     rename: "{{name}} adını değiştir",

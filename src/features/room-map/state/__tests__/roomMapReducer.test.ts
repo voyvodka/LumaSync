@@ -21,6 +21,7 @@ const SOFA = { id: "sofa", type: "sofa" as const, x: 1, y: 1, width: 2, height: 
 function loaded(config: Partial<RoomMapConfig> = {}): RoomMapState {
   return roomMapReducer(initialRoomMapState(), {
     type: "hydrate",
+    roomId: "room-1",
     config: { ...DEFAULT_ROOM_MAP, furniture: [SOFA], ...config },
   });
 }
