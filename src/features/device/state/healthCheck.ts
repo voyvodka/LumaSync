@@ -40,7 +40,7 @@ export function createHealthCheck(
 
   const runHealthCheck = async () => {
     const state = store.getState();
-    if (!state.selectedPort || state.isScanning || state.isConnecting || state.isReconnecting) {
+    if (!state.selectedPort || state.isScanning || state.isConnecting) {
       return;
     }
 
@@ -56,7 +56,6 @@ export function createHealthCheck(
         variant: "info",
         code: "HEALTH_CHECK_IN_PROGRESS",
         message: "Running health check...",
-        detailsKey: "device:status.hints.healthCheckInProgress",
       },
     }));
 
@@ -79,15 +78,12 @@ export function createHealthCheck(
               variant: "success",
               code: "HEALTH_CHECK_PASS",
               message: "Health check passed.",
-              detailsKey: "device:status.hints.healthCheckPassed",
             }
           : {
               variant: "error",
               code: "HEALTH_CHECK_FAIL",
               message: "Health check failed.",
-              ...(firstFailedStep
-                ? { details: firstFailedStep.message }
-                : { detailsKey: "device:status.hints.healthCheckFailed" }),
+              details: firstFailedStep?.message,
             },
       }));
 

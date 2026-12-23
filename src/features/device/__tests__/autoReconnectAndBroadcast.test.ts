@@ -100,7 +100,7 @@ describe("Bug 10A — auto-reconnect on init", () => {
       persistLastSuccessfulPort: vi.fn<DeviceConnectionControllerDeps["persistLastSuccessfulPort"]>(),
       initialLastSuccessfulPort: "COM3",
       // autoReconnectOnInit defaults to false — keeps existing fixtures
-      // (recoveryFlow, manualConnectFlow, etc.) opt-out.
+      // (manualConnectFlow and the rest) opt-out.
     }));
 
     await controller.initialize();

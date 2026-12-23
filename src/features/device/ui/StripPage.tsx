@@ -25,7 +25,7 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
-import { buildDeviceStatusCard } from "../deviceStatusCard";
+import { mapHealthSteps } from "../deviceStatusCard";
 import { shortPortName } from "../model/deviceRail";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
@@ -210,10 +210,7 @@ export function StripPage({
   const [checkedPort, setCheckedPort] = useState<string | null>(null);
   const health = checkedPort === port ? device.latestHealthCheck : null;
   const checking = useHeldFlag(device.isHealthChecking && checkedPort === port);
-  const failedStep = health
-    ? buildDeviceStatusCard({ status: device.status, statusCard: null, connectedPort: port, latestHealthCheck: health })
-        .healthSteps?.find((step) => !step.pass)
-    : undefined;
+  const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   const healthValue =
     health === null
       ? t("device:strip.health.never")
