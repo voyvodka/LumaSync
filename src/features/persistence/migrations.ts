@@ -3,7 +3,7 @@
  *
  * Pure, testable upgrade functions that bring a previously persisted
  * `ShellState` snapshot up to the current `SHELL_STATE_SCHEMA_VERSION`. The
- * `loadShellState` path in `windowLifecycle.ts` runs these on every read,
+ * `loadShellState` path in `windowShellState.ts` runs these on every read,
  * idempotent by design — once a state is at the latest schema version the
  * helper short-circuits and returns the input unchanged.
  *

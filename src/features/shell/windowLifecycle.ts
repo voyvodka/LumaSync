@@ -3,7 +3,7 @@
  *
  * Boots the main window — restore, show, listeners — and handles close-to-tray
  * interception and the one-time tray hint. The pieces it drives live beside it:
- * `windowShellState.ts` (the shell-state facade), `windowGeometry.ts` (bounds,
+ * `persistence/windowShellState.ts` (the shell-state facade), `windowGeometry.ts` (bounds,
  * restore and persist) and `windowAnimator.ts` (the mode resize). Importers go
  * through this module, which re-exports what they use.
  *
@@ -22,7 +22,7 @@ import { markStartup } from "@/shared/lib/startupTiming";
 import { readStartHidden } from "./launchApi";
 import { applyModeLimits, noteFramedUiZoom, resizeToMode } from "./windowAnimator";
 import { persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
-import { loadShellState, saveShellState } from "./windowShellState";
+import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
 export {
   loadShellState,
@@ -30,7 +30,7 @@ export {
   saveShellState,
   updateShellState,
   type ShellStateSavedListener,
-} from "./windowShellState";
+} from "../persistence/windowShellState";
 export {
   fitSizeToWorkArea,
   firstRunFullSize,

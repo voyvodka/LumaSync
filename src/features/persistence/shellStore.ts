@@ -5,7 +5,7 @@
  *
  * This module provides the public API for reading and writing persisted shell
  * state (window geometry, last visited section, startup preference, and the
- * one-time tray hint flag). It delegates to `windowLifecycle`, which holds this
+ * one-time tray hint flag). It delegates to `windowShellState`, which holds this
  * window's write queue and reaches the Rust-owned file through `shellStateApi`.
  *
  * Usage:
@@ -20,7 +20,7 @@ import {
   saveShellState,
   updateShellState,
   type ShellStateSavedListener,
-} from "../shell/windowLifecycle";
+} from "./windowShellState";
 import type { ShellState } from "@/shared/contracts/shell";
 import { DEFAULT_SHELL_STATE } from "@/shared/contracts/shell";
 
