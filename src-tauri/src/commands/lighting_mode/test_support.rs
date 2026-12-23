@@ -363,7 +363,6 @@ impl FakeHue {
                 details.map(str::to_string),
                 HueRuntimeTriggerSource::System,
             ),
-            last_solid_color: None,
         }
     }
 }

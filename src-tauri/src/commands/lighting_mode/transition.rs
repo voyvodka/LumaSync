@@ -26,7 +26,7 @@ use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
 use crate::commands::hue::state_store::{
-    HueOutputLive, HueSolidColorSnapshot, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING,
+    HueOutputLive, HueSolidColor, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING,
 };
 use crate::commands::led_output::apply_color_correction_rgb;
 use crate::commands::local_outputs::{DrivenLocal, LocalOutputRegistry};
@@ -619,7 +619,7 @@ fn apply_mode_change_inner(
                             &hue_corrections,
                         );
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
-                        live.hold_solid(HueSolidColorSnapshot {
+                        live.hold_solid(HueSolidColor {
                             r,
                             g,
                             b,

@@ -46,9 +46,8 @@ use super::sender::{
     ShutdownSignal, SpawnedHueSender,
 };
 use super::state_store::{
-    acquire_hue_runtime, flush_pending_solid_color, status_with, HueActiveStreamContext,
-    HueRuntimeActionHint, HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource,
-    StartHueStreamRequest,
+    acquire_hue_runtime, status_with, HueActiveStreamContext, HueRuntimeActionHint,
+    HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource, StartHueStreamRequest,
 };
 use super::transport::{blocking_client_for_key, blocking_client_with_timeout, trust_for_app_key};
 
@@ -695,7 +694,6 @@ async fn internal_restart_stream(
                     HueRuntimeTriggerSource::System,
                 )
             };
-            flush_pending_solid_color(&mut owner);
             None
         }
     };
@@ -1089,7 +1087,7 @@ mod tests {
     /// to be given it: one that was not sent black from its first keep-alive.
     #[tokio::test]
     async fn a_reconnected_stream_is_sent_the_solid_colour() {
-        use super::super::state_store::HueSolidColorSnapshot;
+        use super::super::state_store::HueSolidColor;
         use super::super::test_bridge::{light_json, FakeHue};
 
         let hue = FakeHue::start(
@@ -1102,7 +1100,7 @@ mod tests {
         let runtime = runtime_reconnecting_without_a_stream();
         let _ = acquire_hue_runtime(&runtime)
             .output_live
-            .hold_solid(HueSolidColorSnapshot {
+            .hold_solid(HueSolidColor {
                 r: 200,
                 g: 10,
                 b: 40,

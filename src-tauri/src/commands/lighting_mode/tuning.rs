@@ -22,9 +22,7 @@ use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeKind, LightingRuntimeState, SolidColorPayload,
 };
-use crate::commands::hue::state_store::{
-    HueOutputLive, HueSolidColorSnapshot, HUE_OUTPUT_CONTEXT_MISSING,
-};
+use crate::commands::hue::state_store::{HueOutputLive, HueSolidColor, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::status::CommandStatus;
@@ -154,7 +152,7 @@ impl Accepting {
                         (payload.r, payload.g, payload.b),
                         hue_correction,
                     );
-                    let sent = live.hold_solid(HueSolidColorSnapshot {
+                    let sent = live.hold_solid(HueSolidColor {
                         r,
                         g,
                         b,

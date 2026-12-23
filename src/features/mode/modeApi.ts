@@ -22,7 +22,7 @@ import { parseCommandError } from "@/shared/contracts/status";
 import { normalizeAmbilightPayload, normalizeSolidColorPayload } from "@/shared/contracts/mode";
 import { invokeCommand, type CommandInvoker } from "@/shared/ipcApi";
 
-export type { HueRuntimeCommandResult, HueSolidColorSnapshot } from "@/shared/contracts/hue";
+export type { HueRuntimeCommandResult } from "@/shared/contracts/hue";
 export type { LightingModeCommandResult } from "@/shared/contracts/mode";
 
 /** Normalized shape every mode-command rejection is mapped to before being thrown. */

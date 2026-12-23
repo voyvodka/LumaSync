@@ -17,7 +17,6 @@ const APP_COMMANDS: &[&str] = &[
     "check_hue_stream_readiness",
     "start_hue_stream",
     "restart_hue_stream",
-    "set_hue_solid_color",
     "get_hue_stream_status",
     "get_hue_area_channels",
     "get_runtime_telemetry",

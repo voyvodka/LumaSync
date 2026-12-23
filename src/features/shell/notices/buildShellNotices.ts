@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import { HUE_SOLID_COLOR_STATUS, type HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
   ONBOARDING_STEPS,
@@ -18,7 +19,7 @@ import {
   type CaptureFailureBucket,
   type CaptureFailureNotice,
 } from "@/shared/contracts/capture";
-import { HUE_SOLID_COLOR_STATUS, type HueRuntimeTarget, type HueSolidColorStatusCode } from "@/shared/contracts/hue";
+import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import { PREVIEW_STATUS } from "@/shared/contracts/preview";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";

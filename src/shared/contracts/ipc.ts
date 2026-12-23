@@ -64,7 +64,6 @@ import type {
   HueStreamReadinessResponse,
   HueValidateCredentialsResponse,
   HueVerifyBridgeIpResponse,
-  SetHueSolidColorRequest,
   StartHueStreamRequest,
 } from "./hue";
 import type { HUE_HEALTH_COMMANDS, HueHealthSnapshot, HueHealthWatch } from "./hueHealth";
@@ -194,7 +193,6 @@ export interface CommandMap {
   // --- hue: runtime -------------------------------------------------------
   start_hue_stream: Command<{ request: StartHueStreamRequest }, HueRuntimeCommandResult>;
   restart_hue_stream: Command<{ request: StartHueStreamRequest }, HueRuntimeCommandResult>;
-  set_hue_solid_color: Command<{ request: SetHueSolidColorRequest }, HueRuntimeCommandResult>;
   get_hue_stream_status: NoArgs<HueRuntimeCommandResult>;
   /** Flat args — `save_load.rs` takes four positional params, not an envelope. */
   update_hue_channel_positions: Command<

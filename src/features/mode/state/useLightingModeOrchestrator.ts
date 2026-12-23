@@ -7,7 +7,7 @@ import {
   isScreenCaptureBlocked,
   type CaptureFailureNotice,
 } from "@/shared/contracts/capture";
-import { HUE_SOLID_COLOR_STATUS, type HueRuntimeTarget, type HueRuntimeTriggerSource } from "@/shared/contracts/hue";
+import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import {
   BOOT_HUE_RETRY_STATE,
@@ -28,6 +28,7 @@ import {
 } from "@/shared/contracts/mode";
 
 import { getScreenCapturePermission } from "../captureApi";
+import { HUE_SOLID_COLOR_STATUS } from "../model/hueSolidColorStatus";
 import { applyOutputs, releaseHueOutput, retuneLighting } from "../modeApi";
 import {
   isOutputsApplied,

@@ -1,8 +1,8 @@
 //! Tauri command surface for the Hue entertainment runtime.
 //!
 //! Carved out of the original `hue_stream_lifecycle.rs`. This module owns
-//! the six `#[tauri::command]` entry points (`start_hue_stream`, `restart_hue_stream`,
-//! `set_hue_solid_color`, `get_hue_stream_status`, `get_hue_area_channels`,
+//! the five `#[tauri::command]` entry points (`start_hue_stream`, `restart_hue_stream`,
+//! `get_hue_stream_status`, `get_hue_area_channels`,
 //! `simulate_hue_fault`); a stop goes through the lighting transaction
 //! (`stop_hue_stream_on`).
 //! All call sites use the data plane and runtime state machine that now
@@ -51,10 +51,9 @@ use super::sender::{
     SpawnedHueSender,
 };
 use super::state_store::{
-    acquire_hue_runtime, channels_to_info_via_owner, commit_solid_color, flush_pending_solid_color,
-    make_result, queue_solid_color, status_with, HueRuntimeActionHint, HueRuntimeCommandResult,
-    HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeStateStore,
-    HueRuntimeTriggerSource, HueSolidColorSnapshot, SetHueSolidColorRequest, StartHueStreamRequest,
+    acquire_hue_runtime, channels_to_info_via_owner, make_result, status_with,
+    HueRuntimeActionHint, HueRuntimeCommandResult, HueRuntimeGateEvidence, HueRuntimeOwner,
+    HueRuntimeState, HueRuntimeStateStore, HueRuntimeTriggerSource, StartHueStreamRequest,
 };
 use super::transport::{is_valid_bridge_addr, HUE_HTTP_TIMEOUT_MS};
 
@@ -542,9 +541,6 @@ where
                 }
             }
 
-            // Flush any solid color that was queued while the stream context was not ready.
-            flush_pending_solid_color(&mut owner);
-
             Ok(make_result(&owner))
         }
     };
@@ -950,85 +946,6 @@ where
     .await
 }
 
-/// Push a single solid color to every light in the active area, queuing it
-/// for replay if no sender is currently ready to take it.
-#[tauri::command]
-pub fn set_hue_solid_color(
-    request: SetHueSolidColorRequest,
-    runtime_state: State<'_, HueRuntimeStateStore>,
-) -> Result<HueRuntimeCommandResult, String> {
-    let mut owner = acquire_hue_runtime(&runtime_state.runtime);
-
-    let trigger = request
-        .trigger_source
-        .clone()
-        .unwrap_or(HueRuntimeTriggerSource::ModeControl);
-
-    let brightness = request.brightness.unwrap_or(1.0).clamp(0.0, 1.0);
-    let snapshot = HueSolidColorSnapshot {
-        r: request.r,
-        g: request.g,
-        b: request.b,
-        brightness,
-    };
-
-    // Fast path: active stream -- use the pre-warmed background sender.
-    if let Some(active_stream) = owner.active_stream.as_ref() {
-        if active_stream.channels.is_empty() {
-            // Queue rather than drop: a Revalidate + restart resolves the
-            // channel mapping and the flush replays this color.
-            queue_solid_color(&mut owner, snapshot);
-            owner.last_status = status_with(
-                HueRuntimeState::Running,
-                "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
-                "Hue color apply skipped because no addressable lights were resolved for the selected area.",
-                Some("Revalidate area and restart Hue runtime to refresh channel mapping.".to_string()),
-                trigger,
-            );
-            owner.last_status.action_hint = Some(HueRuntimeActionHint::Revalidate);
-            return Ok(make_result(&owner));
-        }
-
-        active_stream
-            .color_sender
-            .try_send(request.r, request.g, request.b, brightness);
-        commit_solid_color(&mut owner, snapshot);
-        owner.last_status = status_with(
-            HueRuntimeState::Running,
-            "HUE_COLOR_APPLIED",
-            "Hue solid color update applied.",
-            None,
-            trigger,
-        );
-        return Ok(make_result(&owner));
-    }
-
-    // No sender could take the color. Record it in EVERY branch so the next
-    // usable stream context replays it — a dropped request is invisible.
-    let state_for_status = owner.state.clone();
-    queue_solid_color(&mut owner, snapshot);
-
-    if state_for_status.is_active() {
-        owner.last_status = status_with(
-            state_for_status,
-            "HUE_COLOR_QUEUED_PENDING_STREAM",
-            "Color queued — stream context not ready yet, will be flushed when stream starts.",
-            None,
-            trigger,
-        );
-    } else {
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_COLOR_APPLY_SKIPPED",
-            "Hue color not applied — the runtime is not streaming. Color is queued and will be sent when the stream comes back.",
-            Some("Start Hue runtime before sending color updates.".to_string()),
-            trigger,
-        );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-    }
-    Ok(make_result(&owner))
-}
-
 /// Poll the current Hue runtime status, refreshing readiness against the
 /// bridge when a stream is active.
 #[tauri::command]
@@ -1050,8 +967,8 @@ pub(crate) struct HueStreamRefresh {
 }
 
 /// Body of `get_hue_stream_status`, shared with the health monitor. With
-/// `bridge_check` false it stays local: the dead-sender probe and the
-/// pending-colour flush, no readiness round-trip.
+/// `bridge_check` false it stays local: the dead-sender probe, no readiness
+/// round-trip.
 pub(crate) async fn refresh_hue_stream_status(
     runtime_state: &HueRuntimeStateStore,
     bridge_check: bool,
@@ -1136,16 +1053,11 @@ pub(crate) async fn refresh_hue_stream_status(
         // 3. Lock briefly to apply the refreshed state.
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
         apply_health_answer(&mut owner, &asked, &readiness);
-        // Flush any solid color that was queued during the stream-starting window.
-        flush_pending_solid_color(&mut owner);
         return refreshed(make_result(&owner), Some(readiness));
     }
 
-    // Fallback: active_stream was None at step 1, but step 4c of start_hue_stream
-    // may have stored the context by now. Re-acquire the lock and attempt a flush.
-    let mut owner = acquire_hue_runtime(&runtime_state.runtime);
-    flush_pending_solid_color(&mut owner);
-    refreshed(make_result(&owner), None)
+    let result = make_result(&acquire_hue_runtime(&runtime_state.runtime));
+    refreshed(result, None)
 }
 
 /// Moves the runtime by a health poll's answer, unless the stream it asked
@@ -1821,7 +1733,7 @@ mod light_restore_flow {
 
         let runtime = HueRuntimeStateStore::default().runtime_arc();
         let live = Arc::clone(&acquire_hue_runtime(&runtime).output_live);
-        let _ = live.hold_solid(HueSolidColorSnapshot {
+        let _ = live.hold_solid(super::super::state_store::HueSolidColor {
             r: 200,
             g: 10,
             b: 40,
@@ -2211,7 +2123,7 @@ mod light_restore_flow {
         let store = app.state::<HueRuntimeStateStore>();
         store
             .output_live()
-            .hold_solid(HueSolidColorSnapshot {
+            .hold_solid(super::super::state_store::HueSolidColor {
                 r: 200,
                 g: 10,
                 b: 40,
