@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type RefObject } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { focusAnchor } from "../Popover/focusAnchor";
 import { Popover } from "../Popover/Popover";
 import { RowButton } from "../SettingRow/SettingRow";
 import styles from "./ConfirmPopover.module.css";
@@ -52,7 +53,7 @@ export function ConfirmPopover({
   }, [open, danger]);
 
   const answer = (yes: boolean) => {
-    anchorRef.current?.focus();
+    focusAnchor(anchorRef.current);
     if (yes) onConfirm();
     else onCancel();
   };

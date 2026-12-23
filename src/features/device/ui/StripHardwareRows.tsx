@@ -32,6 +32,8 @@ import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
 import styles from "./StripPage.module.css";
 
+const PROFILES = Object.values(FIRMWARE_PROFILE);
+
 const PROFILE_LABEL = {
   [FIRMWARE_PROFILE.LUMASYNC_V1]: "lights:led.firmwareProfile.lumasyncV1Label",
   [FIRMWARE_PROFILE.ADALIGHT]: "lights:led.firmwareProfile.adalightLabel",
@@ -117,7 +119,7 @@ export function FirmwareRow({ profile, advertised, dontAsk, onChange }: Firmware
           <ChoiceStrip
             label={label}
             value={profile}
-            options={Object.values(FIRMWARE_PROFILE).map((value) => ({ value, label: name(value) }))}
+            options={PROFILES.map((value) => ({ value, label: name(value) }))}
             onChange={pick}
             testIdPrefix="strip-firmware-"
           />
@@ -141,6 +143,9 @@ export function FirmwareRow({ profile, advertised, dontAsk, onChange }: Firmware
           cancelLabel={t("device:strip.firmware.cancel")}
           danger
           onConfirm={() => {
+            // The answer moves the choice, so the keyboard goes on from the new one.
+            const radios = anchorRef.current?.querySelectorAll<HTMLElement>('[role="radio"]');
+            radios?.[PROFILES.indexOf(asked)]?.focus();
             setAsking(null);
             onChange(asked);
           }}

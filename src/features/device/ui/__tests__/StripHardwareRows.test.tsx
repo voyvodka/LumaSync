@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,6 +51,28 @@ describe("FirmwareRow", () => {
     expect(question).toHaveTextContent(words!);
     fireEvent.animationEnd(popover);
     expect(screen.queryByTestId("strip-firmware-confirm")).toBeNull();
+  });
+
+  // The question floats beside the whole group, which takes no focus itself: it fell to the page.
+  it.each([
+    ["No", "{Enter}", V1],
+    ["Escape", "{Escape}", V1],
+    ["Yes", "{Tab}{Enter}", ADALIGHT],
+  ] as const)("hands the keyboard back to the chosen firmware after %s", async (_, keys, chosen) => {
+    const Row = () => {
+      const [profile, setProfile] = useState<FirmwareProfile>(V1);
+      return <FirmwareRow profile={profile} advertised={V1} dontAsk={false} onChange={setProfile} />;
+    };
+    const user = userEvent.setup();
+    render(<Row />);
+    act(() => screen.getByTestId(`strip-firmware-${V1}`).focus());
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText("device:strip.firmware.cancel")).toHaveFocus();
+
+    await user.keyboard(keys);
+    const radio = screen.getByTestId(`strip-firmware-${chosen}`);
+    expect(radio).toHaveAttribute("aria-checked", "true");
+    expect(radio).toHaveFocus();
   });
 
   it("the saved don't-ask choice is honoured", () => {
