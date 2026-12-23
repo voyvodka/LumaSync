@@ -37,9 +37,10 @@
   }
   .notice + .notice,
   .rest > .notice { border-top: 1px solid var(--lm-line); }
-  /* From above: a rise from below would overflow the scrolling slot for a moment. */
-  .notice[data-replaced] { animation: notice-in var(--lm-dur-base) var(--lm-ease-out); }
-  @keyframes notice-in { from { opacity: 0; transform: translateY(-3px); } }
+  /* The words only, never from nothing: the strip and its × stay, so the line does not blink. From
+     above: a rise from below would overflow the scrolling slot for a moment. */
+  .notice[data-replaced] > :is(.message, .action) { animation: notice-in var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes notice-in { from { opacity: 0.35; transform: translateY(-3px); } }
   .error { --notice-tone: var(--lm-red); background: color-mix(in srgb, var(--lm-red) 6%, transparent); }
   .warning { --notice-tone: var(--lm-amber); background: color-mix(in srgb, var(--lm-amber) 4.5%, transparent); }
   .wrapped { align-items: flex-start; }
@@ -107,7 +108,7 @@
   :is(.action, .iconButton):focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
   .iconButton:focus-visible { color: var(--lm-amber); }
 
-  :global(:root[data-reduced-motion]) .notice[data-replaced] { animation: none; }
+  :global(:root[data-reduced-motion]) .notice[data-replaced] > :is(.message, .action) { animation: none; }
   :global(:root[data-reduced-motion]) :is(.arrow, .iconButton, .iconButton svg) { transition: none; }
   :global(:root[data-reduced-motion]) .action:hover:not(:disabled) .arrow { transform: none; }
 
