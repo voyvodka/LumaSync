@@ -1,7 +1,5 @@
-//! The lighting transaction's view of Hue. Production runs the same start and
-//! stop the `start_hue_stream` / `stop_hue_stream` commands run, so the
-//! `stop_in_flight` wait, the start's step-4c guard and `set_active_stream`
-//! keep their meaning; a test swaps in a fake that publishes into a real
+//! The lighting transaction's view of Hue, and the only way a stream starts,
+//! restarts or stops while the app runs. A test swaps in a fake that publishes into a real
 //! `HueOutputLive` and never reaches a bridge.
 
 use std::future::Future;
@@ -70,7 +68,7 @@ pub(crate) fn hue_driver_for<R: Runtime>(app: &AppHandle<R>) -> Arc<dyn HueDrive
     if cfg!(test) {
         panic!("a test reached the production Hue driver — manage a HueDriverHandle with a fake");
     }
-    Arc::new(ProductionHueDriver { app: app.clone() })
+    Arc::new(ProductionHueDriver::new(app))
 }
 
 /// The Hue output slot the running worker follows, from the same source the
@@ -85,6 +83,12 @@ pub(crate) fn hue_output_for<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<HueOu
 
 pub(crate) struct ProductionHueDriver<R: Runtime> {
     app: AppHandle<R>,
+}
+
+impl<R: Runtime> ProductionHueDriver<R> {
+    pub(crate) fn new(app: &AppHandle<R>) -> Self {
+        Self { app: app.clone() }
+    }
 }
 
 impl<R: Runtime> HueDriver for ProductionHueDriver<R> {

@@ -1,13 +1,5 @@
 import { DEVICE_ERROR_CODES, type DeviceErrorCode } from "@/shared/contracts/device";
-import {
-  HUE_COMMANDS,
-  HUE_RUNTIME_TRIGGER_SOURCE,
-  type HueChannelPlacementOverride,
-  type HueRuntimeCommandResult,
-  type HueRuntimeTarget,
-  type HueRuntimeTriggerSource,
-  type StartHueStreamRequest,
-} from "@/shared/contracts/hue";
+import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import {
   LIGHTING_ORIGIN,
   LIGHTING_RUNTIME_COMMANDS,
@@ -39,17 +31,6 @@ function isDeviceErrorCode(value: unknown): value is DeviceErrorCode {
   );
 }
 
-/** Bridge/credential/area selection needed to start (or restart) the Hue entertainment stream. */
-export interface StartHuePayload {
-  bridgeIp: string;
-  username: string;
-  clientKey: string;
-  areaId: string;
-  triggerSource?: HueRuntimeTriggerSource;
-  /** The user's own placements for the area, addressed by the bridge's channel id. */
-  channelPlacements?: HueChannelPlacementOverride[];
-}
-
 function mapModeApiError(command: string, error: unknown): ModeApiError {
   const parsed = parseCommandError(error);
   // The code is usually a lighting/Hue one outside `DeviceErrorCode`, so it
@@ -61,46 +42,6 @@ function mapModeApiError(command: string, error: unknown): ModeApiError {
     message: parsed.message,
     details: parsed.details ?? undefined,
   };
-}
-
-/** Only the fields the command reads, whatever else the caller's object carries. */
-function hueStreamRequest(payload: StartHuePayload, defaultTrigger: HueRuntimeTriggerSource): StartHueStreamRequest {
-  return {
-    bridgeIp: payload.bridgeIp,
-    username: payload.username,
-    clientKey: payload.clientKey,
-    areaId: payload.areaId,
-    triggerSource: payload.triggerSource ?? defaultTrigger,
-    channelPlacements: payload.channelPlacements,
-  };
-}
-
-/** Start the Hue entertainment stream for the given bridge/area. Throws a `ModeApiError` on failure. */
-export async function startHue(
-  payload: StartHuePayload,
-  invoker: CommandInvoker = invokeCommand,
-): Promise<HueRuntimeCommandResult> {
-  try {
-    return await invoker(HUE_COMMANDS.START_STREAM, {
-      request: hueStreamRequest(payload, HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL),
-    });
-  } catch (error) {
-    throw mapModeApiError(HUE_COMMANDS.START_STREAM, error);
-  }
-}
-
-/** Stop and re-start the Hue stream in one call — used to pick up new area/credential/channel settings. */
-export async function restartHue(
-  payload: StartHuePayload,
-  invoker: CommandInvoker = invokeCommand,
-): Promise<HueRuntimeCommandResult> {
-  try {
-    return await invoker(HUE_COMMANDS.RESTART_STREAM, {
-      request: hueStreamRequest(payload, HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE),
-    });
-  } catch (error) {
-    throw mapModeApiError(HUE_COMMANDS.RESTART_STREAM, error);
-  }
 }
 
 // ---------------------------------------------------------------------------

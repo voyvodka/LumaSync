@@ -5,7 +5,6 @@ import {
   type HueCredentialStatus,
   type HueForgetStatus,
   type HueIdentifyStatus,
-  type HueRuntimeTarget,
 } from "@/shared/contracts/hue";
 import type {
   HueAreaChannelInfo,
@@ -18,7 +17,6 @@ import type {
   HueRuntimeStatusReadFailure,
   HueRuntimeStatusView,
 } from "./onboardingStatusCodes";
-import type { HueRuntimeTargetRow } from "./runtimeTargets";
 
 export interface HueAreaReadiness {
   ready: boolean;
@@ -74,8 +72,6 @@ export interface UseHueOnboardingResult {
   runtimeStatus: HueRuntimeStatusView | null;
   /** The latest status read rejected; `runtimeStatus` is the last good one. */
   runtimeStatusReadFailure: HueRuntimeStatusReadFailure | null;
-  runtimeTargets: HueRuntimeTargetRow[];
-  isRuntimeMutating: boolean;
   /** Channels for the currently selected area (empty while loading or no area selected). */
   areaChannels: HueAreaChannelInfo[];
   isLoadingChannels: boolean;
@@ -104,8 +100,6 @@ export interface UseHueOnboardingResult {
   revalidateArea: () => Promise<void>;
   /** Reads the runtime's state afresh, after a change this window made to it. */
   refreshRuntimeStatus: () => Promise<void>;
-  startRuntime: () => Promise<void>;
-  retryRuntimeTarget: (target: HueRuntimeTarget) => Promise<void>;
   /** Light id → the Hue app's name, read once per area; see `useHueLightNames`. */
   lightNames: Readonly<Record<string, string>>;
   /** Blink these lights once. Refused by the bridge side while streaming. */

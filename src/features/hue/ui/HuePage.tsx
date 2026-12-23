@@ -177,12 +177,6 @@ export function HuePage({
     gates: {
       areasDisabled: !selectedBridge || credentialState !== "valid" || hue.isLoadingAreas,
       readinessDisabled: !selectedBridge || !selectedAreaId || credentialState !== "valid" || hue.isCheckingReadiness,
-      startDisabled:
-        !hue.canStartHue ||
-        hue.isValidatingCredential ||
-        credentialState !== "valid" ||
-        hue.isReadinessStale ||
-        hue.isRuntimeMutating,
     },
     onStopHue,
     restart: () => void restart(),

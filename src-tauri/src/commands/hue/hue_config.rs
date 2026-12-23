@@ -1,8 +1,7 @@
 //! What a Hue start needs, read from the persisted state: the bridge, the area,
-//! the pairing evidence and the user's channel placements. Rust mirror of
-//! `toHueStartConfig`, `toChannelPlacements` (`src/features/hue/model/
-//! hueStartConfig.ts`) and `toRoomGeometry` (`room-map/model/roomGeometry.ts`).
-//! The two sides are held together by one JSON fixture both test suites read.
+//! the pairing evidence and the user's channel placements. Whether a pairing
+//! is on record is decided as `toHueStartConfig` (`src/features/hue/model/
+//! hueStartConfig.ts`) decides it for the windows.
 
 use serde::Deserialize;
 
@@ -107,7 +106,7 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
     }
 }
 
-/// `toChannelPlacements`: the area's placements in world space, keyed by the
+/// The area's placements in world space, keyed by the
 /// bridge's channel id. A channel scoped to no area belongs to every area; one
 /// with no `channelId` is dropped rather than addressed by our ordinal; a
 /// height rides only when its origin is known. `None` when nothing is left.
@@ -139,7 +138,7 @@ pub fn to_channel_placements(
     (!placements.is_empty()).then_some(placements)
 }
 
-/// `toRoomGeometry`: present only while a TV anchor exists, which is the gate
+/// The ambilight worker's room input: present only while a TV anchor exists, which is the gate
 /// that keeps a room map with no TV on the legacy sampling path.
 pub fn to_room_geometry(
     room: Option<&RoomPlacementView>,
@@ -213,11 +212,7 @@ mod tests {
     use super::*;
     use crate::commands::shell_state::PersistedShellState;
 
-    /// Shared with `hueStartConfig.parity.test.ts`; both suites must pass it
-    /// unchanged. Edit it only together with both implementations.
-    const PARITY_FIXTURE: &str = include_str!(
-        "../../../../src/features/hue/model/__tests__/fixtures/channelPlacements.parity.json"
-    );
+    const PLACEMENT_CASES: &str = include_str!("fixtures/channel_placements.json");
 
     #[derive(Deserialize)]
     struct Fixture {
@@ -307,11 +302,11 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
-        serde_json::from_str(PARITY_FIXTURE).expect("the parity fixture parses")
+        serde_json::from_str(PLACEMENT_CASES).expect("the fixture parses")
     }
 
     #[test]
-    fn channel_placements_match_the_frontend_projection() {
+    fn channel_placements_match_the_fixture() {
         let fixture = fixture();
         assert!(fixture.placements.len() >= 8, "the fixture lost its cases");
         for case in fixture.placements {
@@ -329,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn room_geometry_matches_the_frontend_projection() {
+    fn room_geometry_matches_the_fixture() {
         for case in fixture().room_geometry {
             let raw = serde_json::json!({ "shell-state": case.state }).to_string();
             let state = PersistedShellState::from_file_json(&raw).expect("state parses");

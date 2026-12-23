@@ -89,7 +89,7 @@ describe("the mode apply reaches every mode", () => {
  * both unreachable through the mock.
  *
  * `hue_output` (the thing the Hue gate actually tests) is `Some` only once
- * `start_hue_stream` has spawned a sender — `snapshot_hue_output_context`
+ * a Hue start has spawned a sender — `snapshot_hue_output_context`
  * (`src-tauri/src/commands/hue/state_store.rs`) reads
  * `owner.active_stream`, set only at start's step 4c and cleared by every
  * stop/gate-block/abort/reconnect path. `hue.streaming` is the mock's proxy

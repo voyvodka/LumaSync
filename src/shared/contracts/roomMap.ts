@@ -721,7 +721,7 @@ export function resolveRoomFootprint(config: Pick<RoomMapConfig, "footprint" | "
 export interface RoomGeometry {
   dimensions: RoomDimensions;
   tv: TvAnchorPlacement;
-  /** The same projection the stream start carries (`toChannelPlacements`), sent
+  /** The same projection the stream start carries (`to_channel_placements` in `hue_config.rs`), sent
    * again because the stream's copy is fixed at stream start and a drag must
    * reach the running worker without restarting the stream. */
   huePlacements: HueChannelPlacementOverride[];

@@ -155,10 +155,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("migrate_hue_credentials", MAIN_ONLY),
     ("list_hue_entertainment_areas", MAIN_ONLY),
     ("check_hue_stream_readiness", MAIN_ONLY),
-    // The Devices card starts and restarts the stream beside a mode; its stop
-    // goes through the transaction, which lets a running mode go of Hue first.
-    ("start_hue_stream", MAIN_ONLY),
-    ("restart_hue_stream", MAIN_ONLY),
+    // Devices → Hue: a stop through the transaction, which lets a running mode
+    // go of Hue first.
     ("release_hue_output", MAIN_ONLY),
     // Devices → Hue: a fresh stream, with Hue in the running mode.
     ("restart_hue_output", MAIN_ONLY),

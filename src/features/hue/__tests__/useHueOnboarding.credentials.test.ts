@@ -10,7 +10,6 @@ import {
 import { __resetHueHealthStoreForTests } from "../state/hueHealthStore";
 import { resetHealth } from "./fakeHueHealth";
 import { useHueOnboarding } from "../useHueOnboarding";
-import type * as modeApiModule from "@/features/mode/modeApi";
 import type * as hueOnboardingApiModule from "../hueOnboardingApi";
 
 const shellLoadMock = vi.fn();
@@ -22,11 +21,6 @@ const validateCredentialsMock = vi.fn<typeof hueOnboardingApiModule.validateHueC
 const migrateCredentialsMock = vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>();
 
 vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHueHealthApi);
-
-vi.mock("@/features/mode/modeApi", () => ({
-  restartHue: vi.fn<typeof modeApiModule.restartHue>(),
-  startHue: vi.fn<typeof modeApiModule.startHue>(),
-}));
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {

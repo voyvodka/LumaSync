@@ -71,7 +71,7 @@ function backendIs(status: BackendStatus): HealthChange {
 
 /** A paired bridge with a validated area; only the runtime half is live. */
 function Harness() {
-  const runtime = useHueRuntimeStatus({ bridge, credentials, areaId: "area-1", onError: () => {} });
+  const runtime = useHueRuntimeStatus();
   const noop = async () => {};
   const hue: UseHueOnboardingResult = {
     bridges: [bridge],
@@ -95,8 +95,6 @@ function Harness() {
     status: null,
     runtimeStatus: runtime.runtimeStatus,
     runtimeStatusReadFailure: runtime.runtimeStatusReadFailure,
-    runtimeTargets: runtime.runtimeTargets,
-    isRuntimeMutating: runtime.isRuntimeMutating,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -112,8 +110,6 @@ function Harness() {
     selectArea: () => {},
     revalidateArea: noop,
     refreshRuntimeStatus: refreshHueHealth,
-    startRuntime: runtime.startRuntime,
-    retryRuntimeTarget: runtime.retryRuntimeTarget,
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),

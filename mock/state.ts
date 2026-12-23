@@ -2,7 +2,7 @@
  * The mock's world, and the only mutable thing in `mock/`.
  *
  * Fixtures are not constants. `connect_serial_port` has to change what
- * `get_local_outputs` answers next, and `start_hue_stream` has to
+ * `get_local_outputs` answers next, and a Hue start has to
  * change `get_hue_stream_status` — without that, a whole class of bug (state
  * written on one call and read on another) simply cannot appear, and the mock
  * would train you on an app that has none of it.

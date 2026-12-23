@@ -15,8 +15,6 @@ const APP_COMMANDS: &[&str] = &[
     "migrate_hue_credentials",
     "list_hue_entertainment_areas",
     "check_hue_stream_readiness",
-    "start_hue_stream",
-    "restart_hue_stream",
     "get_hue_stream_status",
     "get_hue_area_channels",
     "get_runtime_telemetry",

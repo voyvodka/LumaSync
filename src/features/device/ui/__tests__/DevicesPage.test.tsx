@@ -178,8 +178,6 @@ function createHueHookState(overrides: Record<string, unknown> = {}) {
     status: null,
     runtimeStatus: null,
     runtimeStatusReadFailure: null,
-    runtimeTargets: [],
-    isRuntimeMutating: false,
     discover: vi.fn(),
     selectBridge: vi.fn(),
     setManualIp: vi.fn(),

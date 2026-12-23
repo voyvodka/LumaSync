@@ -143,7 +143,7 @@ export interface LightingRuntimeSnapshot {
 }
 
 export interface ApplyOutputsOutcome {
-  /** What `start_hue_stream` answered, when this transaction asked. */
+  /** What the Hue start or restart answered, when this transaction asked. */
   hueStartCode: string | null;
   /** Hue was left out of a mode that runs on USB. */
   hueLeftOut: HueLeftOutReason | null;

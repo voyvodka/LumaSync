@@ -201,8 +201,6 @@ export const mockModeApi = {
   releaseHueOutput: (trigger: string) => releaseHueOutputMock(trigger),
   restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
-  startHue: vi.fn(),
-  restartHue: vi.fn(),
   acquireHueForTest: vi.fn(),
   releaseHueAfterTest: vi.fn(),
 };

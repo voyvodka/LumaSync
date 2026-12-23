@@ -28,7 +28,6 @@ export interface HueContext {
   gates: {
     areasDisabled: boolean;
     readinessDisabled: boolean;
-    startDisabled: boolean;
   };
   /** Not `stopHue`: a running mode that names Hue has to let go of it first. */
   onStopHue: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;

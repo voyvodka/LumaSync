@@ -3,7 +3,7 @@
 //! Carved out of the original `hue_stream_lifecycle.rs`. This module owns:
 //!
 //! - `StartAbortGuard` — RAII guard that flips the runtime to `Failed` if
-//!   `start_hue_stream`/`restart_hue_stream` exit before the active-stream
+//!   `start_hue_stream_on`/`restart_hue_stream_on` exit before the active-stream
 //!   context is stored.
 //! - `spawn_hue_sender_with` — builds the sender wired to the owner's packet
 //!   counter, so telemetry sees the packets it sends.
@@ -15,7 +15,7 @@
 //!   bounded retry ladder.
 //! - `internal_restart_stream` — the lock-aware restart pipeline used by
 //!   the reconnect monitor to bring up a new DTLS session without going
-//!   through the public `restart_hue_stream` Tauri command.
+//!   through `restart_hue_stream_on`.
 //!
 //! The historical 1 s sleep that followed the
 //! reconnect-path deactivation has been removed. Both root causes
@@ -224,7 +224,7 @@ pub(crate) fn store_active_stream_context(
 // RAII abort guard for the start/restart pipelines
 // ---------------------------------------------------------------------------
 
-/// RAII guard that resets the Hue runtime to `Failed` if `start_hue_stream`
+/// RAII guard that resets the Hue runtime to `Failed` if `start_hue_stream_on`
 /// exits without successfully completing step 4c.  Call `.disarm()` once
 /// `store_active_stream_context` has been called.
 pub(crate) struct StartAbortGuard {
@@ -567,7 +567,7 @@ async fn settle_abandoned_reconnect(spawned: SpawnedHueSender) {
 }
 
 /// Internal stream restart logic for the reconnect monitor.
-/// Replicates the core logic of restart_hue_stream but accepts
+/// Replicates the core logic of `restart_hue_stream_on` but accepts
 /// Arc<Mutex<HueRuntimeOwner>> directly instead of Tauri State<>.
 ///
 /// Fault registration belongs to the caller: this fn reports *why* an attempt

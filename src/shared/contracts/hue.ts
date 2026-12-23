@@ -26,8 +26,6 @@ export const HUE_COMMANDS = {
   VALIDATE_CREDENTIALS: "validate_hue_credentials",
   LIST_ENTERTAINMENT_AREAS: "list_hue_entertainment_areas",
   CHECK_STREAM_READINESS: "check_hue_stream_readiness",
-  START_STREAM: "start_hue_stream",
-  RESTART_STREAM: "restart_hue_stream",
   GET_STREAM_STATUS: "get_hue_stream_status",
   GET_AREA_CHANNELS: "get_hue_area_channels",
   UPDATE_CHANNEL_POSITIONS: "update_hue_channel_positions",
@@ -251,7 +249,7 @@ export const HUE_RUNTIME_STATUS = {
    */
   AUTH_INVALID_RE_PAIR_REQUIRED: "AUTH_INVALID_RE_PAIR_REQUIRED",
   /**
-   * The start gate refused. On `start_hue_stream` / `restart_hue_stream`,
+   * The start gate refused. On the transaction's Hue start and restart,
    * `details` ends with `"; readiness: <readiness code>[, <sentinel>]"` when
    * readiness said no. Match tokens, never the prose around them:
    * `HUE_READINESS_REASON.ACTIVE_STREAMER` ⇒ another session holds the area
@@ -263,7 +261,7 @@ export const HUE_RUNTIME_STATUS = {
   STOP_TIMEOUT_PARTIAL: "HUE_STOP_TIMEOUT_PARTIAL",
   CHANNEL_POSITIONS_UPDATED: "HUE_CHANNEL_POSITIONS_UPDATED",
   CHANNEL_POSITIONS_FAILED: "HUE_CHANNEL_POSITIONS_FAILED",
-  /** `start_hue_stream` on an already-running stream: idempotent no-op, not an error. */
+  /** A start on an already-running stream: idempotent no-op, not an error. */
   START_NOOP_ALREADY_ACTIVE: "HUE_START_NOOP_ALREADY_ACTIVE",
   /** The store's initial value, before any start has been attempted. */
   STREAM_IDLE: "HUE_STREAM_IDLE",
@@ -633,19 +631,6 @@ export const HUE_INTENSITY_PRESET_COEFFICIENTS: Readonly<
 /** Which output surface a runtime telemetry row describes. */
 export type HueRuntimeTarget = "hue" | "usb";
 
-/** Frontend-derived from the runtime status — no Rust producer. `TCode` widens
- * for the caller that also holds a minted code. */
-export interface HueRuntimeTargetTelemetryRow<TCode extends string = HueRuntimeWireStatusCode> {
-  target: HueRuntimeTarget;
-  state: HueRuntimeState;
-  code: TCode;
-  message: string;
-  details?: string | null;
-  remainingAttempts?: number | null;
-  nextAttemptMs?: number | null;
-  actionHint?: HueRuntimeActionHint | null;
-}
-
 export interface HueRuntimeStatus extends CommandStatusOf<HueRuntimeWireStatusCode> {
   state: HueRuntimeState;
   triggerSource: HueRuntimeTriggerSource;
@@ -792,19 +777,8 @@ export interface HueStreamReadinessResponse {
 // Runtime command responses — mirrors of `hue/state_store.rs`
 // ---------------------------------------------------------------------------
 
-/** `start_hue_stream`, `restart_hue_stream` and `get_hue_stream_status`. */
+/** `get_hue_stream_status`, and `HueHealthSnapshot.stream`. */
 export interface HueRuntimeCommandResult {
   active: boolean;
   status: HueRuntimeStatus;
-}
-
-/** The `request` of `start_hue_stream` / `restart_hue_stream`. */
-export interface StartHueStreamRequest {
-  bridgeIp: string;
-  username: string;
-  clientKey: string;
-  areaId: string;
-  triggerSource: HueRuntimeTriggerSource;
-  /** The user's own placements for the area, addressed by the bridge's channel id. */
-  channelPlacements?: HueChannelPlacementOverride[];
 }

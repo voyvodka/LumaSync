@@ -291,20 +291,6 @@ export const hueHandlers = {
     };
   },
 
-  [HUE_COMMANDS.START_STREAM]: () => startHueStream(),
-
-  [HUE_COMMANDS.RESTART_STREAM]: () => {
-    mutate((w) => {
-      w.hue.stopped = false;
-      w.hue.streaming = w.hue.reachable && w.hue.credentialValid;
-      if (w.hue.streaming) {
-        w.hue.everActive = true;
-        w.hue.totalReconnects += 1;
-      }
-    });
-    return { active: getWorld().hue.streaming, status: currentRuntime() };
-  },
-
   [HUE_COMMANDS.GET_STREAM_STATUS]: () => ({
     active: getWorld().hue.streaming,
     status: currentRuntime(),

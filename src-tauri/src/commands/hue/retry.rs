@@ -9,7 +9,7 @@
 //!   `register_auth_invalid` — the fault transitions to `Reconnecting` /
 //!   `Failed`.
 //! - `start_with_evidence` — the strict-gate state transition consumed by
-//!   `start_hue_stream` and `restart_hue_stream`.
+//!   `start_hue_stream_on` and `restart_hue_stream_on`.
 //! - `status_refresh_with_evidence` — the periodic poll path used by
 //!   `get_hue_stream_status`.
 //! - `mark_stopped` — the synchronous cleanup that drops

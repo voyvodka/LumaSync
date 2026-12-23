@@ -29,7 +29,7 @@ import { HUE_HEALTH_COMMANDS, type HueHealthSnapshot } from "../../src/shared/co
 import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
-import { stopHueStream } from "../handlers/hue";
+import { startHueStream, stopHueStream } from "../handlers/hue";
 import { SCENARIOS } from "../scenarios";
 import { mutate, setWorld } from "../state";
 
@@ -116,7 +116,7 @@ describe("hueRuntimeFault distinguishes a start-time gate block from a live-stre
     setWorld(world);
     expect(world.hue.everActive).toBe(false);
 
-    const result = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const result = startHueStream();
 
     expect(result.status.code).toBe(HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED);
     expect(result.status.state).toBe(HUE_RUNTIME_STATES.IDLE);
@@ -143,7 +143,7 @@ describe("hueRuntimeFault distinguishes a start-time gate block from a live-stre
     setWorld(world);
     expect(world.hue.everActive).toBe(false);
 
-    const result = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const result = startHueStream();
 
     expect(result.status.code).toBe(HUE_RUNTIME_STATUS.AUTH_INVALID_CREDENTIALS);
     expect(result.status.state).toBe(HUE_RUNTIME_STATES.FAILED);
@@ -161,7 +161,7 @@ describe("hueRuntimeFault distinguishes a start-time gate block from a live-stre
 describe("the Hue stop answers as Rust's local stop does", () => {
   it("reports HUE_STREAM_STOPPED against an unreachable bridge, and Idle until the next start", async () => {
     setWorld(SCENARIOS["hue-unreachable"].build());
-    const start = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const start = startHueStream();
     expect(start.active).toBe(false);
 
     const stop = stopHueStream();
@@ -172,7 +172,7 @@ describe("the Hue stop answers as Rust's local stop does", () => {
     expect(status.status.state).toBe(HUE_RUNTIME_STATES.IDLE);
 
     // Idle, so a new start meets the strict gate, not a retry the stop cancelled.
-    const restart = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const restart = startHueStream();
     expect(restart.status.code).toBe(HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED);
     expect(restart.status.state).toBe(HUE_RUNTIME_STATES.IDLE);
   });
@@ -184,7 +184,7 @@ describe("the Hue stop answers as Rust's local stop does", () => {
     const stop = stopHueStream();
     expect(stop.status.code).toBe(HUE_RUNTIME_STATUS.STREAM_STOPPED);
 
-    const start = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const start = startHueStream();
     expect(start.status.code).toBe(HUE_RUNTIME_STATUS.AUTH_INVALID_CREDENTIALS);
     expect(start.status.state).toBe(HUE_RUNTIME_STATES.FAILED);
   });
@@ -270,14 +270,14 @@ describe("the five onboarding handlers answer with their own command's codes, no
     expect(result.readiness.reasons).toContain(HUE_READINESS_REASON.ACTIVE_STREAMER);
   });
 
-  it("start_hue_stream is gate-blocked by a foreign streamer, and says so in details", async () => {
+  it("a Hue start is gate-blocked by a foreign streamer, and says so in details", async () => {
     setWorld(SCENARIOS.furnished.build());
     mutate((w) => {
       w.hue.streaming = false;
       w.hue.activeStreamerElsewhere = true;
     });
 
-    const result = (await dispatch(HUE_COMMANDS.START_STREAM)) as HueRuntimeCommandResult;
+    const result = startHueStream();
 
     expect(result.active).toBe(false);
     expect(result.status.code).toBe(HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED);
@@ -290,12 +290,12 @@ describe("the five onboarding handlers answer with their own command's codes, no
 // session as its streamer for 10–20 s. The real start fails its strict gate
 // there, which is the refusal the boot restore's busy retry keys on.
 describe("a held entertainment area", () => {
-  it("gates start_hue_stream to Idle / CONFIG_NOT_READY_GATE_BLOCKED, as start_with_evidence does", () => {
+  it("gates a Hue start to Idle / CONFIG_NOT_READY_GATE_BLOCKED, as start_with_evidence does", () => {
     const world = SCENARIOS["hue-busy-at-boot"].build();
     world.hue.activeStreamerReleasesAt = null;
     setWorld(world);
 
-    const result = call(HUE_COMMANDS.START_STREAM) as HueRuntimeCommandResult;
+    const result = startHueStream();
 
     expect(result.active).toBe(false);
     expect(result.status.code).toBe(HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED);
@@ -313,7 +313,7 @@ describe("a held entertainment area", () => {
 
     const free = call(HUE_COMMANDS.CHECK_STREAM_READINESS) as HueStreamReadinessResponse;
     expect(free.status.code).toBe(HUE_STATUS.STREAM_READY);
-    const started = call(HUE_COMMANDS.START_STREAM) as HueRuntimeCommandResult;
+    const started = startHueStream();
     expect(started.active).toBe(true);
   });
 
@@ -322,7 +322,7 @@ describe("a held entertainment area", () => {
     setWorld(SCENARIOS["usb-hue-busy-at-boot"].build());
     const apply = (targets: HueRuntimeTarget[]) => applyLightingMode({ kind: "ambilight", targets });
 
-    expect((call(HUE_COMMANDS.START_STREAM) as HueRuntimeCommandResult).status.code).toBe(
+    expect(startHueStream().status.code).toBe(
       HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
     );
     expect(apply(["usb", "hue"]).status.code).toBe("HUE_NOT_READY");
@@ -331,7 +331,7 @@ describe("a held entertainment area", () => {
     mutate((w) => {
       w.hue.activeStreamerReleasesAt = Date.now() - 1;
     });
-    expect((call(HUE_COMMANDS.START_STREAM) as HueRuntimeCommandResult).active).toBe(true);
+    expect(startHueStream().active).toBe(true);
     expect(apply(["usb", "hue"]).mode).toEqual(
       expect.objectContaining({ kind: "ambilight", targets: ["usb", "hue"] }),
     );

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { HUE_COMMANDS, HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
 import { outputsResult } from "@/test/lightingRuntime";
 import { mockCommands } from "@/test/mockCommands";
 import { normalizeEffectPayload } from "@/shared/contracts/mode";
@@ -8,9 +7,8 @@ import {
   acquireHueForTest,
   applyOutputs,
   releaseHueAfterTest,
-  restartHue,
+  restartHueOutput,
   retuneLighting,
-  startHue,
   type ModeApiError,
 } from "../modeApi";
 
@@ -145,73 +143,13 @@ describe("modeApi wrappers", () => {
     errorSpy.mockRestore();
   });
 
-  it("keeps start_hue_stream wrapper behavior and default mode-control trigger", async () => {
-    const invokeMock = mockCommands({
-      start_hue_stream: {
-        active: true,
-        status: {
-          state: "Starting",
-          code: "HUE_STREAM_STARTING",
-          message: "Hue stream is starting.",
-          details: null,
-          triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL,
-        },
-      },
-    });
+  it("restarts Hue with no arguments, and keeps a rejection's text", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const invokeMock = mockCommands({ restart_hue_output: () => Promise.reject("not allowed by ACL") });
 
-    await startHue(
-      {
-        bridgeIp: "192.168.1.4",
-        username: "demo-user",
-        clientKey: "AABBCCDD11223344AABBCCDD11223344",
-        areaId: "area-1",
-      },
-      invokeMock,
-    );
+    await expect(restartHueOutput(invokeMock)).rejects.toMatchObject({ message: "not allowed by ACL" });
 
-    expect(invokeMock).toHaveBeenCalledWith(HUE_COMMANDS.START_STREAM, {
-      request: {
-        bridgeIp: "192.168.1.4",
-        username: "demo-user",
-        clientKey: "AABBCCDD11223344AABBCCDD11223344",
-        areaId: "area-1",
-        triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL,
-      },
-    });
-  });
-
-  it("invokes restart_hue_stream with device-surface trigger by default", async () => {
-    const invokeMock = mockCommands({
-      restart_hue_stream: {
-        active: true,
-        status: {
-          state: "Running",
-          code: "HUE_STREAM_RUNNING",
-          message: "Hue runtime restarted and running.",
-          details: null,
-          triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE,
-        },
-      },
-    });
-
-    await restartHue(
-      {
-        bridgeIp: "192.168.1.4",
-        username: "demo-user",
-        clientKey: "AABBCCDD11223344AABBCCDD11223344",
-        areaId: "area-1",
-      },
-      invokeMock,
-    );
-
-    expect(invokeMock).toHaveBeenCalledWith(HUE_COMMANDS.RESTART_STREAM, {
-      request: {
-        bridgeIp: "192.168.1.4",
-        username: "demo-user",
-        clientKey: "AABBCCDD11223344AABBCCDD11223344",
-        areaId: "area-1",
-        triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE,
-      },
-    });
+    expect(invokeMock).toHaveBeenCalledWith("restart_hue_output");
+    errorSpy.mockRestore();
   });
 });
