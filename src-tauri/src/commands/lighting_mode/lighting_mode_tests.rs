@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::strips_from;
-use super::test_support::ServesOnce;
+use super::test_support::{ServesOnce, StillFrame};
 use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
@@ -54,27 +54,15 @@ impl LedPacketSender for FakeLedSender {
     fn disconnect_session(&self, _port_name: &str) {}
 }
 
-struct FakeFrameSource {
-    frame: CapturedFrame,
-}
-
-impl AmbilightFrameSource for FakeFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        Ok(Arc::new(self.frame.clone()))
-    }
-}
-
 fn owner_with_fake_sender() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     }
@@ -566,9 +554,9 @@ fn split_frame_owner() -> LightingRuntimeOwner {
                 std::iter::repeat_n(px, w as usize)
             })
             .collect();
-        Ok(Box::new(FakeFrameSource {
-            frame: CapturedFrame::new(w, h, pixels_rgb),
-        }))
+        Ok(Box::new(StillFrame::new(CapturedFrame::new(
+            w, h, pixels_rgb,
+        ))))
     });
     owner
 }
@@ -1681,13 +1669,11 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     };

@@ -10,14 +10,13 @@ use serde_json::json;
 
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::{resolve_strips, StripSet};
+use super::test_support::StillFrame;
 use super::transition::{apply_mode_change, stop_previous, ApplyRequest};
 use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload, WORKER_TEST_GUARD,
 };
-use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
-};
+use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
@@ -68,18 +67,14 @@ impl LedPacketSender for Recorder {
     }
 }
 
-struct StillFrame;
-
-impl AmbilightFrameSource for StillFrame {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        Ok(Arc::new(CapturedFrame::new(
-            4,
-            4,
-            (0..16)
-                .map(|i| [(i * 16) as u8, ((i * 7) % 256) as u8, 200])
-                .collect(),
-        )))
-    }
+fn gradient_frame() -> CapturedFrame {
+    CapturedFrame::new(
+        4,
+        4,
+        (0..16)
+            .map(|i| [(i * 16) as u8, ((i * 7) % 256) as u8, 200])
+            .collect(),
+    )
 }
 
 fn calibration(total: u16) -> LedCalibrationConfig {
@@ -166,7 +161,7 @@ fn two_strips() -> (LightingRuntimeOwner, Arc<Recorder>, Arc<AtomicUsize>) {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(move |_req| {
             opened.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(StillFrame))
+            Ok(Box::new(StillFrame::new(gradient_frame())))
         }),
         ..Default::default()
     };
