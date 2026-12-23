@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { prefersReducedMotion } from "@/shared/lib/motion";
 import styles from "./SpinSwap.module.css";
 
 interface SpinSwapProps<V extends string> {
@@ -17,7 +18,8 @@ interface SpinSwapProps<V extends string> {
  */
 export function SpinSwap<V extends string>({ value, turn, render, className }: SpinSwapProps<V>) {
   const [state, setState] = useState({ value, prev: null as V | null, n: 0 });
-  if (value !== state.value) setState({ value, prev: state.value, n: state.n + 1 });
+  // Without an animation nothing would end the old icon's turn.
+  if (value !== state.value) setState({ value, prev: prefersReducedMotion() ? null : state.value, n: state.n + 1 });
   const n = state.n;
   return (
     <span className={cx(styles.box, turn(state.value) === "cw" ? styles.cw : styles.ccw, className)}>
