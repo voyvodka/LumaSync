@@ -176,7 +176,7 @@ pub(super) async fn resume_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRe
         BootRetryPlan::Resume { kind } => {
             let snapshot = state.snapshot.read();
             if snapshot.mode.kind == LightingModeKind::Off {
-                state.outputs.update_intent(|intent| intent.kind = kind);
+                state.outputs.update_intent(|intent| intent.run(kind));
             } else {
                 // Only the strip's own resume runs a mode without the user
                 // (every choice cancels this wait); it left Hue to this one.
@@ -369,9 +369,7 @@ pub(super) async fn refuse_local_output<R: Runtime>(
         return Ok(None);
     }
     if state.snapshot.read().mode.kind == LightingModeKind::Off {
-        state
-            .outputs
-            .update_intent(|intent| intent.kind = wait.kind);
+        state.outputs.update_intent(|intent| intent.run(wait.kind));
     }
     let ticket = state.outputs.issue_ticket();
     run_ticketed(app, ticket, TxKind::Boot).await.map(Some)
@@ -394,9 +392,7 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
         }
         let snapshot = state.snapshot.read();
         if snapshot.mode.kind == LightingModeKind::Off {
-            state
-                .outputs
-                .update_intent(|intent| intent.kind = wait.kind);
+            state.outputs.update_intent(|intent| intent.run(wait.kind));
         } else if snapshot.active_targets.contains(&OutputTarget::Usb) {
             return;
         }

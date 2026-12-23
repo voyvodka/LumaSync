@@ -298,7 +298,10 @@ window used to save the fallback, so one launch with the port busy turned USB of
 saved selection, which such a build could leave behind, counts as `usb` here.
 
 The mode obligation is level, not edge: a choice overtaken by an unplug is saved by the
-transaction that runs it. Writes go through `shell_state::patch_from_rust`, which announces them
+transaction that runs it. So is the duty to switch the lights off (`LightingIntent::switch_off`): it
+used to be read off the kind of the transaction that ran, so an Off overtaken by an unplug or by Stop
+Hue put the Hue lights back on, and after Stop Hue left the strip on its last frame, under an app that
+said Off. Writes go through `shell_state::patch_from_rust`, which announces them
 on `shell://state-changed` with the writer id `rust`, so every window's cache follows.
 
 **Retunes never wait for a transition.** A brightness or colour drag commits at up to 20 Hz and must

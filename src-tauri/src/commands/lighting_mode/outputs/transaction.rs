@@ -361,7 +361,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let running = blocking(self.app, read_running).await?;
         if let Some(trigger) = self.kind.release_trigger() {
-            if running.kind == LightingModeKind::Off {
+            // An Off it overtook is this turn's to run, and to save.
+            if running.kind == LightingModeKind::Off && !intent.owes_off() {
                 self.state.tuning.close(None).await;
                 self.stop_hue(trigger).await;
                 self.commit().await;
@@ -386,16 +387,19 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let hue_up = self.hue_live() || self.driver.runtime_active();
         // Pressing Off — in a window, the popup or the tray — turns the lights
         // off. Every other way lighting ends lets them go back as they were.
+        // Read off the intent: an unplug or a Hue release can take the Off's turn.
         // docs/architecture/lighting-transaction.md ("Off turns the lights off").
-        let user_off = (matches!(self.kind, TxKind::Choice(_)) && intent.persist_mode)
-            || matches!(self.kind, TxKind::Away { resume: false });
-        let stop_hue = match self.kind {
-            // The user chose Off. As the frontend's Off did, a configured bridge
-            // gets its stop even when no stream is known here, which also
-            // cancels a retry. A target change while Off stops nothing.
-            TxKind::Choice(_) if intent.persist_mode => hue_up || self.hue_request().is_some(),
-            _ => hue_up && self.state.outputs.owner() == HueOwner::Transaction,
-        };
+        let user_off = intent.owes_off();
+        let releasing = self.kind.release_trigger();
+        let stop_hue = releasing.is_some()
+            || if user_off && intent.persist_mode {
+                // The user chose Off. As the frontend's Off did, a configured bridge
+                // gets its stop even when no stream is known here, which also
+                // cancels a retry. A target change while Off stops nothing.
+                hue_up || self.hue_request().is_some()
+            } else {
+                hue_up && self.state.outputs.owner() == HueOwner::Transaction
+            };
         self.state.tuning.close(None).await;
         // The worker holds a handle on the Hue sender, which exits only once
         // every handle is gone, so the worker stops first — whatever its
@@ -441,7 +445,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
             self.publish_phase(LightingPhase::Stopping);
             let _ = tokio::join!(
-                self.stop_hue_then(HueRuntimeTriggerSource::ModeControl, hue_lights),
+                self.stop_hue_then(
+                    releasing.unwrap_or(HueRuntimeTriggerSource::ModeControl),
+                    hue_lights
+                ),
                 wled_off
             );
         } else {
@@ -457,10 +464,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.held_out = Some(None);
         if intent.persist_mode {
             persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
-            self.state
-                .outputs
-                .update_intent(|intent| intent.persist_mode = false);
         }
+        self.state.outputs.update_intent(|intent| {
+            intent.persist_mode = false;
+            intent.switch_off = false;
+        });
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
@@ -896,7 +904,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             .await;
         let keep = self.kind.selection_to_keep();
         self.state.outputs.update_intent(|intent| {
-            intent.kind = LightingModeKind::Off;
+            intent.run(LightingModeKind::Off);
             intent.persist_mode = false;
             if let Some(targets) = keep {
                 intent.keep_selection(targets);
@@ -946,7 +954,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     fn settle_kind(&self, kind: LightingModeKind) {
         self.state.outputs.update_intent(|intent| {
             if intent.kind != kind {
-                intent.kind = kind;
+                intent.run(kind);
                 intent.persist_mode = false;
             }
         });

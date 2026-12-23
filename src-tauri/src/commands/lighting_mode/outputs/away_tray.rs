@@ -52,6 +52,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             outputs.update_intent(|intent| {
                 intent.kind = LightingModeKind::Off;
                 intent.persist_mode = false;
+                intent.switch_off = true;
             });
             cancel_boot_retry(app, "the user went away");
             outputs.cancel_boot_sink_wait("the user went away");
@@ -60,7 +61,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
             let kind = locked(&outputs.away).take()?;
-            outputs.update_intent(|intent| intent.kind = kind);
+            outputs.update_intent(|intent| intent.run(kind));
             TxKind::Away { resume: true }
         }
     };
