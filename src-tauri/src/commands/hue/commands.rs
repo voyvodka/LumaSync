@@ -862,35 +862,38 @@ fn wait_for_overtaken_reconnect(runtime: &Arc<Mutex<HueRuntimeOwner>>, timeout: 
 
 /// Stop the current stream (if any) and start a fresh one for the given
 /// request — used when an area/channel change requires a full reconnect.
+#[tauri::command]
+pub async fn restart_hue_stream(
+    request: StartHueStreamRequest,
+    runtime_state: State<'_, HueRuntimeStateStore>,
+    lighting: State<'_, LightingRuntimeState>,
+) -> Result<HueRuntimeCommandResult, String> {
+    Ok(restart_hue_stream_on(runtime_state.inner(), request, &|| lighting.is_closing()).await)
+}
+
+/// Stop the current stream (if any) and start a fresh one for the given
+/// request. A plain start leaves a running or reconnecting stream as it is.
 ///
 /// Not a stop as far as the lights are concerned: the session's snapshot
 /// stays held, so a restart of the same area keeps restoring the state from
 /// before its first start. A restart onto another area restores the old one
 /// in `bring_up_stream`.
-#[tauri::command]
-pub async fn restart_hue_stream(
+pub(crate) async fn restart_hue_stream_on(
+    runtime_state: &HueRuntimeStateStore,
     mut request: StartHueStreamRequest,
-    runtime_state: State<'_, HueRuntimeStateStore>,
-    lighting: State<'_, LightingRuntimeState>,
-) -> Result<HueRuntimeCommandResult, String> {
+    closing: &(dyn Fn() -> bool + Sync),
+) -> HueRuntimeCommandResult {
     let _wake = super::health::WakeOnDrop;
-    // Same ordering rule as `start_hue_stream` — resolve before any reader.
+    // Same ordering rule as `start_hue_stream_on` — resolve before any reader.
     request.username = effective_hue_app_key(&request.username);
     runtime_state.wait_for_stop_to_settle().await;
 
     let readiness = start_readiness(request.clone());
     let build = production_sender(&request);
-    Ok(restart_stream(
-        runtime_state.inner(),
-        &request,
-        &|| lighting.is_closing(),
-        readiness,
-        build,
-    )
-    .await)
+    restart_stream(runtime_state, &request, closing, readiness, build).await
 }
 
-/// Body of `restart_hue_stream`, its readiness answer and sender handed in.
+/// Body of `restart_hue_stream_on`, its readiness answer and sender handed in.
 async fn restart_stream<R, B>(
     runtime_state: &HueRuntimeStateStore,
     request: &StartHueStreamRequest,
