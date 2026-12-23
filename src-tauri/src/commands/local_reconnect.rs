@@ -210,8 +210,8 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
 /// that lost its power comes back dark. A worker's next frame lights it; a Solid colour was one frame,
 /// so it is sent again. The writer is left alone: a dead one fails the write and is reopened by it, and
 /// after a listing that only missed the port the same frame changes nothing.
-pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: &[String]) {
-    for port in bounced.iter().cloned() {
+pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: Vec<String>) {
+    for port in bounced {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(REPLUG_DELAY).await;

@@ -1271,7 +1271,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             log::warn!("[serial-watch] could not announce the change: {error}");
         }
     }
-    local_reconnect::ports_bounced(app, &outcome.bounced);
+    local_reconnect::ports_bounced(app, outcome.bounced);
     follow_lost_ports(app, &outcome.forget, strip_lost);
 }
 
