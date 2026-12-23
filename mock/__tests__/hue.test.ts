@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   HUE_COMMANDS,
+  HUE_IDENTIFY_STATUS,
+  type HueIdentifyStatus,
   HUE_READINESS_REASON,
   HUE_RUNTIME_STATES,
   HUE_RUNTIME_STATUS,
@@ -378,5 +380,32 @@ describe("the health monitor fixture reads the world the other Hue fixtures read
       w.hue.reachable = false;
     });
     expect(health().revision).toBeGreaterThan(first);
+  });
+});
+
+describe("identify_hue_lights while Hue streams", () => {
+  const blink = (lightIds: string[]) =>
+    (call(HUE_COMMANDS.IDENTIFY_LIGHTS, { bridgeIp: "192.168.1.10", username: "", lightIds }) as HueIdentifyStatus).code;
+
+  it("blinks the lights the stream carries and refuses the rest", () => {
+    setWorld(SCENARIOS.furnished.build());
+    mutate((w) => {
+      w.hue.streaming = true;
+    });
+
+    expect(blink(["light-0"])).toBe(HUE_IDENTIFY_STATUS.OK);
+    expect(blink(["light-0", "light-elsewhere"])).toBe(HUE_IDENTIFY_STATUS.PARTIAL);
+    expect(blink(["light-elsewhere"])).toBe(HUE_IDENTIFY_STATUS.BLOCKED_STREAMING);
+  });
+
+  it("refuses while the stream is being brought back", () => {
+    setWorld(SCENARIOS.furnished.build());
+    mutate((w) => {
+      w.hue.streaming = true;
+      w.hue.everActive = true;
+      w.hue.reachable = false;
+    });
+
+    expect(blink(["light-0"])).toBe(HUE_IDENTIFY_STATUS.BLOCKED_STREAMING);
   });
 });
