@@ -392,12 +392,14 @@ fn a_transient_failure_at_launch_is_not_retried_and_drops_nothing() {
         "slow",
     );
     let rig = launching(&ports, json!({}));
+    let mut watch = SerialWatch::default();
     boot(&rig);
 
-    tick(&rig, &mut SerialWatch::default());
+    tick(&rig, &mut watch);
     wait_until("the attempt answered", || {
         locked(&rig.app.state::<LocalReconnect>().launch).decided
     });
+    tick(&rig, &mut watch);
     settle();
 
     assert_eq!(ports.opened().len(), 1);
@@ -599,6 +601,24 @@ fn a_wedged_driver_is_never_retried() {
         json!("CONNECT_REPLUG_REQUIRED"),
         "the window reads it from here"
     );
+}
+
+#[test]
+fn a_port_the_user_connected_meanwhile_is_not_opened_again() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({}));
+    let handle = rig.handle();
+
+    paused(async {
+        let press = async {
+            tokio::time::sleep(REPLUG_DELAY / 2).await;
+            connect_serial_port(rig.handle(), FIRST.to_string(), None).await
+        };
+        let (_, user) = tokio::join!(bring_back(&handle, FIRST), press);
+        assert!(user.unwrap().connected);
+    });
+
+    assert_eq!(ports.opened(), [FIRST]);
 }
 
 /// In and out again while the first return still waits: the older wait gives way.
