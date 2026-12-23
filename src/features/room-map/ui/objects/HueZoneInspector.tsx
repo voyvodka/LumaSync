@@ -7,6 +7,7 @@ import { clamp, roundTo } from "@/shared/lib/math";
 import { useSideScroll } from "@/shared/lib/useSideScroll";
 
 import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
+import { metresToHue } from "../../model/hueChannelPosition";
 import { getZoneColor } from "../../model/zoneColor";
 import { bottomKeptCenterZ, maxZoneEdgeAt, withCubeEdge, zoneBase, zoneEdge } from "../../model/zoneCube";
 import { zoneEdgeBounds } from "../../model/zoneRect";
@@ -135,7 +136,7 @@ export function HueZoneInspector({
               unit="m"
               disabled={!sized}
               testId="hue-zone-height-input"
-              onCommit={(m, held) => step(withCubeEdge(shown, edge, room, { x: shown.centerX, y: shown.centerY, z: ((clamp(m, 0, heightM - edge) + edge / 2) / heightM) * 2 - 1 }), held)}
+              onCommit={(m, held) => step(withCubeEdge(shown, edge, room, { x: shown.centerX, y: shown.centerY, z: metresToHue(clamp(m, 0, heightM - edge) + edge / 2, heightM) }), held)}
               onScrubEnd={drag.release}
             />
           </FieldRow>

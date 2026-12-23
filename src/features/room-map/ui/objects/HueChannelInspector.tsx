@@ -9,12 +9,14 @@ import {
   resolveHueFixture,
 } from "@/shared/contracts/roomMap";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
+import { clamp } from "@/shared/lib/math";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
-import { hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, setHueChannelWorldZ } from "../../model/hueChannelPosition";
+import { hueToMetres, hueToPlanMetres, metresToHue, moveHueChannelToWorld, planMetresToHue, setHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { SITTING_METRES } from "../../model/lightSeat";
 import { getZoneColor } from "../../model/zoneColor";
 import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
@@ -29,9 +31,9 @@ const UNASSIGNED = "unassigned";
 const AUTO = "auto";
 const HEIGHT_WIDTH = 176;
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
-const metresToHue = (metres: number, roomHeight: number) => Math.min(Math.max((metres / roomHeight) * 2 - 1, -1), 1);
+const heightToHue = (metres: number, roomHeight: number) => clamp(metresToHue(metres, roomHeight), -1, 1);
 /** On the top, give or take a Play bar's middle above it. */
-const standsOn = (height: number, top: number) => height >= top - 0.02 && height - top <= 0.15;
+const standsOn = (height: number, top: number) => height >= top - 0.02 && height - top <= SITTING_METRES;
 
 function heightBandKey(
   worldZ: number,
@@ -162,7 +164,7 @@ export function HueChannelInspector({
   const hangZ = (family: LampFamily): number | null => {
     const metres = hangHeight(family, roomHeightMeters);
     if (metres === null || isHung(family, shownMetres, roomHeightMeters)) return null;
-    const z = metresToHue(metres, roomHeightMeters);
+    const z = heightToHue(metres, roomHeightMeters);
     return z <= maxZ + 0.005 ? Math.max(minZ, z) : null;
   };
   // A light on a piece is a lamp's: offering the ceiling too would contradict "Stand on".
@@ -286,7 +288,7 @@ export function HueChannelInspector({
           <LinkSlot>
             {hangTo !== null && !locked && <RowLink onClick={() => onHeightChange(hangTo)}>{t("roomMap:inspector.hueHang")}</RowLink>}
             {seat && !HANGING_FIXTURES.has(drawnAs) && !standsOn(shownMetres, seat.top) && !locked && (
-              <RowLink onClick={() => onHeightChange(metresToHue(seat.top, roomHeightMeters))}>
+              <RowLink onClick={() => onHeightChange(heightToHue(seat.top, roomHeightMeters))}>
                 {t("roomMap:inspector.hueSeatOn", {
                   name: furnitureName(seat.item, t),
                 })}
