@@ -11,8 +11,8 @@ stop), `config_check.rs` (what a mode must pass before it starts) — and
 
 ## The callers
 
-Every surface that changes lighting sends the same request, and every window renders the same
-snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, kept by
+Every surface that changes the mode or its outputs sends the same request, and every window renders
+the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, kept by
 `lighting://runtime-changed`, older revisions dropped).
 
 | Surface | Sends |
@@ -25,6 +25,7 @@ snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, kept by
 | Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
+| Devices → Hue start and retry | not a request: `start_hue_stream` / `restart_hue_stream` straight to the Hue runtime (`useHueRuntimeStatus.ts`), outside the transaction's queue and its record of who holds the stream |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
 | Devices → WLED Forget device | built in Rust (`forget_wled_device`): a `usbUnplug` request without `usb` when that device is the bound local sink |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
@@ -449,10 +450,10 @@ nothing. `apply_mode_change` refuses the same way for a mode that reaches it by 
 **A config that cannot be trusted is refused before anything is torn down**
 (`LIGHTING_MODE_INVALID_CONFIG`, `config_check.rs`): a LED calibration whose edge counts do not add
 up to its total, holds more than `MAX_TOTAL_LEDS` (4096 — four `u16` edge counts reach 262 140,
-and every frame allocates per LED), has a bottom gap wider than the bottom edge, or carries an
-enum string this build does not know; or a colour correction outside the panel's ranges. It is a
-gate like the device and Hue gates, so the transaction answers `OUTPUTS_REFUSED` and what ran keeps
-running. A refused layout (`details` starting `ledCalibration`) is read by both windows as the
+and every frame allocates per LED), or carries an enum string this build does not know; or a colour
+correction outside the panel's ranges. A bottom gap wider than the bottom edge passes: a wide stand
+under a narrow monitor is a real layout. The check is a gate like the device and Hue gates, so the
+transaction answers `OUTPUTS_REFUSED` and what ran keeps running. A refused layout (`details` starting `ledCalibration`) is read by both windows as the
 calibration gate: the main window opens LED Setup and the popup says the strip needs calibrating
 (`needsCalibration` in `modeApplyOutcome.ts`). The saved colour correction is clamped as the frontend's normaliser clamps it, so a value
 an older build let through does not start refusing every mode after an update.
