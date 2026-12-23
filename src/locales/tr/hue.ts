@@ -5,7 +5,6 @@ const hue: Catalogue<typeof enHue> = {
   actions: {
     pairing: "Eşleştiriliyor...",
     refreshAreas: "Alanları yenile",
-    start: "Hue'yu başlat",
     stop: "Hue'yu durdur",
   },
   bridge: {

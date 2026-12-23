@@ -198,8 +198,6 @@ const lights: Catalogue<typeof enLights> = {
     outputs: "Çıkışlar",
     addAria: "Çıkış ekle",
     preview: "LED önizlemesi",
-    addHueZoneTooltip: "Yeni bir Hue bölgesi ekle",
-    addDisabledTooltip: "Bölge eklemek için bir Hue Bridge eşle",
     rows: {
       usbName: "USB",
       usbType: "şerit",
@@ -239,7 +237,6 @@ const lights: Catalogue<typeof enLights> = {
     colorOrder: {
       currentAria: "Geçerli renk sırası: {{order}}",
       identify: {
-        button: "Sırayı bul",
         title: "Renk sırasını bul",
         step: "Adım {{current}}/{{total}}",
         prompt: "Şerit hangi renkte yanıyor?",
@@ -271,7 +268,6 @@ const lights: Catalogue<typeof enLights> = {
       },
     },
     firmwareProfile: {
-      title: "Bellenim profili",
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
       brightnessDisabledTooltip: "Adalight profili: parlaklık bellenim tarafından kontrol edilir",
