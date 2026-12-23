@@ -215,10 +215,12 @@ pub(crate) struct HueRuntimeOwner {
     /// Sessions brought up so far, reconnects of one not counted. Whoever is
     /// still at work on an older one compares it (`overtaken`).
     pub(crate) sessions: u64,
-    /// True while the reconnect monitor is actively driving a restart
+    /// The session whose reconnect monitor is driving a restart
     /// (`internal_restart_stream`). Set under the runtime lock in the same
     /// atomic check-and-set the monitor uses to claim the restart, and
-    /// cleared once that restart resolves (success or give-up).
+    /// cleared once that restart resolves (success or give-up). A monitor a
+    /// newer session overtook holds its claim until its backoff ends; the
+    /// newer session's claims over it, and each clears only its own.
     ///
     /// This is the monitor's *only* double-trigger guard. It must NOT be
     /// conflated with `state == Reconnecting`: the status poll
@@ -227,13 +229,13 @@ pub(crate) struct HueRuntimeOwner {
     /// the UI, but does so WITHOUT launching a restart. If the monitor keyed
     /// its guard off `Reconnecting`, a status poll winning the race would
     /// dead-end the monitor and strand the runtime in `Reconnecting` with
-    /// `active_stream = None` forever. Keying off this flag lets the monitor
+    /// `active_stream = None` forever. Keying off this claim lets the monitor
     /// still perform the restart in that case.
     ///
     /// Two readers besides the claim: the dead-sender probe leaves a death a
     /// claimed reconnect has already counted alone, and a stop that overtakes
     /// a reconnect mid-build waits for it to clear before touching the lights.
-    pub(crate) reconnect_in_progress: bool,
+    pub(crate) reconnect_claim: Option<u64>,
     pub(crate) last_status: HueRuntimeStatus,
     pub(crate) retry_policy: HueRetryPolicy,
     /// Instant when the current stream session started (for uptime calculation).
@@ -267,6 +269,11 @@ impl HueRuntimeOwner {
     /// stream up, or waiting to bring one back, has been overtaken.
     pub(crate) fn has_ended(&self) -> bool {
         self.user_override_pending || !self.state.is_active()
+    }
+
+    /// A monitor is already bringing this session's stream back.
+    pub(crate) fn is_reconnecting(&self) -> bool {
+        self.reconnect_claim == Some(self.sessions)
     }
 
     /// `has_ended`, or a newer session has begun since `session`: a stop
@@ -472,7 +479,7 @@ impl Default for HueRuntimeOwner {
             user_override_pending: false,
             stops: 0,
             sessions: 0,
-            reconnect_in_progress: false,
+            reconnect_claim: None,
             last_status: status_with(
                 HueRuntimeState::Idle,
                 "HUE_STREAM_IDLE",

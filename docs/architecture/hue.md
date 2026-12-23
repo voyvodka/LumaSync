@@ -385,6 +385,13 @@ What it reads, and when:
   leaves a death the reconnect monitor has claimed to the monitor, and the monitor does not count
   one the probe already counted. Both used to count it, so the budget of three allowed one restart
   instead of two.
+- **A reconnect monitor belongs to one session, named when it is spawned.** A sender can outlive the
+  stop that gave up on it: the stop waits three seconds, the sender's own deactivate may take five. Its
+  monitor used to read the session when it woke, so it took the next session for its own, marked it
+  Reconnecting and took its stream down. Now it leaves before it claims anything. The claim
+  (`reconnect_claim`) names its session too: a monitor asleep in a backoff when a restart overtakes it
+  holds its claim until it wakes, and as a plain flag that kept a new stream that died meanwhile from
+  ever being brought back. A newer session claims over an older one, and each clears only its own.
 - **A health answer moves only the stream it asked about.** The bridge may take the whole request
   timeout to answer, and by then the sender may have died, a reconnect may be running, or a stop
   and a new start may have replaced the stream. `apply_health_answer` drops an answer whose stream
@@ -522,7 +529,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   reconnect) is not left to that window: its handshake can outlast it, and the deactivate it sends
   on abandoning let the bridge switch the lamps on after an Off that had given up. The stop waits
   for it first — the reconnect abandons at its next check, drops its sender and waits for that
-  sender's deactivate before it clears `reconnect_in_progress` — for up to `HUE_STOP_TIMEOUT_SECS`,
+  sender's deactivate before it clears `reconnect_claim` — for up to `HUE_STOP_TIMEOUT_SECS`,
   and a reconnect a stop overtook during its channel fetch abandons before it builds at all. Only a
   read that says the area is free lets the writes go (a 404 counts: nobody streams to an area the
   bridge no longer has). A read that could not be understood — a garbled body, or a first read the

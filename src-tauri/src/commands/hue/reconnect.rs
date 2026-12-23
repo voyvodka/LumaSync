@@ -272,30 +272,33 @@ impl Drop for StartAbortGuard {
 // Reconnect-in-progress RAII guard
 // ---------------------------------------------------------------------------
 
-/// Clears `HueRuntimeOwner::reconnect_in_progress` when the reconnect monitor
+/// Clears its session's `HueRuntimeOwner::reconnect_claim` when the monitor
 /// leaves its restart critical section, on EVERY exit path (early backoff
 /// return, readiness give-up, successful restart, or panic). Pairs with the
 /// atomic check-and-set the monitor performs to claim the restart, so a
-/// status-poll/monitor race can never leave the flag stuck `true` and block
-/// all future self-healing reconnects.
-struct ReconnectInProgressGuard {
+/// status-poll/monitor race can never leave the claim stuck and block all
+/// future self-healing reconnects.
+struct ReconnectClaimGuard {
+    session: u64,
     runtime: Arc<Mutex<HueRuntimeOwner>>,
 }
 
-impl Drop for ReconnectInProgressGuard {
+impl Drop for ReconnectClaimGuard {
     fn drop(&mut self) {
         let mut owner = acquire_hue_runtime(&self.runtime);
-        owner.reconnect_in_progress = false;
+        if owner.reconnect_claim == Some(self.session) {
+            owner.reconnect_claim = None;
+        }
     }
 }
 
 /// Outcome of the monitor's atomic restart-claim decision.
 #[derive(Debug, PartialEq, Eq)]
 enum ReconnectClaim {
-    /// The monitor may proceed to restart; `reconnect_in_progress` was set.
+    /// The monitor may proceed to restart; `reconnect_claim` was set.
     Proceed,
     /// The monitor must bail without restarting (intentional stop, exhausted
-    /// `Failed` runtime, or another restart already in flight).
+    /// `Failed` runtime, a newer session, or this one's restart in flight).
     Abort,
 }
 
@@ -303,24 +306,23 @@ enum ReconnectClaim {
 /// drive a restart. Performed under the runtime lock so a status-poll/monitor
 /// race can never launch two restarts.
 ///
-/// Returns `Abort` (and does NOT set the flag) when:
+/// Returns `Abort` (and does NOT set the claim) when:
 /// - a user stop is pending or the runtime is `Idle`/`Stopping` (user wins),
 /// - the runtime is `Failed` (exhausted budget self-aborts),
-/// - a restart is already in flight (`reconnect_in_progress == true`).
+/// - a newer session has begun than the `session` the monitor watched,
+/// - a restart of this session is already in flight. An older session's claim
+///   is no reason: its monitor, asleep in its backoff, will not heal this one.
 ///
-/// Otherwise sets `reconnect_in_progress = true` and returns `Proceed`. The
+/// Otherwise records the claim and returns `Proceed`. The
 /// guard deliberately does NOT treat `state == Reconnecting` as a reason to
 /// abort: the status poll marks the runtime `Reconnecting` for the UI without
 /// launching a restart, and the monitor must still be able to heal that case.
-fn try_claim_reconnect(owner: &mut HueRuntimeOwner) -> ReconnectClaim {
-    if owner.has_ended() {
+fn try_claim_reconnect(owner: &mut HueRuntimeOwner, session: u64) -> ReconnectClaim {
+    // `is_reconnecting`: another monitor already claimed it (no restart storm).
+    if owner.overtaken(session) || owner.is_reconnecting() {
         return ReconnectClaim::Abort;
     }
-    // If another monitor already claimed the restart, bail (no restart storm).
-    if owner.reconnect_in_progress {
-        return ReconnectClaim::Abort;
-    }
-    owner.reconnect_in_progress = true;
+    owner.reconnect_claim = Some(session);
     ReconnectClaim::Proceed
 }
 
@@ -431,16 +433,14 @@ pub(crate) fn spawn_reconnect_monitor_with(
         // the UI — WITHOUT launching any restart. The old guard returned early
         // on `state == Reconnecting`, which dead-ended the monitor and left the
         // runtime stuck in `Reconnecting` with `active_stream = None` forever.
-        // The double-trigger guard is now the `reconnect_in_progress` flag, set
-        // here and cleared by `ReconnectInProgressGuard` on every exit path.
-        let (_in_progress_guard, mut death_counted) = {
+        // The double-trigger guard is now `reconnect_claim`, set
+        // here and cleared by `ReconnectClaimGuard` on every exit path.
+        let (_claim_guard, mut death_counted) = {
             let mut owner = acquire_hue_runtime(&runtime);
-            if owner.overtaken(session) {
-                return;
-            }
-            match try_claim_reconnect(&mut owner) {
+            match try_claim_reconnect(&mut owner, session) {
                 ReconnectClaim::Proceed => (
-                    ReconnectInProgressGuard {
+                    ReconnectClaimGuard {
+                        session,
                         runtime: Arc::clone(&runtime),
                     },
                     the_probe_counted_this_death(&owner),
@@ -559,7 +559,7 @@ fn unread_channels(error: AreaListError) -> String {
 /// A reconnect a stop overtook after its build: nothing will store or stop
 /// its sender, and the build activated the area. Dropping the handle ends the
 /// sender, which deactivates the area itself before it signals. Awaited, so
-/// `reconnect_in_progress` clears only once the area is given back — the
+/// `reconnect_claim` clears only once the area is given back — the
 /// stop waits on that flag before it restores or switches off the lights.
 async fn settle_abandoned_reconnect(spawned: SpawnedHueSender) {
     let SpawnedHueSender {
@@ -1122,12 +1122,16 @@ mod tests {
         // UI-facing status must still surface Reconnecting / scheduled retry.
         assert_eq!(poll.status.state, HueRuntimeState::Reconnecting);
         assert_eq!(poll.status.code, "TRANSIENT_RETRY_SCHEDULED");
-        assert!(!owner.reconnect_in_progress);
+        assert!(owner.reconnect_claim.is_none());
 
         // The monitor's guard must now PROCEED (not abort on Reconnecting).
-        assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Proceed);
+        let session = owner.sessions;
+        assert_eq!(
+            try_claim_reconnect(&mut owner, session),
+            ReconnectClaim::Proceed
+        );
         assert!(
-            owner.reconnect_in_progress,
+            owner.is_reconnecting(),
             "claim must mark the restart in flight"
         );
     }
@@ -1219,7 +1223,11 @@ mod tests {
             let context = dummy_active_stream_context();
             signal_shutdown_complete(&context.shutdown_signal);
             owner.set_active_stream(Some(context));
-            assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Proceed);
+            let session = owner.sessions;
+            assert_eq!(
+                try_claim_reconnect(&mut owner, session),
+                ReconnectClaim::Proceed
+            );
             let _ = register_transient_fault(
                 &mut owner,
                 "DTLS sender thread exited unexpectedly",
@@ -1399,7 +1407,7 @@ mod tests {
             ReconnectDeps::assume_ready(never_built()),
         );
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !acquire_hue_runtime(&runtime).reconnect_in_progress {
+        while !acquire_hue_runtime(&runtime).is_reconnecting() {
             assert!(Instant::now() < deadline, "the monitor never claimed it");
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
@@ -1409,7 +1417,7 @@ mod tests {
             HueRuntimeTriggerSource::DeviceSurface,
         );
         let fresh = begin_stream(&runtime);
-        while acquire_hue_runtime(&runtime).reconnect_in_progress {
+        while acquire_hue_runtime(&runtime).reconnect_claim.is_some() {
             assert!(Instant::now() < deadline, "the monitor never let go");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -1419,6 +1427,123 @@ mod tests {
         assert!(Arc::ptr_eq(&live.shutdown_signal, &fresh));
         assert_eq!(owner.state, HueRuntimeState::Running);
         assert_eq!(owner.reconnect_attempt, 0);
+    }
+
+    /// The monitor of the session before may still sleep out a backoff of
+    /// seconds, and its claim kept the new stream's monitor from healing it.
+    #[tokio::test]
+    async fn a_new_stream_that_dies_during_an_old_backoff_is_brought_back() {
+        use super::super::sender::signal_shutdown_complete;
+        use super::super::state_store::HueRetryPolicy;
+        use super::super::test_bridge::{light_json, FakeHue};
+
+        let hue = FakeHue::start(
+            &[("living-room", &["light-1"])],
+            &[("light-1", light_json(true, 100.0, None, (0.6, 0.3)))],
+            |_| Reply::ok(),
+        );
+        let mut request = test_request();
+        request.bridge_ip = hue.bridge.authority.clone();
+
+        let runtime = HueRuntimeStateStore::default().runtime_arc();
+        let backoff = |ms: u64| {
+            acquire_hue_runtime(&runtime).retry_policy = HueRetryPolicy {
+                base_backoff_ms: ms,
+                cap_backoff_ms: ms,
+                ..HueRetryPolicy::default()
+            };
+        };
+        backoff(60_000);
+        let old = begin_stream(&runtime);
+        signal_shutdown_complete(&old);
+        spawn_reconnect_monitor_with(
+            session_of(&runtime),
+            old,
+            None,
+            Arc::clone(&runtime),
+            request.clone(),
+            ReconnectDeps::assume_ready(never_built()),
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while acquire_hue_runtime(&runtime).state != HueRuntimeState::Reconnecting {
+            assert!(Instant::now() < deadline, "the old monitor never woke");
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+
+        let _ = super::super::retry::mark_stopped(
+            &mut acquire_hue_runtime(&runtime),
+            HueRuntimeTriggerSource::DeviceSurface,
+        );
+        backoff(1);
+        let fresh = begin_stream(&runtime);
+        signal_shutdown_complete(&fresh);
+        let revived = new_shutdown_signal();
+        let build: HueSenderBuild = {
+            let revived = Arc::clone(&revived);
+            Arc::new(
+                move |_request, channels, _metadata, _counter| SpawnedHueSender {
+                    color_sender: HueColorSender::with_mailbox(channels.len()).0,
+                    shutdown_signal: Arc::clone(&revived),
+                    ..SpawnedHueSender::inert()
+                },
+            )
+        };
+        spawn_reconnect_monitor_with(
+            session_of(&runtime),
+            fresh,
+            None,
+            Arc::clone(&runtime),
+            request,
+            ReconnectDeps::assume_ready(build),
+        );
+        let live = || {
+            acquire_hue_runtime(&runtime)
+                .active_stream
+                .as_ref()
+                .is_some_and(|stream| Arc::ptr_eq(&stream.shutdown_signal, &revived))
+        };
+        while !live() {
+            assert!(Instant::now() < deadline, "the new stream stayed dead");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        // The test runtime waits for the new monitor's blocking wait on drop.
+        let _ = super::super::retry::mark_stopped(
+            &mut acquire_hue_runtime(&runtime),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        signal_shutdown_complete(&revived);
+    }
+
+    /// An old monitor waking from its backoff must not clear the claim a
+    /// stop is waiting on, or let a second monitor claim the same session.
+    #[test]
+    fn an_older_claim_that_ends_leaves_the_newer_one() {
+        let runtime = Arc::new(Mutex::new(HueRuntimeOwner::default()));
+        let claim = || {
+            let _ = begin_stream(&runtime);
+            let mut owner = acquire_hue_runtime(&runtime);
+            let session = owner.sessions;
+            assert_eq!(
+                try_claim_reconnect(&mut owner, session),
+                ReconnectClaim::Proceed
+            );
+            ReconnectClaimGuard {
+                session,
+                runtime: Arc::clone(&runtime),
+            }
+        };
+        let older = claim();
+        let _ = super::super::retry::mark_stopped(
+            &mut acquire_hue_runtime(&runtime),
+            HueRuntimeTriggerSource::DeviceSurface,
+        );
+        let newer = claim();
+
+        drop(older);
+        assert!(acquire_hue_runtime(&runtime).is_reconnecting());
+        drop(newer);
+        assert!(acquire_hue_runtime(&runtime).reconnect_claim.is_none());
     }
 
     /// Single-restart-per-fault guarantee: once a restart is in flight, a
@@ -1437,10 +1562,18 @@ mod tests {
             HueRuntimeTriggerSource::System,
         );
 
-        assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Proceed);
+        let session = owner.sessions;
+        assert_eq!(
+            try_claim_reconnect(&mut owner, session),
+            ReconnectClaim::Proceed
+        );
         // A racing monitor sees the flag and bails without launching anything.
-        assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Abort);
-        assert!(owner.reconnect_in_progress);
+        let session = owner.sessions;
+        assert_eq!(
+            try_claim_reconnect(&mut owner, session),
+            ReconnectClaim::Abort
+        );
+        assert!(owner.is_reconnecting());
     }
 
     /// The RAII guard must clear the flag on drop so the next genuine fault can
@@ -1455,17 +1588,22 @@ mod tests {
                 &strict_gate_ready(),
                 HueRuntimeTriggerSource::ModeControl,
             );
-            assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Proceed);
-            assert!(owner.reconnect_in_progress);
-            ReconnectInProgressGuard {
+            let session = owner.sessions;
+            assert_eq!(
+                try_claim_reconnect(&mut owner, session),
+                ReconnectClaim::Proceed
+            );
+            assert!(owner.is_reconnecting());
+            ReconnectClaimGuard {
+                session: owner.sessions,
                 runtime: Arc::clone(&runtime),
             }
         };
         // While the guard is alive the flag stays set...
-        assert!(acquire_hue_runtime(&runtime).reconnect_in_progress);
+        assert!(acquire_hue_runtime(&runtime).is_reconnecting());
         // ...and dropping it clears the flag so the next fault can re-claim.
         drop(guard);
-        assert!(!acquire_hue_runtime(&runtime).reconnect_in_progress);
+        assert!(acquire_hue_runtime(&runtime).reconnect_claim.is_none());
     }
 
     /// Must-preserve (a): a genuinely exhausted `Failed` runtime must STILL
@@ -1477,9 +1615,13 @@ mod tests {
             ..HueRuntimeOwner::default()
         };
 
-        assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Abort);
+        let session = owner.sessions;
+        assert_eq!(
+            try_claim_reconnect(&mut owner, session),
+            ReconnectClaim::Abort
+        );
         assert!(
-            !owner.reconnect_in_progress,
+            owner.reconnect_claim.is_none(),
             "Failed runtime must not claim a restart"
         );
     }
@@ -1503,8 +1645,8 @@ mod tests {
                     user_override_pending,
                     ..HueRuntimeOwner::default()
                 };
-                let bails = owner.has_ended();
-                let aborts = try_claim_reconnect(&mut owner) == ReconnectClaim::Abort;
+                let bails = owner.overtaken(0);
+                let aborts = try_claim_reconnect(&mut owner, 0) == ReconnectClaim::Abort;
                 assert!(
                     !bails || aborts,
                     "monitor abandons {state:?} (override={user_override_pending}) \
@@ -1527,8 +1669,12 @@ mod tests {
         owner.user_override_pending = true;
         owner.state = HueRuntimeState::Stopping;
 
-        assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Abort);
-        assert!(!owner.reconnect_in_progress);
+        let session = owner.sessions;
+        assert_eq!(
+            try_claim_reconnect(&mut owner, session),
+            ReconnectClaim::Abort
+        );
+        assert!(owner.reconnect_claim.is_none());
     }
 
     /// A reconnect deactivates the area like a stop does, but Hue output has
@@ -1771,8 +1917,13 @@ mod tests {
                     })
                     .collect(),
             });
-            assert_eq!(try_claim_reconnect(&mut owner), ReconnectClaim::Proceed);
-            ReconnectInProgressGuard {
+            let session = owner.sessions;
+            assert_eq!(
+                try_claim_reconnect(&mut owner, session),
+                ReconnectClaim::Proceed
+            );
+            ReconnectClaimGuard {
+                session: owner.sessions,
                 runtime: Arc::clone(&runtime),
             }
         };

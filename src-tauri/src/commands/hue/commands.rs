@@ -734,7 +734,7 @@ pub(crate) fn stop_hue_runtime(
         // activated the area. It abandons on seeing this stop and gives the
         // area back before it clears the flag; see step 3b.
         let reconnect_building =
-            owner.reconnect_in_progress && owner.state == HueRuntimeState::Starting;
+            owner.reconnect_claim.is_some() && owner.state == HueRuntimeState::Starting;
 
         // Perform synchronous cleanup (drop sender, reset state). If the wait
         // below times out we will re-lock and update the status.
@@ -851,7 +851,7 @@ fn release_area(
 fn wait_for_overtaken_reconnect(runtime: &Arc<Mutex<HueRuntimeOwner>>, timeout: Duration) -> bool {
     let until = Instant::now() + timeout;
     loop {
-        if !acquire_hue_runtime(runtime).reconnect_in_progress {
+        if acquire_hue_runtime(runtime).reconnect_claim.is_none() {
             return true;
         }
         if Instant::now() >= until {
@@ -922,7 +922,7 @@ where
         // As in a stop: its build may have activated the area, and it gives
         // the area back before it clears the flag.
         let reconnect_building =
-            owner.reconnect_in_progress && owner.state == HueRuntimeState::Starting;
+            owner.reconnect_claim.is_some() && owner.state == HueRuntimeState::Starting;
         let trigger = BringUpKind::Restart.trigger(request);
         let _ = mark_stopped(&mut owner, trigger);
         (sender, session, reconnect_building, owner.stops)
@@ -1021,7 +1021,7 @@ pub(crate) async fn refresh_hue_stream_status(
             let mut owner = acquire_hue_runtime(&runtime_state.runtime);
             // A claimed reconnect has counted this death already, and its
             // first step still needs the dead stream's deactivate parameters.
-            if !owner.reconnect_in_progress
+            if !owner.is_reconnecting()
                 && matches!(
                     owner.state,
                     HueRuntimeState::Starting
@@ -1084,7 +1084,7 @@ fn apply_health_answer(
         .as_ref()
         .is_some_and(|stream| Arc::ptr_eq(&stream.shutdown_signal, asked))
         && !is_shutdown_signaled(asked);
-    if !still_live || owner.reconnect_in_progress {
+    if !still_live || owner.is_reconnecting() {
         return;
     }
     let gate = HueRuntimeGateEvidence {
@@ -1242,7 +1242,7 @@ mod tests {
     #[test]
     fn a_late_health_failure_does_not_spend_a_second_slot_on_a_claimed_death() {
         let (mut owner, asked) = owner_streaming(HueRuntimeState::Reconnecting);
-        owner.reconnect_in_progress = true;
+        owner.reconnect_claim = Some(owner.sessions);
         owner.reconnect_attempt = 1;
 
         apply_health_answer(
@@ -1277,7 +1277,7 @@ mod tests {
     fn a_late_health_success_does_not_hide_a_reconnects_build() {
         let (mut owner, asked) = owner_streaming(HueRuntimeState::Starting);
         owner.set_active_stream(None);
-        owner.reconnect_in_progress = true;
+        owner.reconnect_claim = Some(owner.sessions);
         owner.reconnect_attempt = 1;
 
         apply_health_answer(
