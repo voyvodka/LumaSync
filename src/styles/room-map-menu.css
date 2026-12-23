@@ -47,6 +47,15 @@
     translate: 0 -3px;
   }
 }
+.lm-context-menu[data-leaving] {
+  animation: lm-context-menu-out var(--lm-dur-quick) var(--lm-ease-leave) forwards;
+}
+@keyframes lm-context-menu-out {
+  to {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
 .lm-context-menu-item:hover {
   background: rgba(255, 176, 32, 0.08);
   color: var(--lm-ink);
@@ -91,7 +100,7 @@
   text-transform: uppercase;
   flex-shrink: 0;
 }
-:root[data-reduced-motion] .lm-context-menu[data-placed] {
+:root[data-reduced-motion] .lm-context-menu {
   animation: none;
 }
 :root[data-reduced-motion] .lm-context-menu-item {

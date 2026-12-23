@@ -35,7 +35,12 @@
     padding: 0 max(2px, calc(var(--notice-inset) - 10px)) 0 var(--notice-inset);
     color: var(--lm-ink);
   }
-  .notice + .notice { border-top: 1px solid var(--lm-line); }
+  .notice + .notice,
+  .rest > .notice { border-top: 1px solid var(--lm-line); }
+  /* The words only, never from nothing: the strip and its × stay, so the line does not blink. From
+     above: a rise from below would overflow the scrolling slot for a moment. */
+  .notice[data-replaced] > :is(.message, .action) { animation: notice-in var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes notice-in { from { opacity: 0.35; transform: translateY(-3px); } }
   .error { --notice-tone: var(--lm-red); background: color-mix(in srgb, var(--lm-red) 6%, transparent); }
   .warning { --notice-tone: var(--lm-amber); background: color-mix(in srgb, var(--lm-amber) 4.5%, transparent); }
   .wrapped { align-items: flex-start; }
@@ -106,13 +111,15 @@
   :is(.action, .iconButton):focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
   .iconButton:focus-visible { color: var(--lm-amber); }
 
+  :global(:root[data-reduced-motion]) .notice[data-replaced] > :is(.message, .action) { animation: none; }
   :global(:root[data-reduced-motion]) :is(.arrow, .iconButton, .iconButton svg) { transition: none; }
   :global(:root[data-reduced-motion]) .action:hover:not(:disabled) .arrow { transform: none; }
 
   @media (forced-colors: active) {
     .slot { border-bottom-color: CanvasText; }
     .notice { forced-color-adjust: none; background: Canvas; color: CanvasText; }
-    .notice + .notice { border-top-color: CanvasText; }
+    .notice + .notice,
+    .rest > .notice { border-top-color: CanvasText; }
     .dot { background: CanvasText; }
     .info .dot { background: transparent; box-shadow: inset 0 0 0 1.5px CanvasText; }
     :is(.message, .step, .count) { color: CanvasText; }

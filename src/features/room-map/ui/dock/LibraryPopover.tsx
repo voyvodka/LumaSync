@@ -60,7 +60,10 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
   const [shown, setTabState] = useState<LibraryTab>(lastTab);
+  // The shelf the drawer opens on is there at once; only a change of shelf fades one in.
+  const [switched, setSwitched] = useState(false);
   const setTab = (next: LibraryTab) => {
+    if (next !== shown) setSwitched(true);
     lastTab = next;
     setTabState(next);
   };
@@ -120,6 +123,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
   // Opening lands on the shelf's tab, so the arrows pick a shelf and Tab reaches its cards.
   useEffect(() => {
     if (open) bodyRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    else setSwitched(false);
   }, [open]);
 
   const tabs = [
@@ -141,7 +145,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
         }}
       >
         <Segmented className={styles.tabs} itemClassName={styles.tab} ariaLabel={t("roomMap:library.shelves")} value={shown} onChange={setTab} options={tabs} />
-        <div className={styles.grid} data-testid="library-cards">
+        <div key={shown} className={styles.grid} data-switched={switched || undefined} data-testid="library-cards">
           {cards.map((card) => (
             <button
               key={card.id}

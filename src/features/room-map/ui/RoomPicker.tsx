@@ -5,6 +5,8 @@ import { ROOM_LAYOUTS_MAX, ROOM_NAME_MAX } from "@/shared/contracts/roomLayouts"
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconCheck, IconChevronDown, IconPencil, IconPlus, IconTrash } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import { useLeavingItems } from "@/shared/ui/Reveal/useLeavingItems";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import { SpinSwap } from "@/shared/ui/SpinSwap/SpinSwap";
 
@@ -82,24 +84,18 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
       </span>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={280} id={popoverId} label={t("roomMap:rooms.label")} role="dialog">
         <div ref={listRef} className={styles.panel} data-testid="room-picker-list">
-          <ul className={styles.list}>
-            {rooms.map((room) => (
-              <RoomRow
-                key={room.id}
-                room={room}
-                active={room.id === activeId}
-                last={rooms.length <= 1}
-                busy={busy}
-                onSwitch={() => {
-                  if (busy) return;
-                  if (room.id !== activeId) onSwitch(room.id);
-                  close();
-                }}
-                onRename={(name) => onRename(room.id, name)}
-                onDelete={() => onDelete(room.id)}
-              />
-            ))}
-          </ul>
+          <RoomList
+            rooms={rooms}
+            activeId={activeId}
+            busy={busy}
+            onSwitch={(id) => {
+              if (busy) return;
+              if (id !== activeId) onSwitch(id);
+              close();
+            }}
+            onRename={onRename}
+            onDelete={onDelete}
+          />
           <div className={styles.footer}>
             <button
               type="button"
@@ -128,19 +124,51 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
               {t("roomMap:rooms.fromTemplate")}
             </button>
           </div>
-          {full ? (
+          <Reveal open={full}>
             <RowNote tone="status" testId="room-picker-full">
               {t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}
             </RowNote>
-          ) : null}
-          {failed ? (
+          </Reveal>
+          <Reveal open={failed}>
             <RowNote tone="error" testId="room-picker-failed">
               {t("roomMap:rooms.saveFailed")}
             </RowNote>
-          ) : null}
+          </Reveal>
         </div>
       </Popover>
     </>
+  );
+}
+
+/** Its own component so the rows it opens with are in place: one only grows in while the list is up. */
+function RoomList({
+  rooms,
+  activeId,
+  busy,
+  onSwitch,
+  onRename,
+  onDelete,
+}: Pick<RoomPickerProps, "rooms" | "activeId" | "busy" | "onSwitch" | "onRename" | "onDelete">) {
+  // A deleted room closes where it stood instead of the rows under it jumping onto the pointer.
+  const rows = useLeavingItems(rooms, (room) => room.id);
+  return (
+    <ul className={styles.list}>
+      {rows.map(({ key, item: room, leaving, arrived }) => (
+        <li key={key}>
+          <Reveal open={!leaving} appear={arrived}>
+            <RoomRow
+              room={room}
+              active={room.id === activeId}
+              last={rooms.length <= 1}
+              busy={busy}
+              onSwitch={() => onSwitch(room.id)}
+              onRename={(name) => onRename(room.id, name)}
+              onDelete={() => onDelete(room.id)}
+            />
+          </Reveal>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -188,7 +216,7 @@ function RoomRow({
   };
 
   return (
-    <li className={styles.row} data-active={active || undefined} data-testid={`room-row-${room.id}`}>
+    <div className={styles.row} data-active={active || undefined} data-testid={`room-row-${room.id}`}>
       <span className={styles.mark} aria-hidden>
         {active ? <IconCheck /> : null}
       </span>
@@ -282,6 +310,6 @@ function RoomRow({
       <span className="sr-only" aria-live="polite">
         {armed ? t("roomMap:rooms.removeConfirm", { name: room.name }) : ""}
       </span>
-    </li>
+    </div>
   );
 }

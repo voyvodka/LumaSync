@@ -16,7 +16,8 @@
     flex-direction: column;
     gap: 2px;
     min-height: 0;
-    overflow-y: auto;
+    /* Never sideways: a stage passing in it flashed a second scrollbar. */
+    overflow: hidden auto;
     overscroll-behavior: contain;
   }
   /* Still a shrinking flex item, so a popover capped by the room left squeezes the child, which

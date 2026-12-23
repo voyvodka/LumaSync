@@ -131,6 +131,30 @@ describe("ColorOrderRow identify flow", () => {
     await waitFor(() => expect(onColorOrderChange).toHaveBeenCalledWith("grb"));
   });
 
+  it("passes each question on to the next, focus on the live one", async () => {
+    renderControl();
+    await beginIdentify();
+    await pick("green");
+
+    const live = await screen.findByTestId("strip-identify-probe");
+    expect(live).toHaveTextContent('"current":2');
+    const leaving = document.querySelector('[role="dialog"] [inert]');
+    expect(leaving).toHaveTextContent('"current":1');
+    await waitFor(() => expect(live).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("keeps the last step while the popover settles out", async () => {
+    renderControl();
+    await beginIdentify();
+    const popover = (await screen.findByTestId("strip-identify-probe")).closest<HTMLElement>('[role="dialog"]')!;
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(popover).toHaveAttribute("aria-hidden", "true");
+    expect(popover).toHaveTextContent(`${K}.prompt`);
+    fireEvent.animationEnd(popover);
+    expect(screen.queryByTestId("strip-identify-probe")).toBeNull();
+  });
+
   it("rejects a colour already given for an earlier slot", async () => {
     renderControl();
     await beginIdentify();

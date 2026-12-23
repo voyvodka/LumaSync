@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { cx } from "@/shared/lib/cx";
+import { focusAnchor } from "./focusAnchor";
 import styles from "./Popover.module.css";
 
 interface PopoverProps {
@@ -175,7 +176,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       if (event.key !== "Escape" || nested.current.size > 0) return;
       event.stopPropagation();
       onClose();
-      anchorRef.current?.focus();
+      focusAnchor(anchorRef.current);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);

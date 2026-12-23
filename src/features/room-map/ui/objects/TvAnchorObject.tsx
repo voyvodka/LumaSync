@@ -1,20 +1,22 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
-import { FRAME_HANDLES, type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
+import { cx } from "@/shared/lib/cx";
+import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
+import { useLanding } from "./useLanding";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
 const MIN_SIZE_PX = 24;
-/** Screen pixels: two corner targets reach 4 px in from the ends, a middle one is 32 across. */
-const MIN_SIDE_FOR_MIDDLE_PX = 40;
 
 interface TvAnchorObjectProps {
   placement: TvAnchorPlacement;
   pxPerMeter: number;
   selected: boolean;
+  /** Just added by a press: its drawing comes in with a small scale. */
+  added?: boolean;
   gridStepPx: number;
   snapEnabled: boolean;
   zoom?: number;
@@ -35,6 +37,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   placement,
   pxPerMeter,
   selected,
+  added = false,
   gridStepPx,
   snapEnabled,
   onSelect,
@@ -49,6 +52,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   onGroupDragEnd,
 }: TvAnchorObjectProps) {
   const { t } = useTranslation();
+  const landing = useLanding(added);
   const [localX, setLocalX] = useState(placement.x);
   const [localY, setLocalY] = useState(placement.y);
   const [localW, setLocalW] = useState(placement.width);
@@ -147,19 +151,12 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   };
 
   const px = { left: localX * pxPerMeter, top: localY * pxPerMeter, width: localW * pxPerMeter, height: localH * pxPerMeter };
-  // A side too short for three targets keeps its corners only.
-  const roomy = (side: number) => side * zoom >= MIN_SIDE_FOR_MIDDLE_PX;
-  const handles = FRAME_HANDLES.filter((h) => h.length === 2 || roomy(h === "n" || h === "s" ? px.width : px.height));
 
   return (
     <>
       <div
         data-object-id="tv"
-        className={`absolute border-2 bg-violet-500/40 ${grouped && !selected ? "outline-dashed outline-[1.5px] outline-offset-2 outline-amber" : ""} ${
-          selected
-            ? placement.locked ? "border-white/40" : "border-white"
-            : "border-violet-500"
-        } ${placement.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"} flex items-center justify-center`}
+        className={`absolute ${grouped && !selected ? "outline-dashed outline-[1.5px] outline-offset-2 outline-amber" : ""} ${placement.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"} flex items-center justify-center`}
         style={{
           ...px,
           userSelect: "none",
@@ -169,16 +166,26 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         onPointerDown={handlePointerDown}
         {...drag.bind}
       >
-        <span className="pointer-events-none select-none text-[11px] font-semibold text-violet-300">
-          {t("roomMap:objectPanel.tvLabel")}
-        </span>
+        <div
+          {...landing}
+          className={cx(
+            "pointer-events-none absolute inset-0 border-2 bg-violet-500/40",
+            selected ? (placement.locked ? "border-white/40" : "border-white") : "border-violet-500",
+            landing.className,
+          )}
+        />
+        {selected ? null : (
+          <span className="relative pointer-events-none select-none text-[11px] font-semibold text-violet-300">
+            {t("roomMap:objectPanel.tvLabel")}
+          </span>
+        )}
       </div>
       {selected ? (
         <SelectionFrame
           {...px}
           rotation={0}
+          label={t("roomMap:objectPanel.tvLabel")}
           editable={!placement.locked}
-          handles={handles}
           zoom={zoom}
           onResizeStart={handleResizeStart}
           onResizeMove={handleResizeMove}

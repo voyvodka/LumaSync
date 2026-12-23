@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import styles from "./Stage.module.css";
 
 /**
@@ -69,5 +70,15 @@ export function StageRow({
       {value !== undefined && <span className={styles.rowValue}>{value}</span>}
       {children !== undefined && <span className={styles.rowControl}>{children}</span>}
     </div>
+  );
+}
+
+/** A line under the controls about what the mode is doing, which comes and goes with it. */
+export function StageNote({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <Reveal open={open} className={styles.note}>
+      {/* `null` once closed, so the Reveal folds away with the words it had. */}
+      {children ? <div className={styles.noteBody}>{children}</div> : null}
+    </Reveal>
   );
 }

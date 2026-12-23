@@ -22,7 +22,7 @@ import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
 import { DockPicker } from "../dock/DockPicker";
 import { DockSlider } from "../dock/DockSlider";
-import { Actions, Disc, FieldRow, FieldTip, InspectorRows, LinkSlot, Mark, Meta, NameField, Note, RowLink, Status, TipSlot } from "../dock/InspectorParts";
+import { Actions, Disc, FieldRow, InspectorRows, LinkSlot, Mark, Meta, NameField, Note, RowLink, Status, TipSlot } from "../dock/InspectorParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { GlyphHeight, GlyphRotation } from "./fieldGlyphs";
 import type { UsbStripConnectionStatus } from "./UsbStripInspector";
@@ -30,6 +30,9 @@ import type { UsbStripConnectionStatus } from "./UsbStripInspector";
 const UNASSIGNED = "unassigned";
 const AUTO = "auto";
 const HEIGHT_WIDTH = 176;
+const MODEL_WIDTH = 124;
+/** Holds "Otomatik · Tavan lambası" on one line. */
+const MODEL_LIST_WIDTH = 220;
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const heightToHue = (metres: number, roomHeight: number) => clamp(metresToHue(metres, roomHeight), -1, 1);
 /** On the top, give or take a Play bar's middle above it. */
@@ -296,13 +299,13 @@ export function HueChannelInspector({
             )}
           </LinkSlot>
           {modelChoices && onUpdate && (
-            <FieldRow>
+            <>
               <DockPicker<LampFamily | typeof AUTO>
                 label={t("roomMap:inspector.modelLabel")}
                 value={fixture ?? AUTO}
-                width={176}
+                width={MODEL_WIDTH}
+                listWidth={MODEL_LIST_WIDTH}
                 disabled={locked}
-                note={t("roomMap:inspector.hueModelInfo")}
                 options={[
                   {
                     value: AUTO,
@@ -314,29 +317,35 @@ export function HueChannelInspector({
                 ]}
                 onChange={pickFixture}
               />
-              {/* Always in its place, so the row reads the same from one light to the next. */}
-              <DecimalField
-                optional
-                label={t("roomMap:inspector.hueFacingLabel")}
-                prefix={<GlyphRotation />}
-                value={oneSided ? (turn.held ? turn.held.facing : resolveHueFacing(channel)) : undefined}
-                placeholder={oneSided ? String(autoFacing) : "–"}
-                decimals={0}
-                step={15}
-                min={0}
-                max={359}
-                normalize={wrapDegrees}
-                unit="°"
-                disabled={locked || !oneSided}
-                onCommit={turnTo}
-                onScrubEnd={turn.release}
-              />
-              <FieldTip>
-                <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueFacingLabel") })}>
-                  {oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
+              {/* One ⓘ for both: a second beside the facing ran off the card at 800 px. */}
+              <TipSlot>
+                <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueModelFacingLabel") })}>
+                  <span className="block">{t("roomMap:inspector.hueModelInfo")}</span>
+                  <span className="mt-1.5 block">
+                    {oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
+                  </span>
                 </InfoTip>
-              </FieldTip>
-            </FieldRow>
+              </TipSlot>
+              {/* Always in its place, so the row reads the same from one light to the next. */}
+              <FieldRow>
+                <DecimalField
+                  optional
+                  label={t("roomMap:inspector.hueFacingLabel")}
+                  prefix={<GlyphRotation />}
+                  value={oneSided ? (turn.held ? turn.held.facing : resolveHueFacing(channel)) : undefined}
+                  placeholder={oneSided ? String(autoFacing) : "–"}
+                  decimals={0}
+                  step={15}
+                  min={0}
+                  max={359}
+                  normalize={wrapDegrees}
+                  unit="°"
+                  disabled={locked || !oneSided}
+                  onCommit={turnTo}
+                  onScrubEnd={turn.release}
+                />
+              </FieldRow>
+            </>
           )}
         </>
       }

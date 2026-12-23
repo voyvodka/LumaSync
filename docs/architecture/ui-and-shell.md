@@ -160,7 +160,9 @@ and inert, under one veil with "Turn on Solid" (the mode it brings back) — and
 on the mode the switch brings back,
 which Rust saves as `lastLitKind` with every lit choice (an Off leaves it), so it survives a
 relaunch. Turning on sends the kind alone, and Rust applies that mode's saved settings: the ones
-the dimmed stage shows. The popup keeps Off among its buttons; ⌥1 is still Off. The first version
+the dimmed stage shows. The popup keeps Off among its buttons
+and slides its own mark over them — fading where it stands while a scene has the lights, and moving
+for nothing while the window is put away; ⌥1 is still Off. The first version
 floated a small pill over the stage, which sat half over whatever control happened to be there;
 the veil covers the whole card instead, darkest where its words are.
 
@@ -208,7 +210,8 @@ it in. Pinning the incoming slot at its target size while the window is still an
 size produces progressive clipping — a cross-fade needs both layouts live at once, and one of them
 is always the wrong size for part of the transition. A second `switchUIMode` call while one is
 already running is neither queued nor allowed to interrupt: it gets the running transition's
-promise and resumes when that one settles.
+promise and resumes when that one settles. With motion reduced the same three phases run with no
+fade and the window takes its new size at once.
 
 **`useUIMode` is the only frontend caller of `resizeToMode` after boot.** A section change from
 compact (a notice's deep-link, a CTA, ⌘,) used to resize the window itself and then set the mode,

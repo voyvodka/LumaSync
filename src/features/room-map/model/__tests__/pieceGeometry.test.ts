@@ -28,6 +28,13 @@ describe("resizeFromHandle", () => {
     expect(box).toEqual({ x: 1, y: 1, w: 2.5, h: 1, r: 0 });
   });
 
+  it("leaves the side a handle does not move alone, off the step and under the floor too", () => {
+    const thin = { ...start, h: 0.08, r: 30 };
+    const box = resizeFromHandle(thin, { sx: 1, sy: 0 }, 0.5, 0.3, { min: 0.2, step: 0.05, keepRatio: false });
+    expect(box.h).toBe(0.08);
+    expect(box.w).toBeGreaterThan(2);
+  });
+
   it("grows from the north-west corner with the south-east corner held", () => {
     const box = resizeFromHandle(start, { sx: -1, sy: -1 }, -0.5, -0.5, options);
     expect(box.x + box.w).toBeCloseTo(3);

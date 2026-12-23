@@ -1,9 +1,10 @@
 @layer components {
   .stage {
+    --stage-gap: 18px;
     container: stage / inline-size;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--stage-gap);
     min-width: 0;
     padding: 18px 20px 20px;
     border-radius: 14px;
@@ -60,8 +61,12 @@
   .rowControl > [data-look="stage"] { flex: 1; max-width: 360px; }
   .rowValue + .rowControl { margin-left: 8px; }
 
+  /* Closed it takes no room, the gap above it included. */
+  .note { margin-top: calc(-1 * var(--stage-gap)); }
+  .noteBody { padding-top: var(--stage-gap); }
+
   /* Compact: the stage is the window's width, so it spends less of it on its edges. */
-  .stage[data-dense] { gap: 14px; padding: 14px 14px 16px; }
+  .stage[data-dense] { --stage-gap: 14px; padding: 14px 14px 16px; }
   /* No room for a name and its choice on one line: the choice goes under the name. */
   .stage[data-dense] .row { flex-wrap: wrap; row-gap: 6px; }
   .stage[data-dense] .rowControl { flex-basis: 100%; margin-left: 0; }

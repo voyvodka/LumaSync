@@ -590,7 +590,7 @@ describe("a throw while its facing is held", () => {
   });
   const open = (facing: number) => {
     const room = buildRoomScene(bars(facing), OPTIONS);
-    room.showThrows(true);
+    room.setThrows(1);
     const cones: Mesh[] = [];
     room.scene.traverse((o) => {
       const material = (o as Mesh).material;

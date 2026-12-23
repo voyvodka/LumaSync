@@ -24,6 +24,7 @@
   @keyframes item-in { from { opacity: 0; } }
   @keyframes item-out { to { opacity: 0; } }
 
+  :global(:root[data-reduced-motion]) .item { transition: none; }
   :global(:root[data-reduced-motion]) :is(.item, .leaving) { animation: none; }
 
   @media (forced-colors: active) {

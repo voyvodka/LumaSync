@@ -101,6 +101,7 @@ import {
   type NavigationState,
   type NavigationStore,
 } from "./features/shell/navigationStore";
+import { prefersReducedMotion } from "./shared/lib/motion";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
 import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
@@ -601,6 +602,8 @@ function Shell() {
     t,
   );
   const statusBarHeight = statusBarHeightPx(currentMode);
+  // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
+  const stillModeSwitch = prefersReducedMotion();
 
   return (
     <NavigationProvider store={navigation} actions={navigationActions}>
@@ -655,15 +658,15 @@ function Shell() {
               // reads as a breathe rather than as content vanishing.
               // `scale(1)` stays at rest: it is the containing block the content's
               // fixed-position menus and dialogs are placed against.
-              transform: isContentVisible ? "scale(1)" : "scale(0.985)",
+              transform: isContentVisible || stillModeSwitch ? "scale(1)" : "scale(0.985)",
               // The filter and the layer hint only while the content is leaving or
               // arriving: held at rest they made a native resize (the zoom) redraw a
               // window-sized filtered layer on every frame, and the edges lagged.
-              filter: isContentVisible ? "none" : "blur(6px)",
+              filter: isContentVisible || stillModeSwitch ? "none" : "blur(6px)",
               transformOrigin: "center center",
               willChange: isContentVisible ? "auto" : "opacity, transform, filter",
               transitionProperty: "opacity, transform, filter",
-              transitionDuration: `${UI_MODE_FADE_DURATION_MS}ms`,
+              transitionDuration: stillModeSwitch ? "0ms" : `${UI_MODE_FADE_DURATION_MS}ms`,
               transitionTimingFunction: UI_MODE_FADE_TIMING,
             }}
           >

@@ -1002,6 +1002,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
         store_active_stream_context(&mut owner, &request, channels, spawned);
         let _enter = rt.0.as_ref().expect("runtime").enter();
         spawn_reconnect_monitor_with(
+            owner.sessions,
             signal,
             Some(token),
             Arc::clone(&runtime),

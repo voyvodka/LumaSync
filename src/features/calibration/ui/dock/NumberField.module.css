@@ -152,6 +152,8 @@
   :global(:root[data-reduced-motion]) .pen,
   :global(:root[data-reduced-motion]) .apply,
   :global(:root[data-reduced-motion]) .line,
+  :global(:root[data-reduced-motion]) .unit,
+  :global(:root[data-reduced-motion]) .suggestion,
   :global(:root[data-reduced-motion]) .hint { transition: none; }
   :global(:root[data-reduced-motion]) .tick { animation: none; }
 }

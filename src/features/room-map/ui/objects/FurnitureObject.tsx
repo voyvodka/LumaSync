@@ -9,6 +9,7 @@ import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame"
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
 import { dragTargetOf, resizeFromHandle } from "../../model/pieceGeometry";
+import { useLanding } from "./useLanding";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
@@ -23,6 +24,8 @@ interface FurnitureObjectProps {
   model: FurnitureModel;
   pxPerMeter: number;
   selected: boolean;
+  /** Just added by a press: its drawing comes in with a small scale. */
+  added?: boolean;
   /** Its middle sits outside the room's outline: marked, never refused. */
   outside?: boolean;
   /** The room's box: a dragged piece stays inside it. */
@@ -48,6 +51,7 @@ export const FurnitureObject = memo(function FurnitureObject({
   model,
   pxPerMeter,
   selected,
+  added = false,
   outside = false,
   roomWidth,
   roomDepth,
@@ -65,6 +69,7 @@ export const FurnitureObject = memo(function FurnitureObject({
 }: FurnitureObjectProps) {
   const { t } = useTranslation();
   const name = furnitureName(placement, t);
+  const landing = useLanding(added);
   const [local, setLocal] = useState(() => ({
     x: placement.x,
     y: placement.y,
@@ -179,7 +184,9 @@ export const FurnitureObject = memo(function FurnitureObject({
         onPointerDown={handlePointerDown}
         {...drag.bind}
       >
-        <FurnitureGlyph model={model} colours={furnitureColours(placement, model)} width={local.w} depth={local.h} />
+        <div {...landing} className={cx(styles.drawing, landing.className)}>
+          <FurnitureGlyph model={model} colours={furnitureColours(placement, model)} width={local.w} depth={local.h} />
+        </div>
         {selected ? null : (
           <span className={styles.label} style={{ transform: `rotate(${-local.r}deg)` }}>
             {name}

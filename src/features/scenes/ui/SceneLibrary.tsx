@@ -14,6 +14,7 @@ import { useFlip } from "@/shared/lib/useFlip";
 import { SCENE_LIMITS, type StoredScene, type SuggestedSceneId } from "@/shared/contracts/scenes";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconCheck, IconDragHandle, IconPencil, IconPlus, IconTrash } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import { SpinSwap } from "@/shared/ui/SpinSwap/SpinSwap";
 
@@ -270,11 +271,11 @@ export function SceneLibrary({ scenes, anchorRef, onClose, onEdit }: SceneLibrar
           </ul>
         </>
       ) : null}
-      {failed ? (
+      <Reveal open={failed}>
         <RowNote tone="error" testId="scene-library-failed">
           {t("lights:scenes.saveFailed")}
         </RowNote>
-      ) : null}
+      </Reveal>
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>

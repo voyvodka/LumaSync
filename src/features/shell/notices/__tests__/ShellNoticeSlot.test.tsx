@@ -87,6 +87,23 @@ describe("ShellNoticeSlot", () => {
     expect(screen.getByTestId("usb-disconnect-notice")).toBeInTheDocument();
   });
 
+  it("folds the rest away on a second press, out of reach at once", async () => {
+    render(<Harness input={THREE} variant="compact" />);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+
+    expect(screen.getByTestId("usb-disconnect-notice").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("capture-start-failed-notice").closest("[inert]")).toBeNull();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it("brings in the notice that takes another's place, not the first one", () => {
+    const view = render(<Harness input={THREE} variant="compact" />);
+    expect(screen.getByTestId("capture-start-failed-notice")).not.toHaveAttribute("data-replaced");
+    view.rerender(<Harness input={{ ...THREE, startFailure: null }} variant="compact" />);
+    expect(rows()[0]).toHaveAttribute("data-replaced", "true");
+  });
+
   it("puts the slot in flow at the top of the compact body, never over it", () => {
     render(<Harness input={THREE} variant="compact" />);
     const slot = screen.getByTestId("shell-notice-slot");
@@ -113,7 +130,7 @@ describe("ShellNoticeSlot", () => {
 
     expect(rows()).toHaveLength(3);
     for (const card of rows()) {
-      expect(card.parentElement).toBe(slot);
+      expect(card.closest("section")).toBe(slot);
       expect(card.getAttribute("style")).toBeNull();
     }
   });

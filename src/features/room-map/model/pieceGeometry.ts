@@ -37,7 +37,8 @@ export function snapToStep(value: number, step: number): number {
 /**
  * The box after a handle with signs `sx`/`sy` travelled (`dx`, `dy`) metres on the plan: it grows
  * along the handle's own axes and the opposite side or corner stays where it was. ⇧ keeps the
- * proportions from a corner; sizes land on `step` when it is set.
+ * proportions from a corner; sizes land on `step` when it is set. A side the handle does not move
+ * stays as it is, under `min` too: a TV 8 cm deep keeps its depth when its length changes.
  */
 export function resizeFromHandle(
   start: PieceBox,
@@ -59,8 +60,8 @@ export function resizeFromHandle(
     w = start.w * k;
     h = start.h * k;
   }
-  w = Math.max(options.min, snapToStep(w, options.step));
-  h = Math.max(options.min, snapToStep(h, options.step));
+  if (signs.sx !== 0) w = Math.max(options.min, snapToStep(w, options.step));
+  if (signs.sy !== 0) h = Math.max(options.min, snapToStep(h, options.step));
   // The fixed point: the side or corner opposite the handle, in the plan's frame.
   const ax = (-signs.sx * start.w) / 2;
   const ay = (-signs.sy * start.h) / 2;

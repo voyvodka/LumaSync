@@ -5,6 +5,7 @@ import { clamp } from "@/shared/lib/math";
 import { usbStripObjectId } from "../../model/objectId";
 import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
+import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
 import type { UsbStripConnectionStatus } from "./UsbStripInspector";
 
@@ -12,6 +13,8 @@ interface UsbStripObjectProps {
   placement: UsbStripPlacement;
   pxPerMeter: number;
   selected: boolean;
+  /** Just added by a press: its drawing comes in with a small scale. */
+  added?: boolean;
   zoom?: number;
   panMode?: boolean;
   /**
@@ -43,6 +46,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   placement,
   pxPerMeter,
   selected,
+  added = false,
   zoom = 1,
   panMode = false,
   connectionStatus = "unknown",
@@ -52,6 +56,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   onChange,
 }: UsbStripObjectProps) {
   const { t } = useTranslation();
+  const landing = useLanding(added);
 
   // The strip as drawn while a drag is under way; it is the placement at rest.
   const [local, setLocal] = useState(placement);
@@ -200,21 +205,23 @@ export const UsbStripObject = memo(function UsbStripObject({
           />
         ))}
         {/* Visible dashed line */}
-        <polyline
-          points={polyline}
-          fill="none"
-          strokeLinejoin="round"
-          stroke={selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4"}
-          strokeWidth={selected ? 2.5 : 2}
-          strokeDasharray="4 4"
-          style={{ pointerEvents: "none" }}
-        />
-        <polygon
-          points="0,-6 5,0 -5,0"
-          fill="#06b6d4"
-          transform={`translate(${ex}, ${ey}) rotate(${angle + 90})`}
-          style={{ pointerEvents: "none" }}
-        />
+        <g {...landing}>
+          <polyline
+            points={polyline}
+            fill="none"
+            strokeLinejoin="round"
+            stroke={selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4"}
+            strokeWidth={selected ? 2.5 : 2}
+            strokeDasharray="4 4"
+            style={{ pointerEvents: "none" }}
+          />
+          <polygon
+            points="0,-6 5,0 -5,0"
+            fill="#06b6d4"
+            transform={`translate(${ex}, ${ey}) rotate(${angle + 90})`}
+            style={{ pointerEvents: "none" }}
+          />
+        </g>
         {/* Axis snap guide line — shown while dragging endpoint near horizontal/vertical */}
         {axisSnap?.axis === "h" && (
           <>

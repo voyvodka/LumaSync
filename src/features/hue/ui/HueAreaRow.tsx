@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
 import { HueActionButton } from "./HueBridgeRow";
@@ -92,7 +93,9 @@ export function HueAreaRow({ hue, choice, change, refresh, primary }: HueAreaRow
         )
       }
     >
-      {noAreas ? <RowNote tone="status">{t("hue:areas.empty")}</RowNote> : null}
+      <Reveal open={noAreas}>
+        <RowNote tone="status">{t("hue:areas.empty")}</RowNote>
+      </Reveal>
     </SettingRow>
   );
 }

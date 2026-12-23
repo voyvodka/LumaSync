@@ -440,21 +440,28 @@ describe("HueChannelInspector model and facing", () => {
   });
 
   // A tooltip reaches the pointer only; the ⓘ is a button the keys reach too.
-  it("explains the facing behind a focusable ⓘ, on or off", () => {
+  it("explains Auto and the facing behind one focusable ⓘ, right after the model, whatever the light", () => {
     for (const [fixture, text] of [["playBar", "roomMap:inspector.hueFacingInfo"], ["floorLamp", "roomMap:inspector.hueFacingNone"]] as const) {
       renderModel({}, fixture);
       const tip = screen.getByRole("button", { name: "common:hintFor" });
-      expect(tip).not.toBeDisabled();
+      const model = screen.getByRole("button", { name: /^roomMap:inspector.modelLabel/ });
+      const stops = [...document.querySelectorAll<HTMLElement>("button, input")];
+      expect(stops.indexOf(tip)).toBe(stops.indexOf(model) + 1);
+      tip.focus();
+      expect(tip).toHaveFocus();
       fireEvent.click(tip);
+      expect(screen.getByText("roomMap:inspector.hueModelInfo")).toBeInTheDocument();
       expect(screen.getByText(text)).toBeInTheDocument();
       cleanup();
     }
   });
 
-  it("says what Auto means under the model list", () => {
+  // Under the rows it was cut to half a line in a 900×620 window.
+  it("keeps the model list to its models", () => {
     renderModel({}, "playBar");
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector.modelLabel/ }));
-    expect(screen.getByText("roomMap:inspector.hueModelInfo")).toBeInTheDocument();
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(1);
+    expect(screen.queryByText("roomMap:inspector.hueModelInfo")).toBeNull();
   });
 });
 

@@ -86,6 +86,17 @@ describe("FurnitureObject", () => {
     expect(layer.querySelector("[data-testid=frame-rotate]")).not.toBeNull();
   });
 
+  it("keeps a handle at each end and its knob on a thin piece, turned or not", () => {
+    for (const [width, height, zoom, ends] of [[1.2, 0.15, 1, ["w", "e"]], [0.15, 1.2, 1, ["n", "s"]], [2, 1, 0.25, ["w", "e"]]] as const) {
+      const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} zoom={zoom} selected placement={{ ...BASE_PLACEMENT, width, height, rotation: 30 }} />);
+      const view = render(ui);
+      const drawn = [...layer.querySelectorAll<HTMLElement>("[data-testid^=frame-handle-]")].map((h) => h.dataset.testid);
+      expect(drawn).toEqual(ends.map((end) => `frame-handle-${end}`));
+      expect(layer.querySelector("[data-testid=frame-rotate]")).not.toBeNull();
+      view.unmount();
+    }
+  });
+
   it("draws the frame but no handles when selected but locked", () => {
     const { ui, layer } = withLayer(
       <FurnitureObject {...BASE_PROPS} selected={true} placement={{ ...BASE_PLACEMENT, locked: true }} />,
@@ -197,6 +208,21 @@ describe("FurnitureObject", () => {
 });
 
 describe("FurnitureObject — a resize let go", () => {
+  // The corner under the pointer went as the piece turned thin, and the resize never ended.
+  it("keeps the handle it began with while the piece turns thin under it", () => {
+    const onChange = vi.fn<(placement: FurniturePlacement) => void>();
+    const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} zoom={0.5} selected onChange={onChange} />);
+    render(ui);
+    const corner = layer.querySelector<HTMLElement>("[data-testid=frame-handle-se]")!;
+    fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(corner, { clientX: 0, clientY: -20, pointerId: 1 });
+    expect(corner.isConnected).toBe(true);
+    fireEvent.pointerUp(corner, { clientX: 0, clientY: -20, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ width: 2, height: 0.5 }));
+    expect(layer.querySelector("[data-testid=frame-handle-se]")).toBeNull();
+    expect(layer.querySelector("[data-testid=frame-handle-e]")).not.toBeNull();
+  });
+
   it("puts the piece back on Escape mid-resize and writes nothing", () => {
     const onChange = vi.fn<(placement: FurniturePlacement) => void>();
     const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} selected onChange={onChange} />);

@@ -8,7 +8,10 @@
     place-items: center;
     padding: 16px;
     background: var(--lm-scrim);
+    animation: scrim-in var(--lm-dur-base) var(--lm-ease-out);
   }
+  .scrim[data-leaving] { animation: scrim-out var(--lm-dur-quick) var(--lm-ease-leave) forwards; }
+  .scrim[data-leaving] .card { animation: settle var(--lm-dur-quick) var(--lm-ease-leave) forwards; }
 
   /* Quiet like a popover, only centred: the same weight of text and the same row buttons. */
   .card {
@@ -22,6 +25,9 @@
     animation: rise var(--lm-dur-base) var(--lm-ease-out);
   }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes settle { to { opacity: 0; transform: translateY(4px); } }
+  @keyframes scrim-in { from { opacity: 0; } }
+  @keyframes scrim-out { to { opacity: 0; } }
 
   .title {
     margin: 0;
@@ -44,7 +50,7 @@
     color: var(--lm-red);
   }
 
-  :global(:root[data-reduced-motion]) .card { animation: none; }
+  :global(:root[data-reduced-motion]) :is(.scrim, .card) { animation: none; }
 
   @media (forced-colors: active) {
     .card { border-color: CanvasText; }

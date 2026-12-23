@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -55,11 +56,13 @@ export function HueAddressRow({ hue, hint }: HueAddressRowProps) {
         </>
       }
     >
-      {manualIpError ? (
-        <RowNote tone="error">
-          <span id={errorId}>{t(manualIpError)}</span>
-        </RowNote>
-      ) : null}
+      <Reveal open={Boolean(manualIpError)}>
+        {manualIpError ? (
+          <RowNote tone="error">
+            <span id={errorId}>{t(manualIpError)}</span>
+          </RowNote>
+        ) : null}
+      </Reveal>
     </SettingRow>
   );
 }

@@ -180,7 +180,9 @@ describe("CalibrationPage — leaving with an unsaved draft", () => {
     });
     await user.click(screen.getByRole("button", { name: "calibration:overlay.keepEditing" }));
 
-    expect(dialog()).toBeNull();
+    // Out of reach at once, then gone when its exit has played.
+    expect(dialog()).toHaveAttribute("inert");
+    await waitFor(() => expect(dialog()).toBeNull());
     // A later move is held on its own; Discard sends the user there, not to the forgotten one.
     const later = vi.fn<() => void>();
     act(() => {
@@ -316,7 +318,9 @@ describe("CalibrationPage — a failed save", () => {
 
     await user.click(screen.getByRole("button", { name: "calibration:setup.revert" }));
 
-    expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull();
+    // Out of reach at once, then gone when its fold has played.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull());
     consoleError.mockRestore();
   });
 });

@@ -160,6 +160,80 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   });
 });
 
+describe("RoomMapEditor — a piece the user adds comes in", () => {
+  const landing = () => document.querySelectorAll('[class*="landing"]');
+  const pieces = () => document.querySelectorAll("[data-furniture-id]");
+  const duplicate = async (root: HTMLElement) => {
+    fireEvent.keyDown(root, { key: "d", code: "KeyD", ctrlKey: true });
+    await flush();
+  };
+
+  it("draws a stored room at once", async () => {
+    stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0.2, width: 1.2, height: 0.1 } });
+    await renderEditor();
+    expect(pieces()).toHaveLength(1);
+    expect(landing()).toHaveLength(0);
+  });
+
+  it("scales the drawing of a duplicate alone, its box in place and carried from the first frame", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await duplicate(root);
+
+    expect(pieces()).toHaveLength(2);
+    expect(landing()).toHaveLength(1);
+    const added = landing()[0]!.closest<HTMLElement>("[data-furniture-id]")!;
+    expect(added.dataset.furnitureId).not.toBe("sofa");
+    expect(added.className).not.toMatch(/landing/);
+    expect(added.style.transform).toBe("rotate(0deg)");
+
+    fireEvent.pointerDown(added, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(added, { clientX: 180, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(added, { clientX: 180, clientY: 100, pointerId: 1 });
+    await flush();
+    const saves = roomMapSaves();
+    expect(saves[saves.length - 1]!.furniture[1]!.x).toBeCloseTo(saves[saves.length - 2]!.furniture[1]!.x + 1, 10);
+  });
+
+  it("plays once: not again when its drawing has landed, nor when undo or redo draws it", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await duplicate(root);
+    fireEvent.animationEnd(landing()[0]!);
+    expect(landing()).toHaveLength(0);
+
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(pieces()).toHaveLength(1);
+    fireEvent.keyDown(root, { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    await flush();
+    expect(pieces()).toHaveLength(2);
+    expect(landing()).toHaveLength(0);
+  });
+});
+
+describe("a TV and a strip the user adds", () => {
+  const landing = () => document.querySelectorAll('[class*="landing"]');
+
+  it("scale their drawing, not what takes the pointer", () => {
+    const shared = { pxPerMeter: 100, selected: true, added: true, onSelect: () => {}, onChange: () => {} };
+    const tv = render(<TvAnchorObject {...shared} placement={{ x: 1, y: 0.2, width: 1.2, height: 0.1 }} gridStepPx={50} snapEnabled={false} />);
+    expect(landing()).toHaveLength(1);
+    expect(tv.container.querySelector('[data-object-id="tv"]')!.className).not.toMatch(/landing/);
+    tv.unmount();
+
+    render(<UsbStripObject {...shared} placement={{ stripId: "s", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }} />);
+    expect(landing()).toHaveLength(1);
+    expect(landing()[0]!.querySelectorAll("line")).toHaveLength(0);
+  });
+});
+
 describe("RoomMapEditor — a held arrow key is one undo step and one save", () => {
   it("coalesces the auto-repeats and writes once the key goes quiet", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

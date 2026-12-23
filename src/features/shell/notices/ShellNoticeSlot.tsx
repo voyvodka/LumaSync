@@ -89,6 +89,11 @@ export function ShellNoticeSlot({
   // slides instead of jumping when the strip comes and goes.
   const visible = top !== undefined || reserve;
 
+  // A notice taking another's place comes in; the first rides in with the slot.
+  const place = top?.key ?? (reserve ? "" : null);
+  const shownPlace = useRef({ key: place, replaced: false });
+  if (shownPlace.current.key !== place) shownPlace.current = { key: place, replaced: shownPlace.current.key !== null };
+
   const toggle = {
     count: rest.length,
     expanded: shownExpanded,
@@ -128,6 +133,7 @@ export function ShellNoticeSlot({
         <NoticeRow
           key={top.key}
           entry={top}
+          replaced={shownPlace.current.replaced}
           wrapped={shownExpanded}
           showSecondary={!compact || shownExpanded}
           labelDismiss={!compact}
@@ -138,18 +144,23 @@ export function ShellNoticeSlot({
           overflowing={overflowing}
         />
       )}
-      {shownExpanded &&
-        rest.map((entry) => (
-          <NoticeRow
-            key={entry.key}
-            entry={entry}
-            wrapped
-            showSecondary
-            labelDismiss={!compact}
-            stackActions={compact}
-            onDismiss={handleDismiss}
-          />
-        ))}
+      <Reveal open={shownExpanded && rest.length > 0}>
+        {shownExpanded && rest.length > 0 ? (
+          <div className={styles.rest}>
+            {rest.map((entry) => (
+              <NoticeRow
+                key={entry.key}
+                entry={entry}
+                wrapped
+                showSecondary
+                labelDismiss={!compact}
+                stackActions={compact}
+                onDismiss={handleDismiss}
+              />
+            ))}
+          </div>
+        ) : null}
+      </Reveal>
     </section>
       ) : null}
     </Reveal>

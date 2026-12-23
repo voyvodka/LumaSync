@@ -107,8 +107,8 @@ does is done in 3D too: the palette adds a piece on free floor, a pick in the ro
 Delete, ⌘Z and the arrows work, and a selected piece or light is carried and turned
 (`useLandCarried`). View carries nothing: it is for looking at the room and its lights, and a drag
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
-the lights' throws are asked of the face on screen rather than fixed when the view is built, because a
-parked view changes faces. What only the plan draws stays there — the
+the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
+built, because a parked view changes faces. What only the plan draws stays there — the
 walls' handles, a strip's ends and corners and image layers — so picking or adding an image opens the
 plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
 drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
@@ -346,7 +346,8 @@ window and every fit's zoom with it. Now the plan fills the face; the View|Edit 
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 92 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is one quiet row — Add,
 the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
-piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing. There are
+piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
+and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
 zone — a third shelf for the screen and the strip split the lights in two. Two rows of
 tiles in the slot left no room for kinds the room gains, and the image, which traces the room
@@ -373,7 +374,11 @@ and the view only moves a ghost (`RoomDropTarget.preview`): a build per pointer 
 carry's lift was made to avoid. The drag listens on the window, since the card goes with the drawer;
 it eats the one click the drag ends with, which on the plan's floor would deselect what just landed,
 and takes Escape in the capture phase, ahead of the editor's own. Strips and zones stay click-only:
-both are placed against a wall or a light, not on the floor. The drawer is its own chunk, fetched when
+both are placed against a wall or a light, not on the floor. On the plan a piece added by a press or
+duplicated lands with a small scale of its drawing alone, its box, frame and handles in place from the
+first frame; `useRoomMapObjects` names it (`addedId`) for the one commit that draws it, so a load, an
+undo, a template or a stage switch draws everything at once. A dropped card does not land again, and
+in 3D an added piece is simply there: only a template raises its pieces. The drawer is its own chunk, fetched when
 Add is reached, to keep the room map's chunk under its budget.
 
 **The View face selects lights, not furniture, and shares the selection with the plan.** The 3D
@@ -468,8 +473,13 @@ through `objects/usePointerDrag.ts`; a strip's cancel writes back only what it h
 the turn knob), and zones have their own grips. Each 10 px mark has a 32 px target that takes only
 4 px of the piece, since centred targets covered a TV a few pixels deep. A middle handle narrows on a
 short side rather than cover the corners, and the front handle, under the turn knob, keeps 24 px on a
-shallow piece (`handleTargets`). The TV drops a middle handle on a side under 40 screen px, and it
-drags to the same live target as furniture (`dragTargetOf`).
+shallow piece (`handleTargets`). A side under 24 px on screen cannot hold two marks apart, so a thin
+piece — the TV, a shelf, a rug zoomed far out — has one handle at the middle of each end, for its
+length, and none over its body (`frameHandles`): in pairs they hid an 8 cm TV and its name. An end
+leaves the depth as it was, even under the 24 px floor a dragged side stops at. A resize keeps the
+handles it began with until it ends; a corner that vanished as it made the piece thin never let go.
+A selected TV is named under the frame, as furniture is, and drags to the same live target
+(`dragTargetOf`).
 
 In Edit's 3D room only the selected object is carried (`pressStartsCarry` in
 `room-view/model/carryIntent.ts`); a drag that starts on anything else turns the room. Carrying from
@@ -804,18 +814,22 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   half the lamps' — so the setting mostly reads with
   the lights off or dim. It eases with the lamps (`daylight` is a `MoodLevels` level), follows the
   thumb in this window and is saved where it is let go (`previewPreference`), so a drag is one write.
-- **While the room is edited, a one-sided light shows its throw.** Each Hue light with a beam (Play
-  bar, Signe, Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
-  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides by
-  how square it faces the eye: which way it shines reads without the room lit, and a facing changed
-  in the card turns it. While the facing field is dragged, that light's fan alone is reposed and its
-  vertices rewritten in place to what the rebuild will draw (`Beams.turn`); release leaves it to the
-  rebuild, and dropping the hold puts it back. The fans are built the first time Edit shows them, so
-  View never makes any. Faded only along its length, both sides added gave it a hard silhouette and
-  it read as a flat wedge. It reaches the wall, floor or ceiling its aim meets (0.3 to 2.4 m); one
-  stopping at a metre hung in mid-air. Drawn at its real spread a pendant's cone filled the room, so
-  it is drawn at 60% of it. Off it keeps half its strength, as the dark bulb still says where it is.
-  An all-round bulb already reads by its glow, and View draws none.
+- **A one-sided light shows its throw, faint in View.** Each Hue light with a beam (Play bar, Signe,
+  Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
+  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides
+  by how square it faces the eye: which way it shines reads without the room lit, and a facing
+  changed in the card turns it. While the facing field is dragged, that light's fan alone is reposed
+  and its vertices rewritten in place to what the rebuild will draw (`Beams.turn`); release leaves
+  it to the rebuild, and dropping the hold puts it back. Faded only along its length, both sides
+  added gave it a hard silhouette and it read as a flat wedge. It reaches the wall, floor or ceiling
+  its aim meets (0.3 to 2.4 m); one stopping at a metre hung in mid-air. Drawn at its real spread a
+  pendant's cone filled the room, so it is drawn at 60% of it. An all-round bulb already reads by
+  its glow. Edit draws the fans in full, and keeps half their strength for a light that is off, as
+  the dark bulb still says where it is. View draws them at `VIEW_THROW_SHARE` of that and none for a
+  light that is off: with no fan at all the room read as empty and gave no direction (2026-12-24,
+  replacing View drawing none), while a third or less lost the small lights' direction. A switch
+  between the two faces eases the strength as a mood change eases, and jumps under reduced motion;
+  the meshes are the same ones.
 - **The camera travels to what is picked.** A light or the screen picked in the room or the dock
   draws the camera most of the way to it at once and then settles (760 ms, an exponential ease-out),
   framed 1.55× closer with the light at the middle of the part the dock leaves free. Aiming 70% of
