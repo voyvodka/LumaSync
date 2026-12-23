@@ -66,7 +66,7 @@ import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "
 import { beamGeometry, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
-import { buildBeams } from "./scene/beams";
+import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import { type LedTape, ledTape, TAPE_DEPTH as STRIP_DEPTH, TAPE_WIDTH as STRIP_WIDTH } from "./scene/ledTape";
 
@@ -133,8 +133,6 @@ export interface RoomSceneOptions {
   coldKey?: number;
   /** Each Hue channel's fixture by channel index; one not listed draws as a bulb. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
-  /** The room is being edited: each one-sided Hue light shows which way it throws (`scene/beams.ts`). */
-  beams?: boolean;
 }
 
 /** A piece's top as something stands on it, in the scene frame. */
@@ -182,6 +180,9 @@ export interface RoomScene {
    *  shows it, turned to `facing` (degrees) when one is held; null hides it. The lamp moves when the
    *  room is built again. */
   holdLight(objectId: string, at: ScenePoint | null, facing?: number): boolean;
+  /** While the room is edited, each one-sided Hue light shows which way it throws (`scene/beams.ts`);
+   *  off until asked. */
+  showThrows(shown: boolean): void;
   /** Turns what faces the camera (the selection's ring, a zone's name) to it; call before each draw. */
   faceCamera(cameraQuaternion: Quaternion, camera?: Camera): void;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
@@ -527,8 +528,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   const surface = poolTexture(128);
   const glow = buildGlow(lamps, planes, H, surface, standing);
-  const throws = options.beams ? buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H }) : null;
-  if (throws) scene.add(throws.group);
+  // Built on first show: View has none to draw.
+  let throws: Beams | null = null;
+  let painted: Parameters<Beams["paint"]> = [null, 1];
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -603,7 +605,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     lights.fill.intensity = unlit.fill;
     real?.paint(lampColour, level, palette);
     glow?.paint(lampColour, level, palette);
-    throws?.paint(lampColour, level, palette);
+    painted = [lampColour, level, palette];
+    throws?.paint(...painted);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
     screen?.paint(lampColour, strip, palette);
     spill?.color.set(lampColour ?? STRIP_GLOW).multiplyScalar(strip * BACKLIGHT_GAIN);
@@ -633,6 +636,16 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       heldLight.rotation.y = facing === undefined ? 0 : (-facing * Math.PI) / 180;
       heldLight.visible = true;
       return true;
+    },
+    showThrows(shown) {
+      if (shown && !throws) {
+        throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
+        if (throws) {
+          throws.paint(...painted);
+          scene.add(throws.group);
+        }
+      }
+      if (throws) throws.group.visible = shown;
     },
     faceCamera(q, camera) {
       mark.orient(q);

@@ -202,6 +202,8 @@ function openRoomView(
   onDrawn: () => void = () => {},
   onZone: ZoneEdit | null = null,
   snapping: () => Snapping = () => NO_SNAPPING,
+  /** Whether the face on screen moves pieces; a parked view changes faces, so it is asked, not built in. */
+  carries: () => boolean = () => false,
 ): RoomView {
   let host = firstHost;
   const options: SpikeOptions = window.__roomViewSpikeOptions ?? {};
@@ -606,7 +608,7 @@ function openRoomView(
           canvas.setPointerCapture(event.pointerId);
           return;
         }
-        if (!onMovePiece) return;
+        if (!onMovePiece || !carries()) return;
         const ray = rayAt(event.clientX, event.clientY);
         // The selected one is carried when the press lands on it, even behind something nearer:
         // the TV's backlight strip covers the TV and took every press on it.
@@ -679,7 +681,7 @@ function openRoomView(
           const ray = rayAt(event.clientX, event.clientY);
           const lit = room.pickables.filter((p) => p.kind === "light" || p.kind === "tv");
           onHover(pickObject(ray, lit, lightPickHalf(pixelsPerMetre)), event.clientX, event.clientY);
-          if (!onMovePiece) return;
+          if (!onMovePiece || !carries()) return;
           // The selected piece says it can be picked up; nothing else changes the cursor.
           const mine = room.pickables.find((p) => p.id === selected);
           const over = mine !== undefined && pickObject(ray, [mine], lightPickHalf(pixelsPerMetre)) === mine.id;
@@ -1068,7 +1070,8 @@ function openRoomView(
         }
         replaced.push(room.scene);
       }
-      room = buildRoomScene(config, { shadows, lambert: options.lambert ?? false, coldKey: options.coldKey, lampFamilies, beams: onMovePiece !== null });
+      room = buildRoomScene(config, { shadows, lambert: options.lambert ?? false, coldKey: options.coldKey, lampFamilies });
+      room.showThrows(carries());
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
       if (first || roomKey(config) !== shownRoom) orbit.target.copy(room.target);
@@ -1404,12 +1407,15 @@ function openRoomView(
         observer?.disconnect();
         if (frame !== 0) cancelAnimationFrame(frame);
         frame = 0;
+        // The next face may never set one, and would keep this one's.
+        canvas.style.cursor = "";
         renderer.domElement.remove();
       },
       adopt(next) {
         away = false;
         host = next;
         host.appendChild(renderer.domElement);
+        room?.showThrows(carries());
         if (ready) {
           host.setAttribute("data-ready", "");
           onDrawn();
@@ -1455,6 +1461,7 @@ interface Handlers {
   hover: (objectId: string | null, clientX: number, clientY: number) => void;
   drawn: () => void;
   snapping: () => Snapping;
+  carries: () => boolean;
 }
 const IDLE: Handlers = {
   fail: () => {},
@@ -1465,6 +1472,7 @@ const IDLE: Handlers = {
   hover: () => {},
   drawn: () => {},
   snapping: () => NO_SNAPPING,
+  carries: () => false,
 };
 /** A new context, its shaders and the scene paused every face or stage switch; one is kept this long. */
 const PARK_MS = 20_000;
@@ -1606,6 +1614,7 @@ export default function RoomView3D({
       hover: (objectId, x, y) => onHoverRef.current?.(objectId, x, y),
       drawn: () => onDrawnRef.current?.(),
       snapping: () => snappingRef.current,
+      carries: () => onMoveRef.current !== undefined,
     };
     let kept = unpark(host, mine);
     if (!kept) {
@@ -1620,6 +1629,7 @@ export default function RoomView3D({
           () => handlers.drawn(),
           { pick: (zoneId) => handlers.pickZone(zoneId), change: (zoneId, rect, resized, centerZ) => handlers.changeZone(zoneId, rect, resized, centerZ) },
           () => handlers.snapping(),
+          () => handlers.carries(),
         );
         kept = { view, handlers };
       } catch (error) {
