@@ -3,19 +3,12 @@
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .arrive { animation: none; }
 
-  .title {
-    margin: 0 0 8px;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--lm-ink);
-  }
-
   .optionMeta { margin-left: auto; padding-left: 16px; color: var(--lm-ink-faint); }
 
   .channels { margin-top: 18px; }
   /* A channel sits under "Channels": indented, a step quieter than a row of its own. */
   .channel { padding-left: 14px; }
-  .channel :global(span:first-child) { font-size: 12.5px; }
+  .channel :global(span:first-child) { padding-top: 0; font-size: 12.5px; line-height: inherit; }
 
   /* The one thing to do about a result, at the end of its line. */
   .inlineAction {

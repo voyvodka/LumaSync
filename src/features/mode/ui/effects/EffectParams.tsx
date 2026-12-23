@@ -70,7 +70,6 @@ interface EffectParamsProps {
 }
 
 const pct = (v: number) => Math.round(v * 100);
-const percentLabel = (v: number) => `${Math.round(v)}%`;
 
 /**
  * The settings an effect shows, in order, as the ids its cells carry: what changes when the effect
@@ -137,7 +136,7 @@ export function EffectParams({
       key,
       <RangeRow
         label={label}
-        valueLabel={percentLabel}
+        valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
         min={0}
         max={100}
         step={1}
@@ -151,55 +150,53 @@ export function EffectParams({
     );
 
   return (
-    <>
-      <StageGrid>
-        {usesParam(id, "speed")
-          ? percentCell("speed", t("lights:effect.speed"), effect.speed, (speed) => ({ ...effect, speed }), "effect-speed")
-          : null}
-        {!compact && usesParam(id, "size")
-          ? percentCell(
-              "size",
-              t(sizeKey ?? "lights:effect.size"),
-              paramValue(effect, "size"),
-              (size) => ({ ...effect, size }),
-              "effect-size",
-            )
-          : null}
-        {!compact && usesParam(id, "intensity")
-          ? percentCell(
-              "intensity",
-              t(intensityKey ?? "lights:effect.intensity"),
-              paramValue(effect, "intensity"),
-              (intensity) => ({ ...effect, intensity }),
-              "effect-intensity",
-            )
-          : null}
-        {usesParam(id, "durationMinutes")
-          ? cell(
-              "durationMinutes",
-              <RangeRow
-                label={t("lights:effect.duration")}
-                valueLabel={(v) => t("lights:effect.durationValue", { count: Math.round(v) })}
-                min={minMinutes}
-                max={maxMinutes}
-                step={1}
-                value={minutes}
-                disabled={disabled}
-                onChange={(v) => onChange({ ...effect, durationMinutes: v })}
-                testId="effect-duration"
-                {...drag}
-              />,
-            )
-          : null}
-        {percentCell(
-          "brightness",
-          t("lights:effect.brightness"),
-          effect.brightness,
-          (brightness) => ({ ...effect, brightness }),
-          "effect-brightness",
-          { disabled: disabled || brightnessDisabled, title: brightnessTitle },
-        )}
-      </StageGrid>
+    <StageGrid>
+      {usesParam(id, "speed")
+        ? percentCell("speed", t("lights:effect.speed"), effect.speed, (speed) => ({ ...effect, speed }), "effect-speed")
+        : null}
+      {!compact && usesParam(id, "size")
+        ? percentCell(
+            "size",
+            t(sizeKey ?? "lights:effect.size"),
+            paramValue(effect, "size"),
+            (size) => ({ ...effect, size }),
+            "effect-size",
+          )
+        : null}
+      {!compact && usesParam(id, "intensity")
+        ? percentCell(
+            "intensity",
+            t(intensityKey ?? "lights:effect.intensity"),
+            paramValue(effect, "intensity"),
+            (intensity) => ({ ...effect, intensity }),
+            "effect-intensity",
+          )
+        : null}
+      {usesParam(id, "durationMinutes")
+        ? cell(
+            "durationMinutes",
+            <RangeRow
+              label={t("lights:effect.duration")}
+              valueLabel={(v) => t("lights:effect.durationValue", { count: Math.round(v) })}
+              min={minMinutes}
+              max={maxMinutes}
+              step={1}
+              value={minutes}
+              disabled={disabled}
+              onChange={(v) => onChange({ ...effect, durationMinutes: v })}
+              testId="effect-duration"
+              {...drag}
+            />,
+          )
+        : null}
+      {percentCell(
+        "brightness",
+        t("lights:effect.brightness"),
+        effect.brightness,
+        (brightness) => ({ ...effect, brightness }),
+        "effect-brightness",
+        { disabled: disabled || brightnessDisabled, title: brightnessTitle },
+      )}
       {!compact && usesParam(id, "direction")
         ? cell(
             "direction",
@@ -221,6 +218,6 @@ export function EffectParams({
             </StageRow>,
           )
         : null}
-    </>
+    </StageGrid>
   );
 }

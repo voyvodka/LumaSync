@@ -609,8 +609,8 @@ export function RoomMapCanvas({
   // Grey, not red — red read as an error on a line that is always there.
   // The Hue cube's +y is the canvas top, so the top wall is always where the screen is.
   const frontWall = outline.find((a, i) => a.y === 0 && outline[(i + 1) % outline.length]!.y === 0);
-  const frontLeft = frontWall
-    ? Math.min(frontWall.x, outline[(outline.indexOf(frontWall) + 1) % outline.length]!.x)
+  const frontRight = frontWall
+    ? Math.max(frontWall.x, outline[(outline.indexOf(frontWall) + 1) % outline.length]!.x)
     : null;
   const wallLines = outline.map((a, i) => {
     const b = outline[(i + 1) % outline.length]!;
@@ -704,16 +704,17 @@ export function RoomMapCanvas({
           {wallLines}
         </svg>
 
-        {frontLeft !== null && (
+        {/* At the wall's right end: a strip's status pill stands over its start, which is mostly the left one. */}
+        {frontRight !== null && (
           <span
             aria-hidden="true"
             className="pointer-events-none absolute whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.08em] text-ink-faint"
             style={{
-              left: frontLeft * pxPerMeter,
+              left: frontRight * pxPerMeter,
               top: 0,
               zIndex: 12,
-              transform: `translateY(calc(-100% - 6px / ${zoom})) scale(${1 / zoom})`,
-              transformOrigin: "0 100%",
+              transform: `translate(-100%, calc(-100% - 6px / ${zoom})) scale(${1 / zoom})`,
+              transformOrigin: "100% 100%",
             }}
             data-testid="room-front-wall"
           >

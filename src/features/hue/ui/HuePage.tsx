@@ -320,7 +320,7 @@ export function HuePage({
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="hue-page">
       <div key={bodyKey} className={cx(bodyMoved && styles.arrive)}>
-        <h1 id={headingId} className={styles.title}>
+        <h1 id={headingId} className={pageStyles.title}>
           {title}
         </h1>
         {body}

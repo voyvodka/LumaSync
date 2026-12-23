@@ -21,7 +21,9 @@ import type * as previewApiModule from "../../previewApi";
 import type * as modeApiModule from "@/features/mode/modeApi";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, vars?: { value?: number }) => (key === "common:percent" ? `${vars?.value}%` : key),
+  }),
 }));
 
 const closePreview = vi.fn<typeof previewApiModule.closePreview>();

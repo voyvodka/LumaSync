@@ -7,6 +7,13 @@ const item = (id: string): RailItem<string> => ({ id, label: id, testId: `row-${
 
 const rail = (ids: string[]) => <Rail label="Devices" items={ids.map(item)} active="a" onSelect={() => {}} />;
 
+// The plus is drawn, not typed into the name: typed, it pushed the name off the line of the others.
+it("a row that adds something carries a plus outside its name", () => {
+  render(<Rail label="Devices" items={[item("a"), { ...item("add"), plus: true }]} active="a" onSelect={() => {}} />);
+  expect(screen.getByRole("button", { name: "add" }).querySelector("svg")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "a" }).querySelector("svg")).toBeNull();
+});
+
 describe("Rail — rows that come and go", () => {
   it("what the page opened on is in place; a row that arrives later slides in", () => {
     const { rerender } = render(rail(["a", "b"]));

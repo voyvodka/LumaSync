@@ -83,6 +83,13 @@ describe("EffectControls — full", () => {
     expect(screen.getByTestId("palette-edit")).toBeEnabled();
   });
 
+  // On a row of its own it started a few pixels off the second column of sliders.
+  it("keeps the direction in the sliders' grid", () => {
+    renderFull();
+    const cell = (testId: string) => screen.getByTestId(testId).closest("[data-flip-id]")!.parentElement;
+    expect(cell("effect-direction-around")).toBe(cell("effect-brightness"));
+  });
+
   it("changing the direction sends it", () => {
     const { onChange } = renderFull();
     fireEvent.click(screen.getByTestId("effect-direction-around"));

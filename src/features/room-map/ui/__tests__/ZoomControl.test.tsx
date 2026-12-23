@@ -5,7 +5,9 @@ import { ZOOM_MAX, ZOOM_MIN } from "../../state/useRoomMapViewport";
 import { ZoomControl } from "../ZoomControl";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, vars?: { value?: number }) => (key === "common:percent" ? `${vars?.value}%` : key),
+  }),
 }));
 
 beforeEach(cleanup);

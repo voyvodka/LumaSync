@@ -2,6 +2,7 @@ import type { Catalogue } from "@/features/i18n/catalogue";
 import type enCommon from "@/locales/en/common";
 
 const common: Catalogue<typeof enCommon> = {
+  percent: "%{{value}}",
   hintFor: "Bilgi: {{label}}",
   opensInBrowser: "tarayıcında açılır",
   mode: {

@@ -1,27 +1,40 @@
 @layer components {
-  /* A device page of setting rows (Hue, a strip, WLED, adding one): one column like Settings',
-     since past ~720 px a row's name and its control drift apart. */
+  /* A page of setting rows (Settings, Hue, a strip, adding one) in the space beside the rail: one
+     column, since past ~720 px a row's name and its control drift apart. The scroller around it
+     carries the padding, so the column is the same width on every page. */
   .page {
     width: 100%;
     max-width: 720px;
     margin-inline: auto;
   }
+  /* 32 px like a strip's name with its pencil, so the title and the first row keep their height
+     from page to page. */
+  .title {
+    margin: 0 0 8px;
+    padding: 2px 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 28px;
+    color: var(--lm-ink);
+  }
 
-  /* Rows come and go with the state (Reveal): the line between two sits on the second, and a
-     closed one draws none. */
+  /* Rows come and go with the state (Reveal): the line between two sits on the second. A closed one
+     draws none, and neither does the first open one, whatever closed rows stand before it. */
   .rows > [data-reveal] + [data-reveal] {
-    border-top: 1px solid var(--lm-line);
+    border-top: 1px solid transparent;
     transition: border-color var(--lm-dur-base) linear;
   }
-  .rows > [data-reveal][data-open="false"] { border-top-color: transparent; }
+  .rows > [data-reveal][data-open="true"] ~ [data-reveal][data-open="true"] { border-top-color: var(--lm-line); }
   :global(:root[data-reduced-motion]) .rows > [data-reveal] + [data-reveal] { transition: none; }
 
   /* A row's right side that changes with the state: the word and its actions pass over together,
-     right-aligned, tall enough that a focus ring is not clipped. */
+     right-aligned, tall enough that a focus ring is not clipped. The margins take the ring's room
+     back: the last button ends on the column's edge and the row is as tall as the others. */
   .swap {
     --page-height: 36px;
     --page-inset: 3px;
     --page-gap: 8px;
+    margin: -2px -3px;
   }
   .swap > span { justify-content: flex-end; }
 

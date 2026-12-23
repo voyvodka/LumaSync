@@ -45,9 +45,11 @@
   .item {
     position: relative;
     height: 26px;
-    padding: 0 10px;
+    /* The pixel on top and the line height put its 12 px words on the row's baseline (`SettingRow`'s name). */
+    padding: 1px 10px 0;
     border-radius: 6px;
     font-size: 12px;
+    line-height: 17.75px;
     white-space: nowrap;
     color: var(--lm-ink-dim);
     transition: color var(--lm-dur-base) var(--lm-ease-out);

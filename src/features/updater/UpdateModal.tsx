@@ -324,6 +324,7 @@ function Progress({
   label: string;
   actions: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <h2 id={TITLE_ID} className={styles.title}>
@@ -334,7 +335,7 @@ function Progress({
       </div>
       <p className={styles.line}>
         <span>{line}</span>
-        {showValue && <span className={styles.value}>{value}%</span>}
+        {showValue && <span className={styles.value}>{t("common:percent", { value })}</span>}
       </p>
       {actions && <div className={styles.actions}>{actions}</div>}
     </>

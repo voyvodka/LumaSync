@@ -74,9 +74,10 @@
   .action:hover { background: color-mix(in srgb, var(--lm-amber) 9%, transparent); }
   .action:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
-  /* Reserved boxes for the two 1 Hz readings, so the latency does not slide as FPS loses a digit. */
+  /* Reserved boxes for the two 1 Hz readings, so the latency does not slide as FPS loses a digit. Its
+     own spare room is after it, not between the two. */
   .fps { display: inline-block; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
-  .latency { display: inline-block; min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .latency { display: inline-block; min-width: 7ch; font-variant-numeric: tabular-nums; }
   .lowFps { font-weight: 500; }
 
   :global(:root[data-reduced-motion]) :is(.button, .dot, .action) { transition: none; }

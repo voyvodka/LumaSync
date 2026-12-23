@@ -204,7 +204,7 @@ export default {
       wledName: "WLED",
       wledSub: "{{count}} LEDs · <b>UDP</b>",
       wledSubSilent: "{{count}} LEDs · <b>not answering</b>",
-      hueName: "HUE",
+      hueName: "Hue",
       hueType: "lights",
       hueSubStreaming: "Bridge · <b>live · {{hz}} Hz</b>",
       hueSubIdle: "Bridge · <b>ready</b>",
