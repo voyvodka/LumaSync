@@ -14,7 +14,6 @@ import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
-  HueZoneStatusCode,
   RoomDimensions,
   RoomMapConfig,
   TvAnchorPlacement,
@@ -77,6 +76,7 @@ import { gridStepMetres } from "../model/gridStep";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { useCameraCommand } from "../state/useCameraCommand";
 import { useGroupSelection } from "../state/useGroupSelection";
+import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
 import { useRoomMapObjects } from "../state/useRoomMapObjects";
@@ -134,16 +134,14 @@ export function __resetEditStage(): void {
 const BOX_MODEL: FurnitureModel = { kind: "box" };
 
 // Literal keys, not `\`…${code}\``, so the orphan ratchet can see each one.
-const HUE_ZONE_REJECTION_KEYS = {
-  HUE_ZONE_CREATED: "roomMap:hueZones.rejected.generic",
-  HUE_ZONE_UPDATED: "roomMap:hueZones.rejected.generic",
-  HUE_ZONE_DELETED: "roomMap:hueZones.rejected.generic",
+const HUE_ZONE_REFUSAL_KEYS = {
+  HUE_ZONE_DUPLICATE_ID: "roomMap:hueZones.rejected.generic",
   HUE_ZONE_NOT_FOUND: "roomMap:hueZones.rejected.notFound",
   HUE_ZONE_CHANNEL_OUT_OF_BOUNDS: "roomMap:hueZones.rejected.outOfBounds",
   HUE_ZONE_LIMIT_REACHED: "roomMap:hueZones.rejected.limitReached",
   HUE_ZONE_CHANNEL_NOT_IN_AREA: "roomMap:hueZones.rejected.notInArea",
   HUE_ZONE_OVERSIZED: "roomMap:hueZones.rejected.oversized",
-} as const satisfies Record<HueZoneStatusCode, string>;
+} as const satisfies Record<HueZoneRefusal, string>;
 
 function isCanvasKey(e: React.KeyboardEvent<HTMLElement>): boolean {
   if (e.target === e.currentTarget) return true;
@@ -167,7 +165,6 @@ export function RoomMapEditor({
     selectedId: docSelectedId,
     activeHueZoneId,
     apply,
-    adopt,
     reset,
     undo,
     redo,
@@ -259,7 +256,6 @@ export function RoomMapEditor({
   } = useRoomMapHueZones({
     config: docConfig,
     apply,
-    adopt,
     activeHueZoneId,
     selectHueZone,
     hueAreaId,
@@ -1093,7 +1089,7 @@ export function RoomMapEditor({
             )}
             {hueZoneRejection && (
               <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
-                {t(HUE_ZONE_REJECTION_KEYS[hueZoneRejection])}
+                {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
               </Callout>
             )}
           </div>

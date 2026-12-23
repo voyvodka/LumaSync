@@ -269,7 +269,7 @@ export default {
     rejected: {
       dismiss: "Dismiss",
       generic: "That zone change was not applied.",
-      notFound: "That zone no longer exists; the map has been reloaded.",
+      notFound: "That zone no longer exists.",
       outOfBounds: "The zone would reach past a wall. Shrink it or move it inward.",
       limitReached: "This zone already holds the maximum of 10 channels.",
       notInArea: "That channel belongs to a different entertainment area.",

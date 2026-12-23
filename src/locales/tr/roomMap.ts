@@ -272,7 +272,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     rejected: {
       dismiss: "Kapat",
       generic: "Bu bölge değişikliği uygulanmadı.",
-      notFound: "Bu bölge artık yok; harita yeniden yüklendi.",
+      notFound: "Bu bölge artık yok.",
       outOfBounds: "Bölge duvarı aşıyor. Küçült ya da içeri taşı.",
       limitReached: "Bu bölge zaten en fazla 10 kanal tutuyor.",
       notInArea: "Bu kanal farklı bir eğlence alanına ait.",

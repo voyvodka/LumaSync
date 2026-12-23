@@ -108,8 +108,9 @@ export interface ChannelAssignment {
 export function assignChannel(room: Room, { channelIndex, areaId, zoneId, dropped }: ChannelAssignment): HueZoneEdit {
   const unchanged: HueZoneEdit = { ok: true, patch: { zones: room.zones } };
   const stored = findScopedHueChannel(room.hueChannels, areaId, channelIndex);
-  if (!stored || (stored.zoneId ?? null) === zoneId) return unchanged;
+  if (!stored) return unchanged;
   const channel = dropped?.channel ?? stored;
+  if ((channel.zoneId ?? null) === zoneId) return unchanged;
 
   const target = zoneId === null ? null : (room.zones.find((z) => z.id === zoneId) ?? null);
   if (zoneId !== null && target === null) return refuse(HUE_ZONE_REFUSAL.NOT_FOUND);
