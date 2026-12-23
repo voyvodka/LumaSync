@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-release:
@@ -40,6 +40,11 @@ jobs:
         # required status contexts; do not mirror this change there.
         os: [macos-latest, ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    # 33 min at the slowest (Windows, cold cache). Without a limit a hung job holds
+    # the draft for GitHub's default six hours.
+    timeout-minutes: 75
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -232,7 +237,7 @@ jobs:
           # as a stable GitHub Release while `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`,
           # etc. land flagged as prerelease. Installs on the beta channel read
           # `latest-beta.json`, which `publish` refreshes below.
-          TAG="${{ github.ref_name }}"
+          TAG="$GITHUB_REF_NAME"
           if [[ "$TAG" == *-* ]]; then
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "channel=beta" >> "$GITHUB_OUTPUT"
@@ -245,7 +250,7 @@ jobs:
         id: changelog
         shell: bash
         run: |
-          VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
+          VERSION="${GITHUB_REF_NAME#v}"
           CORE_VERSION="${VERSION%%[-+]*}"
 
           # Blanks are stripped before the emptiness test: a heading with an
@@ -375,6 +380,7 @@ jobs:
     name: Publish release
     needs: build-and-release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
