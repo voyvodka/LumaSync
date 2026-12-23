@@ -98,8 +98,10 @@ import {
   createNavigationStore,
   NavigationProvider,
   type NavigationState,
+  type NavigationStore,
 } from "./features/shell/navigationStore";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
+import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
   KEYBIND_ACTIONS,
   SECTION_IDS,
@@ -118,6 +120,18 @@ const selectOutputHealth = (health: RuntimeHealth) => ({
 const selectUpdateCheckFailedNotice = (snapshot: UpdaterSnapshot) => snapshot.checkFailedNotice;
 const selectUpdateModalShown = (snapshot: UpdaterSnapshot) =>
   snapshot.isModalOpen && isUpdateModalStatus(snapshot.state);
+
+/**
+ * Asks the open screen's leave guard before `move`. A held move resolves at once;
+ * it runs later, or never, on the user's answer.
+ */
+function leaveThen(navigation: NavigationStore, move: () => Promise<void>): Promise<void> {
+  let pending: Promise<void> = Promise.resolve();
+  navigation.requestLeave(() => {
+    pending = move();
+  });
+  return pending;
+}
 
 function Shell() {
   const { t } = useTranslation();
@@ -312,25 +326,20 @@ function Shell() {
   }, [navigation, switchUIMode]);
 
   // Every way off the open screen asks its leave guard first — LED Setup holds
-  // an unsaved draft that would otherwise unmount without a word. A held move
-  // resolves at once; it runs later, or never, on the user's answer.
+  // an unsaved draft that would otherwise unmount without a word.
   const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory) => {
     // The update prompt owns the window; a move from anywhere waits until it closes.
     if (updateModalShownRef.current) return Promise.resolve();
     const current = navigation.get();
     // The same section with LED Setup open still leaves LED Setup, and its unsaved draft asks first.
     if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory);
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
-      pending = runSectionChange(sectionId, deviceCategory);
-    });
-    return pending;
+    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory));
   }, [navigation, runSectionChange]);
 
   // LED Setup is a step inside Devices: a strip's layout, opened over its page.
   const handleOpenLedSetup = useCallback((stripId: string | null) => {
     if (updateModalShownRef.current) return Promise.resolve();
-    const run = async () => {
+    return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
       await switchUIMode("full");
       try {
@@ -338,12 +347,7 @@ function Shell() {
       } catch (err) {
         console.error("[LumaSync] saveShellState(lastSection) failed:", err);
       }
-    };
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
-      pending = run();
     });
-    return pending;
   }, [navigation, switchUIMode]);
   openLedSetupRef.current = handleOpenLedSetup;
   const handleCloseLedSetup = useCallback(() => {
@@ -354,13 +358,11 @@ function Shell() {
   const guardedSwitchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
     if (updateModalShownRef.current) return Promise.resolve();
     if (nextMode !== "compact") return switchUIMode(nextMode);
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
+    return leaveThen(navigation, () => {
       // Compact has no LED Setup: leaving for it closes it, so full mode does not reopen it later.
       navigation.closeLedSetup();
-      pending = switchUIMode(nextMode);
+      return switchUIMode(nextMode);
     });
-    return pending;
   }, [navigation, switchUIMode]);
 
   // A connect the user made with no saved layout points at LED Setup; the user stays put.
@@ -499,10 +501,9 @@ function Shell() {
     mode.clearCapturePermissionNotice,
   );
 
-  // Read at click time, so the memoised notices below need not change identity
-  // every render just because a handler closure did.
-  const noticeHandlersRef = useRef<ShellNoticeHandlers | null>(null);
-  noticeHandlersRef.current = {
+  // Stable, so the memoised notices below need not change identity every render
+  // just because a handler closure did.
+  const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
     openDevices: (category) => void handleSectionChange(SECTION_IDS.DEVICES, category),
     openLedSetup: () => void handleOpenLedSetup(null),
@@ -513,21 +514,7 @@ function Shell() {
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
-  };
-  const noticeHandlers = useMemo<ShellNoticeHandlers>(
-    () => ({
-      openCaptureSettings: () => noticeHandlersRef.current?.openCaptureSettings(),
-      openDevices: (category) => noticeHandlersRef.current?.openDevices(category),
-      openLedSetup: () => noticeHandlersRef.current?.openLedSetup(),
-      openLights: () => noticeHandlersRef.current?.openLights(),
-      retryHueProbe: () => noticeHandlersRef.current?.retryHueProbe?.(),
-      retryHueStop: () => noticeHandlersRef.current?.retryHueStop(),
-      completeOnboarding: () => noticeHandlersRef.current?.completeOnboarding(),
-      turnOnAmbilight: () => noticeHandlersRef.current?.turnOnAmbilight(),
-      retryUpdateCheck: () => noticeHandlersRef.current?.retryUpdateCheck(),
-    }),
-    [],
-  );
+  });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
   const localTargetConfigured = localSink !== null;
   const localTransport = localSink?.transport ?? null;
