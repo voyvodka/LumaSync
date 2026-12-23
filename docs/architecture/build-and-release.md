@@ -205,7 +205,9 @@ only exposes it to every later step.
   - Tauri's crates and its `@tauri-apps/*` packages each have a group of their own. `tauri build`
     refuses a crate and its npm package on different minors, so a cargo-only PR that raised a
     plugin's minor failed on every system, and with it every unrelated update in the same group.
-    A Tauri minor still needs both PRs: bring one branch into the other before merging.
+    A Tauri minor still needs both PRs: bring one branch into the other before merging. One PR for
+    both sides was turned down: Dependabot allows one entry per ecosystem and directory, so a
+    multi-ecosystem group would take in every dependency, not only Tauri's.
   - All `github/codeql-action/*` updates share a PR, because `init` and `analyze` fail at different
     versions.
 
@@ -259,6 +261,15 @@ Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superse
 run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
 together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
 half-published release is worse than a wasted run.
+
+**A required job that never gets a runner keeps blocking the merge; rerun only that job.** GitHub
+cancels a job no runner picked up within 15 minutes, with the annotation *"The job was not acquired by
+Runner of type hosted even after multiple attempts"*. It happened to `Build and Check (macos-latest)`
+three times in a row on 2026-12-23, for lack of macOS capacity at GitHub, not for anything in the
+workflow. The check has to stay red: nothing was tested on macOS. Auto-merge stays armed, so when the
+queue clears, `gh run rerun --job <databaseId>` (the id from `gh run view --json jobs`, not from the URL) is all it needs; the jobs that passed keep their result.
+An automatic rerun was left out while this is rare, because it needs a workflow holding an
+`actions: write` token.
 
 There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
 skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
