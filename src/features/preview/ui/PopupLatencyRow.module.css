@@ -20,8 +20,4 @@
     font-variant-numeric: tabular-nums;
     color: var(--lm-ink);
   }
-  .word { display: inline-block; }
-  .word[data-changed] { animation: word-in var(--lm-dur-base) var(--lm-ease-out); }
-  @keyframes word-in { from { opacity: 0; transform: translateY(3px); } }
-  :global(:root[data-reduced-motion]) .word[data-changed] { animation: none; }
 }
