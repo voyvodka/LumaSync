@@ -18,8 +18,10 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Surface | Sends |
 |---|---|
 | Main window mode buttons, shortcuts | `apply_outputs` `{ mode: { kind, payload if it has one }, origin: "user" }` |
-| Main window Outputs toggles, pairing a strip, the unsupported-port fallback | `apply_outputs` `{ targets, origin: "user" }` |
-| A strip unplugged | `apply_outputs` `{ targets, origin: "usbUnplug" }` — the rest, or `[]` when it was the only one |
+| Main window Outputs toggles, connecting a strip on Devices | `apply_outputs` `{ targets, origin: "user" }` |
+| A strip unplugged | built in Rust (the port watcher → `drop_local_output`), never through a window (below, "`usb` that is only missing") |
+| A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
+| The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
 | LED control popup mode strip | `apply_outputs` `{ mode, origin: "popup" }` |
 | Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
@@ -27,7 +29,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
-| Devices → WLED Forget device | built in Rust (`forget_wled_device`): a `usbUnplug` request without `usb` when that device is the bound local sink |
+| Devices → WLED Forget device | built in Rust (`forget_wled_device`): `drop_local_output` when that device was the last local output |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
 | The computer locks, sleeps or turns its display off, and back | built in Rust (`away.rs` → `away_with`), never through a window (below, "Away is Off with nobody there") |
@@ -253,11 +255,47 @@ drops from the session's selection, never from what is saved.
 
 | Origin | Targets | Mode |
 |---|---|---|
-| `user`, `tray`, `popup` | saved on arrival (`lastOutputTargets`) | saved once it runs, with the saved targets |
+| `user`, `tray`, `popup` | what the request changes, on arrival (`lastOutputTargets`) | saved once it runs, with the saved targets |
 | `boot` | never | never |
-| `usbUnplug` | never — the selection changes for the session | never |
+| an unplug, a leave, a refused port (Rust only) | never — the selection changes for the session | never |
 | `leaseHue` | never | never touched |
 | away (Rust only) | never | never — what ran is held in memory |
+
+**A choice of targets saves only what it changes.** The session's selection and the saved one differ
+once a strip was unplugged or refused, or Hue stood in for one. A window sends the whole set it shows,
+so saving it whole wrote those differences down: turning on Hue while the strip was unplugged dropped
+`usb` for good, and connecting a refused strip saved the Hue that had only stood in for it. Rust takes
+the request's difference from the session's selection and applies that to what is saved
+(`SaveTargets::Changes`). Forgetting the Hue bridge is the one that writes its list outright.
+
+**`usb` that is only missing.** When the last local output goes — unplugged, let go of, or refused at
+launch — `usb` leaves the session's selection and `LightingIntent::usb_missing` remembers that the user
+did not turn it off. The next output to connect puts it back (`usb_came_back`); an output the user
+turned off is never put back. Only a request that turns `usb` on or off clears the flag, so choosing a
+mode or Hue meanwhile loses nothing. A mode that also ran on Hue goes on there. One that ran on the
+strip alone ends as Off does, keeps `usb` selected and stays Off after the replug: lights coming back
+on by themselves after the user saw them stop would be the surprise. An unplug while Off changes
+nothing and says nothing. The snapshot says why `usb` is out (`usbHeldOutReason`): `unplugged` when
+other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when a
+strip or WLED device came back by itself with `usb` off. A choice clears the first three. `deselected`
+holds until `usb` is chosen or nothing is connected, since a mode picked for Hue says nothing about the
+strip. A strip the user connected is never `deselected`: that press asks for USB, and the window sends
+it as a choice (`useUsbTargetAutoAdd`).
+
+The main window used to do all of this, from the registry's edges. It then raced its own launch
+restore, needed a baseline of what had been connected before it looked, and did nothing while no
+window was there.
+
+**A saved port refused at launch leaves this session only.** `PORT_UNSUPPORTED` (off the allowlist) and
+`PORT_NOT_FOUND` on a port that is listed (another app holds it, on Windows) will not pass by
+themselves, and with `usb` still selected every mode start was refused `DEVICE_NOT_CONNECTED`. Once
+every launch attempt has answered, with one refused and nothing connected, `refuse_local_output` takes
+`usb` out, puts a paired Hue in its place, and runs the launch restore that was waiting on what is
+left. A port that is not listed is no refusal: it is not tried, `usb` stays selected and the launch
+keeps waiting for it. The refusal can come before the window asks for its restore, so it is remembered
+(`usb_refused`) and applied to every `boot` request until something connects. Nothing is saved. The
+window used to save the fallback, so one launch with the port busy turned USB off for good; an empty
+saved selection, which such a build could leave behind, counts as `usb` here.
 
 The mode obligation is level, not edge: a choice overtaken by an unplug is saved by the
 transaction that runs it. Writes go through `shell_state::patch_from_rust`, which announces them
@@ -352,14 +390,12 @@ runs. The strip's own resume
 (`BootSinkRetry`) leaves Hue to a parked plan as it does to the area wait, so with both outputs late
 either one can land first and the other joins it.
 
-**The launch's wait for a strip.** The boot restore runs while auto-reconnect is still scanning
-and settling the strip (~2 s after the port opens), so it sees no local output about a quarter of
+**The launch's wait for a strip.** The boot restore runs while Rust is still opening and
+settling the strip (~2 s after the port opens), so it sees no local output about a quarter of
 the time. It keeps `usb` selected and runs without it — a `[usb]` restore ends Off, a `[usb, hue]`
-one runs on Hue — and used to stay that way, since the hot-plug reconciler sees `usb` already
-selected and does nothing when the strip connects. A restore that left `usb` out for that reason now
-waits for one (`wait_for_local_sink`): the first serial connect or WLED bind within 30 s
-(`BOOT_SINK_WAIT_WINDOW`, `output_connected` from `connect_serial_port` and
-`connect_wled_sink`) runs one `BootSinkRetry` transaction that resumes the mode on the strip, or adds
+one runs on Hue — and used to stay that way, since nothing acted on the strip's connect. A restore
+that left `usb` out for that reason now waits for one (`wait_for_local_sink`): the first serial connect or WLED bind within 30 s
+(`BOOT_SINK_WAIT_WINDOW`, `output_connected`, from every connect and bind) runs one `BootSinkRetry` transaction that resumes the mode on the strip, or adds
 the strip beside the Hue it runs on. Like the boot restore it saves nothing. Any request that says
 what should run — a choice, an unplug, a newer launch — ends the wait. A strip that connected while
 the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
@@ -387,9 +423,9 @@ on the strip itself. A test pattern or preview scene that ends restores the mode
 it, so its stop asks for the join too. Like the boot resume, the join saves nothing.
 
 The main window no longer awaits the restore: it can wait seconds on a Hue start, and the tray
-labels, onboarding and prompts waited with it. Only the USB reconciler, the Hue auto-add (below)
-and a WLED device connected on Devices still wait (`lightingRestored`), because they write a
-selection from the one they read and the restore is what sets it. The WLED connect is held until
+labels, onboarding and prompts waited with it. Only the Hue auto-add (below) and a strip or WLED
+device connected on Devices still wait (`lightingRestored`), because they write a
+selection from the one they read and the restore is what sets it. Such a connect is held until
 then rather than dropped, since nothing else would add it later.
 
 **The Hue test lease**, ported from the frontend's: `origin: "leaseHue"` with targets naming Hue brings
