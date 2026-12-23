@@ -26,6 +26,8 @@ interface NoticeRowProps {
    * column one word wide, so compact keeps the × with the name as its label.
    */
   labelDismiss?: boolean;
+  /** Compact: an expanded notice with two actions puts them under its sentence, for the same width. */
+  stackActions?: boolean;
   onDismiss: (entry: QueuedNotice) => void;
   toggle?: NoticeRowToggle;
   messageRef?: Ref<HTMLParagraphElement>;
@@ -71,6 +73,7 @@ export function NoticeRow({
   wrapped,
   showSecondary,
   labelDismiss = false,
+  stackActions = false,
   onDismiss,
   toggle,
   messageRef,
@@ -86,9 +89,20 @@ export function NoticeRow({
         : t("shell:notices.showDetails")
     : "";
 
+  const secondary = showSecondary ? notice.secondaryAction : undefined;
+  const stacked = stackActions && wrapped && secondary !== undefined;
+  const actions = (
+    <>
+      {notice.action && <ActionLink action={notice.action} onAnswered={() => onDismiss(entry)} />}
+      {secondary && <ActionLink action={secondary} secondary onAnswered={() => onDismiss(entry)} />}
+    </>
+  );
+
   return (
     <div
-      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped].filter(Boolean).join(" ")}
+      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped, stacked && styles.stacked]
+        .filter(Boolean)
+        .join(" ")}
       data-testid={notice.testId}
       data-notice-id={notice.id}
       data-wrapped={wrapped || undefined}
@@ -106,10 +120,7 @@ export function NoticeRow({
         {notice.step && <span className={styles.step}>{notice.step}</span>}
         {notice.message}
       </p>
-      {notice.action && <ActionLink action={notice.action} onAnswered={() => onDismiss(entry)} />}
-      {showSecondary && notice.secondaryAction && (
-        <ActionLink action={notice.secondaryAction} secondary onAnswered={() => onDismiss(entry)} />
-      )}
+      {!stacked && actions}
       {notice.dismissible &&
         (notice.dismissLabel && labelDismiss ? (
           <button
@@ -150,6 +161,7 @@ export function NoticeRow({
           )}
         </button>
       )}
+      {stacked && <div className={styles.actions}>{actions}</div>}
     </div>
   );
 }
