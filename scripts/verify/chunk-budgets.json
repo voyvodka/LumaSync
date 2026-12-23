@@ -3,6 +3,6 @@
   "lazyKb": 255,
   "named": {
     "RoomMapSurface": { "budget": 265 },
-    "RoomView3D": { "budget": 700, "spikeOnly": "VITE_ROOM_VIEW_SPIKE" }
+    "RoomView3D": { "budget": 715, "spikeOnly": "VITE_ROOM_VIEW_SPIKE" }
   }
 }
