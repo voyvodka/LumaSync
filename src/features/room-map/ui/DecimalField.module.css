@@ -103,6 +103,29 @@
   }
   :global(:root[data-reduced-motion]) .unitSwitch { transition: none; }
 
+  /* The box is the caller's; the value sits on its label's left edge. */
+  .boxed {
+    gap: 4px;
+    padding: 0 0 0 10px;
+    border-radius: 8px;
+  }
+  .boxed:hover:not(.disabled),
+  .boxed.editing { background: transparent; }
+  .boxed::after { right: 10px; left: 10px; }
+  .boxed .input {
+    min-width: 1ch;
+    /* The box's height, so a typed value and a picked one stand on one baseline. */
+    font: 500 13px/32px var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+  }
+  .boxed .input::placeholder { color: var(--lm-ink-dim); }
+  .boxed .unit {
+    color: var(--lm-ink-dim);
+    font: 400 12px/1 var(--lm-sans);
+  }
+  .boxed .unitSwitch { margin: 0 0 0 auto; border-radius: 0 8px 8px 0; }
+
   .disabled { cursor: not-allowed; }
   .disabled .input {
     color: var(--lm-ink-faint);

@@ -1,13 +1,10 @@
-import type { ReactNode } from "react";
-
 import { cx } from "@/shared/lib/cx";
 
 import styles from "./DockSlider.module.css";
 
-/** A slider on one dock row: a small mark, the track, and the value it stands at. */
+/** A slider in a panel: the track, and the value it stands at. */
 export function DockSlider({
   label,
-  prefix,
   min,
   max,
   step,
@@ -17,12 +14,10 @@ export function DockSlider({
   readout,
   ariaValueText,
   disabled = false,
-  width,
   className,
   testId,
 }: {
   label: string;
-  prefix?: ReactNode;
   min: number;
   max: number;
   step: number;
@@ -35,8 +30,6 @@ export function DockSlider({
   /** What a screen reader says for the value when the raw number names nothing. */
   ariaValueText?: string;
   disabled?: boolean;
-  /** A fixed width, so the track never grows or shrinks with what shares its row. */
-  width?: number;
   className?: string;
   testId?: string;
 }) {
@@ -44,14 +37,8 @@ export function DockSlider({
   return (
     <label
       className={cx(styles.slider, disabled && styles.disabled, className)}
-      style={width ? { flex: `0 1 ${width}px` } : undefined}
       title={label}
     >
-      {prefix !== undefined && (
-        <span className={styles.prefix} aria-hidden="true">
-          {prefix}
-        </span>
-      )}
       <input
         type="range"
         className={styles.input}

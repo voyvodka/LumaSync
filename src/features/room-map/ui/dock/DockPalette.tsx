@@ -59,7 +59,7 @@ export function DockPalette({ hasTv, onAddFurniture, onAddTv, onSelectTv, onAddS
         tabIndex={tileProps("add").tabIndex}
         onKeyDown={tileProps("add").onKeyDown}
         onFocus={tileProps("add").onFocus}
-        className={cx(styles.action, open && styles.open)}
+        className={cx(styles.action, styles.add, open && styles.open)}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? libraryId : undefined}

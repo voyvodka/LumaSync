@@ -27,8 +27,8 @@ interface CommonProps {
   id?: string;
   className?: string;
   testId?: string;
-  /** Takes focus when the inspector it opens in was reached from the keyboard. */
-  first?: boolean;
+  /** In a box of its own under its name, as the dock's cards are: larger, and set from the left. */
+  boxed?: boolean;
   /** A drag across the field let go, after the `held` commits it made. */
   onScrubEnd?: () => void;
 }
@@ -52,6 +52,9 @@ export type DecimalFieldProps = RequiredValue | OptionalValue;
 
 const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)$/;
 
+/** A number's width in the interface face, whose mark takes about half a digit; the mono one's is whole. */
+const sansCh = (text: string) => text.length - 0.5 * (text.match(/[.,]/g)?.length ?? 0);
+
 /** A drag across a field: a step per this many pixels, after this much travel says it is a drag. */
 const SCRUB_PX_PER_STEP = 4;
 const SCRUB_SLOP_PX = 3;
@@ -63,7 +66,7 @@ export function parseDecimal(text: string): number | null {
 }
 
 /**
- * One number in an inspector. At rest it reads as a value — no frame, the number in ink — and the
+ * One number. At rest it reads as a value — no frame, the number in ink — and the
  * box arrives with intent: a tint on hover, a panel and an amber underline while editing. Typing
  * applies on leaving the field or on Enter; Esc puts the value back, and so does a number out of
  * range, with one small shake. ↑/↓ step it and apply at once (⇧ by ten), so a held arrow is one
@@ -87,7 +90,7 @@ export function DecimalField(props: DecimalFieldProps) {
     id,
     className,
     testId,
-    first = false,
+    boxed = false,
     onScrubEnd,
   } = props;
   const value: number | undefined = props.value;
@@ -204,6 +207,7 @@ export function DecimalField(props: DecimalFieldProps) {
         editing && styles.editing,
         scrubbing && styles.scrubbing,
         disabled && styles.disabled,
+        boxed && styles.boxed,
         className,
       )}
       title={label}
@@ -238,11 +242,10 @@ export function DecimalField(props: DecimalFieldProps) {
         className={styles.input}
         // As wide as the number: the value sits by its mark and unit instead of across the field.
         // With a unit that switches, room for the widest value, so the switch never moves under the pointer.
-        style={{ width: `${Math.max(draft.length, props.optional ? props.placeholder.length : 1, unitSwitch && Number.isFinite(max) ? String(Math.round(max)).length : 1) + 0.5}ch` }}
+        style={{ width: `${Math.max(boxed ? sansCh(draft) : draft.length, props.optional ? (boxed ? sansCh(props.placeholder) : props.placeholder.length) : 1, unitSwitch && Number.isFinite(max) ? String(Math.round(max)).length : 1) + (boxed ? 0.2 : 0.5)}ch` }}
         value={draft}
         placeholder={props.optional ? props.placeholder : undefined}
         data-testid={testId}
-        data-dock-first={first || undefined}
         onFocus={(e) => {
           setEditing(true);
           e.currentTarget.select();

@@ -1,25 +1,35 @@
 @layer components {
   .rail {
-    display: grid;
-    grid-template-rows: 32px 32px;
-    gap: 6px;
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
   }
   .railButton {
     display: grid;
+    grid-template-rows: 26px 16px;
+    align-content: center;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 52px;
+    height: 48px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 9px;
     background: transparent;
-    color: var(--lm-ink-faint);
+    color: var(--lm-ink-dim);
+    font: 500 11px/14px var(--lm-sans);
     transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
   }
-  .railButton:hover { color: var(--lm-ink); background: rgb(255 255 255 / 4%); }
-  .railOpen { color: var(--lm-amber); background: rgb(255 255 255 / 4%); }
+  .railButton:hover { color: var(--lm-ink); background: rgb(255 255 255 / 5%); }
+  .railOpen,
+  .railOpen:hover { color: var(--lm-amber); background: rgb(255 255 255 / 5%); }
   .railButton:focus-visible {
     outline: 2px solid transparent;
     box-shadow: var(--lm-focus-ring-inset);
+  }
+  /* Its words give their width to the card; each button keeps its tooltip and its name. */
+  @media (max-width: 980px) {
+    .rail { gap: 0; }
+    .railButton { grid-template-rows: 48px; width: 32px; }
+    .railWord { display: none; }
   }
 
   :global(:root[data-reduced-motion]) .railButton { transition: none; }

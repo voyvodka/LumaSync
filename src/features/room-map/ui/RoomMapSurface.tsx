@@ -164,6 +164,7 @@ export function RoomMapSurface({
             focusOnMount={editTakesFocus}
             lampFamilies={lampFamilies}
             onApplyTemplate={replace}
+            hueStreaming={hueStreaming}
             room3d={view3dAvailable && !failed}
             onRoomFail={handleViewFail}
           />

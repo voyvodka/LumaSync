@@ -1,23 +1,22 @@
-import { type KeyboardEvent, lazy, type MouseEvent, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, type MouseEvent, type ReactNode, type Ref, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import type { FurnitureType, HueChannelPlacement, HueZone, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
-import type { LampFamily } from "@/features/room-view/model/lampFamily";
+import type { FurnitureType, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
-import { IconButton } from "@/shared/ui/IconButton/IconButton";
 
 import { decorLightNames } from "../../model/decorLight";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
-import type { UsbStripConnectionStatus } from "../objects/UsbStripInspector";
-import { DockInspector, type InspectorActions, inspectorKey } from "./DockInspector";
+import { CardBar } from "./CardBar";
+import { cardKey, type CardSource, type CardTarget, DockCard } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
+import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
@@ -43,22 +42,11 @@ export interface DockAdd {
   drop?: LibraryDrop;
 }
 
-export interface RoomDockProps {
-  /** The map with only the shown area's channels. */
-  config: RoomMapConfig;
-  /** The shown area's zones. */
-  zones: readonly HueZone[];
+export interface RoomDockProps extends CardSource {
   selectedId: string | null;
   activeHueZoneId: string | null;
-  /** The shown area's channels. */
-  channels: readonly HueChannelPlacement[];
-  areaChannels: readonly { channelId: number; lightCount: number }[];
-  liveChannelIds: ReadonlySet<number> | null;
-  stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
-  hueBridgeStatus: UsbStripConnectionStatus;
-  modelChoices: boolean;
-  lampFamilies: ReadonlyMap<number, LampFamily>;
-  actions: InspectorActions;
+  /** Everything selected, when more than one object is. */
+  group?: GroupSelection | null;
   add: DockAdd;
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
   hue: PaletteHueArea | null;
@@ -76,7 +64,7 @@ export interface RoomDockProps {
 type Pending = "first" | "root";
 
 /** The selection in a sentence, for the polite announcement a canvas selection makes. */
-function describe(target: Exclude<InspectorTarget, { kind: "empty" }>, config: RoomMapConfig, t: TFunction): string {
+function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): string {
   const say = (type: string, name: string) => t("roomMap:dock.selected", { type, name });
   switch (target.kind) {
     case "tv":
@@ -97,14 +85,14 @@ function describe(target: Exclude<InspectorTarget, { kind: "empty" }>, config: R
 }
 
 /**
- * The editor's one panel, floating over the plan's foot at a height that never changes: a rail
+ * The editor's one panel, floating over the room's foot at a height that never changes: a rail
  * (the objects list, the room's settings) and one slot that shows what can be added or, with
- * something selected, its inspector. A selection made from the dock by keyboard lands on the
- * inspector's first field; one made by pointer hands the keys back to the editor; one made on the
+ * something selected, its card. A selection made from the dock by keyboard lands on the
+ * card's first field; one made by pointer hands the keys back to the editor; one made on the
  * canvas leaves focus alone and is announced instead.
  */
 export function RoomDock(props: RoomDockProps) {
-  const { config, zones, selectedId, activeHueZoneId, add, onFocusEditor } = props;
+  const { config, zones, selectedId, activeHueZoneId, group = null, add, onFocusEditor } = props;
   const { t } = useTranslation();
   const dockRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -145,9 +133,9 @@ export function RoomDock(props: RoomDockProps) {
   // area's lights to it, an assignment the backend refuses.
   const target: InspectorTarget =
     resolved.kind === "hueZone" && !zones.some((zone) => zone.id === resolved.zone.id) ? { kind: "empty" } : resolved;
-  const key = target.kind === "empty" ? "palette" : inspectorKey(target);
+  const key = target.kind === "empty" ? "palette" : group ? `group:${group.names.length}` : cardKey(target);
 
-  /** Where focus goes once a dock-made selection is up: the inspector's first field, or the editor. */
+  /** Where focus goes once a dock-made selection is up: the card's first field, or the editor. */
   const land = (asked: Pending) => {
     if (asked === "root") {
       onFocusEditor();
@@ -160,7 +148,7 @@ export function RoomDock(props: RoomDockProps) {
     (live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0])?.focus();
   };
 
-  /** Runs a selection the dock asked for and says where focus goes once its inspector is up. A pick
+  /** Runs a selection the dock asked for and says where focus goes once its card is up. A pick
    *  of what is already selected changes nothing to wait for, so focus lands at once. */
   const fromDock = (event: MouseEvent<HTMLButtonElement>, run: () => void, unchanged = false) => {
     const asked: Pending = event.detail === 0 ? "first" : "root";
@@ -186,7 +174,7 @@ export function RoomDock(props: RoomDockProps) {
   }, []);
 
   const firstRender = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the trigger — a new object of the same kind is a new inspector, and only that moves focus or speaks
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the trigger — a new object of the same kind is a new card, and only that moves focus or speaks
   useLayoutEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -197,14 +185,20 @@ export function RoomDock(props: RoomDockProps) {
     if (asked !== null) {
       land(asked);
     } else {
-      // Duplicate or delete from the inspector takes the focused button away with it; the keys go
+      // Duplicate or delete from the card takes the focused button away with it; the keys go
       // back to the editor rather than to nowhere.
       const focused = document.activeElement;
       const lost = !focused || focused === document.body || !focused.isConnected || focused.closest("[inert]") !== null;
       if (lost && focusInDock.current) onFocusEditor();
     }
-    setAnnouncement(announcing.current ?? (asked === null && target.kind !== "empty" ? describe(target, config, t) : ""));
+    setAnnouncement(announcing.current ?? (asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t)));
   }, [key]);
+
+  const close = () => {
+    props.onPopSelection();
+    // ✕ leaves with its card; the keys go back to the editor.
+    onFocusEditor();
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // A popover's keys arrive through the React tree from its portal; they are the popover's.
@@ -218,28 +212,27 @@ export function RoomDock(props: RoomDockProps) {
       dockRef={dockRef}
       contentRef={contentRef}
       label={t("roomMap:dock.label")}
-      page={target.kind}
+      page={group ? "group" : target.kind}
       onKeyDown={onKeyDown}
       rail={
         <div className={styles.rail}>
-          <IconButton
+          <RailButton
             ref={objectsRef}
-            className={cx(styles.railButton, objectsOpen && styles.railOpen)}
             label={t("roomMap:dock.objects")}
-            aria-expanded={objectsOpen}
-            aria-controls={objectsOpen ? objectsId : undefined}
             icon={<IconObjects />}
-            data-testid="dock-objects"
+            open={objectsOpen}
+            controls={objectsOpen ? objectsId : undefined}
+            testId="dock-objects"
             onClick={() => setObjectsOpen((open) => !open)}
           />
-          <IconButton
+          <RailButton
             ref={roomRef}
-            className={cx(styles.railButton, (roomOpen || confirmReset) && styles.railOpen)}
             label={t("roomMap:dock.room")}
-            aria-expanded={roomOpen}
-            aria-controls={roomOpen ? roomId : undefined}
             icon={<IconRoom />}
-            data-testid="dock-room"
+            open={roomOpen}
+            lit={confirmReset}
+            controls={roomOpen ? roomId : undefined}
+            testId="dock-room"
             onClick={() => setRoomOpen((open) => !open)}
           />
         </div>
@@ -363,25 +356,48 @@ export function RoomDock(props: RoomDockProps) {
           drop={add.drop}
         />
       ) : (
-        <DockInspector
-          target={target}
-          config={config}
-          zones={zones}
-          channels={props.channels}
-          areaChannels={props.areaChannels}
-          liveChannelIds={props.liveChannelIds}
-          stripStatus={props.stripStatus}
-          hueBridgeStatus={props.hueBridgeStatus}
-          modelChoices={props.modelChoices}
-          lampFamilies={props.lampFamilies}
-          actions={props.actions}
-          onClose={() => {
-            props.onPopSelection();
-            // ✕ leaves with its inspector; the keys go back to the editor.
-            onFocusEditor();
-          }}
-        />
+        <DockCard target={target} group={group} source={props}>
+          {(card) => <CardBar card={card} onClose={close} />}
+        </DockCard>
       )}
     </DockFrame>
+  );
+}
+
+function RailButton({
+  ref,
+  label,
+  icon,
+  open,
+  lit = open,
+  controls,
+  testId,
+  onClick,
+}: {
+  ref: Ref<HTMLButtonElement>;
+  label: string;
+  icon: ReactNode;
+  open: boolean;
+  /** Marked while something it opened still asks. */
+  lit?: boolean;
+  controls?: string;
+  testId: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={cx(styles.railButton, (open || lit) && styles.railOpen)}
+      aria-label={label}
+      title={label}
+      aria-expanded={open}
+      aria-controls={controls}
+      data-testid={testId}
+      onClick={onClick}
+    >
+      {icon}
+      <span className={styles.railWord}>{label}</span>
+    </button>
   );
 }

@@ -7,7 +7,7 @@ import type { TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/ro
 import type { ViewLight } from "../../../model/viewLights";
 import type { HueIdentify } from "../../../state/useHueIdentify";
 import type { StripBlink } from "../../../state/useStripBlink";
-import type { UsbStripConnectionStatus } from "../../objects/UsbStripInspector";
+import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
 import { RoomViewDock } from "../RoomViewDock";
 import { ViewLightRow } from "../ViewLightRow";
 
@@ -109,12 +109,13 @@ const liveButton = (testId: string) =>
   screen.getAllByTestId(testId).find((element) => !element.closest("[inert]")) as HTMLElement;
 
 describe("RoomViewDock", () => {
-  it("lists the Hue lights in the first row and the strip and screen in the second, named with their facts", () => {
+  it("lists the Hue lights, then the strip and the screen, in one row, named with their facts", () => {
     render(<Harness />);
     expect(chip("hue-0").getAttribute("aria-label")).toBe("Shelf, Sofa · roomMap:view.family.floorLamp");
     expect(chip("hue-1").getAttribute("aria-label")).toContain("roomMap:inspector.hueGhostShort");
     expect(chip("usb-s1").parentElement).toBe(chip("tv").parentElement);
-    expect(chip("hue-0").parentElement).not.toBe(chip("tv").parentElement);
+    expect(chip("hue-0").parentElement).toBe(chip("tv").parentElement);
+    expect(chip("hue-1").compareDocumentPosition(chip("usb-s1")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("is one tab stop the arrows walk", () => {
@@ -132,7 +133,7 @@ describe("RoomViewDock", () => {
     render(<Harness />);
     act(() => chip("hue-0").focus());
     fireEvent.click(chip("hue-0"), { detail: 0 });
-    expect(screen.getAllByTestId("view-card-name").some((e) => e.textContent === "Shelf")).toBe(true);
+    expect(screen.getAllByTestId("dock-card-name").some((e) => e.textContent === "Shelf")).toBe(true);
     expect(document.activeElement).toBe(liveButton("view-card-back"));
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(document.activeElement).toBe(chip("hue-0"));
@@ -150,13 +151,13 @@ describe("RoomViewDock", () => {
     const pickRef = { current: (_id: string | null) => {} };
     render(<Harness initial="hue-0" pickRef={pickRef} />);
     act(() => pickRef.current("tv"));
-    expect(screen.getAllByTestId("view-card-name").map((e) => e.textContent)).toEqual(["TV"]);
+    expect(screen.getAllByTestId("dock-card-name").map((e) => e.textContent)).toEqual(["TV"]);
     expect(announced()).toBe('roomMap:view.selected {"name":"TV"}');
   });
 
   it("says why identify is not there for a light the bridge never matched", () => {
     render(<Harness initial="hue-1" />);
-    expect(liveButton("view-card-identify").getAttribute("title")).toBe("roomMap:inspector.hueGhostShort");
+    expect(liveButton("dock-blink").getAttribute("title")).toBe("roomMap:inspector.hueGhostShort");
   });
 
   it("hands the keys back to the room after a pointer pick", () => {
@@ -178,13 +179,13 @@ describe("RoomViewDock", () => {
   it("identifies a Hue light's own lights, and offers nothing that cannot work", () => {
     const hueIdentify = identify();
     const { unmount } = render(<Harness initial="hue-0" hueIdentify={hueIdentify} />);
-    fireEvent.click(liveButton("view-card-identify"));
+    fireEvent.click(liveButton("dock-blink"));
     expect(hueIdentify.identify).toHaveBeenCalledWith("hue-0", ["l-a"]);
     unmount();
 
     const none = identify();
     render(<Harness initial="hue-0" hueIdentify={none} canIdentify={false} />);
-    const button = liveButton("view-card-identify");
+    const button = liveButton("dock-blink");
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(button);
     expect(none.identify).not.toHaveBeenCalled();
@@ -194,7 +195,7 @@ describe("RoomViewDock", () => {
   it("holds Blink while Hue streams and says why before the press", () => {
     const hueIdentify = identify();
     render(<Harness initial="hue-0" hueIdentify={hueIdentify} hueStreaming />);
-    const button = liveButton("view-card-identify");
+    const button = liveButton("dock-blink");
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.getAttribute("title")).toBe("hue:channelMap.identifyBlocked");
     fireEvent.click(button);
@@ -208,7 +209,7 @@ describe("RoomViewDock", () => {
 
   it("shows a strip's port and a ghost's warning instead of facts", () => {
     const { unmount } = render(<Harness initial="usb-s1" />);
-    expect(screen.getByText('COM3 · roomMap:view.hover.on {"percent":80}')).toBeTruthy();
+    expect(screen.getByText('roomMap:view.hover.on {"percent":80} · COM3')).toBeTruthy();
     unmount();
     render(<Harness initial="hue-1" />);
     expect(screen.getAllByText("roomMap:inspector.hueGhostShort").length).toBeGreaterThan(0);
@@ -216,36 +217,35 @@ describe("RoomViewDock", () => {
 
   it("says how each light reads now and how bright the room is, or that it is off", () => {
     const { unmount } = render(<Harness initial="hue-0" />);
-    expect(screen.getByText("roomMap:inspector.usbConnectedFallback")).toBeTruthy();
-    expect(screen.getByText('Sofa · roomMap:view.family.floorLamp · roomMap:view.hover.on {"percent":80}')).toBeTruthy();
+    expect(screen.getByText('roomMap:view.hover.on {"percent":80} · Sofa · roomMap:view.family.floorLamp')).toBeTruthy();
     unmount();
     render(<Harness initial="tv" strip="disconnected" />);
-    expect(screen.getByText("roomMap:inspector.usbConnectionDisconnected")).toBeTruthy();
-    expect(screen.getByText("roomMap:view.tvBacklight · roomMap:view.hover.off")).toBeTruthy();
+    // What stops it comes first: a narrow card cuts the end.
+    expect(screen.getByText("roomMap:inspector.usbConnectionDisconnected · roomMap:view.tvBacklight")).toBeTruthy();
   });
 
   it("blinks a strip, and a screen through its backlight, on the strip's port", () => {
     const blink = stripBlink();
     const { unmount } = render(<Harness initial="usb-s1" blink={blink} />);
-    fireEvent.click(liveButton("view-card-identify"));
+    fireEvent.click(liveButton("dock-blink"));
     expect(blink.blink).toHaveBeenCalledWith("usb-s1", "COM3");
     unmount();
     render(<Harness initial="tv" blink={blink} />);
-    fireEvent.click(liveButton("view-card-identify"));
+    fireEvent.click(liveButton("dock-blink"));
     expect(blink.blink).toHaveBeenLastCalledWith("tv", "COM3");
   });
 
   it("offers no blink for a strip offline or a screen with no backlight, and says why", () => {
     const blink = stripBlink();
     const { unmount } = render(<Harness initial="usb-s1" strip="disconnected" blink={blink} />);
-    const offline = liveButton("view-card-identify");
+    const offline = liveButton("dock-blink");
     expect(offline).toHaveAttribute("aria-disabled", "true");
     expect(offline.getAttribute("title")).toBe("roomMap:view.blinkOffline");
     fireEvent.click(offline);
     unmount();
     render(<Harness initial="tv" tv={{ ...TV, x: 3 }} blink={blink} />);
-    expect(liveButton("view-card-identify").getAttribute("title")).toBe("roomMap:view.blinkNoBacklight");
-    fireEvent.click(liveButton("view-card-identify"));
+    expect(liveButton("dock-blink").getAttribute("title")).toBe("roomMap:view.blinkNoBacklight");
+    fireEvent.click(liveButton("dock-blink"));
     expect(blink.blink).not.toHaveBeenCalled();
   });
 
@@ -259,6 +259,19 @@ describe("RoomViewDock", () => {
     render(<Harness initial="tv" onEdit={onEdit} />);
     fireEvent.click(screen.getByText("roomMap:view.edit"));
     expect(onEdit).toHaveBeenCalledWith("tv");
+  });
+});
+
+describe("ViewLightRow — a room without Hue", () => {
+  const row = (lights: ViewLight[]) => render(<ViewLightRow lights={lights} hue={null} onSelect={vi.fn<() => void>()} />);
+
+  it("still lists what there is, and says where lights are added once there is nothing", () => {
+    const { unmount } = row([LIGHTS[2]!, LIGHTS[3]!]);
+    expect(chip("usb-s1")).toBeInTheDocument();
+    expect(chip("tv")).toBeInTheDocument();
+    unmount();
+    row([]);
+    expect(screen.getByText("roomMap:view.lights.empty")).toBeInTheDocument();
   });
 });
 
@@ -290,7 +303,7 @@ describe("RoomViewDock — a house light", () => {
     return onDrive;
   };
 
-  it("sits in the Hue row after the Hue lights, as not driven", () => {
+  it("sits after the Hue lights and before the strips, as not driven", () => {
     dock(null);
     expect(chip("decor-dining").parentElement).toBe(chip("hue-0").parentElement);
     expect(chip("decor-dining").getAttribute("aria-label")).toContain("roomMap:inspector.decorNotDriven");
@@ -299,9 +312,8 @@ describe("RoomViewDock — a house light", () => {
   it("offers only a Hue light to take its place, and hands the pick on", () => {
     vi.useFakeTimers();
     const onDrive = dock(PENDANT);
-    expect(screen.queryByText("roomMap:view.edit")).toBeNull();
-    expect(screen.queryByRole("button", { name: /identify/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:inspector.decorDriveAction" }));
+    expect(screen.queryByTestId("dock-blink")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:inspector.decorDriveLabel" }));
     fireEvent.click(screen.getAllByRole("option")[0]!);
     act(() => {
       vi.advanceTimersByTime(200);

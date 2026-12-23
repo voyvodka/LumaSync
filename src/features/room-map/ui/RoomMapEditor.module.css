@@ -21,10 +21,10 @@
      dock and folds back to it, so the padding is the list's: a closed box has none. */
   .alerts {
     position: absolute;
-    bottom: 112px;
+    bottom: 88px;
     left: 50%;
     z-index: 41;
-    width: min(920px, calc(100% - 24px));
+    width: min(972px, calc(100% - 24px));
     border: 1px solid var(--lm-line-2);
     border-radius: 10px;
     background: var(--lm-panel-2);

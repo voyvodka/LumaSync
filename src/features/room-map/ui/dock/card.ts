@@ -1,0 +1,148 @@
+import type { ReactNode } from "react";
+
+import type { StateTone } from "@/shared/ui/StateWord/StateWord";
+
+import type { DockOption } from "./DockPicker";
+
+/** How far a dragged height is taken to the stop beside it: the ceiling, or the piece under the light. */
+export const STOP_REACH_M = 0.04;
+
+export interface HeightStop {
+  /** The word on its button; `title` says it whole. */
+  label: string;
+  title: string;
+  at: number;
+  on: boolean;
+  onPress: () => void;
+}
+
+export interface HeightChange {
+  /** Dragged onto the stop rather than to a height of its own. */
+  stop: boolean;
+  /** One more step of a drag under way. */
+  held: boolean;
+  /** Typed whole: nothing is let go after it, so it is saved as it lands. */
+  typed: boolean;
+}
+
+interface FieldPlace {
+  key: string;
+  /** Names the value: over it, and to a screen reader. */
+  label: string;
+  /** Over the value where it says more than the name does ("Model · auto"). */
+  caption?: string;
+  hint?: string;
+  /** Columns of the bar: 40 px each with 8 px between, so every edge falls on one grid whatever the card. */
+  span: 1 | 2 | 3 | 4;
+  /** Columns where the window is narrow, and where it is wide. */
+  narrow?: 3;
+  wide?: 5;
+  /** 1 stays longest as the bar narrows; 3 is always under "More". */
+  rank: 1 | 2 | 3;
+  /** Shown together or not at all. */
+  pair?: string;
+}
+
+export interface NumberField extends FieldPlace {
+  kind: "number";
+  value: number | undefined;
+  placeholder?: string;
+  /** Empty is a value of its own: the default the placeholder shows. */
+  optional?: boolean;
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  decimals?: number;
+  normalize?: (value: number) => number;
+  unitSwitch?: { label: string; onPress: () => void };
+  disabled?: boolean;
+  testId?: string;
+  onCommit: (next: number | undefined, held?: boolean) => void;
+  onScrubEnd?: () => void;
+}
+
+export interface HeightField extends FieldPlace {
+  kind: "height";
+  /** Metres off the floor, where it stands now. */
+  value: number;
+  min: number;
+  max: number;
+  /** Set where the height is the app's own until one is given: clearing the field goes back to it. */
+  fallback?: { inUse: boolean; onRestore: () => void };
+  disabled?: boolean;
+  valueText?: string;
+  stop?: HeightStop;
+  onChange: (next: number, change: HeightChange) => void;
+  /** Let go after a drag. */
+  onRelease?: () => void;
+}
+
+export interface PickField extends FieldPlace {
+  kind: "pick";
+  value: string;
+  /** On the button where the option's own name is longer than it need be there. */
+  shown?: string;
+  options: readonly DockOption<string>[];
+  disabled?: boolean;
+  testId?: string;
+  onChange: (next: string) => void;
+}
+
+export interface NodeField extends FieldPlace {
+  kind: "node";
+  node: ReactNode;
+}
+
+export type Field = NumberField | HeightField | PickField | NodeField;
+
+export interface Verb {
+  key: string;
+  label: string;
+  /** Only for a verb in the bar; under "More" each is a word. */
+  icon?: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  pressed?: boolean;
+  title?: string;
+  onPress: () => void;
+}
+
+export interface Main {
+  label: string;
+  icon?: ReactNode;
+  /** Amber only where it is what to do next. */
+  accent?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+  title?: string;
+  testId?: string;
+  onPress?: () => void;
+  /** Opens a list instead. */
+  list?: { options: readonly DockOption<string>[]; onPick: (value: string) => void };
+}
+
+/** What a card shows, said once by the kind it is for; the bar and the height stick lay it out. */
+export interface Card {
+  id: string;
+  mark: ReactNode;
+  name: string;
+  /** Absent for a kind with no name of its own, and while it is locked. */
+  onRename?: (name: string) => void;
+  /** What it is or how it stands, over the name. `short` is for a narrow bar. */
+  status: { text: string; short?: string; tone?: StateTone; warn?: boolean; title?: string } | null;
+  /** With no values beside it, the name and the state take the width they need. */
+  roomy?: boolean;
+  /** What the main button would do, first under "More". */
+  note?: string;
+  main?: Main;
+  /** In the bar, most used first. */
+  quick: readonly Field[];
+  /** Under "More", always. */
+  more: readonly Field[];
+  verbs: readonly Verb[];
+  moreVerbs: readonly Verb[];
+}
+
+/** Each kind's card: built from the map, handed to whatever lays it out. */
+export type CardRender = (card: Card) => ReactNode;

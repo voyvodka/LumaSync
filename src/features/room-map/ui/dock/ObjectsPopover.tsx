@@ -99,7 +99,7 @@ export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, se
                         colour={colour}
                         disc
                         count={members.length}
-                        countLabel={t("roomMap:inspector.zoneChannelCount", { count: members.length })}
+                        countLabel={t("roomMap:view.lightCount", { count: members.length })}
                         current={activeHueZoneId === zone.id && selectedId === null}
                         onClick={(event) => onSelectZone(zone.id, event)}
                       />

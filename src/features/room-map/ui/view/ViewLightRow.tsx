@@ -1,4 +1,4 @@
-import { type CSSProperties, type MouseEvent, useRef } from "react";
+import { type CSSProperties, Fragment, type MouseEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
@@ -9,7 +9,7 @@ import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { HueAreaNote, type PaletteHueArea } from "../dock/HueAreaNote";
-import { Disc } from "../dock/InspectorParts";
+import { Disc } from "../dock/DockParts";
 import { DecorGlyph } from "../objects/DecorGlyph";
 import styles from "./ViewLightRow.module.css";
 import { useViewLightLabel } from "./viewLightLabel";
@@ -30,51 +30,46 @@ export interface ViewLightRowProps {
   onSelect: (id: string, event: MouseEvent<HTMLButtonElement>) => void;
 }
 
-/** The room's lights as one row of chips that scrolls sideways, then the strips and the screen
- *  with a hint beside them. One tab stop; the arrows walk the chips. */
+/** The room's lights in one row that scrolls sideways: the Hue lights, the house's own, then the
+ *  strips and the screen. One tab stop; the arrows walk the chips. */
 export function ViewLightRow({ lights, hue: hueArea, lit = null, onSelect }: ViewLightRowProps) {
   const { t } = useTranslation();
   const hue = lights.filter((light) => light.kind === "hue");
   const decor = lights.filter((light) => light.kind === "decor");
   const rest = lights.filter((light) => light.kind === "usb" || light.kind === "tv");
-  const { tileProps } = usePaletteKeys([[...hue, ...decor].map((light) => light.id), rest.map((light) => light.id)]);
+  const order = [...hue, ...decor, ...rest].map((light) => light.id);
+  const { tileProps } = usePaletteKeys([order]);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
-  const areaMissing = hueArea !== null && hueArea.state.kind !== "ready";
-  const more = useSideScroll(stripRef, [...hue, ...decor].map((light) => light.id).join(","), undefined);
+  const more = useSideScroll(stripRef, order.join(","), undefined);
+  // Said only to someone with Hue: without a bridge there is no area to be empty.
+  const without =
+    hue.length > 0 ? null : hueArea === null ? (
+      order.length === 0 ? <span className={styles.hint}>{t("roomMap:view.lights.empty")}</span> : null
+    ) : hueArea.state.kind === "ready" ? (
+      <span className={styles.hint}>{t("roomMap:view.lights.noHue")}</span>
+    ) : (
+      <HueAreaNote hue={hueArea} noteRef={noteRef} />
+    );
+  const groups = [hue, decor, rest].filter((group) => group.length > 0);
 
   return (
-    <div className={styles.page} role="toolbar" aria-label={t("roomMap:view.lights.label")} data-testid="view-lights">
-      <div ref={stripRef} className={cx(styles.row, styles.scroll)} data-more={more}>
-        {areaMissing && hue.length === 0 ? (
-          <HueAreaNote hue={hueArea} noteRef={noteRef} />
-        ) : hue.length === 0 && hueArea !== null ? (
-          // Said only to someone with Hue: without a bridge there is no area to be empty.
-          <span className={styles.hint}>{t("roomMap:view.lights.noHue")}</span>
-        ) : (
-          <>
-            {hue.map((light) => (
-              <Chip
-                key={light.id}
-                light={light}
-                lit={light.ghost ? null : lit}
-                {...tileProps(light.id)}
-                onClick={(event) => onSelect(light.id, event)}
-              />
-            ))}
-            {decor.length > 0 && <span className={styles.sep} aria-hidden="true" />}
-            {decor.map((light) => (
-              <Chip key={light.id} light={light} {...tileProps(light.id)} onClick={(event) => onSelect(light.id, event)} />
-            ))}
-          </>
-        )}
-      </div>
-      <div className={styles.row}>
-        {rest.map((light) => (
-          <Chip key={light.id} light={light} {...tileProps(light.id)} onClick={(event) => onSelect(light.id, event)} />
-        ))}
-        <span className={styles.hint}>{t("roomMap:view.lights.hint")}</span>
-      </div>
+    <div ref={stripRef} className={styles.row} data-more={more} role="toolbar" aria-label={t("roomMap:view.lights.label")} data-testid="view-lights">
+      {without}
+      {groups.map((group, i) => (
+        <Fragment key={group[0]!.kind}>
+          {(i > 0 || without) && <span className={styles.sep} aria-hidden="true" />}
+          {group.map((light) => (
+            <Chip
+              key={light.id}
+              light={light}
+              lit={light.kind === "hue" && !light.ghost ? lit : null}
+              {...tileProps(light.id)}
+              onClick={(event) => onSelect(light.id, event)}
+            />
+          ))}
+        </Fragment>
+      ))}
     </div>
   );
 }

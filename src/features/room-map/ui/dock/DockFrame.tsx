@@ -38,7 +38,7 @@ export function DockFrame({
   return (
     <section
       ref={dockRef}
-      className={cx(styles.dock, !rail && styles.single, glass && styles.glass)}
+      className={cx(styles.dock, glass && styles.glass)}
       style={GEOMETRY}
       aria-label={label}
       data-room-dock=""

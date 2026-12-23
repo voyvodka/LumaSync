@@ -4,9 +4,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import type { InspectorActions } from "../DockInspector";
 import { DOCK_HEIGHT_PX } from "../dockGeometry";
+import type { GroupSelection } from "../GroupCard";
 import { RoomDock, type RoomDockProps } from "../RoomDock";
+import { cardActions, cardSource, field, openMore } from "./renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -20,32 +21,8 @@ const config: RoomMapConfig = {
   ...DEFAULT_ROOM_MAP,
   furniture: [{ id: "sofa", type: "sofa", x: 1, y: 2, width: 2, height: 0.9, label: "Couch" }],
   usbStrips: [strip("a", 60), strip("b", 144)],
+  tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 },
 };
-
-function actions(): InspectorActions {
-  return {
-    onUpdateTvAnchor: vi.fn<InspectorActions["onUpdateTvAnchor"]>(),
-    onUpdateFurniture: vi.fn<InspectorActions["onUpdateFurniture"]>(),
-    onUpdateUsbStrip: vi.fn<InspectorActions["onUpdateUsbStrip"]>(),
-    onUpdateImageLayer: vi.fn<InspectorActions["onUpdateImageLayer"]>(),
-    onMoveObject: vi.fn<InspectorActions["onMoveObject"]>(),
-    onHueChannelHeightChange: vi.fn<InspectorActions["onHueChannelHeightChange"]>(),
-    onUpdateHueChannel: vi.fn<InspectorActions["onUpdateHueChannel"]>(),
-    onUpdateDecorLight: vi.fn<InspectorActions["onUpdateDecorLight"]>(),
-    onDecorLightHeightChange: vi.fn<InspectorActions["onDecorLightHeightChange"]>(),
-    onDriveDecorWithHue: vi.fn<InspectorActions["onDriveDecorWithHue"]>(),
-    onRename: vi.fn<InspectorActions["onRename"]>(),
-    onToggleLock: vi.fn<InspectorActions["onToggleLock"]>(),
-    onDuplicate: vi.fn<InspectorActions["onDuplicate"]>(),
-    onDelete: vi.fn<InspectorActions["onDelete"]>(),
-    onUpdateHueZone: vi.fn<InspectorActions["onUpdateHueZone"]>(),
-    onPreviewHueZone: vi.fn<InspectorActions["onPreviewHueZone"]>(() => false),
-    onPreviewHueChannel: vi.fn<InspectorActions["onPreviewHueChannel"]>(() => false),
-    onRenameHueZone: vi.fn<InspectorActions["onRenameHueZone"]>(),
-    onDeleteHueZone: vi.fn<InspectorActions["onDeleteHueZone"]>(),
-    onAssignChannelToZone: vi.fn<InspectorActions["onAssignChannelToZone"]>(),
-  };
-}
 
 const spies = {
   onFocusEditor: vi.fn<() => void>(),
@@ -61,32 +38,26 @@ function Harness({
   initial = null,
   initialZone = null,
   onSelectRef,
+  group = null,
 }: {
   initial?: string | null;
   initialZone?: string | null;
   onSelectRef?: { current: (id: string | null) => void };
+  group?: GroupSelection | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initial);
   if (onSelectRef) onSelectRef.current = setSelectedId;
-  const inspectorActions: InspectorActions = {
-    ...actions(),
+  const actions = {
+    ...cardActions(),
     // As the editor does: a copy comes selected, a deleted object leaves nothing selected.
     onDuplicate: () => setSelectedId("usb-b"),
     onDelete: () => setSelectedId(null),
   };
   const props: RoomDockProps = {
-    config,
-    zones: [],
+    ...cardSource({ config, actions, modelChoices: false }),
     selectedId,
     activeHueZoneId: initialZone,
-    channels: [],
-    areaChannels: [],
-    liveChannelIds: null,
-    stripStatus: () => ({ status: "unknown", port: null }),
-    hueBridgeStatus: "unknown",
-    modelChoices: false,
-    lampFamilies: new Map(),
-    actions: inspectorActions,
+    group,
     add: {
       hasTv: false,
       onAddFurniture: (type) => {
@@ -135,7 +106,7 @@ describe("RoomDock", () => {
     expect(dock().style.getPropertyValue("--room-dock-h")).toBe(`${DOCK_HEIGHT_PX}px`);
   });
 
-  it("shows what can be added with nothing selected, and the selection's inspector once there is one", () => {
+  it("shows what can be added with nothing selected, and the selection's card once there is one", () => {
     const select = { current: (_id: string | null) => {} };
     render(<Harness onSelectRef={select} />);
     expect(screen.getByRole("toolbar", { name: "roomMap:palette.label" })).toBeInTheDocument();
@@ -144,7 +115,7 @@ describe("RoomDock", () => {
   });
 
   // Without the `kind:id` remount, the LED field's typed text carried from one strip to the next.
-  it("starts a new strip's inspector afresh rather than carrying the last one's typing", () => {
+  it("starts a new strip's card afresh rather than carrying the last one's typing", () => {
     const select = { current: (_id: string | null) => {} };
     render(<Harness initial="usb-a" onSelectRef={select} />);
     const field = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" });
@@ -162,7 +133,7 @@ describe("RoomDock", () => {
     expect(spies.onFocusEditor).not.toHaveBeenCalled();
   });
 
-  it("lands a keyboard pick from the dock on the inspector's first field, without announcing it", async () => {
+  it("lands a keyboard pick from the dock on the card's first field, without announcing it", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByTestId("palette-add"));
     fireEvent.click(await screen.findByTestId("library-tab-furniture"));
@@ -186,7 +157,7 @@ describe("RoomDock", () => {
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
     const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: "roomMap:objectPanel.ledLabel {\"count\":\"144\"}" }), { detail: 0 });
-    expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.xLabel" })).toHaveFocus();
+    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
     expect(screen.getByRole("button", { name: "roomMap:dock.objects" })).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -227,8 +198,8 @@ describe("RoomDock", () => {
     expect(room).toHaveFocus();
   });
 
-  // The focused button goes with the inspector it was in; the keys must not be left with nowhere.
-  it("hands the keys back to the editor after a delete from the inspector", () => {
+  // The focused button goes with the card it was in; the keys must not be left with nowhere.
+  it("hands the keys back to the editor after a delete from the card", () => {
     render(<Harness initial="usb-a" />);
     const del = screen.getByRole("button", { name: "roomMap:objectPanel.delete" });
     act(() => del.focus());
@@ -249,12 +220,66 @@ describe("RoomDock", () => {
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
     const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: 'roomMap:objectPanel.ledLabel {"count":"60"}' }), { detail: 0 });
-    expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.xLabel" })).toHaveFocus();
+    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
   });
 
-  it("shows no inspector for a zone of another area, whose lights are not these", () => {
+  it("shows no card for a zone of another area, whose lights are not these", () => {
     render(<Harness initialZone="zone-elsewhere" />);
     expect(screen.getByRole("toolbar", { name: "roomMap:palette.label" })).toBeInTheDocument();
+  });
+
+  it("names each button of the rail, in words where there is room and always for a reader", () => {
+    render(<Harness />);
+    const objects = screen.getByTestId("dock-objects");
+    expect(objects).toHaveTextContent("roomMap:dock.objects");
+    expect(objects).toHaveAccessibleName("roomMap:dock.objects");
+    expect(objects).toHaveAttribute("title", "roomMap:dock.objects");
+  });
+
+  it("keeps the ✕ from the sheet under More: Escape there closes the sheet alone", () => {
+    render(<Harness initial="usb-a" />);
+    openMore();
+    fireEvent.keyDown(field("roomMap:inspector.xLabel").closest("[role=dialog]")!, { key: "Escape" });
+    expect(screen.getByTestId("dock-more")).toHaveAttribute("aria-expanded", "false");
+    expect(spies.onFocusEditor).not.toHaveBeenCalled();
+    expect(field("roomMap:inspector.usbLedCountLabel")).toBeInTheDocument();
+  });
+
+  describe("several selected", () => {
+    const group = (over: Partial<GroupSelection> = {}): GroupSelection => ({
+      names: ["Couch", "Armchair"],
+      removable: true,
+      holdsHue: false,
+      movesTogether: true,
+      onDelete: vi.fn<() => void>(),
+      ...over,
+    });
+
+    it("says how many and which, not the last one's values", () => {
+      render(<Harness initial="furniture-sofa" group={group()} />);
+      expect(screen.getByTestId("dock-card-name")).toHaveTextContent('roomMap:dock.groupSelected {"count":2}');
+      expect(screen.getByText("Couch, Armchair")).toBeInTheDocument();
+      expect(screen.getByText("roomMap:dock.groupHint")).toBeInTheDocument();
+      expect(screen.queryByRole("spinbutton")).toBeNull();
+      expect(screen.queryByTestId("dock-more")).toBeNull();
+    });
+
+    it("deletes them all, or says by being off that none of them can go", () => {
+      const all = group();
+      const { unmount } = render(<Harness initial="furniture-sofa" group={all} />);
+      fireEvent.click(screen.getByTestId("dock-delete-all"));
+      expect(all.onDelete).toHaveBeenCalledTimes(1);
+      unmount();
+      const none = group({ removable: false, holdsHue: true, movesTogether: false });
+      render(<Harness initial="furniture-sofa" group={none} />);
+      const button = screen.getByTestId("dock-delete-all");
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAttribute("title", "roomMap:dock.deleteAllHue");
+      fireEvent.click(button);
+      expect(none.onDelete).not.toHaveBeenCalled();
+      // Where only one is carried at a time, it does not promise the rest.
+      expect(screen.queryByText("roomMap:dock.groupHint")).toBeNull();
+    });
   });
 
   describe("the templates drawer", () => {

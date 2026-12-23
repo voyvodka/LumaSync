@@ -1,0 +1,106 @@
+import { type ReactNode, type Ref, useState } from "react";
+
+import { cx } from "@/shared/lib/cx";
+import { Callout, type CalloutAction, type CalloutTone } from "@/shared/ui/Callout/Callout";
+
+import styles from "./DockParts.module.css";
+
+/** A name that reads as text at rest and edits in place: Enter or leaving keeps it, Esc puts it
+ *  back, and an empty one returns to what it was. */
+export function NameField({
+  value: shown,
+  label,
+  first = false,
+  onCommit,
+}: {
+  value: string;
+  label: string;
+  /** Takes focus when the card opens from the keyboard. */
+  first?: boolean;
+  onCommit: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(shown);
+  const [editing, setEditing] = useState(false);
+  if (!editing && draft !== shown) setDraft(shown);
+
+  const commit = () => {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setDraft(shown);
+      return;
+    }
+    if (trimmed !== shown) onCommit(trimmed);
+  };
+
+  // The box and line arrive as the number fields' do: a tint, and an amber line opening from the middle.
+  return (
+    <span className={cx(styles.nameBox, editing && styles.nameEditing)}>
+    <input
+      type="text"
+      className={styles.name}
+      aria-label={label}
+      title={shown}
+      value={draft}
+      spellCheck={false}
+      data-dock-first={first || undefined}
+      onFocus={(e) => {
+        setEditing(true);
+        // Typing replaces the name, as it replaces a number.
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        setEditing(true);
+        setDraft(e.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        } else if (e.key === "Escape") {
+          setDraft(shown);
+          setEditing(false);
+        }
+      }}
+    />
+    </span>
+  );
+}
+
+/** A Hue light or zone as a disc: a light drawn as the plan draws it, a zone filled with its colour,
+ *  and a light the bridge no longer reports as a dashed ring. */
+export function Disc({ fill, ring, ghost = false, children }: { fill?: string; ring?: string; ghost?: boolean; children?: ReactNode }) {
+  return (
+    <span
+      className={cx(styles.disc, ghost && styles.discGhost)}
+      style={{ background: ghost ? undefined : fill, boxShadow: ring ? `0 0 0 2px ${ring}` : undefined }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** A one-line note in a row: the short word on the line, the full sentence as its tooltip. */
+export function Note({
+  tone,
+  title,
+  action,
+  ref,
+  children,
+}: {
+  tone: CalloutTone;
+  title?: string;
+  action?: CalloutAction;
+  ref?: Ref<HTMLSpanElement>;
+  children: ReactNode;
+}) {
+  return (
+    <span ref={ref} className={styles.note} title={title}>
+      <Callout tone={tone} announce={false} action={action} className={styles.noteCallout}>
+        {children}
+      </Callout>
+    </span>
+  );
+}
