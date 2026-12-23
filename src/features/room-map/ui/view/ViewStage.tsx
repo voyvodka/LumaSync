@@ -130,6 +130,7 @@ export function ViewStage({
         onPick={handlePick}
         onHover={handleHover}
         onFail={onFail}
+        morphKey={doc.roomSeq}
       />
       {hovered && (
         <HoverChip

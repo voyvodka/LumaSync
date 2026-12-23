@@ -63,6 +63,7 @@ vi.mock("../../state/useSavedStrips", () => {
 // Mutable so a test can start the editor in its loading state and flip it.
 const persistState = vi.hoisted(() => ({
   loading: false,
+  roomSeq: 0,
   configOverride: {} as Record<string, unknown>,
   config: null as RoomMapConfig | null,
   apply: vi.fn(),
@@ -113,6 +114,13 @@ vi.mock("../../state/useRoomMapState", async () => {
       persistState.config = config as unknown as RoomMapConfig;
       return {
         config,
+        roomId: "room-1",
+        roomSeq: persistState.roomSeq,
+        layouts: null,
+        changeRoom: vi.fn(),
+        editLayouts: vi.fn(),
+        roomBusy: false,
+        roomFailed: false,
         selectedId,
         activeHueZoneId,
         apply: persistState.apply,
@@ -268,6 +276,7 @@ const room3d = vi.hoisted(() => ({
   fail: null as ((error: unknown) => void) | null,
   camera: undefined as { kind: string } | undefined,
   config: null as Record<string, unknown> | null,
+  morphKey: undefined as number | undefined,
   zones: null as { active: string | null; others: readonly string[] } | null | undefined,
   hover: null as ((objectId: string | null, x: number, y: number) => void) | null,
 }));
@@ -280,7 +289,9 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand,
     zones,
     onHover,
+    morphKey,
   }: {
+    morphKey?: number;
     onHover?: (objectId: string | null, x: number, y: number) => void;
     zones?: { active: string | null; others: readonly string[] } | null;
     config: Record<string, unknown>;
@@ -289,6 +300,7 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand?: { kind: string };
   }) => {
     room3d.config = config;
+    room3d.morphKey = morphKey;
     room3d.pick = onPick ?? null;
     room3d.camera = cameraCommand;
     room3d.fail = onFail;
@@ -916,6 +928,41 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     view.rerender(<RoomMapSurface />);
     await act(async () => {});
     expect([canvas.dataset.panX, canvas.dataset.panY]).toEqual(pan);
+    persistState.configOverride = {};
+  });
+
+  it("drops the template on show and fits the plan as another room opens", async () => {
+    const view = await openEdit();
+    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => view.getByTestId("preview-template").click());
+    const stage = view.getByTestId("room-map-stage");
+    expect(stage).toHaveAttribute("data-previewing");
+    persistState.roomSeq = 1;
+    persistState.configOverride = { dimensions: { widthMeters: 9, depthMeters: 7 } };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(stage).not.toHaveAttribute("data-previewing");
+    const canvas = view.getByTestId("room-map-canvas");
+    const pan = [canvas.dataset.panX, canvas.dataset.panY];
+    // Already fitted: the fit key finds nothing to move.
+    await act(async () => fireEvent.keyDown(view.container.querySelector(".lm-room-editor")!, { key: "0", code: "Digit0", ctrlKey: true }));
+    expect(Number(canvas.dataset.panX)).toBeCloseTo(Number(pan[0]), 0);
+    persistState.roomSeq = 0;
+    persistState.configOverride = {};
+  });
+
+  it("morphs the 3D room as another one opens, and not for an edit", async () => {
+    const view = await openEdit();
+    const before = room3d.morphKey;
+    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).toBe(before);
+    persistState.roomSeq = 1;
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).not.toBe(before);
+    persistState.roomSeq = 0;
     persistState.configOverride = {};
   });
 

@@ -3,14 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import { roomAwareStatus } from "../model/roomAware";
-import { applyRoomTemplate, isRoomMapEmpty } from "../model/roomTemplate";
+import { applyRoomTemplate, holdsNothing, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
 import { useRoomNotice } from "../state/useRoomNotice";
@@ -103,10 +103,17 @@ export function RoomMapSurface({
   // The first face appears as the map opens; a switch brings its chrome in, a return from the
   // templates the whole face.
   const [arrival, setArrival] = useState<"chrome" | "whole" | null>(null);
-  // A blank room on an untouched map changes nothing, so no history says that it was picked.
-  const [picked, setPicked] = useState(false);
   // Edit opened from the light card takes the keys, or they would fall to the page with the card.
   const [editTakesFocus, setEditTakesFocus] = useState(false);
+  // As with a template pick: a blank room has nothing to look at, so it opens where it is drawn.
+  const [seenRoom, setSeenRoom] = useState(doc.roomSeq);
+  if (seenRoom !== doc.roomSeq) {
+    setSeenRoom(doc.roomSeq);
+    if (face !== ROOM_FACES.EDIT && holdsNothing(config)) {
+      setArrival("chrome");
+      setFace(ROOM_FACES.EDIT);
+    }
+  }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
   const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
 
@@ -164,11 +171,10 @@ export function RoomMapSurface({
     (template: RoomMapConfig) => {
       const next = applyRoomTemplate(config, template);
       replace(next);
-      setPicked(true);
       setArrival("whole");
       setEditTakesFocus(true);
       // A blank room has nothing to look at: it opens where it is drawn.
-      if (isRoomMapEmpty(next)) setFace(ROOM_FACES.EDIT);
+      if (holdsNothing(next)) setFace(ROOM_FACES.EDIT);
     },
     [config, replace],
   );
@@ -193,7 +199,9 @@ export function RoomMapSurface({
 
   // An empty map with no edit history opens on the templates, in either face. Undo back past a
   // template keeps the editor: its Redo is the way back, and the picker had none.
-  if (isRoomMapEmpty(config) && !picked && !doc.canUndo && !doc.canRedo) {
+  // Nor is a blank room picked by hand, which its mark says for good, or one among others: the page would
+  // take the way to the other rooms with it.
+  if (isRoomMapEmpty(config) && !resolveLaidOut(config) && !doc.canUndo && !doc.canRedo && !doc.rooms.kept) {
     return (
       // The line the map was read under stays until the templates are in.
       <Suspense fallback={waiting}>

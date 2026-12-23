@@ -219,11 +219,20 @@ export function RoomMapEditor({
     hueBridgeConfigured,
     visibleHueChannels,
     scopedConfig: docScopedConfig,
+    roomSeq,
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
   const [morphKey, setMorphKey] = useState(0);
+  const [seenRoom, setSeenRoom] = useState(roomSeq);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; targetId: string } | null>(null);
+  // Another room opened: a template previewed over the last one, or a menu on its piece, goes with it.
+  if (seenRoom !== roomSeq) {
+    setSeenRoom(roomSeq);
+    setTemplate(null);
+    setContextMenu(null);
+  }
   const preview = useMemo(() => template && applyRoomTemplate(docConfig, template), [template, docConfig]);
   const config = preview ?? docConfig;
   const scopedConfig = useMemo(
@@ -234,7 +243,6 @@ export function RoomMapEditor({
   const selectedId = preview ? null : docSelectedId;
   const { areaChannels, channelsStatus, isLoadingChannels, liveChannelIds, refreshChannels } = doc.hue;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; targetId: string } | null>(null);
   const [stage, setStageState] = useState<EditStage>(room3d ? lastStage : EDIT_STAGES.PLAN);
   // The stage the editor opens on is there at once; only a switch fades one in.
   const [stageSwitched, setStageSwitched] = useState(false);
@@ -406,6 +414,16 @@ export function RoomMapEditor({
     }
     fitToView(24);
   }, [preview, config.dimensions.widthMeters, config.dimensions.depthMeters]);
+
+  // The plan was left where the last room was looked at.
+  const fittedRoom = useRef(roomSeq);
+  useEffect(() => {
+    if (fittedRoom.current === roomSeq) return;
+    fittedRoom.current = roomSeq;
+    planView.current = null;
+    followTemplate.current = false;
+    fitToView(24);
+  }, [roomSeq, fitToView]);
 
   const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
 
@@ -987,7 +1005,8 @@ export function RoomMapEditor({
             onFail={(failure) => onRoomFail?.(failure)}
             dropRef={roomDropRef}
             onSpot={reportSpot}
-            morphKey={morphKey}
+            // Both only grow, so the sum moves when either does.
+            morphKey={morphKey + roomSeq}
           />
         ) : (
           <RoomMapCanvas

@@ -18,7 +18,7 @@ export interface RoomEntry {
 }
 
 export interface UseRoomsReturn {
-  /** The file keeps rooms. False for a map from before them, or one never copied, named or added to. */
+  /** There is more than one room. */
   kept: boolean;
   rooms: RoomEntry[];
   activeId: string;
@@ -90,7 +90,7 @@ export function useRooms(
 
   const openName = rooms.find((room) => room.id === roomId)?.name ?? "";
   return {
-    kept: layouts !== null,
+    kept: rooms.length > 1,
     rooms,
     activeId: roomId,
     busy: roomBusy,
