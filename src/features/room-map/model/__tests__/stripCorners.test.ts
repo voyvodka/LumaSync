@@ -2,16 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_STRIP_CORNERS, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { addStripCorner, ledsPerLeg, pointAlongStrip, removeStripCorner, stripLegs } from "../stripCorners";
+import { addStripCorner, ledsPerLeg, removeStripCorner, stripLegs } from "../stripCorners";
 
 const strip = (s: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId: "s", ledCount: 60, startX: 0, startY: 0, endX: 2, endY: 0, ...s });
 const ell = strip({ endX: 1, endY: 1, corners: [{ x: 1, y: 0 }] });
 
-describe("stripLegs / pointAlongStrip", () => {
+describe("stripLegs", () => {
   it("walks the run through its corners", () => {
     expect(stripLegs(ell).map((l) => l.length)).toEqual([1, 1]);
-    expect(pointAlongStrip(ell, 1.5)).toEqual({ x: 1, y: 0.5 });
-    expect(pointAlongStrip(ell, 9)).toEqual({ x: 1, y: 1 });
   });
 });
 

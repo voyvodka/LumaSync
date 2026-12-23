@@ -1,6 +1,9 @@
-import { type RoomCorner, type RoomDimensions, resolveRoomFootprint } from "@/shared/contracts/roomMap";
+import { type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
 
-import type { FootprintSide } from "./roomFootprint";
+import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { type FootprintSide, resizeFootprint } from "./roomFootprint";
+import { moveStructures } from "./roomStructures";
+import { cubeZones } from "./zoneCube";
 
 /** The smallest and largest a room's side can be: a cupboard and a hall. */
 export const ROOM_SIDE_MIN_M = 1;
@@ -45,4 +48,51 @@ export function resizeRoomFromSide(
   });
   const resolved = resolveRoomFootprint({ dimensions, footprint: moved });
   return resolved.length === corners.length ? { dimensions, footprint: resolved, shift } : null;
+}
+
+/** Everything in the room moved by (`dxM`, `dyM`) metres, as a patch. Hue channels and zones live
+ *  in the bridge's [-1, 1] cube, which spans the room, so they follow its size without a shift; a
+ *  zone is then made a cube in metres again, its lights kept where they are on the bridge. Image
+ *  layers are placed in canvas pixels, so their shift needs `pxPerMeter`. */
+export function shiftedContents(
+  from: RoomMapConfig,
+  dxM: number,
+  dyM: number,
+  to: Pick<RoomMapConfig, "dimensions" | "footprint">,
+  pxPerMeter: number,
+): Partial<RoomMapConfig> {
+  const patch: Partial<RoomMapConfig> = {};
+  // A wall pulled in past a piece pushes it along; Rust refuses a TV outside the room.
+  const room = roomBoxOf(to);
+  if (from.tvAnchor) patch.tvAnchor = keepPlacedInside({ ...from.tvAnchor, x: from.tvAnchor.x + dxM, y: from.tvAnchor.y + dyM }, room);
+  if (from.furniture.length > 0) patch.furniture = from.furniture.map((f) => keepPlacedInside({ ...f, x: f.x + dxM, y: f.y + dyM }, room));
+  if (from.usbStrips.length > 0) {
+    patch.usbStrips = from.usbStrips.map((s) => keepStripInside(translateStrip(s, dxM, dyM), room));
+  }
+  if (from.imageLayers.length > 0) {
+    patch.imageLayers = from.imageLayers.map((l) => ({ ...l, offsetX: l.offsetX + dxM * pxPerMeter, offsetY: l.offsetY + dyM * pxPerMeter }));
+  }
+  const structures = moveStructures(from.structures, { x: dxM, y: dyM }, from, to);
+  if (structures && structures.length > 0) patch.structures = structures as typeof from.structures;
+  const cubed = cubeZones({ zones: from.zones, hueChannels: from.hueChannels, dimensions: to.dimensions }, from.dimensions);
+  if (cubed.zones !== from.zones) Object.assign(patch, { zones: cubed.zones, hueChannels: cubed.hueChannels });
+  return patch;
+}
+
+/** The patch for the room's size typed in the dock: everything keeps its place from the room's middle. */
+export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> {
+  const { widthMeters: savedWidth, depthMeters: savedDepth } = config.dimensions;
+
+  // Shift all objects so they keep their position relative to room center
+  const dxM = (d.widthMeters - savedWidth) / 2;
+  const dyM = (d.depthMeters - savedDepth) / 2;
+
+  // A height-only change leaves the outline as it is stored.
+  const footprint =
+    config.footprint !== undefined && (d.widthMeters !== savedWidth || d.depthMeters !== savedDepth)
+      ? resizeFootprint(config.footprint, config.dimensions, d)
+      : config.footprint;
+  const patch: Partial<RoomMapConfig> = { dimensions: d, ...shiftedContents(config, dxM, dyM, { dimensions: d, footprint }, pxPerMeter) };
+  if (footprint !== config.footprint) patch.footprint = footprint;
+  return patch;
 }

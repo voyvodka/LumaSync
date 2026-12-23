@@ -9,7 +9,7 @@ import { DecimalField } from "../DecimalField";
 import { DecorDrivePicker } from "../dock/DecorDrivePicker";
 import { DockPicker } from "../dock/DockPicker";
 import { DockSlider } from "../dock/DockSlider";
-import { Actions, FieldRow, InspectorRows, Mark, Meta, NameField, RowLink, Status } from "../dock/InspectorParts";
+import { Actions, FieldRow, InspectorRows, LinkSlot, Mark, Meta, NameField, RowLink, Status } from "../dock/InspectorParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { DecorGlyph } from "./DecorGlyph";
 import { GlyphHeight } from "./fieldGlyphs";
@@ -115,11 +115,11 @@ export function DecorLightInspector({
             ariaValueText={t("roomMap:inspector.hueHeightReadout", { metres: metres(height) })}
             readout={t("roomMap:inspector.hueHeightReadout", { metres: metres(height) })}
           />
-          {hangsAt !== null && !locked && (
-            // Its room is kept while it is hung, so the slider does not narrow under a drag that unhangs it.
-            <span style={hung ? { visibility: "hidden" } : undefined} inert={hung}>
-              <RowLink onClick={() => onHeightChange(undefined)}>{t("roomMap:inspector.hueHang")}</RowLink>
-            </span>
+          {hangsAt !== null && (
+            // Held while empty, so the slider does not narrow under a drag that unhangs it.
+            <LinkSlot>
+              {!hung && !locked && <RowLink onClick={() => onHeightChange(undefined)}>{t("roomMap:inspector.hueHang")}</RowLink>}
+            </LinkSlot>
           )}
           <FieldRow>
             <DockPicker<DecorLightFixture>

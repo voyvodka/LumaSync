@@ -4,7 +4,6 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import {
   computeSnap,
   getObjectRects,
-  SNAP_THRESHOLD_M,
   type ObjectRect,
 } from "../snapGeometry";
 
@@ -80,13 +79,14 @@ describe("getObjectRects", () => {
 });
 
 describe("computeSnap", () => {
+  const THRESHOLD_M = 0.08;
   const dragging: ObjectRect = { id: "d", x: 1, y: 1, w: 2, h: 1 };
 
   it("returns no snap when every candidate is beyond the threshold", () => {
     const result = computeSnap(
       dragging,
       [{ id: "o", x: 5, y: 5, w: 1, h: 1 }],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result).toEqual({ snapX: null, snapY: null, guides: [], hold: {} });
@@ -97,7 +97,7 @@ describe("computeSnap", () => {
     const result = computeSnap(
       dragging,
       [{ id: "o", x: 1.05, y: 9, w: 5, h: 1 }],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result.snapX).toBeCloseTo(1.05);
@@ -109,7 +109,7 @@ describe("computeSnap", () => {
     const result = computeSnap(
       dragging,
       [{ id: "o", x: 0, y: 9, w: 0.97, h: 1 }],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result.snapX).toBeCloseTo(0.97);
@@ -121,7 +121,7 @@ describe("computeSnap", () => {
     const result = computeSnap(
       dragging,
       [{ id: "o", x: 1.52, y: 1.27, w: 1, h: 0.5 }],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result.snapX).toBeCloseTo(1.02);
@@ -137,7 +137,7 @@ describe("computeSnap", () => {
         { id: "far", x: 1.07, y: 9, w: 1, h: 1 },
         { id: "near", x: 1.01, y: 9, w: 1, h: 1 },
       ],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result.snapX).toBeCloseTo(1.01);
@@ -150,7 +150,7 @@ describe("computeSnap", () => {
     const result = computeSnap(
       dragging,
       [{ id: "o", x: 1.02, y: 1.02, w: 5, h: 5 }],
-      SNAP_THRESHOLD_M,
+      THRESHOLD_M,
     );
 
     expect(result.guides).toEqual([
@@ -170,7 +170,7 @@ describe("computeSnap", () => {
 
   it("snaps to the zero-size origin rect like any other candidate", () => {
     const origin: ObjectRect = { id: "__origin", x: 3, y: 2, w: 0, h: 0 };
-    const result = computeSnap({ id: "d", x: 2.97, y: 9, w: 1, h: 1 }, [origin], SNAP_THRESHOLD_M);
+    const result = computeSnap({ id: "d", x: 2.97, y: 9, w: 1, h: 1 }, [origin], THRESHOLD_M);
 
     expect(result.snapX).toBeCloseTo(3);
     expect(result.guides).toContainEqual(expect.objectContaining({ axis: "x", position: 3, kind: "centre" }));
