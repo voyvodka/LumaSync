@@ -242,8 +242,12 @@ admin overrides it — which happened once, with a stale `typecheck` context. `E
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
 must never take one of those four names.
 
-**CI splits by what actually varies per platform.** `check:all`, `bun run test` and `cargo audit`
-run on Linux only; three OSes would add minutes and no signal. `cargo fmt`, `clippy -D warnings`
+**CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
+`check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
+the Ubuntu build job runs the second with `cargo audit`. Three OSes would add minutes and no signal.
+The frontend half has a job of its own because it was three of the Ubuntu job's eight minutes, which
+made that job the one a PR waited for. A new check that needs no Rust build goes into
+`check:frontend`, and so reaches CI, the pre-push hook and the release at once. `cargo fmt`, `clippy -D warnings`
 and `cargo test` run on all three and are *not* part of `check:all`, so a green `check:all` on a
 Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superseded run and never a
 run on `main`: PRs may merge without being up to date, so that run is the first to see two of them

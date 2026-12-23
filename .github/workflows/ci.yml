@@ -34,6 +34,32 @@ permissions:
   contents: read
 
 jobs:
+  # Everything that reads the same files on every system and needs no Rust build.
+  # The name is a status context meant for branch protection: keep it. See
+  # docs/architecture/build-and-release.md, "CI splits by what actually varies".
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Types, lint, contracts, translations and budgets
+        run: bun run check:frontend
+
+      - name: Run frontend tests
+        run: bun run test
+
   verify:
     name: Build and Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -87,13 +113,10 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: TypeScript type check and shell contracts (Linux only)
+      # The other half of check:all; the `frontend` job runs check:frontend.
+      - name: Rust check (Linux only)
         if: runner.os == 'Linux'
-        run: bun run check:all
-
-      - name: Run frontend tests (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run test
+        run: bun run check:rust
 
       - name: Rust fmt check
         working-directory: src-tauri
@@ -134,7 +157,7 @@ jobs:
         run: bash scripts/verify/macos-swift-runtime.sh src-tauri/target/debug/lumasync
 
       - name: Dev mock absent from the built frontend
-        # check:all proves the structure; this reads the dist/ the build above embedded. The
+        # check:frontend proves the structure; this reads the dist/ the build above embedded. The
         # frontend is the same on every OS, and the script builds paths POSIX-style.
         if: runner.os != 'Windows'
         run: node scripts/verify/mock-not-shipped.mjs --dist

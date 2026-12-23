@@ -24,8 +24,7 @@ so a red run does not block a merge, and it proves only what a macOS runner show
 Windows are still unverified by this layer. **Treat anything this layer asserts on a platform it did
 not just run on as unverified until you have run it yourself.**
 
-Vitest runs on the Linux runner only (`ci.yml` gates `check:all` and `bun run test` on
-`runner.os == 'Linux'`), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
+Vitest runs on the Linux runner only (`ci.yml`'s `Frontend checks` job), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
 regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the e2e
 job. The IPC tests have their own blind spots: `MockRuntime::available_monitors` is
 `unimplemented!()`, so nothing reaching `list_displays` or `open_display_overlay` can run there, nor
