@@ -321,7 +321,7 @@ function IdentifySteps({ identify }: { identify: ReturnType<typeof useColorOrder
   if (identify.state.step !== "idle" && identify.state !== shown) setShown(identify.state);
   const stepKey = shown.step === "probe" ? `probe-${shown.slot}` : shown.step;
   return (
-    <StageSwap stageKey={stepKey} order={STEP_ORDER.indexOf(stepKey)} className={styles.steps}>
+    <StageSwap stageKey={stepKey} order={STEP_ORDER.indexOf(stepKey)}>
       <IdentifyStep identify={identify} state={shown} stepKey={stepKey} />
     </StageSwap>
   );
