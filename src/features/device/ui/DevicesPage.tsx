@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type {
-  HueChannelPlacementOverride,
-  HueRuntimeTriggerSource,
-} from "@/shared/contracts/hue";
-import { DEFAULT_ROOM_MAP, hueChannelsForArea, mergeHueChannels } from "@/shared/contracts/roomMap";
-import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { HueRuntimeTriggerSource } from "@/shared/contracts/hue";
 import { shellStore } from "@/features/persistence/shellStore";
 import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
+import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
 import { HuePage } from "@/features/hue/ui/HuePage";
-import { useTransientFlag } from "@/shared/lib/useTransientFlag";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
@@ -101,35 +96,8 @@ export function DevicesPage({
   const wled = useActiveWledSink({ onUserConnected: onWledConnected });
   const { activeWledIp } = wled;
 
-  // -------------------------------------------------------------------------
-  // Channel placement persistence
-  // -------------------------------------------------------------------------
-
-  const [channelPlacements, setChannelPlacements] = useState<HueChannelPlacement[]>([]);
-  const [syncedPositions, setSyncedPositions] = useState<HueChannelPlacementOverride[] | undefined>();
-  const [hueZones, setHueZones] = useState<HueZone[]>([]);
+  const huePlacements = useHuePlacements(selectedAreaId);
   const [hueOffBehavior, chooseHueOffBehavior] = useHueOffBehavior();
-  const hueChannelPersistError = useTransientFlag();
-
-  // Load placements from shellStore on mount and when selectedAreaId changes
-  useEffect(() => {
-    let cancelled = false;
-    shellStore
-      .load()
-      .then((state) => {
-        if (cancelled) return;
-        const stored = state.roomMap?.hueChannels ?? [];
-        setChannelPlacements(selectedAreaId ? hueChannelsForArea(stored, selectedAreaId) : stored);
-        setSyncedPositions(
-          selectedAreaId ? state.hueBridgeSyncedPositions?.[selectedAreaId] : undefined,
-        );
-        setHueZones(state.roomMap?.zones ?? []);
-      })
-      .catch((error: unknown) => {
-        console.error("[LumaSync] Devices: loading room-map placements failed:", error);
-      });
-    return () => { cancelled = true; };
-  }, [selectedAreaId]);
 
   // -------------------------------------------------------------------------
   // The rail: one row per device
@@ -229,53 +197,6 @@ export function DevicesPage({
     const main = mainScrollRef.current;
     if (main) main.scrollTop = 0;
   }, [activeId]);
-  const handlePositionChange = useCallback(async (updated: HueChannelPlacement[]) => {
-    // Stamped here rather than in the panel: the panel is handed one area's
-    // channels and has no reason to know which, but the merge cannot tell two
-    // areas' channel 0 apart without it.
-    const scoped = selectedAreaId
-      ? updated.map((p) => ({ ...p, entertainmentAreaId: selectedAreaId }))
-      : updated;
-    setChannelPlacements(scoped);
-    try {
-      // Through `update`, not load-then-save: a save replaces the whole
-      // `roomMap` key, so a USB strip or LED count written between the read
-      // and the save would be reverted.
-      await shellStore.update((current) => {
-        const roomMap: RoomMapConfig = {
-          ...(current.roomMap ?? DEFAULT_ROOM_MAP),
-          hueChannels: mergeHueChannels(current.roomMap?.hueChannels ?? [], scoped),
-        };
-        return { roomMap };
-      });
-      hueChannelPersistError.clear();
-    } catch (e) {
-      console.error("[LumaSync] handlePositionChange failed", e);
-      hueChannelPersistError.raise();
-    }
-  }, [hueChannelPersistError, selectedAreaId]);
-
-  /** Recorded per area: two areas' arrangements are pushed independently, and a
-   *  single snapshot would report one of them wrong. */
-  const handleSyncedPositionsChange = useCallback(
-    async (snapshot: HueChannelPlacementOverride[]) => {
-      if (!selectedAreaId) return;
-      const areaId = selectedAreaId;
-      setSyncedPositions(snapshot);
-      try {
-        await shellStore.update((current) => ({
-          hueBridgeSyncedPositions: {
-            ...(current.hueBridgeSyncedPositions ?? {}),
-            [areaId]: snapshot,
-          },
-        }));
-      } catch (e) {
-        console.error("[LumaSync] handleSyncedPositionsChange failed", e);
-      }
-    },
-    [selectedAreaId],
-  );
-
   if (arriving !== null && entries !== null) {
     const landed = entries.find(
       (entry) =>
@@ -438,13 +359,8 @@ export function DevicesPage({
           isActive={showsHue}
           hue={hue}
           foundBridge={activeEntry?.kind === "bridge" ? activeEntry.bridge : null}
-          channelPlacements={channelPlacements}
-          onPositionChange={handlePositionChange}
-          syncedPositions={syncedPositions}
-          onSyncedPositionsChange={handleSyncedPositionsChange}
+          {...huePlacements}
           onNavigateToRoomMap={onNavigateToRoomMap}
-          persistError={hueChannelPersistError.active}
-          zones={hueZones}
           onStopHue={onStopHueOutput}
           offBehavior={hueOffBehavior}
           onOffBehaviorChange={chooseHueOffBehavior}
