@@ -726,7 +726,34 @@ pub(crate) mod test_helpers {
 
     use super::super::frame::{HueAreaChannel, HueColorSender, HueColorUpdate, HueScreenRegion};
     use super::super::sender::{new_shutdown_signal, DeactivateToken};
-    use super::{HueActiveStreamContext, HueRuntimeGateEvidence};
+    use super::{HueActiveStreamContext, HueRuntimeGateEvidence, StartHueStreamRequest};
+    use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
+    use crate::commands::status::CommandStatus;
+
+    pub(crate) fn stream_request(bridge_ip: &str, area_id: &str) -> StartHueStreamRequest {
+        StartHueStreamRequest {
+            bridge_ip: bridge_ip.to_string(),
+            username: "app-key".to_string(),
+            client_key: String::new(),
+            area_id: area_id.to_string(),
+            trigger_source: None,
+            channel_placements: None,
+        }
+    }
+
+    pub(crate) fn readiness(
+        code: &str,
+        ready: bool,
+        reasons: &[&str],
+    ) -> HueStreamReadinessResponse {
+        HueStreamReadinessResponse {
+            status: CommandStatus::new(code, "", None),
+            readiness: HueStreamReadiness {
+                ready,
+                reasons: reasons.iter().map(|reason| reason.to_string()).collect(),
+            },
+        }
+    }
 
     pub(crate) fn strict_gate_ready() -> HueRuntimeGateEvidence {
         HueRuntimeGateEvidence {

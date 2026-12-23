@@ -1235,7 +1235,9 @@ pub fn simulate_hue_fault() -> CommandStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::super::state_store::test_helpers::dummy_active_stream_context;
+    use super::super::state_store::test_helpers::{
+        dummy_active_stream_context, readiness, stream_request,
+    };
     use super::*;
 
     fn channel(index: usize) -> HueAreaChannelInfo {
@@ -1252,29 +1254,7 @@ mod tests {
     }
 
     fn request() -> StartHueStreamRequest {
-        StartHueStreamRequest {
-            bridge_ip: "192.168.1.180".to_string(),
-            username: "app-key".to_string(),
-            client_key: String::new(),
-            area_id: "area-1".to_string(),
-            trigger_source: None,
-            channel_placements: None,
-        }
-    }
-
-    fn readiness(code: &str, ready: bool, reasons: &[&str]) -> HueStreamReadinessResponse {
-        use super::super::super::hue_onboarding::HueStreamReadiness;
-        HueStreamReadinessResponse {
-            status: CommandStatus {
-                code: code.to_string(),
-                message: String::new(),
-                details: None,
-            },
-            readiness: HueStreamReadiness {
-                ready,
-                reasons: reasons.iter().map(|r| r.to_string()).collect(),
-            },
-        }
+        stream_request("192.168.1.180", "area-1")
     }
 
     /// The three reasons a start can be refused must reach the state machine
@@ -1439,7 +1419,7 @@ mod light_restore_flow {
     };
     use super::super::retry::start_with_evidence;
     use super::super::sender::{new_shutdown_signal, signal_shutdown_complete, DeactivateToken};
-    use super::super::state_store::test_helpers::strict_gate_ready;
+    use super::super::state_store::test_helpers::{readiness, stream_request, strict_gate_ready};
     use super::super::test_bridge::{light_json, FakeHue, Reply, TestBridge};
     use super::*;
 
@@ -1447,14 +1427,7 @@ mod light_restore_flow {
     const STOP_PUT: &str = "/clip/v2/resource/entertainment_configuration/";
 
     fn request(hue: &FakeHue, area_id: &str) -> StartHueStreamRequest {
-        StartHueStreamRequest {
-            bridge_ip: hue.bridge.authority.clone(),
-            username: "app-key".to_string(),
-            client_key: String::new(),
-            area_id: area_id.to_string(),
-            trigger_source: None,
-            channel_placements: None,
-        }
+        stream_request(&hue.bridge.authority, area_id)
     }
 
     /// Stands in for `build_hue_sender`: a thread that drains frames and
@@ -2122,13 +2095,7 @@ mod light_restore_flow {
     // ── a stop or a quit landing while a start reads readiness ───────────
 
     fn ready() -> HueStreamReadinessResponse {
-        HueStreamReadinessResponse {
-            status: CommandStatus::new("HUE_STREAM_READY", "", None),
-            readiness: crate::commands::hue_onboarding::HueStreamReadiness {
-                ready: true,
-                reasons: Vec::new(),
-            },
-        }
+        readiness("HUE_STREAM_READY", true, &[])
     }
 
     /// Off pressed while the card's Start Again reads readiness. The restart

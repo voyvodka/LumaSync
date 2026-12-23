@@ -727,47 +727,38 @@ mod tests {
     use super::super::frame::{HueColorSender, HueScreenRegion};
     use super::super::retry::start_with_evidence;
     use super::super::sender::new_shutdown_signal;
-    use super::super::state_store::test_helpers::strict_gate_ready;
+    use super::super::state_store::test_helpers::{readiness, stream_request, strict_gate_ready};
     use super::super::state_store::HueRuntimeStateStore;
     use super::super::test_bridge::{Reply, TestBridge};
 
     fn test_request() -> StartHueStreamRequest {
         StartHueStreamRequest {
-            bridge_ip: "192.168.1.2".to_string(),
             username: "hue-user".to_string(),
-            client_key: String::new(),
-            area_id: "living-room".to_string(),
             trigger_source: Some(HueRuntimeTriggerSource::ModeControl),
-            channel_placements: None,
+            ..stream_request("192.168.1.2", "living-room")
         }
     }
 
-    fn readiness(code: &str, reasons: &[&str]) -> HueStreamReadinessResponse {
-        HueStreamReadinessResponse {
-            status: crate::commands::status::CommandStatus::new(code, "not ready", None),
-            readiness: super::super::super::hue_onboarding::HueStreamReadiness {
-                ready: false,
-                reasons: reasons.iter().map(|r| r.to_string()).collect(),
-            },
-        }
+    fn not_ready(code: &str, reasons: &[&str]) -> HueStreamReadinessResponse {
+        readiness(code, false, reasons)
     }
 
     #[test]
     fn a_reconnect_refused_only_by_another_streamer_is_a_take_over() {
         let taken = restart_refused(
-            &readiness("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON]),
+            &not_ready("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON]),
             false,
         );
         assert!(matches!(taken, RestartOutcome::TakenOver(_)), "{taken:?}");
 
         let ours = restart_refused(
-            &readiness("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON]),
+            &not_ready("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON]),
             true,
         );
         assert!(matches!(ours, RestartOutcome::Retryable(_)), "{ours:?}");
 
         let emptied = restart_refused(
-            &readiness(
+            &not_ready(
                 "HUE_STREAM_NOT_READY",
                 &[ACTIVE_STREAMER_REASON, "no channels"],
             ),
@@ -779,14 +770,14 @@ mod tests {
         );
 
         let silent = restart_refused(
-            &readiness("HUE_STREAM_READINESS_FAILED", &["no answer"]),
+            &not_ready("HUE_STREAM_READINESS_FAILED", &["no answer"]),
             false,
         );
         assert!(matches!(silent, RestartOutcome::Retryable(_)), "{silent:?}");
     }
 
     fn held_by_a_streamer() -> HueStreamReadinessResponse {
-        readiness("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON])
+        not_ready("HUE_STREAM_NOT_READY", &[ACTIVE_STREAMER_REASON])
     }
 
     fn never_built() -> HueSenderBuild {
@@ -1020,26 +1011,39 @@ mod tests {
         );
     }
 
-    /// When the sender thread already drained the token (close_notify
-    /// path), the reconnect-monitor's deactivate call must observe the
-    /// in-flight bit and skip the redundant PUT. This test covers the
-    /// dedupe primitive contract directly — the network path is not
-    /// exercised because `deactivate_with_token` short-circuits before
-    /// touching the HTTP client.
-    #[test]
-    fn reconnect_monitor_deactivate_no_ops_when_already_done() {
-        let token = DeactivateToken::new();
-        // Simulate the sender thread winning the race first.
-        assert!(token.try_acquire(), "sender thread should win first");
+    /// When the sender thread already sent the deactivate (its close_notify
+    /// path), the reconnect must not send it again; when nobody has, it must.
+    #[tokio::test]
+    async fn a_reconnect_deactivates_only_a_session_nobody_has_given_back() {
+        use super::super::test_bridge::{FakeHue, Reply};
 
-        // Now the reconnect monitor's call must be a no-op.
-        // We exercise this by calling try_acquire again (the same primitive
-        // backs deactivate_with_token's short-circuit).
-        assert!(
-            !token.try_acquire(),
-            "reconnect monitor must observe the in-flight bit and skip the PUT"
-        );
-        assert!(token.was_acquired());
+        for (sent_by_the_sender, stop_puts) in [(true, 0), (false, 1)] {
+            let hue = FakeHue::start(&[("living-room", &[])], &[], |_| Reply::ok());
+            let request = stream_request(&hue.bridge.authority, "living-room");
+            let runtime = runtime_reconnecting_without_a_stream();
+            let token = DeactivateToken::new();
+            if sent_by_the_sender {
+                assert!(token.try_acquire());
+            }
+
+            // Readiness refuses the loopback bridge, so the attempt ends here.
+            let _ = internal_restart_stream(
+                &runtime,
+                &request,
+                &ReconnectDeps::production(),
+                Some(&token),
+            )
+            .await;
+
+            let puts = hue
+                .bridge
+                .puts_to("/clip/v2/resource/entertainment_configuration/living-room");
+            assert_eq!(
+                puts.len(),
+                stop_puts,
+                "sent by the sender: {sent_by_the_sender}"
+            );
+        }
     }
 
     /// Race resolution (the v1.5.x stall fix): a status poll
