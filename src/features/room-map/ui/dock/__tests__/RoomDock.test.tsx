@@ -4,6 +4,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import type { StandingSpot } from "@/features/room-view/ui/standingSpot";
+
+import type { FollowSpot } from "../../../state/useStandingSpot";
 import { DOCK_HEIGHT_PX } from "../dockGeometry";
 import type { GroupSelection } from "../GroupCard";
 import { RoomDock, type RoomDockProps } from "../RoomDock";
@@ -39,11 +42,13 @@ function Harness({
   initialZone = null,
   onSelectRef,
   group = null,
+  followSpot = null,
 }: {
   initial?: string | null;
   initialZone?: string | null;
   onSelectRef?: { current: (id: string | null) => void };
   group?: GroupSelection | null;
+  followSpot?: FollowSpot | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initial);
   if (onSelectRef) onSelectRef.current = setSelectedId;
@@ -58,6 +63,7 @@ function Harness({
     selectedId,
     activeHueZoneId: initialZone,
     group,
+    followSpot,
     add: {
       hasTv: false,
       onAddFurniture: (type) => {
@@ -279,6 +285,36 @@ describe("RoomDock", () => {
       expect(none.onDelete).not.toHaveBeenCalled();
       // Where only one is carried at a time, it does not promise the rest.
       expect(screen.queryByText("roomMap:dock.groupHint")).toBeNull();
+    });
+  });
+
+  describe("the height stick", () => {
+    const spot: StandingSpot = { id: "tv", left: 400, right: 480, top: 200, bottom: 260, floorY: 420, ceilingY: 120, stageWidth: 1000, stageHeight: 700 };
+    const follow: FollowSpot = (place) => {
+      place(spot);
+      return () => {};
+    };
+
+    it("stands in the room beside the selected light or screen, and beside nothing else", () => {
+      const select = { current: (_id: string | null) => {} };
+      render(<Harness onSelectRef={select} followSpot={follow} />);
+      expect(screen.queryByTestId("height-stick")).toBeNull();
+      act(() => select.current("tv"));
+      const stick = screen.getByTestId("height-stick");
+      expect(dock().contains(stick)).toBe(false);
+      expect(stick).not.toHaveAttribute("data-away");
+      act(() => select.current("usb-a"));
+      expect(screen.queryByTestId("height-stick")).toBeNull();
+      act(() => select.current("furniture-sofa"));
+      expect(screen.queryByTestId("height-stick")).toBeNull();
+    });
+
+    it("is not there on the plan, for a locked screen, or for several", () => {
+      const { unmount } = render(<Harness initial="tv" />);
+      expect(screen.queryByTestId("height-stick")).toBeNull();
+      unmount();
+      render(<Harness initial="tv" followSpot={follow} group={{ names: ["a", "b"], removable: true, holdsHue: false, movesTogether: false, onDelete: () => {} }} />);
+      expect(screen.queryByTestId("height-stick")).toBeNull();
     });
   });
 

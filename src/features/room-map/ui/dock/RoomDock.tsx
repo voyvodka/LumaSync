@@ -1,4 +1,5 @@
-import { type KeyboardEvent, lazy, type MouseEvent, type ReactNode, type Ref, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type KeyboardEvent, lazy, type MouseEvent, type ReactNode, type Ref, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -11,12 +12,15 @@ import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
+import type { FollowSpot } from "../../state/useStandingSpot";
+import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
 import { cardKey, type CardSource, type CardTarget, DockCard } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
+import { HeightStick } from "./HeightStick";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
@@ -47,6 +51,8 @@ export interface RoomDockProps extends CardSource {
   activeHueZoneId: string | null;
   /** Everything selected, when more than one object is. */
   group?: GroupSelection | null;
+  /** In the 3D room: where the selected light stands, for the height stick beside it. */
+  followSpot?: FollowSpot | null;
   add: DockAdd;
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
   hue: PaletteHueArea | null;
@@ -84,6 +90,9 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
   }
 }
 
+/** What hangs or is hung at a height of its own, raised and lowered where it is. */
+const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv"]);
+
 /**
  * The editor's one panel, floating over the room's foot at a height that never changes: a rail
  * (the objects list, the room's settings) and one slot that shows what can be added or, with
@@ -92,7 +101,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
  * canvas leaves focus alone and is announced instead.
  */
 export function RoomDock(props: RoomDockProps) {
-  const { config, zones, selectedId, activeHueZoneId, group = null, add, onFocusEditor } = props;
+  const { config, zones, selectedId, activeHueZoneId, group = null, followSpot = null, add, onFocusEditor } = props;
   const { t } = useTranslation();
   const dockRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -194,6 +203,8 @@ export function RoomDock(props: RoomDockProps) {
     setAnnouncement(announcing.current ?? (asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t)));
   }, [key]);
 
+  const [besideSlot, setBesideSlot] = useState<HTMLElement | null>(null);
+  const raised = group === null && target.kind !== "empty" && RAISED.has(target.kind) ? selectedId : null;
   const close = () => {
     props.onPopSelection();
     // ✕ leaves with its card; the keys go back to the editor.
@@ -208,6 +219,8 @@ export function RoomDock(props: RoomDockProps) {
   };
 
   return (
+    <BesideContext value={{ id: raised, slot: besideSlot, follow: followSpot, onLeave: onFocusEditor }}>
+    {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
     <DockFrame
       dockRef={dockRef}
       contentRef={contentRef}
@@ -357,10 +370,16 @@ export function RoomDock(props: RoomDockProps) {
         />
       ) : (
         <DockCard target={target} group={group} source={props}>
-          {(card) => <CardBar card={card} onClose={close} />}
+          {(card) => (
+            <>
+              <CardBar card={card} onClose={close} />
+              <Beside card={card} />
+            </>
+          )}
         </DockCard>
       )}
     </DockFrame>
+    </BesideContext>
   );
 }
 
@@ -400,4 +419,20 @@ function RailButton({
       <span className={styles.railWord}>{label}</span>
     </button>
   );
+}
+
+const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; follow: FollowSpot | null; onLeave: () => void }>({
+  id: null,
+  slot: null,
+  follow: null,
+  onLeave: () => {},
+});
+
+/** The height stick, out of the dock and into the room. Through a context, because a card fading out
+ *  keeps the props it had: its stick would stand in the room beside the next light's. */
+function Beside({ card }: { card: Card }) {
+  const { id, slot, follow, onLeave } = useContext(BesideContext);
+  const field = card.quick.find((f): f is HeightField => f.kind === "height");
+  if (!slot || !follow || !field || field.disabled || card.id !== id) return null;
+  return createPortal(<HeightStick id={card.id} field={field} follow={follow} onLeave={onLeave} />, slot);
 }

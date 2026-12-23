@@ -86,6 +86,7 @@ import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMap
 import { useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
+import { useStandingSpot } from "../state/useStandingSpot";
 import { HoverChip } from "./view/HoverChip";
 import { hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
@@ -720,6 +721,7 @@ export function RoomMapEditor({
   };
 
   const identify = useHueIdentify(doc.hueBridgeIp);
+  const { report: reportSpot, follow: followSpot } = useStandingSpot();
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
     const rows = buildObjectList(docScopedConfig, t);
@@ -886,6 +888,7 @@ export function RoomMapEditor({
             onChangeZone={handleRoomZoneChange}
             onFail={(failure) => onRoomFail?.(failure)}
             dropRef={roomDropRef}
+            onSpot={reportSpot}
             morphKey={morphKey}
           />
         ) : (
@@ -1144,6 +1147,7 @@ export function RoomMapEditor({
           selectedId={docSelectedId}
           activeHueZoneId={activeHueZoneId}
           group={groupSelection()}
+          followSpot={inRoom && !preview ? followSpot : null}
           blinkOf={(target) => hueBlink(identify, target, { canIdentify: hueBridgeConfigured && doc.hueBridgeIp !== null, hueStreaming }, t)}
           channels={visibleHueChannels}
           areaChannels={areaChannels}

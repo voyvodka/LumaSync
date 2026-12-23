@@ -32,6 +32,15 @@
     .railWord { display: none; }
   }
 
+  /* What stands in the room beside the light: over the stage, under the dock, and only as wide as it draws. */
+  .beside {
+    position: absolute;
+    inset: 0;
+    z-index: 34;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
   :global(:root[data-reduced-motion]) .railButton { transition: none; }
 
   @media (forced-colors: active) {
