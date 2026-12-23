@@ -1,5 +1,5 @@
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
-import type { StartLedTestPatternPayload } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type StartLedTestPatternPayload } from "@/shared/contracts/preview";
 import { createStore, useStoreSelector } from "@/shared/lib/store";
 
 import { startLedTestPattern, stopLedTestPattern } from "@/features/preview/previewApi";
@@ -22,7 +22,13 @@ export const FLASH_FALLBACK_LAYOUT: LedCalibrationConfig = {
   totalLeds: 60,
 };
 
-export type FlashOutcome = "lit" | "notSent" | "failed";
+export type FlashOutcome = "lit" | "notSent" | "failed" | "stopFailed";
+
+export const FLASH_PROBLEM_KEYS = {
+  notSent: "device:strip.flash.notSent",
+  failed: "device:strip.flash.failed",
+  stopFailed: "device:strip.flash.stopFailed",
+} as const satisfies Record<Exclude<FlashOutcome, "lit">, string>;
 
 export interface FlashDeps {
   start: (payload: StartLedTestPatternPayload) => ReturnType<typeof startLedTestPattern>;
@@ -50,8 +56,9 @@ export async function flashStrip(layout: LedCalibrationConfig | undefined, deps:
   });
   if (!started.active) return "failed";
   await deps.wait(FLASH_MS);
-  await deps.stop();
-  return started.previewOnly ? "notSent" : "lit";
+  const stopped = await deps.stop();
+  if (started.previewOnly) return "notSent";
+  return stopped.status.code === LED_TEST_STATUS.PATTERN_RUNTIME_ERROR ? "stopFailed" : "lit";
 }
 
 /** Strips the user said did not light, until one lights. For the session: a restart asks again. */

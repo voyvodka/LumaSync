@@ -31,7 +31,7 @@ import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
 import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
 import { useLocalOutputs } from "../state/localOutputsStore";
-import { useStripUnlit, type FlashOutcome } from "../state/stripFlash";
+import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useAdvertisedFirmwareProfile, useAdvertisedPixelLayout } from "../useAdvertisedFirmwareProfile";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
@@ -285,7 +285,7 @@ export function StripPage({
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
-                  {t(flashProblem === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed")}
+                  {t(FLASH_PROBLEM_KEYS[flashProblem])}
                 </RowNote>
               ) : null}
             </Reveal>

@@ -100,6 +100,7 @@ const device: Catalogue<typeof enDevice> = {
       no: "Hayır",
       notSent: "Yanıp söndürme şeride değil, yalnızca önizlemeye gitti. Şeridi bağlayıp tekrar dene.",
       failed: "Yanıp söndürme başlayamadı. Hiçbir şey değişmedi.",
+      stopFailed: "Yanıp söndürme durdurulamadı; şerit hâlâ yanıyor olabilir. Durdurmak için modu Kapalı'ya al.",
       help: {
         title: "Kontrol edilecekler, en olasıdan başlayarak:",
         ground: "Şeridin kendi 5 V güç kaynağı var ve bu kaynağın eksisi denetleyicinin eksisine bağlı.",

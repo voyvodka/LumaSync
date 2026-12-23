@@ -12,7 +12,7 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
-import { useStripUnlit, type FlashOutcome } from "../state/stripFlash";
+import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
@@ -177,7 +177,7 @@ export function WledStripPage({
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
-                  {t(flashProblem === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed")}
+                  {t(FLASH_PROBLEM_KEYS[flashProblem])}
                 </RowNote>
               ) : null}
             </Reveal>

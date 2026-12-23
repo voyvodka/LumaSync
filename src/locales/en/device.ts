@@ -100,6 +100,7 @@ export default {
       no: "No",
       notSent: "The blink reached only the preview, not the strip. Connect it and try again.",
       failed: "The blink could not start. Nothing was changed.",
+      stopFailed: "The blink could not be stopped; the strip may still be lit. Switch the mode Off to stop it.",
       help: {
         title: "Things to check, most likely first:",
         ground: "The strip has its own 5 V supply, and that supply's ground is wired to the controller's ground.",
