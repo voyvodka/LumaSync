@@ -8,6 +8,10 @@ on:
   pull_request:
     branches:
       - main
+  # GitHub drops a cache nobody read for seven days, and only main's caches reach
+  # every PR. Before Dependabot's Monday run, so its PRs are the first to gain.
+  schedule:
+    - cron: '30 0 * * 1'
 
 # Pin the macOS deployment target at the workflow level so it is a real OS
 # environment variable inherited by every rustc/swiftc/ld invocation in every
@@ -20,12 +24,11 @@ on:
 env:
   MACOSX_DEPLOYMENT_TARGET: "12.3"
 
-# Cancel superseded runs when a branch is force-pushed or pushed multiple
-# times in quick succession. Saves ~15-20 minutes of duplicate Rust matrix
-# work per redundant push.
+# A new push to a PR cancels the run it replaces. A run on main is never
+# cancelled, nor replaced while it waits: each has a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -34,10 +37,9 @@ jobs:
   verify:
     name: Build and Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Windows needs ~30 min on a cold cache (vendored openssl + aws-lc-rs), and the
-    # cache save that follows was being cut off mid-write at the old 30. Raised
-    # again for the launch smoke test, which relinks the app under a second cfg.
-    timeout-minutes: 55
+    # The slowest cold run was 21 min (Windows, vendored openssl, cache save
+    # included). One slow apt mirror took Linux to 38, and that run was green.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +57,6 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          components: rustfmt, clippy
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri + xcap (X11 capture)
@@ -109,19 +110,6 @@ jobs:
         # spurious failures when other tests' workers bleed into the count.
         run: cargo test --all-features -- --test-threads=1
 
-      - name: Verify macOS Swift runtime linkage (guard against #115 regression)
-        if: runner.os == 'macOS'
-        working-directory: src-tauri
-        # Build a native-arch binary and assert the link directives that
-        # prevent the 1.5.2 launch crash: (a) LC_BUILD_VERSION minos >= 12.0,
-        # and (b) no load command references @rpath/libswift_Concurrency. This
-        # is the cheap CI mirror of the release.yml guard — it catches a
-        # deployment-target regression on every push, before a tag is cut.
-        run: |
-          cargo build --bin lumasync
-          BIN="target/debug/lumasync"
-          bash ../scripts/verify/macos-swift-runtime.sh "$BIN"
-
       - name: Build app for the launch smoke test
         if: runner.os != 'Windows'
         # Not `cargo build`: that emits a dev-cfg binary to the same path which
@@ -135,6 +123,15 @@ jobs:
         # starts hidden (#181). The shipped config remains hidden; this override
         # exposes only the CI window until React takes over.
         run: bun run tauri build --debug --no-bundle --config src-tauri/tauri.windows-smoke.conf.json
+
+      - name: Verify macOS Swift runtime linkage (guard against #115 regression)
+        if: runner.os == 'macOS'
+        # Assert, on the binary `tauri build` just linked, the link directives
+        # that prevent the 1.5.2 launch crash: (a) LC_BUILD_VERSION minos >= 12.0,
+        # and (b) no load command references @rpath/libswift_Concurrency. This
+        # is the cheap CI mirror of the release.yml guard — it catches a
+        # deployment-target regression on every push, before a tag is cut.
+        run: bash scripts/verify/macos-swift-runtime.sh src-tauri/target/debug/lumasync
 
       - name: Dev mock absent from the built frontend
         # check:all proves the structure; this reads the dist/ the build above embedded. The
@@ -241,7 +238,8 @@ jobs:
   e2e-macos:
     name: E2E (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 40
+    # 11 min on a cold cache.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -261,7 +259,6 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          components: rustfmt, clippy
           shared-key: macos-latest-e2e
 
       - name: Install frontend dependencies

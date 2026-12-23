@@ -9,7 +9,9 @@ in `ci.yml` and `release.yml`, `force = true` in the repository's `.cargo/config
 `bundle.macOS.minimumSystemVersion`. `tauri build` exports the minimum system version (10.13 when
 unset) as a real env var, and a non-forced Cargo `[env]` entry loses to any pre-set value — each
 layer covers a build path another misses. Lowering it reintroduces the v1.5.2 launch crash — see
-*Resolved* below. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
+*Resolved* below. CI checks the linkage on the binary `tauri build` made for the launch smoke, the
+build that exports the variable; a separate `cargo build` for the check cost a second link and
+skipped that step. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
 `apple-metal`, whose Swift bridge needs the macOS 26 SDK at compile time; its `#available` guard
 keeps the binary runnable on 12.3.
 
@@ -61,10 +63,21 @@ by hand when the disk fills; `cargo clean` remains the blunt alternative.
 
 **The Rust toolchain is pinned to an exact version** in `rust-toolchain.toml`, not `stable`. A new
 stable release brings new clippy lints, and CI runs clippy at deny level, so a floating channel turns
-an unrelated PR red on the day a release ships. The shared Rust setup still runs
-`dtolnay/rust-toolchain` (pinned to a commit of its `stable` branch) for its environment defaults and
-then `rustup toolchain install`, which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
+an unrelated PR red on the day a release ships. The shared Rust setup runs `rustup toolchain install`,
+which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
 to it. Bump the pin deliberately, in a PR that also fixes whatever the new clippy finds.
+
+**CI removes every other toolchain, because the Rust cache keys on all of them.** `Swatinem/rust-cache`
+hashes the version of each toolchain rustup lists, not only the pinned one, and both the runner image
+and `dtolnay/rust-toolchain`, which the setup used to run first, bring a floating `stable`. With the pin
+unchanged at 1.98.1, `stable` moving from 1.99.1 to 1.100.0 in November 2026 gave all four caches a
+new key, and with nothing merged to `main` to save under it, every PR for the next five weeks built cold: 16–21 minutes on
+Windows instead of 7. A job that needs a second toolchain has to install it after the cache step.
+
+**CI also runs on `main` every Monday at 00:30 UTC, to keep the caches alive.** GitHub deletes a
+cache that was not read for seven days, and a cache a PR saves is visible to that PR alone, so after a
+quiet week every PR built cold until something merged. The run comes before Dependabot's. It
+reports a new advisory or a broken runner image too, before a PR meets it.
 
 **The release profile is thin LTO, one codegen unit, stripped — and `panic = "unwind"` on purpose.**
 A panicking worker or command must unwind: its thread dies alone, the locks it held poison and are
@@ -133,7 +146,7 @@ When GitHub retires the 22.04 image the floor rises with whatever replaces it �
 release notes that ship it.
 
 **The setup the workflows share is in local composite actions**, so CI and release cannot drift
-apart: `.github/actions/setup-js` (Bun, Node, the Bun install cache) and
+apart: `.github/actions/setup-js` (Bun, Node) and
 `.github/actions/setup-rust` (the pinned toolchain, Xcode on macOS, the Rust cache). The Bun
 version is `packageManager` in `package.json`; the Node version is stated in `setup-js`. The Linux
 package lists stay in each workflow, because CI's and the release's differ. In a composite action a
@@ -141,12 +154,15 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
 candidate.
 
+**Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
+jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
+install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.
+
 **Every action is pinned to a full commit SHA, with the release it came from as a comment.** A tag
 can be moved to new code by whoever controls the action's repository; a SHA cannot. Dependabot's
 `github-actions` ecosystem reads the `# vX.Y.Z` comment and bumps both together; `/` covers only
 `.github/workflows`, so `dependabot.yml` lists `/.github/actions/*` beside it.
-`dtolnay/rust-toolchain` publishes no releases, so it is pinned to a commit of its `stable` branch
-and has to be bumped by hand. Every `actions/checkout` sets `persist-credentials: false`: no job
+Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
 only exposes it to every later step.
 
@@ -179,10 +195,19 @@ only exposes it to every later step.
 - **CodeQL** analyses `javascript-typescript`, `rust` and `actions`, all with `build-mode: none`;
   only `Analyze (javascript-typescript)` is a required context, so the matrix entry keeps that
   exact name.
-- **Dependabot** runs weekly for cargo, npm (it reads `bun.lock`) and Actions, minor and patch
+- **Dependabot** runs weekly for cargo, Bun and Actions, minor and patch
   grouped per ecosystem, majors alone for individual review. It offers no prerelease unless a
   package is already on a prerelease track, which is what keeps the tree on latest stable without
-  an ignore rule.
+  an ignore rule. Three rules come from PRs that could not pass:
+  - The ecosystem is `bun`, not `npm`. The npm updater refuses a repository locked by `bun.lock`,
+    in its own log and in no PR, so the frontend got no update for months. The Bun
+    updater opens version updates only, no security PRs.
+  - Tauri's crates and its `@tauri-apps/*` packages each have a group of their own. `tauri build`
+    refuses a crate and its npm package on different minors, so a cargo-only PR that raised a
+    plugin's minor failed on every system, and with it every unrelated update in the same group.
+    A Tauri minor still needs both PRs: bring one branch into the other before merging.
+  - All `github/codeql-action/*` updates share a PR, because `init` and `analyze` fail at different
+    versions.
 
 **Updates ship through GitHub Releases with minisign verification.** The updater checks on startup
 and then daily while the app runs, retrying a failed check after 1, 5 and 15 minutes. **An update an
@@ -220,8 +245,10 @@ must never take one of those four names.
 **CI splits by what actually varies per platform.** `check:all`, `bun run test` and `cargo audit`
 run on Linux only; three OSes would add minutes and no signal. `cargo fmt`, `clippy -D warnings`
 and `cargo test` run on all three and are *not* part of `check:all`, so a green `check:all` on a
-Rust branch can still fail CI on formatting. CI cancels superseded runs; `release.yml` never does,
-because a half-published release is worse than a wasted run.
+Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superseded run and never a
+run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
+together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
+half-published release is worse than a wasted run.
 
 There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
 skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
@@ -282,9 +309,9 @@ it overwrites rather than consulting a product version — which is a separate c
 apply to pull requests into `main`; nothing stops a tag on any commit, including one that never saw
 review. The release job therefore asserts the tagged commit is contained in `main` and was
 introduced by a *merged* pull request. Provenance is checked rather than re-running the required
-contexts against the merge commit: `ci.yml` sets `cancel-in-progress`, so a superseded commit's run
-shows `cancelled` even when its PR was fully green — requiring `success` there would block
-legitimate releases. A merged PR cannot exist without the four required checks having passed, which
+contexts against the merge commit: `main`'s own run can be red for a reason that is not the commit's (a
+new advisory, a registry outage, no free runner) when its PR was fully green — requiring `success`
+there would block legitimate releases. A merged PR cannot exist without the four required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
 semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see
@@ -298,14 +325,10 @@ equivalents are deliberately copied rather than reimplemented; a check that read
 differently can pass where the gate fails, which is worse than no check. Learning at tag time that a version drifted is the most
 expensive moment to learn it: the work is already merged.
 
-`release.yml` re-runs only part of `check:all`: the Rust checks on all three platforms, and on Linux
-`verify:shell-contracts`, `verify:window-grants`, `typecheck:e2e` and `check:i18n`. `check:i18n` is
-the orphaned-translation-key ratchet, and a tag push runs no CI, so this is the only place it can
-catch one before publication. Its Linux-only steps test `runner.os`, never a runner image name, so
-they survive the next image move. Biome lint, `typecheck:mock`, `verify:event-names`,
-`verify:version-parity` (the tag gate covers most of it), `verify:mock-not-shipped`,
-`verify:design-tokens`, `verify:untyped-mocks` and `verify:chunk-budget` are not re-run at tag
-time.
+`release.yml` runs the whole gate again, because a tag push runs no CI: `check:all`, `bun run test`
+and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all three systems. Clippy with
+the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
+steps test `runner.os`, never a runner image name, so they survive the next image move.
 
 **`CHANGELOG.md` is what a user reads in two minutes, not an audit log** — the commit history is the
 audit log. The same text is the GitHub release, the website's changelog page and the in-app update
