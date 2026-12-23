@@ -1343,6 +1343,7 @@ mod light_restore_flow {
         parse_light_state, reads_as, HueLightRestoreStop, HueLightSnapshot, HueLightState,
         HUE_LIGHT_RESTORE_WATCH,
     };
+    use super::super::reconnect::{spawn_reconnect_monitor_with, ReconnectDeps};
     use super::super::retry::start_with_evidence;
     use super::super::sender::{new_shutdown_signal, signal_shutdown_complete, DeactivateToken};
     use super::super::state_store::test_helpers::{
@@ -2209,6 +2210,83 @@ mod light_restore_flow {
             let expected = (true, usize::from(!lands));
             assert_eq!(*at_readiness.lock().unwrap(), Some(expected), "{lands}");
         }
+    }
+
+    /// Reconnect pressed while the monitor is opening a stream of its own: that
+    /// build may hold the area, and readiness would read it as another app.
+    #[tokio::test]
+    async fn a_restart_reads_the_bridge_only_once_an_overtaken_reconnect_has_settled() {
+        let hue = one_area(&[("light-1", before_stream())]);
+        let app = app();
+        let runtime = runtime_of(&app);
+        let request = request(&hue, AREA);
+        let dead = {
+            let mut owner = acquire_hue_runtime(&runtime);
+            let _ = start_with_evidence(
+                &mut owner,
+                &strict_gate_ready(),
+                HueRuntimeTriggerSource::ModeControl,
+            );
+            let context = dummy_active_stream_context();
+            let signal = Arc::clone(&context.shutdown_signal);
+            owner.set_active_stream(Some(context));
+            signal
+        };
+        signal_shutdown_complete(&dead);
+
+        let building = Arc::new(AtomicBool::new(false));
+        let readiness_read = Arc::new(AtomicBool::new(false));
+        let (began, read) = (Arc::clone(&building), Arc::clone(&readiness_read));
+        let held = Arc::clone(&runtime);
+        spawn_reconnect_monitor_with(
+            session_of(&runtime),
+            dead,
+            None,
+            Arc::clone(&runtime),
+            request.clone(),
+            ReconnectDeps::assume_ready(Arc::new(move |_request, channels, lights, counter| {
+                began.store(true, Ordering::SeqCst);
+                // Open until the restart has stopped it, and then long enough for
+                // a restart that does not wait to have read the bridge.
+                let overtaken = || acquire_hue_runtime(&held).has_ended();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !overtaken() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let window = Instant::now() + Duration::from_millis(300);
+                while !read.load(Ordering::SeqCst) && Instant::now() < window {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                fake_sender(true)(channels, lights, counter)
+            })),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !building.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the reconnect never built");
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+
+        let settled = Arc::new(AtomicBool::new(false));
+        let restarted = restart_stream(
+            app.state::<HueRuntimeStateStore>().inner(),
+            &request,
+            &|| false,
+            async {
+                let claimed = acquire_hue_runtime(&runtime).reconnect_claim.is_some();
+                settled.store(!claimed, Ordering::SeqCst);
+                readiness_read.store(true, Ordering::SeqCst);
+                ready()
+            },
+            fake_sender(true),
+        )
+        .await;
+        stop_hue_stream(None, app.state()).await.unwrap();
+
+        assert_eq!(restarted.status.code, "HUE_STREAM_RUNNING_DTLS");
+        assert!(
+            settled.load(Ordering::SeqCst),
+            "readiness was read under a reconnect that may hold the area"
+        );
     }
 
     #[tokio::test]
