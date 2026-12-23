@@ -28,6 +28,8 @@ interface NoticeRowProps {
    * column one word wide, so compact keeps the × with the name as its label.
    */
   labelDismiss?: boolean;
+  /** Compact: an expanded notice with two actions puts them under its sentence, for the same width. */
+  stackActions?: boolean;
   onDismiss: (entry: QueuedNotice) => void;
   toggle?: NoticeRowToggle;
   messageRef?: Ref<HTMLParagraphElement>;
@@ -35,13 +37,24 @@ interface NoticeRowProps {
   overflowing?: boolean;
 }
 
-function ActionLink({ action, secondary = false }: { action: NoticeAction; secondary?: boolean }) {
+function ActionLink({
+  action,
+  secondary = false,
+  onAnswered,
+}: {
+  action: NoticeAction;
+  secondary?: boolean;
+  onAnswered: () => void;
+}) {
   return (
     <button
       type="button"
       className={secondary ? `${styles.action} ${styles.secondary}` : styles.action}
       data-secondary={secondary || undefined}
-      onClick={action.onClick}
+      onClick={() => {
+        action.onClick();
+        if (action.dismisses) onAnswered();
+      }}
       disabled={action.pending}
       aria-busy={action.pending || undefined}
       data-testid={action.testId}
@@ -63,6 +76,7 @@ export function NoticeRow({
   showSecondary,
   replaced = false,
   labelDismiss = false,
+  stackActions = false,
   onDismiss,
   toggle,
   messageRef,
@@ -78,9 +92,20 @@ export function NoticeRow({
         : t("shell:notices.showDetails")
     : "";
 
+  const secondary = showSecondary ? notice.secondaryAction : undefined;
+  const stacked = stackActions && wrapped && secondary !== undefined;
+  const actions = (
+    <>
+      {notice.action && <ActionLink action={notice.action} onAnswered={() => onDismiss(entry)} />}
+      {secondary && <ActionLink action={secondary} secondary onAnswered={() => onDismiss(entry)} />}
+    </>
+  );
+
   return (
     <div
-      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped].filter(Boolean).join(" ")}
+      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped, stacked && styles.stacked]
+        .filter(Boolean)
+        .join(" ")}
       data-testid={notice.testId}
       data-notice-id={notice.id}
       data-wrapped={wrapped || undefined}
@@ -99,8 +124,7 @@ export function NoticeRow({
         {notice.step && <span className={styles.step}>{notice.step}</span>}
         {notice.message}
       </p>
-      {notice.action && <ActionLink action={notice.action} />}
-      {showSecondary && notice.secondaryAction && <ActionLink action={notice.secondaryAction} secondary />}
+      {!stacked && actions}
       {notice.dismissible &&
         (notice.dismissLabel && labelDismiss ? (
           <button
@@ -141,6 +165,7 @@ export function NoticeRow({
           )}
         </button>
       )}
+      {stacked && <div className={styles.actions}>{actions}</div>}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { APP_VERSION } from "@/shared/constants/app";
 import {
   resolveAwayLights,
   resolveCloseAction,
+  resolveHideStripOffNotice,
   resolveLaunchLights,
   resolveMotionPreference,
   resolveNotificationsPreference,
@@ -48,6 +49,7 @@ const PREFERENCES = {
   roomMapAmbient: resolveRoomAmbient,
   roomMapScreenUnit: resolveRoomMapScreenUnit,
   roomMapSnapToObjects: resolveRoomMapSnapToObjects,
+  hideStripOffNotice: resolveHideStripOffNotice,
   // Read only: Rust writes it with every lit choice.
   lastLitKind: resolveLitModeKind,
 } satisfies { [K in keyof ShellState]?: (stored: unknown) => NonNullable<ShellState[K]> };

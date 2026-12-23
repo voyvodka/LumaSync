@@ -314,9 +314,7 @@ pub(super) fn fire_parked<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
 }
 
 pub(super) fn hue_paired<R: Runtime>(app: &AppHandle<R>) -> bool {
-    shell_state::persisted(app)
-        .and_then(|persisted| hue_start_request(&persisted, HueRuntimeTriggerSource::ModeControl))
-        .is_some()
+    shell_state::persisted(app).is_some_and(|persisted| hue_is_paired(&persisted))
 }
 
 // ---------------------------------------------------------------------------
@@ -335,22 +333,56 @@ pub(super) fn wait_for_local_sink<R: Runtime>(app: &AppHandle<R>, kind: Lighting
     info!("[outputs] boot restore: no strip or WLED panel yet; waiting for one to connect");
     // One that connected while the restore ran found no wait to answer.
     if usb_available(app) {
-        note_local_sink_connected(app);
+        answer_boot_sink_wait(app);
     }
 }
 
-/// A serial strip or a WLED panel was bound. Resumes a launch restore that
-/// was waiting for one: the mode it could not run, or the strip beside the
-/// Hue it ran on. Past that wait, a running mode whose selection names the
-/// strip takes it in.
-pub fn note_local_sink_connected<R: Runtime>(app: &AppHandle<R>) {
-    let Some(state) = app.try_state::<LightingRuntimeState>() else {
-        return;
+/// The launch's wait for a local output, taken: nothing else answers it. `None` once its window has
+/// passed.
+fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
+    locked(&state.outputs.boot_sink_wait)
+        .take()
+        .filter(|wait| Instant::now() < wait.deadline)
+}
+
+/// The saved port was refused at launch: this session goes on without `usb`, and says so. A launch
+/// restore still waiting for the strip runs on what is left; one that has not asked yet is told when
+/// it does.
+pub(super) async fn refuse_local_output<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Option<ApplyOutputsResult>, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let Some(selected) = state.outputs.admit_refusal(hue_paired(app)) else {
+        return Ok(None);
     };
-    let wait = locked(&state.outputs.boot_sink_wait).take();
-    let Some(wait) = wait.filter(|wait| Instant::now() < wait.deadline) else {
-        join_local_sink(app);
-        return;
+    info!("[outputs] the saved port was refused; this session goes on with {selected:?}");
+    state.snapshot.publish(app, |snapshot| {
+        snapshot.selected_targets = selected.iter().copied().collect();
+        snapshot.usb_held_out_reason = Some(UsbHeldOutReason::PortRefused);
+    });
+    let Some(wait) = take_boot_sink_wait(&state) else {
+        return Ok(None);
+    };
+    // Hue has a wait of its own, which resumes the launch once the bridge is ready.
+    let hue_waits = state.outputs.boot_retry_pending() || state.outputs.boot_hue_parked();
+    if selected.is_empty() || hue_waits {
+        return Ok(None);
+    }
+    if state.snapshot.read().mode.kind == LightingModeKind::Off {
+        state
+            .outputs
+            .update_intent(|intent| intent.kind = wait.kind);
+    }
+    let ticket = state.outputs.issue_ticket();
+    run_ticketed(app, ticket, TxKind::Boot).await.map(Some)
+}
+
+/// Resumes a launch restore that was waiting for a local output: the mode it could not run, or the
+/// strip beside the Hue it ran on. `false` when none was waiting.
+fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<LightingRuntimeState>();
+    let Some(wait) = take_boot_sink_wait(&state) else {
+        return false;
     };
     let seen = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let app = app.clone();
@@ -375,16 +407,56 @@ pub fn note_local_sink_connected<R: Runtime>(app: &AppHandle<R>) {
             Err(error) => warn!("[outputs] boot strip resume failed: {error}"),
         }
     });
+    true
 }
 
-/// `output` was bound: a serial strip connected, or a WLED panel. The launch's wait and a mode running
-/// without the channel take it as `note_local_sink_connected` says; a mode already writing the
-/// channel takes it beside, or under, what it drives. The registry has announced it by now.
-pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
-    if app.try_state::<LightingRuntimeState>().is_none() {
+/// Nothing is connected any more: there is no strip to turn `usb` on for.
+pub(crate) fn no_output_left<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    if usb_available(app) {
         return;
     }
-    note_local_sink_connected(app);
+    state.outputs.unasked_output.store(false, Ordering::SeqCst);
+    if state.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected) {
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.usb_held_out_reason = None);
+    }
+}
+
+/// `output` was bound: a serial strip connected, or a WLED panel. A `usb` that was only missing is
+/// selected again, for this session as it left it. Then the launch's wait takes the output, or a mode
+/// running without the channel does, or one already writing it takes this beside, or under, what it
+/// drives. A mode that is Off stays Off. One that came by itself while `usb` is not selected stays
+/// dark, and the snapshot says so. The registry has announced the output by now.
+pub(crate) fn output_connected<R: Runtime>(
+    app: &AppHandle<R>,
+    output: &UsbOutputPlan,
+    by: ConnectedBy,
+) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    let selected = state.outputs.usb_came_back();
+    state
+        .outputs
+        .unasked_output
+        .store(by == ConnectedBy::Itself, Ordering::SeqCst);
+    let unasked = state.outputs.unasked_output();
+    let shown = state.snapshot.read();
+    let selected = selected
+        .map(|targets| targets.into_iter().collect())
+        .unwrap_or_else(|| shown.selected_targets.clone());
+    if shown.selected_targets != selected || shown.usb_held_out_reason != unasked {
+        // With the mode Off no transaction follows to say so.
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.selected_targets = selected;
+            snapshot.usb_held_out_reason = unasked;
+        });
+    }
+    let resumed = answer_boot_sink_wait(app);
     let output = output.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -392,17 +464,26 @@ pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutpu
             app.state::<LightingRuntimeState>()
                 .lock_owner_recovered()
                 .strips
-                .ask_again(&output);
+                .came_back(&output);
             Ok(())
         });
         if let Err(error) = asked_again.await {
             warn!("[outputs] strip join: {error}");
         }
         let state = app.state::<LightingRuntimeState>();
-        // The newest ticket as it stands, as the join above takes.
-        let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
-        if let Err(error) = run_ticketed(&app, ticket, TxKind::StripJoin).await {
-            warn!("[outputs] strip join failed: {error}");
+        // In the turn both ask whether they are due: an unplug still on its way when the strip came
+        // back leaves a mode running without it only once it has run.
+        let kinds: &[TxKind] = if resumed {
+            &[TxKind::StripJoin]
+        } else {
+            &[TxKind::SinkJoin, TxKind::StripJoin]
+        };
+        for kind in kinds {
+            // The newest ticket as it stands, as `join_local_sink` takes.
+            let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
+            if let Err(error) = run_ticketed(&app, ticket, kind.clone()).await {
+                warn!("[outputs] strip join failed: {error}");
+            }
         }
     });
 }

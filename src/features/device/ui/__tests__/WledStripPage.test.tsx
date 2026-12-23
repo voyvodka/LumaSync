@@ -6,7 +6,6 @@ import { BUSY_MIN_MS } from "@/shared/lib/useHeldFlag";
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
 import type { LedStrip } from "@/shared/contracts/strips";
 
-import type { WledRestoreOutcome } from "../../wledSinkRestore";
 import type { WledConnectDeps } from "../../state/useWledConnect";
 
 vi.mock("react-i18next", () => ({
@@ -39,7 +38,7 @@ const strip = {
 function wled(overrides: Partial<WledStripPageProps["wled"]> = {}): WledStripPageProps["wled"] {
   return {
     activeWledIp: null,
-    restoreOutcome: { kind: "idle" },
+    restore: null,
     markConnected: vi.fn<(device: WledDeviceInfo) => Promise<void>>(async () => {}),
     forget: vi.fn<(ip: string) => Promise<WledCommandStatus>>(async () => ok(WLED_STATUS.FORGET_OK)),
     ...overrides,
@@ -112,12 +111,7 @@ describe("WledStripPage", () => {
   });
 
   it("a launch reconnect that failed is said until the page tries again", () => {
-    const restoreOutcome: WledRestoreOutcome = {
-      kind: "failed",
-      sink: strip.transport.sink,
-      status: ok(WLED_STATUS.BRIDGE_UNREACHABLE),
-    };
-    renderPage({ wled: wled({ restoreOutcome }) });
+    renderPage({ wled: wled({ restore: { ip: IP, status: ok(WLED_STATUS.BRIDGE_UNREACHABLE) } }) });
     const note = screen.getByTestId("wled-connect-failed");
     expect(note).toHaveTextContent("device:page.wled.restore.failed");
     expect(note).toHaveTextContent("device:page.wled.status.bridgeUnreachable");

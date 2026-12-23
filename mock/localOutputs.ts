@@ -66,7 +66,7 @@ export function localOutputsSnapshot(): LocalOutputsSnapshot {
   outputs.sort((a, b) =>
     a.kind === "serial" && b.kind === "serial" ? a.portName.localeCompare(b.portName) : a.kind === "serial" ? -1 : 1,
   );
-  return { revision, outputs, driven };
+  return { revision, outputs, driven, wledRestore: null };
 }
 
 /** Starts announcing: the world changes, and the registry's view of it moves with a new revision. */

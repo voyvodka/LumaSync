@@ -7,7 +7,7 @@
  * sections through stores".
  */
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
@@ -21,6 +21,7 @@ import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
 import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
+import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
 import { useHueBridgeReachability } from "./features/hue/state/useHueBridgeReachability";
@@ -64,10 +65,9 @@ import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
-import { useActiveWledSink, useWledSinkRestore } from "./features/device/useWledSink";
-import { anyLocalConnected, connectedSerialPort, localSinkOf, sameDriven } from "./features/device/model/localOutputs";
+import { useActiveWledSink } from "./features/device/useWledSink";
+import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
-import { useUsbTargetReconciler, type LocalOutputFacts } from "./features/device/state/useUsbTargetReconciler";
 import {
   canEnableLedMode,
   MODE_GUARD_REASONS,
@@ -77,8 +77,9 @@ import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
   type LightingModeKind,
+  normalizeOutputTargets,
 } from "@/shared/contracts/mode";
-import type { HueStartConfig } from "./features/hue/model/hueStartConfig";
+import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
@@ -162,15 +163,7 @@ function Shell() {
   }, [navigation, currentMode]);
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
-  // Mirror of `hueStartConfig` so the connection-event subscriber (in a
-  // useEffect with `[]` deps) can read the latest paired-bridge state
-  // without re-subscribing on every state mutation.
-  const hueStartConfigRef = useRef<HueStartConfig | null>(null);
-  // The one mount that brings the strip back, at launch and on a replug; Devices' mount only follows.
-  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection({ ownsReconnects: true });
-  // Boot restore of the persisted WLED sink. Mounted here, not in the picker:
-  // the sink must be bound before a lighting mode starts.
-  useWledSinkRestore();
+  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
   // strip connected" and every non-Off mode stays disabled, while Rust is
@@ -179,14 +172,6 @@ function Shell() {
   // Which output Rust drives, as the registry names it. Memoised because the lighting store compares
   // by identity: a fresh object per render would re-render every section that reads it.
   const driven = useLocalOutputs((state) => state.snapshot?.driven ?? null, sameDriven);
-  const localFacts = useLocalOutputs(
-    ({ snapshot, lastLoss }) => ({
-      serialConnected: connectedSerialPort(snapshot) !== null,
-      localConnected: anyLocalConnected(snapshot),
-      lastLoss,
-    }),
-    shallowEqual,
-  );
   const wledReachable = useLocalOutputs(
     (state) => state.snapshot?.outputs.find((output) => output.kind === "wled")?.reachable !== false,
   );
@@ -257,10 +242,6 @@ function Shell() {
     streamFailed: hueStreamFailed,
   };
 
-  // The USB reconciler needs `bootstrapDone`, so it cannot be declared above
-  // the boot sequence; arming reaches it through a ref rather than moving the
-  // boot effect below every other effect.
-  const armUsbConnectedRef = useRef<((facts: LocalOutputFacts) => void) | null>(null);
   const { bootstrapDone, lightingRestored } = useShellBootstrap({
     t,
     setUIMode: setCurrentMode,
@@ -269,30 +250,15 @@ function Shell() {
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
-    armUsbConnected: (facts) => armUsbConnectedRef.current?.(facts),
     restoreLighting: mode.restoreAtBoot,
   });
 
-  const {
-    usbDisconnectNotice,
-    usbDisconnectLightingOffNotice,
-    usbUnsupportedNotice,
-    usbUnsupportedHueFallback,
-    armUsbConnected,
-  } =
-    useUsbTargetReconciler({
-      ...localFacts,
-      // It writes a selection from the one it reads, which the restore sets.
-      bootstrapDone: bootstrapDone && lightingRestored,
-      selectedOutputTargets,
-      lightingRunning: lightingMode.kind !== LIGHTING_MODE_KIND.OFF,
-      selectedOutputTargetsRef: mode.selectedOutputTargetsRef,
-      hueStartConfigRef,
-      onSelectTargets: handleOutputTargetsChange,
-      onDropUsbTarget: mode.dropUnpluggedUsbTarget,
-      onLastTargetUnplugged: mode.endLightingOnUsbUnplug,
-    });
-  armUsbConnectedRef.current = armUsbConnected;
+  // Both write a selection from the one they read, which the restore sets.
+  useUsbTargetAutoAdd({
+    ready: bootstrapDone && lightingRestored,
+    selectedOutputTargets,
+    onSelectTargets: handleOutputTargetsChange,
+  });
   useHueTargetAutoAdd({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
@@ -301,7 +267,6 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
-  useEffect(() => { hueStartConfigRef.current = hueStartConfig; }, [hueStartConfig]);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -517,11 +482,14 @@ function Shell() {
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
+    turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
+    hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
   const localTargetConfigured = localSink !== null;
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
+  const stripOffHidden = usePreference("hideStripOffNotice");
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -546,10 +514,9 @@ function Shell() {
           hueNotStarted: mode.hueNotStartedNotice,
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
-          usbDisconnected: usbDisconnectNotice,
-          usbDisconnectedLightingOff: usbDisconnectLightingOffNotice,
-          usbUnsupported: usbUnsupportedNotice,
-          usbUnsupportedHueFallback,
+          usbHeldOut: mode.usbHeldOutNotice,
+          stripOff: mode.stripOffNotice && !stripOffHidden,
+          hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
@@ -585,10 +552,10 @@ function Shell() {
       mode.hueNotStartedNotice,
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
-      usbDisconnectNotice,
-      usbDisconnectLightingOffNotice,
-      usbUnsupportedNotice,
-      usbUnsupportedHueFallback,
+      mode.usbHeldOutNotice,
+      mode.stripOffNotice,
+      stripOffHidden,
+      selectedOutputTargets,
       hueColorNotice,
       onboarding.step,
       onboarding.pending,

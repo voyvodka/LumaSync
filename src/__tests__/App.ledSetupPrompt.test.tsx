@@ -56,15 +56,8 @@ async function connectOnDevices(savedLayout: boolean, { byUser = true } = {}) {
   expect(screen.getByTestId("active-section")).toHaveTextContent("devices");
 
   env.isConnected = true;
-  // A Connect on Devices announces itself as the user's; the boot
-  // auto-reconnect announces a plain connect.
-  act(() => {
-    connectionEvents.emit({
-      portName: "/dev/cu.usbserial-test",
-      connected: true,
-      ...(byUser ? { userInitiated: true } : {}),
-    });
-  });
+  // A Connect on Devices is announced; a strip Rust brings back only shows as connected.
+  if (byUser) act(() => connectionEvents.emit({ portName: "/dev/cu.usbserial-test" }));
   // Any shell render re-reads the (mocked) connection hook.
   publish({});
 }

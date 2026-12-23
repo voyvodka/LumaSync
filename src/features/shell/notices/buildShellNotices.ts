@@ -2,7 +2,8 @@ import type { TFunction } from "i18next";
 
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import type { StripLossReason } from "@/features/mode/state/useLightingModeOrchestrator";
 import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
@@ -65,10 +66,12 @@ export interface ShellNoticeInput {
   /** A choice runs on Hue without the strip it named, which is not connected. */
   usbLeftOut: boolean;
   hueBootRetry: BootHueRetryState | null;
-  usbDisconnected: boolean;
-  usbDisconnectedLightingOff: boolean;
-  usbUnsupported: boolean;
-  usbUnsupportedHueFallback: boolean;
+  /** The strip is out of the lights through no choice of the user's; the reason says how. */
+  usbHeldOut: StripLossReason | null;
+  /** A strip or WLED device came back while its output is off, and the user has not silenced it. */
+  stripOff: boolean;
+  /** Hue is among the session's outputs. */
+  hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
@@ -103,6 +106,8 @@ export interface ShellNoticeHandlers {
   completeOnboarding: () => void;
   turnOnAmbilight: () => void;
   retryUpdateCheck: () => void;
+  turnOnStrip: () => void;
+  hideStripOffNotice: () => void;
 }
 
 export const HUE_LEFT_OUT_MESSAGE: Record<HueLeftOutReason, TranslationKey> = {
@@ -126,6 +131,10 @@ export const HUE_NOT_STARTED_MESSAGE: Record<HueLeftOutReason, TranslationKey> =
   [HUE_LEFT_OUT_REASON.NO_LIGHTS]: "shell:notices.messages.hueNotStarted.noLights",
 };
 
+const USB_UNPLUGGED_MESSAGE: Record<Exclude<StripLossReason, "portRefused">, TranslationKey> = {
+  [USB_HELD_OUT_REASON.UNPLUGGED]: "shell:notices.messages.usbDisconnected",
+  [USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF]: "shell:notices.messages.usbDisconnectedLightingOff",
+};
 
 /** `permission` is a notice of its own, and `internal` reads its reason. */
 const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | "internal">, TranslationKey> = {
@@ -412,34 +421,57 @@ export function buildShellNotices(
       data: { "data-state": input.hueBootRetry },
     });
   }
-  if (input.usbDisconnected || input.usbDisconnectedLightingOff) {
-    notices.push({
-      id: SHELL_NOTICE_IDS.USB_DISCONNECTED,
-      tier: NOTICE_TIER.WARNING,
-      severity: NOTICE_SEVERITY.WARNING,
-      kind: "event",
-      message: input.usbDisconnectedLightingOff
-        ? t("shell:notices.messages.usbDisconnectedLightingOff")
-        : t("shell:notices.messages.usbDisconnected"),
-      dismissible: true,
-      source: input.usbDisconnectedLightingOff ? "lightingOff" : "continuing",
-      testId: "usb-disconnect-notice",
-    });
-  }
-  if (input.usbUnsupported) {
+  if (input.usbHeldOut === USB_HELD_OUT_REASON.PORT_REFUSED) {
     notices.push({
       id: SHELL_NOTICE_IDS.USB_UNSUPPORTED,
       tier: NOTICE_TIER.WARNING,
       severity: NOTICE_SEVERITY.WARNING,
       kind: "event",
-      message: input.usbUnsupportedHueFallback
+      // "Switched to Hue" is only true when Hue is what is left.
+      message: input.hueSelected
         ? t("shell:notices.messages.usbUnsupportedFallback")
         : t("shell:notices.messages.usbUnsupportedNoFallback"),
       // Only the no-fallback copy sends the user to Devices.
-      action: input.usbUnsupportedHueFallback ? undefined : devicesAction("strips"),
+      action: input.hueSelected ? undefined : devicesAction("strips"),
       dismissible: true,
-      source: input.usbUnsupportedHueFallback,
+      source: input.usbHeldOut,
       testId: "usb-unsupported-notice",
+    });
+  } else if (input.usbHeldOut) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.USB_DISCONNECTED,
+      tier: NOTICE_TIER.WARNING,
+      severity: NOTICE_SEVERITY.WARNING,
+      kind: "event",
+      message: t(USB_UNPLUGGED_MESSAGE[input.usbHeldOut]),
+      dismissible: true,
+      source: input.usbHeldOut,
+      testId: "usb-disconnect-notice",
+    });
+  }
+  if (input.stripOff) {
+    const wled = input.localTransport === "wled";
+    notices.push({
+      id: SHELL_NOTICE_IDS.STRIP_OFF,
+      tier: NOTICE_TIER.INFO,
+      severity: NOTICE_SEVERITY.INFO,
+      kind: "event",
+      message: wled ? t("shell:notices.messages.stripOff.wled") : t("shell:notices.messages.stripOff.usb"),
+      action: {
+        label: wled ? t("shell:notices.actions.turnOnWled") : t("shell:notices.actions.turnOnUsb"),
+        onClick: handlers.turnOnStrip,
+        dismisses: true,
+        testId: "strip-off-turn-on",
+      },
+      secondaryAction: {
+        label: t("shell:notices.actions.dontShowAgain"),
+        onClick: handlers.hideStripOffNotice,
+        dismisses: true,
+        testId: "strip-off-hide",
+      },
+      dismissible: true,
+      source: true,
+      testId: "strip-off-notice",
     });
   }
   if (input.hueColorNotice) {

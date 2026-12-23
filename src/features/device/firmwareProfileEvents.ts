@@ -1,6 +1,5 @@
-// Broadcasts what the firmware last said about itself — on a connect's PING
-// or a health check. Separate from connectionEvents.ts, whose every emit
-// drives a re-poll neither has any reason to trigger.
+// Broadcasts what a health check found the firmware to be. What a connect's
+// PING was answered is in the registry's entry for the port.
 import type { FirmwarePixelLayout, FirmwareProfile } from "@/shared/contracts/device";
 import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
 

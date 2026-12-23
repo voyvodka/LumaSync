@@ -113,6 +113,7 @@ console.log("\n[ Lighting transaction — Rust → lightingRuntime.ts parity ]")
   };
   for (const [rustSource, rustName, tsSource, tsName] of [
     [rustSnapshot, "HueLeftOutReason", lightingSource, "HUE_LEFT_OUT_REASON"],
+    [rustSnapshot, "UsbHeldOutReason", lightingRuntimeSource, "USB_HELD_OUT_REASON"],
     [rustSnapshot, "LightingPhase", lightingRuntimeSource, "LIGHTING_RUNTIME_PHASE"],
     [rustSnapshot, "BootHueRetryState", lightingRuntimeSource, "BOOT_HUE_RETRY_STATE"],
     [rustOutputs, "LightingOrigin", lightingRuntimeSource, "LIGHTING_ORIGIN"],

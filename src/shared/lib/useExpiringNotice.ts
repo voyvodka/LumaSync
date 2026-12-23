@@ -25,16 +25,17 @@ export interface ExpiringNotice<T> {
 }
 
 /**
- * A notice that takes itself down `ms` after it is raised. The timer lives in
+ * A notice that takes itself down `time` ms after it is raised, or as long as `time` says for its value. The timer lives in
  * its own effect, keyed on what it clears: started by whatever raises the
  * notice, it is lost when that effect re-runs. See docs/architecture/ui-and-shell.md.
  */
-export function useExpiringNotice<T>(ms: number, options: ExpiringNoticeOptions<T> = {}): ExpiringNotice<T> {
+export function useExpiringNotice<T>(time: number | ((notice: T) => number), options: ExpiringNoticeOptions<T> = {}): ExpiringNotice<T> {
   const { expires, visibility } = options;
   const [notice, set] = useState<T | null>(null);
   const [occurrence, setOccurrence] = useState(0);
   const [held, setHeld] = useState(false);
   const counting = notice !== null && !held && (expires?.(notice) ?? true);
+  const ms = typeof time === "number" ? time : notice === null ? 0 : time(notice);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new notice or occurrence restarts the countdown.
   useEffect(() => {

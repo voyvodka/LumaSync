@@ -78,8 +78,9 @@ export function ShellNoticeSlot({
   const messageRef = useRef<HTMLParagraphElement | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   // A cut sentence can expand on its own, so the whole of it is reachable
-  // without a pointer to hover the tooltip.
-  const canExpand = rest.length > 0 || overflowing;
+  // without a pointer to hover the tooltip. So can a compact line that holds a
+  // second action back.
+  const canExpand = rest.length > 0 || overflowing || (compact && top?.notice.secondaryAction !== undefined);
   const shownExpanded = expanded && canExpand;
   useLineOverflow(messageRef, !shownExpanded, top ? `${top.key}\u0001${top.notice.message}` : "", setOverflowing);
 
@@ -136,6 +137,7 @@ export function ShellNoticeSlot({
           wrapped={shownExpanded}
           showSecondary={!compact || shownExpanded}
           labelDismiss={!compact}
+          stackActions={compact}
           onDismiss={handleDismiss}
           toggle={canExpand ? toggle : undefined}
           messageRef={messageRef}
@@ -152,6 +154,7 @@ export function ShellNoticeSlot({
                 wrapped
                 showSecondary
                 labelDismiss={!compact}
+                stackActions={compact}
                 onDismiss={handleDismiss}
               />
             ))}

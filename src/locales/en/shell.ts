@@ -114,6 +114,10 @@ export default {
       hueBootRetryGaveUp: "Hue wasn't available at launch, so lighting is off — turn it on again once the bridge is back",
       usbDisconnected: "USB strip disconnected — the other lights carry on",
       usbDisconnectedLightingOff: "USB strip disconnected, so lighting is off — reconnect it and pick a mode",
+      stripOff: {
+        usb: "The strip is connected, but USB is off",
+        wled: "The WLED device is connected, but WLED is off",
+      },
       usbUnsupportedFallback: "USB device not recognised — switched to Hue only",
       usbUnsupportedNoFallback: "USB device not recognised, and no other light is set up",
       hueColorNoLights: "Hue colour not applied — no addressable lights in the entertainment area",
@@ -138,6 +142,9 @@ export default {
       checkAgain: "Check again",
       checking: "Checking…",
       turnOnAmbilight: "Turn on Ambilight",
+      turnOnUsb: "Turn on USB",
+      turnOnWled: "Turn on WLED",
+      dontShowAgain: "Don't show again",
     },
   },
 };

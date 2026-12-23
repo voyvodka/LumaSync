@@ -27,6 +27,8 @@ struct StripRecord {
     /// The strip the mode itself is for, rather than one driven beside it.
     mode_strip: bool,
     state: StripState,
+    /// Its port went away under the run: a black frame would open whatever is on it by then.
+    unplugged: bool,
 }
 
 impl StripRecord {
@@ -60,7 +62,11 @@ impl StripRecords {
         self.0.retain(|record| record.state != StripState::Refused);
         for record in &mut self.0 {
             if record.state == StripState::Running {
-                record.state = StripState::Ended;
+                record.state = if record.unplugged {
+                    StripState::Idle
+                } else {
+                    StripState::Ended
+                };
             }
         }
     }
@@ -75,6 +81,7 @@ impl StripRecords {
                 strip,
                 mode_strip: true,
                 state: StripState::Running,
+                unplugged: false,
             })
             .collect();
         run.extend(beside.into_iter().map(|beside| StripRecord {
@@ -85,6 +92,7 @@ impl StripRecords {
             } else {
                 StripState::Refused
             },
+            unplugged: false,
         }));
         self.0
             .retain(|old| run.iter().all(|new| new.strip.plan != old.strip.plan));
@@ -142,18 +150,27 @@ impl StripRecords {
     }
 
     /// `port`'s session is being dropped, so nothing but the run that still writes it has a reason
-    /// to remember it.
+    /// to remember it, and that one no longer paints it.
     pub(super) fn forget(&mut self, port: &str) {
-        self.0.retain(|record| {
-            record.state == StripState::Running || record.serial_port() != Some(port)
+        self.0.retain_mut(|record| {
+            if record.serial_port() != Some(port) {
+                return true;
+            }
+            record.unplugged = true;
+            record.state == StripState::Running
         });
     }
 
     /// The strip on `plan` came back: the run that asked for it and did not get it no longer counts
-    /// as having asked, so the next apply tries it again.
-    pub(super) fn ask_again(&mut self, plan: &UsbOutputPlan) {
-        self.0
-            .retain(|record| record.state != StripState::Refused || &record.strip.plan != plan);
+    /// as having asked, so the next apply tries it again, and one that still writes it paints it.
+    pub(super) fn came_back(&mut self, plan: &UsbOutputPlan) {
+        self.0.retain_mut(|record| {
+            if &record.strip.plan != plan {
+                return true;
+            }
+            record.unplugged = false;
+            record.state != StripState::Refused
+        });
     }
 
     /// The output the running mode writes the "usb" channel to, `None` when it writes none.
@@ -253,6 +270,7 @@ impl StripRecords {
                     strip,
                     mode_strip: index == 0,
                     state,
+                    unplugged: false,
                 })
                 .collect(),
         )

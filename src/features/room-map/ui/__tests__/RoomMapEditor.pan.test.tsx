@@ -30,7 +30,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock("@/features/device/state/localOutputsStore", () => ({
   // Not read yet: the strips' chips read "unknown".
-  useLocalOutputs: <S,>(select: (state: { snapshot: null; lastLoss: null }) => S) => select({ snapshot: null, lastLoss: null }),
+  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({

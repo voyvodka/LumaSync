@@ -17,7 +17,7 @@ const wled = (ip: string) => ({ kind: "wled", ip, ledCount: 60, connected: true,
 
 function deps(outputs: LocalOutputsSnapshot["outputs"] | null) {
   return {
-    read: vi.fn<ReleaseOthersDeps["read"]>().mockResolvedValue(outputs === null ? null : { revision: 1, outputs, driven: null }),
+    read: vi.fn<ReleaseOthersDeps["read"]>().mockResolvedValue(outputs === null ? null : { revision: 1, outputs, driven: null, wledRestore: null }),
     disconnectSerial: vi.fn<ReleaseOthersDeps["disconnectSerial"]>().mockResolvedValue("SERIAL_DISCONNECT_OK"),
     forgetWled: vi.fn<ReleaseOthersDeps["forgetWled"]>().mockResolvedValue("WLED_FORGET_OK"),
   };

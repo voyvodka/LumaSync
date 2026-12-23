@@ -125,16 +125,6 @@ export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): S
   return withTransport(state, { kind: "wled", sink });
 }
 
-/** The saved WLED device, refreshed in place (the device reported a new LED count). */
-export function withWledSink(state: ShellState, sink: WledUdpSinkConfig): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const index = strips.findIndex((strip) => strip.transport?.kind === "wled");
-  if (index === -1) return null;
-  const strip = strips[index]!;
-  strips[index] = { ...strip, transport: { ...strip.transport!, kind: "wled", sink } };
-  return { ledStrips: strips };
-}
-
 /**
  * The WLED device at `ip` dropped from the strips, as `forget_wled_in` does in Rust: the primary
  * strip keeps its layout and hardware with no transport, and goes once it describes nothing; any

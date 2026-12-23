@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AMBILIGHT_CAPTURE_REASON,
@@ -12,12 +12,14 @@ import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from
 import {
   BOOT_HUE_RETRY_STATE,
   LIGHTING_ORIGIN,
+  USB_HELD_OUT_REASON,
   type ApplyOutputsRequest,
   type ApplyOutputsResult,
   type BootHueRetryState,
   type LightingOrigin,
   type LightingOutcome,
   type LightingOutputsStatusCode,
+  type UsbHeldOutReason,
 } from "@/shared/contracts/lightingRuntime";
 import {
   LIGHTING_MODE_KIND,
@@ -30,7 +32,8 @@ import {
 import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
 import { readRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
-import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
+import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
+import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
 
 import { getScreenCapturePermission } from "../captureApi";
 import { HUE_SOLID_COLOR_STATUS } from "../model/hueSolidColorStatus";
@@ -55,8 +58,22 @@ const START_FAILED_NOTICE_MS = 8_000;
 /** Same length as the start toast: the auth variant asks the user to re-pair. */
 const HUE_LEFT_OUT_NOTICE_MS = 8_000;
 
+/** How long either USB-unplugged notice stays up. */
+const USB_UNPLUGGED_NOTICE_MS = 5_000;
+
+/** A refused port carries more to read, so it stays up longer. */
+const USB_REFUSED_NOTICE_MS = 6_000;
+
+/** Same length as the other notices that ask the user to act. */
+const STRIP_OFF_NOTICE_MS = 8_000;
+
+/** `deselected` is no loss: it has a notice of its own. */
+export type StripLossReason = Exclude<UsbHeldOutReason, "deselected">;
+
 /** Same length as the other notices that ask the user to act. */
 export const BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS = 8_000;
+
+const MAIN_WINDOW: NoticeVisibility = { isVisible: () => isWindowVisible(), subscribe: (l) => subscribeWindowVisible(l) };
 
 const OFF: LightingModeConfig = { kind: LIGHTING_MODE_KIND.OFF };
 
@@ -99,6 +116,10 @@ export interface LightingModeOrchestrator {
   hueNotStartedNotice: HueLeftOutReason | null;
   /** A choice ran on Hue without the strip it also named, which is not connected. */
   usbLeftOutNotice: boolean;
+  /** The strip is out of the lights through no choice of the user's; the reason picks the copy. */
+  usbHeldOutNotice: StripLossReason | null;
+  /** A strip or WLED device came back by itself while `usb` is off in the outputs. */
+  stripOffNotice: boolean;
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
   wledLengthMismatchNotice: { panelLeds: number; frameLeds: number } | null;
   /**
@@ -114,13 +135,6 @@ export interface LightingModeOrchestrator {
   handleLightingModeChange: (mode: LightingModeConfig) => Promise<void>;
   /** A choice of outputs — the Lights toggles, pairing a strip, the unsupported-port fallback. */
   handleOutputTargetsChange: (targets: HueRuntimeTarget[]) => Promise<void>;
-  /** The same change for a USB unplug, which never writes `lastOutputTargets`. */
-  dropUnpluggedUsbTarget: (targets: HueRuntimeTarget[]) => Promise<void>;
-  /**
-   * An unplug of the strip that was the only selected target. Resolves `true`
-   * when a running mode ended because of it, and so the UI now shows Off.
-   */
-  endLightingOnUsbUnplug: () => Promise<boolean>;
   /** A Hue stop from outside the mode controls: a running mode lets go of Hue first. */
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
   /** The Hue page's Start again and Reconnect: a fresh stream, with Hue in the running mode.
@@ -128,7 +142,6 @@ export interface LightingModeOrchestrator {
   restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** The launch restore, once per boot. */
   restoreAtBoot: (saved: BootLightingInput) => Promise<void>;
-  selectedOutputTargetsRef: RefObject<HueRuntimeTarget[]>;
 }
 
 /** The request's mode: the kind, and a payload only when the caller has one. */
@@ -173,6 +186,13 @@ export function useLightingModeOrchestrator({
   const { notice: hueNotStartedNotice, set: setHueNotStartedNotice } =
     useExpiringNotice<HueLeftOutReason>(HUE_LEFT_OUT_NOTICE_MS);
   const { notice: usbLeftOutNotice, set: setUsbLeftOutNotice } = useExpiringNotice<true>(HUE_LEFT_OUT_NOTICE_MS);
+  const { notice: usbHeldOutNotice, set: setUsbHeldOutNotice } = useExpiringNotice<StripLossReason>(
+    (reason) => (reason === USB_HELD_OUT_REASON.PORT_REFUSED ? USB_REFUSED_NOTICE_MS : USB_UNPLUGGED_NOTICE_MS),
+  );
+  // Raised at launch, when the window can still be in the tray: its time runs only while it is seen.
+  const { notice: stripOffNotice, set: setStripOffNotice } = useExpiringNotice<true>(STRIP_OFF_NOTICE_MS, {
+    visibility: MAIN_WINDOW,
+  });
   const [wledLengthMismatchNotice, setWledLengthMismatchNotice] = useState<{
     panelLeds: number;
     frameLeds: number;
@@ -215,8 +235,6 @@ export function useLightingModeOrchestrator({
 
   const selectedOutputTargets = useMemo(() => snapshot?.selectedTargets ?? [], [snapshot?.selectedTargets]);
   const activeOutputTargets = useMemo(() => snapshot?.activeTargets ?? [], [snapshot?.activeTargets]);
-  const selectedOutputTargetsRef = useRef<HueRuntimeTarget[]>(selectedOutputTargets);
-  selectedOutputTargetsRef.current = selectedOutputTargets;
 
   const hueHeldOutReason = snapshot?.hueHeldOutReason ?? null;
   const bootHueRetry = snapshot?.bootHueRetry ?? null;
@@ -231,6 +249,22 @@ export function useLightingModeOrchestrator({
   useEffect(() => {
     setHueLeftOutNotice(hueHeldOutReason);
   }, [hueHeldOutReason, setHueLeftOutNotice]);
+
+  // The first snapshot is the baseline: an unplug this window was not open for is not news. A port
+  // refused at launch is, and a strip that came back dark: Rust can have met either before the window
+  // was there to hear.
+  const usbHeldOutReason = snapshot === null ? undefined : snapshot.usbHeldOutReason;
+  const usbHeldOutSeenRef = useRef(false);
+  useEffect(() => {
+    if (usbHeldOutReason === undefined) return;
+    const deselected = usbHeldOutReason === USB_HELD_OUT_REASON.DESELECTED;
+    setStripOffNotice(deselected ? true : null);
+    if (deselected) setUsbHeldOutNotice(null);
+    else if (usbHeldOutSeenRef.current || usbHeldOutReason === USB_HELD_OUT_REASON.PORT_REFUSED) {
+      setUsbHeldOutNotice(usbHeldOutReason);
+    }
+    usbHeldOutSeenRef.current = true;
+  }, [usbHeldOutReason, setUsbHeldOutNotice, setStripOffNotice]);
 
   useEffect(() => {
     setBootHueRetryNotice(bootHueRetry);
@@ -408,21 +442,6 @@ export function useLightingModeOrchestrator({
     [changeTargets],
   );
 
-  // Session-only: a cable falling out is not the user choosing to stop using the strip.
-  const dropUnpluggedUsbTarget = useCallback(
-    async (targets: HueRuntimeTarget[]) => {
-      await changeTargets(targets, LIGHTING_ORIGIN.USB_UNPLUG);
-    },
-    [changeTargets],
-  );
-
-  const endLightingOnUsbUnplug = useCallback(async () => {
-    // Off already: nothing runs, and there is nothing to report.
-    if (lightingModeRef.current.kind === LIGHTING_MODE_KIND.OFF) return false;
-    const result = await send({ targets: [], origin: LIGHTING_ORIGIN.USB_UNPLUG });
-    return result?.outcome.modeEnded ?? false;
-  }, [send]);
-
   // The Devices card's Stop retrying and Retry stop. A second press while the
   // first is in flight joins it.
   const hueReleaseRef = useRef<Promise<void> | null>(null);
@@ -488,17 +507,16 @@ export function useLightingModeOrchestrator({
     hueLeftOutNotice,
     hueNotStartedNotice,
     usbLeftOutNotice: usbLeftOutNotice !== null,
+    usbHeldOutNotice,
+    stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
     bootHueRetryNotice,
     lastOutcome: snapshot === null ? undefined : snapshot.lastOutcome,
     handleLightingModeChange,
     handleOutputTargetsChange,
-    dropUnpluggedUsbTarget,
-    endLightingOnUsbUnplug,
     stopHueOutput,
     restartHueOutput,
     restoreAtBoot,
-    selectedOutputTargetsRef,
   };
 }

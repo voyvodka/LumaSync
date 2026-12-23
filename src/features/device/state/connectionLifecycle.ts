@@ -82,7 +82,6 @@ export function createConnectionLifecycle(
       const held = await applySuccessfulConnection(store, deps, connectionEventsBus, sync, {
         connectedPortName,
         statusCard: toConnectionCard(connection),
-        userInitiated: true,
       });
       if (held && deps.releaseOtherOutputs) {
         await deps.releaseOtherOutputs({ kind: "serial", portName: connectedPortName });

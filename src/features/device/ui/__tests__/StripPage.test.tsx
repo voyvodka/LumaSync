@@ -19,7 +19,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 const world = vi.hoisted(() => ({
-  snapshot: { revision: 1, outputs: [], driven: null } as LocalOutputsSnapshot,
+  snapshot: { revision: 1, outputs: [], driven: null, wledRestore: null } as LocalOutputsSnapshot,
   flash: "lit" as FlashOutcome,
   stored: {} as Partial<ShellState>,
   updateFails: false,
@@ -41,9 +41,8 @@ vi.mock("../../deviceConnectionApi", () => ({ disconnectSerialPort }));
 const ensure = vi.hoisted(() => vi.fn<(port: string, previous: string | null) => Promise<unknown[]>>(async () => []));
 vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: ensure }));
 
-vi.mock("../../useAdvertisedFirmwareProfile", () => ({
-  useAdvertisedFirmwareProfile: () => undefined,
-  useAdvertisedPixelLayout: () => undefined,
+vi.mock("../../useAdvertisedFirmware", () => ({
+  useAdvertisedFirmware: () => ({ profile: undefined, pixelLayout: undefined }),
 }));
 
 const update = vi.hoisted(() => vi.fn<(edit: (state: ShellState) => Partial<ShellState> | null) => Promise<ShellState>>());
