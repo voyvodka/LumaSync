@@ -803,13 +803,8 @@ export interface HueZone {
  * @deprecated Read-only legacy migration shape. The original `HueZone`
  * interface (before the short-lived zone unification) had the same
  * structural shape as the canonical `HueZone` above. Kept under the
- * `LegacyHueZone` name so `migrateLegacyHueZone` can validate persisted
- * records during the one-shot `schemaVersion: 1 → 2` migration without
- * colliding with the new canonical type.
- *
- * Note that the structural layout is identical to `HueZone`; the rename
- * exists purely so the migration helper has a distinct compile-time
- * type to anchor on.
+ * `LegacyHueZone` name for the persisted records the migration reads
+ * (`features/persistence/frozenHueSteps.ts`).
  */
 export interface LegacyHueZone {
   id: string;
@@ -845,126 +840,6 @@ export interface ZoneDefinition {
   channelIndices: number[];
   /** Zone region hint (maps to region assignment system) */
   region?: string;
-}
-
-// ---------------------------------------------------------------------------
-// Migration helpers (pure functions consumed by the `1 → 2` migration)
-// ---------------------------------------------------------------------------
-
-/**
- * Internal helper — guards a legacy persisted record against the most common
- * corruption shapes seen in plaintext on-disk JSON: `null`, non-object,
- * `Array.isArray`, missing fields. Centralised so the migration helper
- * reuses a single gate.
- */
-function isPlainLegacyRecord(legacy: unknown): legacy is Record<string, unknown> {
-  return (
-    typeof legacy === "object" &&
-    legacy !== null &&
-    !Array.isArray(legacy)
-  );
-}
-
-/** True when `value` is a finite, non-NaN number. */
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-/**
- * Convert a `LegacyHueZone` (the older persisted shape, structurally
- * identical to the canonical `HueZone` but typed separately so the
- * migration is anchored at compile time) into a canonical `HueZone`.
- * Pure function — safe to call in any context.
- *
- * Used by the `schemaVersion 1 → 2` migration shim. This helper is
- * exported here (not inside `loadShellState`) so the migration is
- * testable in isolation.
- *
- * Returns `null` and emits `console.warn` when the input fails the Hue
- * shape gate (non-object, missing/empty `id` / `name` /
- * `entertainmentAreaId`, non-finite `centerX/Y/Z` or `scaleX/Y/Z`,
- * non-array `channelIndices`). Migration callers MUST filter `null`
- * results so corrupt records are dropped instead of corrupting the
- * `zones[]` array.
- */
-export function migrateLegacyHueZone(legacy: LegacyHueZone): HueZone | null {
-  if (!isPlainLegacyRecord(legacy)) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (not a plain object)",
-      legacy,
-    );
-    return null;
-  }
-
-  const id = legacy.id;
-  const name = legacy.name;
-  const entertainmentAreaId = legacy.entertainmentAreaId;
-  const channelIndices = legacy.channelIndices;
-
-  if (typeof id !== "string" || id.length === 0) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (missing id)",
-      legacy,
-    );
-    return null;
-  }
-  if (typeof name !== "string" || name.length === 0) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (missing name)",
-      legacy,
-    );
-    return null;
-  }
-  if (typeof entertainmentAreaId !== "string" || entertainmentAreaId.length === 0) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (missing entertainmentAreaId)",
-      legacy,
-    );
-    return null;
-  }
-  if (
-    !isFiniteNumber(legacy.centerX) ||
-    !isFiniteNumber(legacy.centerY) ||
-    !isFiniteNumber(legacy.centerZ)
-  ) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (non-finite center coordinates)",
-      legacy,
-    );
-    return null;
-  }
-  if (
-    !isFiniteNumber(legacy.scaleX) ||
-    !isFiniteNumber(legacy.scaleY) ||
-    !isFiniteNumber(legacy.scaleZ)
-  ) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (non-finite scale)",
-      legacy,
-    );
-    return null;
-  }
-  if (!Array.isArray(channelIndices)) {
-    console.warn(
-      "[LumaSync] migration: dropping corrupt LegacyHueZone (channelIndices not an array)",
-      legacy,
-    );
-    return null;
-  }
-
-  return {
-    id,
-    name,
-    entertainmentAreaId,
-    centerX: legacy.centerX,
-    centerY: legacy.centerY,
-    centerZ: legacy.centerZ,
-    scaleX: legacy.scaleX,
-    scaleY: legacy.scaleY,
-    scaleZ: legacy.scaleZ,
-    channelIndices,
-    borderColor: legacy.borderColor,
-  };
 }
 
 // ---------------------------------------------------------------------------
