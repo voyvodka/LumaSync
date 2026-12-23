@@ -185,6 +185,9 @@ const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
 const DOLLY_ZOOM = 1.55;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+/** What a piece moved out from under the dock is left clear of it by: the keys' hint sits there. */
+const CLEAR_PX = 48;
+
 const POLAR = 0.8;
 /** A zone's grip is a 10 px mark taken anywhere within a 32 px target, as the plan's. */
 const GRIP_HIT_PX = 16;
@@ -441,12 +444,29 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     orbit.addEventListener("end", () => {
       handling = false;
     });
+    /** Slides the view up by as much as `objectId` stands under the dock, and no further than its head. */
+    const clearOfDock = (objectId: string) => {
+      const item = room?.pickables.find((p) => p.id === objectId);
+      if (!item || !builtConfig || bottomInset === 0) return;
+      const height = host.clientHeight;
+      const { top, bottom } = standingSpot(item, camera, { width: host.clientWidth, height }, builtConfig.dimensions.heightMeters);
+      const foot = height - bottomInset;
+      const lift = Math.min(bottom - foot + CLEAR_PX, top - topInset);
+      if (bottom <= foot || lift <= 0 || pixelsPerMetre === 0) return;
+      if (!home) home = { zoom: camera.zoom, target: orbit.target.clone(), position: camera.position.clone() };
+      const by = new Vector3(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(-lift / pixelsPerMetre);
+      moveCamera({ zoom: camera.zoom, target: orbit.target.clone().add(by), position: camera.position.clone().add(by) });
+    };
     const focusOn = (objectId: string | null, previous: string | null) => {
       if (!room || objectId === previous) return;
       const item = objectId ? room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv")) : undefined;
       if (!item) {
-        // A piece picked to be carried leaves the camera where it is; only a cleared pick goes back.
-        if (objectId !== null) return;
+        // A piece picked to be carried leaves the camera where it is, unless the dock hides it; only a
+        // cleared pick goes back.
+        if (objectId !== null) {
+          clearOfDock(objectId);
+          return;
+        }
         if (home) moveCamera(home, DOLLY_MS, easeOutExpo);
         home = null;
         return;

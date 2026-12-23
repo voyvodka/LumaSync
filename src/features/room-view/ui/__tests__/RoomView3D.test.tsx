@@ -608,6 +608,77 @@ describe("RoomView3D", () => {
     });
   });
 
+  describe("a piece picked behind the dock", () => {
+    // At the corner nearest the camera.
+    const config = { ...DEFAULT_ROOM_MAP, furniture: [{ id: "sofa", type: "sofa" as const, x: 2.9, y: 3, width: 2, height: 0.9 }] };
+    const view = (selectedId: string | null, bottomInset: number) => (
+      <RoomView3D config={config} label="Room" selectedId={selectedId} bottomInset={bottomInset} topInset={48} onFail={() => {}} />
+    );
+    const settle = (ms = 1500) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const looking = () => {
+      const { target } = gl.orbits[gl.orbits.length - 1]!;
+      return [target.x, target.y, target.z];
+    };
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 600));
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete document.documentElement.dataset.reducedMotion;
+    });
+
+    /** Zoomed in until the sofa's foot is under a dock 88 px tall. */
+    const zoomIn = async () => {
+      const { object } = gl.orbits[gl.orbits.length - 1]! as unknown as { object: { zoom: number; updateProjectionMatrix: () => void } };
+      object.zoom = 1.8;
+      object.updateProjectionMatrix();
+      await settle(100);
+    };
+
+    it("is slid clear of it, at the same zoom, and the room goes back once it is let go", async () => {
+      const { rerender, unmount } = render(view(null, 88));
+      await settle();
+      await zoomIn();
+      const before = looking();
+      const zoom = gl.orbits[gl.orbits.length - 1]!.object.zoom;
+      rerender(view("furniture-sofa", 88));
+      await settle();
+      expect(looking()[1]).toBeLessThan(before[1]!);
+      expect(gl.orbits[gl.orbits.length - 1]!.object.zoom).toBe(zoom);
+      rerender(view(null, 88));
+      await settle();
+      expect(looking()[1]).toBeCloseTo(before[1]!, 5);
+      unmount();
+    });
+
+    it("moves nothing for one that is in the clear", async () => {
+      const { rerender, unmount } = render(view(null, 88));
+      await settle();
+      const before = looking();
+      rerender(view("furniture-sofa", 88));
+      await settle();
+      expect(looking()).toEqual(before);
+      unmount();
+    });
+
+    it("is there at once under reduced motion", async () => {
+      document.documentElement.dataset.reducedMotion = "";
+      const { rerender, unmount } = render(view(null, 88));
+      await settle();
+      await zoomIn();
+      const before = looking();
+      rerender(view("furniture-sofa", 88));
+      expect(looking()[1]).toBeLessThan(before[1]!);
+      unmount();
+    });
+  });
+
   it("frames the next light from the room's view after a click, and forgets it only when the room is turned", async () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
