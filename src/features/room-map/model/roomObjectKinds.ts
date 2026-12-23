@@ -96,7 +96,7 @@ export const ROOM_OBJECT_KINDS = {
     duplicate: (config, ref, offset) => {
       const src = config.furniture.find((f) => f.id === ref.furnitureId);
       if (!src) return null;
-      const dup = { ...src, id: crypto.randomUUID(), x: src.x + offset, y: src.y + offset };
+      const dup = keepPlacedInside({ ...src, id: crypto.randomUUID(), x: src.x + offset, y: src.y + offset }, roomBoxOf(config));
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
     moveTo: (config, ref, x, y) => ({
@@ -112,7 +112,7 @@ export const ROOM_OBJECT_KINDS = {
     },
     rotateBy: (config, ref, degrees) => ({
       furniture: config.furniture.map((f) =>
-        f.id === ref.furnitureId ? { ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 } : f,
+        f.id === ref.furnitureId ? keepPlacedInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
       ),
     }),
     rename: (config, ref, label) => ({
@@ -138,7 +138,7 @@ export const ROOM_OBJECT_KINDS = {
       if (!src) return null;
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
       const { portName: _port, ...drawn } = translateStrip(src, offset, offset);
-      const dup = { ...drawn, stripId: crypto.randomUUID() };
+      const dup = keepStripInside({ ...drawn, stripId: crypto.randomUUID() }, roomBoxOf(config));
       return { patch: { usbStrips: [...config.usbStrips, dup] }, objectId: usbStripObjectId(dup.stripId) };
     },
     // A strip moves by its start point; the end keeps the same offset from it.
