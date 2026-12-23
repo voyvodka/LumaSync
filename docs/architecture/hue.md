@@ -544,6 +544,13 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   The wait includes the watch, so a start issued right after Off waits up to ~1.6 s longer than it
   used to, and it reads the lights as restored rather than as the bridge was about to leave them.
   The quit path does not take it: nothing starts after it.
+- **A channel list that could not be read is not an empty one.** A start that passed readiness and
+  then failed to read the area's channels stores no stream: a refused key ends as
+  `AUTH_INVALID_CREDENTIALS`, anything else as the readiness gate's own refusal
+  (`CONFIG_NOT_READY_GATE_BLOCKED` with `HUE_STREAM_READINESS_FAILED` in `details`). It used to store
+  a sender with no channels under `HUE_STREAM_RUNNING_NO_LIGHTS`, and the next choice took that dead
+  stream for a live one. A reconnect that cannot read the channels, or reads none, spends a retry
+  slot like any other failed attempt.
 - **The sender exits only when every handle is gone.** Both senders (DTLS and HTTP fallback) leave
   their loop once the frame mailbox closes, which happens when the last `HueColorSender` clone
   drops, and the stop drops only the runtime's handles. An ambilight worker driving Hue holds

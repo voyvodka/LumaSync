@@ -195,47 +195,7 @@ pub(crate) fn start_with_evidence(
         && evidence.ready;
 
     if !strict_gate_ok {
-        let mut missing = Vec::new();
-        if !evidence.bridge_configured {
-            missing.push("bridge");
-        }
-        if !evidence.credentials_valid {
-            missing.push("credentials");
-        }
-        if !evidence.area_selected {
-            missing.push("area");
-        }
-        if !evidence.readiness_current {
-            missing.push("readiness");
-        }
-        if evidence.readiness_current && !evidence.ready {
-            missing.push("ready");
-        }
-
-        // The blocker tokens are a wire contract (documented on
-        // `CONFIG_NOT_READY_GATE_BLOCKED` in hue.ts): the frontend tells a
-        // busy area from an unreachable bridge by them. Keep them verbatim.
-        let mut details = format!("Missing prerequisites: {}", missing.join(", "));
-        if !evidence.readiness_blockers.is_empty() {
-            details.push_str("; readiness: ");
-            details.push_str(&evidence.readiness_blockers.join(", "));
-        }
-
-        owner.state = HueRuntimeState::Idle;
-        owner.set_active_stream(None);
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "CONFIG_NOT_READY_GATE_BLOCKED",
-            "Hue stream start blocked by strict backend readiness gate.",
-            Some(details),
-            trigger_source,
-        );
-        owner.last_status.action_hint = Some(if !evidence.area_selected {
-            HueRuntimeActionHint::AdjustArea
-        } else {
-            HueRuntimeActionHint::Revalidate
-        });
-        return make_result(owner);
+        return block_start(owner, evidence, trigger_source);
     }
 
     owner.reconnect_attempt = 0;
@@ -256,6 +216,55 @@ pub(crate) fn start_with_evidence(
         None,
         trigger_source,
     );
+    make_result(owner)
+}
+
+/// The strict gate's refusal: `Idle`, with what was missing in `details`.
+pub(crate) fn block_start(
+    owner: &mut HueRuntimeOwner,
+    evidence: &HueRuntimeGateEvidence,
+    trigger_source: HueRuntimeTriggerSource,
+) -> HueRuntimeCommandResult {
+    let mut missing = Vec::new();
+    if !evidence.bridge_configured {
+        missing.push("bridge");
+    }
+    if !evidence.credentials_valid {
+        missing.push("credentials");
+    }
+    if !evidence.area_selected {
+        missing.push("area");
+    }
+    if !evidence.readiness_current {
+        missing.push("readiness");
+    }
+    if evidence.readiness_current && !evidence.ready {
+        missing.push("ready");
+    }
+
+    // The blocker tokens are a wire contract (documented on
+    // `CONFIG_NOT_READY_GATE_BLOCKED` in hue.ts): the frontend tells a
+    // busy area from an unreachable bridge by them. Keep them verbatim.
+    let mut details = format!("Missing prerequisites: {}", missing.join(", "));
+    if !evidence.readiness_blockers.is_empty() {
+        details.push_str("; readiness: ");
+        details.push_str(&evidence.readiness_blockers.join(", "));
+    }
+
+    owner.state = HueRuntimeState::Idle;
+    owner.set_active_stream(None);
+    owner.last_status = status_with(
+        HueRuntimeState::Idle,
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Hue stream start blocked by strict backend readiness gate.",
+        Some(details),
+        trigger_source,
+    );
+    owner.last_status.action_hint = Some(if !evidence.area_selected {
+        HueRuntimeActionHint::AdjustArea
+    } else {
+        HueRuntimeActionHint::Revalidate
+    });
     make_result(owner)
 }
 

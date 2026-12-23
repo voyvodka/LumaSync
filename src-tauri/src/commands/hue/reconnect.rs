@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 use log::info;
 
 use super::super::hue_onboarding::{
-    check_hue_stream_readiness_with_freshness, ActiveStreamerView, HueStreamReadinessResponse,
-    ACTIVE_STREAMER_REASON,
+    check_hue_stream_readiness_with_freshness, ActiveStreamerView, AreaListError,
+    HueStreamReadinessResponse, ACTIVE_STREAMER_REASON,
 };
 use super::area_cache::HueReadFreshness;
 use super::commands::HUE_STOP_TIMEOUT_SECS;
@@ -497,6 +497,13 @@ fn restart_refused(
     }
 }
 
+fn unread_channels(error: AreaListError) -> String {
+    match error {
+        AreaListError::AuthInvalid => "the bridge refused the key".to_string(),
+        AreaListError::Unreachable(message) | AreaListError::Other(message) => message,
+    }
+}
+
 fn a_stop_overtook_the_reconnect(owner: &HueRuntimeOwner) -> bool {
     owner.user_override_pending
         || matches!(owner.state, HueRuntimeState::Idle | HueRuntimeState::Failed)
@@ -601,10 +608,21 @@ async fn internal_restart_stream(
         owner.state = HueRuntimeState::Starting;
     }
 
-    // 4. Fetch channels.
-    let mut channels = fetch_area_channels(&request.bridge_ip, &request.username, &request.area_id)
-        .await
-        .unwrap_or_default();
+    // 4. Fetch channels. An empty list is a failure too: readiness has just
+    //    counted this area's channels.
+    let mut channels =
+        match fetch_area_channels(&request.bridge_ip, &request.username, &request.area_id).await {
+            Ok(channels) if !channels.is_empty() => channels,
+            read => {
+                if a_stop_overtook_the_reconnect(&acquire_hue_runtime(runtime)) {
+                    return RestartOutcome::Abandoned;
+                }
+                let why = read.map_or_else(unread_channels, |_| "the area has none".to_string());
+                return RestartOutcome::Retryable(format!(
+                    "Could not read the area's channels during reconnect: {why}"
+                ));
+            }
+        };
     if let Some(placements) = &request.channel_placements {
         apply_channel_placements(&mut channels, placements);
     }
@@ -851,6 +869,50 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    /// A reconnect that passed readiness and could not read the channels used
+    /// to store a sender with none and call itself restarted: a status that
+    /// read Running over dead lamps.
+    #[tokio::test]
+    async fn a_reconnect_whose_channel_read_fails_is_retried() {
+        let unreadable = TestBridge::start(|method, _path, _body| {
+            if method == "GET" {
+                Reply::json(503, serde_json::json!({}))
+            } else {
+                Reply::ok()
+            }
+        });
+        let without_channels = TestBridge::start(|_method, _path, _body| {
+            Reply::json(
+                200,
+                serde_json::json!({ "errors": [], "data": [{ "channels": [] }] }),
+            )
+        });
+
+        // One that succeeds: a build that panics is retried too, and would hide
+        // a reconnect that went on without channels.
+        let build: HueSenderBuild = Arc::new(|_, _, _, _| SpawnedHueSender::inert());
+
+        for bridge in [&unreadable, &without_channels] {
+            let mut request = test_request();
+            request.bridge_ip = bridge.authority.clone();
+            let runtime = runtime_reconnecting_without_a_stream();
+
+            let outcome = internal_restart_stream(
+                &runtime,
+                &request,
+                &ReconnectDeps::assume_ready(Arc::clone(&build)),
+                None,
+            )
+            .await;
+
+            assert!(
+                matches!(outcome, RestartOutcome::Retryable(_)),
+                "{outcome:?}"
+            );
+            assert!(acquire_hue_runtime(&runtime).active_stream.is_none());
+        }
     }
 
     fn test_channels() -> Vec<HueAreaChannel> {

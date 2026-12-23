@@ -37,7 +37,8 @@ use super::reconnect::{
     spawn_hue_sender_with, spawn_reconnect_monitor, store_active_stream_context, StartAbortGuard,
 };
 use super::retry::{
-    register_transient_fault, start_with_evidence, status_refresh_with_evidence, stop_with_timeout,
+    block_start, register_auth_invalid, register_transient_fault, start_with_evidence,
+    status_refresh_with_evidence, stop_with_timeout,
 };
 #[cfg(debug_assertions)]
 use super::sender::signal_shutdown_complete;
@@ -374,21 +375,16 @@ where
     }
 
     // 3. Async channel fetch -- no lock held.
-    let mut channels = if result.active {
-        fetch_area_channels(&request.bridge_ip, &request.username, &request.area_id)
-            .await
-            .unwrap_or_default()
+    let fetched = if result.active {
+        fetch_area_channels(&request.bridge_ip, &request.username, &request.area_id).await
     } else {
-        Vec::new()
+        Ok(Vec::new())
     };
-    if let Some(placements) = &request.channel_placements {
-        apply_channel_placements(&mut channels, placements);
-    }
 
-    // 4a. Lock briefly for race-condition guard only.
-    let has_no_lights = result.active && channels.is_empty();
-    {
-        let owner = acquire_hue_runtime(runtime);
+    // 4a. Lock briefly for the race-condition guard, and to refuse a start
+    //     whose channels could not be read.
+    let mut channels = {
+        let mut owner = acquire_hue_runtime(runtime);
         if matches!(
             owner.state,
             HueRuntimeState::Idle | HueRuntimeState::Stopping | HueRuntimeState::Failed
@@ -396,7 +392,18 @@ where
             abort_guard.disarm();
             return make_result(&owner);
         }
-    } // lock released before blocking I/O
+        match fetched {
+            Ok(channels) => channels,
+            Err(error) => {
+                abort_guard.disarm();
+                return refuse_unread_channels(&mut owner, error, result.status.trigger_source);
+            }
+        }
+    }; // lock released before blocking I/O
+    if let Some(placements) = &request.channel_placements {
+        apply_channel_placements(&mut channels, placements);
+    }
+    let has_no_lights = result.active && channels.is_empty();
 
     // 4a-bis. Pre-fetch per-light archetype + gamut metadata, and the
     //         lights' state from the same GETs. The sender activates the area
@@ -536,6 +543,38 @@ where
     }
 
     final_result
+}
+
+/// A start whose channel read failed. An unread list is not an empty one: it
+/// says what the readiness gate would have said of the same answer.
+fn refuse_unread_channels(
+    owner: &mut HueRuntimeOwner,
+    error: AreaListError,
+    trigger: HueRuntimeTriggerSource,
+) -> HueRuntimeCommandResult {
+    match error {
+        AreaListError::AuthInvalid => {
+            warn!("Hue start: the bridge refused our key while reading the area's channels");
+            register_auth_invalid(
+                owner,
+                "Bridge refused the key while its channels were read.",
+                trigger,
+            )
+        }
+        AreaListError::Unreachable(message) | AreaListError::Other(message) => {
+            warn!("Hue start: could not read the area's channels: {message}");
+            let unread = HueRuntimeGateEvidence {
+                bridge_configured: true,
+                credentials_valid: true,
+                area_selected: true,
+                readiness_current: false,
+                ready: false,
+                auth_invalid_evidence: false,
+                readiness_blockers: vec!["HUE_STREAM_READINESS_FAILED".to_string()],
+            };
+            block_start(owner, &unread, trigger)
+        }
+    }
 }
 
 /// A start that a stop overtook: nothing will ever store or stop its sender,
@@ -1716,6 +1755,78 @@ mod light_restore_flow {
             hue.light_puts(),
             vec![("light-1".to_string(), switch_off())]
         );
+    }
+
+    /// A bridge that passed readiness and then fails the channel read.
+    async fn start_with_channels_answering(
+        reply: fn() -> Reply,
+        kind: BringUpKind,
+    ) -> (HueRuntimeCommandResult, Arc<Mutex<HueRuntimeOwner>>) {
+        let bridge = TestBridge::start(move |_, _, _| reply());
+        let runtime = HueRuntimeStateStore::default().runtime_arc();
+        let result = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let request = StartHueStreamRequest {
+            bridge_ip: bridge.authority.clone(),
+            username: "app-key".to_string(),
+            client_key: String::new(),
+            area_id: AREA.to_string(),
+            trigger_source: None,
+            channel_placements: None,
+        };
+        let never = |_: Vec<HueAreaChannel>, _, _| -> SpawnedHueSender {
+            panic!("a start that could not read its channels must build no sender")
+        };
+        let result = bring_up_stream(&runtime, &request, result, kind, never).await;
+        (result, runtime)
+    }
+
+    /// A channel read that failed is not an area without lights: the start
+    /// used to report `HUE_STREAM_RUNNING_NO_LIGHTS` and leave a dead stream
+    /// behind that the next choice took for a live one.
+    #[tokio::test]
+    async fn a_start_whose_channel_read_fails_is_refused_as_unreachable() {
+        for kind in [BringUpKind::Start, BringUpKind::Restart] {
+            let (result, runtime) =
+                start_with_channels_answering(|| Reply::json(500, json!({})), kind).await;
+
+            assert_eq!(result.status.code, "CONFIG_NOT_READY_GATE_BLOCKED");
+            assert_eq!(
+                result.status.details.as_deref(),
+                Some("Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED")
+            );
+            assert!(!result.active);
+            let owner = acquire_hue_runtime(&runtime);
+            assert_eq!(owner.state, HueRuntimeState::Idle);
+            assert!(owner.active_stream.is_none());
+            assert!(owner.output_live.current().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_start_whose_channel_read_refuses_the_key_asks_for_a_re_pair() {
+        let (result, runtime) = start_with_channels_answering(
+            || {
+                Reply::json(
+                    403,
+                    json!({ "errors": [{ "description": "unauthorized user" }] }),
+                )
+            },
+            BringUpKind::Start,
+        )
+        .await;
+
+        assert_eq!(result.status.code, "AUTH_INVALID_CREDENTIALS");
+        assert_eq!(
+            result.status.action_hint,
+            Some(HueRuntimeActionHint::Repair)
+        );
+        let owner = acquire_hue_runtime(&runtime);
+        assert_eq!(owner.state, HueRuntimeState::Failed);
+        assert!(owner.active_stream.is_none());
     }
 
     fn three_lights() -> [(&'static str, Value); 3] {
