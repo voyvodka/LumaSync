@@ -17,12 +17,9 @@ import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
-import { Menu } from "@/shared/ui/Menu/Menu";
-import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
+import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
-import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
-import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { StateWord } from "@/shared/ui/StateWord/StateWord";
+import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
 import { mapHealthSteps } from "../deviceStatusCard";
@@ -37,6 +34,7 @@ import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
 import { StripColorRow } from "./StripColorRow";
 import { StripFlash } from "./StripFlash";
+import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { CodedNote, UnlitHelp, connectFailedOn } from "./StripNotes";
@@ -211,17 +209,20 @@ export function StripPage({
   const health = checkedPort === port ? device.latestHealthCheck : null;
   const checking = useHeldFlag(device.isHealthChecking && checkedPort === port);
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
-  const healthValue =
+  const healthResult: HealthResult | null =
     health === null
-      ? t("device:strip.health.never")
+      ? null
       : health.pass
-        ? t("device:strip.health.passed", {
-            time: new Date(health.checkedAtUnixMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          })
-        : failedStep?.text
-          ? t(failedStep.text.labelKey)
-          : t("device:healthCheck.failTitle");
-  const healthFailed = health !== null && !health.pass && !checking;
+        ? { passedAt: health.checkedAtUnixMs }
+        : {
+            problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
+            note: (
+              <RowNote tone="error" testId="strip-health-failed">
+                {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
+                {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
+              </RowNote>
+            ),
+          };
 
   const menuItems = [
     ...(connected
@@ -252,25 +253,18 @@ export function StripPage({
       <StripName stripId={strip.id} name={name} renamed={strip.name !== undefined} headingId={headingId} />
       <div className={pageStyles.rows}>
         <Reveal open>
-          <SettingRow
+          <DeviceStateRow
             label={t("device:strip.row.controller")}
             value={product ? `${product} · ${shortPortName(port)}` : shortPortName(port)}
             hint={controllerHint}
             testId="strip-controller"
-            controlFills
-            control={
-              <PageSwap id={state} way="fade" className={pageStyles.swap}>
-                <StateWord tone={view.tone} live={false}>
-                  {t(view.word)}
-                </StateWord>
-                {action}
-                <Menu label={t("device:strip.action.more", { name })} items={menuItems} testId="strip-more" />
-              </PageSwap>
-            }
+            stateKey={state}
+            word={t(view.word)}
+            tone={view.tone}
+            stateTestId="strip-state"
+            actions={action}
+            menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
-            <span className="sr-only" role="status" aria-live="polite" data-testid="strip-state">
-              {t(view.word)}
-            </span>
             <Reveal open={failure !== null}>
               {failure ? (
                 <CodedNote
@@ -306,7 +300,7 @@ export function StripPage({
             <Reveal open={state === "unlit"}>
               <UnlitHelp />
             </Reveal>
-          </SettingRow>
+          </DeviceStateRow>
         </Reveal>
 
         <Reveal open>
@@ -346,46 +340,18 @@ export function StripPage({
         </Reveal>
 
         <Reveal open>
-          <SettingRow
-            label={t("device:strip.row.health")}
+          <StripHealthRow
             hint={t("device:strip.hint.health")}
-            value={<span data-testid="strip-health-value">{healthValue}</span>}
-            testId="strip-health"
-            control={
-              // Nothing to check without a connection: the row keeps its value, not a dead button.
-              !connected ? null : (
-              <RowButton
-                disabled={device.isHealthChecking || checking}
-                aria-busy={checking || undefined}
-                onClick={() => {
-                  setCheckedPort(port);
-                  device.selectPort(port);
-                  void device.runHealthCheck();
-                }}
-                data-testid="strip-health-run"
-              >
-                <StateSwap
-                  fit
-                  state={checking ? "busy" : health === null ? "idle" : "again"}
-                  faces={{
-                    idle: t("device:strip.action.check"),
-                    again: t("device:strip.action.checkAgain"),
-                    busy: t("device:strip.action.checking"),
-                  }}
-                />
-              </RowButton>
-              )
-            }
-          >
-            <Reveal open={healthFailed}>
-              {healthFailed ? (
-                <RowNote tone="error" testId="strip-health-failed">
-                  {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
-                  {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
-                </RowNote>
-              ) : null}
-            </Reveal>
-          </SettingRow>
+            result={healthResult}
+            checking={checking}
+            canCheck={connected}
+            blocked={device.isHealthChecking}
+            onCheck={() => {
+              setCheckedPort(port);
+              device.selectPort(port);
+              void device.runHealthCheck();
+            }}
+          />
         </Reveal>
       </div>
     </section>
