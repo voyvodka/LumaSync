@@ -72,6 +72,11 @@ unchanged at 1.98.1, `stable` moving from 1.99.1 to 1.100.0 in November 2026 gav
 new key, and with nothing merged to `main` to save under it, every PR for the next five weeks built cold: 16–21 minutes on
 Windows instead of 7. A job that needs a second toolchain has to install it after the cache step.
 
+**CI also runs on `main` every Monday at 00:30 UTC, to keep the caches alive.** GitHub deletes a
+cache that was not read for seven days, and a cache a PR saves is visible to that PR alone, so after a
+quiet week every PR built cold until something merged. The run comes before Dependabot's. It
+reports a new advisory or a broken runner image too, before a PR meets it.
+
 **The release profile is thin LTO, one codegen unit, stripped — and `panic = "unwind"` on purpose.**
 A panicking worker or command must unwind: its thread dies alone, the locks it held poison and are
 recovered (`unwrap_or_else(|e| e.into_inner())` in several status reads), and a panic inside a

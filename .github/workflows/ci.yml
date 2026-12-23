@@ -8,6 +8,10 @@ on:
   pull_request:
     branches:
       - main
+  # GitHub drops a cache nobody read for seven days, and only main's caches reach
+  # every PR. Before Dependabot's Monday run, so its PRs are the first to gain.
+  schedule:
+    - cron: '30 0 * * 1'
 
 # Pin the macOS deployment target at the workflow level so it is a real OS
 # environment variable inherited by every rustc/swiftc/ld invocation in every
