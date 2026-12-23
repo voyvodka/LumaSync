@@ -625,10 +625,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_unpressed_link_button_is_not_unauthorized() {
+        let body = r#"[{"error":{"type":101,"description":"link button not pressed"}}]"#;
+        assert!(!is_hue_unauthorized_body(body));
+    }
+
+    #[test]
     fn non_hue_body_is_not_unauthorized() {
         assert!(!is_hue_unauthorized_body("<html>403 Forbidden</html>"));
         assert!(!is_hue_unauthorized_body(""));
         assert!(!is_hue_unauthorized_body("{\"unrelated\":true}"));
+        assert!(!is_hue_unauthorized_body("[]"));
+        assert!(!is_hue_unauthorized_body("[{\"success\":{}}]"));
+    }
+
+    /// The fault's text rides `status.details` and the log, so only a refused
+    /// key may carry the re-pair token.
+    #[test]
+    fn only_a_refused_key_renders_the_re_pair_token() {
+        assert_eq!(
+            HueHttpFault::AuthInvalid.to_string(),
+            "AUTH_INVALID_RE_PAIR_REQUIRED"
+        );
+        assert_eq!(classify(404, "").to_string(), "HUE_NOT_FOUND");
+        let transient = classify(
+            403,
+            r#"[{"error":{"type":7,"description":"invalid value"}}]"#,
+        )
+        .to_string();
+        assert!(transient.starts_with("HUE_TRANSIENT"), "{transient}");
+        assert!(
+            !transient.contains("AUTH_INVALID_RE_PAIR_REQUIRED"),
+            "{transient}"
+        );
     }
 
     #[test]

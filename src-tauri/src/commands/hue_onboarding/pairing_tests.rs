@@ -57,7 +57,9 @@ fn each_recoverable_pairing_error_keeps_its_own_code() {
             "HUE_PAIRING_BRIDGE_BUSY",
         ),
     ] {
-        assert_eq!(parse_pairing_payload(payload).status.code, expected);
+        let response = parse_pairing_payload(payload);
+        assert_eq!(response.status.code, expected);
+        assert!(response.credentials.is_none());
     }
 }
 

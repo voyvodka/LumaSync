@@ -1,6 +1,8 @@
-//! Discovery payload parsing.
+//! Discovery payload parsing and the manual-IP input check.
 
-use super::discovery::{merge_discovery_sources, parse_discovery_payload};
+use super::discovery::{
+    merge_discovery_sources, parse_discovery_payload, verify_hue_bridge_ip_input,
+};
 
 // ── discovery ────────────────────────────────────────────────────────
 
@@ -28,6 +30,27 @@ fn a_discovered_bridge_carries_its_ip_into_the_display_name() {
 }
 
 #[test]
+fn every_discovered_bridge_is_listed_in_the_order_given() {
+    let response = parse_discovery_payload(
+        r#"[
+          {"id":"bridge-1","internalipaddress":"192.168.1.50"},
+          {"id":"bridge-2","internalipaddress":"192.168.1.51"}
+        ]"#,
+    );
+
+    assert_eq!(response.status.code, "HUE_DISCOVERY_OK");
+    let found: Vec<_> = response
+        .bridges
+        .iter()
+        .map(|bridge| (bridge.id.as_str(), bridge.ip.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [("bridge-1", "192.168.1.50"), ("bridge-2", "192.168.1.51")]
+    );
+}
+
+#[test]
 fn unparseable_discovery_json_fails_with_the_reason_attached() {
     let response = parse_discovery_payload("<html>gateway timeout</html>");
 
@@ -47,4 +70,14 @@ fn the_merge_keeps_why_the_cloud_reply_could_not_be_read() {
     assert_eq!(merged.status.code, "HUE_DISCOVERY_FAILED");
     assert!(reason.is_some());
     assert_eq!(merged.status.details, reason);
+}
+
+// ── manual IP ────────────────────────────────────────────────────────
+
+#[test]
+fn a_manual_ip_that_is_not_an_ipv4_address_is_refused_with_a_hint() {
+    let response = verify_hue_bridge_ip_input("999.20.1.300");
+
+    assert_eq!(response.status.code, "HUE_IP_INVALID");
+    assert!(response.status.details.is_some());
 }
