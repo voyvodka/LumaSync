@@ -204,7 +204,10 @@ never on `CONNECT_REPLUG_REQUIRED`, since re-opening a wedged driver is what wed
 is the user's Connect or the next appearance. A second appearance during the wait takes over from the
 first. Before every attempt the saved strips are read again and the attempt is dropped when the port
 is no strip's any more, when it is connected by now, or when the app is closing: a strip the user moved
-to another port or to WLED during the wait must not be taken back. Every attempt goes through
+to another port or to WLED during the wait must not be taken back. They are read once more when the
+open has answered, since it takes two seconds: a strip forgotten or moved in them is not recorded as
+connected, nor its refusal, and a user's Connect that waited behind such an attempt opens the port for
+itself instead of taking its answer. Every attempt goes through
 `connect_port`, the command's own path, so the allowlist, the one-attempt gate, the settle and the PING
 are the same, and a user's Connect that meets one shares it. Nothing here saves a port or lets another
 output go.

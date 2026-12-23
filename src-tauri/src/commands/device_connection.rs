@@ -16,7 +16,7 @@ use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
-use super::port_gate::PortGates;
+use super::port_gate::{Attempted, PortGates};
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
@@ -491,7 +491,7 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, port_access.io()).await
+            attempt_connect(app, port_name, port_access.io(), by).await
         })
         .await;
     if opened && status.connected {
@@ -508,7 +508,8 @@ async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     io: Arc<dyn SerialPortIo>,
-) -> SerialConnectionStatus {
+    by: ConnectedBy,
+) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
     let port_name_for_blocking = port_name.to_string();
@@ -526,6 +527,16 @@ async fn attempt_connect<R: tauri::Runtime>(
         admitted: false,
     });
 
+    // The open and its settle take two seconds, in which the strip can be forgotten or moved.
+    if by == ConnectedBy::Itself && !local_reconnect::is_saved(app, port_name) {
+        return Attempted::Dropped(failed_connect_status(
+            port_name,
+            "DISCONNECTED",
+            "No saved strip is on the port any more.",
+            None,
+        ));
+    }
+
     let (status, snapshot) = match outcome {
         ConnectOutcome::Connected { status } => {
             let snapshot = registry.serial_connected(status.clone());
@@ -538,7 +549,7 @@ async fn attempt_connect<R: tauri::Runtime>(
         }
     };
     local_outputs::announce(app, snapshot);
-    status
+    Attempted::Answered(status)
 }
 
 /// Synchronous core of `connect_serial_port`, run on the blocking pool.

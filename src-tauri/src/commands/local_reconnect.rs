@@ -117,12 +117,17 @@ fn saved_ports<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
         .collect()
 }
 
+/// A saved strip is on `port`, as the state holds them now.
+pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
+    saved_ports(app).contains(port)
+}
+
 fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<LightingRuntimeState>()
         .is_some_and(|lighting| lighting.is_closing())
 }
 
-/// The code the connect was refused with. `None` when it connected, or was not tried: the app is
+/// The code the connect was refused with. `None` when it connected, or did not count: the app is
 /// closing, or by now the port is connected or no strip's.
 async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
     let connected = app
@@ -130,12 +135,16 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
         .connected_serial_ports()
         .iter()
         .any(|connected| connected == port);
-    if closing(app) || connected || !saved_ports(app).contains(port) {
+    if closing(app) || connected || !is_saved(app, port) {
         return None;
     }
     let status = connect_port(app, port, ConnectedBy::Itself).await;
     if status.connected {
         log::info!("[reconnect] {port} is back");
+        return None;
+    }
+    if !is_saved(app, port) {
+        log::info!("[reconnect] {port} is no saved strip's any more; let go");
         return None;
     }
     log::warn!(

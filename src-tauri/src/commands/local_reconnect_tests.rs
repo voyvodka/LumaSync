@@ -750,6 +750,62 @@ fn two_connects_of_one_port_open_it_once() {
     assert_eq!(ports.opened(), [FIRST]);
 }
 
+/// Forgotten, or moved to a WLED device, while its port was being opened.
+#[test]
+fn a_strip_that_goes_while_its_port_opens_is_not_connected() {
+    for refused in [false, true] {
+        let ports = Ports::with(&[FIRST]);
+        ports.hold.store(true, Ordering::SeqCst);
+        if refused {
+            ports.refuse(serialport::ErrorKind::NoDevice, "busy");
+        }
+        let rig = launching(&ports, no_hue());
+        boot(&rig);
+        tick(&rig, &mut SerialWatch::default());
+        wait_until("the launch is opening the port", || {
+            !ports.opened().is_empty()
+        });
+
+        rig.seed(json!({ "ledStrips": [] }));
+        ports.hold.store(false, Ordering::SeqCst);
+        wait_until("the attempt answered", || {
+            locked(&rig.app.state::<LocalReconnect>().launch).decided
+        });
+        settle();
+
+        assert_eq!(registry(&rig)["outputs"], json!([]), "refused={refused}");
+        assert_eq!(shown(&rig).active_targets, vec![]);
+        assert_eq!(shown(&rig).usb_held_out_reason, None);
+    }
+}
+
+/// Added again during that open: the press gets a connect of its own, not the dropped one's answer.
+#[test]
+fn a_users_connect_that_meets_a_dropped_attempt_still_connects() {
+    let ports = Ports::with(&[FIRST]);
+    ports.hold.store(true, Ordering::SeqCst);
+    let rig = launching(&ports, json!({}));
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the launch is opening the port", || {
+        !ports.opened().is_empty()
+    });
+    rig.seed(json!({ "ledStrips": [] }));
+
+    let mut user = Box::pin(connect_serial_port(rig.handle(), FIRST.to_string(), None));
+    let status = block_on(async {
+        std::future::poll_fn(|context| {
+            assert!(user.as_mut().poll(context).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        ports.hold.store(false, Ordering::SeqCst);
+        user.await
+    });
+
+    assert!(status.unwrap().connected);
+    assert_eq!(connected(&rig), [FIRST]);
+}
+
 /// The other strip stays lit through it, and is not opened again.
 #[test]
 fn a_second_strip_replugged_joins_the_running_mode() {
