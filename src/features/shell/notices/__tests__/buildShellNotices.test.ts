@@ -39,7 +39,7 @@ describe("buildShellNotices", () => {
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
       usbDisconnected: true,
       usbUnsupported: true,
-      hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED,
+      hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
       onboardingStep: ONBOARDING_STEPS.TURN_ON,
     };
     // The builder lists notices by source (outputs after Hue and USB); only
@@ -237,14 +237,11 @@ describe("buildShellNotices", () => {
       expect(notice.message).toBe("shell:notices.messages.stopFailedUsb[targets=common:hotplug.targetLabel.usb]");
     });
 
-    it("opens the Hue devices when no light resolved, and offers nothing for a queued colour", () => {
+    it("opens the Hue devices when no light resolved", () => {
       const handlers = makeHandlers();
       byId({ hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS }, SHELL_NOTICE_IDS.HUE_COLOR, handlers)
         .action?.onClick();
       expect(handlers.openDevices).toHaveBeenCalledWith("hue");
-      expect(
-        byId({ hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED }, SHELL_NOTICE_IDS.HUE_COLOR).action,
-      ).toBeUndefined();
     });
 
     // The card offers the same stop; two labels for one action read as two actions.
@@ -259,7 +256,6 @@ describe("buildShellNotices", () => {
       ),
       ["boot retry: gave up", { hueBootRetry: "gaveUp" }, SHELL_NOTICE_IDS.HUE_BOOT_RETRY],
       ["stop failed: Hue", { stopFailedTargets: ["hue"] }, SHELL_NOTICE_IDS.STOP_FAILED],
-      ["colour: stream offline", { hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED }, SHELL_NOTICE_IDS.HUE_COLOR],
       ["colour: no lights", { hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS }, SHELL_NOTICE_IDS.HUE_COLOR],
     ])("defers to Devices → Hue — %s", (_name, input, id) => {
       expect(byId(input, id).shownBy).toBe(NOTICE_VIEW.DEVICES_HUE);

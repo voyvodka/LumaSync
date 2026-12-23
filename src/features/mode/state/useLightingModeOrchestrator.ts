@@ -271,8 +271,8 @@ export function useLightingModeOrchestrator({
       }
 
       const apply = result.outcome.applyStatus;
-      if (apply?.code === LIGHTING_MODE_STATUS.SOLID_MODE_HUE_OUTPUT_SKIPPED) {
-        reportHueSolidColorStatus(apply.details ?? HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED);
+      if (apply?.code === LIGHTING_MODE_STATUS.SOLID_MODE_HUE_OUTPUT_SKIPPED && apply.details) {
+        reportHueSolidColorStatus(apply.details);
       } else if (apply?.code === LIGHTING_MODE_STATUS.SOLID_MODE_APPLIED) {
         reportHueSolidColorStatus(HUE_SOLID_COLOR_STATUS.APPLIED);
       }

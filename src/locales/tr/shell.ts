@@ -117,7 +117,6 @@ const shell: Catalogue<typeof enShell> = {
       usbDisconnectedLightingOff: "USB şerit çıkarıldı, aydınlatma kapalı — şeridi takıp bir mod seç",
       usbUnsupportedFallback: "USB cihazı tanınmadı — yalnızca Hue'ya geçildi",
       usbUnsupportedNoFallback: "USB cihazı tanınmadı ve kurulu başka ışık yok",
-      hueColorStreamOffline: "Hue akışı kapalı — renk, bağlantı gelince gönderilecek",
       hueColorNoLights: "Hue rengi uygulanmadı — eğlence alanında adreslenebilir ışık yok",
       outputNone: "Bağlı ışık yok — USB şerit, WLED ya da Hue ekle",
       outputNoneStopped: "Hue Bridge bu ağda yanıt vermedi — arama durduruldu",

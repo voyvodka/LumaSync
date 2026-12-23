@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
-import { HUE_SOLID_COLOR_STATUS, type HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
+import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
   ONBOARDING_STEPS,
@@ -443,16 +443,13 @@ export function buildShellNotices(
     });
   }
   if (input.hueColorNotice) {
-    const noLights = input.hueColorNotice === HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS;
     notices.push({
       id: SHELL_NOTICE_IDS.HUE_COLOR,
       tier: NOTICE_TIER.WARNING,
       severity: NOTICE_SEVERITY.WARNING,
       kind: "event",
-      message: noLights
-        ? t("shell:notices.messages.hueColorNoLights")
-        : t("shell:notices.messages.hueColorStreamOffline"),
-      action: noLights ? devicesAction("hue") : undefined,
+      message: t("shell:notices.messages.hueColorNoLights"),
+      action: devicesAction("hue"),
       dismissible: true,
       source: input.hueColorNotice,
       testId: "hue-color-notice",

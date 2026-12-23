@@ -116,7 +116,6 @@ export default {
       usbDisconnectedLightingOff: "USB strip disconnected, so lighting is off — reconnect it and pick a mode",
       usbUnsupportedFallback: "USB device not recognised — switched to Hue only",
       usbUnsupportedNoFallback: "USB device not recognised, and no other light is set up",
-      hueColorStreamOffline: "The Hue stream is offline — the colour is sent once it reconnects",
       hueColorNoLights: "Hue colour not applied — no addressable lights in the entertainment area",
       outputNone: "No lights connected — add a USB strip, WLED or Hue",
       outputNoneStopped: "The Hue Bridge didn't answer on this network — stopped looking for it",
