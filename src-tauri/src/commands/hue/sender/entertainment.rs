@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::super::super::hue_http::classify_hue_response_blocking;
 use super::super::area_cache::invalidate_hue_area_cache;
-use super::super::transport::{read_body_blocking, send_error_text};
+use super::super::transport::send_error_text;
 
 // ---------------------------------------------------------------------------
 // Shared shutdown signal — used to detect background thread exit
@@ -138,22 +138,23 @@ pub(super) fn settle_deactivate(
 // ---------------------------------------------------------------------------
 
 /// PUT /clip/v2/resource/entertainment_configuration/{area_id}
-/// body: { "action": "start" }
+/// body: { "action": "start" | "stop" }
 ///
-/// This tells the bridge to enter entertainment mode for the given area.
-/// Must be called BEFORE starting the DTLS stream.
-pub(super) fn activate_entertainment_config(
+/// `unsent` and `refused` are the codes the error starts with.
+fn put_area_action(
     client: &BlockingClient,
     bridge_ip: &str,
     username: &str,
     area_id: &str,
+    action: &str,
+    [unsent, refused]: [&str; 2],
 ) -> Result<(), String> {
     let endpoint =
         format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
     let sent = client
         .put(&endpoint)
         .header("hue-application-key", username)
-        .json(&json!({ "action": "start" }))
+        .json(&json!({ "action": action }))
         .send();
 
     // The area's `status.active` just changed (or may have, on a transport
@@ -161,21 +162,27 @@ pub(super) fn activate_entertainment_config(
     // before this point now describes a state that no longer exists.
     invalidate_hue_area_cache();
 
-    let response = sent.map_err(|e| {
-        format!(
-            "ENTERTAINMENT_ACTIVATE_SEND_FAILED: {}",
-            send_error_text(&e)
-        )
-    })?;
-
+    let response = sent.map_err(|e| format!("{unsent}: {}", send_error_text(&e)))?;
     classify_hue_response_blocking(response)
         .map(|_| ())
-        .map_err(|fault| format!("ENTERTAINMENT_ACTIVATE_FAILED: {fault}"))
+        .map_err(|fault| format!("{refused}: {fault}"))
 }
 
-/// PUT /clip/v2/resource/entertainment_configuration/{area_id}
-/// body: { "action": "stop" }
-///
+/// Tells the bridge to enter entertainment mode for the given area.
+/// Must be called BEFORE starting the DTLS stream.
+pub(super) fn activate_entertainment_config(
+    client: &BlockingClient,
+    bridge_ip: &str,
+    username: &str,
+    area_id: &str,
+) -> Result<(), String> {
+    let codes = [
+        "ENTERTAINMENT_ACTIVATE_SEND_FAILED",
+        "ENTERTAINMENT_ACTIVATE_FAILED",
+    ];
+    put_area_action(client, bridge_ip, username, area_id, "start", codes)
+}
+
 /// Tells the bridge to exit entertainment mode. Called when stopping the stream.
 ///
 /// Prefer `deactivate_with_token` over calling this directly — direct
@@ -187,29 +194,9 @@ fn deactivate_entertainment_config(
     username: &str,
     area_id: &str,
 ) -> Result<(), String> {
-    let endpoint =
-        format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
-    let sent = client
-        .put(&endpoint)
-        .header("hue-application-key", username)
-        .json(&json!({ "action": "stop" }))
-        .send();
-
-    invalidate_hue_area_cache();
-
-    let response = sent.map_err(|e| {
-        format!(
-            "ENTERTAINMENT_DEACTIVATE_SEND_FAILED: {}",
-            send_error_text(&e)
-        )
-    })?;
-
-    let status = response.status();
-    if !status.is_success() {
-        let body = read_body_blocking(response).unwrap_or_default();
-        return Err(format!(
-            "ENTERTAINMENT_DEACTIVATE_FAILED: HTTP {status} — {body}"
-        ));
-    }
-    Ok(())
+    let codes = [
+        "ENTERTAINMENT_DEACTIVATE_SEND_FAILED",
+        "ENTERTAINMENT_DEACTIVATE_FAILED",
+    ];
+    put_area_action(client, bridge_ip, username, area_id, "stop", codes)
 }
