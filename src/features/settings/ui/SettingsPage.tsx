@@ -2,7 +2,9 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useSessionState } from "@/shared/lib/useSessionState";
+import { cx } from "@/shared/lib/cx";
 import { Rail } from "@/shared/ui/Rail/Rail";
+import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 import { PreferenceChoice } from "./rows/PreferenceChoice";
 import { PreferenceSwitch } from "./rows/PreferenceSwitch";
@@ -41,8 +43,8 @@ export function SettingsPage(env: SettingsEnv) {
       />
       <div className={styles.scroll}>
         {/* Keyed by page: the new page's rows arrive with a small rise. */}
-        <section key={page} className={styles.content} aria-labelledby={headingId}>
-          <h1 id={headingId} className={styles.title}>
+        <section key={page} className={cx(pageStyles.page, styles.content)} aria-labelledby={headingId}>
+          <h1 id={headingId} className={pageStyles.title}>
             {t(labelKey)}
           </h1>
           {rows.map((id) => (

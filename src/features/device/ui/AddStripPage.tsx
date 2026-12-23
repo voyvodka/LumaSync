@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { WledDeviceInfo } from "@/shared/contracts/device";
+import { cx } from "@/shared/lib/cx";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RevealList } from "@/shared/ui/Reveal/RevealList";
@@ -78,7 +79,7 @@ export function AddStripPage({
   const wledBlocked = (key: string) => device.isConnecting || [...wledBusy].some((busy) => busy !== key);
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="add-strip-page">
-      <h1 id={headingId} className={styles.heading}>
+      <h1 id={headingId} className={cx(pageStyles.title, styles.heading)}>
         {title}
       </h1>
       {replaces !== null ? (
@@ -144,7 +145,7 @@ export function FoundPortPage({ isActive, port, device, replaces, onAdded }: Fou
   const headingId = useId();
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="found-port-page">
-      <h1 id={headingId} className={styles.heading}>
+      <h1 id={headingId} className={pageStyles.title}>
         {port.product ?? port.portName}
       </h1>
       <div className={pageStyles.rows}>

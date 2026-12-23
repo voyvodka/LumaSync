@@ -18,13 +18,6 @@
     color: var(--lm-ink);
     overflow-wrap: anywhere;
   }
-  .heading {
-    margin: 0 0 8px;
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 28px;
-    color: var(--lm-ink);
-  }
   /* What adding changes, under the heading: a consequence, not a caption. */
   .heading + [data-testid="add-strip-replaces"] { margin: -4px 0 8px; }
 

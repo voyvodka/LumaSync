@@ -3,13 +3,6 @@
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .arrive { animation: none; }
 
-  .title {
-    margin: 0 0 8px;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--lm-ink);
-  }
-
   .optionMeta { margin-left: auto; padding-left: 16px; color: var(--lm-ink-faint); }
 
   .channels { margin-top: 18px; }
