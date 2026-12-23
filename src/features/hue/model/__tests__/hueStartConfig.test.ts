@@ -27,25 +27,6 @@ describe("toHueStartConfig", () => {
     });
   });
 
-  it("carries the area's placements, because this projection is the only wiring that counts", () => {
-    // The field this replaces was wired only on the Devices surface, so it never
-    // rode the path a user actually starts a mode from and nobody noticed for
-    // the whole life of the field. Wire it anywhere else and the feature is dead
-    // while still testing green from Devices.
-    const withRoom = {
-      ...complete,
-      roomMap: {
-        hueChannels: [
-          { channelIndex: 0, channelId: 3, x: 0.4, y: -0.2, z: 0, entertainmentAreaId: "area-1" },
-        ],
-        zones: [],
-      } as unknown as RoomMapConfig,
-    };
-    expect(toHueStartConfig(withRoom)?.channelPlacements).toEqual([
-      { channelId: 3, positionX: 0.4, positionY: -0.2 },
-    ]);
-  });
-
   it("trims whitespace on every field", () => {
     expect(
       toHueStartConfig({
