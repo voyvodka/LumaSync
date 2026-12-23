@@ -238,7 +238,7 @@ describe("App lighting", () => {
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
       await act(async () => {
-        connectionEvents.emit({ portName: "COM3", connected: true, userInitiated: true });
+        connectionEvents.emit({ portName: "COM3" });
       });
 
       await waitFor(() =>

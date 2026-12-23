@@ -1254,6 +1254,14 @@ async fn apply_outputs_saving<R: Runtime>(
         }
         _ => {}
     }
+    if request.origin == LightingOrigin::Boot {
+        // The launch's answer about the strip, whichever of the two came first.
+        let refused =
+            state.outputs.usb_refused.load(Ordering::SeqCst) && state.outputs.intent().usb_missing;
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.usb_held_out_reason = refused.then_some(UsbHeldOutReason::PortRefused);
+        });
+    }
     if request.origin.is_choice() && (request.mode.is_some() || request.targets.is_some()) {
         // A new choice answers "is Hue in the mode" afresh, and "is the strip".
         state.snapshot.publish(app, |snapshot| {
@@ -1301,6 +1309,9 @@ pub(crate) async fn drop_local_output<R: Runtime>(
     app: &AppHandle<R>,
     gone: Gone,
 ) -> Result<Option<ApplyOutputsResult>, String> {
+    if gone == Gone::Refused {
+        return refuse_local_output(app).await;
+    }
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
     let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {

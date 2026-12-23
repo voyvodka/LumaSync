@@ -795,9 +795,8 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 ))}
               </div>
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
-                Only these two codes mean USB is structurally unavailable for the session, so only
-                these drop `usb` from the output targets. A generic connect failure — set it on the
-                port above — deliberately takes a different path.
+                Only these two codes take `usb` out of this session's outputs, and only at launch. A
+                generic connect failure — set it on the port above — leaves them as they are.
               </div>
             </Ctl>
 

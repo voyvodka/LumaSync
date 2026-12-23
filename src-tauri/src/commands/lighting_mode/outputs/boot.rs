@@ -314,9 +314,7 @@ pub(super) fn fire_parked<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
 }
 
 pub(super) fn hue_paired<R: Runtime>(app: &AppHandle<R>) -> bool {
-    shell_state::persisted(app)
-        .and_then(|persisted| hue_start_request(&persisted, HueRuntimeTriggerSource::ModeControl))
-        .is_some()
+    shell_state::persisted(app).is_some_and(|persisted| hue_is_paired(&persisted))
 }
 
 // ---------------------------------------------------------------------------
@@ -339,12 +337,51 @@ pub(super) fn wait_for_local_sink<R: Runtime>(app: &AppHandle<R>, kind: Lighting
     }
 }
 
+/// The launch's wait for a local output, taken: nothing else answers it. `None` once its window has
+/// passed.
+fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
+    locked(&state.outputs.boot_sink_wait)
+        .take()
+        .filter(|wait| Instant::now() < wait.deadline)
+}
+
+/// The saved port was refused at launch: this session goes on without `usb`, and says so. A launch
+/// restore still waiting for the strip runs on what is left; one that has not asked yet is told when
+/// it does.
+pub(super) async fn refuse_local_output<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Option<ApplyOutputsResult>, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let Some(selected) = state.outputs.admit_refusal(hue_paired(app)) else {
+        return Ok(None);
+    };
+    info!("[outputs] the saved port was refused; this session goes on with {selected:?}");
+    state.snapshot.publish(app, |snapshot| {
+        snapshot.selected_targets = selected.iter().copied().collect();
+        snapshot.usb_held_out_reason = Some(UsbHeldOutReason::PortRefused);
+    });
+    let Some(wait) = take_boot_sink_wait(&state) else {
+        return Ok(None);
+    };
+    // Hue has a wait of its own, which resumes the launch once the bridge is ready.
+    let hue_waits = state.outputs.boot_retry_pending() || state.outputs.boot_hue_parked();
+    if selected.is_empty() || hue_waits {
+        return Ok(None);
+    }
+    if state.snapshot.read().mode.kind == LightingModeKind::Off {
+        state
+            .outputs
+            .update_intent(|intent| intent.kind = wait.kind);
+    }
+    let ticket = state.outputs.issue_ticket();
+    run_ticketed(app, ticket, TxKind::Boot).await.map(Some)
+}
+
 /// Resumes a launch restore that was waiting for a local output: the mode it could not run, or the
 /// strip beside the Hue it ran on. `false` when none was waiting.
 fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
     let state = app.state::<LightingRuntimeState>();
-    let wait = locked(&state.outputs.boot_sink_wait).take();
-    let Some(wait) = wait.filter(|wait| Instant::now() < wait.deadline) else {
+    let Some(wait) = take_boot_sink_wait(&state) else {
         return false;
     };
     let seen = state.outputs.latest_ticket.load(Ordering::SeqCst);

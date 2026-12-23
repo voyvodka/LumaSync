@@ -14,8 +14,9 @@ export interface UsbTargetAutoAddInput {
 
 /**
  * Pressing Connect on a strip is the "I want USB output" intent, as connecting a WLED device is. Only
- * the user's own: a strip that a launch or a replug brings back leaves the outputs as they were, and
- * one the user turned off stays off. A connect made before the restore answered is held until then.
+ * the user's own is announced: a strip that Rust brings back at launch or on a replug leaves the
+ * outputs as they were, and one the user turned off stays off. A connect made before the restore
+ * answered is held until then.
  */
 export function useUsbTargetAutoAdd({ ready, selectedOutputTargets, onSelectTargets }: UsbTargetAutoAddInput): void {
   const latest = useRef({ ready, selectedOutputTargets, onSelectTargets });
@@ -32,8 +33,7 @@ export function useUsbTargetAutoAdd({ ready, selectedOutputTargets, onSelectTarg
 
   useEffect(
     () =>
-      connectionEvents.subscribe((event) => {
-        if (!event.connected || event.userInitiated !== true) return;
+      connectionEvents.subscribe(() => {
         if (latest.current.ready) add();
         else heldRef.current = true;
       }),

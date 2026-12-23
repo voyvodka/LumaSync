@@ -11,7 +11,7 @@ function mount(initial: Partial<UsbTargetAutoAddInput> = {}) {
   return { view, input, onSelectTargets };
 }
 
-const userConnect = () => connectionEvents.emit({ portName: "COM3", connected: true, userInitiated: true });
+const userConnect = () => connectionEvents.emit({ portName: "COM3" });
 
 describe("useUsbTargetAutoAdd", () => {
   it("saves usb as an output once the user connects a strip", () => {
@@ -20,15 +20,6 @@ describe("useUsbTargetAutoAdd", () => {
     userConnect();
 
     expect(onSelectTargets).toHaveBeenCalledExactlyOnceWith(["usb", "hue"]);
-  });
-
-  // It used to switch USB back on, and save that, on every launch with the strip plugged in.
-  it("leaves a strip that connected by itself as the user left it", () => {
-    const { onSelectTargets } = mount();
-
-    connectionEvents.emit({ portName: "COM3", connected: true });
-
-    expect(onSelectTargets).not.toHaveBeenCalled();
   });
 
   it("does nothing when usb is already selected", () => {

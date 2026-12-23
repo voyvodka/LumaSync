@@ -213,6 +213,17 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
   publish();
 }
 
+/** `refuse_local_output` in `outputs/boot.rs`: the saved port was refused at launch. */
+export function refuseLocalOutput(): void {
+  const run = selection ?? savedTargets();
+  if (!run.includes("usb") && run.length > 0) return;
+  usbMissing = true;
+  usbHeldOut = USB_HELD_OUT_REASON.PORT_REFUSED;
+  const rest = run.filter((target) => target !== "usb");
+  selection = rest.length === 0 && getWorld().shellState?.lastHueAreaId ? ["hue"] : rest;
+  publish();
+}
+
 /** `output_connected` in `outputs/boot.rs`: a `usb` that was only missing is selected again. */
 export function localOutputConnected(): void {
   usbHeldOut = null;

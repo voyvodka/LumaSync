@@ -144,7 +144,7 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         });
 
         // H3 — the restore must NOT strip "usb" from the persisted targets; cold
-        // launch races auto-reconnect. See docs/architecture/ui-and-shell.md.
+        // launch races the strip's reconnect. See docs/architecture/ui-and-shell.md.
         // Rust keeps it selected and runs without it while no strip is there.
 
         // Before boot is called done: Rust can have a strip connected by now, and until the registry

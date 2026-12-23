@@ -38,7 +38,6 @@ describe("buildShellNotices", () => {
       previewOpenFailure: "PREVIEW_OPEN_FAILED",
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
       usbHeldOut: "unplugged",
-      usbUnsupported: true,
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
       onboardingStep: ONBOARDING_STEPS.TURN_ON,
     };
@@ -51,7 +50,6 @@ describe("buildShellNotices", () => {
       SHELL_NOTICE_IDS.PREVIEW_OPEN_FAILED,
       SHELL_NOTICE_IDS.HUE_LEFT_OUT,
       SHELL_NOTICE_IDS.USB_DISCONNECTED,
-      SHELL_NOTICE_IDS.USB_UNSUPPORTED,
       SHELL_NOTICE_IDS.HUE_COLOR,
       SHELL_NOTICE_IDS.OUTPUT_CHECKING,
       SHELL_NOTICE_IDS.ONBOARDING,
@@ -289,10 +287,16 @@ describe("buildShellNotices", () => {
       expect(handlers.openDevices).toHaveBeenCalledWith("strips");
     });
 
+    it("says Hue stands in for a port refused at launch, with nothing to do about it", () => {
+      const notice = byId({ usbHeldOut: "portRefused", hueSelected: true }, SHELL_NOTICE_IDS.USB_UNSUPPORTED);
+      expect(notice.message).toBe("shell:notices.messages.usbUnsupportedFallback");
+      expect(notice.action).toBeUndefined();
+    });
+
     it("never claims a switch to Hue when nothing took over from the unrecognised port", () => {
       const handlers = makeHandlers();
       const notice = byId(
-        { usbUnsupported: true, usbUnsupportedHueFallback: false },
+        { usbHeldOut: "portRefused", hueSelected: false },
         SHELL_NOTICE_IDS.USB_UNSUPPORTED,
         handlers,
       );

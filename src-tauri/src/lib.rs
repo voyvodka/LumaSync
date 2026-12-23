@@ -24,6 +24,7 @@ mod commands {
     pub mod led_sink;
     pub mod lighting_mode;
     pub mod local_outputs;
+    pub mod local_reconnect;
     pub mod main_thread;
     pub mod notifications;
     pub mod overlay_window;
@@ -100,6 +101,7 @@ use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
 };
 use commands::local_outputs::{disconnect_serial_port, get_local_outputs, LocalOutputRegistry};
+use commands::local_reconnect::LocalReconnect;
 use commands::notifications::{request_notification_permission, show_notification};
 use commands::overlay_window::{
     close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
@@ -741,7 +743,9 @@ pub fn run() {
             // Before the monitor starts, so its first publish is heard.
             commands::lighting_mode::outputs::listen_hue_health(app.handle());
             commands::hue::health::install(app.handle());
-            // After the `manage` calls: its first poll reads the serial state and the lighting runtime.
+            // After the `manage` calls: its first poll reads the serial state and the lighting runtime,
+            // and brings the saved strips back.
+            app.manage(LocalReconnect::default());
             commands::device_connection::spawn_serial_watch(app.handle().clone());
             // After the `manage` calls: it reads the local output registry.
             commands::wled_discovery::spawn_wled_probe(app.handle().clone());

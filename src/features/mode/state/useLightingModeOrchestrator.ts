@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AMBILIGHT_CAPTURE_REASON,
@@ -12,6 +12,7 @@ import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from
 import {
   BOOT_HUE_RETRY_STATE,
   LIGHTING_ORIGIN,
+  USB_HELD_OUT_REASON,
   type ApplyOutputsRequest,
   type ApplyOutputsResult,
   type BootHueRetryState,
@@ -58,6 +59,9 @@ const HUE_LEFT_OUT_NOTICE_MS = 8_000;
 
 /** How long either USB-unplugged notice stays up. */
 const USB_UNPLUGGED_NOTICE_MS = 5_000;
+
+/** A refused port carries more to read, so it stays up longer. */
+const USB_REFUSED_NOTICE_MS = 6_000;
 
 /** Same length as the other notices that ask the user to act. */
 export const BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS = 8_000;
@@ -127,7 +131,6 @@ export interface LightingModeOrchestrator {
   restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** The launch restore, once per boot. */
   restoreAtBoot: (saved: BootLightingInput) => Promise<void>;
-  selectedOutputTargetsRef: RefObject<HueRuntimeTarget[]>;
 }
 
 /** The request's mode: the kind, and a payload only when the caller has one. */
@@ -172,7 +175,9 @@ export function useLightingModeOrchestrator({
   const { notice: hueNotStartedNotice, set: setHueNotStartedNotice } =
     useExpiringNotice<HueLeftOutReason>(HUE_LEFT_OUT_NOTICE_MS);
   const { notice: usbLeftOutNotice, set: setUsbLeftOutNotice } = useExpiringNotice<true>(HUE_LEFT_OUT_NOTICE_MS);
-  const { notice: usbHeldOutNotice, set: setUsbHeldOutNotice } = useExpiringNotice<UsbHeldOutReason>(USB_UNPLUGGED_NOTICE_MS);
+  const { notice: usbHeldOutNotice, set: setUsbHeldOutNotice } = useExpiringNotice<UsbHeldOutReason>(
+    (reason) => (reason === USB_HELD_OUT_REASON.PORT_REFUSED ? USB_REFUSED_NOTICE_MS : USB_UNPLUGGED_NOTICE_MS),
+  );
   const [wledLengthMismatchNotice, setWledLengthMismatchNotice] = useState<{
     panelLeds: number;
     frameLeds: number;
@@ -215,8 +220,6 @@ export function useLightingModeOrchestrator({
 
   const selectedOutputTargets = useMemo(() => snapshot?.selectedTargets ?? [], [snapshot?.selectedTargets]);
   const activeOutputTargets = useMemo(() => snapshot?.activeTargets ?? [], [snapshot?.activeTargets]);
-  const selectedOutputTargetsRef = useRef<HueRuntimeTarget[]>(selectedOutputTargets);
-  selectedOutputTargetsRef.current = selectedOutputTargets;
 
   const hueHeldOutReason = snapshot?.hueHeldOutReason ?? null;
   const bootHueRetry = snapshot?.bootHueRetry ?? null;
@@ -232,12 +235,15 @@ export function useLightingModeOrchestrator({
     setHueLeftOutNotice(hueHeldOutReason);
   }, [hueHeldOutReason, setHueLeftOutNotice]);
 
-  // The first snapshot is the baseline: an unplug this window was not open for is not news.
+  // The first snapshot is the baseline: an unplug this window was not open for is not news. A port
+  // refused at launch is: Rust can have met it before the window was there to hear.
   const usbHeldOutReason = snapshot === null ? undefined : snapshot.usbHeldOutReason;
   const usbHeldOutSeenRef = useRef(false);
   useEffect(() => {
     if (usbHeldOutReason === undefined) return;
-    if (usbHeldOutSeenRef.current) setUsbHeldOutNotice(usbHeldOutReason);
+    if (usbHeldOutSeenRef.current || usbHeldOutReason === USB_HELD_OUT_REASON.PORT_REFUSED) {
+      setUsbHeldOutNotice(usbHeldOutReason);
+    }
     usbHeldOutSeenRef.current = true;
   }, [usbHeldOutReason, setUsbHeldOutNotice]);
 
@@ -492,6 +498,5 @@ export function useLightingModeOrchestrator({
     stopHueOutput,
     restartHueOutput,
     restoreAtBoot,
-    selectedOutputTargetsRef,
   };
 }

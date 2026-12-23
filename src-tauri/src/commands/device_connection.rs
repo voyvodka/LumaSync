@@ -14,6 +14,7 @@ use super::device_handshake::{
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
+use super::local_reconnect;
 use super::port_gate::PortGates;
 use super::status::CommandStatus;
 
@@ -477,7 +478,7 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
 /// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
 /// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
 /// recorded.
-async fn connect_port<R: tauri::Runtime>(
+pub(super) async fn connect_port<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
 ) -> SerialConnectionStatus {
@@ -1163,8 +1164,8 @@ pub fn spawn_serial_watch<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         .spawn(move || {
             let mut watch = SerialWatch::default();
             loop {
-                std::thread::sleep(SERIAL_WATCH_INTERVAL);
                 serial_watch_tick(&app, &mut watch);
+                std::thread::sleep(SERIAL_WATCH_INTERVAL);
             }
         });
     if let Err(error) = spawned {
@@ -1192,6 +1193,9 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
     if changed {
         log::info!("[serial-watch] the port listing works again");
     }
+    if watch.present.is_none() {
+        local_reconnect::ports_listed(app, &listing.ports);
+    }
     let outcome = watch.poll(
         listing.ports,
         listed_at,
@@ -1208,6 +1212,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             event.appeared,
             event.lost
         );
+        local_reconnect::ports_appeared(app, &event.appeared);
         if let Err(error) = app.emit_to(
             crate::MAIN_WINDOW_LABEL,
             crate::events::DEVICE_SERIAL_PORTS_CHANGED_EVENT,

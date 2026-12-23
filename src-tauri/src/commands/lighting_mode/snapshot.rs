@@ -99,6 +99,8 @@ pub enum UsbHeldOutReason {
     Unplugged,
     /// The same, with nothing else to run on: the mode ended.
     UnpluggedLightsOff,
+    /// At launch the saved port was there and refused, with no other strip or WLED device to use.
+    PortRefused,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

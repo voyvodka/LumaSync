@@ -65,10 +65,10 @@ export interface ShellNoticeInput {
   /** A choice runs on Hue without the strip it named, which is not connected. */
   usbLeftOut: boolean;
   hueBootRetry: BootHueRetryState | null;
-  /** The strip went away while the lights were on; the reason says what they did. */
+  /** The strip is out of the lights through no choice of the user's; the reason says how. */
   usbHeldOut: UsbHeldOutReason | null;
-  usbUnsupported: boolean;
-  usbUnsupportedHueFallback: boolean;
+  /** Hue is among the session's outputs. */
+  hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
@@ -126,7 +126,7 @@ export const HUE_NOT_STARTED_MESSAGE: Record<HueLeftOutReason, TranslationKey> =
   [HUE_LEFT_OUT_REASON.NO_LIGHTS]: "shell:notices.messages.hueNotStarted.noLights",
 };
 
-const USB_UNPLUGGED_MESSAGE: Record<UsbHeldOutReason, TranslationKey> = {
+const USB_UNPLUGGED_MESSAGE: Record<Exclude<UsbHeldOutReason, "portRefused">, TranslationKey> = {
   [USB_HELD_OUT_REASON.UNPLUGGED]: "shell:notices.messages.usbDisconnected",
   [USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF]: "shell:notices.messages.usbDisconnectedLightingOff",
 };
@@ -416,7 +416,23 @@ export function buildShellNotices(
       data: { "data-state": input.hueBootRetry },
     });
   }
-  if (input.usbHeldOut) {
+  if (input.usbHeldOut === USB_HELD_OUT_REASON.PORT_REFUSED) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.USB_UNSUPPORTED,
+      tier: NOTICE_TIER.WARNING,
+      severity: NOTICE_SEVERITY.WARNING,
+      kind: "event",
+      // "Switched to Hue" is only true when Hue is what is left.
+      message: input.hueSelected
+        ? t("shell:notices.messages.usbUnsupportedFallback")
+        : t("shell:notices.messages.usbUnsupportedNoFallback"),
+      // Only the no-fallback copy sends the user to Devices.
+      action: input.hueSelected ? undefined : devicesAction("strips"),
+      dismissible: true,
+      source: input.usbHeldOut,
+      testId: "usb-unsupported-notice",
+    });
+  } else if (input.usbHeldOut) {
     notices.push({
       id: SHELL_NOTICE_IDS.USB_DISCONNECTED,
       tier: NOTICE_TIER.WARNING,
@@ -426,22 +442,6 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
-    });
-  }
-  if (input.usbUnsupported) {
-    notices.push({
-      id: SHELL_NOTICE_IDS.USB_UNSUPPORTED,
-      tier: NOTICE_TIER.WARNING,
-      severity: NOTICE_SEVERITY.WARNING,
-      kind: "event",
-      message: input.usbUnsupportedHueFallback
-        ? t("shell:notices.messages.usbUnsupportedFallback")
-        : t("shell:notices.messages.usbUnsupportedNoFallback"),
-      // Only the no-fallback copy sends the user to Devices.
-      action: input.usbUnsupportedHueFallback ? undefined : devicesAction("strips"),
-      dismissible: true,
-      source: input.usbUnsupportedHueFallback,
-      testId: "usb-unsupported-notice",
     });
   }
   if (input.hueColorNotice) {

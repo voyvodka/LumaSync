@@ -206,6 +206,24 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.usbHeldOutNotice).toBe("unplugged");
     });
 
+    // Rust can have met the port before the window was there to hear it.
+    it("says a port refused at launch from the first snapshot, for six seconds", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "portRefused" }));
+      const { view } = mount();
+      await settle(view);
+      expect(view.result.current.usbHeldOutNotice).toBe("portRefused");
+
+      act(() => {
+        vi.advanceTimersByTime(5_500);
+      });
+      expect(view.result.current.usbHeldOutNotice).toBe("portRefused");
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+    });
+
     it("says nothing of an unplug from before this window was open", async () => {
       getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "unplugged" }));
       const { view } = mount();

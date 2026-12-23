@@ -118,6 +118,9 @@ export const USB_HELD_OUT_REASON = {
   UNPLUGGED: "unplugged",
   /** Unplugged with nothing else to run on, so the mode ended. */
   UNPLUGGED_LIGHTS_OFF: "unpluggedLightsOff",
+  /** At launch the saved port was there and refused, and no other strip or WLED device connected.
+   *  `selectedTargets` says whether Hue stands in for it. */
+  PORT_REFUSED: "portRefused",
 } as const;
 
 export type UsbHeldOutReason = (typeof USB_HELD_OUT_REASON)[keyof typeof USB_HELD_OUT_REASON];

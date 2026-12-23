@@ -7,7 +7,7 @@
  * sections through stores".
  */
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
@@ -68,7 +68,6 @@ import { useDeviceConnection } from "./features/device/useDeviceConnection";
 import { useActiveWledSink, useWledSinkRestore } from "./features/device/useWledSink";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
-import { useRefusedPortFallback } from "./features/device/state/useRefusedPortFallback";
 import {
   canEnableLedMode,
   MODE_GUARD_REASONS,
@@ -79,7 +78,6 @@ import {
   type LightingModeConfig,
   type LightingModeKind,
 } from "@/shared/contracts/mode";
-import type { HueStartConfig } from "./features/hue/model/hueStartConfig";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
@@ -162,12 +160,7 @@ function Shell() {
   }, [navigation, currentMode]);
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
-  // Mirror of `hueStartConfig` so the connection-event subscriber (in a
-  // useEffect with `[]` deps) can read the latest paired-bridge state
-  // without re-subscribing on every state mutation.
-  const hueStartConfigRef = useRef<HueStartConfig | null>(null);
-  // The one mount that brings the strip back, at launch and on a replug; Devices' mount only follows.
-  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection({ ownsReconnects: true });
+  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
   // Boot restore of the persisted WLED sink. Mounted here, not in the picker:
   // the sink must be bound before a lighting mode starts.
   useWledSinkRestore();
@@ -260,11 +253,6 @@ function Shell() {
     restoreLighting: mode.restoreAtBoot,
   });
 
-  const { usbUnsupportedNotice, usbUnsupportedHueFallback } = useRefusedPortFallback({
-    selectedOutputTargetsRef: mode.selectedOutputTargetsRef,
-    hueStartConfigRef,
-    onSelectTargets: handleOutputTargetsChange,
-  });
   // Both write a selection from the one they read, which the restore sets.
   useUsbTargetAutoAdd({
     ready: bootstrapDone && lightingRestored,
@@ -279,7 +267,6 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
-  useEffect(() => { hueStartConfigRef.current = hueStartConfig; }, [hueStartConfig]);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -525,8 +512,7 @@ function Shell() {
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
           usbHeldOut: mode.usbHeldOutNotice,
-          usbUnsupported: usbUnsupportedNotice,
-          usbUnsupportedHueFallback,
+          hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
@@ -563,8 +549,7 @@ function Shell() {
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
       mode.usbHeldOutNotice,
-      usbUnsupportedNotice,
-      usbUnsupportedHueFallback,
+      selectedOutputTargets,
       hueColorNotice,
       onboarding.step,
       onboarding.pending,

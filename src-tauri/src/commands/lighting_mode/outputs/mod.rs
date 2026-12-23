@@ -221,6 +221,21 @@ impl LightingIntent {
         }
     }
 
+    /// The saved port was refused at launch: `usb` is out for this session, and a paired Hue stands in
+    /// for it. False when the outputs name another light, so nothing changes.
+    fn refuse_usb(&mut self, hue_paired: bool) -> bool {
+        if !self.targets.contains(&OutputTarget::Usb) && !self.targets.is_empty() {
+            return false;
+        }
+        self.targets.remove(&OutputTarget::Usb);
+        // An empty selection was saved by a build that wrote this same fallback down.
+        self.usb_missing = true;
+        if hue_paired {
+            self.targets.insert(OutputTarget::Hue);
+        }
+        true
+    }
+
     /// The selection a mode that ended keeps, for when its last output comes back.
     fn keep_selection(&mut self, targets: OutputTargets) {
         if targets.contains(&OutputTarget::Usb) {
@@ -237,6 +252,8 @@ pub(crate) enum Gone {
     Unplugged,
     /// Let go of from the Devices page.
     Released,
+    /// It never came: the saved port was refused at launch.
+    Refused,
 }
 
 /// What a choice's targets do to the saved ones.
@@ -327,6 +344,9 @@ pub(crate) struct OutputsState {
     hue_stop_unconfirmed: AtomicBool,
     boot_retry: Mutex<Option<BootRetry>>,
     boot_sink_wait: Mutex<Option<BootSinkWait>>,
+    /// The launch found the saved port refused, and nothing has connected since. Every launch request
+    /// of this session is answered with it, a reload's too.
+    usb_refused: AtomicBool,
     /// What going away put out, for coming back to put back. Memory only: a
     /// crash while away resumes the last real choice from disk at launch.
     away: Mutex<Option<LightingModeKind>>,
@@ -479,6 +499,9 @@ impl OutputsState {
                 persist_mode: false,
                 usb_missing: false,
             });
+            if self.usb_refused.load(Ordering::SeqCst) {
+                intent.refuse_usb(persisted.is_some_and(hue_is_paired));
+            }
             return None;
         }
         if !intent.known {
@@ -528,10 +551,19 @@ impl OutputsState {
         Some((self.issue_ticket(), previous))
     }
 
+    /// The launch's saved port was refused. The selection it leaves, or `None` when there is nothing to
+    /// say now: the launch restore has not asked yet, or the outputs name another light.
+    fn admit_refusal(&self, hue_paired: bool) -> Option<OutputTargets> {
+        let mut intent = locked(&self.intent);
+        self.usb_refused.store(true, Ordering::SeqCst);
+        (intent.known && intent.refuse_usb(hue_paired)).then(|| intent.targets.clone())
+    }
+
     /// A local output came: a `usb` that was only missing is selected again. The selection now, when
     /// this session has one, for the snapshot.
     fn usb_came_back(&self) -> Option<OutputTargets> {
         let mut intent = locked(&self.intent);
+        self.usb_refused.store(false, Ordering::SeqCst);
         if std::mem::take(&mut intent.usb_missing) {
             intent.targets.insert(OutputTarget::Usb);
         }
@@ -760,6 +792,11 @@ fn is_gate_code(code: &str) -> bool {
             | "LIGHTING_MODE_SHUTTING_DOWN"
             | "LIGHTING_MODE_INVALID_CONFIG"
     )
+}
+
+/// A bridge and an area to stream to are saved.
+fn hue_is_paired(persisted: &PersistedShellState) -> bool {
+    hue_start_request(persisted, HueRuntimeTriggerSource::ModeControl).is_some()
 }
 
 fn usb_available<R: Runtime>(app: &AppHandle<R>) -> bool {

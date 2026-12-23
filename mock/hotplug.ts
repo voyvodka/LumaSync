@@ -20,7 +20,6 @@
  * resolved path, so there is one bus per tab.
  */
 
-import { connectionEvents } from "../src/features/device/connectionEvents";
 import {
   DEVICE_COMMANDS,
   DEVICE_ERROR_CODES,
@@ -30,7 +29,7 @@ import {
 } from "../src/shared/contracts/device";
 import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
-import { dropLocalOutput, localOutputConnected } from "./handlers/lighting";
+import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
 import { wledSinkEvents } from "../src/features/device/wledSinkEvents";
 import type { ShellState } from "../src/shared/contracts/shell";
 import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
@@ -82,22 +81,16 @@ function announcePortsChanged(appeared: string[], lost: string[]): void {
   void emitMockEvent(DEVICE_EVENTS.SERIAL_PORTS_CHANGED, event);
 }
 
-/**
- * Reject the persisted port at boot, the way the allowlist does.
- *
- * `unsupportedReason` is the narrow signal that means "USB is structurally
- * unavailable this session", and App drops `usb` from the output targets on
- * it. Transient failures deliberately do not set it, so forcing a generic
- * connect failure through the panel reaches a different path than this does.
- */
+/** Refuse the saved port, the way the launch does: `usb` leaves the session and nothing is saved. */
 export function rejectSerialPort(
   portName: string,
   reason: "PORT_UNSUPPORTED" | "PORT_NOT_FOUND",
 ): void {
   mutate((w) => {
     w.serial.connectedPort = null;
+    w.serial.idleEntry = { portName, code: reason };
   });
-  connectionEvents.emit({ portName, connected: false, unsupportedReason: reason });
+  if (getWorld().wled.connectedHost === null) refuseLocalOutput();
 }
 
 /** Bind or unbind the WLED panel, announcing it the way boot restore does. */

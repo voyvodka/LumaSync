@@ -17,14 +17,13 @@ vi.mock("../events", async (importOriginal) => ({
 }));
 
 import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent } from "../../src/shared/contracts/device";
-import { LIGHTING_EVENTS } from "../../src/shared/contracts/lightingRuntime";
+import { LIGHTING_EVENTS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
-import { connectionEvents } from "../../src/features/device/connectionEvents";
-import type { ConnectionEvent } from "../../src/features/device/connectionEvents";
 import { wledSinkEvents } from "../../src/features/device/wledSinkEvents";
 import type { WledRestoreOutcome } from "../../src/features/device/wledSinkRestore";
 import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
+import { __resetMockLightingRuntime } from "../handlers/lighting";
 import { rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, setWorld } from "../state";
@@ -32,7 +31,6 @@ import { getWorld, setWorld } from "../state";
 const PORT = "/dev/cu.usbserial-1420";
 const WLED_HOST = "192.168.1.42";
 
-let connectionSeen: ConnectionEvent[];
 let wledSeen: WledRestoreOutcome[];
 /** `Array.prototype.at` is past this tsconfig's lib target. */
 const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
@@ -44,15 +42,14 @@ const serialEntry = (snapshot: LocalOutputsSnapshot) => snapshot.outputs.find((o
 
 beforeEach(() => {
   setWorld(SCENARIOS.furnished.build());
+  __resetMockLightingRuntime();
   if (!announcing) {
     installLocalOutputsAnnouncer();
     announcing = true;
   }
   emitted.length = 0;
-  connectionSeen = [];
   wledSeen = [];
   unsubscribe = [
-    connectionEvents.subscribe((event) => connectionSeen.push(event)),
     wledSinkEvents.subscribe((outcome) => wledSeen.push(outcome)),
   ];
   return () => {
@@ -108,7 +105,7 @@ describe("serial hot-plug", () => {
   it("keeps the last successful port across an unplug", () => {
     setSerialConnected(PORT, true);
     setSerialConnected(PORT, false);
-    // The auto-reconnect hint is the whole reason the field exists; clearing
+    // The launch reconnects the saved strip, so clearing
     // it on unplug would mean the strip is never re-found on the next launch.
     expect(savedSerialPort(getWorld().shellState)).toBe(PORT);
   });
@@ -133,23 +130,21 @@ describe("a strip and a WLED device both connected", () => {
 
 describe("boot-time port rejection", () => {
   it.each(["PORT_UNSUPPORTED", "PORT_NOT_FOUND"] as const)(
-    "stamps %s as the structural-unavailability reason",
+    "takes usb out of the session on %s, says why, and saves nothing",
     (reason) => {
+      setWledBound(WLED_HOST, false);
+      const saved = getWorld().shellState?.lastOutputTargets;
+      emitted.length = 0;
+
       rejectSerialPort(PORT, reason);
-      expect(connectionSeen).toEqual([
-        { portName: PORT, connected: false, unsupportedReason: reason },
-      ]);
+
+      const runtime = emitted.find((entry) => entry.event === LIGHTING_EVENTS.RUNTIME_CHANGED)?.payload;
+      expect(runtime).toMatchObject({ usbHeldOutReason: "portRefused" });
+      expect((runtime as LightingRuntimeSnapshot).selectedTargets).not.toContain("usb");
+      expect(getWorld().shellState?.lastOutputTargets).toEqual(saved);
+      expect(serialEntry(localOutputsSnapshot())).toMatchObject({ connected: false, status: { code: reason } });
     },
   );
-
-  it("is distinguishable from a plain unplug", () => {
-    // App drops `usb` from the output targets on a rejection; an unplug reaches it through the
-    // registry instead, so only the rejection is on the bus.
-    setSerialConnected(PORT, false);
-    rejectSerialPort(PORT, "PORT_NOT_FOUND");
-
-    expect(connectionSeen).toEqual([{ portName: PORT, connected: false, unsupportedReason: "PORT_NOT_FOUND" }]);
-  });
 });
 
 describe("WLED binding", () => {
