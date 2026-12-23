@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
-use super::encode::{encode_led_packet, encode_sk6812_packet};
+use super::encode::{encode_led_packet, encode_packet_for_output, encode_sk6812_packet};
 use super::serial::LedOutputBridge;
 use super::sink::SerialSink;
 use super::test_support::FakeSender;
@@ -29,6 +29,48 @@ fn serial_sink_send_frame_writes_encoded_packet() {
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].0, "COM3");
     assert_eq!(writes[0].1, encode_led_packet(1.0, &frame));
+}
+
+/// Solid writes `encode_packet_for_output`'s bytes, so the worker's sink has to
+/// put the same ones on the wire for the same strip.
+#[test]
+fn serial_sink_writes_the_packet_solid_writes_for_the_same_frame() {
+    let sender = Arc::new(FakeSender::successful());
+    let bridge = LedOutputBridge::from_sender(sender.clone());
+    let mut sink = SerialSink::new(bridge, Some("COM7".to_string()), 0.5);
+
+    let frame = [[255_u8, 0, 128]];
+    sink.send_frame(&frame).expect("send_frame should succeed");
+
+    let written = &sender.writes()[0].1;
+    // Gamma 2.2: gamma(128) = 56.
+    assert_eq!(written, &[0xAA, 0x55, 127, 1, 0, 255, 0, 56, 70]);
+    assert_eq!(
+        written,
+        &encode_packet_for_output(
+            FirmwareProfile::default(),
+            LedChipType::default(),
+            0.5,
+            &frame,
+            &EncoderPlan::default(),
+        )
+    );
+}
+
+#[test]
+fn serial_sink_reports_a_failed_write_with_its_code() {
+    let sender = Arc::new(FakeSender::failing("LED_OUTPUT_WRITE_FAILED"));
+    let mut sink = SerialSink::new(
+        LedOutputBridge::from_sender(sender),
+        Some("COM9".to_string()),
+        1.0,
+    );
+
+    let reason = sink
+        .send_frame(&[[1, 2, 3]])
+        .expect_err("a write failure must reach the worker");
+
+    assert_eq!(reason, "LED_OUTPUT_WRITE_FAILED: forced failure");
 }
 
 #[test]

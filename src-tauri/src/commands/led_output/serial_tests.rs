@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::encode::{apply_solid_payload, encode_led_packet, send_ambilight_frame};
 use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender};
 use super::test_support::{connected_state, FakePort, FakeSender};
 
@@ -20,30 +19,18 @@ fn bridge_uses_connected_port_and_returns_coded_write_error() {
     let success_bridge = LedOutputBridge::from_sender(success_sender.clone());
     let state = connected_state("COM9");
 
-    apply_solid_payload(&success_bridge, &state, 1, 2, 3, 1.0)
+    success_bridge
+        .send_packet(&state, &[1, 2, 3])
         .expect("successful write should not error");
     assert_eq!(success_sender.writes().len(), 1);
     assert_eq!(success_sender.writes()[0].0, "COM9");
 
     let failing_sender = Arc::new(FakeSender::failing("LED_OUTPUT_WRITE_FAILED"));
     let failing_bridge = LedOutputBridge::from_sender(failing_sender);
-    let error = apply_solid_payload(&failing_bridge, &state, 1, 2, 3, 1.0)
+    let error = failing_bridge
+        .send_packet(&state, &[1, 2, 3])
         .expect_err("write failure should bubble up");
     assert_eq!(error.code, "LED_OUTPUT_WRITE_FAILED");
-}
-
-#[test]
-fn ambilight_frame_uses_same_packet_rules_as_solid() {
-    let sender = Arc::new(FakeSender::successful());
-    let bridge = LedOutputBridge::from_sender(sender.clone());
-    let state = connected_state("COM7");
-
-    let frame = [[10, 20, 30], [5, 15, 25]];
-    send_ambilight_frame(&bridge, &state, &frame, 0.25).expect("frame send should succeed");
-
-    let writes = sender.writes();
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].1, encode_led_packet(0.25, &frame));
 }
 
 #[test]

@@ -4,11 +4,7 @@
 #[cfg(test)]
 use super::correction::ColorCorrectionConfig;
 use super::correction::{scale_brightness, EncoderPlan};
-#[cfg(test)]
-use super::serial::{LedOutputBridge, LedOutputError};
 use super::wire::{FirmwareProfile, LedChipType, WirePixelLayout};
-#[cfg(test)]
-use crate::commands::device_connection::SerialConnectionStatus;
 
 // ---------------------------------------------------------------------------
 // Packet encoders
@@ -201,36 +197,4 @@ pub fn encode_sk6812_packet(
     let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
     packet.push(checksum);
     packet
-}
-
-// ---------------------------------------------------------------------------
-// Test-only helpers used by lighting_mode.rs and led_output tests
-// ---------------------------------------------------------------------------
-
-/// Test helper: encode a single solid RGB colour and write it through the
-/// bridge, mirroring the Solid mode command's output path.
-#[cfg(test)]
-pub fn apply_solid_payload(
-    bridge: &LedOutputBridge,
-    status: &SerialConnectionStatus,
-    r: u8,
-    g: u8,
-    b: u8,
-    brightness: f32,
-) -> Result<(), LedOutputError> {
-    let packet = encode_led_packet(brightness, &[[r, g, b]]);
-    bridge.send_packet(status, &packet)
-}
-
-/// Test helper: encode a full ambilight frame and write it through the
-/// bridge, mirroring the Ambilight mode command's output path.
-#[cfg(test)]
-pub fn send_ambilight_frame(
-    bridge: &LedOutputBridge,
-    status: &SerialConnectionStatus,
-    frame: &[[u8; 3]],
-    brightness: f32,
-) -> Result<(), LedOutputError> {
-    let packet = encode_led_packet(brightness, frame);
-    bridge.send_packet(status, &packet)
 }
