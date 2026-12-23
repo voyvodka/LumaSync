@@ -184,7 +184,6 @@ function createHueHookState(overrides: Record<string, unknown> = {}) {
     refreshAreas: vi.fn(),
     selectArea: vi.fn(),
     revalidateArea: vi.fn(),
-    startRuntime: vi.fn(),
     areaChannels: [],
     retryRuntimeTarget: vi.fn(),
     forgetBridge: async () => null,
@@ -392,11 +391,11 @@ describe("DevicesPage hue runtime controls", () => {
     expect(stopHueMock).not.toHaveBeenCalled();
   });
 
-  it("routes reconnect, behind …, to startRuntime when streaming", async () => {
+  it("routes reconnect, behind …, to a restart while streaming", async () => {
     const user = userEvent.setup();
-    const startRuntime = vi.fn();
+    const retryRuntimeTarget = vi.fn();
     await renderHueTab(createHueHookState({
-      startRuntime,
+      retryRuntimeTarget,
       runtimeStatus: {
         state: "Running",
         code: "HUE_STREAM_RUNNING",
@@ -408,7 +407,8 @@ describe("DevicesPage hue runtime controls", () => {
     await user.click(await screen.findByRole("button", { name: "hue:page.more" }));
     await user.click(screen.getByRole("button", { name: "hue:page.reconnectNow" }));
 
-    expect(startRuntime).toHaveBeenCalledTimes(1);
+    // A start is a no-op on a running stream; only a restart reconnects it.
+    expect(retryRuntimeTarget).toHaveBeenCalledWith("hue");
   });
 
   it("calls retryRuntimeTarget with first target when reconnecting", async () => {
