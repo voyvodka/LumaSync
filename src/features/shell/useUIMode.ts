@@ -5,6 +5,7 @@
 
 import { useState, useCallback, useRef } from "react";
 import type { UIMode, UiZoom } from "@/shared/contracts/shell";
+import { prefersReducedMotion } from "@/shared/lib/motion";
 import { framedUiZoom, resizeToMode, windowLifecycleSettled } from "./windowLifecycle";
 import { waitForFrames } from "./frameWait";
 import { applyChromeScale } from "./useUiZoom";
@@ -21,7 +22,12 @@ export const UI_MODE_FADE_TIMING = "cubic-bezier(0.33, 1, 0.68, 1)";
 /** Safety net: never hang the chain if `transitionend` misfires. */
 const FADE_SAFETY_TIMEOUT_MS = UI_MODE_FADE_DURATION_MS + 120;
 
+/** The window takes its new size at once with motion reduced. */
+const resizeMotion = () => (prefersReducedMotion() ? { animate: false } : undefined);
+
 function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
+  // Nothing fades: the content only has to be painted hidden, or shown, before the next phase.
+  if (prefersReducedMotion()) return waitForFrames(2);
   return new Promise((resolve) => {
     if (!el) {
       resolve();
@@ -77,7 +83,7 @@ export function useUIMode() {
 
         // Phase 2: resize the Tauri window while the backdrop is the only
         // thing visible, so reflow of either layout is invisible to the user.
-        await resizeToMode(nextMode);
+        await resizeToMode(nextMode, resizeMotion());
 
         // Phase 3: swap the mode so the new layout mounts at the final
         // window size, wait one paint cycle to ensure it renders at
@@ -131,7 +137,11 @@ export function useUIMode() {
         await setCurrentWebviewZoom(size / 100);
         webviewZoomRef.current = size / 100;
         applyChromeScale(size);
-        await resizeToMode(currentModeRef.current, { zoom: size / 100, fromZoom: from });
+        await resizeToMode(currentModeRef.current, {
+          zoom: size / 100,
+          fromZoom: from,
+          ...resizeMotion(),
+        });
         await waitForFrames(2);
         setIsContentVisible(true);
         await waitForOpacityTransition(contentRef.current);

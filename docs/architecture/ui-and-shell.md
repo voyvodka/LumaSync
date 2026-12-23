@@ -208,7 +208,8 @@ it in. Pinning the incoming slot at its target size while the window is still an
 size produces progressive clipping — a cross-fade needs both layouts live at once, and one of them
 is always the wrong size for part of the transition. A second `switchUIMode` call while one is
 already running is neither queued nor allowed to interrupt: it gets the running transition's
-promise and resumes when that one settles.
+promise and resumes when that one settles. With motion reduced the same three phases run with no
+fade and the window takes its new size at once.
 
 **`useUIMode` is the only frontend caller of `resizeToMode` after boot.** A section change from
 compact (a notice's deep-link, a CTA, ⌘,) used to resize the window itself and then set the mode,
