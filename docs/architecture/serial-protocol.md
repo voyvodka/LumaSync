@@ -203,12 +203,15 @@ connect status's `details` — and keeps sending v1 frames.
   (`CONNECT_HANDSHAKE_TIMEOUT`); a LumaSync firmware answers in about 12 ms. An answer populates
   `SerialConnectionStatus.firmware`. Silence or garbage leaves it absent and connects exactly as a
   device that was never asked — Adalight and older sketches cost the 250 ms and nothing else.
+  A port that itself fails under the PING, as on an unplug, still connects, with the OS error in
+  the status's `details`.
   Connect then closes the handle as before; the output path opens its own (§1.1, DTR).
 - **In the serial health check**, on a freshly opened handle, after the settle delay, with a 2 s
   window — it replaced an open-and-close check that passed a board with nothing flashed. The PING
   goes out whatever profile is selected. A device that does not answer fails the `HANDSHAKE` step non-fatally with
   `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, and the user is told to try the Adalight profile; a malformed
-  reply is `SERIAL_HEALTH_PROTOCOL_ERROR`.
+  reply is `SERIAL_HEALTH_PROTOCOL_ERROR`. An I/O error on the port keeps the timeout's code, with
+  the OS error in the step's `details` and the log instead of the Adalight advice.
 
 A firmware that parses `AA 55` as a data frame without the PING rule below, and without a count
 bound (§1.2), reads a PING as the start of a 61 184-LED frame. Every connect now sends one.
