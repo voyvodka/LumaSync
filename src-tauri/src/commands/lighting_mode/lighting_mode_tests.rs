@@ -945,6 +945,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
                         deactivate_token: &token,
                         min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
                         keepalive: Duration::from_secs(60),
+                        pulse_length: Duration::from_secs(4),
                     }
                     .run(&mut CountingSocket(Arc::clone(&session)), &rx);
                     session.exited.store(true, AtomicOrdering::SeqCst);
