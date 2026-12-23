@@ -25,7 +25,7 @@ or a version the handshake gates (1.5), never in place.
 |---|---|---|
 | Baud rate | 115 200 | `DEFAULT_CONNECT_BAUD_RATE` `commands/device_connection.rs`, `OUTPUT_BAUD_RATE` `commands/led_output/serial.rs` |
 | Framing | 8 data bits, no parity, 1 stop bit, no flow control | `serialport` builder defaults — `device_connection.rs` (connect and health check), `led_output/serial.rs` |
-| Throughput | 11 520 bytes/s (10 bit-times per byte) | `SERIAL_LINK_BYTES_PER_SEC` `commands/led_calibration.rs` |
+| Throughput | 11 520 bytes/s (10 bit-times per byte) | `SERIAL_LINK_BYTES_PER_SEC` `commands/led_output/wire.rs` |
 | Settle after open | 2 000 ms before the first byte | `BOOTLOADER_SETTLE_DELAY_MS` `device_connection.rs`, `led_output/serial.rs` |
 
 **DTR.** Opening the port asserts DTR, which auto-resets Arduino-class boards. The host therefore
@@ -59,7 +59,7 @@ Offset  Width      Field
 5+N×bpp 1          checksum      XOR of every preceding byte, magic included
 ```
 
-Total `6 + N × bpp` bytes (`LED_FRAME_HEADER_BYTES`, `led_calibration.rs`).
+Total `6 + N × bpp` bytes (`LED_FRAME_HEADER_BYTES`, `led_output/wire.rs`).
 
 - **brightness** is `floor(clamp(b, 0, 1) × 255)` (`led_output/encode.rs`). The host does **not**
   scale pixel values by it — applying it is the device's job.
@@ -237,7 +237,7 @@ frames afterwards.
 ### 1.6 Link budget
 
 The host paces frames to what the link can carry, twice. `frame_wire_bytes`, `frame_wire_time_ms`
-and `link_max_fps` (`led_calibration.rs`) compute it from `SERIAL_LINK_BYTES_PER_SEC`;
+and `link_max_fps` (`led_output/wire.rs`) compute it from `SERIAL_LINK_BYTES_PER_SEC`;
 `SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to it and flags a
 strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
 budget; WLED does not (`resolve_quality_config`).
@@ -249,7 +249,7 @@ flight, so latency cannot grow behind a backlog, and nothing waits for the bytes
 
 164 LEDs is 498 bytes in RGB — 23 fps — and 662 bytes in RGBW — 17 fps. At the ceiling the link is
 continuously busy: there is no idle gap between frames. Pinned by
-`a_164_led_strip_is_capped_by_the_link_at_23_fps` (`led_calibration.rs`).
+`a_164_led_strip_is_capped_by_the_link_at_23_fps` (`led_output/wire_tests.rs`).
 
 ## 2. Planned — firmware ≥ 2.0
 

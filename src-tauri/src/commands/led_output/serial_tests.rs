@@ -414,7 +414,7 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
         paced > Duration::from_micros(44_000) && paced < Duration::from_micros(44_200),
         "got {paced:?}"
     );
-    assert!(super::serial::link_pacing(498) > crate::commands::led_calibration::wire_duration(498));
+    assert!(super::serial::link_pacing(498) > super::wire::wire_duration(498));
 }
 
 #[test]

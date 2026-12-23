@@ -8,10 +8,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::wire::wire_duration;
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
-use crate::commands::led_calibration::wire_duration;
 
 const OUTPUT_BAUD_RATE: u32 = 115_200;
 const OUTPUT_TIMEOUT_MS: u64 = 500;

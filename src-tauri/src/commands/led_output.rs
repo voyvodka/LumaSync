@@ -4,7 +4,7 @@
 //! This file is the façade; the code lives in the submodules below and the
 //! paths the rest of the crate uses are re-exported here.
 //!
-//! - `wire` — framing profile, chip type, colour order, pixel layout
+//! - `wire` — framing profile, chip type, colour order, pixel layout, link budget
 //! - `correction` — correction settings, the gamma/Kelvin/saturation stages
 //!   and `EncoderPlan`
 //! - `encode` — the packet encoders
@@ -24,7 +24,10 @@ pub use correction::{
 pub use encode::encode_packet_for_output;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
-pub use wire::{FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout};
+pub use wire::{
+    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps,
+    FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout,
+};
 
 #[cfg(test)]
 pub(crate) use correction::gamma_lut_builds_on_this_thread;
@@ -45,6 +48,9 @@ mod serial_tests;
 
 #[cfg(test)]
 mod sink_tests;
+
+#[cfg(test)]
+mod wire_tests;
 
 /// Review item 27 folded three saturation copies, three brightness copies and
 /// a per-pixel Kelvin into `EncoderPlan`. These hold every strip-side output to

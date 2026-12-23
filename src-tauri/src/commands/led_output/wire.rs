@@ -1,5 +1,5 @@
 //! What a serial frame looks like on the wire: the framing profile, the
-//! chip's pixel layout, and the host-side colour order.
+//! chip's pixel layout, the host-side colour order, and what the link can carry.
 
 use serde::{Deserialize, Serialize};
 
@@ -155,4 +155,64 @@ impl WirePixelLayout {
             Self::Rgbw => 4,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// baud-budget helper
+// ---------------------------------------------------------------------------
+
+/// 115 200 baud, 8N1 → 11 520 bytes/s on the wire.
+pub const SERIAL_LINK_BYTES_PER_SEC: usize = 11_520;
+
+/// Fixed framing overhead of a LumaSync v1 packet, in bytes: 2-byte magic,
+/// 1 brightness, 2-byte count LE, 1-byte XOR checksum. Adalight's 6-byte
+/// header carries no trailing checksum, so its total matches exactly.
+pub const LED_FRAME_HEADER_BYTES: usize = 6;
+
+/// Total on-wire size of one LED frame.
+///
+/// `bytes_per_pixel` is 3 for WS2812B GRB and 4 for SK6812 RGBW — the chip
+/// type changes the budget by a third, so it must never be assumed.
+pub fn frame_wire_bytes(total_leds: u16, bytes_per_pixel: usize) -> usize {
+    (total_leds as usize) * bytes_per_pixel.max(1) + LED_FRAME_HEADER_BYTES
+}
+
+/// Time in ms the serial link needs to physically shift one frame, rounded up.
+///
+/// This is a hard floor: sending faster than this queues frames against the
+/// 500 ms write timeout in `led_output.rs` rather than making the strip
+/// brighter or smoother.
+pub fn frame_wire_time_ms(total_leds: u16, bytes_per_pixel: usize) -> u64 {
+    let bytes = frame_wire_bytes(total_leds, bytes_per_pixel) as u64;
+    bytes
+        .saturating_mul(1000)
+        .div_ceil(SERIAL_LINK_BYTES_PER_SEC as u64)
+        .max(1)
+}
+
+/// Time the link needs to shift `bytes`, unrounded — what the serial writer
+/// paces by. `frame_wire_time_ms` is the same arithmetic rounded up for the
+/// worker's millisecond interval.
+pub fn wire_duration(bytes: usize) -> std::time::Duration {
+    std::time::Duration::from_nanos(
+        (bytes as u64).saturating_mul(1_000_000_000) / SERIAL_LINK_BYTES_PER_SEC as u64,
+    )
+}
+
+/// Frames per second the link can physically carry for this strip.
+pub fn link_max_fps(total_leds: u16, bytes_per_pixel: usize) -> f32 {
+    SERIAL_LINK_BYTES_PER_SEC as f32 / frame_wire_bytes(total_leds, bytes_per_pixel) as f32
+}
+
+/// Derive a frame interval (ms) that fits within the 115 200-baud serial budget.
+///
+/// Target FPS is clamped to [10, 60]; minimum interval is 16 ms. The 10 fps
+/// floor means the result alone does NOT guarantee the budget is met on very
+/// long strips — callers must also clamp against `frame_wire_time_ms`.
+pub fn derive_base_interval_ms_for(total_leds: u16, bytes_per_pixel: usize) -> u32 {
+    let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
+    let max_fps = SERIAL_LINK_BYTES_PER_SEC / bytes_per_frame.max(1);
+    let target_fps = max_fps.clamp(10, 60);
+    let interval = 1000 / target_fps as u32;
+    interval.max(16)
 }

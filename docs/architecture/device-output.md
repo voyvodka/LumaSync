@@ -41,7 +41,7 @@ so adding a chip touches all three, and a half-done edit fails CI instead of a u
 **Serial link is 115200 baud, 8N1 — and on a long strip that, not the software, is the frame-rate
 ceiling.** 11 520 bytes/s against a `6 + N × bpp` frame
 ([`serial-protocol.md`](serial-protocol.md) §1.2) gives `link_max_fps` in
-`led_calibration.rs`: 23 fps at 164 LEDs in GRB, 17 fps in RGBW. The pacer already clamps to it and
+`led_output/wire.rs`: 23 fps at 164 LEDs in GRB, 17 fps in RGBW. The pacer already clamps to it and
 telemetry already reports it through `linkConstrained` and `linkMaxFps`. Read that number as "the
 link is full", not as a pipeline shortfall — it has been misread as one, and the fixes that follow
 from the misreading (splitting the frame across two channels) aim at a bottleneck that is not
