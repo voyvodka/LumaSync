@@ -68,6 +68,8 @@ const REQUIRED_V15_STATE_FIELDS = [
   "notifications",
   // Lights on launch; additive, absent ⇒ resume the saved mode.
   "launchLights",
+  // The strip-is-off notice silenced; additive, absent ⇒ it shows.
+  "hideStripOffNotice",
   // Room layouts; additive, absent ⇒ one implicit room, the stored `roomMap`.
   "roomLayouts",
 ];

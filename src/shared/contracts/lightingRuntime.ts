@@ -121,6 +121,9 @@ export const USB_HELD_OUT_REASON = {
   /** At launch the saved port was there and refused, and no other strip or WLED device connected.
    *  `selectedTargets` says whether Hue stands in for it. */
   PORT_REFUSED: "portRefused",
+  /** A strip or WLED device came back by itself, at launch or on a replug, and `usb` is not among the
+   *  outputs. It holds until `usb` is chosen or nothing is connected. */
+  DESELECTED: "deselected",
 } as const;
 
 export type UsbHeldOutReason = (typeof USB_HELD_OUT_REASON)[keyof typeof USB_HELD_OUT_REASON];

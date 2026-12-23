@@ -2,7 +2,8 @@ import type { TFunction } from "i18next";
 
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { USB_HELD_OUT_REASON, type BootHueRetryState, type UsbHeldOutReason } from "@/shared/contracts/lightingRuntime";
+import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import type { StripLossReason } from "@/features/mode/state/useLightingModeOrchestrator";
 import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
@@ -66,7 +67,9 @@ export interface ShellNoticeInput {
   usbLeftOut: boolean;
   hueBootRetry: BootHueRetryState | null;
   /** The strip is out of the lights through no choice of the user's; the reason says how. */
-  usbHeldOut: UsbHeldOutReason | null;
+  usbHeldOut: StripLossReason | null;
+  /** A strip or WLED device came back while its output is off, and the user has not silenced it. */
+  stripOff: boolean;
   /** Hue is among the session's outputs. */
   hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
@@ -103,6 +106,8 @@ export interface ShellNoticeHandlers {
   completeOnboarding: () => void;
   turnOnAmbilight: () => void;
   retryUpdateCheck: () => void;
+  turnOnStrip: () => void;
+  hideStripOffNotice: () => void;
 }
 
 export const HUE_LEFT_OUT_MESSAGE: Record<HueLeftOutReason, TranslationKey> = {
@@ -126,7 +131,7 @@ export const HUE_NOT_STARTED_MESSAGE: Record<HueLeftOutReason, TranslationKey> =
   [HUE_LEFT_OUT_REASON.NO_LIGHTS]: "shell:notices.messages.hueNotStarted.noLights",
 };
 
-const USB_UNPLUGGED_MESSAGE: Record<Exclude<UsbHeldOutReason, "portRefused">, TranslationKey> = {
+const USB_UNPLUGGED_MESSAGE: Record<Exclude<StripLossReason, "portRefused">, TranslationKey> = {
   [USB_HELD_OUT_REASON.UNPLUGGED]: "shell:notices.messages.usbDisconnected",
   [USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF]: "shell:notices.messages.usbDisconnectedLightingOff",
 };
@@ -442,6 +447,31 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
+    });
+  }
+  if (input.stripOff) {
+    const wled = input.localTransport === "wled";
+    notices.push({
+      id: SHELL_NOTICE_IDS.STRIP_OFF,
+      tier: NOTICE_TIER.INFO,
+      severity: NOTICE_SEVERITY.INFO,
+      kind: "event",
+      message: wled ? t("shell:notices.messages.stripOff.wled") : t("shell:notices.messages.stripOff.usb"),
+      action: {
+        label: wled ? t("shell:notices.actions.turnOnWled") : t("shell:notices.actions.turnOnUsb"),
+        onClick: handlers.turnOnStrip,
+        dismisses: true,
+        testId: "strip-off-turn-on",
+      },
+      secondaryAction: {
+        label: t("shell:notices.actions.dontShowAgain"),
+        onClick: handlers.hideStripOffNotice,
+        dismisses: true,
+        testId: "strip-off-hide",
+      },
+      dismissible: true,
+      source: true,
+      testId: "strip-off-notice",
     });
   }
   if (input.hueColorNotice) {

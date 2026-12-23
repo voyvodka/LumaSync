@@ -77,7 +77,9 @@ import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
   type LightingModeKind,
+  normalizeOutputTargets,
 } from "@/shared/contracts/mode";
+import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
@@ -479,11 +481,14 @@ function Shell() {
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
+    turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
+    hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
   const localTargetConfigured = localSink !== null;
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
+  const stripOffHidden = usePreference("hideStripOffNotice");
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -509,6 +514,7 @@ function Shell() {
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
           usbHeldOut: mode.usbHeldOutNotice,
+          stripOff: mode.stripOffNotice && !stripOffHidden,
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           onboardingStep: onboarding.step,
@@ -546,6 +552,8 @@ function Shell() {
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
       mode.usbHeldOutNotice,
+      mode.stripOffNotice,
+      stripOffHidden,
       selectedOutputTargets,
       hueColorNotice,
       onboarding.step,

@@ -12,7 +12,7 @@ use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
     apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
     refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, Gone, LightingOrigin, TrayLighting,
+    ApplyOutputsRequest, ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, TrayLighting,
     SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
@@ -1339,7 +1339,7 @@ fn a_second_strip_joins_without_reopening_the_first() {
     let saved = rig.written_keys();
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
 
     wait_until("the second strip never joined", || {
         driven_lengths(&rig) == [59, 49]
@@ -1357,8 +1357,12 @@ fn a_connect_that_adds_nothing_leaves_the_run_alone() {
         .state::<LocalOutputRegistry>()
         .set_serial_for_tests("COM-Z", true, 0);
 
-    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
-    output_connected(&rig.handle(), &stray);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(SECOND_PORT.into()),
+        ConnectedBy::User,
+    );
+    output_connected(&rig.handle(), &stray, ConnectedBy::User);
 
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
@@ -1381,7 +1385,11 @@ fn a_replug_clears_a_strip_that_did_not_start() {
     block_on(refresh_running_with(&rig.handle())).expect("refreshes");
     assert_eq!(driven_lengths(&rig), vec![59]);
 
-    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(SECOND_PORT.into()),
+        ConnectedBy::User,
+    );
 
     wait_until("the strip never came back", || {
         driven_lengths(&rig) == [59, 49]
@@ -1406,7 +1414,7 @@ fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
     block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(driven_lengths(&rig), vec![59], "the scene keeps its strip");
     assert!(rig.state().scene_active());
@@ -1430,7 +1438,7 @@ fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
     run_test_pattern(&rig);
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(driven_lengths(&rig), vec![59], "the test keeps its strip");
 

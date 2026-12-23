@@ -279,6 +279,25 @@ describe("buildShellNotices", () => {
       expect(notice.testId).toBe("usb-disconnect-notice");
     });
 
+    it("says a strip that came back is off, turns it on, and can be told to stop saying so", () => {
+      const handlers = makeHandlers();
+      const notice = byId({ stripOff: true }, SHELL_NOTICE_IDS.STRIP_OFF, handlers);
+      expect(notice.message).toBe("shell:notices.messages.stripOff.usb");
+      expect(notice.action?.label).toBe("shell:notices.actions.turnOnUsb");
+      notice.action?.onClick();
+      expect(handlers.turnOnStrip).toHaveBeenCalledOnce();
+      expect(notice.secondaryAction?.label).toBe("shell:notices.actions.dontShowAgain");
+      notice.secondaryAction?.onClick();
+      expect(handlers.hideStripOffNotice).toHaveBeenCalledOnce();
+      expect(notice.dismissible).toBe(true);
+    });
+
+    it("names WLED when a WLED device is what came back", () => {
+      const notice = byId({ stripOff: true, localTransport: "wled" }, SHELL_NOTICE_IDS.STRIP_OFF);
+      expect(notice.message).toBe("shell:notices.messages.stripOff.wled");
+      expect(notice.action?.label).toBe("shell:notices.actions.turnOnWled");
+    });
+
     it("says the strip was left out of a choice that runs on Hue, and opens the USB devices", () => {
       const handlers = makeHandlers();
       const notice = byId({ usbLeftOut: true }, SHELL_NOTICE_IDS.USB_LEFT_OUT, handlers);

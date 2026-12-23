@@ -451,6 +451,11 @@ export interface ShellState {
    */
   roomMapSnapToObjects?: boolean;
   /**
+   * "Don't show again" on the notice that a strip or WLED device came back while its output is off.
+   * The frontend's alone; absent ⇒ the notice shows. Additive, no schema bump.
+   */
+  hideStripOffNotice?: boolean;
+  /**
    * Settings → General "Close button". `"quit"` makes the main window's close
    * quit the app through the normal shutdown; anything else hides to the tray.
    * Read by Rust on each close. Additive, no schema bump.
@@ -647,6 +652,10 @@ export function resolveRoomMapScreenUnit(stored: unknown): RoomMapScreenUnit {
 
 export function resolveRoomMapSnapToObjects(stored: unknown): boolean {
   return stored !== false;
+}
+
+export function resolveHideStripOffNotice(stored: unknown): boolean {
+  return stored === true;
 }
 
 /** Whole percents, for the same JSON round trip `resolveUiZoom` keeps to. */

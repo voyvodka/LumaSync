@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hue::transport::is_valid_bridge_addr;
 use super::led_sink::LedSink;
+use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::status::CommandStatus;
 use super::wled_sink::{WledProtocol, WledSinkConfig, WledUdpSink};
@@ -685,7 +686,7 @@ pub async fn connect_wled_sink<R: tauri::Runtime>(
     let status = match sink_config(request).await {
         Ok(config) => {
             let snapshot = app.state::<LocalOutputRegistry>().wled_bound(config);
-            wled_connected(&app, snapshot, config);
+            wled_connected(&app, snapshot, config, ConnectedBy::User);
             CommandStatus::ok("WLED_CONNECT_OK", "WLED sink connected and registered.")
         }
         Err(status) => status,
@@ -698,9 +699,10 @@ pub(super) fn wled_connected<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     snapshot: local_outputs::LocalOutputsSnapshot,
     config: WledSinkConfig,
+    by: ConnectedBy,
 ) {
     local_outputs::announce(app, snapshot);
-    super::lighting_mode::outputs::output_connected(app, &UsbOutputPlan::Wled(config));
+    super::lighting_mode::outputs::output_connected(app, &UsbOutputPlan::Wled(config), by);
 }
 
 /// The sink a connect asks for, once its UDP socket has shown that it can bind.

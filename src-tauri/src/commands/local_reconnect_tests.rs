@@ -30,6 +30,7 @@ use crate::commands::lighting_mode::snapshot::{
 use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup,
 };
+use crate::commands::local_outputs::disconnect_serial_with;
 use crate::commands::wled_discovery::forget_wled_with;
 
 const FIRST: &str = "COM3";
@@ -417,7 +418,87 @@ fn a_launch_with_usb_off_connects_the_strip_and_leaves_it_dark() {
 
     assert_eq!(shown(&rig).active_targets, vec![Hue]);
     assert_eq!(shown(&rig).selected_targets, vec![Hue]);
+    assert_eq!(
+        shown(&rig).usb_held_out_reason,
+        Some(UsbHeldOutReason::Deselected)
+    );
     assert!(rig.written_keys().is_empty());
+}
+
+/// Rust can have the strip before the window asks for the launch restore.
+#[test]
+fn a_strip_that_came_first_is_told_of_by_the_launch_restore() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    settle();
+    assert_eq!(
+        shown(&rig).usb_held_out_reason,
+        None,
+        "nothing is chosen yet"
+    );
+
+    boot(&rig);
+
+    assert_eq!(
+        shown(&rig).usb_held_out_reason,
+        Some(UsbHeldOutReason::Deselected)
+    );
+}
+
+#[test]
+fn a_dark_strip_is_told_of_until_usb_is_chosen_or_it_goes() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    let told = || shown(&rig).usb_held_out_reason;
+    let dark = Some(UsbHeldOutReason::Deselected);
+    wait_until("the launch tells of the strip", || told() == dark);
+
+    // A mode picked for Hue is no answer to it.
+    ask(
+        &rig,
+        Some(LightingModeKind::Off),
+        None,
+        LightingOrigin::User,
+    );
+    assert_eq!(told(), dark);
+
+    // Unplugged, and back: a replug tells again.
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    wait_until("the unplug takes it back", || told().is_none());
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+    wait_until("the replug tells of it", || told() == dark);
+
+    ask(&rig, None, Some(&["usb", "hue"]), LightingOrigin::User);
+    assert_eq!(told(), None);
+    // Turned off by the user with the strip there: they know.
+    ask(&rig, None, Some(&["hue"]), LightingOrigin::User);
+    assert_eq!(told(), None);
+}
+
+#[test]
+fn a_strip_the_user_connected_or_let_go_of_is_not_told_of() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
+    boot(&rig);
+    let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();
+    assert!(user.connected);
+    assert_eq!(shown(&rig).usb_held_out_reason, None);
+    block_on(disconnect_serial_with(&rig.handle(), FIRST));
+
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the launch tells of the strip", || {
+        shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::Deselected)
+    });
+    block_on(disconnect_serial_with(&rig.handle(), FIRST));
+    assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
 // ---------------------------------------------------------------------------
@@ -753,6 +834,23 @@ fn a_saved_wled_device_is_bound_again_and_the_launch_resumes_on_it() {
         shown(&rig).active_targets == vec![Usb]
     });
     assert!(rig.written_keys().is_empty());
+}
+
+#[test]
+fn a_wled_device_that_comes_back_with_usb_off_is_told_of() {
+    let rig = launching(
+        &Ports::with(&[]),
+        json!({ "ledStrips": [wled_strip()], "lastOutputTargets": ["hue"] }),
+    );
+    boot(&rig);
+
+    wled_launch(&rig, &Device::answering_at(1));
+
+    assert_eq!(shown(&rig).selected_targets, vec![Hue]);
+    assert_eq!(
+        shown(&rig).usb_held_out_reason,
+        Some(UsbHeldOutReason::Deselected)
+    );
 }
 
 #[test]

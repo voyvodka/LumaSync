@@ -17,7 +17,12 @@ vi.mock("../events", async (importOriginal) => ({
 }));
 
 import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent } from "../../src/shared/contracts/device";
-import { LIGHTING_EVENTS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
+import {
+  LIGHTING_EVENTS,
+  LIGHTING_RUNTIME_COMMANDS,
+  type LightingRuntimeSnapshot,
+} from "../../src/shared/contracts/lightingRuntime";
+import { dispatch } from "../dispatch";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
 import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
@@ -95,6 +100,25 @@ describe("serial hot-plug", () => {
     // The launch reconnects the saved strip, so clearing
     // it on unplug would mean the strip is never re-found on the next launch.
     expect(savedSerialPort(getWorld().shellState)).toBe(PORT);
+  });
+});
+
+describe("a strip that comes back while usb is off", () => {
+  it("is told of until usb is chosen, and not once it is unplugged", async () => {
+    setSerialConnected(PORT, true);
+    setWledBound(WLED_HOST, false);
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { targets: ["hue"], origin: "user" } });
+    setSerialConnected(PORT, false);
+    const told = async () =>
+      ((await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot).usbHeldOutReason;
+
+    setSerialConnected(PORT, true);
+    expect(await told()).toBe("deselected");
+    setSerialConnected(PORT, false);
+    expect(await told()).toBeNull();
+    setSerialConnected(PORT, true);
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { targets: ["usb", "hue"], origin: "user" } });
+    expect(await told()).toBeNull();
   });
 });
 

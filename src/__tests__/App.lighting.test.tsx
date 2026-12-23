@@ -3,6 +3,7 @@
 // and the local sink the Lights screen is handed.
 
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -244,6 +245,29 @@ describe("App lighting", () => {
       await waitFor(() =>
         expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }),
       );
+    });
+
+    it("says a strip that came back is off, turns USB on from there, and stops saying so when told", async () => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
+      nextApplyRuns({ selectedTargets: ["hue"] });
+      render(<App />);
+      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
+      const queue = () => screen.queryByTestId("shell-notice-slot")?.getAttribute("data-queue") ?? "";
+
+      publish({ usbHeldOutReason: "deselected" });
+      await userEvent.click(await screen.findByTestId("strip-off-turn-on"));
+      await waitFor(() => expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }));
+
+      publish({ usbHeldOutReason: null });
+      await waitFor(() => expect(queue()).not.toContain("strip-off"));
+      publish({ usbHeldOutReason: "deselected" });
+      await waitFor(() => expect(queue()).toContain("strip-off"));
+      // Compact holds the second action behind the toggle.
+      if (screen.queryByTestId("strip-off-hide") === null) await userEvent.click(screen.getByTestId("notice-toggle"));
+      await userEvent.click(screen.getByTestId("strip-off-hide"));
+
+      await waitFor(() => expect(queue()).not.toContain("strip-off"));
+      expect(saveShellStateMock).toHaveBeenCalledWith({ hideStripOffNotice: true });
     });
 
     // Rust drops and restores the strip itself: two sides acting on one cable is one too many.

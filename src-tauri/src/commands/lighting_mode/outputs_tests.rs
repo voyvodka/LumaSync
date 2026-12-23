@@ -23,7 +23,7 @@ use super::outputs::{
     apply_outputs_with, drop_local_output, listen_hue_health, note_hue_reachable,
     note_settings_saved, output_connected, refresh_running_with, release_hue_with,
     restart_hue_with, wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken,
-    Gone, LightingOrigin, ReleaseWait, BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
+    ConnectedBy, Gone, LightingOrigin, ReleaseWait, BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::{
@@ -325,7 +325,7 @@ fn usb_held_out(rig: &Rig) -> Option<UsbHeldOutReason> {
 
 fn plug_in(rig: &Rig) {
     rig.set_serial_connected(true);
-    output_connected(&rig.handle(), &strip());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
 }
 
 #[test]
@@ -3125,7 +3125,7 @@ fn restoring(targets: serde_json::Value) -> Rig {
 
 fn strip_connects(rig: &Rig) {
     rig.set_serial_connected(true);
-    output_connected(&rig.handle(), &strip());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
 }
 
 /// Auto-reconnect is still settling the strip when the restore runs; the
@@ -3320,7 +3320,7 @@ fn two_binds_before_the_join_runs_apply_once() {
     let state = rig.state();
     let turn = block_on(state.transitions.lock());
     strip_connects(&rig);
-    output_connected(&rig.handle(), &strip());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(50));
 
     drop(turn);
@@ -3755,7 +3755,7 @@ fn a_restore_with_both_outputs_late_gets_both_back_in_either_order() {
     assert_eq!(restore.snapshot.mode.kind, LightingModeKind::Off);
 
     rig.set_serial_connected(true);
-    output_connected(&rig.handle(), &strip());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     wait_until("the strip never resumed", || {
         let snapshot = rig.state().snapshot.read();
         snapshot.active_targets == vec![Usb] && snapshot.phase == LightingPhase::Idle
@@ -3783,7 +3783,7 @@ fn a_restore_with_both_outputs_late_gets_both_back_in_either_order() {
     });
 
     rig.set_serial_connected(true);
-    output_connected(&rig.handle(), &strip());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     wait_until("the strip never joined Hue", || {
         let snapshot = rig.state().snapshot.read();
         snapshot.active_targets == vec![Usb, Hue] && snapshot.phase == LightingPhase::Idle

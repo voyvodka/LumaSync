@@ -47,6 +47,8 @@ let heldOut: HueLeftOutReason | null = null;
 let usbHeldOut: UsbHeldOutReason | null = null;
 /** `LightingIntent::usb_missing`: `usb` left the session with its output, not by a choice. */
 let usbMissing = false;
+/** `OutputsState::unasked_output`: a local output came back by itself, with `usb` not chosen since. */
+let unasked = false;
 /** The newest choice's answer, which every later snapshot carries. */
 let lastOutcome: LightingOutcome | null = null;
 /** As Rust's `StoredTuning.brightness`: one for every mode; `null` until a choice or retune sets it. */
@@ -90,7 +92,7 @@ function snapshot(): LightingRuntimeSnapshot {
     phase: "idle",
     requestId: requestId || null,
     hueHeldOutReason: heldOut,
-    usbHeldOutReason: usbHeldOut,
+    usbHeldOutReason: unasked && !(selection ?? savedTargets()).includes("usb") ? USB_HELD_OUT_REASON.DESELECTED : usbHeldOut,
     bootHueRetry: null,
     lastOutcome,
   };
@@ -195,6 +197,10 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
   const run = selection ?? savedTargets();
   const running = getWorld().lighting.mode.kind !== "off";
   const rest = run.filter((target) => target !== "usb");
+  if (unasked) {
+    unasked = false;
+    publish();
+  }
   if (!run.includes("usb") || (rest.length === 0 && !running)) return;
   if (rest.length === 0) {
     // The mode ends as Off does, and the selection is kept for when the strip is back.
@@ -224,9 +230,11 @@ export function refuseLocalOutput(): void {
   publish();
 }
 
-/** `output_connected` in `outputs/boot.rs`: a `usb` that was only missing is selected again. */
+/** `output_connected` in `outputs/boot.rs`, for one that came back by itself: a `usb` that was only
+ * missing is selected again. */
 export function localOutputConnected(): void {
   usbHeldOut = null;
+  unasked = true;
   if (usbMissing) {
     usbMissing = false;
     selection = OUTPUT_TARGETS.filter((target) => target === "usb" || selection?.includes(target));
@@ -237,6 +245,7 @@ export function localOutputConnected(): void {
       });
     }
   }
+  if ((selection ?? savedTargets()).includes("usb")) unasked = false;
   publish();
 }
 
@@ -271,6 +280,7 @@ export const lightingRuntimeHandlers = {
       const next = [...request.targets];
       selection = next;
       if (next.includes("usb") !== before.includes("usb")) usbMissing = false;
+      if (next.includes("usb")) unasked = false;
       if (choice) {
         // Only what the request changes against the session is the user's (`SaveTargets::Changes`).
         const saved = savedTargets().filter((target) => next.includes(target) || !before.includes(target));
@@ -419,5 +429,6 @@ export function __resetMockLightingRuntime(): void {
   heldOut = null;
   usbHeldOut = null;
   usbMissing = false;
+  unasked = false;
   lastOutcome = null;
 }

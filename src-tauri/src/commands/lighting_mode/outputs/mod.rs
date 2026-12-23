@@ -245,6 +245,14 @@ impl LightingIntent {
     }
 }
 
+/// Who connected a local output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConnectedBy {
+    User,
+    /// The launch, or a port that was plugged back in.
+    Itself,
+}
+
 /// How the last local output stopped being there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gone {
@@ -347,6 +355,8 @@ pub(crate) struct OutputsState {
     /// The launch found the saved port refused, and nothing has connected since. Every launch request
     /// of this session is answered with it, a reload's too.
     usb_refused: AtomicBool,
+    /// A local output came back by itself and is still there, with `usb` not chosen since.
+    unasked_output: AtomicBool,
     /// What going away put out, for coming back to put back. Memory only: a
     /// crash while away resumes the last real choice from disk at launch.
     away: Mutex<Option<LightingModeKind>>,
@@ -568,6 +578,21 @@ impl OutputsState {
             intent.targets.insert(OutputTarget::Usb);
         }
         intent.known.then(|| intent.targets.clone())
+    }
+
+    /// `Deselected` while an output that came by itself has no `usb` to run on. Asked once per change
+    /// to either, so choosing `usb` and turning it off again is not told back to the user.
+    fn unasked_output(&self) -> Option<UsbHeldOutReason> {
+        let intent = locked(&self.intent);
+        if !intent.known {
+            return None;
+        }
+        if intent.targets.contains(&OutputTarget::Usb) {
+            self.unasked_output.store(false, Ordering::SeqCst);
+        }
+        self.unasked_output
+            .load(Ordering::SeqCst)
+            .then_some(UsbHeldOutReason::Deselected)
     }
 
     fn update_intent(&self, change: impl FnOnce(&mut LightingIntent)) {

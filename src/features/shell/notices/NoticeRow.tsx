@@ -33,13 +33,24 @@ interface NoticeRowProps {
   overflowing?: boolean;
 }
 
-function ActionLink({ action, secondary = false }: { action: NoticeAction; secondary?: boolean }) {
+function ActionLink({
+  action,
+  secondary = false,
+  onAnswered,
+}: {
+  action: NoticeAction;
+  secondary?: boolean;
+  onAnswered: () => void;
+}) {
   return (
     <button
       type="button"
       className={secondary ? `${styles.action} ${styles.secondary}` : styles.action}
       data-secondary={secondary || undefined}
-      onClick={action.onClick}
+      onClick={() => {
+        action.onClick();
+        if (action.dismisses) onAnswered();
+      }}
       disabled={action.pending}
       aria-busy={action.pending || undefined}
       data-testid={action.testId}
@@ -95,8 +106,10 @@ export function NoticeRow({
         {notice.step && <span className={styles.step}>{notice.step}</span>}
         {notice.message}
       </p>
-      {notice.action && <ActionLink action={notice.action} />}
-      {showSecondary && notice.secondaryAction && <ActionLink action={notice.secondaryAction} secondary />}
+      {notice.action && <ActionLink action={notice.action} onAnswered={() => onDismiss(entry)} />}
+      {showSecondary && notice.secondaryAction && (
+        <ActionLink action={notice.secondaryAction} secondary onAnswered={() => onDismiss(entry)} />
+      )}
       {notice.dismissible &&
         (notice.dismissLabel && labelDismiss ? (
           <button

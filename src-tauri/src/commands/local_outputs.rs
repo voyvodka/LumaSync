@@ -673,12 +673,15 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     left: &UsbOutputPlan,
 ) -> Result<(), String> {
     use super::lighting_mode::outputs::{
-        drop_local_output, power_off_left_wled, refresh_running_with, Gone,
+        drop_local_output, no_output_left, power_off_left_wled, refresh_running_with, Gone,
     };
     use super::lighting_mode::LightingRuntimeState;
     use tauri::Manager;
 
     let registry = app.state::<LocalOutputRegistry>();
+    if registry.driven().is_none() {
+        no_output_left(app);
+    }
     let lighting = app.state::<LightingRuntimeState>();
     let drives = |lighting: &LightingRuntimeState| match left {
         UsbOutputPlan::Serial(port) => lighting.drives_serial(port),

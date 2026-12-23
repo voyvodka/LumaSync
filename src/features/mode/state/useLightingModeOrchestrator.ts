@@ -32,7 +32,8 @@ import {
 import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
 import { readRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
-import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
+import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
+import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
 
 import { getScreenCapturePermission } from "../captureApi";
 import { HUE_SOLID_COLOR_STATUS } from "../model/hueSolidColorStatus";
@@ -64,7 +65,15 @@ const USB_UNPLUGGED_NOTICE_MS = 5_000;
 const USB_REFUSED_NOTICE_MS = 6_000;
 
 /** Same length as the other notices that ask the user to act. */
+const STRIP_OFF_NOTICE_MS = 8_000;
+
+/** `deselected` is no loss: it has a notice of its own. */
+export type StripLossReason = Exclude<UsbHeldOutReason, "deselected">;
+
+/** Same length as the other notices that ask the user to act. */
 export const BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS = 8_000;
+
+const MAIN_WINDOW: NoticeVisibility = { isVisible: () => isWindowVisible(), subscribe: (l) => subscribeWindowVisible(l) };
 
 const OFF: LightingModeConfig = { kind: LIGHTING_MODE_KIND.OFF };
 
@@ -108,7 +117,9 @@ export interface LightingModeOrchestrator {
   /** A choice ran on Hue without the strip it also named, which is not connected. */
   usbLeftOutNotice: boolean;
   /** The strip is out of the lights through no choice of the user's; the reason picks the copy. */
-  usbHeldOutNotice: UsbHeldOutReason | null;
+  usbHeldOutNotice: StripLossReason | null;
+  /** A strip or WLED device came back by itself while `usb` is off in the outputs. */
+  stripOffNotice: boolean;
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
   wledLengthMismatchNotice: { panelLeds: number; frameLeds: number } | null;
   /**
@@ -175,9 +186,13 @@ export function useLightingModeOrchestrator({
   const { notice: hueNotStartedNotice, set: setHueNotStartedNotice } =
     useExpiringNotice<HueLeftOutReason>(HUE_LEFT_OUT_NOTICE_MS);
   const { notice: usbLeftOutNotice, set: setUsbLeftOutNotice } = useExpiringNotice<true>(HUE_LEFT_OUT_NOTICE_MS);
-  const { notice: usbHeldOutNotice, set: setUsbHeldOutNotice } = useExpiringNotice<UsbHeldOutReason>(
+  const { notice: usbHeldOutNotice, set: setUsbHeldOutNotice } = useExpiringNotice<StripLossReason>(
     (reason) => (reason === USB_HELD_OUT_REASON.PORT_REFUSED ? USB_REFUSED_NOTICE_MS : USB_UNPLUGGED_NOTICE_MS),
   );
+  // Raised at launch, when the window can still be in the tray: its time runs only while it is seen.
+  const { notice: stripOffNotice, set: setStripOffNotice } = useExpiringNotice<true>(STRIP_OFF_NOTICE_MS, {
+    visibility: MAIN_WINDOW,
+  });
   const [wledLengthMismatchNotice, setWledLengthMismatchNotice] = useState<{
     panelLeds: number;
     frameLeds: number;
@@ -236,16 +251,20 @@ export function useLightingModeOrchestrator({
   }, [hueHeldOutReason, setHueLeftOutNotice]);
 
   // The first snapshot is the baseline: an unplug this window was not open for is not news. A port
-  // refused at launch is: Rust can have met it before the window was there to hear.
+  // refused at launch is, and a strip that came back dark: Rust can have met either before the window
+  // was there to hear.
   const usbHeldOutReason = snapshot === null ? undefined : snapshot.usbHeldOutReason;
   const usbHeldOutSeenRef = useRef(false);
   useEffect(() => {
     if (usbHeldOutReason === undefined) return;
-    if (usbHeldOutSeenRef.current || usbHeldOutReason === USB_HELD_OUT_REASON.PORT_REFUSED) {
+    const deselected = usbHeldOutReason === USB_HELD_OUT_REASON.DESELECTED;
+    setStripOffNotice(deselected ? true : null);
+    if (deselected) setUsbHeldOutNotice(null);
+    else if (usbHeldOutSeenRef.current || usbHeldOutReason === USB_HELD_OUT_REASON.PORT_REFUSED) {
       setUsbHeldOutNotice(usbHeldOutReason);
     }
     usbHeldOutSeenRef.current = true;
-  }, [usbHeldOutReason, setUsbHeldOutNotice]);
+  }, [usbHeldOutReason, setUsbHeldOutNotice, setStripOffNotice]);
 
   useEffect(() => {
     setBootHueRetryNotice(bootHueRetry);
@@ -489,6 +508,7 @@ export function useLightingModeOrchestrator({
     hueNotStartedNotice,
     usbLeftOutNotice: usbLeftOutNotice !== null,
     usbHeldOutNotice,
+    stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
     bootHueRetryNotice,

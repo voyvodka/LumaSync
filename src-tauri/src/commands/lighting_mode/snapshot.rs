@@ -101,6 +101,9 @@ pub enum UsbHeldOutReason {
     UnpluggedLightsOff,
     /// At launch the saved port was there and refused, with no other strip or WLED device to use.
     PortRefused,
+    /// A strip or WLED device came back by itself, at launch or on a replug, and `usb` is not among the
+    /// outputs. It holds until `usb` is chosen or nothing is connected.
+    Deselected,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

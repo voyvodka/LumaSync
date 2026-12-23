@@ -11,7 +11,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
-use super::lighting_mode::outputs::{drop_local_output, Gone};
+use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
 use super::lighting_mode::LightingRuntimeState;
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
@@ -133,7 +133,7 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
     if closing(app) || connected || !saved_ports(app).contains(port) {
         return None;
     }
-    let status = connect_port(app, port).await;
+    let status = connect_port(app, port, ConnectedBy::Itself).await;
     if status.connected {
         log::info!("[reconnect] {port} is back");
         return None;
@@ -316,7 +316,7 @@ where
         return Ok(());
     };
     log::info!("[reconnect] WLED {ip} is back with {led_count} LEDs");
-    wled_connected(app, snapshot, config);
+    wled_connected(app, snapshot, config, ConnectedBy::Itself);
     // The device owns its LED count: one trimmed in WLED since heals here.
     if saved.led_count != Some(led_count) {
         let update = shell_state::update_from_rust(app, |state| {

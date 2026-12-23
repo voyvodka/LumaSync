@@ -59,6 +59,7 @@ export const SHELL_NOTICE_IDS = {
   HUE_BOOT_RETRY: "hue-boot-retry",
   USB_DISCONNECTED: "usb-disconnected",
   USB_UNSUPPORTED: "usb-unsupported",
+  STRIP_OFF: "strip-off",
   HUE_COLOR: "hue-color",
   OUTPUT_CHECKING: "output-checking",
   LED_SETUP_NEXT: "led-setup-next",
@@ -107,6 +108,8 @@ export interface NoticeAction {
   navigates?: boolean;
   /** Keeps the button on screen, inert, while its work is in flight. */
   pending?: boolean;
+  /** Pressing it answers the notice, which goes at once: under the pointer it would be held up. */
+  dismisses?: boolean;
   testId?: string;
 }
 

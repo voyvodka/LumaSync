@@ -13,6 +13,7 @@ use super::device_handshake::{
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
+use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
 use super::port_gate::PortGates;
@@ -472,7 +473,7 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
     // Always Ok — every failure path returns a populated `SerialConnectionStatus`
     // with `connected: false` and a coded `status.code`. The Result wrapper is
     // mandated by Tauri's async command + tauri::State lifetime constraint.
-    Ok(connect_port(&app, &port_name).await)
+    Ok(connect_port(&app, &port_name, ConnectedBy::User).await)
 }
 
 /// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
@@ -481,6 +482,7 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
 pub(super) async fn connect_port<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
+    by: ConnectedBy,
 ) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
@@ -496,6 +498,7 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
         super::lighting_mode::outputs::output_connected(
             app,
             &UsbOutputPlan::Serial(port_name.to_string()),
+            by,
         );
     }
     status

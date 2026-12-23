@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useMemo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -138,6 +138,17 @@ describe("ShellNoticeSlot", () => {
     expect(
       within(screen.getByTestId("output-none-notice")).getByRole("button", { name: "shell:notices.actions.devices" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the second action of a lone sentence that fits within reach in compact", async () => {
+    render(<Harness input={{ stripOff: true }} variant="compact" />);
+    expect(screen.queryByTestId("strip-off-hide")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+
+    // Pressed, it goes at once, though the pointer that pressed it still holds the strip.
+    await userEvent.click(screen.getByTestId("strip-off-hide"));
+    await waitFor(() => expect(screen.queryByTestId("strip-off-notice")).toBeNull());
   });
 
   // Compact cuts the sentence with an ellipsis; the rest must still be

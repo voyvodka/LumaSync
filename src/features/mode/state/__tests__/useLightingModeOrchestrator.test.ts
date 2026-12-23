@@ -224,6 +224,23 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.usbHeldOutNotice).toBeNull();
     });
 
+    it("tells of a strip that came back dark from the first snapshot, until it is lit or eight seconds pass", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "deselected" }));
+      const { view } = mount();
+      await settle(view);
+      expect(view.result.current.stripOffNotice).toBe(true);
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+
+      publish(snapshot());
+      expect(view.result.current.stripOffNotice).toBe(false);
+      publish(snapshot({ usbHeldOutReason: "deselected" }));
+      act(() => {
+        vi.advanceTimersByTime(8_000);
+      });
+      expect(view.result.current.stripOffNotice).toBe(false);
+    });
+
     it("says nothing of an unplug from before this window was open", async () => {
       getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "unplugged" }));
       const { view } = mount();

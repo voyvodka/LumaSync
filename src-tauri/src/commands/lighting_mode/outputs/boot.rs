@@ -410,24 +410,50 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
     true
 }
 
+/// Nothing is connected any more: there is no strip to turn `usb` on for.
+pub(crate) fn no_output_left<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    if usb_available(app) {
+        return;
+    }
+    state.outputs.unasked_output.store(false, Ordering::SeqCst);
+    if state.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected) {
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.usb_held_out_reason = None);
+    }
+}
+
 /// `output` was bound: a serial strip connected, or a WLED panel. A `usb` that was only missing is
 /// selected again, for this session as it left it. Then the launch's wait takes the output, or a mode
 /// running without the channel does, or one already writing it takes this beside, or under, what it
-/// drives. A mode that is Off stays Off. The registry has announced the output by now.
-pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
+/// drives. A mode that is Off stays Off. One that came by itself while `usb` is not selected stays
+/// dark, and the snapshot says so. The registry has announced the output by now.
+pub(crate) fn output_connected<R: Runtime>(
+    app: &AppHandle<R>,
+    output: &UsbOutputPlan,
+    by: ConnectedBy,
+) {
     let Some(state) = app.try_state::<LightingRuntimeState>() else {
         return;
     };
     let selected = state.outputs.usb_came_back();
+    state
+        .outputs
+        .unasked_output
+        .store(by == ConnectedBy::Itself, Ordering::SeqCst);
+    let unasked = state.outputs.unasked_output();
     let shown = state.snapshot.read();
     let selected = selected
         .map(|targets| targets.into_iter().collect())
         .unwrap_or_else(|| shown.selected_targets.clone());
-    if shown.selected_targets != selected || shown.usb_held_out_reason.is_some() {
+    if shown.selected_targets != selected || shown.usb_held_out_reason != unasked {
         // With the mode Off no transaction follows to say so.
         state.snapshot.publish(app, |snapshot| {
             snapshot.selected_targets = selected;
-            snapshot.usb_held_out_reason = None;
+            snapshot.usb_held_out_reason = unasked;
         });
     }
     let resumed = answer_boot_sink_wait(app);
