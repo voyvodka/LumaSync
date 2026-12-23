@@ -141,13 +141,19 @@ impl StripRecords {
         ended
     }
 
-    /// `port`'s session is being dropped, so nothing but the run that still writes it, or that asked
-    /// for it, has a reason to remember it.
+    /// `port`'s session is being dropped, so nothing but the run that still writes it has a reason
+    /// to remember it.
     pub(super) fn forget(&mut self, port: &str) {
         self.0.retain(|record| {
-            matches!(record.state, StripState::Running | StripState::Refused)
-                || record.serial_port() != Some(port)
+            record.state == StripState::Running || record.serial_port() != Some(port)
         });
+    }
+
+    /// The strip on `plan` came back: the run that asked for it and did not get it no longer counts
+    /// as having asked, so the next apply tries it again.
+    pub(super) fn ask_again(&mut self, plan: &UsbOutputPlan) {
+        self.0
+            .retain(|record| record.state != StripState::Refused || &record.strip.plan != plan);
     }
 
     /// The output the running mode writes the "usb" channel to, `None` when it writes none.

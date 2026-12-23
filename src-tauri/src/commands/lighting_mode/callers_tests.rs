@@ -8,18 +8,22 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, note_settings_saved, refresh_running_with, rerun_tray_lighting,
-    tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
-    TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, note_settings_saved, output_connected, refresh_running_with,
+    rerun_tray_lighting, tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult,
+    LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
 };
+use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
+use super::strip_records::{StripRecords, StripState};
 use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
+use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
-use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use tauri::Manager;
@@ -1264,4 +1268,135 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
 
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
     assert!(!rig.state().worker_dead());
+}
+
+// -----------------------------------------------------------------------
+// A strip that comes back beside, or under, the one that lights
+// -----------------------------------------------------------------------
+
+/// Ambilight on the primary alone, with the second strip saved and not connected.
+fn running_on_the_first_of_two() -> Rig {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": two_strips(layout_of(30), layout_of(20)) }),
+        ..RigSetup::default()
+    });
+    running(&rig, ambilight(), &["usb"]);
+    assert_eq!(driven_lengths(&rig), vec![59]);
+    rig
+}
+
+/// The registry's half of a connect, without telling the lighting.
+fn plug_in_second(rig: &Rig) -> UsbOutputPlan {
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests(SECOND_PORT, true, 0);
+    UsbOutputPlan::Serial(SECOND_PORT.to_string())
+}
+
+#[test]
+fn a_second_strip_joins_without_reopening_the_first() {
+    let rig = running_on_the_first_of_two();
+    let saved = rig.written_keys();
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+
+    wait_until("the second strip never joined", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+    assert!(rig.log.forgotten().is_empty(), "a session was closed");
+    assert_eq!(rig.written_keys(), saved, "a join saves nothing");
+}
+
+/// A strip the run would not drive restarts nothing: one that already runs, or one no strip names.
+#[test]
+fn a_connect_that_adds_nothing_leaves_the_run_alone() {
+    let rig = running_on_two_strips();
+    let stray = UsbOutputPlan::Serial("COM-Z".to_string());
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests("COM-Z", true, 0);
+
+    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+    output_connected(&rig.handle(), &stray);
+
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
+}
+
+#[test]
+fn a_replug_clears_a_strip_that_did_not_start() {
+    let rig = running_on_two_strips();
+    {
+        let state = rig.state();
+        let mut owner = state.lock_owner_recovered();
+        let run: Vec<ActiveStrip> = owner.strips.running().cloned().collect();
+        owner.strips = StripRecords::of(
+            run.into_iter()
+                .zip([StripState::Running, StripState::Refused])
+                .collect(),
+        );
+    }
+    // A plain refresh keeps it out: opening a port that just refused resets its board for nothing.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    assert_eq!(driven_lengths(&rig), vec![59]);
+
+    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+
+    wait_until("the strip never came back", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+}
+
+/// The connect's own turn can be overtaken by a choice; that choice then plans with the strip, though
+/// it names the mode and the outputs that already run.
+#[test]
+fn choosing_the_running_mode_again_takes_in_a_strip_that_came_since() {
+    let rig = running_on_the_first_of_two();
+    plug_in_second(&rig);
+
+    apply(&rig, again(LightingOrigin::Popup));
+
+    assert_eq!(driven_lengths(&rig), vec![59, 49]);
+}
+
+#[test]
+fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
+    let rig = running_on_the_first_of_two();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(driven_lengths(&rig), vec![59], "the scene keeps its strip");
+    assert!(rig.state().scene_active());
+
+    stop_scene_lighting(&rig.handle()).unwrap();
+
+    wait_until("the second strip never joined after the scene", || {
+        driven_lengths(&rig) == [59, 49]
+    });
+}
+
+fn run_test_pattern(rig: &Rig) {
+    let prior = rig.running();
+    start_test(rig);
+    rig.state().lock_owner_recovered().preview.test_prior = Some(prior);
+}
+
+#[test]
+fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
+    let rig = running_on_the_first_of_two();
+    run_test_pattern(&rig);
+
+    let second = plug_in_second(&rig);
+    output_connected(&rig.handle(), &second);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(driven_lengths(&rig), vec![59], "the test keeps its strip");
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    wait_until("the second strip never joined after the test", || {
+        driven_lengths(&rig) == [59, 49]
+    });
 }

@@ -22,6 +22,9 @@ pub(super) enum TxKind {
         trigger: HueRuntimeTriggerSource,
         previous: OutputTargets,
     },
+    /// A strip connected while the mode already writes another: a run that would drive it beside
+    /// that one, or take the mode to it, is applied again. Saves nothing.
+    StripJoin,
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
@@ -291,9 +294,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     async fn reconcile(&mut self) -> Result<Ending, String> {
         let intent = self.state.outputs.intent();
-        if self.kind == TxKind::Refresh {
+        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin) {
             if self.state.is_closing() {
                 return Ok(Ending::ShuttingDown);
+            }
+            // A choice still to run shares the ticket, and plans with this strip in its own turn.
+            if self.kind == TxKind::StripJoin
+                && (intent.persist_mode || blocking(self.app, strips_are_current).await?)
+            {
+                return Ok(Ending::Applied);
             }
             let running = blocking(self.app, read_running).await?;
             return self.reconcile_refresh(&intent, &running).await;
@@ -553,7 +562,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && run_on == running_before
             && !hue_moved
             && !restart_dead_worker
-            && self.state.tuning.is_current();
+            && self.state.tuning.is_current()
+            // A strip that came or went since shows only here: the kind and the targets are the same.
+            && blocking(self.app, strips_are_current).await?;
         let mut running_after = running.clone();
         let mut gate_absorbed = false;
         let mut apply_code = None;

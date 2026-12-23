@@ -13,7 +13,7 @@ use super::device_handshake::{
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
-use super::local_outputs::{self, LocalOutputRegistry};
+use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::port_gate::PortGates;
 use super::status::CommandStatus;
 
@@ -492,7 +492,10 @@ async fn connect_port<R: tauri::Runtime>(
         })
         .await;
     if opened && status.connected {
-        super::lighting_mode::outputs::note_local_sink_connected(app);
+        super::lighting_mode::outputs::output_connected(
+            app,
+            &UsbOutputPlan::Serial(port_name.to_string()),
+        );
     }
     status
 }
