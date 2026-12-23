@@ -27,6 +27,8 @@ import {
   type SolidColorPayload,
 } from "@/shared/contracts/mode";
 
+import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
+
 import { getScreenCapturePermission } from "../captureApi";
 import { applyOutputs, releaseHueOutput, retuneLighting } from "../modeApi";
 import {
@@ -142,18 +144,32 @@ export function useLightingModeOrchestrator({
   const { snapshot, adopt } = useLightingRuntime();
   // Surfaces the targets whose stop failed, so the chip stays active instead of
   // silently lying about state. Banner auto-dismisses; user can retry by toggling.
-  const [stopFailedNotice, setStopFailedNotice] = useState<HueRuntimeTarget[] | null>(null);
+  const { notice: stopFailedNotice, set: setStopFailedNotice } =
+    useExpiringNotice<HueRuntimeTarget[]>(STOP_FAILED_NOTICE_MS);
   // Raised by a choice's reply and by the boot restore — which filters the
   // display bucket out, so a launch against an unplugged display must not toast.
-  const [startFailedNotice, setStartFailedNotice] = useState<CaptureFailureNotice | null>(null);
-  const [hueLeftOutNotice, setHueLeftOutNotice] = useState<HueLeftOutReason | null>(null);
-  const [hueNotStartedNotice, setHueNotStartedNotice] = useState<HueLeftOutReason | null>(null);
-  const [usbLeftOutNotice, setUsbLeftOutNotice] = useState(false);
+  // Permission is a condition, not an event: it clears when the permission
+  // comes back or a start succeeds, never on a timer.
+  const { notice: startFailedNotice, set: setStartFailedNotice } = useExpiringNotice<CaptureFailureNotice>(
+    START_FAILED_NOTICE_MS,
+    { expires: (notice) => !isPermissionNotice(notice) },
+  );
+  // The busy notice describes a wait still under way; the retry replaces or clears it.
+  const { notice: hueLeftOutNotice, set: setHueLeftOutNotice } = useExpiringNotice<HueLeftOutReason>(
+    HUE_LEFT_OUT_NOTICE_MS,
+    { expires: (reason) => reason !== HUE_LEFT_OUT_REASON.BUSY },
+  );
+  const { notice: hueNotStartedNotice, set: setHueNotStartedNotice } =
+    useExpiringNotice<HueLeftOutReason>(HUE_LEFT_OUT_NOTICE_MS);
+  const { notice: usbLeftOutNotice, set: setUsbLeftOutNotice } = useExpiringNotice<true>(HUE_LEFT_OUT_NOTICE_MS);
   const [wledLengthMismatchNotice, setWledLengthMismatchNotice] = useState<{
     panelLeds: number;
     frameLeds: number;
   } | null>(null);
-  const [bootHueRetryNotice, setBootHueRetryNotice] = useState<BootHueRetryState | null>(null);
+  const { notice: bootHueRetryNotice, set: setBootHueRetryNotice } = useExpiringNotice<BootHueRetryState>(
+    BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS,
+    { expires: (state) => state === BOOT_HUE_RETRY_STATE.GAVE_UP },
+  );
   const [pendingChoices, setPendingChoices] = useState(0);
   // The kind the newest choice asked for, while it is in flight: a nudge of
   // that kind is a retune the transaction applies when it lands, not a new choice.
@@ -203,54 +219,16 @@ export function useLightingModeOrchestrator({
   // changes, taken down when Hue joins or a choice answers it afresh.
   useEffect(() => {
     setHueLeftOutNotice(hueHeldOutReason);
-  }, [hueHeldOutReason]);
+  }, [hueHeldOutReason, setHueLeftOutNotice]);
 
   useEffect(() => {
     setBootHueRetryNotice(bootHueRetry);
-  }, [bootHueRetry]);
+  }, [bootHueRetry, setBootHueRetryNotice]);
 
-  // Same shape as the notice below: a tracked timer, cleared on unmount, so a
-  // second failure never leaves two timers racing the same setter.
-  useEffect(() => {
-    if (!stopFailedNotice) return;
-    const timerId = window.setTimeout(() => setStopFailedNotice(null), STOP_FAILED_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [stopFailedNotice]);
-
-  const clearCapturePermissionNotice = useCallback(() => setStartFailedNotice(withoutPermissionNotice), []);
-
-  useEffect(() => {
-    // Permission is a condition, not an event: it clears when the permission
-    // comes back or a start succeeds, never on a timer.
-    if (!startFailedNotice || isPermissionNotice(startFailedNotice)) return;
-    const timerId = window.setTimeout(() => setStartFailedNotice(null), START_FAILED_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [startFailedNotice]);
-
-  useEffect(() => {
-    // The busy notice describes a wait still under way; the retry replaces or clears it.
-    if (!hueLeftOutNotice || hueLeftOutNotice === HUE_LEFT_OUT_REASON.BUSY) return;
-    const timerId = window.setTimeout(() => setHueLeftOutNotice(null), HUE_LEFT_OUT_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [hueLeftOutNotice]);
-
-  useEffect(() => {
-    if (!hueNotStartedNotice) return;
-    const timerId = window.setTimeout(() => setHueNotStartedNotice(null), HUE_LEFT_OUT_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [hueNotStartedNotice]);
-
-  useEffect(() => {
-    if (!usbLeftOutNotice) return;
-    const timerId = window.setTimeout(() => setUsbLeftOutNotice(false), HUE_LEFT_OUT_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [usbLeftOutNotice]);
-
-  useEffect(() => {
-    if (bootHueRetryNotice !== BOOT_HUE_RETRY_STATE.GAVE_UP) return;
-    const timerId = window.setTimeout(() => setBootHueRetryNotice(null), BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [bootHueRetryNotice]);
+  const clearCapturePermissionNotice = useCallback(
+    () => setStartFailedNotice(withoutPermissionNotice),
+    [setStartFailedNotice],
+  );
 
   /**
    * Everything a choice's answer can ask of this window. `remote` is a choice
@@ -273,7 +251,7 @@ export function useLightingModeOrchestrator({
       if (result.outcome.hueNotStarted !== null || isOutputsApplied(result)) {
         setHueNotStartedNotice(result.outcome.hueNotStarted);
       }
-      if (usbLeftOut(result) || isOutputsApplied(result)) setUsbLeftOutNotice(usbLeftOut(result));
+      if (usbLeftOut(result) || isOutputsApplied(result)) setUsbLeftOutNotice(usbLeftOut(result) || null);
       // Only an apply knows it: one that ran says afresh, a reply with no apply leaves it.
       if (result.outcome.applyStatus !== null) {
         const advisory = result.outcome.wledAdvisory;
@@ -307,7 +285,14 @@ export function useLightingModeOrchestrator({
         setStartFailedNotice(withoutPermissionNotice);
       }
     },
-    [onRequireCalibration, reportHueSolidColorStatus],
+    [
+      onRequireCalibration,
+      reportHueSolidColorStatus,
+      setStopFailedNotice,
+      setStartFailedNotice,
+      setHueNotStartedNotice,
+      setUsbLeftOutNotice,
+    ],
   );
 
   const readReply = useCallback(
@@ -391,7 +376,7 @@ export function useLightingModeOrchestrator({
         setPendingChoices((n) => n - 1);
       }
     },
-    [retunes, send],
+    [retunes, send, setStartFailedNotice],
   );
 
   const changeTargets = useCallback(
@@ -466,7 +451,7 @@ export function useLightingModeOrchestrator({
     clearCapturePermissionNotice,
     hueLeftOutNotice,
     hueNotStartedNotice,
-    usbLeftOutNotice,
+    usbLeftOutNotice: usbLeftOutNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
     bootHueRetryNotice,

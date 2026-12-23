@@ -2,7 +2,6 @@ export default {
   actions: {
     pairing: "Pairing...",
     refreshAreas: "Refresh areas",
-    start: "Start Hue",
     stop: "Stop Hue",
   },
   bridge: {

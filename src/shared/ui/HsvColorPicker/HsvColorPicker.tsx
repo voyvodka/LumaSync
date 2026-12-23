@@ -21,6 +21,7 @@ import { clamp } from "@/shared/lib/math";
 import { parseHex, rgbToHex, type Rgb } from "@/shared/lib/color";
 import { SectionLabel } from "./SectionLabel";
 import { cx } from "@/shared/lib/cx";
+import { useThrottledCommit } from "@/shared/lib/useThrottledCommit";
 
 // ---------------------------------------------------------------------------
 // Color math
@@ -221,92 +222,34 @@ export function HsvColorPicker({
   const [recent, setRecent] = useState<string[]>(() => loadRecent());
 
   // ── Drag-throttled onChange dispatch ──────────────────────────────────
-  // The pointer-move handlers below call `commitDrag(next)` on every
-  // frame; we update the local HSV state synchronously so the UI keeps
-  // tracking the cursor at full refresh rate, but defer the parent
-  // `onChange` to a 50 ms-throttled "send latest" tick. Pointer-up always
-  // flushes the most recent payload so the released position is the one
-  // that actually reaches the backend. Non-drag paths (single tap on the
-  // square, keyboard arrow nudges, hex commit, recent-swatch click) call
-  // `commitImmediate` directly so they remain responsive to the first
-  // input.
-  //
-  // `onChangeRef` is a ref so the throttle helpers below do not need
-  // `onChange` in their dep arrays — preventing every parent rerender
-  // from cancelling a pending tick.
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
+  // Every drag tick updates the local HSV at once, so the handles track the
+  // cursor; `onChange` gets the latest one at the throttle's pace, and pointer
+  // up flushes a waiting one so the released position reaches the backend.
+  // Taps, keys, the hex field and the swatches commit at once.
+  const { push, flush, sync, isPending } = useThrottledCommit(onChange, DRAG_COMMIT_MIN_INTERVAL_MS);
 
-  const pendingHexRef = useRef<string | null>(null);
-  const lastDispatchAtRef = useRef(0);
-  const dispatchTimerRef = useRef<number | null>(null);
+  /** Only a waiting tick: a bare `flush` would send the last colour a second time. */
+  const flushPendingDispatch = useCallback(() => {
+    if (isPending()) flush();
+  }, [isPending, flush]);
 
-  const cancelDispatchTimer = useCallback(() => {
-    if (dispatchTimerRef.current !== null) {
-      window.clearTimeout(dispatchTimerRef.current);
-      dispatchTimerRef.current = null;
-    }
+  const showColor = useCallback((next: Hsv) => {
+    const hex = rgbToHex(hsvToRgb(next));
+    lastParsedHex.current = hex;
+    setHsv(next);
+    setHexDraft(sanitizeHexInput(hex));
+    return hex;
   }, []);
 
-  /** Sends `hex` now, dropping any throttled drag tick still waiting. */
-  const dispatchNow = useCallback(
-    (hex: string) => {
-      cancelDispatchTimer();
-      pendingHexRef.current = null;
-      lastDispatchAtRef.current = Date.now();
-      onChangeRef.current(hex);
-    },
-    [cancelDispatchTimer],
-  );
+  const commitDrag = useCallback((next: Hsv) => push(showColor(next)), [push, showColor]);
 
-  const flushPendingDispatch = useCallback(() => {
-    cancelDispatchTimer();
-    const pending = pendingHexRef.current;
-    if (pending === null) return;
-    dispatchNow(pending);
-  }, [cancelDispatchTimer, dispatchNow]);
+  /** Sends `hex` now, dropping any drag tick still waiting. */
+  const dispatchNow = useCallback((hex: string) => {
+    sync(hex);
+    flush();
+  }, [sync, flush]);
 
-  useEffect(() => cancelDispatchTimer, [cancelDispatchTimer]);
-
-  /**
-   * Update local visual state from a drag tick and queue a throttled
-   * dispatch to the parent. Safe to call at full pointer-move rate.
-   */
-  const commitDrag = useCallback((next: Hsv) => {
-    const rgb = hsvToRgb(next);
-    const hex = rgbToHex(rgb);
-    lastParsedHex.current = hex;
-    setHsv(next);
-    setHexDraft(sanitizeHexInput(hex));
-    pendingHexRef.current = hex;
-
-    const now = Date.now();
-    const elapsed = now - lastDispatchAtRef.current;
-    const waitMs = Math.max(0, DRAG_COMMIT_MIN_INTERVAL_MS - elapsed);
-
-    if (waitMs === 0) {
-      flushPendingDispatch();
-      return;
-    }
-    if (dispatchTimerRef.current !== null) return; // tick already scheduled
-    dispatchTimerRef.current = window.setTimeout(flushPendingDispatch, waitMs);
-  }, [flushPendingDispatch]);
-
-  /**
-   * Update local state and dispatch immediately. Used by single-tap /
-   * keyboard / hex / recent-swatch paths where each commit is a deliberate
-   * user action with low rate.
-   */
-  const commitImmediate = useCallback((next: Hsv) => {
-    const rgb = hsvToRgb(next);
-    const hex = rgbToHex(rgb);
-    lastParsedHex.current = hex;
-    setHsv(next);
-    setHexDraft(sanitizeHexInput(hex));
-    dispatchNow(hex);
-  }, [dispatchNow]);
+  const commitImmediate = useCallback((next: Hsv) => dispatchNow(showColor(next)), [dispatchNow, showColor]);
 
   const pushRecent = useCallback((hex: string) => {
     const normalised = hex.toLowerCase();

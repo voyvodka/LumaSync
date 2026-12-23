@@ -18,6 +18,7 @@
  *   before launch).
  */
 import type { DEVICE_ERROR_CODES } from "@/shared/contracts/device";
+import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
 
 export type ConnectionRejectionCode =
   | typeof DEVICE_ERROR_CODES.PORT_UNSUPPORTED
@@ -42,36 +43,10 @@ export interface ConnectionEvent {
   readonly userInitiated?: boolean;
 }
 
-export type ConnectionEventListener = (event: ConnectionEvent) => void;
-
-export interface ConnectionEventBus {
-  emit(event: ConnectionEvent): void;
-  subscribe(listener: ConnectionEventListener): () => void;
-}
+export type ConnectionEventBus = EventBus<ConnectionEvent>;
 
 export function createConnectionEventBus(): ConnectionEventBus {
-  const listeners = new Set<ConnectionEventListener>();
-
-  return {
-    emit(event) {
-      // Snapshot the listener set so a listener that unsubscribes itself
-      // mid-fanout doesn't shift the iterator and skip a sibling.
-      const snapshot = Array.from(listeners);
-      for (const listener of snapshot) {
-        try {
-          listener(event);
-        } catch (err) {
-          console.error("[LumaSync] connectionEvents listener threw:", err);
-        }
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
+  return createEventBus("connectionEvents");
 }
 
 /**

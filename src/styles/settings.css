@@ -1,7 +1,0 @@
-/* ── The settings group card, still drawn by the room map's rename dialog ── */
-.lm-settings-group {
-  background: var(--lm-panel);
-  border: 1px solid var(--lm-line);
-  border-radius: 10px;
-  position: relative;
-}

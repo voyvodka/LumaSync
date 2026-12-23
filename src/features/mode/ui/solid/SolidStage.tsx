@@ -8,7 +8,8 @@ import { useFlip } from "@/shared/lib/useFlip";
 import { HsvColorPicker } from "@/shared/ui/HsvColorPicker/HsvColorPicker";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
-import { Stage, StageChoice, StageGrid } from "@/shared/ui/Stage/Stage";
+import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
+import { Stage, StageGrid } from "@/shared/ui/Stage/Stage";
 import { DEFAULT_WHITE_KELVIN, KelvinSlider, type SolidTone } from "./SolidWhite";
 import { useSolidColorDraft, type SolidDraft } from "./useSolidColorDraft";
 import styles from "./SolidStage.module.css";
@@ -57,9 +58,10 @@ export function SolidStage({
 
   return (
     <Stage dense={dense} testId="solid-stage">
-      <StageChoice
+      <ChoiceStrip
+        look="stage"
         className={styles.tone}
-        ariaLabel={t("lights:solid.tone")}
+        label={t("lights:solid.tone")}
         value={tone}
         disabled={disabled}
         onChange={(next) => (next === "white" ? setKelvin(lastKelvin.current) : setColor(lastColor.current))}

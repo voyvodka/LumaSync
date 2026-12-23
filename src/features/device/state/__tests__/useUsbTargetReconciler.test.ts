@@ -321,6 +321,48 @@ describe("useUsbTargetReconciler", () => {
       expect(onFallbackTargets).not.toHaveBeenCalled();
     });
 
+    // The timer belongs to the notice, so a second rejection gets its own full look.
+    it("gives a second rejection the full notice time", () => {
+      vi.useFakeTimers();
+      const { view, selectedOutputTargetsRef } = harness();
+      selectedOutputTargetsRef.current = ["usb"];
+
+      act(() => {
+        connectionEvents.emit(unsupported);
+      });
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      act(() => {
+        connectionEvents.emit(unsupported);
+      });
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(view.result.current.usbUnsupportedNotice).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(view.result.current.usbUnsupportedNotice).toBe(false);
+    });
+
+    // A handler that changed identity re-subscribed, clearing the timer and stranding the notice.
+    it("still dismisses the notice after the select handler changes", () => {
+      vi.useFakeTimers();
+      const { view, input, selectedOutputTargetsRef } = harness();
+      selectedOutputTargetsRef.current = ["usb"];
+
+      act(() => {
+        connectionEvents.emit(unsupported);
+      });
+      view.rerender({ ...input, onSelectTargets: vi.fn<UsbTargetReconcilerInput["onSelectTargets"]>().mockResolvedValue(undefined) });
+      act(() => {
+        vi.advanceTimersByTime(6_000);
+      });
+      expect(view.result.current.usbUnsupportedNotice).toBe(false);
+    });
+
     it("unsubscribes on unmount", () => {
       const { view, onFallbackTargets, selectedOutputTargetsRef } = harness();
       selectedOutputTargetsRef.current = ["usb"];

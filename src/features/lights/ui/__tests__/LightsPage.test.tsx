@@ -92,8 +92,6 @@ vi.mock("react-i18next", () => ({
         "lights:dock.rows.hueType": "ENTERTAINMENT",
         "lights:dock.rows.hueSubIdle": "Bridge · standby",
         "lights:dock.addAria": "Add Hue zone",
-        "lights:dock.addHueZoneTooltip": "Add a Hue zone",
-        "lights:dock.addDisabledTooltip": "Finish Hue setup first",
         "roomMap:hueZones.defaultName": "Zone {{N}}",
         "lights:scenes.suggested.movie": "Movie",
         "lights:scenes.suggested.game": "Game",
@@ -533,7 +531,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const { view } = renderWithSink(null);
     await act(async () => {});
     expect(view.container.querySelector("[data-profile]")).toBeNull();
-    expect(screen.queryByText("lights:led.firmwareProfile.title")).toBeNull();
+    expect(screen.queryByText("lights:led.firmwareProfile.lumasyncV1Label")).toBeNull();
   });
 });
 

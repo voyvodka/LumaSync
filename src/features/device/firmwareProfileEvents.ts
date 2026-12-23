@@ -2,6 +2,7 @@
 // or a health check. Separate from connectionEvents.ts, whose every emit
 // drives a re-poll neither has any reason to trigger.
 import type { FirmwarePixelLayout, FirmwareProfile } from "@/shared/contracts/device";
+import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
 
 export interface FirmwareProfileEvent {
   // Mirrors HealthCheckResult.advertisedFirmwareProfile's absence semantics verbatim.
@@ -10,34 +11,10 @@ export interface FirmwareProfileEvent {
   readonly advertisedPixelLayout: FirmwarePixelLayout | undefined;
 }
 
-export type FirmwareProfileEventListener = (event: FirmwareProfileEvent) => void;
-
-export interface FirmwareProfileEventBus {
-  emit(event: FirmwareProfileEvent): void;
-  subscribe(listener: FirmwareProfileEventListener): () => void;
-}
+export type FirmwareProfileEventBus = EventBus<FirmwareProfileEvent>;
 
 export function createFirmwareProfileEventBus(): FirmwareProfileEventBus {
-  const listeners = new Set<FirmwareProfileEventListener>();
-
-  return {
-    emit(event) {
-      const snapshot = Array.from(listeners);
-      for (const listener of snapshot) {
-        try {
-          listener(event);
-        } catch (err) {
-          console.error("[LumaSync] firmwareProfileEvents listener threw:", err);
-        }
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
+  return createEventBus("firmwareProfileEvents");
 }
 
 /** Default process-wide bus — same lifetime contract as `connectionEvents`. */

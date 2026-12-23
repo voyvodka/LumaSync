@@ -195,8 +195,6 @@ export default {
     outputs: "Outputs",
     addAria: "Add output",
     preview: "LED preview",
-    addHueZoneTooltip: "Add a new Hue zone",
-    addDisabledTooltip: "Pair a Hue Bridge to add zones",
     rows: {
       usbName: "USB",
       usbType: "strip",
@@ -236,7 +234,6 @@ export default {
     colorOrder: {
       currentAria: "Current colour order: {{order}}",
       identify: {
-        button: "Find order",
         title: "Find the colour order",
         step: "Step {{current}} of {{total}}",
         prompt: "What colour is the strip showing?",
@@ -268,7 +265,6 @@ export default {
       },
     },
     firmwareProfile: {
-      title: "Firmware profile",
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
       brightnessDisabledTooltip: "Adalight profile: brightness is fixed in firmware",
