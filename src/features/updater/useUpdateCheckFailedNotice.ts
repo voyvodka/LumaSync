@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-
 import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
 import type { UpdaterStatusCode } from "@/shared/contracts/updater";
+import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
 
 export const UPDATE_CHECK_FAILED_NOTICE_MS = 8_000;
+
+const MAIN_WINDOW: NoticeVisibility = { isVisible: () => isWindowVisible(), subscribe: (l) => subscribeWindowVisible(l) };
 
 /** A fresh object per failure, so the notice queue counts each as a new occurrence. */
 export interface UpdateCheckFailure {
@@ -26,55 +27,8 @@ export interface UpdateCheckFailedNotice {
  * document "visible" in the tray.
  */
 export function useUpdateCheckFailedNotice(): UpdateCheckFailedNotice {
-  const [notice, setNotice] = useState<UpdateCheckFailure | null>(null);
-  const timeoutRef = useRef<number | null>(null);
-  const heldRef = useRef(false);
-
-  const clearTimer = useCallback(() => {
-    if (timeoutRef.current !== null) {
-      window.clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-  }, []);
-
-  const armTimer = useCallback(() => {
-    clearTimer();
-    if (heldRef.current || !isWindowVisible()) return;
-    timeoutRef.current = window.setTimeout(() => {
-      timeoutRef.current = null;
-      setNotice(null);
-    }, UPDATE_CHECK_FAILED_NOTICE_MS);
-  }, [clearTimer]);
-
-  const report = useCallback(
-    (failure: UpdateCheckFailure) => {
-      heldRef.current = false;
-      setNotice(failure);
-      armTimer();
-    },
-    [armTimer],
-  );
-
-  const hold = useCallback(() => {
-    heldRef.current = true;
-    clearTimer();
-  }, [clearTimer]);
-
-  const clear = useCallback(() => {
-    heldRef.current = false;
-    clearTimer();
-    setNotice(null);
-  }, [clearTimer]);
-
-  useEffect(() => {
-    if (notice === null) return;
-    return subscribeWindowVisible((visible) => {
-      if (!visible) clearTimer();
-      else if (timeoutRef.current === null) armTimer();
-    });
-  }, [notice, armTimer, clearTimer]);
-
-  useEffect(() => clearTimer, [clearTimer]);
-
+  const { notice, report, hold, clear } = useExpiringNotice<UpdateCheckFailure>(UPDATE_CHECK_FAILED_NOTICE_MS, {
+    visibility: MAIN_WINDOW,
+  });
   return { notice, report, hold, clear };
 }
