@@ -89,7 +89,7 @@ Profile is selected per device in the Devices section.
 ### Prerequisites
 
 - Bun 1.4+
-- Node.js 22+ (vitest, wdio and the Tauri CLI still run under Node)
+- Node.js 22.23.4+, 24.22.1+ or 26.12.1+ (vitest, wdio and the Tauri CLI still run under Node)
 - Rust toolchain (stable)
 - Tauri platform prerequisites for your OS
 
