@@ -464,7 +464,7 @@ export function RoomMapEditor({
   const handleFurnitureChange = useCallback(
     (updated: FurniturePlacement) => {
       apply((cfg) => ({
-        furniture: cfg.furniture.map((item) => (item.id === updated.id ? updated : item)),
+        furniture: cfg.furniture.map((item) => (item.id === updated.id ? keepEditedInside(item, updated, roomBoxOf(cfg)) : item)),
       }));
     },
     [apply],
