@@ -1,11 +1,11 @@
 @layer components {
   /* The heading and its pencil. The field takes the heading's box, so the rows below never move. */
+  .nameBlock { margin: 0 0 8px; }
   .nameLine {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    margin: 0 0 8px;
     min-height: 32px;
   }
   .title {
@@ -53,7 +53,6 @@
   .rename svg { width: 13px; height: 13px; }
   .rename:hover { color: var(--lm-ink); background: var(--lm-panel-2); }
   .rename:focus-visible { outline: none; color: var(--lm-ink); box-shadow: var(--lm-focus-ring); }
-  .nameLine > [data-testid="strip-name-failed"] { flex-basis: 100%; }
 
   /* The colour popover: two sliders a line, short enough to open on either side of a row low
      in the window; the reset takes the last cell. */

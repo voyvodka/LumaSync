@@ -15,6 +15,7 @@ import { OUTPUT_TARGETS } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import styles from "./OutputsRail.module.css";
 
@@ -200,7 +201,13 @@ export function OutputsRail({
         >
           {t("lights:dock.preview")}
         </button>
-        {previewFailure ? <Callout tone="error">{t(PREVIEW_OPEN_FAILURE_COPY[previewFailure])}</Callout> : null}
+        <Reveal open={previewFailure !== null}>
+          {previewFailure ? (
+            <Callout tone="error" className={styles.failure}>
+              {t(PREVIEW_OPEN_FAILURE_COPY[previewFailure])}
+            </Callout>
+          ) : null}
+        </Reveal>
       </div>
     </aside>
   );

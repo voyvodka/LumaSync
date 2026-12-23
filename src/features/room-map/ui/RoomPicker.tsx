@@ -5,6 +5,7 @@ import { ROOM_LAYOUTS_MAX, ROOM_NAME_MAX } from "@/shared/contracts/roomLayouts"
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconCheck, IconChevronDown, IconPencil, IconPlus, IconTrash } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import { SpinSwap } from "@/shared/ui/SpinSwap/SpinSwap";
 
@@ -128,16 +129,16 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
               {t("roomMap:rooms.fromTemplate")}
             </button>
           </div>
-          {full ? (
+          <Reveal open={full}>
             <RowNote tone="status" testId="room-picker-full">
               {t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}
             </RowNote>
-          ) : null}
-          {failed ? (
+          </Reveal>
+          <Reveal open={failed}>
             <RowNote tone="error" testId="room-picker-failed">
               {t("roomMap:rooms.saveFailed")}
             </RowNote>
-          ) : null}
+          </Reveal>
         </div>
       </Popover>
     </>
