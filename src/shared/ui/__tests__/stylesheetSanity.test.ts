@@ -158,6 +158,51 @@ describe("stylesheet sanity", () => {
     expect(stylesCss).toMatch(/@custom-variant motion-reduce \(&:where\(:root\[data-reduced-motion\] \*\)\);/);
   });
 
+  it("guards every transition and animation against reduced motion", () => {
+    /** Cut at `at` outside any brackets. */
+    const cut = (text: string, at: RegExp): string[] => {
+      const parts = [""];
+      let depth = 0;
+      for (const char of text) {
+        if ("([".includes(char)) depth += 1;
+        if (")]".includes(char)) depth -= 1;
+        if (depth === 0 && at.test(char)) parts.push("");
+        else parts[parts.length - 1] += char;
+      }
+      return parts.map((part) => part.trim()).filter(Boolean);
+    };
+    const names = (selector: string) => selector.match(/\.[\w-]+|::?-?webkit[\w-]+|\[[\w-]+/g) ?? [];
+    // On the same element as the class the guard names.
+    const sameElement: Record<string, string[]> = {
+      "Popover.module.css": [".above", ".below"],
+      "Reveal.module.css": [".open"],
+      "RoomLights.module.css": ["[data-shown"],
+    };
+
+    const unguarded: string[] = [];
+    for (const { file, css } of cssFiles) {
+      const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+      const guards = rules.filter(({ selector }) => selector.includes("[data-reduced-motion]"));
+      for (const property of ["transition", "animation"]) {
+        const off = new RegExp(`${property}(-duration)?: *(none|0s)|display: *none`);
+        const still = new Set(guards.filter(({ body }) => off.test(body)).flatMap(({ selector }) => names(selector)));
+        for (const { selector, body } of rules) {
+          const moves = new RegExp(`(^|[;\\s])${property}(-name)?: *(?!none|0s)`).test(body);
+          if (!moves || selector.includes("[data-reduced-motion]")) continue;
+          for (const one of cut(selector, /,/)) {
+            const last = names(cut(one, /[\s>+~]/).slice(-1)[0] ?? "");
+            const subject = last.length > 0 ? last : names(one);
+            const known = Object.entries(sameElement).some(([name, same]) => file.endsWith(name) && subject.some((n) => same.includes(n)));
+            if (!known && !subject.some((n) => still.has(n))) {
+              unguarded.push(`${relative(SRC, file).split(sep).join("/")}: ${one} (${property})`);
+            }
+          }
+        }
+      }
+    }
+    expect(unguarded).toEqual([]);
+  });
+
   it("names a selected state `is-on` or reads it from ARIA, never `is-sel`/`is-selected`", () => {
     const retired = /\bis-(sel|selected)\b/;
     const offenders = [

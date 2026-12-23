@@ -48,6 +48,7 @@
   @keyframes fade-in { from { opacity: 0; } }
   @keyframes fade-out { to { opacity: 0; } }
 
+  :global(:root[data-reduced-motion]) .button { transition: none; }
   :global(:root[data-reduced-motion]) .status,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
 }

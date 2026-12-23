@@ -112,7 +112,7 @@
     transition: transform var(--lm-dur-base) var(--lm-ease-out);
   }
   .chevron[data-open] { transform: rotate(180deg); }
-  :global(:root[data-reduced-motion]) .chevron { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.rename, .choice, .chevron) { transition: none; }
 
   /* A question asked beside the button that raised it. */
   .question { display: grid; gap: 10px; padding: 4px; max-width: 300px; }

@@ -204,8 +204,10 @@ CSS Module), never `@media (prefers-reduced-motion)`: Settings → Appearance "R
 on, and a media query only answers the OS. `applyReducedMotion` (`shared/lib/motion.ts`) keeps the attribute
 on the Settings choice or the OS request in every window, set from the boot read before the first render;
 `prefersReducedMotion()` reads it for motion driven from JavaScript, and `motion-reduce:` is redefined on it in
-`styles.css`. `stylesheetSanity.test.ts` fails on a media-query guard; nothing checks that a guard is present,
-and forced colours can only be verified by hand on Windows.
+`styles.css`. `stylesheetSanity.test.ts` fails on a media-query guard and on a transition or animation in a
+stylesheet with no guard; motion driven from JavaScript is not checked, and forced colours can only be
+verified by hand on Windows. A component that drops the old content on `animationend` asks
+`prefersReducedMotion()` first, since no animation then ends.
 
 **A modal dialog is `role="dialog"` + `aria-modal="true"` + `aria-labelledby`, with
 `useDialogFocus`** (`src/shared/lib/`) trapping focus, closing on Escape through `onClose`, and

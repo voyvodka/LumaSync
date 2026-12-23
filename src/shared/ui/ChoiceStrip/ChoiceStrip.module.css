@@ -38,7 +38,7 @@
     transition-duration: var(--lm-dur-base), var(--lm-dur-slow);
     transition-delay: 0s, var(--lm-dur-follow);
   }
-  :global(:root[data-reduced-motion]) .moving { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.moving, .item) { transition: none; }
 
   /* 26 px drawn inside the strip's 2 px padding and border, so the strip is 32 px like the other
      row controls; the hit area reaches the strip's edge (32 px). */
