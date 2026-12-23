@@ -305,6 +305,14 @@ fn a_blink_over_a_still_colour_ends_on_that_colour_and_keeps_the_floor() {
     });
 
     let packets = packets.lock().unwrap();
+    // The header and channel 0, which does not blink: byte for byte the still picture.
+    let other_light = still.len() - 7;
+    assert!(
+        packets
+            .iter()
+            .all(|(_, p)| p[..other_light] == still[..other_light]),
+        "the blink changed a light that was not asked for"
+    );
     let tinted = packets.iter().filter(|(_, p)| *p != still).count();
     assert!(tinted >= 3, "only {tinted} packets carried the blink");
     let gaps: Vec<Duration> = packets.windows(2).map(|p| p[1].0 - p[0].0).collect();
