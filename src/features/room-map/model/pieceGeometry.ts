@@ -1,5 +1,7 @@
 import { stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import type { SnapResult } from "./snapGeometry";
+
 // A piece on the plan as its box: `x`/`y` the unrotated top-left, `w` across and `h` deep, turned `r`
 // degrees about its centre, all in room metres.
 export interface PieceBox {
@@ -71,6 +73,28 @@ export function resizeFromHandle(
   const cx = anchorX - (bx * cos - by * sin);
   const cy = anchorY - (bx * sin + by * cos);
   return { ...start, x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+/**
+ * Where a dragged piece is, and lands: inside the room, on the guide it meets, else on a grid line
+ * within `reach` metres. `free` (⌥) keeps it off both; a `gridStep` of 0 is no grid.
+ */
+export function dragTargetOf(
+  moved: PieceBox,
+  room: RoomBox | undefined,
+  options: { meet: (at: PieceBox) => SnapResult | null; gridStep: number; reach: number; free: boolean },
+): PieceBox {
+  const inside = (box: PieceBox) => (room ? clampInsideRoom(box, room) : box);
+  const raw = inside(moved);
+  const snap = options.meet(raw);
+  if (options.free) return raw;
+  // A grid line catches only as close as a guide does; snapping to every step jumped half a metre.
+  const soft = (value: number) => {
+    const onLine = snapToStep(value, options.gridStep);
+    return Math.abs(onLine - value) <= options.reach ? onLine : value;
+  };
+  // Per axis: a guide wins where it caught, a nearby grid line holds the other.
+  return inside({ ...raw, x: snap?.snapX ?? soft(raw.x), y: snap?.snapY ?? soft(raw.y) });
 }
 
 /** A piece carried in the 3D room and put down with its middle at (`centreX`, `centreY`) on the

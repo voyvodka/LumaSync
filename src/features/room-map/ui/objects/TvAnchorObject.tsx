@@ -2,8 +2,10 @@ import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { ResizeHandle } from "./ResizeHandle";
-import { clampInsideRoom, type RoomBox } from "../../model/pieceGeometry";
+import { handleSigns } from "./SelectionFrame";
+import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
 import { markDragging, stillAClick, useEscapeCancels } from "./dragIntent";
+import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
 const MIN_SIZE_PX = 24;
@@ -69,13 +71,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     startY: number;
   }>({ active: false, startClientX: 0, startClientY: 0, startX: 0, startY: 0 });
 
-  const resizeRef = useRef<{
-    active: boolean;
-    startX: number;
-    startY: number;
-    startW: number;
-    startH: number;
-  }>({ active: false, startX: 0, startY: 0, startW: 0, startH: 0 });
+  const resizeRef = useRef<{ active: boolean; start: PieceBox }>({ active: false, start: { x: 0, y: 0, w: 0, h: 0, r: 0 } });
 
   const minSizeM = MIN_SIZE_PX / pxPerMeter;
 
@@ -95,34 +91,30 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     tvRef.current = e.currentTarget;
   };
   const tvRef = useRef<HTMLDivElement | null>(null);
-  const inRoom = (x: number, y: number) => {
-    if (!room) return { x, y };
-    const box = clampInsideRoom({ x, y, w: localW, h: localH, r: 0 }, room);
-    return { x: box.x, y: box.y };
-  };
 
-  const snapResultRef = useRef<SnapResult | null>(null);
+  const dragTarget = (clientX: number, clientY: number, free: boolean) => {
+    const ppm = pxPerMeter * zoom;
+    const d = dragRef.current;
+    return dragTargetOf(
+      { x: d.startX + (clientX - d.startClientX) / ppm, y: d.startY + (clientY - d.startClientY) / ppm, w: localW, h: localH, r: 0 },
+      room,
+      {
+        meet: (at) => onSnapDragMove?.("tv", at.x, at.y, at.w, at.h, { free }) ?? null,
+        gridStep: snapEnabled ? gridStepPx / pxPerMeter : 0,
+        reach: SNAP_ENGAGE_PX / ppm,
+        free,
+      },
+    );
+  };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
     if (stillAClick(tvRef.current, dragRef.current.startClientX, dragRef.current.startClientY, e.clientX, e.clientY)) return;
     markDragging(tvRef.current, true);
-    const effectivePpm = pxPerMeter * zoom;
-    const { x: newX, y: newY } = inRoom(
-      dragRef.current.startX + (e.clientX - dragRef.current.startClientX) / effectivePpm,
-      dragRef.current.startY + (e.clientY - dragRef.current.startClientY) / effectivePpm,
-    );
-    setLocalX(newX);
-    setLocalY(newY);
-    onGroupDragMove?.(newX - dragRef.current.startX, newY - dragRef.current.startY);
-    if (onSnapDragMove) {
-      snapResultRef.current = onSnapDragMove("tv", newX, newY, localW, localH, { free: e.altKey });
-    }
-  };
-
-  const snapValue = (val: number, step: number) => {
-    const stepM = step / pxPerMeter;
-    return Math.round(val / stepM) * stepM;
+    const next = dragTarget(e.clientX, e.clientY, e.altKey);
+    setLocalX(next.x);
+    setLocalY(next.y);
+    onGroupDragMove?.(next.x - dragRef.current.startX, next.y - dragRef.current.startY);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -131,33 +123,20 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     const carried = !!tvRef.current?.hasAttribute("data-dragging");
     markDragging(tvRef.current, false);
     if (!carried) {
-      snapResultRef.current = null;
       onSnapDragEnd?.();
       setLocalX(placement.x);
       setLocalY(placement.y);
       onGroupDragEnd?.(0, 0);
       return;
     }
-    const effectivePpm = pxPerMeter * zoom;
-    const unsnapped = inRoom(
-      dragRef.current.startX + (e.clientX - dragRef.current.startClientX) / effectivePpm,
-      dragRef.current.startY + (e.clientY - dragRef.current.startClientY) / effectivePpm,
-    );
-    let newX = unsnapped.x;
-    let newY = unsnapped.y;
-    const snap = snapResultRef.current;
-    snapResultRef.current = null;
-    // Per axis: a guide wins where it caught, the grid holds the other.
-    const onGrid = snapEnabled && gridStepPx > 0 && !e.altKey;
-    newX = snap?.snapX ?? (onGrid ? snapValue(newX, gridStepPx) : newX);
-    newY = snap?.snapY ?? (onGrid ? snapValue(newY, gridStepPx) : newY);
-    newX = Math.round(newX * 100) / 100;
-    newY = Math.round(newY * 100) / 100;
+    const next = dragTarget(e.clientX, e.clientY, e.altKey);
     onSnapDragEnd?.();
     if (onGroupDragEnd) {
-      onGroupDragEnd(newX - dragRef.current.startX, newY - dragRef.current.startY);
+      onGroupDragEnd(next.x - dragRef.current.startX, next.y - dragRef.current.startY);
       return;
     }
+    const newX = Math.round(next.x * 100) / 100;
+    const newY = Math.round(next.y * 100) / 100;
     if (newX !== placement.x || newY !== placement.y) {
       onChange({ ...placement, x: newX, y: newY });
     }
@@ -168,7 +147,6 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
     markDragging(tvRef.current, false);
-    snapResultRef.current = null;
     onSnapDragEnd?.();
     setLocalX(placement.x);
     setLocalY(placement.y);
@@ -178,51 +156,20 @@ export const TvAnchorObject = memo(function TvAnchorObject({
 
   // Resize handlers
   const handleResizeDragStart = (_e: React.PointerEvent) => {
-    resizeRef.current = {
-      active: true,
-      startX: localX,
-      startY: localY,
-      startW: localW,
-      startH: localH,
-    };
+    resizeRef.current = { active: true, start: { x: localX, y: localY, w: localW, h: localH, r: 0 } };
   };
 
   const handleResizeDragMove = (dx: number, dy: number, corner: "nw" | "ne" | "sw" | "se") => {
-    const dxM = dx / (pxPerMeter * zoom);
-    const dyM = dy / (pxPerMeter * zoom);
-    const ref = resizeRef.current;
-
-    let newX = ref.startX;
-    let newY = ref.startY;
-    let newW = ref.startW;
-    let newH = ref.startH;
-
-    if (corner === "se") {
-      newW = Math.max(minSizeM, ref.startW + dxM);
-      newH = Math.max(minSizeM, ref.startH + dyM);
-    } else if (corner === "sw") {
-      const rawW = ref.startW - dxM;
-      newW = Math.max(minSizeM, rawW);
-      newX = rawW < minSizeM ? ref.startX + ref.startW - minSizeM : ref.startX + dxM;
-      newH = Math.max(minSizeM, ref.startH + dyM);
-    } else if (corner === "ne") {
-      newW = Math.max(minSizeM, ref.startW + dxM);
-      const rawH = ref.startH - dyM;
-      newH = Math.max(minSizeM, rawH);
-      newY = rawH < minSizeM ? ref.startY + ref.startH - minSizeM : ref.startY + dyM;
-    } else if (corner === "nw") {
-      const rawW = ref.startW - dxM;
-      newW = Math.max(minSizeM, rawW);
-      newX = rawW < minSizeM ? ref.startX + ref.startW - minSizeM : ref.startX + dxM;
-      const rawH = ref.startH - dyM;
-      newH = Math.max(minSizeM, rawH);
-      newY = rawH < minSizeM ? ref.startY + ref.startH - minSizeM : ref.startY + dyM;
-    }
-
-    setLocalX(newX);
-    setLocalY(newY);
-    setLocalW(newW);
-    setLocalH(newH);
+    const ppm = pxPerMeter * zoom;
+    const next = resizeFromHandle(resizeRef.current.start, handleSigns(corner), dx / ppm, dy / ppm, {
+      min: minSizeM,
+      step: 0,
+      keepRatio: false,
+    });
+    setLocalX(next.x);
+    setLocalY(next.y);
+    setLocalW(next.w);
+    setLocalH(next.h);
   };
 
   const handleResizeDragCancel = () => {

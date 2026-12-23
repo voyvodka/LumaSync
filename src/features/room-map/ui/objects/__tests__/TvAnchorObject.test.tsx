@@ -28,12 +28,36 @@ describe("TvAnchorObject", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("snaps a real drag to the grid", () => {
+  it("pulls to a grid line within reach while held, and lands where it was shown", () => {
     const { onChange, root } = renderTv();
     fireEvent.pointerDown(root, { clientX: 50, clientY: 50, pointerId: 1 });
-    fireEvent.pointerMove(root, { clientX: 66, clientY: 50, pointerId: 1 });
-    fireEvent.pointerUp(root, { clientX: 66, clientY: 50, pointerId: 1 });
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.5, y: 0.5 }));
+    fireEvent.pointerMove(root, { clientX: 60, clientY: 50, pointerId: 1 });
+    expect(root.style.left).toBe("120px");
+    expect(root.style.top).toBe("24px");
+    fireEvent.pointerUp(root, { clientX: 60, clientY: 50, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.5, y: 0.3 }));
+  });
+
+  it("shows the guide it meets while held, not only on release", () => {
+    const onChange = vi.fn<(updated: TvAnchorPlacement) => void>();
+    const { container } = render(
+      <TvAnchorObject
+        placement={tv}
+        pxPerMeter={80}
+        selected={false}
+        gridStepPx={40}
+        snapEnabled
+        onSelect={() => {}}
+        onChange={onChange}
+        onSnapDragMove={() => ({ snapX: 2, snapY: null, guides: [] })}
+      />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(root, { clientX: 50, clientY: 50, pointerId: 1 });
+    fireEvent.pointerMove(root, { clientX: 80, clientY: 50, pointerId: 1 });
+    expect(root.style.left).toBe("160px");
+    fireEvent.pointerUp(root, { clientX: 80, clientY: 50, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 2, y: 0.3 }));
   });
 
   it("lands where it is let go with ⌥ held, off the grid", () => {
