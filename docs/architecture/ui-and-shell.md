@@ -158,6 +158,9 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+On a page with values (`.rows`) the name has a 148 px column, so the values start on one line. A value
+too long for the row is cut and says the whole of itself on hover; it is cut before the device's
+state or its buttons are, and only past an address's width does the name's column give way.
 
 **Lights is one column in every mode, with the outputs at the window's edge.** The mode strip, the
 scenes and the stage share 712 px, so there is one left edge; the Effect stage used to grow past the
