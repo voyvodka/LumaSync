@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 import { normalizeOutputTargets } from "@/shared/contracts/mode";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
+
+import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
 
 import { connectionEvents } from "../connectionEvents";
 import type { LocalLoss } from "../model/localOutputs";
@@ -69,12 +71,15 @@ export function useUsbTargetReconciler({
 }: UsbTargetReconcilerInput): UsbTargetReconciler {
   // Hot-plug detection ref — null until bootstrap arms it.
   const prevUsbConnectedRef = useRef<LocalOutputFacts | null>(null);
-  const [usbDisconnectNotice, setUsbDisconnectNotice] = useState<"continuing" | "lightingOff" | null>(null);
+  const { notice: usbDisconnectNotice, set: setUsbDisconnectNotice } = useExpiringNotice<
+    "continuing" | "lightingOff"
+  >(USB_DISCONNECT_NOTICE_MS);
   // Bug 10D — surfaces a one-time non-blocking notice when boot-time
   // auto-reconnect rejects with PORT_UNSUPPORTED / PORT_NOT_FOUND, so
   // the user understands why we just dropped them into Hue-only mode.
-  const [usbUnsupportedNotice, setUsbUnsupportedNotice] = useState(false);
-  const [usbUnsupportedHueFallback, setUsbUnsupportedHueFallback] = useState(true);
+  const { notice: usbUnsupported, report: reportUsbUnsupported } = useExpiringNotice<{ hueFallback: boolean }>(
+    USB_UNSUPPORTED_NOTICE_MS,
+  );
 
   const armUsbConnected = useCallback((facts: LocalOutputFacts) => {
     prevUsbConnectedRef.current = facts;
@@ -132,22 +137,13 @@ export function useUsbTargetReconciler({
     onDropUsbTarget,
     onLastTargetUnplugged,
     bootstrapDone,
+    setUsbDisconnectNotice,
   ]);
-
-  // Own effect keyed on the flag it clears — the hot-plug effect above re-runs
-  // whenever `selectedOutputTargets` changes, which its own unplug branch causes.
-  // See docs/architecture/ui-and-shell.md.
-  useEffect(() => {
-    if (!usbDisconnectNotice) return;
-    const timerId = window.setTimeout(() => setUsbDisconnectNotice(null), USB_DISCONNECT_NOTICE_MS);
-    return () => window.clearTimeout(timerId);
-  }, [usbDisconnectNotice]);
 
   // Bug 10D — drop "usb" when auto-reconnect reports the port structurally
   // unavailable, or every later mode change dies silently in the Rust gate. Why
   // only those codes: ui-and-shell.md.
   useEffect(() => {
-    let unsupportedNoticeTimerId: number | null = null;
     const unsubscribe = connectionEvents.subscribe((event) => {
       if (event.connected || !event.unsupportedReason) return;
       const currentTargets = selectedOutputTargetsRef.current;
@@ -167,27 +163,16 @@ export function useUsbTargetReconciler({
       const nextTargets: HueRuntimeTarget[] = wantsHueAutoAdd ? ["hue"] : filtered;
       void onSelectTargets(nextTargets);
       // "Switched to Hue" is only true when Hue is what is left.
-      setUsbUnsupportedHueFallback(nextTargets.includes("hue"));
-      setUsbUnsupportedNotice(true);
-      unsupportedNoticeTimerId = window.setTimeout(
-        () => setUsbUnsupportedNotice(false),
-        USB_UNSUPPORTED_NOTICE_MS,
-      );
+      reportUsbUnsupported({ hueFallback: nextTargets.includes("hue") });
     });
-    return () => {
-      unsubscribe();
-      if (unsupportedNoticeTimerId !== null) {
-        window.clearTimeout(unsupportedNoticeTimerId);
-        unsupportedNoticeTimerId = null;
-      }
-    };
-  }, [selectedOutputTargetsRef, hueStartConfigRef, onSelectTargets]);
+    return unsubscribe;
+  }, [selectedOutputTargetsRef, hueStartConfigRef, onSelectTargets, reportUsbUnsupported]);
 
   return {
     usbDisconnectNotice: usbDisconnectNotice === "continuing",
     usbDisconnectLightingOffNotice: usbDisconnectNotice === "lightingOff",
-    usbUnsupportedNotice,
-    usbUnsupportedHueFallback,
+    usbUnsupportedNotice: usbUnsupported !== null,
+    usbUnsupportedHueFallback: usbUnsupported?.hueFallback ?? true,
     armUsbConnected,
   };
 }

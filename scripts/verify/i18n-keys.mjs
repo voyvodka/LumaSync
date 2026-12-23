@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// i18n key verifier: scans every string literal in src/** (not just t() calls
+// i18n key verifier: scans every string literal in the app's src/** (not just t() calls
 // — some keys are read as bare data) for missing keys (fatal) and orphans (ratcheted),
-// and checks the namespace registry against the EN/TR locale barrels.
+// and checks the namespace registry against the EN/TR locale barrels. Tests do
+// not count as usage: an asserted key that nothing renders is still an orphan.
 
 import { readFileSync, readdirSync, existsSync } from "fs";
 import { resolve, dirname } from "path";
@@ -14,6 +15,7 @@ const ROOT = resolve(__dirname, "../..");
 
 const SRC_DIR = resolve(ROOT, "src");
 const LOCALES_DIR = resolve(ROOT, "src/locales");
+const TEST_SUPPORT_DIR = resolve(ROOT, "src/test");
 const ORPHAN_BASELINE_FILE = resolve(__dirname, "i18n-orphan-baseline.txt");
 const NAMESPACE_REGISTRY_FILE = resolve(ROOT, "src/features/i18n/namespaces.ts");
 
@@ -114,9 +116,9 @@ function flattenCatalogue(obj, prefix = "") {
 
 function walkSourceFiles(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules") continue;
+    if (entry.name === "node_modules" || entry.name === "__tests__") continue;
     const full = resolve(dir, entry.name);
-    if (full === LOCALES_DIR) continue;
+    if (full === LOCALES_DIR || full === TEST_SUPPORT_DIR) continue;
     if (entry.isDirectory()) {
       walkSourceFiles(full, out);
     } else if (/\.(ts|tsx)$/.test(entry.name)) {

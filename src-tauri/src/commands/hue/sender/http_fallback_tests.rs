@@ -119,7 +119,7 @@ impl LightPutSink for RecordingSink {
         }
         if self
             .throttle_first_n
-            .fetch_update(AtomicOrdering::AcqRel, AtomicOrdering::Acquire, |n| {
+            .try_update(AtomicOrdering::AcqRel, AtomicOrdering::Acquire, |n| {
                 if n > 0 {
                     Some(n - 1)
                 } else {

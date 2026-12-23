@@ -35,6 +35,12 @@
   /* A 24 px target around a 10 px mark. */
   .handle::before { content: ""; position: absolute; inset: -7px; }
   .handle:hover { background: var(--lm-amber); }
+  /* 32 px, all but 4 px of it outside the piece: centred, a thin TV's targets covered its whole body. */
+  .outward .handle::before { inset: auto; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; }
+  .outward :is(.n, .ne, .nw)::before { top: auto; bottom: calc(50% - 4px); }
+  .outward :is(.s, .se, .sw)::before { top: calc(50% - 4px); }
+  .outward :is(.w, .nw, .sw)::before { left: auto; right: calc(50% - 4px); }
+  .outward :is(.e, .ne, .se)::before { left: calc(50% - 4px); }
   .nw { top: 0; left: 0; }
   .n { top: 0; left: 50%; }
   .ne { top: 0; left: 100%; }

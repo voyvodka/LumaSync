@@ -37,16 +37,6 @@ describe("connectionStore operation gate", () => {
     expect(store.getState().activeOperation).toBe(DEVICE_OPERATION.HEALTH_CHECK);
   });
 
-  it("invalidateCurrentOperation orphans the in-flight token without touching activeOperation", () => {
-    const store = createConnectionStore(DEFAULT_STATE);
-    const token = store.beginOperation(DEVICE_OPERATION.RECOVERY) as number;
-
-    store.invalidateCurrentOperation();
-
-    expect(store.isCurrentToken(token)).toBe(false);
-    expect(store.getState().activeOperation).toBe(DEVICE_OPERATION.RECOVERY);
-  });
-
   it("stops notifying listeners and reports disposed after dispose()", () => {
     const store = createConnectionStore(DEFAULT_STATE);
     let notifications = 0;

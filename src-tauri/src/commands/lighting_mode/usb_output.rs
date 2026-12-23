@@ -7,12 +7,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::config::{LightingModeConfig, SolidColorPayload};
+use super::strip_set::StripSpec;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
     LedColorOrder, LedOutputBridge, SerialSink,
 };
 use crate::commands::led_sink::LedSink;
+pub(super) use crate::commands::local_outputs::UsbOutputPlan;
 use crate::commands::wled_sink::{CorrectedWledSink, WledSinkConfig};
 
 /// Worker-side handle for the resolved `UsbOutputPlan` — dispatches to
@@ -63,25 +65,6 @@ impl ActiveUsbSink {
     }
 }
 
-/// Resolved output for the "usb" channel — serial and WLED are alternate
-/// transports for the same logical LED-strip output, not separate targets
-/// (see docs/architecture/device-output.md). What `LocalOutputRegistry::driven` names.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum UsbOutputPlan {
-    Serial(String),
-    Wled(WledSinkConfig),
-}
-
-impl From<crate::commands::local_outputs::DrivenLocal> for UsbOutputPlan {
-    fn from(driven: crate::commands::local_outputs::DrivenLocal) -> Self {
-        use crate::commands::local_outputs::DrivenLocal;
-        match driven {
-            DrivenLocal::Serial(port) => Self::Serial(port),
-            DrivenLocal::Wled(config) => Self::Wled(config),
-        }
-    }
-}
-
 /// One strip a run drives, as it was set up when the run started: what an Off paints black with,
 /// what a release blanks before it lets the port go, and what a retune compares to decide whether
 /// the run can stay.
@@ -98,7 +81,7 @@ pub(super) struct ActiveStrip {
 }
 
 impl ActiveStrip {
-    /// The strip a mode is for, stamped as `SolidUsbOutput::for_mode` reads the mode.
+    /// The strip a mode is for, with what the mode leaves out defaulted.
     pub(super) fn of_mode(plan: UsbOutputPlan, mode: &LightingModeConfig) -> Self {
         Self {
             plan,
@@ -108,6 +91,18 @@ impl ActiveStrip {
             chip: mode.chip_type.unwrap_or_default(),
             color_order: mode.color_order.unwrap_or_default(),
             correction: mode.color_correction.clone().unwrap_or_default(),
+        }
+    }
+
+    /// The strip as the worker drives it beside the mode's: its own colour order, fixed for the run.
+    pub(super) fn spec(&self) -> StripSpec {
+        StripSpec {
+            plan: Some(self.plan.clone()),
+            layout: self.layout.clone(),
+            profile: self.profile,
+            chip: self.chip,
+            correction: self.correction.clone(),
+            color_order: Some(self.color_order),
         }
     }
 }
@@ -149,16 +144,7 @@ impl SolidUsbOutput {
         plan: UsbOutputPlan,
         mode: &LightingModeConfig,
     ) -> Self {
-        Self {
-            bridge: bridge.clone(),
-            plan,
-            corrections: mode.color_correction.clone().unwrap_or_default(),
-            profile: mode.firmware_profile.unwrap_or_default(),
-            chip: mode.chip_type.unwrap_or_default(),
-            color_order: mode.color_order.unwrap_or_default(),
-            led_count: mode_led_count(mode),
-            hold: None,
-        }
+        Self::for_strip(bridge, &ActiveStrip::of_mode(plan, mode))
     }
 
     /// The output for a strip a run drove, from its own record rather than the mode's.

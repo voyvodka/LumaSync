@@ -32,7 +32,6 @@ export function onboarding(code: HueOnboardingStatus["code"]): HueOnboardingStat
 export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,

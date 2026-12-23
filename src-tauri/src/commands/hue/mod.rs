@@ -12,7 +12,7 @@
 //!   acquire_hue_runtime, status_with / make_result helpers
 //! - `retry` — bounded-retry policy, register_transient_fault /
 //!   register_auth_invalid, start_with_evidence /
-//!   status_refresh_with_evidence / stop_with_timeout
+//!   status_refresh_with_evidence / mark_stopped
 //! - `reconnect` — StartAbortGuard, store_active_stream_context,
 //!   spawn_reconnect_monitor + internal_restart_stream
 //! - `commands` — the six `#[tauri::command]` entry points

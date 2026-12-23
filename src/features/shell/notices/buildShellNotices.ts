@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import { HUE_SOLID_COLOR_STATUS, type HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
   ONBOARDING_STEPS,
@@ -18,7 +19,7 @@ import {
   type CaptureFailureBucket,
   type CaptureFailureNotice,
 } from "@/shared/contracts/capture";
-import { HUE_SOLID_COLOR_STATUS, type HueRuntimeTarget, type HueSolidColorStatusCode } from "@/shared/contracts/hue";
+import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import { PREVIEW_STATUS } from "@/shared/contracts/preview";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
@@ -144,6 +145,11 @@ const ONBOARDING_MESSAGE: Record<Exclude<OnboardingStep, "complete">, Translatio
   [ONBOARDING_STEPS.TURN_ON]: "shell:notices.messages.onboarding.turnOn",
 };
 
+/** The `usb` target's name for the user: a WLED device drives that channel too. */
+export function localOutputName(transport: LocalSink["transport"] | null, t: TFunction): string {
+  return transport === "wled" ? t("common:hotplug.wledLabel") : t("common:hotplug.targetLabel.usb");
+}
+
 export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction): string {
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION) return t("shell:notices.messages.capturePermission");
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.INTERNAL) {
@@ -167,8 +173,7 @@ export function buildShellNotices(
 ): ShellNotice[] {
   const notices: ShellNotice[] = [];
   const compact = input.uiMode === "compact";
-  const localOutputLabel =
-    input.localTransport === "wled" ? t("common:hotplug.wledLabel") : t("common:hotplug.targetLabel.usb");
+  const localOutputLabel = localOutputName(input.localTransport, t);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),

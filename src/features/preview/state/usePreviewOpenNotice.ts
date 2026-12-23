@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-
 import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
+import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
 
 import type { PreviewOpenFailure } from "../previewOpenFailure";
 
 export const PREVIEW_OPEN_NOTICE_MS = 6_000;
+
+const MAIN_WINDOW: NoticeVisibility = { isVisible: () => isWindowVisible(), subscribe: (l) => subscribeWindowVisible(l) };
 
 export interface PreviewOpenNotice {
   notice: PreviewOpenFailure | null;
@@ -19,43 +20,8 @@ export interface PreviewOpenNotice {
  * the document "visible" in the tray.
  */
 export function usePreviewOpenNotice(): PreviewOpenNotice {
-  const [notice, setNotice] = useState<PreviewOpenFailure | null>(null);
-  const timeoutRef = useRef<number | null>(null);
-
-  const clearTimer = useCallback(() => {
-    if (timeoutRef.current !== null) {
-      window.clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-  }, []);
-
-  const armTimer = useCallback(() => {
-    clearTimer();
-    if (!isWindowVisible()) return;
-    timeoutRef.current = window.setTimeout(() => {
-      timeoutRef.current = null;
-      setNotice(null);
-    }, PREVIEW_OPEN_NOTICE_MS);
-  }, [clearTimer]);
-
-  const report = useCallback(
-    (failure: PreviewOpenFailure) => {
-      setNotice(failure);
-      armTimer();
-    },
-    [armTimer],
-  );
-
-  // Hidden again before it ran out, it waits for the next look in full.
-  useEffect(() => {
-    if (notice === null) return;
-    return subscribeWindowVisible((visible) => {
-      if (!visible) clearTimer();
-      else if (timeoutRef.current === null) armTimer();
-    });
-  }, [notice, armTimer, clearTimer]);
-
-  useEffect(() => clearTimer, [clearTimer]);
-
+  const { notice, report } = useExpiringNotice<PreviewOpenFailure>(PREVIEW_OPEN_NOTICE_MS, {
+    visibility: MAIN_WINDOW,
+  });
   return { notice, report };
 }

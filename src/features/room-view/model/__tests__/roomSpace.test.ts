@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hueChannelScenePoint, roomToScene, tvScreenCentre, zoneSceneBox } from "../roomSpace";
+import { hueChannelScenePoint, roomToScene, zoneSceneBox } from "../roomSpace";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
 
@@ -36,13 +36,6 @@ describe("roomSpace", () => {
     expect(point.x).toBeCloseTo(1.25);
     expect(point.y).toBeCloseTo(1.25);
     expect(point.z).toBeCloseTo(0);
-  });
-
-  it("centres the screen on its footprint at the default mount height", () => {
-    const centre = tvScreenCentre({ x: 1.75, y: 0, width: 1.5, height: 0.1 }, dims);
-    expect(centre.x).toBeCloseTo(0);
-    expect(centre.y).toBeCloseTo(1);
-    expect(centre.z).toBeCloseTo(-1.95);
   });
 });
 

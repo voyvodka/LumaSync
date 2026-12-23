@@ -1109,9 +1109,6 @@ export const CHANNEL_WRITEBACK_STATUS = {
   UNRESOLVED_CHANNEL: "CHAN_WB_UNRESOLVED_CHANNEL",
 } as const;
 
-export type ChannelWritebackStatusCode =
-  (typeof CHANNEL_WRITEBACK_STATUS)[keyof typeof CHANNEL_WRITEBACK_STATUS];
-
 // ---------------------------------------------------------------------------
 // Image Layer
 // ---------------------------------------------------------------------------
@@ -1269,7 +1266,6 @@ export const STRUCTURE_KINDS = {
   NICHE: "niche",
   LIGHT: "light",
 } as const;
-export type StructureKind = (typeof STRUCTURE_KINDS)[keyof typeof STRUCTURE_KINDS];
 
 export interface StructureBase {
   id: string;

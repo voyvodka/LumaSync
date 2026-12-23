@@ -19,33 +19,13 @@ function baseDeps(overrides: Partial<DeviceConnectionControllerDeps> = {}): Devi
 }
 
 describe("createConnectionLifecycle", () => {
-  it("clears a stale SELECTED_PORT_MISSING card the moment the user picks a port themselves", () => {
-    const deps = baseDeps();
-    const store = createConnectionStore({
-      ...DEFAULT_STATE,
-      statusCard: {
-        variant: "info",
-        code: "SELECTED_PORT_MISSING",
-        message: "Previously selected port is no longer visible.",
-      },
-    });
-    const lifecycle = createConnectionLifecycle(store, deps, null, { cancelRecovery: vi.fn(), sync: async () => {} });
-
-    lifecycle.selectPort("COM5");
-
-    // A stale "your port vanished" bubble must not survive the user acting
-    // on it — leaving it behind reads as if the fresh pick failed too.
-    expect(store.getState().statusCard).toBeNull();
-    expect(store.getState().selectedPort).toBe("COM5");
-  });
-
   it("leaves an unrelated status card alone when the user picks a port", () => {
     const deps = baseDeps();
     const store = createConnectionStore({
       ...DEFAULT_STATE,
       statusCard: { variant: "error", code: "CONNECT_FAILED", message: "Could not connect." },
     });
-    const lifecycle = createConnectionLifecycle(store, deps, null, { cancelRecovery: vi.fn(), sync: async () => {} });
+    const lifecycle = createConnectionLifecycle(store, deps, null, async () => {});
 
     lifecycle.selectPort("COM5");
 
@@ -60,7 +40,7 @@ describe("createConnectionLifecycle", () => {
       selectedPort: "COM3",
       isHealthChecking: true,
     });
-    const lifecycle = createConnectionLifecycle(store, deps, null, { cancelRecovery: vi.fn(), sync: async () => {} });
+    const lifecycle = createConnectionLifecycle(store, deps, null, async () => {});
 
     await lifecycle.connectSelectedPort();
 

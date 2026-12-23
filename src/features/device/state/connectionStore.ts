@@ -1,9 +1,8 @@
 import { DEVICE_OPERATION, DEVICE_STATUS, type DeviceOperation } from "@/shared/contracts/device";
 import type { DeviceConnectionControllerState, Listener } from "./connectionTypes";
 
-// Shared gate: only one of {manual connect, health check, recovery, boot
-// reconnect} may run at a time; `invalidateCurrentOperation` lets recovery
-// cancel an in-flight operation from outside its own async flow.
+// Shared gate: only one of {manual connect, health check, boot or replug
+// reconnect} may run at a time.
 export interface ConnectionStore {
   getState(): DeviceConnectionControllerState;
   subscribe(listener: Listener): () => void;
@@ -11,7 +10,6 @@ export interface ConnectionStore {
   beginOperation(operation: DeviceOperation): number | null;
   finishOperation(token: number): void;
   isCurrentToken(token: number): boolean;
-  invalidateCurrentOperation(): void;
   isDisposed(): boolean;
   dispose(): void;
 }
@@ -46,16 +44,13 @@ export function createConnectionStore(initial: DeviceConnectionControllerState):
       ...prev,
       activeOperation: operation,
       isConnecting: operation === DEVICE_OPERATION.MANUAL_CONNECT,
-      isReconnecting: operation === DEVICE_OPERATION.RECOVERY,
       isHealthChecking: operation === DEVICE_OPERATION.HEALTH_CHECK,
       status:
         operation === DEVICE_OPERATION.MANUAL_CONNECT
           ? DEVICE_STATUS.CONNECTING
-          : operation === DEVICE_OPERATION.RECOVERY
-            ? DEVICE_STATUS.RECONNECTING
-            : operation === DEVICE_OPERATION.HEALTH_CHECK
-              ? DEVICE_STATUS.HEALTH_CHECKING
-              : prev.status,
+          : operation === DEVICE_OPERATION.HEALTH_CHECK
+            ? DEVICE_STATUS.HEALTH_CHECKING
+            : prev.status,
     }));
 
     return token;
@@ -70,7 +65,6 @@ export function createConnectionStore(initial: DeviceConnectionControllerState):
       ...prev,
       activeOperation: DEVICE_OPERATION.IDLE,
       isConnecting: false,
-      isReconnecting: false,
       isHealthChecking: false,
     }));
   };
@@ -87,9 +81,6 @@ export function createConnectionStore(initial: DeviceConnectionControllerState):
     beginOperation,
     finishOperation,
     isCurrentToken: (token) => token === operationToken,
-    invalidateCurrentOperation: () => {
-      operationToken += 1;
-    },
     isDisposed: () => disposed,
     dispose: () => {
       disposed = true;

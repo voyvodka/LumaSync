@@ -57,6 +57,12 @@ function tvMovedTo(config: RoomMapConfig, x: number, y: number): Patch {
   return usbStrips ? { tvAnchor, usbStrips } : { tvAnchor };
 }
 
+/** A copy a step down and right of its original, or up and left where a corner leaves no room for that. */
+function besideOriginal<T>(at: (step: number) => T, offset: number, onOriginal: (copy: T) => boolean): T {
+  const copy = at(offset);
+  return onOriginal(copy) ? at(-offset) : copy;
+}
+
 const worldStep = ({ x, y, coarse }: NudgeDirection) => {
   const metres = coarse ? 1.0 : 0.1;
   return { dx: x * metres, dy: y * metres };
@@ -96,7 +102,12 @@ export const ROOM_OBJECT_KINDS = {
     duplicate: (config, ref, offset) => {
       const src = config.furniture.find((f) => f.id === ref.furnitureId);
       if (!src) return null;
-      const dup = { ...src, id: crypto.randomUUID(), x: src.x + offset, y: src.y + offset };
+      const id = crypto.randomUUID();
+      const dup = besideOriginal(
+        (step) => keepPlacedInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
+        offset,
+        (copy) => copy.x === src.x && copy.y === src.y,
+      );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
     moveTo: (config, ref, x, y) => ({
@@ -112,7 +123,7 @@ export const ROOM_OBJECT_KINDS = {
     },
     rotateBy: (config, ref, degrees) => ({
       furniture: config.furniture.map((f) =>
-        f.id === ref.furnitureId ? { ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 } : f,
+        f.id === ref.furnitureId ? keepPlacedInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
       ),
     }),
     rename: (config, ref, label) => ({
@@ -137,8 +148,13 @@ export const ROOM_OBJECT_KINDS = {
       const src = config.usbStrips.find((s) => s.stripId === ref.stripId);
       if (!src) return null;
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
-      const { portName: _port, ...drawn } = translateStrip(src, offset, offset);
-      const dup = { ...drawn, stripId: crypto.randomUUID() };
+      const { portName: _port, ...drawn } = src;
+      const stripId = crypto.randomUUID();
+      const dup = besideOriginal(
+        (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
+        offset,
+        (copy) => copy.startX === src.startX && copy.startY === src.startY,
+      );
       return { patch: { usbStrips: [...config.usbStrips, dup] }, objectId: usbStripObjectId(dup.stripId) };
     },
     // A strip moves by its start point; the end keeps the same offset from it.

@@ -7,14 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ShellState } from "@/shared/contracts/shell";
 import { loadShellState, saveShellState } from "../windowShellState";
-import { backend, makePersistedState, setupPersistedState } from "./support/windowTestHarness";
+import { backend, makePersistedState, setupPersistedState } from "@/features/shell/__tests__/support/windowTestHarness";
 
-const harness = await vi.hoisted(() => import("./support/windowTestHarness"));
+const harness = await vi.hoisted(() => import("@/features/shell/__tests__/support/windowTestHarness"));
 
 vi.mock("@tauri-apps/api/core", () => harness.tauriCoreModule);
 vi.mock("@tauri-apps/api/window", () => harness.tauriWindowModule);
 vi.mock("@tauri-apps/api/event", () => harness.tauriEventModule);
-vi.mock("../launchApi", () => harness.launchApiModule);
 
 beforeEach(() => {
   harness.resetWindowHarness();

@@ -9,8 +9,8 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::runtime::LightingRuntimeOwner;
-use super::strip_set::resolve_strips;
-use super::transition::{apply_mode_change, stop_previous};
+use super::strip_set::{resolve_strips, StripSet};
+use super::transition::{apply_mode_change, stop_previous, ApplyRequest};
 use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload, WORKER_TEST_GUARD,
@@ -22,8 +22,6 @@ use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
-use crate::commands::local_outputs::DrivenLocal;
-use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
 
 #[derive(Default)]
@@ -144,8 +142,22 @@ fn saved_strip(id: &str, port: &str, total: u16, order: Option<&str>) -> LedStri
     }
 }
 
-/// An owner with two saved strips connected — A on COM-A (30 LEDs, the saved primary) and B on
-/// COM-B (20 LEDs) — and a counter of the capture sources it opened.
+/// Two saved strips connected: A on COM-A (30 LEDs, the saved primary) and B on COM-B.
+fn a_and_b(b_leds: u16) -> StripSet {
+    resolve_strips(
+        &[
+            saved_strip("a", "COM-A", 30, None),
+            saved_strip("b", "COM-B", b_leds, Some("rgb")),
+        ],
+        vec![
+            UsbOutputPlan::Serial("COM-A".into()),
+            UsbOutputPlan::Serial("COM-B".into()),
+        ],
+    )
+}
+
+/// An owner recording what each port is sent, and a counter of the capture sources it opened.
+/// `apply` runs it on A and a 20-LED B.
 fn two_strips() -> (LightingRuntimeOwner, Arc<Recorder>, Arc<AtomicUsize>) {
     let recorder = Arc::new(Recorder::default());
     let captures = Arc::new(AtomicUsize::new(0));
@@ -156,35 +168,20 @@ fn two_strips() -> (LightingRuntimeOwner, Arc<Recorder>, Arc<AtomicUsize>) {
             opened.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(StillFrame))
         }),
-        strips: resolve_strips(
-            &[
-                saved_strip("a", "COM-A", 30, None),
-                saved_strip("b", "COM-B", 20, Some("rgb")),
-            ],
-            vec![
-                DrivenLocal::Serial("COM-A".into()),
-                DrivenLocal::Serial("COM-B".into()),
-            ],
-        ),
         ..Default::default()
     };
     (owner, recorder, captures)
 }
 
+fn on_two_strips(mode: LightingModeConfig) -> ApplyRequest {
+    ApplyRequest {
+        strips: a_and_b(20),
+        ..ApplyRequest::unconnected(mode)
+    }
+}
+
 fn apply(owner: &mut LightingRuntimeOwner, mode: LightingModeConfig) -> String {
-    apply_mode_change(
-        owner,
-        mode,
-        true,
-        Some("COM-A"),
-        None,
-        None,
-        Some(SharedRuntimeTelemetry::default()),
-        None,
-        None,
-    )
-    .status
-    .code
+    apply_mode_change(owner, on_two_strips(mode)).status.code
 }
 
 fn stop(owner: &mut LightingRuntimeOwner) {
@@ -281,17 +278,14 @@ fn a_retune_keeps_the_run_and_a_changed_strip_beside_it_restarts_it() {
     );
     assert_eq!(captures.load(Ordering::SeqCst), 1);
 
-    owner.strips = resolve_strips(
-        &[
-            saved_strip("a", "COM-A", 30, None),
-            saved_strip("b", "COM-B", 24, Some("rgb")),
-        ],
-        vec![
-            DrivenLocal::Serial("COM-A".into()),
-            DrivenLocal::Serial("COM-B".into()),
-        ],
+    let longer_b = ApplyRequest {
+        strips: a_and_b(24),
+        ..ApplyRequest::unconnected(brighter)
+    };
+    assert_eq!(
+        apply_mode_change(&mut owner, longer_b).status.code,
+        "AMBILIGHT_MODE_STARTED"
     );
-    assert_eq!(apply(&mut owner, brighter), "AMBILIGHT_MODE_STARTED");
     assert_eq!(captures.load(Ordering::SeqCst), 2);
     stop(&mut owner);
 }
@@ -420,19 +414,14 @@ fn an_off_after_a_run_that_drove_nothing_blanks_no_earlier_strip() {
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     // A preview-only test with no device drives no strip.
-    owner.preview.pending_test_pattern = Some(red_test_pattern());
     let mut preview_only = ambilight(30);
     preview_only.targets = Some(Vec::new());
     let code = apply_mode_change(
         &mut owner,
-        preview_only,
-        false,
-        None,
-        None,
-        None,
-        Some(SharedRuntimeTelemetry::default()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(red_test_pattern()),
+            ..ApplyRequest::unconnected(preview_only)
+        },
     )
     .status
     .code;
@@ -453,8 +442,14 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
     let (mut owner, recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     thread::sleep(Duration::from_millis(40));
-    owner.preview.pending_test_pattern = Some(red_test_pattern());
-    assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
+    let test = ApplyRequest {
+        test_pattern: Some(red_test_pattern()),
+        ..on_two_strips(ambilight(30))
+    };
+    assert_eq!(
+        apply_mode_change(&mut owner, test).status.code,
+        "AMBILIGHT_MODE_STARTED"
+    );
     // B was painted black and its session kept, so the Ambilight after finds it without a reopen.
     let last_b = recorder.to("COM-B").pop().expect("B written");
     assert!(last_b[5..last_b.len() - 1].iter().all(|&byte| byte == 0));
@@ -463,6 +458,22 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
         owner.active_ports,
         vec!["COM-A".to_string(), "COM-B".to_string()]
     );
+    stop(&mut owner);
+}
+
+#[test]
+fn a_preview_scene_drives_the_mode_s_strip_alone() {
+    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut owner, _recorder, _) = two_strips();
+    let scene = ApplyRequest {
+        preview_scene: true,
+        ..on_two_strips(ambilight(30))
+    };
+    assert_eq!(
+        apply_mode_change(&mut owner, scene).status.code,
+        "AMBILIGHT_MODE_STARTED"
+    );
+    assert_eq!(owner.active_ports, vec!["COM-A".to_string()]);
     stop(&mut owner);
 }
 

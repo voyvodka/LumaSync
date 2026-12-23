@@ -25,7 +25,7 @@ import {
   setModeAnimationActive,
   type WindowRect,
 } from "./windowGeometry";
-import { loadShellState, saveShellState } from "./windowShellState";
+import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
 // ---------------------------------------------------------------------------
 // UI Mode resize

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { pickObject } from "../../model/picking";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
@@ -535,6 +536,102 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(basic).toBeGreaterThan(0);
     lifted!.restore();
     expect(room.lift(hueChannelObjectId(0))).toBeNull();
+    disposeScene(room.scene);
+  });
+});
+
+describe("a one-sided light that is turned", () => {
+  const turned = (facing: number): RoomMapConfig => ({
+    ...furnished,
+    hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, zOrigin: "bridge", fixture: "playBar", facing }],
+  });
+
+  it("is picked along its turned body", () => {
+    const room = buildRoomScene(turned(90), OPTIONS);
+    const bar = room.pickables.find((p) => p.id === hueChannelObjectId(0))!;
+    // 12 mm along the depth of the room: within the bar's width once turned, past its depth unturned.
+    const down = { origin: { x: bar.centre.x, y: 5, z: bar.centre.z + 0.012 }, direction: { x: 0, y: -1, z: 0 } };
+    expect(pickObject(down, [bar], 0)).toBe(bar.id);
+    disposeScene(room.scene);
+  });
+
+  it("starts its held box turned as it stands", () => {
+    const room = buildRoomScene(turned(90), OPTIONS);
+    const before = new Set<Object3D>();
+    room.scene.traverse((o) => {
+      if (!o.visible) before.add(o);
+    });
+    room.holdLight(hueChannelObjectId(0), roomToScene(2, 1, 1, furnished.dimensions));
+    const held = [...before].find((o) => o.visible)!;
+    expect(held.rotation.y).toBeCloseTo(-Math.PI / 2, 5);
+    disposeScene(room.scene);
+  });
+
+  it("takes its turned box along when its zone is held", () => {
+    const zone = { id: "a", name: "Z", entertainmentAreaId: "x", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [0] };
+    const config = turned(90);
+    const room = buildRoomScene(
+      { ...config, zones: [zone], hueChannels: [{ ...config.hueChannels[0]!, zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }] },
+      OPTIONS,
+    );
+    expect(room.scene.getObjectByName("zone-light")!.rotation.y).toBeCloseTo(-Math.PI / 2, 5);
+    disposeScene(room.scene);
+  });
+});
+
+describe("a throw while its facing is held", () => {
+  // Off the middle both ways, so each facing reaches a different wall and the fan changes length.
+  const bars = (facing: number): RoomMapConfig => ({
+    ...furnished,
+    hueChannels: [
+      { channelIndex: 0, x: -0.4, y: 0.2, z: 0, zOrigin: "bridge", fixture: "playBar", facing },
+      { channelIndex: 1, x: 0.5, y: -0.3, z: 0, zOrigin: "bridge", fixture: "playBar", facing: 0 },
+    ],
+  });
+  const open = (facing: number) => {
+    const room = buildRoomScene(bars(facing), OPTIONS);
+    room.showThrows(true);
+    const cones: Mesh[] = [];
+    room.scene.traverse((o) => {
+      const material = (o as Mesh).material;
+      if (material && !Array.isArray(material) && material.customProgramCacheKey() === "lm-beam") cones.push(o as Mesh);
+    });
+    return { room, cones };
+  };
+  const aim = (cone: Mesh) => new Vector3(0, -1, 0).applyQuaternion(cone.quaternion);
+  const pose = (cone: Mesh) =>
+    [...cone.position.toArray(), ...aim(cone).toArray(), ...cone.geometry.getAttribute("position").array].map((v) => Math.round(v * 1e4) / 1e4 + 0);
+  const at = roomToScene(1.5, 1.6, 1.25, furnished.dimensions);
+
+  it("turns that light's beam alone, to where the rebuilt room draws it", () => {
+    const { room, cones } = open(0);
+    const other = pose(cones[1]!);
+    const { geometry, material } = cones[0]!;
+    expect(aim(cones[0]!).z).toBeLessThan(-0.9);
+
+    room.holdLight(hueChannelObjectId(0), at, 90);
+    expect(aim(cones[0]!).x).toBeGreaterThan(0.9);
+    expect(pose(cones[1]!)).toEqual(other);
+    expect(cones[0]!.geometry).toBe(geometry);
+    expect(cones[0]!.material).toBe(material);
+
+    const released = open(90);
+    expect(pose(cones[0]!)).toEqual(pose(released.cones[0]!));
+    disposeScene(released.room.scene);
+    disposeScene(room.scene);
+  });
+
+  it("puts the beam back when the hold is dropped, or passes to another light", () => {
+    const { room, cones } = open(0);
+    const built = pose(cones[0]!);
+    room.holdLight(hueChannelObjectId(0), at, 90);
+    room.holdLight(hueChannelObjectId(0), null);
+    expect(pose(cones[0]!)).toEqual(built);
+
+    room.holdLight(hueChannelObjectId(0), at, 90);
+    room.holdLight(hueChannelObjectId(1), at, 180);
+    expect(pose(cones[0]!)).toEqual(built);
+    expect(aim(cones[1]!).z).toBeGreaterThan(0.9);
     disposeScene(room.scene);
   });
 });

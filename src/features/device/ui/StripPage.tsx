@@ -25,13 +25,13 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
-import { buildDeviceStatusCard } from "../deviceStatusCard";
+import { mapHealthSteps } from "../deviceStatusCard";
 import { shortPortName } from "../model/deviceRail";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
 import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
 import { useLocalOutputs } from "../state/localOutputsStore";
-import { useStripUnlit, type FlashOutcome } from "../state/stripFlash";
+import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useAdvertisedFirmwareProfile, useAdvertisedPixelLayout } from "../useAdvertisedFirmwareProfile";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
@@ -210,10 +210,7 @@ export function StripPage({
   const [checkedPort, setCheckedPort] = useState<string | null>(null);
   const health = checkedPort === port ? device.latestHealthCheck : null;
   const checking = useHeldFlag(device.isHealthChecking && checkedPort === port);
-  const failedStep = health
-    ? buildDeviceStatusCard({ status: device.status, statusCard: null, connectedPort: port, latestHealthCheck: health })
-        .healthSteps?.find((step) => !step.pass)
-    : undefined;
+  const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   const healthValue =
     health === null
       ? t("device:strip.health.never")
@@ -285,7 +282,7 @@ export function StripPage({
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
-                  {t(flashProblem === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed")}
+                  {t(FLASH_PROBLEM_KEYS[flashProblem])}
                 </RowNote>
               ) : null}
             </Reveal>

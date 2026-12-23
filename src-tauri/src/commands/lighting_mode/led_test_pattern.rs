@@ -17,11 +17,11 @@ use super::runtime::LightingRuntimeState;
 use super::snapshot;
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
-    apply_mode_change, command_status, note_applied_mode, run_mode_transition,
+    apply_mode_change, command_status, note_applied_mode, run_mode_transition, ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
 use crate::commands::calibration::list_displays;
-use crate::commands::hue::state_store::{snapshot_hue_output_context, HueRuntimeStateStore};
+use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedColorOrder;
 use crate::commands::local_outputs::LocalOutputRegistry;
@@ -74,27 +74,24 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
-    let (device_connected, connected_port, wled_sink) = strips.plan_args();
-
-    let twin_sink = Some(build_twin_sink(app));
 
     let starts_a_test = test_pattern.is_some();
     let result = {
         let mut owner = runtime_state.lock_owner()?;
-        let hue_output = Some(hue_runtime_state.output_live());
-        owner.preview.pending_test_pattern = test_pattern;
-        owner.preview.preview_gate = Some(preview_session.twin_open());
-        owner.strips = strips.clone();
         apply_mode_change(
             &mut owner,
-            payload,
-            device_connected,
-            connected_port,
-            wled_sink,
-            hue_output,
-            Some(telemetry_state.shared_snapshot()),
-            twin_sink,
-            None,
+            ApplyRequest {
+                mode: payload,
+                strips: strips.clone(),
+                hue_output: Some(hue_runtime_state.output_live()),
+                waive_hue_gate: false,
+                test_pattern,
+                preview_scene: false,
+                latency_sink: None,
+                telemetry: telemetry_state.shared_snapshot(),
+                twin_sink: Some(build_twin_sink(app)),
+                preview_gate: Some(preview_session.twin_open()),
+            },
         )
     };
 
@@ -228,9 +225,10 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         &app.state::<LocalOutputRegistry>(),
         shell_state::persisted(app).as_ref(),
     )?;
-    let hue_available = snapshot_hue_output_context(hue_runtime_state.inner())?
-        .map(|ctx| !ctx.channels.is_empty())
-        .unwrap_or(false);
+    let hue_available = hue_runtime_state
+        .output_live()
+        .current()
+        .is_some_and(|context| !context.channels.is_empty());
 
     let requested = payload.targets.clone().unwrap_or_default();
     let want_usb = requested.is_empty() || requested.iter().any(|t| t == "usb");

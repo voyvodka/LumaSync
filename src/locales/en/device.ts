@@ -1,35 +1,7 @@
 export default {
   status: {
-    idleTitle: "No strip connected",
-    idleBody: "Press Connect on your controller below.",
-    noPortsTitle: "No USB controller found",
-    noPortsBody: "Plug in your LED controller, then press Rescan.",
-    noSupportedTitle: "No supported controller found",
-    // Mirrors the chip families in SUPPORTED_USB_DEVICE_ALLOWLIST (device_connection.rs); a test holds them together.
-    noSupportedBody: "The ports found here can't drive LEDs. LumaSync works with USB controllers built on CH340, CH341, CP2102, CP2104, FTDI FT232R/FT232H, PL2303 or an Arduino Uno.",
-    scanningTitle: "Refreshing serial ports",
-    scanningBody: "We keep your list visible while scan runs in the background.",
-    reconnectingTitle: "Reconnecting to your last device",
-    reconnectingBody: "Auto-recovery is running with short retries. You can press Connect yourself at any time.",
-    connectingTitle: "Connecting",
-    connectingBody: "Opening {{port}} and checking the controller. This takes a few seconds.",
-    connectedTitle: "Connection established",
-    connectedBody: "Connected on {{port}}. LumaSync reconnects to it on the next start.",
-    missingTitle: "Previously selected port is missing",
-    missingBody: "Your previous selection is no longer available. Pick another port and retry.",
     errorTitle: "Connection attempt failed",
-    errorBody: "Connection was not completed. Rescan and press Connect again.",
-    // What the connection controller advises beside a status it minted itself.
-    hints: {
-      selectedPortMissing: "Pick another port and try Connect again.",
-      refreshRateLimited: "Please wait a moment and try again.",
-      recoveryInProgress: "You can press Connect on a port yourself at any time.",
-      recoveryCancelled: "Automatic reconnect stopped: the port you chose is used instead.",
-      recoveryTimedOut: "Rescan, then press Connect on your controller.",
-      healthCheckInProgress: "This validates visibility, support, and connection status.",
-      healthCheckPassed: "All validation steps completed successfully.",
-      healthCheckFailed: "Rescan, pick another port, then retry.",
-    },
+    errorBody: "The connection was not completed. Try again.",
   },
   strip: {
     color: {
@@ -100,6 +72,7 @@ export default {
       no: "No",
       notSent: "The blink reached only the preview, not the strip. Connect it and try again.",
       failed: "The blink could not start. Nothing was changed.",
+      stopFailed: "The blink could not be stopped; the strip may still be lit. Switch the mode Off to stop it.",
       help: {
         title: "Things to check, most likely first:",
         ground: "The strip has its own 5 V supply, and that supply's ground is wired to the controller's ground.",
@@ -150,20 +123,9 @@ export default {
     hardwareFailed: "The change was not saved; the strip keeps its previous setting.",
     disconnectFailed: "The strip was not disconnected: the running mode would not let go of it.",
   },
-  // A registry entry that stopped being connected without failing: let go of, or the app closing.
-  outputStatus: {
-    DISCONNECTED: {
-      label: "Disconnected",
-      hint: "LumaSync no longer sends to this strip. Press Connect to use it again.",
-    },
-  },
   healthCheck: {
-    inProgressTitle: "Health check in progress",
-    inProgressBody: "We are validating visibility, support, and connection status.",
-    passTitle: "Health check passed",
-    passBody: "All setup checks passed for the selected port.",
     failTitle: "Health check failed",
-    failBody: "Review the failed step below, then rescan, pick another port, or retry.",
+    failBody: "Check the cable and run the check again.",
     serialHealthCodes: {
       SERIAL_HEALTH_OK: {
         label: "Handshake OK",
@@ -191,7 +153,7 @@ export default {
       },
       LIST_PORTS_FAILED: {
         label: "Could not read serial ports",
-        hint: "The system did not return a port list. Rescan, and check that no other app is holding the ports.",
+        hint: "The system did not return a port list. Check that no other app is holding the ports, then try again.",
       },
       PORT_VISIBLE: {
         label: "Port found",
@@ -199,7 +161,7 @@ export default {
       },
       PORT_NOT_FOUND: {
         label: "Port not found",
-        hint: "The selected port is not listed. Check the cable, then rescan.",
+        hint: "The selected port is not listed. Check the cable and plug it in again.",
       },
       PORT_SUPPORTED: {
         label: "Supported adapter",
@@ -215,7 +177,7 @@ export default {
       },
       CONNECT_FAILED: {
         label: "Could not open the port",
-        hint: "Rescan, reconnect the cable, and try again.",
+        hint: "Reconnect the cable and try again.",
       },
       CONNECT_INVALID_INPUT: {
         label: "Port settings rejected",
@@ -288,7 +250,7 @@ export default {
         browseOk: "Search finished.",
         browseUnsupported: "This computer cannot look for devices on the network. Enter the address instead.",
         browseFailed: "Looking for devices on the network did not start.",
-        forgetOk: "Device forgotten. Discover it again to use it.",
+        forgetOk: "Device forgotten. Add it again to use it.",
         forgetFailed: "The device could not be forgotten. Try Forget again.",
       },
     },

@@ -1,5 +1,7 @@
 import type { TFunction } from "i18next";
 
+import type { LocalSink } from "@/features/device/localSink";
+
 import {
   isOutputsApplied,
   needsCalibration,
@@ -9,7 +11,12 @@ import {
 } from "@/features/mode/state/modeApplyOutcome";
 import { LIGHTING_OUTPUTS_STATUS } from "@/shared/contracts/lightingRuntime";
 
-import { HUE_LEFT_OUT_MESSAGE, HUE_NOT_STARTED_MESSAGE, startFailureMessage } from "./buildShellNotices";
+import {
+  HUE_LEFT_OUT_MESSAGE,
+  HUE_NOT_STARTED_MESSAGE,
+  localOutputName,
+  startFailureMessage,
+} from "./buildShellNotices";
 
 /**
  * One sentence for a lighting choice that fell short, in the shell notices'
@@ -18,7 +25,11 @@ import { HUE_LEFT_OUT_MESSAGE, HUE_NOT_STARTED_MESSAGE, startFailureMessage } fr
  * a choice that ran on everything it named, and for one that was overtaken or
  * cut short by a quit, which nobody needs telling about.
  */
-export function choiceFailureMessage(answer: ChoiceAnswer, t: TFunction): string | null {
+export function choiceFailureMessage(
+  answer: ChoiceAnswer,
+  t: TFunction,
+  localTransport: LocalSink["transport"] | null,
+): string | null {
   const code = answer.status.code;
   if (code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_SUPERSEDED || code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_SHUTTING_DOWN) {
     return null;
@@ -30,7 +41,7 @@ export function choiceFailureMessage(answer: ChoiceAnswer, t: TFunction): string
   if (outcome.hueNotStarted) return t(HUE_NOT_STARTED_MESSAGE[outcome.hueNotStarted]);
   if (usbLeftOut(answer)) return t("shell:notices.messages.usbLeftOut");
   if (outcome.hueLeftOut) {
-    return t(HUE_LEFT_OUT_MESSAGE[outcome.hueLeftOut], { output: t("common:hotplug.targetLabel.usb") });
+    return t(HUE_LEFT_OUT_MESSAGE[outcome.hueLeftOut], { output: localOutputName(localTransport, t) });
   }
   if (isOutputsApplied(answer)) return null;
   return code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_START_FAILED

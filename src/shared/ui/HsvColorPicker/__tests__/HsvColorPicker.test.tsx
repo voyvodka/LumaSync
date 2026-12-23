@@ -106,6 +106,22 @@ describe("HsvColorPicker drag throttle", () => {
     expect(onChange.mock.calls.length).toBeGreaterThan(0);
   });
 
+  it("does not send a colour again on a pointer up with nothing waiting", () => {
+    const onChange = vi.fn<(hex: string) => void>();
+    const { container } = render(
+      <HsvColorPicker value="#ffffff" onChange={onChange} hideRecent hideHex />,
+    );
+    const svGroup = container.querySelectorAll("svg > g")[1] as SVGGElement;
+
+    fireEvent(svGroup, pointerEvent("pointerdown", 100, 100));
+    fireEvent(svGroup, pointerEvent("pointermove", 130, 130));
+    vi.advanceTimersByTime(DRAG_COMMIT_MIN_INTERVAL_MS);
+    onChange.mockClear();
+
+    fireEvent(svGroup, pointerEvent("pointerup", 130, 130));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("flushes the latest pending commit on pointer up", () => {
     const onChange = vi.fn();
     const { container } = render(

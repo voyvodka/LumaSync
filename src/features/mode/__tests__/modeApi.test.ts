@@ -146,7 +146,6 @@ describe("modeApi wrappers", () => {
           details: null,
           triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL,
         },
-        lastSolidColor: null,
       },
     });
 
@@ -182,7 +181,6 @@ describe("modeApi wrappers", () => {
           details: null,
           triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE,
         },
-        lastSolidColor: null,
       },
     });
 

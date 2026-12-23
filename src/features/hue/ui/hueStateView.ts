@@ -129,14 +129,6 @@ export const HUE_ACTIONS = {
     disabled: gates.readinessDisabled,
     busy: hue.isCheckingReadiness,
   }),
-  restartStream: ({ t, hue, gates }) => ({
-    label: t("hue:page.reconnectNow"),
-    onClick: () => {
-      void hue.startRuntime();
-    },
-    disabled: gates.startDisabled,
-    busy: hue.isRuntimeMutating,
-  }),
   reconnectNow: (ctx) => ({
     label: ctx.t("hue:page.reconnectNow"),
     onClick: () => {
@@ -253,7 +245,7 @@ export const HUE_STATE_VIEW = {
     note: null,
     primary: null,
     secondary: [],
-    more: ["stopHue", "restartStream", "forget"],
+    more: ["stopHue", "reconnectNow", "forget"],
     area: "change",
   },
   idle: {

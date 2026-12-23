@@ -135,11 +135,8 @@ describe("Scenes", () => {
       order.push(`apply:${String(disk.state.lightingIntensityPreset)}`);
     });
     renderScenes(OFF, onApply);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("radio", { name: "Movie" }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(order).toEqual(["apply:subtle"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Movie" }));
+    await waitFor(() => expect(order).toEqual(["apply:subtle"]));
   });
 
   it("still plays the scene when the smoothing cannot be saved, at the smoothing that stays", async () => {
@@ -148,11 +145,8 @@ describe("Scenes", () => {
     ]);
     disk.saveFails = true;
     const onApply = renderScenes(OFF);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("radio", { name: "Movie" }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ kind: "ambilight" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Movie" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ kind: "ambilight" })));
     expect(getPreference("lightingIntensityPreset")).toBe("moderate");
   });
 
@@ -345,15 +339,11 @@ describe("making and editing a scene", () => {
     seed([{ ...movie, ambilight: { ...movie.ambilight!, brightness: 0.3 } }]);
     const { onApply } = renderPage(RED);
     await editFromLibrary("s");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    const reset = screen.getByRole("button", { name: "lights:scenes.resetSuggested" });
-    expect(reset).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(reset);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(onApply).toHaveBeenLastCalledWith(toModeConfig(movie));
-    expect(reset).toBeDisabled();
+    const reset = await screen.findByRole("button", { name: "lights:scenes.resetSuggested" });
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
+    await waitFor(() => expect(onApply).toHaveBeenLastCalledWith(toModeConfig(movie)));
+    await waitFor(() => expect(reset).toBeDisabled());
     // Only the light moved: the scene is written on Save, not on Reset.
     expect(getScenes()[0]!.ambilight!.brightness).toBe(0.3);
   });
