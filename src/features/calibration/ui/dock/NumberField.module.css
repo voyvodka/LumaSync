@@ -43,7 +43,7 @@
   .input::selection { background: color-mix(in srgb, var(--lm-amber) 35%, transparent); color: var(--lm-ink); }
 
   /* The number and its unit read as one value: one baseline, not two centres. */
-  .reading { display: inline-flex; align-items: baseline; gap: 5px; }
+  .reading { display: inline-flex; min-width: 0; align-items: baseline; gap: 5px; }
   .unit { font-size: 11px; line-height: 1; color: var(--lm-ink-faint); transition: color var(--lm-dur-base); }
   .editing .unit { color: var(--lm-ink-dim); }
 
