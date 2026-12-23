@@ -11,7 +11,7 @@ use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
 use super::super::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueRgb};
-use super::super::transport::{send_clip_blocking, ClipFailure};
+use super::super::transport::{clip_url, send_clip_blocking, ClipFailure};
 use super::entertainment::{new_shutdown_signal, signal_shutdown_complete, ShutdownSignal};
 
 // ---------------------------------------------------------------------------
@@ -131,10 +131,10 @@ pub(super) struct BridgeLightSink {
 
 impl LightPutSink for BridgeLightSink {
     fn put_light(&self, light_id: &str, x: f64, y: f64, dimming: f64) -> LightPutOutcome {
-        let endpoint = format!(
-            "https://{}/clip/v2/resource/light/{light_id}",
-            self.bridge_ip
-        );
+        let endpoint = match clip_url(&self.bridge_ip, "light", light_id) {
+            Ok(endpoint) => endpoint,
+            Err(reason) => return LightPutOutcome::Failed(format!("not sent: {reason}")),
+        };
         let request = self.client.put(endpoint).json(&json!({
             "on": { "on": true },
             "dimming": { "brightness": dimming },

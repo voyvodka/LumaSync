@@ -11,7 +11,7 @@ use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
 use super::super::state_store::HueChannelPlacementOverride;
-use super::super::transport::{async_client_for_key, read_body, send_clip};
+use super::super::transport::{async_client_for_key, clip_url, read_body, send_clip};
 
 // ---------------------------------------------------------------------------
 // Channel resolution from the bridge
@@ -26,8 +26,8 @@ pub(crate) async fn fetch_area_channels(
     area_id: &str,
 ) -> Result<Vec<HueAreaChannel>, AreaListError> {
     let client = async_client_for_key(username).map_err(AreaListError::Other)?;
-    let endpoint =
-        format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
+    let endpoint = clip_url(bridge_ip, "entertainment_configuration", area_id)
+        .map_err(AreaListError::Other)?;
     let response = send_clip(client.get(endpoint), username).await?;
     let payload = read_body(response).await.map_err(AreaListError::Other)?;
 
@@ -121,7 +121,7 @@ async fn fetch_resource(
     rtype: &str,
     rid: &str,
 ) -> Result<Value, String> {
-    let endpoint = format!("https://{bridge_ip}/clip/v2/resource/{rtype}/{rid}");
+    let endpoint = clip_url(bridge_ip, rtype, rid)?;
     let response = send_clip(client.get(endpoint), username)
         .await
         .map_err(|failure| failure.to_string())?;
@@ -307,15 +307,7 @@ async fn fetch_light_item_with_client(
     username: &str,
     light_id: &str,
 ) -> Result<Value, String> {
-    // SECURITY: Validate light_id to prevent path traversal
-    if !light_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
-        return Err(format!("Invalid light_id format: {light_id}"));
-    }
-
-    let endpoint = format!("https://{bridge_ip}/clip/v2/resource/light/{light_id}");
+    let endpoint = clip_url(bridge_ip, "light", light_id)?;
     let response = send_clip(client.get(endpoint), username)
         .await
         .map_err(|failure| failure.to_string())?;

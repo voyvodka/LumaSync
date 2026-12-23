@@ -11,7 +11,7 @@ use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
 use super::super::area_cache::invalidate_hue_area_cache;
-use super::super::transport::{send_clip_blocking, ClipFailure};
+use super::super::transport::{clip_url, send_clip_blocking, ClipFailure};
 
 // ---------------------------------------------------------------------------
 // Shared shutdown signal — used to detect background thread exit
@@ -148,8 +148,8 @@ fn put_area_action(
     action: &str,
     [unsent, refused]: [&str; 2],
 ) -> Result<(), String> {
-    let endpoint =
-        format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
+    let endpoint = clip_url(bridge_ip, "entertainment_configuration", area_id)
+        .map_err(|reason| format!("{unsent}: {reason}"))?;
     let request = client.put(&endpoint).json(&json!({ "action": action }));
     let answer = send_clip_blocking(request, username);
 

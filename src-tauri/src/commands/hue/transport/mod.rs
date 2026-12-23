@@ -211,6 +211,15 @@ pub(crate) fn cloud_client() -> Result<reqwest::Client, String> {
 
 const APP_KEY_HEADER: &str = "hue-application-key";
 
+/// `https://{bridge_ip}/clip/v2/resource/{rtype}/{id}`. The id is checked: a
+/// `..` in it would aim a request carrying the key at another resource.
+pub(crate) fn clip_url(bridge_ip: &str, rtype: &str, id: &str) -> Result<String, String> {
+    if !is_safe_resource_id(id) {
+        return Err(format!("`{id}` is not a CLIP v2 resource id."));
+    }
+    Ok(format!("https://{bridge_ip}/clip/v2/resource/{rtype}/{id}"))
+}
+
 /// Why a CLIP v2 call has no 2xx response to read.
 #[derive(Debug)]
 pub(crate) enum ClipFailure {

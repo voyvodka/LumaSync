@@ -19,8 +19,8 @@ use super::credential_store::effective_hue_app_key;
 use super::sender::{RequestPacer, HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC};
 use super::state_store::{acquire_hue_runtime, HueRuntimeStateStore};
 use super::transport::{
-    async_client_for_key, clip_errors, is_safe_resource_id, is_valid_bridge_addr, read_body,
-    send_clip, ClipFailure,
+    async_client_for_key, clip_errors, clip_url, is_safe_resource_id, is_valid_bridge_addr,
+    read_body, send_clip, ClipFailure,
 };
 
 /// More ids than any entertainment area holds; a longer list is refused
@@ -333,19 +333,20 @@ async fn put_identify(
     username: &str,
     target: &IdentifyTarget,
 ) -> IdentifyPut {
-    let (path, body) = match target {
+    let (endpoint, body) = match target {
         IdentifyTarget::Signal(light) => (
-            format!("light/{light}"),
+            clip_url(bridge_ip, "light", light),
             json!({ "signaling": { "signal": "on_off", "duration": HUE_IDENTIFY_SIGNAL_MS } }),
         ),
         IdentifyTarget::Device(device) => (
-            format!("device/{device}"),
+            clip_url(bridge_ip, "device", device),
             json!({ "identify": { "action": "identify" } }),
         ),
     };
-    let request = client
-        .put(format!("https://{bridge_ip}/clip/v2/resource/{path}"))
-        .json(&body);
+    let request = match endpoint {
+        Ok(endpoint) => client.put(endpoint).json(&body),
+        Err(reason) => return IdentifyPut::Failed(reason),
+    };
     let response = match send_clip(request, username).await {
         Ok(response) => response,
         Err(ClipFailure::Refused(HueHttpFault::AuthInvalid)) => return IdentifyPut::AuthInvalid,

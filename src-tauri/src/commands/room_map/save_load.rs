@@ -13,7 +13,7 @@ use tauri_plugin_fs::FsExt;
 use super::background::{copy_background_into, BACKGROUND_DIR};
 use crate::commands::hue::credential_store::effective_hue_app_key;
 use crate::commands::hue::transport::{
-    blocking_client_for_key, clip_errors, read_body_blocking, send_clip_blocking,
+    blocking_client_for_key, clip_errors, clip_url, read_body_blocking, send_clip_blocking,
     validate_bridge_addr, ClipFailure,
 };
 use crate::commands::hue_http::HueHttpFault;
@@ -379,17 +379,13 @@ fn update_hue_channel_positions_blocking(
         };
     }
 
-    // SECURITY: Validate area ID to prevent path traversal in the REST endpoint
-    if !area_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
+    let Ok(endpoint) = clip_url(&bridge_ip, "entertainment_configuration", &area_id) else {
         return CommandStatus {
             code: "HUE_AREA_INVALID".to_string(),
             message: "Invalid area ID format.".to_string(),
             details: None,
         };
-    }
+    };
 
     // An empty `username` means "resolve from the OS keychain".
     let username = effective_hue_app_key(&username);
@@ -408,10 +404,6 @@ fn update_hue_channel_positions_blocking(
         }
     };
 
-    let endpoint = format!(
-        "https://{}/clip/v2/resource/entertainment_configuration/{}",
-        bridge_ip, area_id
-    );
     write_channel_positions(&client, &endpoint, &username, &channels)
 }
 
@@ -919,6 +911,20 @@ mod tests {
 
         assert_eq!(status.code, "HUE_CHANNEL_POSITIONS_UPDATED");
         assert!(status.details.unwrap().contains("Channel(s) 3"));
+    }
+
+    #[test]
+    fn an_area_id_that_is_not_a_resource_id_is_refused_before_anything_else() {
+        for bad in ["", "../light", "area-1?x=1"] {
+            let status = update_hue_channel_positions_blocking(
+                vec![placement(Some(0), 0.1, 0.1, 0.1)],
+                "192.168.1.50".to_string(),
+                // No key either, so nothing here can reach a bridge.
+                String::new(),
+                bad.to_string(),
+            );
+            assert_eq!(status.code, "HUE_AREA_INVALID", "{bad:?}");
+        }
     }
 
     #[test]

@@ -18,12 +18,26 @@ use super::http_fallback::{
 use crate::commands::led_output::EncoderPlan;
 
 fn put_one_light(bridge: &TestBridge) -> LightPutOutcome {
+    put_light(bridge, "light-1")
+}
+
+fn put_light(bridge: &TestBridge, light_id: &str) -> LightPutOutcome {
     BridgeLightSink {
         client: blocking_client_for_key("app-key").unwrap(),
         bridge_ip: bridge.authority.clone(),
         username: "app-key".to_string(),
     }
-    .put_light("light-1", 0.3, 0.3, 50.0)
+    .put_light(light_id, 0.3, 0.3, 50.0)
+}
+
+#[test]
+fn a_light_id_that_is_not_a_resource_id_is_never_written_to() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+
+    let outcome = put_light(&bridge, "../device/dev-1");
+
+    assert!(matches!(outcome, LightPutOutcome::Failed(_)), "{outcome:?}");
+    assert!(bridge.requests().is_empty());
 }
 
 /// reqwest's own `Display` stops at "error sending request", which reads as

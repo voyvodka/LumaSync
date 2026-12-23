@@ -21,8 +21,8 @@ use super::credential_store::REDACTED;
 use super::sender::{RequestPacer, HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC};
 use super::state_store::HueRuntimeOwner;
 use super::transport::{
-    blocking_client_for_key, clip_errors, is_safe_resource_id, read_body_blocking,
-    send_clip_blocking, ClipFailure,
+    blocking_client_for_key, clip_errors, clip_url, read_body_blocking, send_clip_blocking,
+    ClipFailure,
 };
 
 /// Ceiling on one interactive restore: a first pass over ~25 lights at the
@@ -737,14 +737,13 @@ impl RestoreRun<'_> {
     /// Does anyone stream to the area? Read the way readiness reads it. An
     /// area the bridge no longer has is streamed by nobody.
     fn area_is_active(&self, end: Instant) -> Result<bool, ReadFailure> {
-        if !is_safe_resource_id(&self.restore.area_id) {
-            return Err(ReadFailure::Skip);
-        }
+        let endpoint = clip_url(
+            &self.restore.bridge_ip,
+            "entertainment_configuration",
+            &self.restore.area_id,
+        )
+        .map_err(|_| ReadFailure::Skip)?;
         let timeout = Self::request_window(end).ok_or(ReadFailure::Skip)?;
-        let endpoint = format!(
-            "https://{}/clip/v2/resource/entertainment_configuration/{}",
-            self.restore.bridge_ip, self.restore.area_id
-        );
         let body = match self.get(&endpoint, timeout) {
             Err(ReadFailure::Gone) => return Ok(false),
             other => other?,
@@ -824,13 +823,10 @@ fn put_light_state(
     light: &HueLightSnapshot,
     timeout: Duration,
 ) -> PutOutcome {
-    if !is_safe_resource_id(&light.light_id) {
-        return PutOutcome::Rejected(format!("invalid light id `{}`", light.light_id));
-    }
-    let endpoint = format!(
-        "https://{}/clip/v2/resource/light/{}",
-        restore.bridge_ip, light.light_id
-    );
+    let endpoint = match clip_url(&restore.bridge_ip, "light", &light.light_id) {
+        Ok(endpoint) => endpoint,
+        Err(reason) => return PutOutcome::Rejected(reason),
+    };
     let request = client
         .put(endpoint)
         .timeout(timeout)

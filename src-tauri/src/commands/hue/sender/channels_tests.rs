@@ -4,6 +4,7 @@
 
 use serde_json::json;
 
+use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{HueAreaChannel, HueScreenRegion};
 use super::super::state_store::HueChannelPlacementOverride;
 use super::super::test_bridge::{light_json, Reply, TestBridge};
@@ -244,6 +245,28 @@ fn parse_light_metadata_falls_back_to_other_when_gamut_missing() {
     let item = json!({ "id": "abc-123", "metadata": { "archetype": "hue_go" } });
     let meta = parse_light_metadata("abc-123", &item);
     assert_eq!(meta.gamut_type, HueGamutType::Other);
+}
+
+/// An id is spliced into the path, where `..` would aim the keyed request at
+/// another resource.
+#[tokio::test]
+async fn an_id_that_is_not_a_resource_id_is_never_sent_to_the_bridge() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+    let ip = &bridge.authority;
+    let client = async_client_for_key("app-key").unwrap();
+
+    for bad in ["../light", "area-1?x=1", ""] {
+        let area = fetch_area_channels(ip, "app-key", bad).await;
+        assert!(matches!(area, Err(AreaListError::Other(_))), "{bad:?}");
+        let member = resolve_to_light_ids(&client, ip, "app-key", "device", bad).await;
+        assert!(member.is_err(), "{bad:?}");
+        let mut channel = bridge_channel(1);
+        channel.light_ids = vec![bad.to_string()];
+        let lights = fetch_lights_for_channels(ip, "app-key", &[channel]).await;
+        assert!(lights.metadata.is_empty(), "{bad:?}");
+    }
+
+    assert!(bridge.requests().is_empty(), "{:?}", bridge.requests());
 }
 
 /// A light the bridge answers for with no item is left out; the others keep
