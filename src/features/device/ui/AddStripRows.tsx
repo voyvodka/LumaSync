@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import type { WledDeviceInfo } from "@/shared/contracts/device";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
@@ -10,7 +10,8 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { shortPortName } from "../model/deviceRail";
 import { wledAddressError } from "../model/wledStatus";
 import { connectAsUser } from "../state/connectAsUser";
-import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
+import { useWledAdd } from "../state/useWledAdd";
+import type { WledConnectDeps } from "../state/useWledConnect";
 import type { DevicePort } from "../types";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { CodedNote, WledCodedNote, connectFailedOn } from "./StripNotes";
@@ -116,25 +117,13 @@ interface FoundWledRowProps {
 /** A WLED device the browse found: Add asks it again what it is and binds it. */
 export function FoundWledRow({ found, onBound, onAdded, primary, blocked = false, onBusyChange, deps }: FoundWledRowProps) {
   const { t } = useTranslation();
-  const [failure, setFailure] = useState<WledCommandStatus | null>(null);
-  const wled = useWledConnect(deps);
-  const connecting = wled.connecting !== null;
-  const adding = useHeldFlag(connecting);
-  useEffect(() => {
-    onBusyChange?.(connecting);
-    // A row that goes mid-add must not hold the page's other Adds.
-    return () => onBusyChange?.(false);
-  }, [connecting, onBusyChange]);
-  const shownFailure = useHeldValue(failure, adding);
+  const { adding, failure, add } = useWledAdd({
+    onBound,
+    onAdded: (ip) => onAdded({ kind: "wled", ip }),
+    onBusyChange,
+    deps,
+  });
   const name = found.name || "WLED";
-
-  const add = async () => {
-    const status = await wled.connect(found.ip, onBound);
-    if (status.code === WLED_STATUS.CONNECT_OK) {
-      setFailure(null);
-      onAdded({ kind: "wled", ip: found.ip });
-    } else setFailure(status);
-  };
 
   return (
     <SettingRow
@@ -147,13 +136,13 @@ export function FoundWledRow({ found, onBound, onAdded, primary, blocked = false
           primary={primary}
           disabled={blocked}
           label={t("device:strip.add.addNamed", { name })}
-          onClick={() => void add()}
+          onClick={() => void add(found.ip)}
           testId="found-wled-add"
         />
       }
     >
-      <Reveal open={shownFailure !== null}>
-        {shownFailure ? <WledCodedNote status={shownFailure} testId="found-wled-failed" /> : null}
+      <Reveal open={failure !== null}>
+        {failure ? <WledCodedNote status={failure} testId="found-wled-failed" /> : null}
       </Reveal>
     </SettingRow>
   );
@@ -187,35 +176,27 @@ export function WledAddressRow({
   const errorId = useId();
   const [address, setAddress] = useState("");
   const [invalid, setInvalid] = useState<ReturnType<typeof wledAddressError>>(null);
-  const [failure, setFailure] = useState<WledCommandStatus | null>(null);
-  const wled = useWledConnect(deps);
-  const connecting = wled.connecting !== null;
-  const adding = useHeldFlag(connecting);
-  useEffect(() => {
-    onBusyChange?.(connecting);
-    // A row that goes mid-add must not hold the page's other Adds.
-    return () => onBusyChange?.(false);
-  }, [connecting, onBusyChange]);
-  const shownFailure = useHeldValue(failure, adding);
+  const { adding, failure, add, clearFailure } = useWledAdd({
+    onBound,
+    onAdded: (ip) => onAdded({ kind: "wled", ip }),
+    onBusyChange,
+    deps,
+  });
 
-  const add = async () => {
+  const submit = async () => {
     const error = wledAddressError(address);
     setInvalid(error);
     if (error) {
-      setFailure(null);
+      clearFailure();
       return;
     }
     const ip = address.trim();
     if (ip === boundIp) {
-      setFailure(null);
+      clearFailure();
       onAdded({ kind: "wled", ip });
       return;
     }
-    const status = await wled.connect(ip, onBound);
-    if (status.code === WLED_STATUS.CONNECT_OK) {
-      setFailure(null);
-      onAdded({ kind: "wled", ip });
-    } else setFailure(status);
+    await add(ip);
   };
 
   return (
@@ -235,7 +216,7 @@ export function WledAddressRow({
             onKeyDown={(event) => {
               if (event.key === "Enter" && !adding && !blocked) {
                 event.preventDefault();
-                void add();
+                void submit();
               }
             }}
             placeholder={t("device:page.wled.manualIpPlaceholder")}
@@ -251,7 +232,7 @@ export function WledAddressRow({
             busy={adding}
             primary={primary && address.trim() !== ""}
             disabled={blocked || address.trim() === ""}
-            onClick={() => void add()}
+            onClick={() => void submit()}
             testId="wled-address-add"
           />
         </>
@@ -264,8 +245,8 @@ export function WledAddressRow({
           </RowNote>
         ) : null}
       </Reveal>
-      <Reveal open={shownFailure !== null}>
-        {shownFailure ? <WledCodedNote status={shownFailure} testId="wled-address-failed" /> : null}
+      <Reveal open={failure !== null}>
+        {failure ? <WledCodedNote status={failure} testId="wled-address-failed" /> : null}
       </Reveal>
     </SettingRow>
   );
