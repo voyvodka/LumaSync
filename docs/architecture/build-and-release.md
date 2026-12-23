@@ -184,10 +184,19 @@ only exposes it to every later step.
 - **CodeQL** analyses `javascript-typescript`, `rust` and `actions`, all with `build-mode: none`;
   only `Analyze (javascript-typescript)` is a required context, so the matrix entry keeps that
   exact name.
-- **Dependabot** runs weekly for cargo, npm (it reads `bun.lock`) and Actions, minor and patch
+- **Dependabot** runs weekly for cargo, Bun and Actions, minor and patch
   grouped per ecosystem, majors alone for individual review. It offers no prerelease unless a
   package is already on a prerelease track, which is what keeps the tree on latest stable without
-  an ignore rule.
+  an ignore rule. Three rules come from PRs that could not pass:
+  - The ecosystem is `bun`, not `npm`. The npm updater refuses a repository locked by `bun.lock`,
+    in its own log and in no PR, so the frontend got no update for months. The Bun
+    updater opens version updates only, no security PRs.
+  - Tauri's crates and its `@tauri-apps/*` packages each have a group of their own. `tauri build`
+    refuses a crate and its npm package on different minors, so a cargo-only PR that raised a
+    plugin's minor failed on every system, and with it every unrelated update in the same group.
+    A Tauri minor still needs both PRs: bring one branch into the other before merging.
+  - All `github/codeql-action/*` updates share a PR, because `init` and `analyze` fail at different
+    versions.
 
 **Updates ship through GitHub Releases with minisign verification.** The updater checks on startup
 and then daily while the app runs, retrying a failed check after 1, 5 and 15 minutes. **An update an

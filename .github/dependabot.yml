@@ -1,11 +1,11 @@
 # Dependabot configuration for LumaSync.
 #
-# Three ecosystems: Cargo (src-tauri), npm (Bun at the repo root — Dependabot
-# reads bun.lock under the npm ecosystem), and GitHub Actions. Cadence is
-# weekly — Monday mornings — so dependency noise lands before the week's
-# feature work starts. Minor and patch
-# updates are grouped per ecosystem to keep the PR queue short; majors
-# stay ungrouped so upstream breaking changes get individual review.
+# Three ecosystems: Cargo (src-tauri), Bun (the repo root) and GitHub Actions.
+# Cadence is weekly — Monday mornings — so dependency noise lands before the
+# week's feature work starts. Minor and patch updates are grouped per ecosystem
+# to keep the PR queue short; majors stay ungrouped so upstream breaking changes
+# get individual review. Tauri has a group of its own on both sides: see
+# docs/architecture/build-and-release.md, "The supply-chain gates".
 #
 # Pre-release handling: Dependabot does not open PRs for pre-release
 # versions unless the package is already on a pre-release track, so the
@@ -31,6 +31,14 @@ updates:
       - dependencies
       - rust
     groups:
+      # First, because a dependency joins the first group it matches.
+      tauri:
+        patterns:
+          - tauri
+          - tauri-*
+        update-types:
+          - minor
+          - patch
       minor-and-patch:
         update-types:
           - minor
@@ -41,7 +49,8 @@ updates:
     # individually through Dependabot's default ungrouped-major flow.
 
   # ── Frontend (Tauri webview) ────────────────────────────────────
-  - package-ecosystem: npm
+  # `bun`, not `npm`: the npm updater refuses a repository locked by bun.lock.
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
@@ -56,6 +65,12 @@ updates:
       - dependencies
       - npm
     groups:
+      tauri:
+        patterns:
+          - '@tauri-apps/*'
+        update-types:
+          - minor
+          - patch
       minor-and-patch:
         update-types:
           - minor
@@ -79,3 +94,13 @@ updates:
     labels:
       - dependencies
       - ci
+    groups:
+      # `init` and `analyze` refuse to run at different versions, majors included.
+      codeql:
+        patterns:
+          - github/codeql-action
+          - github/codeql-action/*
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
