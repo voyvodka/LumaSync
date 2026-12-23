@@ -100,9 +100,11 @@ from its own saved layout, profile, chip and colour order, and the one top-level
 a strip's own copy of the correction is not read yet. An effect, a test pattern, a preview scene and
 a latency run stay on the mode's strip alone, an effect until its engine draws per strip, and a WLED
 device beside another waits until it can be switched off when let go. The
-runtime owner keeps what each run actually started (`active_strips`, `active_ports`), not what it
-asked for: a strip beside the mode's that would not open or take its first frame is left out with a
-warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
+runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) that says what became
+of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
+it, for an Off to paint black), held (painted black, its session kept warm) or idle (only its session
+is left). What a run drives is what started, not what was asked for: a strip beside the mode's that
+would not open or take its first frame is left out with a warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
 the worker only when the next apply would ask for the same strips beside it, in the same order. A strip
 that was asked for but dropped at start therefore stays out through a plain refresh — a reconnect of
 the same port included — until the strip or the mode changes; toggling the mode brings it back. A run
@@ -292,8 +294,8 @@ indefinitely. A WLED device held the last frame until it left realtime mode (the
 for 2 s; DDP uses the device's own timeout), then went back to its own effect or preset — lit.
 Now, once the mode has stopped, `blank_usb_after_off` sends one all-black frame to every strip the
 run drove through the same Solid path (`SolidUsbOutput::blank`), each from the record the run left
-(`ended_run`), so its own profile, chip type, colour order and length apply and its cached serial
-session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
+(the `Ended` strips of `StripRecords`), so its own profile, chip type, colour order and length apply
+and its cached serial session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
 blanked the same way from its record; a Solid after a run of several strips blanks and releases the
 ones beside its own. Black pixels at full brightness rather
 than a zero brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as
