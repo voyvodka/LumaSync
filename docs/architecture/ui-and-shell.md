@@ -152,6 +152,17 @@ a feature that is touched for another reason migrates its hand-rolled copy then.
 row — the Hue bridge, a USB strip, a WLED device — is `DeviceStateRow`: the word and its actions
 swap together, the live region stays outside the swap, and each page passes only what differs.
 
+**Pages of rows share one frame.** Settings and every device page take `SettingPage.module.css`: a
+720 px column in a scroller that carries the padding, a 32 px title, rows on one step. Each page had
+its own copy before, and going from Devices to Settings moved the column 32 px sideways and the title
+5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
+their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
+the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+
+**The effect gallery has 4, 6 or 8 columns, never as many as fit.** Sixteen effects divide into full
+rows at 4 and 8, and at 6 they keep to three rows at the default window size; filling by width left
+one tile alone on a row and cut the longest names.
+
 **Off is a power button, not a fourth mode.** On Lights and in the compact window the strip is a
 power switch followed by the modes that light something. Off as an equal tile made it read as a
 setting like the others, and choosing it swapped the whole stage for one line of text, so every
