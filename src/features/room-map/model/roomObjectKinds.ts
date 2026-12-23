@@ -57,10 +57,20 @@ function tvMovedTo(config: RoomMapConfig, x: number, y: number): Patch {
   return usbStrips ? { tvAnchor, usbStrips } : { tvAnchor };
 }
 
-/** A copy a step down and right of its original, or up and left where a corner leaves no room for that. */
-function besideOriginal<T>(at: (step: number) => T, offset: number, onOriginal: (copy: T) => boolean): T {
-  const copy = at(offset);
-  return onOriginal(copy) ? at(-offset) : copy;
+/** Closer than this, one piece hides the other; a stored centimetre and a clamped millimetre differ. */
+const SAME_SPOT_M = 0.05;
+const near = (a: number, b: number) => Math.abs(a - b) < SAME_SPOT_M;
+
+/** A copy a step down and right of its original, or up and left where a corner leaves no room for
+ *  that; further out while another piece already stands there. */
+function besideOriginal<T>(at: (step: number) => T, offset: number, taken: (copy: T) => boolean): T {
+  for (let reach = 1; reach <= 8; reach++) {
+    for (const step of [reach * offset, -reach * offset]) {
+      const copy = at(step);
+      if (!taken(copy)) return copy;
+    }
+  }
+  return at(offset);
 }
 
 const worldStep = ({ x, y, coarse }: NudgeDirection) => {
@@ -106,7 +116,7 @@ export const ROOM_OBJECT_KINDS = {
       const dup = besideOriginal(
         (step) => keepPlacedInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
         offset,
-        (copy) => copy.x === src.x && copy.y === src.y,
+        (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
@@ -153,7 +163,10 @@ export const ROOM_OBJECT_KINDS = {
       const dup = besideOriginal(
         (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
         offset,
-        (copy) => copy.startX === src.startX && copy.startY === src.startY,
+        (copy) =>
+          config.usbStrips.some(
+            (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
+          ),
       );
       return { patch: { usbStrips: [...config.usbStrips, dup] }, objectId: usbStripObjectId(dup.stripId) };
     },
