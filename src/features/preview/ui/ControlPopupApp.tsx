@@ -32,6 +32,9 @@ import {
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconClose, IconEye, IconEyeOff, IconMinus } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
+import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import {
   closePreview,
   setPreviewPopupHidden,
@@ -230,7 +233,7 @@ export function ControlPopupApp() {
         <IconButton
           className={styles.headerButton}
           label={twinLabel}
-          icon={twinHidden || twinHeld ? <IconEyeOff /> : <IconEye />}
+          icon={<StateSwap fit state={twinHidden || twinHeld ? "off" : "on"} faces={{ on: <IconEye />, off: <IconEyeOff /> }} />}
           onClick={handleTwin}
           data-testid="popup-twin"
         />
@@ -251,44 +254,62 @@ export function ControlPopupApp() {
       </header>
 
       <div className={styles.body}>
-        {twinHeld && (
-          <p className={styles.held} role="status" data-testid="popup-twin-held">
-            {t("preview:control.twinHeld")}
-          </p>
-        )}
-        <PopupScenePicker playing={playing?.scene ?? null} busy={sceneBusy} onPick={handleScene} />
+        <div>
+          <Reveal open={twinHeld}>
+            <p className={styles.held} role="status" data-testid="popup-twin-held">
+              {t("preview:control.twinHeld")}
+            </p>
+          </Reveal>
+          <PopupScenePicker playing={playing?.scene ?? null} busy={sceneBusy} onPick={handleScene} />
+        </div>
         {/* The scene has the lights, so no mode is marked; any press is a choice, and it ends the scene. */}
         <ModeStrip variant="popup" value={playing ? null : kind} onSelect={handleModeClick} />
         {/* A scene's brightness is its own and never saved; the mode's settings wait until it stops. */}
         {/* A scene's rows sit under the strip, in the card the mode's settings use: above it, the
             latency readout pushed the strip down as the scene began. */}
-        {playing ? (
-          <div className={styles.sceneCard}>
-            <PopupBrightnessRow brightness={playing.sceneBrightness} onChange={sendSceneBrightness} />
-            {playing.scene === "letterbox" && (
-              <PopupBlackBarsRow enabled={playing.sceneBlackBorders} onChange={sendSceneBlackBorders} />
+        <div>
+          <StageSwap stageKey={playing ? "scene" : "mode"} order={playing ? 1 : 0}>
+            {playing ? (
+              <div className={styles.sceneCard}>
+                <PopupBrightnessRow brightness={playing.sceneBrightness} onChange={sendSceneBrightness} />
+                <Reveal open={playing.scene === "letterbox"}>
+                  {playing.scene === "letterbox" ? (
+                    <div className={styles.sceneRow}>
+                      <PopupBlackBarsRow enabled={playing.sceneBlackBorders} onChange={sendSceneBlackBorders} />
+                    </div>
+                  ) : null}
+                </Reveal>
+                <Reveal open={playing.scene === "latency"}>
+                  {playing.scene === "latency" ? (
+                    <div className={styles.sceneRow}>
+                      <PopupLatencyRow result={latency} />
+                    </div>
+                  ) : null}
+                </Reveal>
+              </div>
+            ) : (
+              <div data-lights className={styles.stage}>
+                <ModeStage
+                  dense
+                  mode={stage.mode}
+                  disabled={false}
+                  brightnessLocked={stage.brightnessLocked}
+                  brightnessTitle={stage.brightnessTitle}
+                  onModeChange={handleStageChange}
+                  lastLit={lastLit}
+                  onTurnOn={() => handleModeClick(lastLit)}
+                />
+              </div>
             )}
-            {playing.scene === "latency" && <PopupLatencyRow result={latency} />}
-          </div>
-        ) : (
-          <div data-lights className={styles.stage}>
-            <ModeStage
-              dense
-              mode={stage.mode}
-              disabled={false}
-              brightnessLocked={stage.brightnessLocked}
-              brightnessTitle={stage.brightnessTitle}
-              onModeChange={handleStageChange}
-              lastLit={lastLit}
-              onTurnOn={() => handleModeClick(lastLit)}
-            />
-          </div>
-        )}
-        {runError && (
-          <p className={styles.error} role="alert">
-            {runError}
-          </p>
-        )}
+          </StageSwap>
+          <Reveal open={runError !== null}>
+            {runError ? (
+              <p className={styles.error} role="alert">
+                {runError}
+              </p>
+            ) : null}
+          </Reveal>
+        </div>
       </div>
     </div>
   );

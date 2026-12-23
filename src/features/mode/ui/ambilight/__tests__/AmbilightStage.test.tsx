@@ -39,6 +39,16 @@ describe("AmbilightStage", () => {
     expect(screen.getByTestId("ambilight-black-border")).not.toBeChecked();
   });
 
+  it("folds the link note away with its words, out of reach", () => {
+    const stage = (linkNote: string | null) => <AmbilightStage ambilight={ambilight} onChange={() => {}} linkNote={linkNote} />;
+    const { rerender } = render(stage("Link holds it back"));
+    expect(screen.getByRole("status")).toHaveTextContent("Link holds it back");
+
+    rerender(stage(null));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Link holds it back").closest("[inert]")).not.toBeNull();
+  });
+
   it("sends brightness and saturation as fractions, keeping the rest", () => {
     const onChange = renderStage();
     fireEvent.change(screen.getByTestId("ambilight-brightness"), { target: { value: "40" } });

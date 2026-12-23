@@ -62,7 +62,7 @@
   }
   @keyframes rail-leave { to { opacity: 0; height: 0; } }
 
-  :global(:root[data-reduced-motion]) .moving { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.moving, .item) { transition: none; }
   :global(:root[data-reduced-motion]) .arrive,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
   :global(:root[data-reduced-motion]) .leaving { display: none; }

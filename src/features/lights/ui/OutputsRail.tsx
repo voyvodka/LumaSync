@@ -15,6 +15,8 @@ import { OUTPUT_TARGETS } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import styles from "./OutputsRail.module.css";
 
@@ -44,6 +46,8 @@ interface OutputRowView {
   detail: string;
   detailLang?: string;
   sub: ReactNode;
+  /** The state `sub` words, so a new one comes in and a new count does not. */
+  subId: string;
 }
 
 export interface OutputsRailProps {
@@ -117,6 +121,7 @@ export function OutputsRail({
       ) : (
         t("lights:dock.rows.usbSubUnavailable")
       ),
+      subId: !localOutputConnected ? "none" : wled ? (localSink.reachable === false ? "silent" : "wled") : (totalLeds ?? 0) === 0 ? "noLeds" : "leds",
     },
     hue: {
       available: hueAvailable,
@@ -134,6 +139,15 @@ export function OutputsRail({
       ) : (
         <Trans i18nKey="lights:dock.rows.hueSubIdle" components={{ b: <b /> }} />
       ),
+      subId: !hueAvailable
+        ? hueUnavailableSubKey(hueConfigured, hueProbeVerdict, bootstrapDone)
+        : hueReconnecting
+          ? "reconnecting"
+          : hueStreamFailed
+            ? "failed"
+            : hueStreaming
+              ? "streaming"
+              : "idle",
     },
   } satisfies Record<HueRuntimeTarget, OutputRowView>;
   const liveSelected = outputTargets.filter((target) => rows[target].available).length;
@@ -170,7 +184,9 @@ export function OutputsRail({
                 <div className={styles.name}>
                   {row.name} <em lang={row.detailLang}>{row.detail}</em>
                 </div>
-                <div className={styles.sub}>{row.sub}</div>
+                <TickWord id={row.subId} className={styles.sub}>
+                  {row.sub}
+                </TickWord>
               </div>
               <Toggle
                 // Not locked by the calibration: dropping the strip is a way out of that lock.
@@ -200,7 +216,13 @@ export function OutputsRail({
         >
           {t("lights:dock.preview")}
         </button>
-        {previewFailure ? <Callout tone="error">{t(PREVIEW_OPEN_FAILURE_COPY[previewFailure])}</Callout> : null}
+        <Reveal open={previewFailure !== null}>
+          {previewFailure ? (
+            <Callout tone="error" className={styles.failure}>
+              {t(PREVIEW_OPEN_FAILURE_COPY[previewFailure])}
+            </Callout>
+          ) : null}
+        </Reveal>
       </div>
     </aside>
   );

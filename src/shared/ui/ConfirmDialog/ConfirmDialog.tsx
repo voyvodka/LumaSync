@@ -21,6 +21,8 @@ interface ConfirmDialogProps {
    * destructive override, where a stray Enter must not be the thing that agrees.
    */
   enterCancels?: boolean;
+  /** Answered: it plays its exit out of reach, focus already back where it was. */
+  leaving?: boolean;
   testId?: string;
   confirmTestId?: string;
   cancelTestId?: string;
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   onCancel,
   children,
   enterCancels = false,
+  leaving = false,
   testId,
   confirmTestId,
   cancelTestId,
@@ -49,7 +52,7 @@ export function ConfirmDialog({
   const titleId = useId();
   const bodyId = useId();
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const { containerRef, handleKeyDown } = useDialogFocus<HTMLDivElement>(true, {
+  const { containerRef, handleKeyDown } = useDialogFocus<HTMLDivElement>(!leaving, {
     onClose: onCancel,
   });
 
@@ -72,6 +75,8 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       aria-describedby={bodyId}
       className={styles.scrim}
+      data-leaving={leaving || undefined}
+      inert={leaving}
       data-testid={testId}
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();

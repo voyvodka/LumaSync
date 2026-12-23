@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { shellStore } from "@/features/persistence/shellStore";
 import { STRIP_NAME_MAX, withStripName } from "@/features/strips/model/stripWrites";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import styles from "./StripPage.module.css";
@@ -66,61 +67,63 @@ export function StripName({ stripId, name, renamed, headingId }: StripNameProps)
   };
 
   return (
-    <div className={styles.nameLine}>
-      <h1 id={headingId} className={styles.title}>
-        {editing ? (
-          <input
-            ref={inputRef}
-            className={styles.nameInput}
-            value={draft}
-            placeholder={name}
-            maxLength={STRIP_NAME_MAX * 2}
+    <div className={styles.nameBlock}>
+      <div className={styles.nameLine}>
+        <h1 id={headingId} className={styles.title}>
+          {editing ? (
+            <input
+              ref={inputRef}
+              className={styles.nameInput}
+              value={draft}
+              placeholder={name}
+              maxLength={STRIP_NAME_MAX * 2}
+              aria-label={t("device:strip.name.rename", { name })}
+              aria-describedby={hintId}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  close(true);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelled.current = true;
+                  close(false);
+                }
+              }}
+              onBlur={() => {
+                if (!cancelled.current) close(true);
+              }}
+              data-testid="strip-name-input"
+            />
+          ) : (
+            name
+          )}
+        </h1>
+        {editing ? null : (
+          <button
+            ref={buttonRef}
+            type="button"
+            className={styles.rename}
             aria-label={t("device:strip.name.rename", { name })}
             aria-describedby={hintId}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                close(true);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                cancelled.current = true;
-                close(false);
-              }
-            }}
-            onBlur={() => {
-              if (!cancelled.current) close(true);
-            }}
-            data-testid="strip-name-input"
-          />
-        ) : (
-          name
+            onClick={open}
+            data-testid="strip-rename"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M10.5 2.5l3 3L6 13H3v-3z" strokeLinejoin="round" />
+            </svg>
+          </button>
         )}
-      </h1>
-      {editing ? null : (
-        <button
-          ref={buttonRef}
-          type="button"
-          className={styles.rename}
-          aria-label={t("device:strip.name.rename", { name })}
-          aria-describedby={hintId}
-          onClick={open}
-          data-testid="strip-rename"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M10.5 2.5l3 3L6 13H3v-3z" strokeLinejoin="round" />
-          </svg>
-        </button>
-      )}
-      <span id={hintId} className="sr-only">
-        {t("device:strip.name.renameHint")}
-      </span>
-      {failed ? (
+        <span id={hintId} className="sr-only">
+          {t("device:strip.name.renameHint")}
+        </span>
+      </div>
+      <Reveal open={failed}>
         <RowNote tone="error" testId="strip-name-failed">
           {t("device:strip.name.saveFailed")}
         </RowNote>
-      ) : null}
+      </Reveal>
     </div>
   );
 }

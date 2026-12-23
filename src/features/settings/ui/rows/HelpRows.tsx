@@ -7,6 +7,7 @@ import { zoomBadges } from "@/features/shell/zoomKeybinds";
 import { APP_VERSION } from "@/shared/constants/app";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { getKeybindDefinition, KEYBIND_ACTIONS, resolveKeybindPlatform } from "@/shared/contracts/shell";
 import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL } from "../helpLinks";
@@ -59,11 +60,11 @@ export function LogFolderRow() {
         </RowButton>
       }
     >
-      {failed && (
+      <Reveal open={failed}>
         <RowNote tone="error" testId="log-folder-error">
           {t("settings:help.logs.error")}
         </RowNote>
-      )}
+      </Reveal>
     </SettingRow>
   );
 }

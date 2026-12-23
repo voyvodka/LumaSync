@@ -20,6 +20,8 @@ interface NoticeRowProps {
   /** Expanded, the sentence wraps; otherwise it stays on one line and ends in an ellipsis. */
   wrapped: boolean;
   showSecondary: boolean;
+  /** It took another notice's place on the line, and comes in so the change is seen. */
+  replaced?: boolean;
   /**
    * A named dismiss (`dismissLabel`) may be spelled out as text. Full mode
    * only: at 320 px even the expanded strip squeezed the sentence into a
@@ -59,6 +61,7 @@ export function NoticeRow({
   entry,
   wrapped,
   showSecondary,
+  replaced = false,
   labelDismiss = false,
   onDismiss,
   toggle,
@@ -81,6 +84,7 @@ export function NoticeRow({
       data-testid={notice.testId}
       data-notice-id={notice.id}
       data-wrapped={wrapped || undefined}
+      data-replaced={replaced || undefined}
       data-kind={notice.kind}
       {...notice.data}
     >

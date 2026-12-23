@@ -5,6 +5,7 @@ import { cx } from "@/shared/lib/cx";
 import { Callout, type CalloutAction, type CalloutTone } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconClose, IconLockClosed, IconLockOpen, IconTrash } from "@/shared/ui/icons";
+import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
 import { IconDuplicate } from "./dockIcons";
 import styles from "./InspectorParts.module.css";
@@ -214,7 +215,7 @@ export function Actions({
           label={t("roomMap:objectPanel.lock")}
           title={locked ? t("roomMap:objectPanel.unlock") : t("roomMap:objectPanel.lock")}
           aria-pressed={locked}
-          icon={locked ? <IconLockClosed /> : <IconLockOpen />}
+          icon={<StateSwap fit state={locked ? "locked" : "open"} faces={{ locked: <IconLockClosed />, open: <IconLockOpen /> }} />}
           onClick={onToggleLock}
         />
       )}

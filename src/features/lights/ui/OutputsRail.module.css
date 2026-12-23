@@ -55,7 +55,8 @@
   }
   .sub b { font-weight: 500; color: var(--lm-ink-dim); }
   .row[data-state="unavailable"] .name { color: var(--lm-ink-dim); }
-  .foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 12px; }
+  .failure { padding-top: 8px; }
+  .foot { display: flex; flex-direction: column; margin-top: auto; padding-top: 12px; }
   .preview {
     height: 32px;
     border: 1px solid var(--lm-line-2);

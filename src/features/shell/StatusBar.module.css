@@ -79,7 +79,7 @@
   .latency { display: inline-block; min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
   .lowFps { font-weight: 500; }
 
-  :global(:root[data-reduced-motion]) :is(.button, .dot) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.button, .dot, .action) { transition: none; }
   :global(:root[data-reduced-motion]) .value[data-changed] { animation: none; }
 
   @media (forced-colors: active) {

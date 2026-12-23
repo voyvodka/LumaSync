@@ -7,7 +7,7 @@ import { Callout } from "@/shared/ui/Callout/Callout";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
-import { Stage, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
+import { Stage, StageGrid, StageNote, StageRow } from "@/shared/ui/Stage/Stage";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 const SMOOTHING_LABEL = {
@@ -114,7 +114,7 @@ export function AmbilightStage({
         )}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
-      {linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}
+      <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>
     </Stage>
   );
 }
