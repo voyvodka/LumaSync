@@ -507,7 +507,7 @@ records `wled:off:<ip>` in the log instead.
   mode from before it; it never blocks until the transition finishes. A caller that must see the
   outcome reads the transaction's own reply.
 - **The driven targets are the truth, not the UI's hopes.** A Hue stream whose stop did not confirm
-  stays in `activeTargets`, because the bridge may still count it as its streamer; a stream the
-  Devices card opened beside a USB-only mode is not in them, because no mode drives it.
+  stays in `activeTargets`, because the bridge may still count it as its streamer; the test
+  lease's stream beside a USB-only mode is not in them, because no mode drives it.
 - **Adding a field to the snapshot or the outcome is a wire change**: the contract verifier pairs
   each Rust struct with its interface and pins the count.

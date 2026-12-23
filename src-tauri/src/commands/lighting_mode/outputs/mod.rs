@@ -214,8 +214,9 @@ pub(crate) struct LightingIntent {
 /// Who opened the Hue stream, which decides who may stop it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum HueOwner {
-    /// Nobody here — or a surface this module does not see, such as the
-    /// Devices card. Left alone unless the running mode used it.
+    /// No transaction and no lease: the state until one opens a stream, and
+    /// after each stop. A stream found under it is left alone unless the
+    /// running mode used it.
     #[default]
     Nobody,
     Transaction,
