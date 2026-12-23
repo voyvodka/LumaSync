@@ -1,16 +1,18 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, HueZone, RoomDimensions } from "@/shared/contracts/roomMap";
 import { findHueChannel } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { hueChannelObjectId } from "../model/objectId";
-import { findBoundZone, hueToMetres, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "../model/hueChannelPosition";
+import { findBoundZone, hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "../model/hueChannelPosition";
 import type { SnapResult } from "../model/snapGeometry";
 import type { SnapDragExtra } from "../state/useSnapGuides";
-import type { CubeFootprint } from "../model/zoneRect";
+import { type CubeFootprint, zoneRect } from "../model/zoneRect";
+import { getZoneColor } from "../model/zoneColor";
 import { hueChannelDotText, hueChannelName } from "../model/hueChannelLabel";
 import { fanOutStacked } from "../model/stackFan";
 import { markDragging, pastSlop, useEscapeCancels } from "./objects/dragIntent";
+import { withCubeEdge, zoneEdge } from "../model/zoneCube";
 import { ZoneResizeHandles } from "./ZoneResizeHandles";
 import { cx } from "@/shared/lib/cx";
 
@@ -80,36 +82,13 @@ interface HueChannelOverlayProps {
   hidePassiveZoneBounds?: boolean;
 }
 
-/**
- * Project a world-space Hue coordinate into the active zone's bounds.
- *
- * A channel drag must never escape the parent zone box. Pipeline:
- *   1. Clamp world to `[-1, 1]` (Hue cube, the bridge cap).
- *   2. Invert through the zone transform → relative space.
- *   3. Clamp relative to `[-1, 1]` (zone box).
- *   4. Re-project to world via `center + scale * relative`.
- *
- * Returns both the bounded world tuple and the matching zone-relative
- * coordinates so the drag handler can persist them in one shot. A zero
- * `scale*` (a degenerate zone) is taken as 1 to avoid a divide-by-zero.
- */
-function clampWithinZone(
-  worldX: number,
-  worldY: number,
-  zone: HueZone,
-): { worldX: number; worldY: number; relX: number; relY: number } {
-  const wx = clamp(worldX, -1, 1);
-  const wy = clamp(worldY, -1, 1);
-  const sx = zone.scaleX === 0 ? 1 : zone.scaleX;
-  const sy = zone.scaleY === 0 ? 1 : zone.scaleY;
-  const relX = clamp((wx - zone.centerX) / sx, -1, 1);
-  const relY = clamp((wy - zone.centerY) / sy, -1, 1);
-  return {
-    worldX: clamp(zone.centerX + sx * relX, -1, 1),
-    worldY: clamp(zone.centerY + sy * relY, -1, 1),
-    relX,
-    relY,
+/** A dragged light stays inside its zone's box. A zero `scale*` (a degenerate zone) is taken as 1. */
+function clampWithinZone(worldX: number, worldY: number, zone: HueZone): { x: number; y: number } {
+  const along = (world: number, centre: number, scale: number) => {
+    const s = scale === 0 ? 1 : scale;
+    return clamp(centre + s * clamp((clamp(world, -1, 1) - centre) / s, -1, 1), -1, 1);
   };
+  return { x: along(worldX, zone.centerX, zone.scaleX), y: along(worldY, zone.centerY, zone.scaleY) };
 }
 
 /** `allHueZones` is canonical, but an embed may pass only the active zone —
@@ -130,8 +109,6 @@ interface DragState {
   startY: number;
   currentX: number;
   currentY: number;
-  currentRelX: number | null;
-  currentRelY: number | null;
   element: HTMLDivElement | null;
   /** Past the slop: a press that never got there is a click and moves nothing. */
   moved: boolean;
@@ -149,8 +126,6 @@ const EMPTY_DRAG: DragState = {
   startY: 0,
   currentX: 0,
   currentY: 0,
-  currentRelX: null,
-  currentRelY: null,
   element: null,
   moved: false,
   homeLeft: "",
@@ -199,14 +174,10 @@ const ARROW_DELTAS: Record<string, { x: number; y: number }> = {
   ArrowDown: { x: 0, y: -1 },
 };
 
-/** Keeps the whole zone box (centre ± half-scale) inside the Hue cube, so the bounds never
- *  overflow the room map. A degenerate zone wider than the cube falls back to the plain world
- *  clamp, so the marker still follows the pointer. */
-function clampZoneCenter(cx: number, cy: number, halfScaleX: number, halfScaleY: number) {
-  return {
-    x: halfScaleX > 1 ? clamp(cx, -1, 1) : clamp(cx, -1 + halfScaleX, 1 - halfScaleX),
-    y: halfScaleY > 1 ? clamp(cy, -1, 1) : clamp(cy, -1 + halfScaleY, 1 - halfScaleY),
-  };
+/** The centre as the zone's cube allows it, the same rule the write applies. */
+function clampZoneCenter(zone: HueZone, x: number, y: number, room: RoomDimensions) {
+  const cube = withCubeEdge(zone, zoneEdge(zone, room), room, { x, y, z: zone.centerZ });
+  return { x: cube.centerX, y: cube.centerY };
 }
 
 export const HueChannelOverlay = memo(function HueChannelOverlay({
@@ -299,8 +270,6 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         startY: start.y,
         currentX: start.x,
         currentY: start.y,
-        currentRelX: ch.zoneRelativePosition?.x ?? null,
-        currentRelY: ch.zoneRelativePosition?.y ?? null,
         element: el,
         moved: false,
         homeLeft: el.parentElement?.style.left ?? "",
@@ -331,8 +300,6 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
 
     let newX = clamp(dr.startX + dxHue, -1, 1);
     let newY = clamp(dr.startY + dyHue, -1, 1);
-    let relX: number | null = null;
-    let relY: number | null = null;
 
     // Clamp through the bound zone on every drag, selected or not — see
     // docs/architecture/room-map.md. `allHueZones` is canonical; the fallback to
@@ -342,9 +309,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       ? findBoundZone(ch, withActiveZone(allHueZonesRef.current, activeHueZoneRef.current))
       : null;
     if (boundZone) {
-      const bounded = clampWithinZone(newX, newY, boundZone);
-      newX = bounded.worldX;
-      newY = bounded.worldY;
+      ({ x: newX, y: newY } = clampWithinZone(newX, newY, boundZone));
     }
     // Snapped where the zone has put it, and kept only if the guide lies inside the zone too.
     const snapMove = snapRef.current.move;
@@ -354,7 +319,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       if (!e.altKey && (snap.snapX !== null || snap.snapY !== null)) {
         const held = planMetresToHue(snap.snapX ?? at.x, snap.snapY ?? at.y, widthRef.current, depthRef.current);
         const inside = boundZone ? clampWithinZone(held.x, held.y, boundZone) : null;
-        if (!inside || (Math.abs(inside.worldX - held.x) < 1e-9 && Math.abs(inside.worldY - held.y) < 1e-9)) {
+        if (!inside || (Math.abs(inside.x - held.x) < 1e-9 && Math.abs(inside.y - held.y) < 1e-9)) {
           newX = clamp(held.x, -1, 1);
           newY = clamp(held.y, -1, 1);
         } else {
@@ -362,16 +327,8 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         }
       }
     }
-    if (boundZone) {
-      const bounded = clampWithinZone(newX, newY, boundZone);
-      relX = bounded.relX;
-      relY = bounded.relY;
-    }
-
     dr.currentX = newX;
     dr.currentY = newY;
-    dr.currentRelX = relX;
-    dr.currentRelY = relY;
 
     // Imperative, to avoid a re-render per move. The NaN guards mirror the
     // render path — this bypasses it, so it does not inherit them.
@@ -396,27 +353,9 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
 
     const ch = findHueChannel(channelsRef.current, dr.channelIndex);
     if (ch && dr.moved && (dr.currentX !== dr.startX || dr.currentY !== dr.startY)) {
-      // Write-back is zone-relative for ANY bound channel, not just the active
-      // one — the third of the three paths that must agree on the parent zone.
-      // `handlePointerMove` already clamped the values into `dragRef`.
-      const boundZone = findBoundZone(
-        ch,
-        withActiveZone(allHueZonesRef.current, activeHueZoneRef.current),
-      );
-      if (boundZone && dr.currentRelX !== null && dr.currentRelY !== null) {
-        onChangeRef.current({
-          ...ch,
-          x: dr.currentX,
-          y: dr.currentY,
-          zoneRelativePosition: {
-            x: dr.currentRelX,
-            y: dr.currentRelY,
-            z: ch.zoneRelativePosition?.z ?? 0,
-          },
-        });
-      } else {
-        onChangeRef.current({ ...ch, x: dr.currentX, y: dr.currentY });
-      }
+      // Through the zone that bounded the drag, selected or not: the three paths must agree on it.
+      const zones = withActiveZone(allHueZonesRef.current, activeHueZoneRef.current);
+      onChangeRef.current(moveHueChannelToWorld(ch, zones, dr.currentX, dr.currentY));
     }
 
     dragRef.current = { ...EMPTY_DRAG };
@@ -437,23 +376,25 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   }, []);
   useEscapeCancels(() => dragRef.current.active, cancelDrag);
 
+  const resolvableZones = withActiveZone(allHueZones ?? [], activeHueZone);
+  // By place in the list, as the dock and the 3D room colour a zone that stores none.
+  const zoneColour = (zone: HueZone) => getZoneColor(zone, resolvableZones.findIndex((z) => z.id === zone.id));
+
   // ── Zone bounds + center marker (rendered behind channels) ──
   // Factored into a helper so we can render bounds for *any*
   // zone (passive list) using the same projection math.
   const computeZoneBoundsBox = (zone: HueZone) => {
-    const minX = clamp(zone.centerX - Math.abs(zone.scaleX), -1, 1);
-    const maxX = clamp(zone.centerX + Math.abs(zone.scaleX), -1, 1);
-    const minY = clamp(zone.centerY - Math.abs(zone.scaleY), -1, 1);
-    const maxY = clamp(zone.centerY + Math.abs(zone.scaleY), -1, 1);
-    const leftPx = hueToMetres(minX, roomWidthM) * pxPerMeter;
-    const rightPx = hueToMetres(maxX, roomWidthM) * pxPerMeter;
-    // Y flip: CSS y grows downward, and Hue +y (the TV wall) is drawn at the canvas top.
-    const topPx = hueToMetres(-maxY, roomDepthM) * pxPerMeter;
-    const bottomPx = hueToMetres(-minY, roomDepthM) * pxPerMeter;
-    const centerLeftPx = hueToMetres(zone.centerX, roomWidthM) * pxPerMeter;
-    const centerTopPx = hueToMetres(-zone.centerY, roomDepthM) * pxPerMeter;
-    const color = zone.borderColor ?? "var(--lm-zone-1)";
-    return { leftPx, rightPx, topPx, bottomPx, centerLeftPx, centerTopPx, color };
+    const rect = zoneRect(zone, roomWidthM, roomDepthM);
+    const centre = hueToPlanMetres({ x: zone.centerX, y: zone.centerY }, roomWidthM, roomDepthM);
+    return {
+      leftPx: rect.x0 * pxPerMeter,
+      rightPx: rect.x1 * pxPerMeter,
+      topPx: rect.y0 * pxPerMeter,
+      bottomPx: rect.y1 * pxPerMeter,
+      centerLeftPx: centre.x * pxPerMeter,
+      centerTopPx: centre.y * pxPerMeter,
+      color: zoneColour(zone),
+    };
   };
   const zoneBoundsBox = activeHueZone ? computeZoneBoundsBox(activeHueZone) : null;
   // Passive zones render dimmer and without the centre handle. Matched by id,
@@ -464,7 +405,6 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         (z) => !activeHueZone || z.id !== activeHueZone.id,
       );
 
-  const resolvableZones = withActiveZone(allHueZones ?? [], activeHueZone);
   const placed = channels.map((ch) => {
     // Render from zone-relative coords for any bound channel: the absolute
     // `ch.x/y` is stale leftover and passive zones would visibly drift.
@@ -591,10 +531,10 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
               e.preventDefault();
               e.stopPropagation();
               const next = clampZoneCenter(
+                activeHueZone,
                 activeHueZone.centerX + delta.x * step,
                 activeHueZone.centerY + delta.y * step,
-                Math.abs(activeHueZone.scaleX),
-                Math.abs(activeHueZone.scaleY),
+                { widthMeters: roomWidthM, depthMeters: roomDepthM, heightMeters: roomHeightM },
               );
               if (next.x !== activeHueZone.centerX || next.y !== activeHueZone.centerY) {
                 onHueZoneCenterChange(activeHueZone.id, next.x, next.y, true);
@@ -613,6 +553,8 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
               const zoneId = activeHueZone.id;
               const halfScaleX = Math.abs(activeHueZone.scaleX);
               const halfScaleY = Math.abs(activeHueZone.scaleY);
+              const zone = activeHueZone;
+              const room = { widthMeters: roomWidthM, depthMeters: roomDepthM, heightMeters: roomHeightM };
 
               // The bounds box AND every dot bound to this zone
               // have to follow the centre. See docs/architecture/room-map.md.
@@ -652,12 +594,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
                 const dxHue = (dxPx / effectivePpm) / widthRef.current * 2;
                 const dyHue = -(dyPx / effectivePpm) / depthRef.current * 2;
 
-                const { x: newCx, y: newCy } = clampZoneCenter(
-                  startCx + dxHue,
-                  startCy + dyHue,
-                  halfScaleX,
-                  halfScaleY,
-                );
+                const { x: newCx, y: newCy } = clampZoneCenter(zone, startCx + dxHue, startCy + dyHue, room);
 
                 // Pixel delta from start, used to imperatively translate
                 // the bounds box and bound channels.
@@ -753,7 +690,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         const isInActiveHueZone = activeHueZone !== null && ch.zoneId === activeHueZone.id;
         const dimmedByHueZone = activeHueZone !== null && !isInActiveHueZone;
 
-        const ring = isInActiveHueZone && activeHueZone?.borderColor ? `0 0 0 2px ${activeHueZone.borderColor}` : null;
+        const ring = isInActiveHueZone ? `0 0 0 2px ${zoneColour(activeHueZone)}` : null;
 
         const isGhost =
           liveChannelIds != null && ch.channelId != null && !liveChannelIds.has(ch.channelId);
