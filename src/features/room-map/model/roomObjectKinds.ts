@@ -2,7 +2,7 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
 
 import { moveTvWithBacklight } from "./backlight";
-import { findDecorLight, moveDecorLight, updateDecorLight } from "./decorLight";
+import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
@@ -234,8 +234,7 @@ export const ROOM_OBJECT_KINDS = {
       const light = findDecorLight(config, ref.structureId);
       return light ? updateDecorLight(config, ref.structureId, { locked: !light.locked }) : null;
     },
-    // A template's own; removing one is not offered yet, and "Drive with a Hue light" replaces it.
-    remove: null,
+    remove: (config, ref) => removeDecorLight(config, ref.structureId) ?? {},
     duplicate: null,
     moveTo: (config, ref, x, y) => moveDecorLight(config, ref.structureId, x, y),
     nudge: (cfg, ref, direction) => {

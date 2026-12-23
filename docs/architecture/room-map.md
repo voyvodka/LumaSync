@@ -774,7 +774,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   light is, with a card for where it is, how it hangs (`dropMeters`) and its fixture. The card's
   "Drive with a Hue light" moves the chosen channel onto it — position, height and fixture through
   the channel's own helpers, out of a zone the lamp is not in — and removes it, in one patch, so one
-  undo puts both back. It has no delete or duplicate: a template lays it out. In 3D it is a Hue
+  undo puts both back. It is deleted as a piece is — its card, its menu, Delete, one undo — but not duplicated. In 3D it is a Hue
   lamp's fixture glowing in its own white (`kelvin`, 2700 K by default) at a fixed level whatever
   the mode — Off darkens what LumaSync drives, not the house's lights — and it takes glow only,
   after the Hue lamps: no real light (the six are the Hue lights'), and it leaves the room's rig

@@ -496,6 +496,38 @@ describe("RoomMapEditor — several pieces at once", () => {
   });
 });
 
+describe("RoomMapEditor — a house light", () => {
+  const LAMP = { id: "dining", kind: "light" as const, x: 2, y: 2, fixture: "pendant" as const };
+  const lamps = () => roomMapSaves()[roomMapSaves().length - 1]?.structures;
+  const lamp = () => document.querySelector('[data-object-id="decor-dining"]') as HTMLElement;
+  const press = () => {
+    fireEvent.pointerDown(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
+  };
+
+  it("is deleted with the Delete key, and undo brings it back", async () => {
+    stored({ structures: [LAMP] });
+    const { root } = await renderEditor();
+    press();
+    await flush();
+    fireEvent.keyDown(root, { key: "Delete", code: "Delete" });
+    await flush();
+    expect(lamps()).toEqual([]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(lamps()).toEqual([LAMP]);
+  });
+
+  it("is deleted from its right-click menu", async () => {
+    stored({ structures: [LAMP] });
+    await renderEditor();
+    fireEvent.contextMenu(lamp());
+    fireEvent.click(screen.getByRole("menuitem", { name: /contextMenu\.delete/ }));
+    await flush();
+    expect(lamps()).toEqual([]);
+  });
+});
+
 describe("RoomMapEditor — the room's floor and walls", () => {
   // Rust refuses a TV whose centre lies outside the room, and room-aware sampling went quiet.
   it("pushes the TV, pieces and strips back inside when the room is made narrower", async () => {
