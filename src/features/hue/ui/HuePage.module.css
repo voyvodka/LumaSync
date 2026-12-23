@@ -8,7 +8,7 @@
   .channels { margin-top: 18px; }
   /* A channel sits under "Channels": indented, a step quieter than a row of its own. */
   .channel { padding-left: 14px; }
-  .channel :global(span:first-child) { padding-top: 0; font-size: 12.5px; }
+  .channel :global(span:first-child) { padding-top: 0; font-size: 12.5px; line-height: inherit; }
 
   /* The one thing to do about a result, at the end of its line. */
   .inlineAction {

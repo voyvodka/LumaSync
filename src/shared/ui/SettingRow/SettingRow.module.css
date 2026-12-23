@@ -9,8 +9,9 @@
     min-height: 32px;
   }
   /* Centred, 13 px type sits half a pixel above the 12.5 px of the value and the controls, which
-     the screen rounds to a whole one; the padding puts the row's words on one baseline. */
-  .name { padding-top: 1px; font-size: 13px; color: var(--lm-ink); }
+     the screen rounds to a whole one; the padding and the odd line height put the row's words on
+     one baseline to the fraction, so no interface size rounds them apart. */
+  .name { padding-top: 1px; font-size: 13px; line-height: 19.75px; color: var(--lm-ink); }
   .value {
     min-width: 0;
     overflow: hidden;
