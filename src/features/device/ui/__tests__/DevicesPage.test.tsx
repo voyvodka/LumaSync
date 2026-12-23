@@ -671,6 +671,24 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
       "true",
     );
   });
+
+  it("goes back to the saved choice when the save fails", async () => {
+    const { shellStore } = await import("@/features/persistence/shellStore");
+    vi.mocked(shellStore.save).mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    await renderHueTab(createHueHookState());
+
+    await user.click(await screen.findByRole("radio", { name: "hue:offBehavior.restore" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "hue:offBehavior.turnOff" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+    consoleError.mockRestore();
+  });
 });
 
 const SERIAL_STRIP = {

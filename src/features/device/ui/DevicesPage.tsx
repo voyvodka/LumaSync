@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  resolveHueOffBehavior,
-  type HueChannelPlacementOverride,
-  type HueOffBehavior,
-  type HueRuntimeTriggerSource,
+import type {
+  HueChannelPlacementOverride,
+  HueRuntimeTriggerSource,
 } from "@/shared/contracts/hue";
 import { DEFAULT_ROOM_MAP, hueChannelsForArea, mergeHueChannels } from "@/shared/contracts/roomMap";
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { shellStore } from "@/features/persistence/shellStore";
+import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
 import { HuePage } from "@/features/hue/ui/HuePage";
 import { useTransientFlag } from "@/shared/lib/useTransientFlag";
@@ -109,7 +108,7 @@ export function DevicesPage({
   const [channelPlacements, setChannelPlacements] = useState<HueChannelPlacement[]>([]);
   const [syncedPositions, setSyncedPositions] = useState<HueChannelPlacementOverride[] | undefined>();
   const [hueZones, setHueZones] = useState<HueZone[]>([]);
-  const [hueOffBehavior, setHueOffBehavior] = useState<HueOffBehavior | null>(null);
+  const [hueOffBehavior, chooseHueOffBehavior] = useHueOffBehavior();
   const hueChannelPersistError = useTransientFlag();
 
   // Load placements from shellStore on mount and when selectedAreaId changes
@@ -125,7 +124,6 @@ export function DevicesPage({
           selectedAreaId ? state.hueBridgeSyncedPositions?.[selectedAreaId] : undefined,
         );
         setHueZones(state.roomMap?.zones ?? []);
-        setHueOffBehavior(resolveHueOffBehavior(state.hueOffBehavior));
       })
       .catch((error: unknown) => {
         console.error("[LumaSync] Devices: loading room-map placements failed:", error);
@@ -256,14 +254,6 @@ export function DevicesPage({
       hueChannelPersistError.raise();
     }
   }, [hueChannelPersistError, selectedAreaId]);
-
-  /** Rust reads it from the saved state when an Off runs; saving is all it takes. */
-  const handleHueOffBehaviorChange = useCallback((next: HueOffBehavior) => {
-    setHueOffBehavior(next);
-    void shellStore.save({ hueOffBehavior: next }).catch((error: unknown) => {
-      console.error("[LumaSync] saving hueOffBehavior failed:", error);
-    });
-  }, []);
 
   /** Recorded per area: two areas' arrangements are pushed independently, and a
    *  single snapshot would report one of them wrong. */
@@ -457,7 +447,7 @@ export function DevicesPage({
           zones={hueZones}
           onStopHue={onStopHueOutput}
           offBehavior={hueOffBehavior}
-          onOffBehaviorChange={handleHueOffBehaviorChange}
+          onOffBehaviorChange={chooseHueOffBehavior}
         />
       </div>
     </div>
