@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { StageChoice } from "../Stage";
+import { ChoiceStrip } from "../ChoiceStrip";
 
 // The test DOM has no layout: each option is 80 px wide, side by side, inside its group.
 const originals = ["offsetParent", "offsetLeft", "offsetWidth", "clientWidth"].map(
@@ -34,18 +34,18 @@ const OPTIONS = [
   { value: "white", label: "White" },
 ] as const;
 
-describe("StageChoice", () => {
+describe("ChoiceStrip fill", () => {
   it("puts one fill under the chosen value, which travels only after it has landed", async () => {
     const { container, rerender } = render(
-      <StageChoice ariaLabel="Tone" options={OPTIONS} value="colour" onChange={() => {}} />,
+      <ChoiceStrip look="stage" label="Tone" options={OPTIONS} value="colour" onChange={() => {}} />,
     );
     const thumb = () => container.querySelector<HTMLElement>("[aria-hidden='true']")!;
     expect(thumb().style.left).toBe("2px");
-    expect(thumb().className).not.toMatch(/choiceMoving/);
+    expect(thumb().className).not.toMatch(/moving/);
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    expect(thumb().className).toMatch(/choiceMoving/);
+    expect(thumb().className).toMatch(/moving/);
 
-    rerender(<StageChoice ariaLabel="Tone" options={OPTIONS} value="white" onChange={() => {}} />);
+    rerender(<ChoiceStrip look="stage" label="Tone" options={OPTIONS} value="white" onChange={() => {}} />);
     expect(thumb().style.left).toBe("82px");
     expect(thumb().style.right).toBe("2px");
     expect(screen.getByRole("radio", { name: "White" })).toHaveAttribute("aria-checked", "true");

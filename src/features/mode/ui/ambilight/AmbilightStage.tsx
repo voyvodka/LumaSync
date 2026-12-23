@@ -6,7 +6,8 @@ import type { AmbilightPayload } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
-import { Stage, StageChoice, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
+import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
+import { Stage, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 const SMOOTHING_LABEL = {
@@ -80,8 +81,9 @@ export function AmbilightStage({
           />
         )}
         <StageRow label={t("lights:signal.smoothing.title")}>
-          <StageChoice
-            ariaLabel={t("lights:signal.smoothing.title")}
+          <ChoiceStrip
+            look="stage"
+            label={t("lights:signal.smoothing.title")}
             value={smoothing}
             disabled={disabled}
             onChange={(next) => void setPreference("lightingIntensityPreset", next)}
