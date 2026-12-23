@@ -326,14 +326,10 @@ copied rather than reimplemented; a check that reads the files differently can p
 fails, which is worse than no check. Learning at tag time that a version drifted is the most
 expensive moment to learn it: the work is already merged.
 
-`release.yml` re-runs only part of `check:all`: the Rust checks on all three platforms, and on Linux
-`verify:shell-contracts`, `verify:window-grants`, `typecheck:e2e` and `check:i18n`. `check:i18n` is
-the orphaned-translation-key ratchet, and a tag push runs no CI, so this is the only place it can
-catch one before publication. Its Linux-only steps test `runner.os`, never a runner image name, so
-they survive the next image move. Biome lint, `typecheck:mock`, `verify:event-names`,
-`verify:version-parity` (the tag gate covers most of it), `verify:mock-not-shipped`,
-`verify:design-tokens`, `verify:untyped-mocks` and `verify:chunk-budget` are not re-run at tag
-time.
+`release.yml` runs the whole gate again, because a tag push runs no CI: `check:all`, `bun run test`
+and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all three systems. Clippy with
+the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
+steps test `runner.os`, never a runner image name, so they survive the next image move.
 
 **`CHANGELOG.md` is a reader-facing release note, not an audit log** — the commit history is the
 audit log. Keep a Changelog 1.1.0 headings, plus a house `### Internal` for changes only a
