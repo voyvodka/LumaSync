@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ScenesRow, type SceneChip } from "../ScenesRow";
@@ -39,6 +39,18 @@ describe("ScenesRow", () => {
     fireEvent.keyDown(radios[1]!, { key: "ArrowRight" });
     expect(onPick).toHaveBeenCalledWith("c");
     expect(radios[2]).toHaveFocus();
+  });
+
+  it("marks the scene that was pressed, not the one already playing when the page opens", async () => {
+    const at = (active: string) => chips.map((chip) => ({ ...chip, active: chip.id === active }));
+    const { rerender } = render(<ScenesRow scenes={at("b")} onPick={() => {}} />);
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(screen.getByTestId("scene-b")).not.toHaveAttribute("data-picked");
+
+    fireEvent.click(screen.getByTestId("scene-c"));
+    rerender(<ScenesRow scenes={at("c")} onPick={() => {}} />);
+    expect(screen.getByTestId("scene-c")).toHaveAttribute("data-picked");
+    expect(screen.getByTestId("scene-b")).not.toHaveAttribute("data-picked");
   });
 
   it("fades nothing when every chip fits", () => {
