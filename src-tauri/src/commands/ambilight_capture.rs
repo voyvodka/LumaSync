@@ -26,8 +26,8 @@ fn downscaled_dimensions(width: u32, height: u32, stride: usize) -> (u32, u32) {
     )
 }
 
-/// Once per source size, not per frame: the capture callback runs at display rate.
-#[cfg(any(target_os = "windows", test))]
+/// Once per source size, not per frame.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn downscale_log_due(
     last: &mut Option<(u32, u32)>,
     width: u32,
@@ -47,9 +47,8 @@ fn downscale_log_due(
 /// length after their own buffer-length guard, which is what makes the
 /// indexing below total.
 ///
-/// Channel-agnostic on purpose. `windows-capture` delivers BGRA and `xcap`
-/// delivers RGBA, and both paths have always taken bytes 0..3 in source
-/// order — this keeps that behaviour rather than quietly changing it.
+/// Bytes 0..3 are taken as R, G, B: `xcap` delivers RGBA, and Windows capture
+/// is asked for it (`ColorFormat::Rgba8`).
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn subsample_rgb(src: &[u8], width: usize, height: usize, stride: usize) -> Vec<[u8; 3]> {
     debug_assert_eq!(src.len(), width.saturating_mul(height).saturating_mul(4));
@@ -75,6 +74,35 @@ fn subsample_rgb(src: &[u8], width: usize, height: usize, stride: usize) -> Vec<
     }
 
     pixels_rgb
+}
+
+/// A whole native RGBA frame, tightly packed, as the reduced frame the worker
+/// reads. `logged` is the source size the reduction was last logged for.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn frame_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    logged: &mut Option<(u32, u32)>,
+) -> Result<CapturedFrame, &'static str> {
+    let expected_len = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    let raw = raw
+        .get(..expected_len)
+        .ok_or("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID")?;
+
+    let stride = downscale_stride(width, height);
+    let (out_w, out_h) = downscaled_dimensions(width, height, stride);
+    if downscale_log_due(logged, width, height, stride) {
+        log::debug!(
+            "[ambilight-capture/{}] downscale active: src={width}x{height} stride={stride} → ~{out_w}x{out_h}",
+            std::env::consts::OS,
+        );
+    }
+
+    let pixels_rgb = subsample_rgb(raw, width as usize, height as usize, stride);
+    Ok(CapturedFrame::new(out_w, out_h, pixels_rgb))
 }
 
 static NEXT_FRAME_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -111,8 +139,8 @@ impl CapturedFrame {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AmbilightCaptureError {
-    /// Surfaced when a platform's capture pipeline reports a missing frame
-    /// (e.g. macOS SCDisplay drop, Windows DXGI desktop switch). Linux's
+    /// No frame to hand out: none has arrived yet, or macOS stopped the
+    /// stream (a display gone, a permission revoked). Linux's
     /// xcap branch currently constructs only `InvalidFrame`, so the
     /// variant is forward-looking there — keep allow(dead_code)
     /// unconditional rather than a per-platform cfg matrix that drifts
@@ -152,6 +180,9 @@ pub trait AmbilightFrameSource: Send {
 pub struct LatestFrame {
     slot: Mutex<Option<Arc<CapturedFrame>>>,
     ready: Condvar,
+    /// Set once: a capture that failed does not come back, so a frame still in
+    /// flight when it did must not clear it.
+    failure: OnceLock<AmbilightCaptureError>,
 }
 
 // Only the macOS and Windows sources push frames; Linux capture is a pull source.
@@ -171,7 +202,19 @@ impl LatestFrame {
         drop(replaced);
     }
 
+    /// The capture behind this slot stopped for good; the first reason is kept.
+    pub fn fail(&self, error: AmbilightCaptureError) {
+        let _ = self.failure.set(error);
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failure.get().is_some()
+    }
+
     pub fn latest(&self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        if let Some(error) = self.failure.get() {
+            return Err(error.clone());
+        }
         self.slot
             .lock()
             .map_err(|_| {
@@ -182,12 +225,14 @@ impl LatestFrame {
     }
 
     /// Wait at most `timeout` for a frame whose `seq` is not `seen`. `true`
-    /// when there is one; the caller reads it with `capture_frame`.
+    /// when there is one; the caller reads it with `capture_frame`. A failed
+    /// capture has none, so a caller looping on this keeps waiting instead of
+    /// spinning on a frame `latest` no longer hands out.
     pub fn wait_newer(&self, seen: u64, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut slot = self.lock();
         loop {
-            if slot.as_ref().is_some_and(|frame| frame.seq != seen) {
+            if !self.failed() && slot.as_ref().is_some_and(|frame| frame.seq != seen) {
                 return true;
             }
             let now = Instant::now();
@@ -260,6 +305,28 @@ pub fn select_display_index(
     }
 
     Some(0)
+}
+
+/// The monitor a `"<name>:<x>:<y>"` display id names, where the capture API
+/// reports the same name but no position. The `:x:y` tail is dropped, so a
+/// moved or resized display still matches; one that is gone falls back as
+/// [`select_display_index`] says.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn select_named_monitor<M>(
+    monitors: Vec<M>,
+    display_id: Option<&str>,
+    describe: impl Fn(&M) -> DisplayCandidate,
+) -> Result<M, AmbilightCaptureError> {
+    let candidates: Vec<DisplayCandidate> = monitors.iter().map(describe).collect();
+    let name = display_id.map(|raw| {
+        let id = raw.trim();
+        id.rsplitn(3, ':').nth(2).unwrap_or(id)
+    });
+    select_display_index(name, &candidates)
+        .and_then(|index| monitors.into_iter().nth(index))
+        .ok_or(AmbilightCaptureError::InvalidFrame(
+            "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+        ))
 }
 
 /// 20 Hz: the Hue streaming floor, and what capture ran at before the rate
@@ -382,8 +449,8 @@ mod platform {
     };
 
     use super::{
-        select_display_index, AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
-        DisplayCandidate, LatestFrame,
+        frame_from_rgba, select_named_monitor, AmbilightCaptureError, AmbilightFrameSource,
+        CapturedFrame, DisplayCandidate, LatestFrame,
     };
 
     type SharedFrame = Arc<LatestFrame>;
@@ -393,64 +460,23 @@ mod platform {
     /// The stable id baked into `DisplayInfoPayload.id` on Windows is
     /// `"<device_name>:<x>:<y>"` where `device_name` is the OS form
     /// `\\.\DISPLAY<N>` returned by both Tauri's monitor API and
-    /// `windows-capture::Monitor::device_name`. We enumerate monitors,
-    /// reconstruct the same prefix via `device_name` (position is not
-    /// exposed on windows-capture `Monitor`; Windows guarantees
-    /// `\\.\DISPLAY<N>` uniqueness across active displays so the prefix
-    /// alone suffices), and let [`select_display_index`] pick with
-    /// primary fallback when the persisted id no longer resolves
-    /// (monitor unplugged / replugged into a different `DISPLAY<N>`
-    /// slot).
+    /// `windows-capture::Monitor::device_name`. Windows guarantees it is
+    /// unique across active displays, so it suffices without the position,
+    /// which `Monitor` does not expose.
     fn resolve_monitor(display_id: Option<&str>) -> Result<Monitor, AmbilightCaptureError> {
         let monitors = Monitor::enumerate().map_err(|_| {
             AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND")
         })?;
-        if monitors.is_empty() {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ));
-        }
-
-        let primary_device_name = Monitor::primary()
+        let primary = Monitor::primary()
             .ok()
             .and_then(|monitor| monitor.device_name().ok());
-
-        let candidates: Vec<DisplayCandidate> = monitors
-            .iter()
-            .map(|monitor| {
-                let device = monitor.device_name().unwrap_or_default();
-                let is_primary = primary_device_name
-                    .as_deref()
-                    .is_some_and(|primary| primary == device);
-                DisplayCandidate {
-                    id: device,
-                    is_primary,
-                }
-            })
-            .collect();
-
-        // Strip trailing `":x:y"` so a persisted id from `list_displays`
-        // matches the monitor's device_name after resolution / position
-        // changes.
-        let hint_device = display_id.and_then(|raw| {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return None;
+        select_named_monitor(monitors, display_id, |monitor| {
+            let id = monitor.device_name().unwrap_or_default();
+            DisplayCandidate {
+                is_primary: primary.as_deref() == Some(id.as_str()),
+                id,
             }
-            let head = trimmed.rsplitn(3, ':').nth(2).unwrap_or(trimmed);
-            Some(head.to_string())
-        });
-
-        let index = select_display_index(hint_device.as_deref(), &candidates).ok_or(
-            AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
-        )?;
-
-        monitors
-            .into_iter()
-            .nth(index)
-            .ok_or(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ))
+        })
     }
 
     pub(super) fn create_live_frame_source(
@@ -575,22 +601,8 @@ mod platform {
         logged_downscale: Option<(u32, u32)>,
     }
 
-    impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-        type Flags = SharedFrame;
-        type Error = &'static str;
-
-        fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
-            Ok(Self {
-                latest_frame: ctx.flags,
-                logged_downscale: None,
-            })
-        }
-
-        fn on_frame_arrived(
-            &mut self,
-            frame: &mut Frame,
-            _capture_control: InternalCaptureControl,
-        ) -> Result<(), Self::Error> {
+    impl WindowsLiveCaptureHandler {
+        fn publish_frame(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
             let width = frame.width();
             let height = frame.height();
             let frame_buffer = frame
@@ -605,40 +617,68 @@ mod platform {
             // case and the allocation only happens on padded frames.
             let mut nopad_scratch: Vec<u8> = Vec::new();
             let raw_pixels = frame_buffer.as_nopadding_buffer(&mut nopad_scratch);
-            let expected_len = (width as usize)
-                .saturating_mul(height as usize)
-                .saturating_mul(4);
-
-            if raw_pixels.len() < expected_len {
-                return Err("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID");
-            }
-
-            // CPU-side downscale scaffold — no GPU hint on this platform.
-            // See docs/architecture/capture-and-pipeline.md.
-            let stride = super::downscale_stride(width, height);
-            let (out_w, out_h) = super::downscaled_dimensions(width, height, stride);
-            if super::downscale_log_due(&mut self.logged_downscale, width, height, stride) {
-                log::debug!(
-                    "[ambilight-capture/windows] downscale active: src={}x{} stride={} → ~{}x{}",
-                    width,
-                    height,
-                    stride,
-                    out_w,
-                    out_h,
-                );
-            }
-
-            let pixels_rgb = super::subsample_rgb(
-                &raw_pixels[..expected_len],
-                width as usize,
-                height as usize,
-                stride,
-            );
-
-            self.latest_frame
-                .publish(CapturedFrame::new(out_w, out_h, pixels_rgb));
-
+            let frame = frame_from_rgba(raw_pixels, width, height, &mut self.logged_downscale)?;
+            self.latest_frame.publish(frame);
             Ok(())
+        }
+    }
+
+    impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
+        type Flags = SharedFrame;
+        type Error = &'static str;
+
+        fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
+            Ok(Self {
+                latest_frame: ctx.flags,
+                logged_downscale: None,
+            })
+        }
+
+        /// An `Err` ends the capture thread, and `windows-capture` hands it back
+        /// only from a join, so it is left in the slot for the worker.
+        fn on_frame_arrived(
+            &mut self,
+            frame: &mut Frame,
+            _capture_control: InternalCaptureControl,
+        ) -> Result<(), Self::Error> {
+            let published = self.publish_frame(frame);
+            if let Err(code) = published {
+                self.latest_frame
+                    .fail(AmbilightCaptureError::InvalidFrame(code));
+            }
+            published
+        }
+
+        fn on_closed(&mut self) -> Result<(), Self::Error> {
+            log::warn!("[ambilight-capture/windows] the captured display closed");
+            self.latest_frame.fail(AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+            ));
+            Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_closed_display_fails_the_frame_slot() {
+            let latest_frame = LatestFrame::new();
+            latest_frame.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
+            let mut handler = WindowsLiveCaptureHandler {
+                latest_frame: Arc::clone(&latest_frame),
+                logged_downscale: None,
+            };
+
+            handler.on_closed().expect("closing is not an error");
+
+            assert_eq!(
+                latest_frame.latest(),
+                Err(AmbilightCaptureError::InvalidFrame(
+                    "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"
+                ))
+            );
         }
     }
 }
@@ -825,7 +865,13 @@ mod platform {
         let latest_frame: SharedFrame = LatestFrame::new();
         let frame_writer = Arc::clone(&latest_frame);
 
-        let mut stream = SCStream::new(&filter, &config).map_err(start_failed)?;
+        let stopped = Arc::clone(&latest_frame);
+        let on_stop = ErrorHandler::new(move |error: SCError| {
+            log::warn!("[ambilight-capture/macos] the stream stopped: {error}");
+            stopped.fail(AmbilightCaptureError::FrameUnavailable);
+        });
+        let mut stream =
+            SCStream::new_with_delegate(&filter, &config, on_stop).map_err(start_failed)?;
 
         let registered = stream.add_output_handler(
             move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
@@ -1105,8 +1151,8 @@ mod platform {
     use xcap::Monitor;
 
     use super::{
-        select_display_index, AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
-        DisplayCandidate,
+        frame_from_rgba, select_named_monitor, AmbilightCaptureError, AmbilightFrameSource,
+        CapturedFrame, DisplayCandidate,
     };
 
     /// Resolve an `xcap::Monitor` for the requested capture display.
@@ -1114,53 +1160,15 @@ mod platform {
     /// `DisplayInfoPayload.id` on Linux is `"<name>:<x>:<y>"` where `name` is
     /// the xrandr output name (e.g. `"HDMI-1"`, `"eDP-1"`) returned by both
     /// Tauri's `available_monitors()` and `xcap::Monitor::name()` — both
-    /// resolve through libxcb/RandR so the values match. We strip the
-    /// trailing `":x:y"` and feed the prefix to [`select_display_index`]
-    /// with primary fallback for unplugged / re-routed outputs.
+    /// resolve through libxcb/RandR so the values match.
     fn resolve_monitor(display_id: Option<&str>) -> Result<Monitor, AmbilightCaptureError> {
         let monitors = Monitor::all().map_err(|_| {
             AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND")
         })?;
-        if monitors.is_empty() {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ));
-        }
-
-        let candidates: Vec<DisplayCandidate> = monitors
-            .iter()
-            .map(|monitor| {
-                let name = monitor.name().unwrap_or_default();
-                let is_primary = monitor.is_primary().unwrap_or(false);
-                DisplayCandidate {
-                    id: name,
-                    is_primary,
-                }
-            })
-            .collect();
-
-        // Strip trailing `":x:y"` so a persisted id from `list_displays`
-        // matches the bare xrandr output name after resolution / position
-        // changes.
-        let hint_name = display_id.and_then(|raw| {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            let head = trimmed.rsplitn(3, ':').nth(2).unwrap_or(trimmed);
-            Some(head.to_string())
-        });
-
-        let index = select_display_index(hint_name.as_deref(), &candidates).ok_or(
-            AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
-        )?;
-
-        monitors
-            .into_iter()
-            .nth(index)
-            .ok_or(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ))
+        select_named_monitor(monitors, display_id, |monitor| DisplayCandidate {
+            id: monitor.name().unwrap_or_default(),
+            is_primary: monitor.is_primary().unwrap_or(false),
+        })
     }
 
     pub(super) fn create_live_frame_source(
@@ -1170,7 +1178,7 @@ mod platform {
         let monitor = resolve_monitor(display_id)?;
         Ok(Box::new(LinuxFrameSource {
             monitor,
-            downscale_logged: false,
+            logged_downscale: None,
         }))
     }
 
@@ -1187,9 +1195,7 @@ mod platform {
     /// purpose — see `docs/architecture/capture-and-pipeline.md`.
     struct LinuxFrameSource {
         monitor: Monitor,
-        /// Pull mode runs ~20×/s, so Windows' per-frame downscale log would
-        /// be 20 lines a second here. One line per frame source says as much.
-        downscale_logged: bool,
+        logged_downscale: Option<(u32, u32)>,
     }
 
     impl AmbilightFrameSource for LinuxFrameSource {
@@ -1207,41 +1213,9 @@ mod platform {
                 ));
             }
 
-            let raw_pixels = image.as_raw();
-            let expected_len = (width as usize)
-                .saturating_mul(height as usize)
-                .saturating_mul(4);
-
-            if raw_pixels.len() < expected_len {
-                return Err(AmbilightCaptureError::InvalidFrame(
-                    "AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID",
-                ));
-            }
-
-            // CPU-side downscale — xcap has no output-size hint, so this is
-            // the same stride arithmetic the Windows path runs.
-            let stride = super::downscale_stride(width, height);
-            let (out_w, out_h) = super::downscaled_dimensions(width, height, stride);
-            if stride > 1 && !self.downscale_logged {
-                self.downscale_logged = true;
-                log::debug!(
-                    "[ambilight-capture/linux] downscale active: src={}x{} stride={} → ~{}x{}",
-                    width,
-                    height,
-                    stride,
-                    out_w,
-                    out_h,
-                );
-            }
-
-            let pixels_rgb = super::subsample_rgb(
-                &raw_pixels[..expected_len],
-                width as usize,
-                height as usize,
-                stride,
-            );
-
-            Ok(Arc::new(CapturedFrame::new(out_w, out_h, pixels_rgb)))
+            frame_from_rgba(image.as_raw(), width, height, &mut self.logged_downscale)
+                .map(Arc::new)
+                .map_err(AmbilightCaptureError::InvalidFrame)
         }
     }
 }
@@ -1489,8 +1463,9 @@ mod tests {
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     use super::{create_live_frame_source, AmbilightCaptureError};
     use super::{
-        downscale_log_due, downscale_stride, downscaled_dimensions, select_display_index,
-        subsample_rgb, DisplayCandidate, MAX_CAPTURE_DIM,
+        downscale_log_due, downscale_stride, downscaled_dimensions, frame_from_rgba,
+        select_display_index, select_named_monitor, subsample_rgb, DisplayCandidate,
+        MAX_CAPTURE_DIM,
     };
 
     /// Where the twin cannot be excluded it hides while capture runs, so the
@@ -1653,6 +1628,28 @@ mod tests {
         assert!(dst_w.max(dst_h) <= MAX_CAPTURE_DIM);
     }
 
+    #[test]
+    fn a_native_rgba_frame_comes_out_reduced_with_its_channels_in_order() {
+        let mut logged = None;
+        let mut raw = [10, 20, 30, 255].repeat(1280 * 720);
+        // Rows a driver appends past the picture are not part of it.
+        raw.extend_from_slice(&[99; 64]);
+
+        let frame = frame_from_rgba(&raw, 1280, 720, &mut logged).expect("frame");
+
+        assert_eq!((frame.width, frame.height), (640, 360));
+        assert_eq!(frame.pixels_rgb, vec![[10, 20, 30]; 640 * 360]);
+        assert_eq!(logged, Some((1280, 720)));
+    }
+
+    #[test]
+    fn a_buffer_shorter_than_its_frame_is_refused() {
+        assert_eq!(
+            frame_from_rgba(&[0; 15], 2, 2, &mut None),
+            Err("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID")
+        );
+    }
+
     // ------------------------------------------------------------------
     // select_display_index — display selection helper
     // ------------------------------------------------------------------
@@ -1729,6 +1726,29 @@ mod tests {
         ];
         let index = select_display_index(Some("missing"), &candidates).expect("candidate expected");
         assert_eq!(candidates[index].id, "a");
+    }
+
+    #[test]
+    fn a_named_monitor_is_found_wherever_the_display_moved_to() {
+        let pick = |id: Option<&str>| {
+            select_named_monitor(vec!["eDP-1", r"\\.\DISPLAY2"], id, |name| {
+                DisplayCandidate {
+                    id: name.to_string(),
+                    is_primary: *name == "eDP-1",
+                }
+            })
+        };
+        assert_eq!(pick(Some(r"\\.\DISPLAY2:-1920:0")), Ok(r"\\.\DISPLAY2"));
+        assert_eq!(pick(Some(r" \\.\DISPLAY2 ")), Ok(r"\\.\DISPLAY2"));
+        for unmatched in [None, Some("  "), Some("HDMI-1:0:0")] {
+            assert_eq!(pick(unmatched), Ok("eDP-1"), "{unmatched:?}");
+        }
+        assert_eq!(
+            select_named_monitor(Vec::<&str>::new(), None, |_| unreachable!()),
+            Err(super::AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"
+            ))
+        );
     }
 
     // ── Black-border detection ──────────────────────────────────────────────
