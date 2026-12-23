@@ -11,8 +11,7 @@ unset) as a real env var, and a non-forced Cargo `[env]` entry loses to any pre-
 layer covers a build path another misses. Lowering it reintroduces the v1.5.2 launch crash — see
 *Resolved* below. The macOS jobs also select the newest installed Xcode: `screencapturekit` pulls
 `apple-metal`, whose Swift bridge needs the macOS 26 SDK at compile time; its `#available` guard
-keeps the binary runnable on 12.3. (The step names still say "screencapturekit 8"; the lockfile is
-on 11.x.)
+keeps the binary runnable on 12.3.
 
 **A debug build keeps line tables for our code and no debug info for dependencies**
 (`[profile.dev]` in `src-tauri/Cargo.toml`). Full debug info was most of `target/debug`: on a clean
@@ -62,7 +61,7 @@ by hand when the disk fills; `cargo clean` remains the blunt alternative.
 
 **The Rust toolchain is pinned to an exact version** in `rust-toolchain.toml`, not `stable`. A new
 stable release brings new clippy lints, and CI runs clippy at deny level, so a floating channel turns
-an unrelated PR red on the day a release ships. Both workflows still run
+an unrelated PR red on the day a release ships. The shared Rust setup still runs
 `dtolnay/rust-toolchain` (pinned to a commit of its `stable` branch) for its environment defaults and
 then `rustup toolchain install`, which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
 to it. Bump the pin deliberately, in a PR that also fixes whatever the new clippy finds.
@@ -133,9 +132,19 @@ contexts, and its 24.04 build is still what the launch smoke and the Secret Serv
 When GitHub retires the 22.04 image the floor rises with whatever replaces it — say so in the
 release notes that ship it.
 
+**The setup the workflows share is in local composite actions**, so CI and release cannot drift
+apart: `.github/actions/setup-js` (Bun, Node, the Bun install cache) and
+`.github/actions/setup-rust` (the pinned toolchain, Xcode on macOS, the Rust cache). The Bun
+version is `packageManager` in `package.json`; the Node version is stated in `setup-js`. The Linux
+package lists stay in each workflow, because CI's and the release's differ. In a composite action a
+`run` step has to name its shell, and `shell: bash` adds `pipefail` where a workflow step's default
+does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
+candidate.
+
 **Every action is pinned to a full commit SHA, with the release it came from as a comment.** A tag
 can be moved to new code by whoever controls the action's repository; a SHA cannot. Dependabot's
-`github-actions` ecosystem reads the `# vX.Y.Z` comment and bumps both together.
+`github-actions` ecosystem reads the `# vX.Y.Z` comment and bumps both together; `/` covers only
+`.github/workflows`, so `dependabot.yml` lists `/.github/actions/*` beside it.
 `dtolnay/rust-toolchain` publishes no releases, so it is pinned to a commit of its `stable` branch
 and has to be bumped by hand. Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
@@ -295,7 +304,8 @@ expensive moment to learn it: the work is already merged.
 the orphaned-translation-key ratchet, and a tag push runs no CI, so this is the only place it can
 catch one before publication. Its Linux-only steps test `runner.os`, never a runner image name, so
 they survive the next image move. Biome lint, `typecheck:mock`, `verify:event-names`,
-`verify:mock-not-shipped`, `verify:design-tokens` and `verify:untyped-mocks` are not re-run at tag
+`verify:version-parity` (the tag gate covers most of it), `verify:mock-not-shipped`,
+`verify:design-tokens`, `verify:untyped-mocks` and `verify:chunk-budget` are not re-run at tag
 time.
 
 **`CHANGELOG.md` is a reader-facing release note, not an audit log** — the commit history is the

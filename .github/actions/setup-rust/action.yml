@@ -1,0 +1,50 @@
+name: Set up Rust
+description: The pinned Rust toolchain, the newest Xcode on macOS and the Rust build cache. Needs a checkout first.
+
+inputs:
+  shared-key:
+    description: Which Rust build cache the job reads and writes.
+    required: true
+  components:
+    description: Passed to dtolnay/rust-toolchain.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      with:
+        components: ${{ inputs.components }}
+
+    # rust-toolchain.toml pins the exact version cargo runs under; install it
+    # (with its rustfmt and clippy) up front rather than on first cargo call.
+    # release.yml also adds the macOS targets to it, so it has to exist first.
+    - name: Install pinned Rust toolchain
+      shell: bash
+      run: rustup toolchain install
+
+    # screencapturekit pulls apple-metal, whose Swift bridge needs the macOS 26
+    # SDK at compile time; its `#available` guard keeps the binary runnable on
+    # older macOS. The runner's default Xcode need not be the newest installed.
+    - name: Select Xcode 26 (macOS 26 SDK)
+      if: runner.os == 'macOS'
+      # Not `shell: bash`, which adds pipefail: an empty first `ls` would then
+      # end the script before the fallback.
+      shell: bash -e {0}
+      run: |
+        latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+        if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
+        echo "Selecting $latest"
+        sudo xcode-select -s "$latest/Contents/Developer"
+        xcodebuild -version
+        echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
+
+    - name: Rust cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: src-tauri
+        # Bump the number to force a cold rebuild.
+        prefix-key: v1.6-rust-cache
+        shared-key: ${{ inputs.shared-key }}
