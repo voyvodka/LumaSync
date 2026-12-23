@@ -1631,6 +1631,42 @@ fn the_lease_gives_back_only_what_it_opened() {
 }
 
 #[test]
+fn a_lease_stop_that_does_not_confirm_keeps_hue_listed() {
+    let rig = Rig::new(RigSetup::default());
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+
+    let result = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED_PARTIAL");
+    assert_eq!(result.outcome.stop_failed, vec![Hue]);
+    assert_eq!(result.snapshot.active_targets, vec![Hue]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["hue"])
+    );
+}
+
+#[test]
+fn a_confirmed_lease_stop_clears_an_earlier_unconfirmed_one() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Usb, Hue]);
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    let removed = apply(&rig, user(None, Some(&[Usb])));
+    assert_eq!(removed.snapshot.active_targets, vec![Usb, Hue]);
+
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+    let released = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(released.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(released.snapshot.active_targets, vec![Usb]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["usb"])
+    );
+}
+
+#[test]
 fn a_mode_started_during_a_lease_adopts_its_stream() {
     let rig = Rig::new(RigSetup::default());
     apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));

@@ -65,6 +65,28 @@ pub(super) enum Ending {
     ShuttingDown,
 }
 
+/// Every Hue stop this module makes, so its owner and whether the bridge
+/// confirmed it are recorded alike. `true` when the stop confirmed.
+pub(super) async fn stop_hue_stream(
+    state: &LightingRuntimeState,
+    driver: &dyn HueDriver,
+    trigger: HueRuntimeTriggerSource,
+    lights: HueLightsAfterStop,
+    outcome: &mut ApplyOutputsOutcome,
+) -> bool {
+    let result = driver.stop(trigger, lights).await;
+    state.outputs.set_owner(HueOwner::Nobody);
+    let confirmed = result.status.code == "HUE_STREAM_STOPPED";
+    state
+        .outputs
+        .hue_stop_unconfirmed
+        .store(!confirmed, Ordering::SeqCst);
+    if !confirmed && !outcome.stop_failed.contains(&OutputTarget::Hue) {
+        outcome.stop_failed.push(OutputTarget::Hue);
+    }
+    confirmed
+}
+
 pub(super) struct Transaction<'a, R: Runtime> {
     app: &'a AppHandle<R>,
     state: State<'a, LightingRuntimeState>,
@@ -176,17 +198,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             "[outputs] #{} stop Hue ({trigger:?}, lights: {lights:?})",
             self.ticket
         );
-        let result = self.driver.stop(trigger, lights).await;
-        self.state.outputs.set_owner(HueOwner::Nobody);
-        let confirmed = result.status.code == "HUE_STREAM_STOPPED";
-        self.state
-            .outputs
-            .hue_stop_unconfirmed
-            .store(!confirmed, Ordering::SeqCst);
-        if !confirmed && !self.outcome.stop_failed.contains(&OutputTarget::Hue) {
-            self.outcome.stop_failed.push(OutputTarget::Hue);
-        }
-        confirmed
+        stop_hue_stream(
+            &self.state,
+            self.driver.as_ref(),
+            trigger,
+            lights,
+            &mut self.outcome,
+        )
+        .await
     }
 
     /// Starts Hue and says whether it is up, or on its way up. A start left
