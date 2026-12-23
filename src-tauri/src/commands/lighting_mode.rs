@@ -8,7 +8,8 @@
 //! - `config`, `config_check`, `hydrate` — the request, its validation, and the
 //!   persisted-state fallbacks
 //! - `transition` — `apply_mode_change` and the mode commands
-//! - `runtime`, `live` — the managed state and the settings a worker re-reads
+//! - `runtime`, `strip_records`, `live` — the managed state, the strips it writes and holds, and
+//!   the settings a worker re-reads
 //! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `pacing`, `usb_output`
 //!   — the ambilight worker and what it drives
 //! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
@@ -34,6 +35,7 @@ mod runtime;
 mod sampling;
 pub(crate) mod smoothing;
 pub mod snapshot;
+mod strip_records;
 mod strip_set;
 pub mod transition;
 pub mod tuning;

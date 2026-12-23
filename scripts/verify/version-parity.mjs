@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
+import { releaseNotesProblems } from "./lib/releaseNotes.mjs";
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => readFileSync(join(repoRoot, rel), "utf8");
 
@@ -109,6 +111,12 @@ check(
     : `duplicates: ${headings.filter((h, i) => headings.indexOf(h) !== i).join(", ")}`,
 );
 
+// 1.5.5-rc.6 went out before the limits, so they start with the version after it.
+if (full !== "1.5.5-rc.6") {
+  const problems = releaseNotesProblems(changelog, full);
+  check(`the notes for ${full} are within the limits`, problems.length === 0, problems.join("\n       "));
+}
+
 report();
 process.exit(failed > 0 ? 1 : 0);
 
@@ -121,7 +129,7 @@ function report() {
   console.log("=".repeat(44));
   if (failed > 0) {
     console.log(`✖  ${failed} of ${checks.length} version checks failed.`);
-    console.log("   The four locations move in lockstep; then run `cargo check`.");
+    console.log("   The four locations move in lockstep; then run `cargo check`. Limits: lib/releaseNotes.mjs.");
   } else {
     console.log(`✔  All ${checks.length} checks passed — version parity verified.`);
   }

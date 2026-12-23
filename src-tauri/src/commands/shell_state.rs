@@ -914,13 +914,28 @@ fn window_wrote<R: Runtime>(
     }
 }
 
+/// A window's write on a blocking thread: it syncs up to two files. Awaited, so
+/// a window that sends its next write on the answer keeps its order.
+async fn write_off_the_workers<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    write: impl FnOnce(&AppHandle<R>, &ShellStateStore) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || write(&app, &app.state::<ShellStateStore>()))
+        .await
+        .unwrap_or_else(|error| {
+            Err(format!(
+                "{SHELL_STATE_WRITE_FAILED}: the write died: {error}"
+            ))
+        })
+}
+
 #[tauri::command]
 pub async fn patch_shell_state<R: Runtime>(
     app: AppHandle<R>,
-    store: State<'_, ShellStateStore>,
     patch: ShellStatePatchRequest,
 ) -> Result<ShellStateWriteResult, String> {
-    let revision = patch_as_window(&app, &store, patch)?;
+    let revision =
+        write_off_the_workers(app, move |app, store| patch_as_window(app, store, patch)).await?;
     Ok(ShellStateWriteResult {
         applied: true,
         revision,
@@ -944,15 +959,17 @@ pub(crate) fn patch_as_window<R: Runtime>(
 #[tauri::command]
 pub async fn replace_shell_state<R: Runtime>(
     app: AppHandle<R>,
-    store: State<'_, ShellStateStore>,
     request: ShellStateReplaceRequest,
 ) -> Result<ShellStateWriteResult, String> {
-    store.replace(
-        request.state,
-        request.expected_revision,
-        request.writer_id,
-        |changed, transition| window_wrote(&app, changed, transition),
-    )
+    write_off_the_workers(app, move |app, store| {
+        store.replace(
+            request.state,
+            request.expected_revision,
+            request.writer_id,
+            |changed, transition| window_wrote(app, changed, transition),
+        )
+    })
+    .await
 }
 
 #[cfg(test)]

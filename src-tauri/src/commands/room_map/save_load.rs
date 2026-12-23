@@ -13,9 +13,10 @@ use tauri_plugin_fs::FsExt;
 use super::background::{copy_background_into, BACKGROUND_DIR};
 use crate::commands::hue::credential_store::effective_hue_app_key;
 use crate::commands::hue::transport::{
-    blocking_client_for_key, read_body_blocking, send_error_text, validate_bridge_addr,
+    blocking_client_for_key, clip_errors, clip_url, read_body_blocking, send_clip_blocking,
+    validate_bridge_addr, ClipFailure,
 };
-use crate::commands::hue_http::{classify_hue_response_blocking, HueHttpFault};
+use crate::commands::hue_http::HueHttpFault;
 use crate::commands::status::CommandStatus;
 use crate::models::room_map::HueChannelPlacement;
 
@@ -195,21 +196,12 @@ fn clip_v2_errors(body: &str) -> Option<String> {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return Some(format!("Unreadable bridge response: {body}"));
     };
-    let errors = value.get("errors").and_then(Value::as_array)?;
-    if errors.is_empty() {
-        return None;
-    }
-    Some(
-        errors
-            .iter()
-            .map(|e| {
-                e.get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error")
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-    )
+    let descriptions = clip_errors(&value)?.iter().map(|e| {
+        e.get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error")
+    });
+    Some(descriptions.collect::<Vec<_>>().join("; "))
 }
 
 fn status(code: &str, message: impl Into<String>, details: Option<String>) -> CommandStatus {
@@ -231,7 +223,17 @@ fn re_pair_status(details: &str) -> CommandStatus {
 /// `AuthInvalid` is the sole re-pair trigger and a 404 is the area itself
 /// gone (deleted in the Hue app, or the id belongs to another bridge); every
 /// other fault keeps the stage's own code.
-fn fault_status(fault: HueHttpFault, code: &str, message: &str) -> CommandStatus {
+fn failure_status(failure: ClipFailure, code: &str, message: &str) -> CommandStatus {
+    let fault = match failure {
+        ClipFailure::Send(_) => {
+            return status(
+                "CHAN_WB_NETWORK_ERROR",
+                format!("Could not reach the bridge: {failure}"),
+                None,
+            )
+        }
+        ClipFailure::Refused(fault) => fault,
+    };
     match fault {
         HueHttpFault::AuthInvalid => re_pair_status("The bridge rejected the application key."),
         HueHttpFault::NotFound => status(
@@ -278,23 +280,9 @@ fn write_channel_positions(
     }
 
     let read_failed = "Could not read the entertainment area from the bridge.";
-    let response = match client
-        .get(endpoint)
-        .header("hue-application-key", app_key)
-        .send()
-    {
+    let response = match send_clip_blocking(client.get(endpoint), app_key) {
         Ok(r) => r,
-        Err(e) => {
-            return status(
-                "CHAN_WB_NETWORK_ERROR",
-                format!("Could not reach the bridge: {}", send_error_text(&e)),
-                None,
-            )
-        }
-    };
-    let response = match classify_hue_response_blocking(response) {
-        Ok(r) => r,
-        Err(fault) => return fault_status(fault, "CHAN_WB_NETWORK_ERROR", read_failed),
+        Err(failure) => return failure_status(failure, "CHAN_WB_NETWORK_ERROR", read_failed),
     };
     let body = read_body_blocking(response).unwrap_or_default();
     if let Some(errors) = clip_v2_errors(&body) {
@@ -322,26 +310,13 @@ fn write_channel_positions(
     }
 
     let rejected = "The bridge rejected the positions.";
-    let response = match client
-        .put(endpoint)
-        .header("hue-application-key", app_key)
-        .json(&merge.body)
-        .send()
-    {
+    let response = match send_clip_blocking(client.put(endpoint).json(&merge.body), app_key) {
         Ok(r) => r,
-        Err(e) => {
-            return status(
-                "CHAN_WB_NETWORK_ERROR",
-                format!("Could not reach the bridge: {}", send_error_text(&e)),
-                None,
-            )
-        }
-    };
-    let response = match classify_hue_response_blocking(response) {
-        Ok(r) => r,
-        Err(fault) => {
-            warn!("[hue-writeback] PUT rejected: {fault}");
-            return fault_status(fault, "CHAN_WB_SCHEMA_REJECTED", rejected);
+        Err(failure) => {
+            if let ClipFailure::Refused(fault) = &failure {
+                warn!("[hue-writeback] PUT rejected: {fault}");
+            }
+            return failure_status(failure, "CHAN_WB_SCHEMA_REJECTED", rejected);
         }
     };
     if let Some(errors) = clip_v2_errors(&read_body_blocking(response).unwrap_or_default()) {
@@ -404,17 +379,13 @@ fn update_hue_channel_positions_blocking(
         };
     }
 
-    // SECURITY: Validate area ID to prevent path traversal in the REST endpoint
-    if !area_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
+    let Ok(endpoint) = clip_url(&bridge_ip, "entertainment_configuration", &area_id) else {
         return CommandStatus {
             code: "HUE_AREA_INVALID".to_string(),
             message: "Invalid area ID format.".to_string(),
             details: None,
         };
-    }
+    };
 
     // An empty `username` means "resolve from the OS keychain".
     let username = effective_hue_app_key(&username);
@@ -433,23 +404,17 @@ fn update_hue_channel_positions_blocking(
         }
     };
 
-    let endpoint = format!(
-        "https://{}/clip/v2/resource/entertainment_configuration/{}",
-        bridge_ip, area_id
-    );
     write_channel_positions(&client, &endpoint, &username, &channels)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::thread::JoinHandle;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use super::*;
+    use crate::commands::hue_http::tests::{raw_reply, PlainBridge, PlainRequest, BRIDGE_403_PAGE};
     use crate::models::room_map::HueChannelHeightOrigin;
 
     const SVC_A: &str = "11111111-1111-1111-1111-111111111111";
@@ -731,104 +696,34 @@ mod tests {
     // Command path against a local stand-in for the bridge
     // -----------------------------------------------------------------------
 
-    #[derive(Debug)]
-    struct Recorded {
-        method: String,
-        body: String,
-    }
+    const AREA_PATH: &str = "/clip/v2/resource/entertainment_configuration/area-1";
 
-    struct FakeBridge {
-        endpoint: String,
-        stop: Arc<AtomicBool>,
-        seen: Arc<Mutex<Vec<Recorded>>>,
-        handle: Option<JoinHandle<()>>,
-    }
+    struct FakeBridge(PlainBridge);
 
     impl FakeBridge {
-        /// Answers the queued `(status, body)` pairs in order, one request per
-        /// connection; anything past the queue gets a 500.
+        /// Answers the queued `(status, body)` pairs in order; anything past
+        /// the queue gets a 500.
         fn start(replies: Vec<(u16, String)>) -> Self {
             Self::start_with_content_type("application/json", replies)
         }
 
-        fn start_with_content_type(
-            content_type: &'static str,
-            replies: Vec<(u16, String)>,
-        ) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.set_nonblocking(true).unwrap();
-            let endpoint = format!(
-                "http://{}/clip/v2/resource/entertainment_configuration/area-1",
-                listener.local_addr().unwrap()
-            );
-            let stop = Arc::new(AtomicBool::new(false));
-            let seen = Arc::new(Mutex::new(Vec::new()));
-            let (thread_stop, thread_seen) = (Arc::clone(&stop), Arc::clone(&seen));
-            let handle = std::thread::spawn(move || {
-                let mut replies = replies.into_iter();
-                while !thread_stop.load(Ordering::SeqCst) {
-                    let Ok((stream, _)) = listener.accept() else {
-                        std::thread::sleep(Duration::from_millis(5));
-                        continue;
-                    };
-                    stream.set_nonblocking(false).unwrap();
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    let mut request_line = String::new();
-                    reader.read_line(&mut request_line).unwrap();
-                    let mut content_length = 0usize;
-                    loop {
-                        let mut line = String::new();
-                        reader.read_line(&mut line).unwrap();
-                        if line == "\r\n" || line.is_empty() {
-                            break;
-                        }
-                        if let Some((name, value)) = line.split_once(':') {
-                            if name.eq_ignore_ascii_case("content-length") {
-                                content_length = value.trim().parse().unwrap();
-                            }
-                        }
-                    }
-                    let mut body = vec![0; content_length];
-                    reader.read_exact(&mut body).unwrap();
-                    thread_seen.lock().unwrap().push(Recorded {
-                        method: request_line
-                            .split_whitespace()
-                            .next()
-                            .unwrap_or_default()
-                            .to_string(),
-                        body: String::from_utf8(body).unwrap(),
-                    });
-                    let (status, reply) = replies.next().unwrap_or((
-                        500,
-                        r#"{"errors":[{"description":"unexpected"}]}"#.to_string(),
-                    ));
-                    let mut stream = stream;
-                    write!(
-                        stream,
-                        "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                        reply.len()
-                    )
-                    .unwrap();
-                }
-            });
-            Self {
-                endpoint,
-                stop,
-                seen,
-                handle: Some(handle),
-            }
+        fn start_with_content_type(content_type: &str, replies: Vec<(u16, String)>) -> Self {
+            Self(PlainBridge::start(|_| {
+                replies
+                    .iter()
+                    .map(|(status, body)| raw_reply(&format!("{status} X"), content_type, "", body))
+                    .collect()
+            }))
         }
 
-        fn run(mut self, placements: &[HueChannelPlacement]) -> (CommandStatus, Vec<Recorded>) {
+        fn run(self, placements: &[HueChannelPlacement]) -> (CommandStatus, Vec<PlainRequest>) {
             let client = BlockingClient::builder()
                 .timeout(Duration::from_secs(5))
                 .build()
                 .unwrap();
-            let status = write_channel_positions(&client, &self.endpoint, "app-key", placements);
-            self.stop.store(true, Ordering::SeqCst);
-            self.handle.take().unwrap().join().unwrap();
-            let seen = std::mem::take(&mut *self.seen.lock().unwrap());
-            (status, seen)
+            let endpoint = self.0.url(AREA_PATH);
+            let status = write_channel_positions(&client, &endpoint, "app-key", placements);
+            (status, self.0.finish())
         }
     }
 
@@ -935,10 +830,7 @@ mod tests {
     fn the_bridges_html_403_on_the_get_asks_for_a_re_pair() {
         let bridge = FakeBridge::start_with_content_type(
             "text/html",
-            vec![(
-                403,
-                crate::commands::hue_http::tests::BRIDGE_403_PAGE.to_string(),
-            )],
+            vec![(403, BRIDGE_403_PAGE.to_string())],
         );
         let (status, seen) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
 
@@ -1019,6 +911,20 @@ mod tests {
 
         assert_eq!(status.code, "HUE_CHANNEL_POSITIONS_UPDATED");
         assert!(status.details.unwrap().contains("Channel(s) 3"));
+    }
+
+    #[test]
+    fn an_area_id_that_is_not_a_resource_id_is_refused_before_anything_else() {
+        for bad in ["", "../light", "area-1?x=1"] {
+            let status = update_hue_channel_positions_blocking(
+                vec![placement(Some(0), 0.1, 0.1, 0.1)],
+                "192.168.1.50".to_string(),
+                // No key either, so nothing here can reach a bridge.
+                String::new(),
+                bad.to_string(),
+            );
+            assert_eq!(status.code, "HUE_AREA_INVALID", "{bad:?}");
+        }
     }
 
     #[test]

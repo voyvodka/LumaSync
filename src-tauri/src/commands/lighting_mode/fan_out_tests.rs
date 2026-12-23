@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::runtime::LightingRuntimeOwner;
+use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, StripSet};
 use super::transition::{apply_mode_change, stop_previous, ApplyRequest};
 use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
@@ -216,11 +217,14 @@ fn one_capture_feeds_both_strips_each_at_its_own_length() {
             && !recorder.to("COM-B").is_empty()
     );
     assert_eq!(
-        owner.active_ports,
+        owner.strips.held_ports(),
         vec!["COM-A".to_string(), "COM-B".to_string()]
     );
-    assert_eq!(owner.active_strips.len(), 2);
-    assert_eq!(owner.active_strips[1].color_order, LedColorOrder::Rgb);
+    assert_eq!(owner.strips.running().count(), 2);
+    assert_eq!(
+        owner.strips.running().nth(1).unwrap().color_order,
+        LedColorOrder::Rgb
+    );
     stop(&mut owner);
 }
 
@@ -237,7 +241,7 @@ fn an_effect_lights_the_mode_s_strip_alone() {
     assert_eq!(code, "EFFECT_MODE_STARTED");
     thread::sleep(Duration::from_millis(60));
     assert!(recorder.to("COM-B").is_empty());
-    assert_eq!(owner.active_ports, vec!["COM-A".to_string()]);
+    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
     stop(&mut owner);
 }
 
@@ -247,10 +251,10 @@ fn a_strip_beside_the_mode_s_that_cannot_take_a_frame_is_left_out_and_the_run_go
     let (mut owner, recorder, _) = two_strips();
     *recorder.failing.lock().unwrap() = Some("COM-B".into());
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    assert_eq!(owner.active_ports, vec!["COM-A".to_string()]);
-    assert_eq!(owner.active_strips.len(), 1);
+    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
+    assert_eq!(owner.strips.running().count(), 1);
     // Asked for, though it did not start: a retune with the same set keeps this run.
-    assert_eq!(owner.requested_extras.len(), 1);
+    assert_eq!(owner.strips.asked_beside().count(), 1);
     stop(&mut owner);
 
     // The mode's own strip failing still fails the run, as it always has.
@@ -318,7 +322,7 @@ fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
         *recorder.disconnected.lock().unwrap(),
         vec!["COM-B".to_string()]
     );
-    assert_eq!(owner.active_ports, vec!["COM-A".to_string()]);
+    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
 
     // An Off after it remembers the Solid's one strip, not the two before.
     recorder.clear();
@@ -328,8 +332,8 @@ fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
     );
     assert_eq!(
         owner
-            .ended_run
-            .iter()
+            .strips
+            .in_state(StripState::Ended)
             .map(|s| s.plan.clone())
             .collect::<Vec<_>>(),
         vec![UsbOutputPlan::Serial("COM-A".into())]
@@ -347,8 +351,8 @@ fn an_off_after_two_strips_remembers_each_with_its_own_length() {
         "LIGHTING_MODE_STOPPED"
     );
     let lengths: Vec<(UsbOutputPlan, usize)> = owner
-        .ended_run
-        .iter()
+        .strips
+        .in_state(StripState::Ended)
         .map(|s| (s.plan.clone(), s.led_count))
         .collect();
     assert_eq!(
@@ -363,7 +367,7 @@ fn an_off_after_two_strips_remembers_each_with_its_own_length() {
         apply(&mut owner, LightingModeConfig::default()),
         "LIGHTING_MODE_STOPPED"
     );
-    assert_eq!(owner.ended_run.len(), 2);
+    assert_eq!(owner.strips.in_state(StripState::Ended).count(), 2);
 }
 
 #[test]
@@ -390,12 +394,12 @@ fn the_runtime_drives_and_holds_the_strip_beside_the_mode_s() {
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let drives = |port: &str| {
         owner
-            .active_strips
-            .iter()
+            .strips
+            .running()
             .any(|s| s.plan == UsbOutputPlan::Serial(port.into()))
     };
     assert!(drives("COM-B") && drives("COM-A") && !drives("COM-C"));
-    assert!(owner.active_ports.contains(&"COM-B".to_string()));
+    assert!(owner.strips.held_ports().contains(&"COM-B"));
     stop(&mut owner);
 }
 
@@ -431,7 +435,7 @@ fn an_off_after_a_run_that_drove_nothing_blanks_no_earlier_strip() {
         "LIGHTING_MODE_STOPPED"
     );
     assert!(
-        owner.ended_run.is_empty(),
+        owner.strips.in_state(StripState::Ended).count() == 0,
         "the Off must not paint the ports the run before held"
     );
 }
@@ -455,7 +459,7 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
     assert!(last_b[5..last_b.len() - 1].iter().all(|&byte| byte == 0));
     assert!(recorder.disconnected.lock().unwrap().is_empty());
     assert_eq!(
-        owner.active_ports,
+        owner.strips.held_ports(),
         vec!["COM-A".to_string(), "COM-B".to_string()]
     );
     stop(&mut owner);
@@ -473,7 +477,7 @@ fn a_preview_scene_drives_the_mode_s_strip_alone() {
         apply_mode_change(&mut owner, scene).status.code,
         "AMBILIGHT_MODE_STARTED"
     );
-    assert_eq!(owner.active_ports, vec!["COM-A".to_string()]);
+    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
     stop(&mut owner);
 }
 
@@ -516,14 +520,18 @@ fn a_released_strip_is_blanked_at_its_own_length_while_running_and_after() {
     let ended = ambilight(30);
     {
         let state = rig.state();
-        state.lock_owner_recovered().active_strips = vec![record("COM-A", 30), record("COM-B", 24)];
+        state.lock_owner_recovered().strips = StripRecords::of(vec![
+            (record("COM-A", 30), StripState::Running),
+            (record("COM-B", 24), StripState::Running),
+        ]);
     }
     super::transition::blank_serial_port(&rig.handle(), "COM-B", &ended).unwrap();
     {
         let state = rig.state();
-        let mut owner = state.lock_owner_recovered();
-        owner.active_strips.clear();
-        owner.ended_run = vec![record("COM-A", 30), record("COM-B", 24)];
+        state.lock_owner_recovered().strips = StripRecords::of(vec![
+            (record("COM-A", 30), StripState::Ended),
+            (record("COM-B", 24), StripState::Ended),
+        ]);
     }
     super::transition::blank_serial_port(&rig.handle(), "COM-B", &ended).unwrap();
     // Not in any record: the mode's own length, as before.
@@ -552,12 +560,12 @@ fn a_port_kept_warm_keeps_its_record_through_hand_overs() {
     other.led_calibration = Some(calibration(31));
     assert_eq!(apply(&mut owner, other), "EFFECT_MODE_STARTED");
     assert_eq!(
-        owner.active_ports,
+        owner.strips.held_ports(),
         vec!["COM-A".to_string(), "COM-B".to_string()]
     );
     let held: Vec<(UsbOutputPlan, usize)> = owner
-        .held_strips
-        .iter()
+        .strips
+        .in_state(StripState::Held)
         .map(|s| (s.plan.clone(), s.led_count))
         .collect();
     assert_eq!(held, vec![(UsbOutputPlan::Serial("COM-B".into()), 20)]);

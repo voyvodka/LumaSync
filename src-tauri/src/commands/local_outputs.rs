@@ -562,7 +562,7 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
     };
     announce(app, snapshot);
 
-    if let Err(error) = let_go(app, &Left::Serial(port.to_string())).await {
+    if let Err(error) = let_go(app, &UsbOutputPlan::Serial(port.to_string())).await {
         log::warn!("[serial-disconnect] the lighting did not let go of {port}: {error}");
         if let Some(snapshot) = registry.restore_serial(previous) {
             announce(app, snapshot);
@@ -583,9 +583,6 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
     )
 }
 
-/// A local output that stopped being connected, for `let_go`.
-pub(crate) type Left = UsbOutputPlan;
-
 /// Runs after `left` stopped being connected in the registry. A mode writing to it moves onto what
 /// remains — the earliest connected output — or, with nothing left, drops `usb` as an unplug does
 /// (session only; a mode it ran alone ends as Off does). Then a strip it lit is painted black — a
@@ -593,7 +590,7 @@ pub(crate) type Left = UsbOutputPlan;
 /// off. `Err` when the lighting still writes to `left`.
 pub(crate) async fn let_go<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    left: &Left,
+    left: &UsbOutputPlan,
 ) -> Result<(), String> {
     use super::lighting_mode::outputs::{
         apply_outputs_with, power_off_left_wled, refresh_running_with, ApplyOutputsRequest,
@@ -606,8 +603,8 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     let registry = app.state::<LocalOutputRegistry>();
     let lighting = app.state::<LightingRuntimeState>();
     let drives = |lighting: &LightingRuntimeState| match left {
-        Left::Serial(port) => lighting.drives_serial(port),
-        Left::Wled(config) => lighting.drives_wled(config.ip),
+        UsbOutputPlan::Serial(port) => lighting.drives_serial(port),
+        UsbOutputPlan::Wled(config) => lighting.drives_wled(config.ip),
     };
     let drove = drives(&lighting);
     let before = lighting.snapshot.read();
@@ -640,9 +637,9 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     // is waited out): off the async runtime, as every other blank is.
     let ended = before.mode.clone();
     match left {
-        Left::Serial(port) => {
+        UsbOutputPlan::Serial(port) => {
             // Moving onto another strip already painted it black through its session. With nothing
-            // left, no apply reached `set_active_ports`, so the runtime still names this port: that
+            // left, no apply reached `release_others`, so the runtime still names this port: that
             // stale record is what tells the blank below to run.
             let blank = drove && lighting.holds_port(port);
             let port = port.clone();
@@ -668,7 +665,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
                 log::warn!("[let-go] releasing the port did not run: {error}");
             }
         }
-        Left::Wled(config) => {
+        UsbOutputPlan::Wled(config) => {
             if drove {
                 let config = *config;
                 let handle = app.clone();

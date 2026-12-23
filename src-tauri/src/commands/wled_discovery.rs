@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hue::transport::is_valid_bridge_addr;
 use super::led_sink::LedSink;
-use super::local_outputs::{self, LocalOutputRegistry};
+use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::status::CommandStatus;
 use super::wled_sink::{WledProtocol, WledSinkConfig, WledUdpSink};
 use crate::network::mdns::{self, MdnsBrowserError, MdnsWledCandidate};
@@ -315,18 +315,16 @@ fn wled_answers(ip: Ipv4Addr) -> bool {
 /// Any status counts, a 503 too: a device too busy to build `/json/info` is still powered.
 /// Only no answer at all is a miss.
 fn probe_answers(url: &str, timeout: Duration) -> bool {
-    let client = match reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            log::warn!("[wled-probe] could not build its HTTP client: {error}");
-            return false;
+    match wled_http_client() {
+        Ok(client) => client.get(url).timeout(timeout).send().is_ok(),
+        Err(status) => {
+            log::warn!(
+                "[wled-probe] could not build its HTTP client: {}",
+                status.details.unwrap_or(status.message)
+            );
+            false
         }
-    };
-    client.get(url).send().is_ok()
+    }
 }
 
 fn fetch_wled_info(ip: &str) -> Result<WledInfoResponse, CommandStatus> {
@@ -801,7 +799,7 @@ pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
         if let Some(snapshot) = registry.wled_forgotten(addr) {
             local_outputs::announce(app, snapshot);
         }
-        if let Err(error) = local_outputs::let_go(app, &local_outputs::Left::Wled(config)).await {
+        if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
             log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
             if let Some(snapshot) = registry.restore_wled(config, connected_at) {
                 local_outputs::announce(app, snapshot);

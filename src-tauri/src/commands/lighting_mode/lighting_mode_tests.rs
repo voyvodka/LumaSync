@@ -215,7 +215,7 @@ fn a_recorded_port_without_a_connection_does_not_arm_serial_output() {
     );
 
     assert_eq!(result.status.code, "DEVICE_NOT_CONNECTED");
-    assert!(owner.active_ports.is_empty());
+    assert!(owner.strips.held_ports().is_empty());
 }
 
 #[test]

@@ -290,7 +290,7 @@ pub(crate) fn parse_hue_service_info(info: ResolvedService) -> Option<MdnsBridge
         instance
             .split('-')
             .next_back()
-            .map(str::to_uppercase)
+            .map(|suffix| suffix.trim().to_uppercase())
             .filter(|s| !s.is_empty())
     })?;
 
@@ -499,18 +499,9 @@ mod tests {
     ///
     /// Instance name `"HueBridge-ABCDEF"` (no space around the dash) yields
     /// a clean last segment: `"ABCDEF._hue._tcp.local."` → trim → `"ABCDEF"`.
-    ///
-    /// Known limitation: when the instance name uses the ` - ` (space-dash-space)
-    /// separator common in Philips firmware (e.g. `"Philips Hue - ABCDEF"`),
-    /// the derived id carries a leading space (`" ABCDEF"`) because the id
-    /// fallback path does not call `.trim()` on the split segment. This
-    /// prevents dedup against cloud-discovery IDs that are trimmed. That
-    /// limitation is flagged here for future fix; this test exercises the
-    /// clean dash-only format to verify the fallback path is wired at all.
     #[test]
     fn parse_hue_service_info_no_txt_bridgeid_falls_back_to_instance_name() {
         let ip = Ipv4Addr::new(10, 0, 0, 42);
-        // Use dash-only separator to get a clean id without leading whitespace.
         let info = make_hue_service(
             "HueBridge-ABCDEF",
             "ecb5fa00abcd.local.",
@@ -533,18 +524,10 @@ mod tests {
         );
     }
 
-    /// Scenario 2 (bug documentation): space-dash-space separator leaves leading whitespace in id.
-    ///
-    /// Hue firmware commonly uses `"Philips Hue - ABCDEF"` as instance name.
-    /// After `split('-').next_back()`, the last segment is `" ABCDEF._hue._tcp.local."`.
-    /// After `trim_end_matches("._hue._tcp.local.")`, the segment is `" ABCDEF"` (leading space).
-    /// The id fallback does NOT call `.trim()`, so the returned id is `" ABCDEF"` —
-    /// which will NOT dedup against cloud-discovery's `"ABCDEF"` (no space).
-    ///
-    /// This test pins the as-is buggy behaviour so the fix (adding `.trim()` to the
-    /// id fallback in `parse_hue_service_info`) produces a deliberate diff.
+    /// Hue firmware commonly separates the suffix with ` - `; the id is the
+    /// suffix without the space.
     #[test]
-    fn parse_hue_service_info_space_dash_space_separator_leaves_leading_whitespace_in_id() {
+    fn parse_hue_service_info_space_dash_space_separator_gives_a_clean_id() {
         let ip = Ipv4Addr::new(10, 0, 0, 43);
         let info = make_hue_service(
             "Philips Hue - ABCDEF",
@@ -554,14 +537,21 @@ mod tests {
         );
 
         let candidate = parse_hue_service_info(info)
-            .expect("fallback should return Some even with leading-whitespace id");
+            .expect("should return Some when id is derivable from instance name");
 
-        // As-is: id has leading space. When this becomes "ABCDEF" (no space), update this test.
-        assert_eq!(
-            candidate.id, " ABCDEF",
-            "as-is: leading whitespace retained in id fallback — update this assertion when \
-             trim() is added to the id derivation path"
+        assert_eq!(candidate.id, "ABCDEF");
+    }
+
+    #[test]
+    fn a_blank_instance_suffix_is_not_an_id() {
+        let info = make_hue_service(
+            "Philips Hue - ",
+            "ecb5fa00abcd.local.",
+            Ipv4Addr::new(10, 0, 0, 44),
+            Vec::new(),
         );
+
+        assert_eq!(parse_hue_service_info(info), None);
     }
 
     /// Scenario 3: No IPv4 address → None.

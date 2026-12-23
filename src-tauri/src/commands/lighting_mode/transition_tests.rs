@@ -10,13 +10,11 @@ use std::time::{Duration, Instant};
 use super::live::AmbilightLiveSettings;
 use super::pacing::resolve_quality_config;
 use super::runtime::LightingRuntimeOwner;
+use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, strips_from, StripSpec};
-use super::transition::{
-    apply_mode_change, apply_mode_change_traced, set_active_ports, stop_previous, ApplyRequest,
-    Outgoing,
-};
+use super::transition::{apply_mode_change, apply_mode_change_traced, stop_previous, ApplyRequest};
 use super::tuning::solid_output_for;
-use super::usb_output::UsbOutputPlan;
+use super::usb_output::{ActiveStrip, UsbOutputPlan};
 use super::worker::start_ambilight_worker;
 use super::{
     AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
@@ -196,97 +194,6 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
         ..Default::default()
     };
     (owner, recorder)
-}
-
-// -----------------------------------------------------------------------
-// set_active_ports — release an old port's cached session only on switch
-// -----------------------------------------------------------------------
-
-fn nothing_running() -> Outgoing {
-    Outgoing {
-        mode: LightingModeConfig::default(),
-        plan: None,
-        strips: Vec::new(),
-    }
-}
-
-fn lighting(port: &str, total_leds: u16) -> Outgoing {
-    Outgoing {
-        mode: ambilight_mode_with_calibration(total_leds),
-        plan: Some(UsbOutputPlan::Serial(port.to_string())),
-        strips: Vec::new(),
-    }
-}
-
-/// The black frame `set_active_ports` paints on `COM_A` when the mode that lit it had `total_leds`.
-fn black_frame_on_release(total_leds: u16) -> Vec<u8> {
-    let (mut owner, recorder) = owner_with_recording_sender();
-    set_active_ports(&mut owner, vec!["COM_A".to_string()], &nothing_running());
-
-    set_active_ports(
-        &mut owner,
-        vec!["COM_B".to_string()],
-        &lighting("COM_A", total_leds),
-    );
-
-    let writes = recorder.writes.lock().expect("writes").clone();
-    assert_eq!(writes.len(), 1, "one black frame: {writes:?}");
-    assert_eq!(writes[0].0, "COM_A");
-    assert_eq!(recorder.disconnected_ports(), vec!["COM_A".to_string()]);
-    writes[0].1.clone()
-}
-
-// A strip the outgoing mode lit would hold its last frame; a black frame after the release would
-// reopen the port and reset the board. It is sized for the strip that was lit, not the next one.
-#[test]
-fn a_released_port_the_outgoing_mode_lit_is_blanked_through_its_session() {
-    assert!(black_frame_on_release(60).len() < black_frame_on_release(120).len());
-}
-
-#[test]
-fn a_released_port_nothing_lit_is_only_let_go() {
-    let (mut owner, recorder) = owner_with_recording_sender();
-    set_active_ports(&mut owner, vec!["COM_A".to_string()], &nothing_running());
-
-    set_active_ports(
-        &mut owner,
-        vec!["COM_B".to_string()],
-        &lighting("COM_C", 60),
-    );
-
-    assert!(recorder.writes.lock().expect("writes").is_empty());
-    assert_eq!(recorder.disconnected_ports(), vec!["COM_A".to_string()]);
-}
-
-#[test]
-fn set_active_port_preserves_same_port_but_releases_a_different_one() {
-    let (mut owner, recorder) = owner_with_recording_sender();
-
-    set_active_ports(&mut owner, vec!["COM_A".to_string()], &nothing_running());
-    assert_eq!(owner.active_ports, vec!["COM_A".to_string()]);
-    assert!(
-        recorder.disconnected_ports().is_empty(),
-        "first-ever port assignment has nothing to release"
-    );
-
-    // Same port again — a mode restart on the port already in use. The
-    // cached session must be left alone (DTR invariant).
-    set_active_ports(&mut owner, vec!["COM_A".to_string()], &nothing_running());
-    assert!(
-        recorder.disconnected_ports().is_empty(),
-        "re-assigning the SAME port must not release its cached session"
-    );
-
-    // A genuine switch — COM_A's cached session must be released so
-    // another app (e.g. the Arduino IDE) can open it, and COM_B becomes
-    // the new active port without being touched itself.
-    set_active_ports(&mut owner, vec!["COM_B".to_string()], &nothing_running());
-    assert_eq!(owner.active_ports, vec!["COM_B".to_string()]);
-    assert_eq!(
-        recorder.disconnected_ports(),
-        vec!["COM_A".to_string()],
-        "switching ports must release exactly the abandoned one"
-    );
 }
 
 /// Loopback would fail `connect_wled_sink`'s SSRF guard, but these tests
@@ -469,7 +376,7 @@ fn switching_ports_through_apply_mode_change_releases_the_old_port_only() {
 
     assert_eq!(apply(&mut owner, "COM_B").status.code, "SOLID_MODE_APPLIED");
     assert_eq!(recorder.disconnected_ports(), vec!["COM_A".to_string()]);
-    assert_eq!(owner.active_ports, vec!["COM_B".to_string()]);
+    assert_eq!(owner.strips.held_ports(), vec!["COM_B".to_string()]);
 }
 
 #[test]
@@ -542,7 +449,7 @@ fn a_preview_only_test_pattern_never_writes_to_an_unconnected_port() {
     wait_for_worker_count(0);
 
     assert_eq!(writes, 0, "a preview-only test must not open the port");
-    assert!(owner.active_ports.is_empty());
+    assert!(owner.strips.held_ports().is_empty());
 }
 
 #[test]
@@ -551,7 +458,10 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
     let mut owner = owner_with_fake_sender();
     owner = LightingRuntimeOwner {
         active_mode: ambilight_mode(),
-        active_ports: vec!["COM1".to_string()],
+        strips: StripRecords::of(vec![(
+            ActiveStrip::of_mode(UsbOutputPlan::Serial("COM1".to_string()), &ambilight_mode()),
+            StripState::Running,
+        )]),
         worker: Some(
             start_ambilight_worker(
                 owner.output_bridge.clone(),
@@ -1099,10 +1009,10 @@ fn a_retune_after_the_driven_output_moved_restarts_the_worker_on_the_new_one() {
     let result = apply_driving(&mut owner, mode.clone(), "COM-B");
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
-    assert_eq!(owner.active_ports, vec!["COM-B".to_string()]);
+    assert_eq!(owner.strips.held_ports(), vec!["COM-B".to_string()]);
     assert_eq!(
-        owner.active_usb_plan,
-        Some(UsbOutputPlan::Serial("COM-B".to_string()))
+        owner.strips.mode_plan(),
+        Some(&UsbOutputPlan::Serial("COM-B".to_string()))
     );
     let deadline = Instant::now() + Duration::from_secs(2);
     while !recorder

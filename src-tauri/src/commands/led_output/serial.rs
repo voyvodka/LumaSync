@@ -8,10 +8,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::wire::wire_duration;
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
-use crate::commands::led_calibration::wire_duration;
 
 const OUTPUT_BAUD_RATE: u32 = 115_200;
 const OUTPUT_TIMEOUT_MS: u64 = 500;
@@ -62,8 +62,8 @@ pub trait LedPacketSender: Send + Sync {
     /// Block until everything queued for `port_name` has been handled.
     #[cfg(test)]
     fn wait_idle(&self, _port_name: &str) {}
-    /// Drop the cached writer for `port_name`. Called by `set_active_port`
-    /// (lighting_mode/transition.rs) when the active port switches to a different one,
+    /// Drop the cached writer for `port_name`. Called by `StripRecords::release_others`
+    /// (lighting_mode/strip_records.rs) when the active port switches to a different one,
     /// so the abandoned port's OS handle is released instead of staying open
     /// until the app quits. Never called for a same-port overwrite — that
     /// would reopen the port and toggle DTR — see
@@ -581,7 +581,7 @@ impl LedOutputBridge {
 
     /// Drop the cached port handle for `port_name`. `SerialSink::stop` still
     /// never calls this on a same-port transition — see the rationale
-    /// comment there — but `set_active_port` (lighting_mode/transition.rs) calls it
+    /// comment there — but `set_active_ports` (lighting_mode/transition.rs) calls it
     /// when the active port switches to a different one, and a failed write
     /// still drops its dead handle on the next `SerialLedPacketSender::send`.
     pub fn disconnect_session(&self, port_name: &str) {

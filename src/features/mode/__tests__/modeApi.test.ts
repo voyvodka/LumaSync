@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HUE_COMMANDS, HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
 import { outputsResult } from "@/test/lightingRuntime";
 import { mockCommands } from "@/test/mockCommands";
+import { normalizeEffectPayload } from "@/shared/contracts/mode";
 import {
   acquireHueForTest,
   applyOutputs,
@@ -39,6 +40,15 @@ describe("modeApi wrappers", () => {
     expect(invokeMock.mock.calls[1]?.[1]).toMatchObject({
       request: { mode: { kind: "solid", solid: { r: 255, g: 1, b: 2, brightness: 0.5 } } },
     });
+  });
+
+  it("sends the effect a scene names, so Rust does not run the last one", async () => {
+    const invokeMock = mockCommands({ apply_outputs: APPLIED });
+    const effect = normalizeEffectPayload({ ...normalizeEffectPayload(undefined), brightness: 0.4 });
+
+    await applyOutputs({ mode: { kind: "effect", effect }, origin: "user" }, invokeMock);
+
+    expect(invokeMock.mock.calls[0]?.[1]).toMatchObject({ request: { mode: { kind: "effect", effect } } });
   });
 
   it("sends a target change without a mode", async () => {

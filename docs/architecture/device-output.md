@@ -41,7 +41,7 @@ so adding a chip touches all three, and a half-done edit fails CI instead of a u
 **Serial link is 115200 baud, 8N1 — and on a long strip that, not the software, is the frame-rate
 ceiling.** 11 520 bytes/s against a `6 + N × bpp` frame
 ([`serial-protocol.md`](serial-protocol.md) §1.2) gives `link_max_fps` in
-`led_calibration.rs`: 23 fps at 164 LEDs in GRB, 17 fps in RGBW. The pacer already clamps to it and
+`led_output/wire.rs`: 23 fps at 164 LEDs in GRB, 17 fps in RGBW. The pacer already clamps to it and
 telemetry already reports it through `linkConstrained` and `linkMaxFps`. Read that number as "the
 link is full", not as a pipeline shortfall — it has been misread as one, and the fixes that follow
 from the misreading (splitting the frame across two channels) aim at a bottleneck that is not
@@ -90,8 +90,8 @@ driven as it always was); a saved strip that matches no connected output is left
 `NotConnected`, and a second one on a port already taken as `DuplicateTransport`. The mode is for
 one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
 setting with no strip named applies to — when it is connected, else the earliest connected, so a
-setup whose primary is unplugged still lights the strip that is there. `plan_args` is that strip's
-channel arguments. Before, the earliest connected took the mode whatever was saved, and with two
+setup whose primary is unplugged still lights the strip that is there. `primary()` is that strip's
+output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. An Ambilight run also drives the
 strips `fan_out` lets beside it: saved, enabled, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`Disabled`, `NoLayout`,
@@ -99,11 +99,12 @@ like the mode's own — checked in that order and named when one is left out (`D
 from its own saved layout, profile, chip and colour order, and the one top-level colour correction;
 a strip's own copy of the correction is not read yet. An effect, a test pattern, a preview scene and
 a latency run stay on the mode's strip alone, an effect until its engine draws per strip, and a WLED
-device beside another waits until it can be switched off when let go. A caller that names its own
-output (`for_plan`: a stop, a test calling the transition directly) gets that output alone. The
-runtime owner keeps what each run actually started (`active_strips`, `active_ports`), not what it
-asked for: a strip beside the mode's that would not open or take its first frame is left out with a
-warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
+device beside another waits until it can be switched off when let go. The
+runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) that says what became
+of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
+it, for an Off to paint black), held (painted black, its session kept warm) or idle (only its session
+is left). What a run drives is what started, not what was asked for: a strip beside the mode's that
+would not open or take its first frame is left out with a warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
 the worker only when the next apply would ask for the same strips beside it, in the same order. A strip
 that was asked for but dropped at start therefore stays out through a plain refresh — a reconnect of
 the same port included — until the strip or the mode changes; toggling the mode brings it back. A run
@@ -140,7 +141,7 @@ the same way: if the running mode wrote to what left, it re-applies onto the ear
 worker never keeps writing to one that left); with nothing left it drops `usb` as an unplug does. A
 strip it lit is then painted black and a WLED device it lit switched off — a black frame alone lasts
 only until the device leaves realtime mode and goes back to its own effect. Moving from one strip to
-another paints the old one black inside `set_active_port`, through its still-cached session and
+another paints the old one black inside `set_active_ports`, through its still-cached session and
 sized by the outgoing mode: after the release a black frame would reopen the port, and the reopen
 resets the board. A leave the lighting refuses (it still writes there afterwards) is put back in its
 old place in the order. An unplug moves the mode only when another output remains; with none left the
@@ -197,7 +198,8 @@ fault, not the app's close discipline, so the answer is the code, not a workarou
 
 **Every sink goes through the `LedSink` trait.** Serial and WLED differ in transport, not in what
 they are asked to do. New output types implement the trait rather than branching at the call site,
-and add a variant to `UsbOutputPlan` / `ActiveUsbSink` (`lighting_mode/usb_output.rs`) with their
+and add a variant to `UsbOutputPlan` (`local_outputs.rs`) and `ActiveUsbSink`
+(`lighting_mode/usb_output.rs`) with their
 own config interface in `device.ts` beside `WledUdpSinkConfig`. One sink per output channel; Hue
 and the local sink are separate channels fed by the same capture worker, and run together. There is
 deliberately no generic TypeScript sink union: `SinkRef` claimed to be one, no command ever accepted
@@ -229,10 +231,14 @@ realtime a pass. `test_wled_bridge` (`wled_discovery.rs`) now fails closed with
 true — otherwise `WLED_TEST_SENT_UNCONFIRMED`. Its timing is `sendLatencyMs`, host-side send time;
 it is deliberately not called a round trip.
 
-**A WLED device is found by the IP the user types, never by browsing.** `discover_wled_devices`
-probes that one address over HTTP `/json/info`; there is no WLED mDNS browse yet. When one is
-added it attaches to the shared registry in `network/mdns.rs` — a second mDNS daemon in the process
-makes one responder silently miss replies on macOS.
+**A WLED device is found by an mDNS browse or by the IP the user types.** `browse_wled_devices`
+(`wled_discovery.rs`) listens for `_wled._tcp` adverts for 2.5 s and asks each advertised device for
+`/json/info`: at most 32 devices, and only at a local network address, since anything on the LAN can
+advertise and naming a public address would have the app fetch from it unasked. It attaches to the
+shared registry in `network/mdns.rs`, as the Hue browse does — a second mDNS daemon in the process
+makes one responder silently miss replies on macOS. `discover_wled_devices` probes the one address
+typed, for a network that drops multicast. A browse that could not run is logged, not shown: the
+address row is always there.
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after the
@@ -288,8 +294,8 @@ indefinitely. A WLED device held the last frame until it left realtime mode (the
 for 2 s; DDP uses the device's own timeout), then went back to its own effect or preset — lit.
 Now, once the mode has stopped, `blank_usb_after_off` sends one all-black frame to every strip the
 run drove through the same Solid path (`SolidUsbOutput::blank`), each from the record the run left
-(`ended_run`), so its own profile, chip type, colour order and length apply and its cached serial
-session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
+(the `Ended` strips of `StripRecords`), so its own profile, chip type, colour order and length apply
+and its cached serial session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
 blanked the same way from its record; a Solid after a run of several strips blanks and releases the
 ones beside its own. Black pixels at full brightness rather
 than a zero brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as
@@ -335,7 +341,7 @@ address.
 
 ## Gotchas
 
-- **Opening a serial port toggles DTR, which resets many boards.** Reconnecting on every mode change makes an Arduino-class controller reboot each time, so a cached session is deliberately preserved across mode changes — the log line `cached serial session preserved to avoid DTR-reset cycle` is that working as intended, not a leak. That preservation is scoped to the *same* port only: `set_active_port` (`lighting_mode/transition.rs`) releases the previous port's cached session via `output_bridge.disconnect_session` the moment the active port actually changes, so switching away from a port does not hold its OS handle open until the app quits. Driving several strips at once (the worker fan-out after `LocalOutputRegistry`) must carry this same release-on-switch rule, not just the DTR-preserving cache.
+- **Opening a serial port toggles DTR, which resets many boards.** Reconnecting on every mode change makes an Arduino-class controller reboot each time, so a cached session is deliberately preserved across mode changes — the log line `cached serial session preserved to avoid DTR-reset cycle` is that working as intended, not a leak. That preservation is scoped to the *same* port only: `set_active_ports` (`lighting_mode/transition.rs`) takes the ports the next run holds, several when strips run side by side, and releases via `output_bridge.disconnect_session` each previous port that is not among them, so switching away from a port does not hold its OS handle open until the app quits.
 - **The output path settles too, because connect drops its handle.** `connect_serial_port` opens, waits `BOOTLOADER_SETTLE_DELAY_MS`, PINGs on that same handle (`serial-protocol.md` §1.5), and drops it (`drop(handle)` in `connect_serial_port_blocking`). So the first frame reopens the port through `SerialLedPacketSender`'s factory, which is a *second* DTR assert and a second auto-reset; the session cache above only protects frame 2 onward. Frame 1 is the one the user is watching, so the same settle runs after any newly opened output handle — once per session, never per frame; per frame it would put the capture-to-output path forty times over budget. The open stays on the caller, so a port that will not open still fails that send with `LED_OUTPUT_PORT_OPEN_FAILED`, but the settle is the writer's: the session's `ready_at` holds its first byte back, and the caller returns at once. It used to be a `sleep` run by the caller under the sessions lock, which froze every other port's sends for 2 s while one opened — fatal with more than one strip — and charged the worker's first frame 2 s of send cost. Frames queued meanwhile collapse into the latest-wins slot; `send_and_wait` starts its time budget at `ready_at`; dropping the session cuts the wait short and lets the port go at once. Two consequences to read a report against: the worker's first frame now costs microseconds, so the quality controller starts at its base interval instead of seeding its average with 2 s and throttling the first frames; and the open itself is still on the caller, but no longer under the sessions lock: the caller marks the port as opening, lets go, opens, and takes the lock back to file the writer (`ensure_open` in `led_output/serial.rs`). A CH340 or FTDI open takes over 100 ms, and with two strips the other port's frames used to wait behind it on every reconnect; now only callers for the same port wait, on a condvar, and they share the one open. A disconnect that lands mid-open is remembered, and what the open returns is closed instead of filed. Latest-wins also means two `send_and_wait` calls on one port inside one settle both resolve `Ok` with only the second packet written; mode transitions stop the previous output before a Solid write, so nothing issues two today.
 - **macOS phantom serial endpoints accept `open()` and `write()` and go nowhere.** `/dev/cu.Bluetooth-Incoming-Port` and similar route to nothing — every frame "succeeds" at 20 Hz while the strip stays dark, which a user reads as a crash. This is why the allowlist rejects up front instead of trying and failing.
 - **A failed connect must not leave its port name in the connection status.** `SerialConnectionStatus.portName` is the port that was opened, and is `null` whenever `connected` is false. The refused name goes in `status.details` (`port="…"`). It used to be echoed back, and that did two kinds of damage. `apply_mode_change` (`lighting_mode/transition.rs`) planned USB output from `port_name` even while `connected` was false, so the next Solid or Ambilight start opened and wrote to a port that had just been refused `PORT_UNSUPPORTED`, which bypassed the allowlist. It also fed the room map's connection read, so it showed a refused or unplugged port as ONLINE. `failed_connect_status` in `device_connection.rs` builds every failure status and has no way to set a port name, and `apply_mode_change` now requires `connected` as well, so neither side alone can reopen the hole. The LED test pattern needed the second guard most: with no output available it sends `targets: []`, which the legacy rule reads as "USB required", and a test skips the USB gate — so only the plan stood between a stale name and the worker.
@@ -347,7 +353,7 @@ address.
 - **Adalight carries no brightness, so the host scales the pixels.** Third-party Adalight firmware has no brightness input, so the Adalight encoder multiplies the corrected pixels by brightness, the same way `CorrectedWledSink` does. Only LumaSync v1 frames carry a brightness byte. The slider used to do nothing under Adalight.
 - **An absent `firmwareProfile` is LumaSync v1, and nothing detects otherwise.** The `FIRMWARE_PROFILE` JSDoc in `device.ts` describes an auto-detect (v1 when the handshake answers, else Adalight) that is not implemented: the picker is the only writer, and Rust resolves an absent value with `unwrap_or_default()`. A stock Adalight sketch stays dark until the user switches profile, which is why LumaSync is never described as plainly "Adalight-compatible".
 - **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the 115 200-baud budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
-- **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds one drops the other (`stripWrites.ts`).** `LocalOutputRegistry` drives one local output at a time, and the user's own connect lets the other go. If both were persisted, both boot paths would fire and both would connect — the WLED restore first, the serial reconnect 2 s later (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Keeping one of them in the persisted state is what keeps the restore honest; there is no separate "which family is active" flag to drift.
+- **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds one drops the other (`stripWrites.ts`).** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above), and the user's own connect lets the other go. If both were persisted, both boot paths would fire and both would connect — the WLED restore first, the serial reconnect 2 s later (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Keeping one of them in the persisted state is what keeps the restore honest; there is no separate "which family is active" flag to drift.
 - **A WLED restore probes before it connects, because `connect_wled_sink` cannot fail for an absent device.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind restore reports `WLED_CONNECT_OK` for a device that is powered off. `restoreWledSink` runs `discover_wled_devices` (an HTTP `/json/info` probe) first and only registers the sink once the device has answered. `test_wled_bridge` would prove reachability too, but it sends a red-ramp frame — not something to do to someone's lights at every launch.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/room_map/hue_zone.rs` maps zones onto Hue channels — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.
 - **Every connection controller follows one registry, so a pair in one mount is never invisible to the others.** `useDeviceConnection` is instantiated separately per caller, each with its own controller; before a shared source, a pair completed in `DevicesPage.tsx` left the Lights surface believing USB was still offline until a WebView reload. The controllers now take the connected port from the local-output store (`registryFollower.ts`), which Rust's announcements keep current, so nothing has to be broadcast between them. `connectionEvents.ts` is left carrying what a connect *meant* — the user's own pair (the LED Setup nudge) and a boot reconnect that found the saved port unusable. The store shares *state* only, not the *work* each mount does to get there.

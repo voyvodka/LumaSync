@@ -9,68 +9,31 @@
 //!   credential validation
 //! - `readiness` — Entertainment Area listing and stream-readiness gating
 
-// `#[path]` is explicit (not relying on the `hue_onboarding/` directory
-// convention) because `tests/hue_onboarding_tdd.rs` mounts this very file at
-// a different logical module path via its own `#[path]`; an implicit lookup
-// would search relative to that mount point instead of this file's own
-// directory, and fail to find these submodules there.
-#[path = "hue_onboarding/discovery.rs"]
 mod discovery;
-#[path = "hue_onboarding/pairing.rs"]
 mod pairing;
-#[path = "hue_onboarding/readiness.rs"]
 mod readiness;
 
-// Production commands + DTOs: registered in lib.rs, or consumed by other
-// production modules (health.rs, hue_driver.rs, commands.rs, reconnect.rs,
-// area_cache.rs, sender/channels.rs). `#[allow(unused_imports)]`: the
-// standalone `tests/hue_onboarding_tdd.rs` integration binary mounts this
-// file alone via `#[path]` and never touches these — it only exercises the
-// pure parsers below — so that one compilation sees every name here as dead.
-#[allow(unused_imports)]
 pub use discovery::{discover_hue_bridges, verify_hue_bridge_ip};
-#[allow(unused_imports)]
 pub use pairing::{
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials,
     HueValidateCredentialsResponse,
 };
-#[allow(unused_imports)]
 pub use readiness::{
     check_hue_stream_readiness, list_hue_entertainment_areas, HueEntertainmentArea,
     HueStreamReadiness, HueStreamReadinessResponse,
 };
-#[allow(unused_imports)]
 pub(crate) use readiness::{
-    check_hue_stream_readiness_with_freshness, clear_own_stream, ActiveStreamerView, AreaListError,
+    check_hue_stream_readiness_with_freshness, ActiveStreamerView, AreaListError,
     ACTIVE_STREAMER_REASON,
 };
 
-// Test-only surface, reachable only through this facade because
-// `discovery`/`pairing`/`readiness` are private modules.
-//
-// - `tests/hue_onboarding_tdd.rs` needs the five pure parsers below: it
-//   mounts this file standalone via its own `#[path]` and never sees the
-//   rest of the crate.
-// - `hue/transport/onboarding_tests.rs`, a unit test that lives inside this
-//   crate, needs the three network-facing halves instead.
-//
-// Neither consumer needs the other's half, so each `#[allow(unused_imports)]`
-// covers exactly one of `cargo test`'s two test binaries for this crate.
+// For tests elsewhere in `hue/`: the modules above are private.
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(crate) use discovery::verify_bridge_at;
 #[cfg(test)]
-#[allow(unused_imports)]
-pub use discovery::{parse_discovery_payload, verify_hue_bridge_ip_input};
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(crate) use pairing::{pair_bridge_at, validate_app_key_at};
 #[cfg(test)]
-#[allow(unused_imports)]
-pub use pairing::{parse_bridge_resource_payload, parse_pairing_payload};
-#[cfg(test)]
-#[allow(unused_imports)]
-pub use readiness::parse_area_list_payload;
+pub(crate) use readiness::clear_own_stream;
 
 /// `details` for the "nothing resolved" arms. The reused
 /// `AUTH_INVALID_RE_PAIR_REQUIRED` message asserts the bridge returned a 403,
@@ -153,13 +116,10 @@ where
 }
 
 #[cfg(test)]
-#[path = "hue_onboarding/discovery_tests.rs"]
 mod discovery_tests;
 
 #[cfg(test)]
-#[path = "hue_onboarding/pairing_tests.rs"]
 mod pairing_tests;
 
 #[cfg(test)]
-#[path = "hue_onboarding/readiness_tests.rs"]
 mod readiness_tests;

@@ -249,7 +249,7 @@ can match whole, so each platform keys on the part it can see. Windows keys on t
 no name, so rearranging displays in System Settings breaks it. That origin is in points on both
 sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scale while
 `SCDisplay.frame()` reports points, so `list_displays` divides it back (`logical_origin`,
-`calibration.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
+`displays.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
 silently got the primary. Keying on `CGDirectDisplayID` instead would survive a rearrangement, but
 changes the contract shape. All three then go through
 `select_display_index`: the exact id, else the primary, else the first display. The fallback is

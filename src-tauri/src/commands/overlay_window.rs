@@ -1,6 +1,7 @@
-//! Display enumeration and the transparent click-through calibration overlay
-//! window. Test patterns live in `lighting_mode::start_led_test_pattern` —
-//! this module deliberately has no output path of its own.
+//! The transparent click-through overlay windows: the builder and placement the
+//! LED preview shares, and the calibration overlay's commands. Test patterns
+//! live in `lighting_mode::start_led_test_pattern` — this module deliberately
+//! has no output path of its own.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -9,30 +10,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, Position, Runtime, Size, State, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position,
+    Runtime, Size, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use crate::commands::displays::{list_displays, DisplayInfoPayload};
 use crate::commands::main_thread::on_main;
-
-/// What `list_displays` answers in a test: `MockRuntime` panics on the monitor list.
-#[cfg(test)]
-pub(crate) struct TestDisplays(pub(crate) Vec<DisplayInfoPayload>);
-
-/// Metadata for one enumerated display, used to size and position the
-/// calibration and LED-twin overlay windows.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DisplayInfoPayload {
-    pub id: String,
-    pub label: String,
-    pub width: u32,
-    pub height: u32,
-    pub x: i32,
-    pub y: i32,
-    pub scale_factor: f64,
-    pub is_primary: bool,
-}
 
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +112,51 @@ fn close_overlay_window<R: Runtime>(app: &AppHandle<R>, window_label: &str) -> R
     Ok(())
 }
 
+/// Where a window covering `display` goes, in the unit its platform places by.
+///
+/// Windows converts a logical position with the scale of the monitor the
+/// window is on *now*, so a window sent to a display of another scale lands
+/// off by their ratio. The monitor's own physical numbers need no conversion.
+/// macOS places in points, which the target's scale gives; the window's own
+/// scale is unreliable there until it has moved.
+fn frame_on_display(display: &DisplayInfoPayload, places_physically: bool) -> (Position, Size) {
+    if places_physically {
+        return (
+            PhysicalPosition::new(display.x, display.y).into(),
+            PhysicalSize::new(display.width.max(1), display.height.max(1)).into(),
+        );
+    }
+    let scale = if display.scale_factor.is_finite() && display.scale_factor > 0.0 {
+        display.scale_factor
+    } else {
+        1.0
+    };
+    (
+        LogicalPosition::new(f64::from(display.x) / scale, f64::from(display.y) / scale).into(),
+        LogicalSize::new(
+            f64::from(display.width) / scale,
+            f64::from(display.height) / scale,
+        )
+        .into(),
+    )
+}
+
+/// Moves `window` onto `display` and sizes it to fill it, whether it was just
+/// built or kept from an earlier session.
+pub(crate) fn place_on_display<R: Runtime>(
+    window: &WebviewWindow<R>,
+    display: &DisplayInfoPayload,
+) -> Result<(), String> {
+    let (position, size) = frame_on_display(display, cfg!(target_os = "windows"));
+    // The position first: it moves the window into the display's DPI context.
+    window
+        .set_position(position)
+        .map_err(|error| format!("OVERLAY_WINDOW_POSITION_FAILED: {error}"))?;
+    window
+        .set_size(size)
+        .map_err(|error| format!("OVERLAY_WINDOW_SIZE_FAILED: {error}"))
+}
+
 /// Build a transparent, click-through, always-on-top overlay window sized and
 /// positioned to fill `target_display`. Extracted from `open_overlay_window`
 /// so the LED-twin overlay can reuse the exact window recipe (transparent
@@ -144,7 +172,7 @@ pub fn build_transparent_overlay<R: Runtime>(
     target_display: &DisplayInfoPayload,
     init_script: Option<&str>,
     visible: bool,
-) -> Result<tauri::WebviewWindow<R>, String> {
+) -> Result<WebviewWindow<R>, String> {
     let mut builder = WebviewWindowBuilder::new(app, window_label, url)
         .title(title)
         .decorations(false)
@@ -171,33 +199,7 @@ pub fn build_transparent_overlay<R: Runtime>(
         .build()
         .map_err(|error| format!("OVERLAY_WINDOW_OPEN_FAILED: {error}"))?;
 
-    // The display's known scale factor is used for logical coordinate
-    // conversion. window.scale_factor() is unreliable immediately after
-    // build() because the window may not have moved to the target monitor's
-    // DPI context yet. Both platform branches used identical math, so this is
-    // a single unified path now.
-    let safe_scale = if target_display.scale_factor.is_finite() && target_display.scale_factor > 0.0
-    {
-        target_display.scale_factor
-    } else {
-        1.0
-    };
-    let logical_x = f64::from(target_display.x) / safe_scale;
-    let logical_y = f64::from(target_display.y) / safe_scale;
-    let logical_width = f64::from(target_display.width) / safe_scale;
-    let logical_height = f64::from(target_display.height) / safe_scale;
-
-    window
-        .set_position(Position::Logical(LogicalPosition::new(
-            logical_x, logical_y,
-        )))
-        .map_err(|error| format!("OVERLAY_WINDOW_POSITION_FAILED: {error}"))?;
-    window
-        .set_size(Size::Logical(LogicalSize::new(
-            logical_width,
-            logical_height,
-        )))
-        .map_err(|error| format!("OVERLAY_WINDOW_SIZE_FAILED: {error}"))?;
+    place_on_display(&window, target_display)?;
     window
         .set_ignore_cursor_events(true)
         .map_err(|error| format!("OVERLAY_WINDOW_CLICKTHROUGH_FAILED: {error}"))?;
@@ -596,98 +598,6 @@ fn apply_overlay_open_transition(
     }
 }
 
-/// List every enumerated display for the frontend's display picker. Falls
-/// back to a single placeholder entry when the OS reports no monitors.
-/// The display origin in LOGICAL units, which is what the id is keyed on.
-///
-/// This is load-bearing on macOS. `tao` builds `Monitor::position()` by
-/// multiplying `CGDisplayBounds`' origin — which CoreGraphics reports in
-/// points — by that display's own backing scale factor. The macOS capture path
-/// matches the id against `SCDisplay::frame().origin()`, still in points. Key
-/// the id on the physical value and the two agree only when the scale factor
-/// is 1.0 or the origin is (0, 0), so a HiDPI panel anywhere but the top-left
-/// never matches its own candidate and `select_display_index` falls through to
-/// the primary: the picker looks correct and the wrong screen is captured,
-/// with no coded reason to go on.
-///
-/// Windows and Linux key on the device-name prefix and discard the coordinates
-/// entirely, so this only puts the macOS comparison back on one unit.
-fn logical_origin(x: i32, y: i32, scale_factor: f64) -> (i32, i32) {
-    // A zero or negative factor would be nonsense from the platform; treat it
-    // as 1.0 rather than dividing by it.
-    let factor = if scale_factor > 0.0 {
-        scale_factor
-    } else {
-        1.0
-    };
-    (
-        (f64::from(x) / factor).round() as i32,
-        (f64::from(y) / factor).round() as i32,
-    )
-}
-
-#[tauri::command]
-pub fn list_displays<R: Runtime>(app: AppHandle<R>) -> Result<Vec<DisplayInfoPayload>, String> {
-    #[cfg(test)]
-    if let Some(displays) = app.try_state::<TestDisplays>() {
-        return Ok(displays.0.clone());
-    }
-    let monitors = app
-        .available_monitors()
-        .map_err(|error| format!("DISPLAY_LIST_FAILED: {error}"))?;
-
-    if monitors.is_empty() {
-        return Ok(vec![DisplayInfoPayload {
-            id: "primary".to_string(),
-            label: "Primary Display".to_string(),
-            width: 0,
-            height: 0,
-            x: 0,
-            y: 0,
-            scale_factor: 1.0,
-            is_primary: true,
-        }]);
-    }
-
-    let primary_name = app
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .and_then(|monitor| monitor.name().cloned());
-
-    let displays = monitors
-        .into_iter()
-        .enumerate()
-        .map(|(index, monitor)| {
-            let name = monitor
-                .name()
-                .cloned()
-                .unwrap_or_else(|| format!("Display {}", index + 1));
-            let position = monitor.position();
-            let size = monitor.size();
-            let scale_factor = monitor.scale_factor();
-
-            let (logical_x, logical_y) = logical_origin(position.x, position.y, scale_factor);
-            let is_primary = primary_name
-                .as_ref()
-                .is_some_and(|primary| primary == &name);
-
-            DisplayInfoPayload {
-                id: format!("{}:{}:{}", name, logical_x, logical_y),
-                label: name,
-                width: size.width,
-                height: size.height,
-                x: position.x,
-                y: position.y,
-                scale_factor,
-                is_primary,
-            }
-        })
-        .collect();
-
-    Ok(displays)
-}
-
 /// Open (or move) the calibration overlay onto the requested display,
 /// closing any previously open overlay first.
 ///
@@ -804,46 +714,30 @@ pub(crate) fn open_display_overlay_now<R: Runtime>(
     ))
 }
 
+/// Close the calibration overlay, whichever display it is on.
+///
+/// There is only ever one, and `display_id` need not name its display: an open
+/// for a display that is gone lands on another one, and the caller keeps the
+/// id it asked for. So the id is only logged, never a condition for closing.
 #[tauri::command]
 pub fn close_display_overlay<R: Runtime>(
     app: AppHandle<R>,
     overlay_state: State<'_, OverlayState>,
     display_id: String,
 ) -> Result<DisplayOverlayCommandResult, String> {
-    let mut runtime = overlay_state
-        .runtime
-        .lock()
-        .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?;
-
-    if runtime.active_display_id.as_deref() == Some(display_id.as_str())
-        || runtime.active_overlay_label.is_some()
-    {
-        if let Some(active_overlay_label) = runtime.active_overlay_label.as_ref() {
-            close_overlay_window(&app, active_overlay_label.as_str())?;
-        }
-
-        runtime.active_display_id = None;
-        runtime.active_overlay_label = None;
-    }
-
+    log::debug!("[overlay] close requested for display {display_id}");
+    close_any_display_overlay(&app, &overlay_state)?;
     Ok(overlay_result("OVERLAY_CLOSED", "Display overlay closed."))
 }
 
-/// Close whichever calibration overlay is open, on whatever display.
-///
-/// `close_display_overlay` takes a display id because its callers know one.
-/// The tray rescue does not, and must not have to ask the frontend for it —
-/// see `close_all_overlays` in `lib.rs` for why that path stays in the backend.
+/// `close_display_overlay` for the tray rescue, which must not have to ask the
+/// frontend for a display id — see `close_all_overlays` in `lib.rs` for why
+/// that path stays in the backend.
 pub(crate) fn close_any_display_overlay<R: Runtime>(
     app: &AppHandle<R>,
     overlay_state: &OverlayState,
 ) -> Result<(), String> {
-    let mut runtime = overlay_state
-        .runtime
-        .lock()
-        .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?;
-
-    apply_overlay_close_all_transition(&mut runtime, |label| close_overlay_window(app, label))
+    close_active_overlay(overlay_state, |label| close_overlay_window(app, label))
 }
 
 /// Clear the bookkeeping whether or not the destroy worked, then report the
@@ -851,19 +745,27 @@ pub(crate) fn close_any_display_overlay<R: Runtime>(
 /// closed makes the *next* open refuse as well, which turns one stuck overlay
 /// into a permanently unusable surface — and the rescue exists precisely for
 /// the case where things are already going wrong.
-fn apply_overlay_close_all_transition(
-    runtime: &mut OverlayRuntimeState,
+///
+/// `close` runs with the lock released, as `open_display_overlay`'s window
+/// calls do.
+fn close_active_overlay(
+    overlay_state: &OverlayState,
     close: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let close_result = match runtime.active_overlay_label.as_deref() {
-        Some(label) => close(label),
-        None => Ok(()),
+    let runtime = std::mem::take(
+        &mut *overlay_state
+            .runtime
+            .lock()
+            .map_err(|error| format!("OVERLAY_STATE_LOCK_FAILED: {error}"))?,
+    );
+    let Some(label) = runtime.active_overlay_label else {
+        return Ok(());
     };
-
-    runtime.active_display_id = None;
-    runtime.active_overlay_label = None;
-
-    close_result
+    log::debug!(
+        "[overlay] closing {label} on display {:?}",
+        runtime.active_display_id
+    );
+    close(&label)
 }
 
 /// Push an updated preview payload into the currently open calibration
@@ -925,41 +827,65 @@ mod tests {
 
     use std::cell::RefCell;
 
-    use tauri::WebviewUrl;
+    use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, WebviewUrl};
 
     use super::{
-        apply_overlay_close_all_transition, apply_overlay_open_transition,
-        build_overlay_webview_url, logical_origin, run_overlay_open_transition, OverlayOpenOutcome,
-        OverlayRuntimeState,
+        apply_overlay_open_transition, build_overlay_webview_url, close_active_overlay,
+        frame_on_display, run_overlay_open_transition, DisplayInfoPayload, OverlayOpenOutcome,
+        OverlayRuntimeState, OverlayState,
     };
 
-    /// The case that shipped broken: a Retina panel anywhere but the top-left.
-    ///
-    /// `tao` reports (-3024, 0) for a scale-2.0 display whose CoreGraphics
-    /// origin is (-1512, 0). ScreenCaptureKit reports the origin. Keying the
-    /// id on the former never matched, and the capture silently fell back to
-    /// the primary display.
-    #[test]
-    fn logical_origin_recovers_the_points_value_a_hidpi_display_reports() {
-        assert_eq!(logical_origin(-3024, 0, 2.0), (-1512, 0));
-        assert_eq!(logical_origin(3840, 1080, 2.0), (1920, 540));
+    fn display(x: i32, y: i32, width: u32, height: u32, scale_factor: f64) -> DisplayInfoPayload {
+        DisplayInfoPayload {
+            id: "display".to_string(),
+            label: "Display".to_string(),
+            width,
+            height,
+            x,
+            y,
+            scale_factor,
+            is_primary: false,
+        }
     }
 
-    /// The two arrangements that happened to work, and must keep working:
-    /// a 1x display anywhere, and any display at the origin.
+    /// A new window starts on the primary display, and Windows converts what
+    /// it is given with that display's scale, whatever the target's is.
     #[test]
-    fn logical_origin_is_identity_for_the_arrangements_that_already_matched() {
-        assert_eq!(logical_origin(1920, 0, 1.0), (1920, 0));
-        assert_eq!(logical_origin(0, 0, 2.0), (0, 0));
-        assert_eq!(logical_origin(0, 0, 1.0), (0, 0));
+    fn on_windows_a_display_of_another_scale_is_reached_from_the_primary() {
+        const PRIMARY_SCALE: f64 = 1.5;
+        for target in [
+            display(2560, 0, 1920, 1080, 1.0),
+            display(-3840, -200, 3840, 2160, 2.0),
+        ] {
+            let (position, size) = frame_on_display(&target, true);
+
+            assert_eq!(
+                position.to_physical::<i32>(PRIMARY_SCALE),
+                PhysicalPosition::new(target.x, target.y)
+            );
+            assert_eq!(
+                size.to_physical::<u32>(PRIMARY_SCALE),
+                PhysicalSize::new(target.width, target.height)
+            );
+        }
     }
 
-    /// A platform reporting a nonsense factor must not produce a divide-by-zero
-    /// coordinate; falling back to 1.0 keeps the id stable instead.
     #[test]
-    fn logical_origin_treats_a_nonsense_scale_factor_as_one() {
-        assert_eq!(logical_origin(1512, 0, 0.0), (1512, 0));
-        assert_eq!(logical_origin(1512, 0, -2.0), (1512, 0));
+    fn elsewhere_a_display_is_placed_in_points_of_its_own_scale() {
+        assert_eq!(
+            frame_on_display(&display(-3024, 0, 3024, 1964, 2.0), false),
+            (
+                LogicalPosition::new(-1512.0, 0.0).into(),
+                LogicalSize::new(1512.0, 982.0).into()
+            )
+        );
+        assert_eq!(
+            frame_on_display(&display(1920, 0, 1280, 720, 0.0), false),
+            (
+                LogicalPosition::new(1920.0, 0.0).into(),
+                LogicalSize::new(1280.0, 720.0).into()
+            )
+        );
     }
 
     #[test]
@@ -986,18 +912,25 @@ mod tests {
         assert_eq!(runtime.active_overlay_label.as_deref(), Some("window-1"));
     }
 
-    /// The tray rescue is reached when an overlay is already misbehaving, so a
-    /// destroy that fails must not leave the label behind — the next open reads
-    /// it as "one is still up" and the surface never recovers.
+    /// A close may find an overlay that is already misbehaving, so a destroy
+    /// that fails must not leave the label behind — the next open reads it as
+    /// "one is still up" and the surface never recovers. Nor may the destroy
+    /// run under the lock, which an event it triggers could ask for.
     #[test]
-    fn close_all_clears_the_bookkeeping_even_when_the_destroy_fails() {
-        let mut runtime = OverlayRuntimeState {
-            active_display_id: Some("display-1".to_string()),
-            active_overlay_label: Some("window-1".to_string()),
+    fn a_close_clears_the_bookkeeping_even_when_the_destroy_fails() {
+        let state = OverlayState {
+            runtime: std::sync::Mutex::new(OverlayRuntimeState {
+                active_display_id: Some("display-1".to_string()),
+                active_overlay_label: Some("window-1".to_string()),
+            }),
         };
 
-        let result = apply_overlay_close_all_transition(&mut runtime, |label| {
+        let result = close_active_overlay(&state, |label| {
             assert_eq!(label, "window-1");
+            assert!(
+                state.runtime.try_lock().is_ok(),
+                "the destroy must not run under the state lock"
+            );
             Err("OVERLAY_WINDOW_CLOSE_FAILED: wedged".to_string())
         });
 
@@ -1005,20 +938,28 @@ mod tests {
             result.is_err(),
             "the destroy failure must still be reported"
         );
+        let runtime = state.runtime.lock().expect("state lock");
         assert_eq!(runtime.active_display_id, None);
         assert_eq!(runtime.active_overlay_label, None);
     }
 
     #[test]
-    fn close_all_with_no_overlay_open_does_not_reach_the_destroy() {
-        let mut runtime = OverlayRuntimeState::default();
+    fn a_close_with_no_overlay_open_does_not_reach_the_destroy() {
+        let state = OverlayState::default();
 
-        let result = apply_overlay_close_all_transition(&mut runtime, |_| {
+        let result = close_active_overlay(&state, |_| {
             panic!("nothing is open, so nothing should be destroyed")
         });
 
         assert!(result.is_ok());
-        assert_eq!(runtime.active_overlay_label, None);
+        assert_eq!(
+            state
+                .runtime
+                .lock()
+                .expect("state lock")
+                .active_overlay_label,
+            None
+        );
     }
 
     #[test]

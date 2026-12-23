@@ -1,14 +1,53 @@
-//! The shutdown-signal primitive and the deactivate dedupe token: both
-//! testable without a bridge.
+//! The shutdown-signal primitive, the deactivate dedupe token, and what the
+//! area PUTs report.
 
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use super::super::test_bridge::{Reply, TestBridge};
+use super::super::transport::blocking_client_for_key;
 use super::entertainment::{
-    new_shutdown_signal, settle_deactivate, signal_shutdown_complete, wait_for_shutdown,
-    DeactivateToken,
+    activate_entertainment_config, deactivate_with_token, new_shutdown_signal, settle_deactivate,
+    signal_shutdown_complete, wait_for_shutdown, DeactivateToken,
 };
+
+/// Both halves of the area switch name a refused key the way every other
+/// bridge call does, and neither keeps the token after a PUT that failed.
+#[test]
+fn an_area_put_the_bridge_refuses_over_the_key_names_the_refused_key() {
+    let bridge = TestBridge::start(|_, _, _| {
+        let mut page = Reply::text(
+            403,
+            crate::commands::hue_http::tests::BRIDGE_403_PAGE.to_string(),
+        );
+        page.content_type = "text/html";
+        page
+    });
+    let client = blocking_client_for_key("app-key").unwrap();
+    let ip = &bridge.authority;
+
+    let started = activate_entertainment_config(&client, ip, "app-key", "area-1");
+    assert_eq!(
+        started.unwrap_err(),
+        "ENTERTAINMENT_ACTIVATE_FAILED: AUTH_INVALID_RE_PAIR_REQUIRED"
+    );
+
+    let token = DeactivateToken::new();
+    let stopped = deactivate_with_token(&token, &client, ip, "app-key", "area-1");
+    assert_eq!(
+        stopped.unwrap_err(),
+        "ENTERTAINMENT_DEACTIVATE_FAILED: AUTH_INVALID_RE_PAIR_REQUIRED"
+    );
+    assert!(!token.was_acquired());
+
+    let actions: Vec<_> = bridge
+        .puts_to("/clip/v2/resource/entertainment_configuration/area-1")
+        .iter()
+        .map(|put| put.json()["action"].clone())
+        .collect();
+    assert_eq!(actions, ["start", "stop"]);
+}
 
 #[test]
 fn shutdown_signal_fires_when_sender_thread_exits() {

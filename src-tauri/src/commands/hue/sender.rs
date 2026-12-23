@@ -11,7 +11,7 @@
 //! - `http_fallback` — per-light PUT sender used when DTLS is unavailable,
 //!   paced against the bridge's documented request budget
 //! - `channels` — resolving entertainment-area channels and per-light
-//!   gamut/archetype metadata from the bridge
+//!   gamut metadata from the bridge
 //! - `builder` — `build_hue_sender`: DTLS first, HTTP fallback on failure
 //!
 //! Carved out of the original `hue_stream_lifecycle.rs`; the 50 ms (20 Hz)
@@ -49,6 +49,9 @@ pub(crate) use http_fallback::spawn_hue_http_sender;
 
 #[cfg(test)]
 mod test_support;
+
+#[cfg(test)]
+mod builder_tests;
 
 #[cfg(test)]
 mod channels_tests;

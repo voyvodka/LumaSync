@@ -19,7 +19,7 @@ import {
   type RetuneLightingResult,
 } from "@/shared/contracts/lightingRuntime";
 import { parseCommandError } from "@/shared/contracts/status";
-import { normalizeAmbilightPayload, normalizeSolidColorPayload } from "@/shared/contracts/mode";
+import { normalizeAmbilightPayload, normalizeEffectPayload, normalizeSolidColorPayload } from "@/shared/contracts/mode";
 import { invokeCommand, type CommandInvoker } from "@/shared/ipcApi";
 
 export type { HueRuntimeCommandResult } from "@/shared/contracts/hue";
@@ -120,6 +120,7 @@ export async function applyOutputs(
         kind: request.mode.kind,
         ...(request.mode.solid ? { solid: normalizeSolidColorPayload(request.mode.solid) } : {}),
         ...(request.mode.ambilight ? { ambilight: normalizeAmbilightPayload(request.mode.ambilight) } : {}),
+        ...(request.mode.effect ? { effect: normalizeEffectPayload(request.mode.effect) } : {}),
       }
     : request.mode;
   try {

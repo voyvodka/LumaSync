@@ -23,7 +23,7 @@ use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
-use crate::commands::calibration::{list_displays, DisplayInfoPayload};
+use crate::commands::displays::{list_displays, DisplayInfoPayload};
 use crate::commands::main_thread::on_main;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;

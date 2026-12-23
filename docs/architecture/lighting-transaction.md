@@ -167,7 +167,7 @@ than letting go and leaving them as the last frame or the device's own state had
 
 - **Every strip the run drove** gets one all-black frame once the mode has stopped
   (`blank_usb_after_off` in `transition.rs`), each encoded like any Solid frame for its own profile,
-  chip, order and length from the record the run left on the owner (`ended_run`, taken by the Off
+  chip, order and length from the record the run left on the owner (`StripRecords`, taken by the Off
   that blanks it, so a second Off paints nothing). Stopping
   a mode only stops writing, and a strip holds the last frame it was sent — a Solid colour
   indefinitely. `device-output.md` has the transport detail.

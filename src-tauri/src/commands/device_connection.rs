@@ -312,7 +312,19 @@ impl PortRefusal {
             _ => "PORT_UNSUPPORTED",
         }
     }
+
+    fn details(&self) -> Option<String> {
+        match self {
+            PortRefusal::MacosTtySibling { call_out } => Some(format!("use {call_out:?}")),
+            PortRefusal::UnsupportedUsb { vid, pid } => {
+                Some(format!("VID={vid:04X}, PID={pid:04X}"))
+            }
+            PortRefusal::NotFound | PortRefusal::NotUsb => None,
+        }
+    }
 }
+
+const MACOS_TTY_REFUSED: &str = "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.";
 
 /// Admits `port_name` only when `listed_ports` shows it as supported. This is
 /// the one gate between a name — picked, persisted as `lastSuccessfulPort`, or
@@ -515,23 +527,18 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
     // Reject non-USB serial ports up-front — macOS phantom endpoints accept
     // open()/write() and go nowhere. See docs/architecture/device-output.md.
     if let Err(refusal) = admit_port(known_ports, &port_name) {
-        let (message, details) = match &refusal {
-            PortRefusal::NotFound => ("Selected serial port is not available.", None),
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Selected USB serial adapter is not in the supported allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
-            PortRefusal::NotUsb => (
-                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips).",
-                None,
-            ),
+        let message = match &refusal {
+            PortRefusal::NotFound => "Selected serial port is not available.",
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Selected USB serial adapter is not in the supported allowlist."
+            }
+            PortRefusal::NotUsb => {
+                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips)."
+            }
         };
         return ConnectOutcome::Failed {
-            status: failed_connect_status(&port_name, refusal.code(), message, details),
+            status: failed_connect_status(&port_name, refusal.code(), message, refusal.details()),
             admitted: false,
         };
     }
@@ -571,7 +578,8 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 }
 
 /// What connect reports about its probe. A silent or garbled device connects
-/// exactly as it did before the probe existed: no firmware, no details.
+/// exactly as it did before the probe existed: no firmware, no details. A port
+/// that failed under the probe connects too — it did open — with the reason.
 fn connect_firmware_outcome(
     port_name: &str,
     probe: &FirmwareProbe,
@@ -604,6 +612,12 @@ fn connect_firmware_outcome(
                  firmware; connected without firmware info"
             );
             (None, None)
+        }
+        FirmwareProbe::PortFailed(reason) => {
+            log::warn!(
+                "[connect_serial_port] {port_name} failed under the firmware probe: {reason}"
+            );
+            (None, Some(format!("firmware probe: {reason}")))
         }
     }
 }
@@ -723,17 +737,13 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
         Err(refusal) => Some(refusal),
     };
     if let Some(refusal) = refusal {
-        let (message, details) = match refusal {
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Port is visible but not in supported adapter allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
+        let message = match &refusal {
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Port is visible but not in supported adapter allowlist."
+            }
             PortRefusal::NotUsb | PortRefusal::NotFound => {
-                ("Only supported USB serial adapters are eligible.", None)
+                "Only supported USB serial adapters are eligible."
             }
         };
         steps.push(HealthStepResult {
@@ -741,7 +751,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             pass: false,
             code: "PORT_UNSUPPORTED".to_string(),
             message: message.to_string(),
-            details,
+            details: refusal.details(),
         });
         return HealthCheckResult::failed(steps);
     }
@@ -780,10 +790,11 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
     // the UI can explain it without blocking the user from using the port with
     // the Adalight profile.
     // -----------------------------------------------------------------------
-    let verdict = handshake_verdict(perform_handshake(
-        port_handle.as_mut(),
-        HANDSHAKE_ROUND_TRIP_TIMEOUT,
-    ));
+    let handshake = perform_handshake(port_handle.as_mut(), HANDSHAKE_ROUND_TRIP_TIMEOUT);
+    if let Err(error) = &handshake {
+        log::warn!("[health-check] no valid PONG from {port_name}: {error:?}");
+    }
+    let verdict = handshake_verdict(handshake);
     steps.push(verdict.step);
     let pass = steps.iter().all(|s| s.pass);
     let pong = verdict.pong;
@@ -929,6 +940,10 @@ fn handshake_error_ui_message(err: &HandshakeError) -> (String, String) {
             "Handshake failed: firmware advertised an unknown pixel layout.".to_string(),
             "Upgrade firmware; this app knows RGB and RGBW pixels under LumaSync v1.".to_string(),
         ),
+        HandshakeError::Io(reason) => (
+            "Handshake failed: the serial port reported an error.".to_string(),
+            reason.clone(),
+        ),
     }
 }
 
@@ -1001,9 +1016,16 @@ pub struct SerialWatch {
     /// Supported ports seen at the last poll; `None` before the first, which is a baseline.
     present: Option<BTreeSet<String>>,
     misses: BTreeMap<String, u8>,
+    listing_fails: bool,
 }
 
 impl SerialWatch {
+    /// Notes whether this poll's listing failed; true when the last one went the other way, so a
+    /// fault that lasts is logged once rather than on every poll.
+    pub(crate) fn listing_changed(&mut self, fails: bool) -> bool {
+        std::mem::replace(&mut self.listing_fails, fails) != fails
+    }
+
     /// One poll over a listing taken at `listed_at`. Every connected port is checked on every poll,
     /// so a connect that finished after its port vanished is still caught; a connect that finished
     /// after the listing is never cleared by it.
@@ -1113,9 +1135,20 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
 ) {
     use tauri::{Emitter, Manager};
     let listed_at = now_unix_ms();
-    let Ok(listing) = list_serial_ports_blocking(&app.state::<SerialPortAccess>()) else {
-        return;
+    let listing = list_serial_ports_blocking(&app.state::<SerialPortAccess>());
+    let changed = watch.listing_changed(listing.is_err());
+    let listing = match listing {
+        Ok(listing) => listing,
+        Err(reason) => {
+            if changed {
+                log::warn!("[serial-watch] unplugs go unnoticed until this ends: {reason}");
+            }
+            return;
+        }
     };
+    if changed {
+        log::info!("[serial-watch] the port listing works again");
+    }
     let outcome = watch.poll(
         listing.ports,
         listed_at,
@@ -1219,6 +1252,16 @@ mod tests {
         let outcome = watch.poll(vec![supported("COM3")], 10, &state);
         assert!(outcome.event.is_none());
         assert!(outcome.forget.is_empty());
+    }
+
+    #[test]
+    fn a_listing_that_keeps_failing_is_noted_once_each_way() {
+        let mut watch = super::SerialWatch::default();
+        let noted: Vec<bool> = [false, true, true, true, false, false, true]
+            .into_iter()
+            .map(|fails| watch.listing_changed(fails))
+            .collect();
+        assert_eq!(noted, [false, true, false, false, true, false, true]);
     }
 
     // One listing that misses a port is not an unplug.
@@ -1632,6 +1675,54 @@ mod tests {
         assert_eq!(result.advertised_firmware_profile, None);
         assert_eq!(result.round_trip_ms, None);
         assert_eq!(result.firmware, None);
+    }
+
+    /// A board pulled out after its port opened: every read fails.
+    struct UnpluggedPort;
+
+    impl SerialRoundTrip for UnpluggedPort {
+        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn read_with_timeout(&mut self, _: &mut [u8], _: Duration) -> std::io::Result<usize> {
+            Err(std::io::Error::other("device not configured"))
+        }
+    }
+
+    impl SerialPortIo for UnpluggedPort {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            Ok(Box::new(UnpluggedPort))
+        }
+    }
+
+    #[test]
+    fn a_port_lost_during_the_check_says_so_instead_of_blaming_the_firmware() {
+        let result = run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string());
+        let step = handshake_step(&result);
+
+        assert!(!step.pass);
+        assert_eq!(step.code, "SERIAL_HEALTH_HANDSHAKE_TIMEOUT");
+        let details = step.details.as_deref().expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
+        assert!(!details.contains("Adalight"), "got {details}");
+    }
+
+    #[test]
+    fn a_port_lost_during_the_connect_probe_still_connects_and_carries_the_reason() {
+        let outcome = super::connect_serial_port_blocking(&UnpluggedPort, PORT.to_string());
+        let super::ConnectOutcome::Connected { status } = outcome else {
+            panic!("the port opened, so the connect stands");
+        };
+
+        assert_eq!(status.status.code, "CONNECT_OK");
+        assert_eq!(status.firmware, None);
+        let details = status.status.details.expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
     }
 
     #[test]

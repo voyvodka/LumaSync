@@ -270,31 +270,17 @@ jobs:
         shell: bash
         run: |
           VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
-          CORE_VERSION="${VERSION%%[-+]*}"
 
-          # Blanks are stripped before the emptiness test: a heading with an
-          # empty body yields newlines, not an empty string.
-          extract() {
-            awk "/^## \[$1\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md
-          }
-          nonempty() { [ -n "$(printf '%s' "$1" | tr -d '[:space:]')" ]; }
-
-          NOTES=$(extract "${VERSION}")
-          SOURCE="${VERSION}"
-          # A prerelease is the candidate for its core version, so it publishes
-          # that section. ## [Unreleased] would ship notes for unbuilt work.
-          if ! nonempty "$NOTES" && [ "$CORE_VERSION" != "$VERSION" ]; then
-            NOTES=$(extract "${CORE_VERSION}")
-            SOURCE="${CORE_VERSION}"
-          fi
+          # A candidate publishes its own section, never the stable one it leads to.
+          NOTES=$(awk "/^## \[${VERSION}\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md)
 
           # Previously a placeholder string, so a release with no section
-          # shipped to users with no notes and nothing failed.
-          if ! nonempty "$NOTES"; then
-            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section (nor '## [${CORE_VERSION}]'); refusing to release."
+          # shipped to users with no notes and nothing failed. Blanks are
+          # stripped first: a heading with an empty body yields newlines.
+          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section; refusing to release."
             exit 1
           fi
-          echo "Release notes taken from '## [${SOURCE}]'."
           {
             echo "notes<<RELEASE_NOTES_EOF"
             echo "$NOTES"

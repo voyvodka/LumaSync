@@ -51,7 +51,7 @@ see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firm
 | [`xcap`](https://docs.rs/xcap/) | Linux X11 capture |
 | [`NSWindow.CollectionBehavior`](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct) | No native fullscreen on the main window; overlays join all Spaces as fullscreen auxiliaries |
 | [`keyring`](https://docs.rs/keyring/) | OS keychain for Hue credentials. Since v4 the Apple store is a non-default feature, enabled explicitly |
-| [`mdns-sd`](https://docs.rs/mdns-sd/) | Hue bridge discovery on the LAN. Hue only — WLED is reached by IP |
+| [`mdns-sd`](https://docs.rs/mdns-sd/) | Hue bridge and WLED device discovery on the LAN, one daemon for both |
 
 ## Release and supply chain
 
