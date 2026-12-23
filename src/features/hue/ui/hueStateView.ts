@@ -40,6 +40,8 @@ export interface HueActionSpec {
   busyLabel?: string;
   onClick: () => void;
   disabled?: boolean;
+  /** Said under the bridge row while the page's primary action is off. */
+  reason?: string;
   busy?: boolean;
   /** Lets something go: behind "…" it warms to red on hover or focus. */
   danger?: boolean;

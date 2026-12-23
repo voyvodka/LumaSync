@@ -1,17 +1,14 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
+import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
-import { Menu } from "@/shared/ui/Menu/Menu";
-import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
-import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
+import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import type { HueActionId, HueActionSpec, HueNote, HueTone } from "./hueStateView";
-import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 type ResolvedAction = HueActionSpec & { id: HueActionId | string };
 
@@ -46,48 +43,55 @@ export function HueBridgeRow({
   children,
 }: HueBridgeRowProps) {
   const { t } = useTranslation();
+  const reasonId = useId();
+  const reason = primary?.disabled && primary.reason ? { id: reasonId, text: primary.reason } : null;
   return (
-    <SettingRow
+    <DeviceStateRow
       label={t("hue:row.bridge")}
       value={address}
       testId="hue-bridge-row"
-      controlFills
-      control={
-        <PageSwap id={stateKey} way="fade" className={pageStyles.swap}>
-          <StateWord tone={tone} live={false}>
-            {word}
-          </StateWord>
+      stateKey={stateKey}
+      word={word}
+      tone={tone}
+      stateTestId="hue-state"
+      actions={
+        <>
           {secondary.map((action) => (
             <HueActionButton key={action.id} action={action} />
           ))}
-          {primary ? <HueActionButton action={primary} primary /> : null}
-          <Menu
-            label={moreLabel}
-            testId="hue-more"
-            items={more.map((action) => ({
-              id: action.id,
-              label: action.label,
-              onSelect: action.onClick,
-              danger: action.danger,
-              confirm: action.confirm,
-              disabled: action.disabled || action.busy,
-            }))}
-          />
-        </PageSwap>
+          {primary ? <HueActionButton action={primary} primary describedBy={reason?.id} /> : null}
+        </>
       }
+      menu={{
+        label: moreLabel,
+        testId: "hue-more",
+        items: more.map((action) => ({
+          id: action.id,
+          label: action.label,
+          onSelect: action.onClick,
+          danger: action.danger,
+          confirm: action.confirm,
+          disabled: action.disabled || action.busy,
+        })),
+      }}
+      reason={reason}
     >
-      {/* Outside the swap: a live region mounted with its text is not read out. */}
-      <span className="sr-only" role="status" aria-live="polite" data-testid="hue-state">
-        {word}
-      </span>
       <Reveal open={note !== null}>{note ? <HueNoteLine note={note} /> : null}</Reveal>
       {children}
-    </SettingRow>
+    </DeviceStateRow>
   );
 }
 
 /** A row action. With a busy label it keeps the wider label's width, so nothing beside it moves. */
-export function HueActionButton({ action, primary = false }: { action: ResolvedAction; primary?: boolean }) {
+export function HueActionButton({
+  action,
+  primary = false,
+  describedBy,
+}: {
+  action: ResolvedAction;
+  primary?: boolean;
+  describedBy?: string;
+}) {
   // Held: a check that answers in a few ms flashed its busy label and back.
   const busy = useHeldFlag(action.busy ?? false);
   return (
@@ -96,6 +100,7 @@ export function HueActionButton({ action, primary = false }: { action: ResolvedA
       onClick={action.onClick}
       disabled={action.disabled || busy}
       aria-busy={busy || undefined}
+      aria-describedby={describedBy}
       data-action={action.id}
     >
       {action.busyLabel ? (
