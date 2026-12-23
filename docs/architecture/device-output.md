@@ -104,15 +104,15 @@ runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) th
 of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
 it, for an Off to paint black), held (painted black, its session kept warm) or idle (only its session
 is left). What a run drives is what started, not what was asked for: a strip beside the mode's that
-would not open or take its first frame is left out with a warning and the run goes on, while the mode's own strip failing still fails the run. A retune keeps
-the worker only when the next apply would ask for the same strips beside it, in the same order. A strip
-that was asked for but dropped at start therefore stays out through a plain refresh — a reconnect of
-the same port included — until the strip or the mode changes; toggling the mode brings it back. A run
-on the mode's strip alone by its kind (an effect, a test pattern, a scene, a latency run) paints the
-strips beside it black but keeps their sessions, so the Ambilight it hands back to finds them warm
-instead of reopening each port and resetting its board; a Solid lets them go. Known gap, older than
-the fan-out: a switch from a serial strip to a WLED device or to Hue alone keeps the old serial
-sessions held.
+would not open or take its first frame is left out with a warning and the run goes on, while the
+mode's own strip failing still fails the run. A retune keeps the worker only when the next apply
+would ask for the same strips beside it, in the same order. A strip that was asked for but dropped
+at start therefore stays out through a plain refresh — a reconnect of the same port included — until
+the strip or the mode changes; toggling the mode brings it back. A run on the mode's strip alone by
+its kind (an effect, a test pattern, a scene, a latency run) paints the strips beside it black but
+keeps their sessions, so the Ambilight it hands back to finds them warm instead of reopening each
+port and resetting its board; a Solid lets them go. Known gap, older than the fan-out: a switch from
+a serial strip to a WLED device or to Hue alone keeps the old serial sessions held.
 
 **One registry holds what is connected: `LocalOutputRegistry` (`local_outputs.rs`).** It keeps a
 status per serial port that passed admission (connected, failed, lost, let go of) and the bound WLED
@@ -295,19 +295,19 @@ for 2 s; DDP uses the device's own timeout), then went back to its own effect or
 Now, once the mode has stopped, `blank_usb_after_off` sends one all-black frame to every strip the
 run drove through the same Solid path (`SolidUsbOutput::blank`), each from the record the run left
 (the `Ended` strips of `StripRecords`), so its own profile, chip type, colour order and length apply
-and its cached serial session is reused rather than reopened. A port let go of while lit, by a switch or an unplug, is
-blanked the same way from its record; a Solid after a run of several strips blanks and releases the
-ones beside its own. Black pixels at full brightness rather
-than a zero brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as
-anything but off. For WLED the black frame covers the realtime window and
-`power_off_wled` (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device
-stays dark when realtime ends: WLED restores its own brightness on leaving realtime, and that is now
-0. It still shows realtime frames while off (`realtimeLock` lights an off strip at its last
-brightness), so the next mode needs no switch-on. The write reuses the discovery client —
-redirects never followed, the same address guard (`parse_ipv4`) — with its own 1.5 s bound
-(`WLED_POWER_OFF_TIMEOUT`), and accepts only WLED's `{"success":true}`. A failure is logged with
-its `WledPowerOffError` variant and changes nothing else: the stream has stopped either way, and a
-device that missed the write only returns to its own effect.
+and its cached serial session is reused rather than reopened. A port let go of while lit, by a
+switch or an unplug, is blanked the same way from its record; a Solid after a run of several strips
+blanks and releases the ones beside its own. Black pixels at full brightness rather than a zero
+brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as anything
+but off. For WLED the black frame covers the realtime window and `power_off_wled`
+(`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when
+realtime ends: WLED restores its own brightness on leaving realtime, and that is now 0. It still
+shows realtime frames while off (`realtimeLock` lights an off strip at its last brightness), so the
+next mode needs no switch-on. The write reuses the discovery client — redirects never followed, the
+same address guard (`parse_ipv4`) — with its own 1.5 s bound (`WLED_POWER_OFF_TIMEOUT`), and accepts
+only WLED's `{"success":true}`. A failure is logged with its `WledPowerOffError` variant and changes
+nothing else: the stream has stopped either way, and a device that missed the write only returns to
+its own effect.
 
 **A Solid colour on WLED is resent, because one frame lasted only until the realtime timeout.** Solid
 used to write one frame and stop, which suits a serial strip — it holds its last frame — but a WLED
