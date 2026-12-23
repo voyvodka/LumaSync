@@ -10,9 +10,10 @@ use tauri::async_runtime::block_on;
 
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, note_settings_saved, output_connected, refresh_running_with,
-    rerun_tray_lighting, tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult,
-    LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
+    refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request,
+    ApplyOutputsRequest, ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, TrayLighting,
+    SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
@@ -399,10 +400,8 @@ fn every_choice_publishes_its_outcome_and_nothing_else_does() {
     }
 
     let before = last_outcome(&rig);
-    apply(
-        &rig,
-        request(LightingOrigin::UsbUnplug, None, Some(&["usb"])),
-    );
+    rig.set_serial_connected(false);
+    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).expect("the drop resolves");
     assert_eq!(last_outcome(&rig), before, "an unplug is no choice");
 }
 
@@ -1148,6 +1147,10 @@ fn a_saved_sunrise_the_tray_brings_back_starts_over() {
 
 /// Ambilight running on a pushed capture, with the slot of every capture opened since.
 fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
+    running_on_pushed_capture_to(&["usb"])
+}
+
+fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
     let rig = Rig::new(RigSetup::default());
     let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
     let slots = Arc::clone(&opened);
@@ -1156,7 +1159,7 @@ fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
         slots.lock().unwrap().push(Arc::clone(&source.slot));
         Box::new(source)
     });
-    running(&rig, ambilight(), &["usb"]);
+    running(&rig, ambilight(), targets);
     assert_eq!(opened.lock().unwrap().len(), 1);
     (rig, opened)
 }
@@ -1245,8 +1248,8 @@ fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
     });
 }
 
-#[test]
-fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+/// Ambilight whose worker is gone, over a capture that would work for the next one.
+fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
     let rig = Rig::new(RigSetup::default());
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
@@ -1254,7 +1257,7 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
             || panic!("frame source broke mid-run"),
         ))
     });
-    running(&rig, ambilight(), &["usb"]);
+    running(&rig, ambilight(), targets);
     wait_until("the worker did not stop", || rig.state().worker_dead());
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
@@ -1263,10 +1266,47 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
             vec![[10, 20, 30]; 4],
         )))
     });
+    rig
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+    let rig = running_a_worker_that_panicked(&["usb"]);
 
     let chosen = apply(&rig, again(LightingOrigin::User));
 
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+    assert!(!rig.state().worker_dead());
+}
+
+/// Start again and Reconnect on the Hue page: a new stream over a dead worker would stay dark.
+#[test]
+fn a_hue_restart_restarts_a_dead_capture_and_leaves_a_live_one() {
+    let (rig, opened) = running_on_pushed_capture_to(&["usb", "hue"]);
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
+    assert_eq!(rig.log.events(), vec!["hue:restart"]);
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    fail_last(&opened);
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
+    assert_eq!(opened.lock().unwrap().len(), 2);
+    assert!(!rig.state().worker_dead());
+}
+
+#[test]
+fn a_hue_restart_restarts_a_worker_that_panicked() {
+    let rig = running_a_worker_that_panicked(&["hue"]);
+
+    let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
+
+    assert_eq!(restarted.status.code, "OUTPUTS_APPLIED", "{restarted:?}");
     assert!(!rig.state().worker_dead());
 }
 
@@ -1299,7 +1339,7 @@ fn a_second_strip_joins_without_reopening_the_first() {
     let saved = rig.written_keys();
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
 
     wait_until("the second strip never joined", || {
         driven_lengths(&rig) == [59, 49]
@@ -1317,8 +1357,12 @@ fn a_connect_that_adds_nothing_leaves_the_run_alone() {
         .state::<LocalOutputRegistry>()
         .set_serial_for_tests("COM-Z", true, 0);
 
-    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
-    output_connected(&rig.handle(), &stray);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(SECOND_PORT.into()),
+        ConnectedBy::User,
+    );
+    output_connected(&rig.handle(), &stray, ConnectedBy::User);
 
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
@@ -1341,7 +1385,11 @@ fn a_replug_clears_a_strip_that_did_not_start() {
     block_on(refresh_running_with(&rig.handle())).expect("refreshes");
     assert_eq!(driven_lengths(&rig), vec![59]);
 
-    output_connected(&rig.handle(), &UsbOutputPlan::Serial(SECOND_PORT.into()));
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(SECOND_PORT.into()),
+        ConnectedBy::User,
+    );
 
     wait_until("the strip never came back", || {
         driven_lengths(&rig) == [59, 49]
@@ -1366,7 +1414,7 @@ fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
     block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(driven_lengths(&rig), vec![59], "the scene keeps its strip");
     assert!(rig.state().scene_active());
@@ -1390,7 +1438,7 @@ fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
     run_test_pattern(&rig);
 
     let second = plug_in_second(&rig);
-    output_connected(&rig.handle(), &second);
+    output_connected(&rig.handle(), &second, ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(driven_lengths(&rig), vec![59], "the test keeps its strip");
 
@@ -1424,6 +1472,7 @@ fn the_remaining_strip_uses_its_own_layout() {
     crate::commands::device_connection::follow_lost_ports(
         &rig.handle(),
         &[super::TEST_PORT.to_string()],
+        true,
     );
 
     let remaining = || -> Vec<ActiveStrip> {

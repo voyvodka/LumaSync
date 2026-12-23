@@ -1,21 +1,22 @@
 //! The channel map's light names and its Identify blink. Names come from one
-//! bulk `GET /clip/v2/resource/light`; Identify is the CLIP v2 `identify`
-//! action, which the API defines on the light's owning `device`. Both are
-//! kept off a running stream. See docs/architecture/hue.md ("Light names and
-//! Identify").
+//! bulk `GET /clip/v2/resource/light`. Identify asks the bridge while nothing
+//! streams, and the running stream's own sender while one does. See
+//! docs/architecture/hue.md ("Light names and Identify").
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
+use tokio::sync::oneshot;
 
 use super::super::hue_http::HueHttpFault;
 use super::super::status::CommandStatus;
 use super::credential_store::effective_hue_app_key;
+use super::pulse::PulseRequest;
 use super::sender::{RequestPacer, HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC};
 use super::state_store::{acquire_hue_runtime, HueRuntimeStateStore};
 use super::transport::{
@@ -265,8 +266,97 @@ fn identify_pacer() -> &'static tokio::sync::Mutex<RequestPacer> {
     })
 }
 
-/// A stream (or one coming up) owns the lights; a blink under it is either
-/// lost or fights the frames.
+/// How long a blink through the stream may take to begin. A press on another
+/// light first lets the running pulse end, about 1.3 s.
+const PULSE_START_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// What the running stream made of a blink.
+#[derive(Debug, PartialEq)]
+enum StreamBlink {
+    /// Nothing streams or is about to: the bridge can be asked.
+    NoStream,
+    /// A stream owns the lights and cannot blink any of these.
+    Blocked,
+    /// It blinks them, all but `missing`.
+    Blinks { missing: Vec<String> },
+    /// It took the request and never showed it.
+    NotShown(&'static str),
+}
+
+/// Asks the stream's sender to blink `light_ids`, and waits until it does.
+///
+/// Decided by the stream, never by `Running`: the status poll marks a live
+/// stream `Reconnecting`. No sender handle is kept, or a stop would wait for
+/// this to let go of it.
+async fn blink_in_stream(store: &HueRuntimeStateStore, light_ids: &[String]) -> StreamBlink {
+    let (missing, heard) = {
+        let owner = acquire_hue_runtime(&store.runtime);
+        let Some(stream) = owner.active_stream.as_ref() else {
+            return if owner.state.is_active() {
+                StreamBlink::Blocked
+            } else {
+                StreamBlink::NoStream
+            };
+        };
+        let streamed = |id: &String| stream.channels.iter().any(|c| c.light_ids.contains(id));
+        let missing: Vec<String> = light_ids
+            .iter()
+            .filter(|id| !streamed(id))
+            .cloned()
+            .collect();
+        // A gradient light has a channel per segment; all of them blink.
+        let channels: Vec<usize> = stream
+            .channels
+            .iter()
+            .enumerate()
+            .filter(|(_, channel)| channel.light_ids.iter().any(|id| light_ids.contains(id)))
+            .map(|(index, _)| index)
+            .collect();
+        // The HTTP fallback has no frame to lay a blink over.
+        if channels.is_empty() || !stream.uses_dtls {
+            return StreamBlink::Blocked;
+        }
+        let (request, heard) = PulseRequest::new(channels);
+        if !stream.color_sender.put_pulse(request) {
+            return StreamBlink::Blocked;
+        }
+        (missing, heard)
+    };
+    match wait_for_pulse(heard, PULSE_START_TIMEOUT).await {
+        Ok(()) => StreamBlink::Blinks { missing },
+        Err(reason) => StreamBlink::NotShown(reason),
+    }
+}
+
+async fn wait_for_pulse(
+    mut heard: oneshot::Receiver<()>,
+    timeout: Duration,
+) -> Result<(), &'static str> {
+    match tokio::time::timeout(timeout, &mut heard).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err("The stream ended, or another blink was asked for first."),
+        Err(_) => give_up_on_pulse(heard),
+    }
+}
+
+/// The sender may start just as the wait ends: closed first, so it cannot
+/// start later, then read once more, so a light that blinks is never reported
+/// as one that did not.
+fn give_up_on_pulse(mut heard: oneshot::Receiver<()>) -> Result<(), &'static str> {
+    heard.close();
+    heard
+        .try_recv()
+        .map_err(|_| "The stream did not take the blink in time.")
+}
+
+fn identify_blocked() -> CommandStatus {
+    identify_status(
+        "HUE_IDENTIFY_BLOCKED_STREAMING",
+        "The Hue stream cannot blink this light now; try again shortly, or stop Hue first.",
+        None,
+    )
+}
+
 fn lights_are_streamed(store: &HueRuntimeStateStore) -> bool {
     let owner = acquire_hue_runtime(&store.runtime);
     owner.state.is_active() || owner.active_stream.is_some()
@@ -279,8 +369,9 @@ enum IdentifyPut {
     Failed(String),
 }
 
-/// How long a light that supports it toggles on and off when identified. `HUE_IDENTIFY_SIGNAL_MS`
-/// in `src/shared/contracts/hue.ts`: the button says it is blinking for as long.
+/// How long an identified light blinks, by the bridge's signal or in a running stream.
+/// `HUE_IDENTIFY_SIGNAL_MS` in `src/shared/contracts/hue.ts`: the button says it is blinking for
+/// as long.
 pub const HUE_IDENTIFY_SIGNAL_MS: u64 = 4000;
 
 /// What one identify asks the bridge for. A light that lists the `on_off` signal toggles for a few
@@ -362,6 +453,45 @@ async fn put_identify(
     }
 }
 
+/// The lights `target` stands for, out of `wanted`.
+fn lights_of(target: &IdentifyTarget, lights: &[Value], wanted: &[String]) -> Vec<String> {
+    match target {
+        IdentifyTarget::Signal(light) => vec![light.clone()],
+        IdentifyTarget::Device(device) => wanted
+            .iter()
+            .filter(|id| owner_devices(lights, std::slice::from_ref(id)).contains(device))
+            .cloned()
+            .collect(),
+    }
+}
+
+/// How a whole press ended: some of it may have gone to the bridge and the
+/// rest to a stream that came up meanwhile.
+fn identify_outcome(identified: usize, failures: Vec<String>) -> CommandStatus {
+    if failures.is_empty() {
+        identify_status("HUE_IDENTIFY_OK", "The light blinks.", None)
+    } else if identified > 0 {
+        identify_status(
+            "HUE_IDENTIFY_PARTIAL",
+            "Some of the lights did not blink.",
+            Some(failures.join("; ")),
+        )
+    } else {
+        identify_status(
+            "HUE_IDENTIFY_FAILED",
+            "No Hue light was identified.",
+            Some(failures.join("; ")),
+        )
+    }
+}
+
+fn not_in_stream(missing: &[String]) -> Vec<String> {
+    missing
+        .iter()
+        .map(|id| format!("{id}: not in the running stream"))
+        .collect()
+}
+
 /// The identify body, bridge address already checked.
 async fn identify_lights_on_bridge(
     bridge_ip: &str,
@@ -369,16 +499,6 @@ async fn identify_lights_on_bridge(
     light_ids: Vec<String>,
     runtime: &HueRuntimeStateStore,
 ) -> CommandStatus {
-    let blocked = || {
-        identify_status(
-            "HUE_IDENTIFY_BLOCKED_STREAMING",
-            "Hue is streaming to these lights; stop it to identify one.",
-            None,
-        )
-    };
-    if lights_are_streamed(runtime) {
-        return blocked();
-    }
     let light_ids = match checked_ids(light_ids) {
         Ok(ids) if !ids.is_empty() => ids,
         Ok(_) => {
@@ -396,6 +516,22 @@ async fn identify_lights_on_bridge(
             )
         }
     };
+    match blink_in_stream(runtime, &light_ids).await {
+        StreamBlink::NoStream => {}
+        StreamBlink::Blocked => return identify_blocked(),
+        StreamBlink::Blinks { missing } => {
+            info!(
+                "[hue-lights] identify: blinking through the stream, {}/{} light(s) in it",
+                light_ids.len() - missing.len(),
+                light_ids.len()
+            );
+            return identify_outcome(light_ids.len() - missing.len(), not_in_stream(&missing));
+        }
+        StreamBlink::NotShown(reason) => {
+            warn!("[hue-lights] identify: no blink through the stream: {reason}");
+            return identify_outcome(0, vec![reason.to_string()]);
+        }
+    }
     if username.is_empty() {
         return identify_status(
             "AUTH_INVALID_RE_PAIR_REQUIRED",
@@ -442,16 +578,21 @@ async fn identify_lights_on_bridge(
     let mut pacer = identify_pacer().lock().await;
     let mut identified = 0_usize;
     let mut failures: Vec<String> = Vec::new();
-    for target in &targets {
+    // The lights not reached yet when a stream took them over.
+    let mut taken_over: Vec<String> = Vec::new();
+    'targets: for (index, target) in targets.iter().enumerate() {
         let mut throttled_once = false;
         loop {
             let wait = pacer.time_until_slot(Instant::now());
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;
             }
-            // A start that began while we waited owns the lights now.
             if lights_are_streamed(runtime) {
-                return blocked();
+                taken_over = targets[index..]
+                    .iter()
+                    .flat_map(|target| lights_of(target, &lights, &light_ids))
+                    .collect();
+                break 'targets;
             }
             pacer.consume(Instant::now());
             match put_identify(&client, bridge_ip, username, target).await {
@@ -477,32 +618,36 @@ async fn identify_lights_on_bridge(
             break;
         }
     }
+    // Before the stream is waited for: another press must not queue behind it.
     drop(pacer);
 
+    if !taken_over.is_empty() {
+        match blink_in_stream(runtime, &taken_over).await {
+            StreamBlink::Blinks { missing } => {
+                identified += taken_over.len() - missing.len();
+                failures.extend(not_in_stream(&missing));
+            }
+            StreamBlink::NotShown(reason) => failures.push(reason.to_string()),
+            StreamBlink::Blocked | StreamBlink::NoStream if identified == 0 => {
+                return identify_blocked()
+            }
+            StreamBlink::Blocked | StreamBlink::NoStream => {
+                failures.push(format!("{}: a Hue stream took over", taken_over.join(", ")));
+            }
+        }
+    }
+
     info!(
-        "[hue-lights] identify: {identified}/{} blinked ({:?})",
-        targets.len(),
+        "[hue-lights] identify: {identified} blinked, {} left to a stream ({:?})",
+        taken_over.len(),
         targets
     );
-    if failures.is_empty() {
-        identify_status("HUE_IDENTIFY_OK", "The light blinks.", None)
-    } else if identified > 0 {
-        identify_status(
-            "HUE_IDENTIFY_PARTIAL",
-            "Some of the lights did not blink.",
-            Some(failures.join("; ")),
-        )
-    } else {
-        identify_status(
-            "HUE_IDENTIFY_FAILED",
-            "No Hue light was identified.",
-            Some(failures.join("; ")),
-        )
-    }
+    identify_outcome(identified, failures)
 }
 
-/// Blink the lights in `light_ids`: a few seconds on and off where the light can, its device's
-/// identify where not. Refused while a stream owns them.
+/// Blink the lights in `light_ids`. A running stream pulses its own lights and refuses the rest;
+/// with none, the bridge toggles a light that can for a few seconds and runs its device's identify
+/// where not.
 #[tauri::command]
 pub async fn identify_hue_lights(
     bridge_ip: String,
@@ -527,7 +672,14 @@ pub async fn identify_hue_lights(
 mod tests {
     use serde_json::json;
 
-    use super::super::state_store::{acquire_hue_runtime, HueRuntimeState};
+    use super::super::commands::stop_hue_stream_on;
+    use super::super::frame::HueColorSender;
+    use super::super::light_restore::HueLightsAfterStop;
+    use super::super::sender::{new_shutdown_signal, signal_shutdown_complete, SpawnedHueSender};
+    use super::super::state_store::test_helpers::{live_stream_context, PacketLog};
+    use super::super::state_store::{
+        acquire_hue_runtime, HueActiveStreamContext, HueRuntimeState, HueRuntimeTriggerSource,
+    };
     use super::super::test_bridge::{light_json, FakeHue, Reply};
     use super::*;
 
@@ -715,22 +867,251 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn identify_is_refused_while_a_stream_owns_the_lights() {
-        let hue = bridge();
+    /// `stream` as the running one.
+    fn streaming(stream: HueActiveStreamContext) -> HueRuntimeStateStore {
         let runtime = HueRuntimeStateStore::default();
-        acquire_hue_runtime(&runtime.runtime).state = HueRuntimeState::Running;
+        let mut owner = acquire_hue_runtime(&runtime.runtime);
+        owner.state = HueRuntimeState::Running;
+        owner.set_active_stream(Some(stream));
+        drop(owner);
+        runtime
+    }
 
-        let status = identify_lights_on_bridge(
+    /// Channel 1 and 2 are one gradient light's segments.
+    const LIT: [&[&str]; 3] = [&["light-1"], &["light-2"], &["light-2"]];
+
+    async fn identify(
+        hue: &FakeHue,
+        runtime: &HueRuntimeStateStore,
+        list: &[&str],
+    ) -> CommandStatus {
+        // No key: a blink in the stream needs none.
+        identify_lights_on_bridge(&hue.bridge.authority, "", ids(list), runtime).await
+    }
+
+    /// The seven bytes channel `index` has in `packet`.
+    fn entry(packet: &[u8], index: usize) -> &[u8] {
+        &packet[52 + index * 7..][..7]
+    }
+
+    async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "never happened: {what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_running_stream_blinks_every_channel_of_the_light_itself() {
+        let hue = bridge();
+        let log = PacketLog::default();
+        let stream = live_stream_context(&hue.bridge.authority, &LIT, log.clone());
+        stream.color_sender.try_send(200, 200, 200, 1.0);
+        let runtime = streaming(stream);
+        // What the status poll writes over a stream that still runs.
+        acquire_hue_runtime(&runtime.runtime).state = HueRuntimeState::Reconnecting;
+
+        let status = identify(&hue, &runtime, &["light-2"]).await;
+
+        assert_eq!(status.code, "HUE_IDENTIFY_OK");
+        eventually("both segments dim, the other light still", || {
+            log.packets().iter().any(|packet| {
+                let red =
+                    |index| u16::from_be_bytes([entry(packet, index)[1], entry(packet, index)[2]]);
+                red(1) < 30_000 && red(2) == red(1) && red(0) > 50_000
+            })
+        })
+        .await;
+        assert!(hue.bridge.requests().is_empty(), "the bridge was not asked");
+    }
+
+    #[tokio::test]
+    async fn a_light_the_stream_does_not_carry_makes_the_blink_partial_or_refused() {
+        let hue = bridge();
+        let stream = live_stream_context(&hue.bridge.authority, &LIT, PacketLog::default());
+        let runtime = streaming(stream);
+
+        let some = identify(&hue, &runtime, &["light-1", "light-4"]).await;
+        assert_eq!(some.code, "HUE_IDENTIFY_PARTIAL");
+        let details = some.details.unwrap_or_default();
+        assert!(
+            details.contains("light-4") && !details.contains("light-1"),
+            "{details}"
+        );
+
+        let none = identify(&hue, &runtime, &["light-4"]).await;
+        assert_eq!(none.code, "HUE_IDENTIFY_BLOCKED_STREAMING");
+        let bad = identify(&hue, &runtime, &["../x"]).await;
+        assert_eq!(bad.code, "HUE_IDENTIFY_FAILED", "ids are checked first");
+        assert!(hue.bridge.requests().is_empty(), "the bridge was not asked");
+    }
+
+    /// No frame of ours carries the light: a stream coming up or being brought
+    /// back, the HTTP fallback, and a sender that has stopped or never ran.
+    /// Each is said at once rather than after the wait.
+    #[tokio::test]
+    async fn identify_is_refused_at_once_while_no_live_frame_carries_the_light() {
+        let hue = bridge();
+        let starting = |state: HueRuntimeState| {
+            let runtime = HueRuntimeStateStore::default();
+            acquire_hue_runtime(&runtime.runtime).state = state;
+            runtime
+        };
+        let mut fallback = live_stream_context(&hue.bridge.authority, &LIT, PacketLog::default());
+        fallback.uses_dtls = false;
+        let mut never_ran = live_stream_context(&hue.bridge.authority, &LIT, PacketLog::default());
+        never_ran.color_sender = SpawnedHueSender::inert().color_sender;
+
+        for (what, runtime) in [
+            ("starting", starting(HueRuntimeState::Starting)),
+            ("reconnecting", starting(HueRuntimeState::Reconnecting)),
+            ("http fallback", streaming(fallback)),
+            ("no reader", streaming(never_ran)),
+        ] {
+            let asked = Instant::now();
+            let status = identify(&hue, &runtime, &["light-1"]).await;
+            assert_eq!(status.code, "HUE_IDENTIFY_BLOCKED_STREAMING", "{what}");
+            assert!(
+                asked.elapsed() < PULSE_START_TIMEOUT / 2,
+                "{what} was waited for"
+            );
+        }
+        assert!(hue.bridge.requests().is_empty(), "the bridge was not asked");
+    }
+
+    struct BrokenSocket;
+
+    impl std::io::Write for BrokenSocket {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_fails_under_the_blink_is_a_failure_at_once() {
+        let hue = bridge();
+        let stream = live_stream_context(&hue.bridge.authority, &LIT, BrokenSocket);
+        let runtime = streaming(stream);
+
+        let asked = Instant::now();
+        let status = identify(&hue, &runtime, &["light-1"]).await;
+
+        assert_eq!(status.code, "HUE_IDENTIFY_FAILED");
+        assert!(asked.elapsed() < PULSE_START_TIMEOUT / 2);
+    }
+
+    /// The sender started just as the wait ended: the light blinks, so that is
+    /// the answer. One that had not started cannot start any more.
+    #[test]
+    fn a_blink_that_starts_as_the_wait_ends_counts() {
+        let (started, heard) = oneshot::channel();
+        started.send(()).expect("heard");
+        assert!(give_up_on_pulse(heard).is_ok());
+
+        let (late, heard) = oneshot::channel();
+        assert!(give_up_on_pulse(heard).is_err());
+        assert!(late.send(()).is_err());
+    }
+
+    /// Whichever side gets there first, both know it the same way.
+    #[test]
+    fn the_sender_and_the_wait_never_disagree_on_whether_a_blink_began() {
+        let (hand_over, senders) = std::sync::mpsc::channel::<oneshot::Sender<()>>();
+        let (told, outcomes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for started in senders {
+                let _ = told.send(started.send(()).is_ok());
+            }
+        });
+        for round in 0..20_000 {
+            let (started, heard) = oneshot::channel();
+            hand_over.send(started).expect("the other side is up");
+            // Moves the end of the wait across the moment of the send.
+            for _ in 0..round % 400 {
+                std::hint::spin_loop();
+            }
+            let blinks = give_up_on_pulse(heard).is_ok();
+            assert_eq!(
+                outcomes.recv().expect("an outcome"),
+                blinks,
+                "round {round}"
+            );
+        }
+    }
+
+    /// A sender thread that never takes the request, as one held in a write.
+    /// The stop must not wait for the command, nor the command for its timeout.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_under_a_waiting_blink_ends_both() {
+        let hue = bridge();
+        let mut stream = live_stream_context(&hue.bridge.authority, &LIT, PacketLog::default());
+        let (color_sender, rx) = HueColorSender::with_mailbox(3);
+        stream.color_sender = color_sender;
+        stream.shutdown_signal = new_shutdown_signal();
+        let shutdown = std::sync::Arc::clone(&stream.shutdown_signal);
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {}
+            signal_shutdown_complete(&shutdown);
+        });
+        let runtime = streaming(stream);
+
+        let asked = Instant::now();
+        let blink = identify(&hue, &runtime, &["light-1"]);
+        let stop = async {
+            // The blink is polled first, so it is waiting by now.
+            stop_hue_stream_on(
+                &runtime,
+                HueRuntimeTriggerSource::ModeControl,
+                HueLightsAfterStop::Restore,
+            )
+            .await
+        };
+        let (blink, stop) = tokio::join!(blink, stop);
+
+        assert_eq!(blink.code, "HUE_IDENTIFY_FAILED");
+        assert_eq!(stop.status.code, "HUE_STREAM_STOPPED");
+        assert!(
+            asked.elapsed() < PULSE_START_TIMEOUT,
+            "{:?}",
+            asked.elapsed()
+        );
+    }
+
+    /// The press found nothing streaming, and a stream came up before the
+    /// bridge was written to.
+    #[tokio::test]
+    async fn a_stream_that_comes_up_during_a_press_blinks_what_is_left() {
+        let hue = bridge();
+        hue.answer_bulk_light_reads_after(Duration::from_millis(300));
+        let log = PacketLog::default();
+        let stream = live_stream_context(&hue.bridge.authority, &LIT, log.clone());
+        stream.color_sender.try_send(200, 200, 200, 1.0);
+        let runtime = HueRuntimeStateStore::default();
+
+        let press = identify_lights_on_bridge(
             &hue.bridge.authority,
             "app-key",
-            ids(&["light-1"]),
+            ids(&["light-1", "light-2"]),
             &runtime,
-        )
-        .await;
+        );
+        let start = async {
+            eventually("the read of the lights", || {
+                !hue.bridge.requests().is_empty()
+            })
+            .await;
+            let mut owner = acquire_hue_runtime(&runtime.runtime);
+            owner.state = HueRuntimeState::Running;
+            owner.set_active_stream(Some(stream));
+        };
+        let (status, ()) = tokio::join!(press, start);
 
-        assert_eq!(status.code, "HUE_IDENTIFY_BLOCKED_STREAMING");
-        assert!(hue.bridge.requests().is_empty(), "the bridge was not asked");
+        assert_eq!(status.code, "HUE_IDENTIFY_OK");
+        assert!(hue.bridge.puts_to("/clip/v2/resource/").is_empty());
     }
 
     #[tokio::test]

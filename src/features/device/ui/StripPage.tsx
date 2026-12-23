@@ -29,7 +29,7 @@ import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
 import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
 import { useLocalOutputs } from "../state/localOutputsStore";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
-import { useAdvertisedFirmwareProfile, useAdvertisedPixelLayout } from "../useAdvertisedFirmwareProfile";
+import { useAdvertisedFirmware } from "../useAdvertisedFirmware";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
 import { StripColorRow } from "./StripColorRow";
@@ -80,8 +80,7 @@ export function StripPage({
 
   const entry = useLocalOutputs(({ snapshot }) => serialEntry(snapshot, port));
   const unlit = useStripUnlit(strip.id);
-  const advertised = useAdvertisedFirmwareProfile();
-  const advertisedLayout = useAdvertisedPixelLayout();
+  const { profile: advertised, pixelLayout: advertisedLayout } = useAdvertisedFirmware(port);
   const profile = strip.hardware.firmwareProfile ?? FIRMWARE_PROFILE.LUMASYNC_V1;
   const chip = strip.hardware.chipType ?? LED_CHIP_TYPE.WS2812B_GRB;
   const order: LedColorOrder = normalizeColorOrder(strip.hardware.colorOrder) ?? DEFAULT_LED_COLOR_ORDER;

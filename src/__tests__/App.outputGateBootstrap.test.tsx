@@ -84,11 +84,10 @@ vi.mock("../features/device/useDeviceConnection", () => ({
 }));
 
 vi.mock("../features/device/useWledSink", () => ({
-  useWledSinkRestore: () => undefined,
   useActiveWledSink: () => ({
     activeWledIp: null,
     savedSink: null,
-    restoreOutcome: { kind: "idle" },
+    restore: null,
     ready: true,
     markConnected: async () => undefined,
   }),
@@ -148,7 +147,7 @@ beforeEach(() => {
   invokeMock.mockImplementation(async (command: string) => {
     if (command === DEVICE_COMMANDS.GET_LOCAL_OUTPUTS) {
       await registryRead;
-      return { revision: 1, outputs: [], driven: null };
+      return { revision: 1, outputs: [], driven: null, wledRestore: null };
     }
     // The health monitor's answer: a paired bridge whose probe found it.
     if (command === HUE_HEALTH_COMMANDS.WATCH_HUE_HEALTH) return idleHealth();

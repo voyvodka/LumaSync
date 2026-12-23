@@ -29,6 +29,7 @@ function snapshot(revision: number): LightingRuntimeSnapshot {
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
+    usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
   };

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COLOR_CORRECTION, type WledUdpSinkConfig } from "@/shared/contracts/device";
 import { DEFAULT_SHELL_STATE, type ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { withColorCorrection, withHardwareOf, withLayoutOf, withoutStrip, withoutWledDevice, withSerialTransport, withStripLayout, withStripName, withWledSink, withWledTransport } from "../stripWrites";
+import { withColorCorrection, withHardwareOf, withLayoutOf, withoutStrip, withoutWledDevice, withSerialTransport, withStripLayout, withStripName, withWledTransport } from "../stripWrites";
 
 const SINK: WledUdpSinkConfig = { ip: "10.0.0.5", port: 4048, ledCount: 60, protocol: "ddp" };
 const LAYOUT = { totalLeds: 60 } as never;
@@ -82,15 +82,6 @@ describe("transports", () => {
       strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT }),
       strip("c", { enabled: false }),
     ]);
-  });
-
-  it("refreshes the saved WLED device in place, and writes nothing without one", () => {
-    const current = state({ ledStrips: [strip("a", { transport: { kind: "wled", sink: SINK } })] });
-    expect(withWledSink(current, { ...SINK, ledCount: 90 })?.ledStrips?.[0]?.transport).toEqual({
-      kind: "wled",
-      sink: { ...SINK, ledCount: 90 },
-    });
-    expect(withWledSink(state(), SINK)).toBeNull();
   });
 });
 

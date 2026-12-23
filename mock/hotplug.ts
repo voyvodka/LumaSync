@@ -6,21 +6,18 @@
  * of a cable only through Rust's announcements: the local-output registry
  * (`device://local-outputs-changed`, sent by `mock/localOutputs.ts` whenever the
  * world changes it) and then the serial port watcher
- * (`device://serial-ports-changed`). Without them the hot-plug edge — the
- * disconnect toast, dropping `usb` from the active targets — was unreachable
- * from the mock entirely.
+ * (`device://serial-ports-changed`), and of what the lighting did about it through
+ * the lighting snapshot. Without them the hot-plug edge — the disconnect toast,
+ * `usb` leaving the active targets — was unreachable from the mock entirely.
  *
  * These helpers flip the world and send what Rust would, in Rust's order, so the
  * app takes the identical route: follow the registry, reconcile, react.
  *
  * **Direction matters.** `mock/` importing `src/` is fine and already
  * pervasive; the ship-safety rule is that `src/` must never name `mock/`, and
- * `verify:mock-not-shipped` enforces exactly that. Importing these singletons
- * is the only way to reach the same instances the app holds — Vite dedupes by
- * resolved path, so there is one bus per tab.
+ * `verify:mock-not-shipped` enforces exactly that.
  */
 
-import { connectionEvents } from "../src/features/device/connectionEvents";
 import {
   DEVICE_COMMANDS,
   DEVICE_ERROR_CODES,
@@ -30,7 +27,7 @@ import {
 } from "../src/shared/contracts/device";
 import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
-import { wledSinkEvents } from "../src/features/device/wledSinkEvents";
+import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
 import type { ShellState } from "../src/shared/contracts/shell";
 import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
 import { getWorld, mutate } from "./state";
@@ -55,6 +52,9 @@ export function setSerialConnected(portName: string, connected: boolean): void {
     }
   });
   announcePortsChanged(connected ? [portName] : [], connected ? [] : [portName]);
+  // The lighting last, as in Rust: with another output left the mode moves onto it.
+  if (connected) localOutputConnected();
+  else if (getWorld().wled.connectedHost === null) dropLocalOutput("unplugged");
 }
 
 /**
@@ -78,25 +78,19 @@ function announcePortsChanged(appeared: string[], lost: string[]): void {
   void emitMockEvent(DEVICE_EVENTS.SERIAL_PORTS_CHANGED, event);
 }
 
-/**
- * Reject the persisted port at boot, the way the allowlist does.
- *
- * `unsupportedReason` is the narrow signal that means "USB is structurally
- * unavailable this session", and App drops `usb` from the output targets on
- * it. Transient failures deliberately do not set it, so forcing a generic
- * connect failure through the panel reaches a different path than this does.
- */
+/** Refuse the saved port, the way the launch does: `usb` leaves the session and nothing is saved. */
 export function rejectSerialPort(
   portName: string,
   reason: "PORT_UNSUPPORTED" | "PORT_NOT_FOUND",
 ): void {
   mutate((w) => {
     w.serial.connectedPort = null;
+    w.serial.idleEntry = { portName, code: reason };
   });
-  connectionEvents.emit({ portName, connected: false, unsupportedReason: reason });
+  if (getWorld().wled.connectedHost === null) refuseLocalOutput();
 }
 
-/** Bind or unbind the WLED panel, announcing it the way boot restore does. */
+/** Bind or unbind the WLED panel, the way the launch's bind or a Forget does. */
 export function setWledBound(host: string, bound: boolean): void {
   const device = getWorld().wled.devices.find((d) => d.host === host);
   if (device === undefined) return;
@@ -119,8 +113,6 @@ export function setWledBound(host: string, bound: boolean): void {
     w.shellState = { ...w.shellState, ...strips };
   });
 
-  // `no-saved-device` rather than a synthetic failure: unbinding is not an
-  // error, and a `failed` outcome would make the picker render a fault the
-  // user did not cause.
-  wledSinkEvents.publish(bound ? { kind: "restored", sink } : { kind: "no-saved-device" });
+  if (bound) localOutputConnected();
+  else if (getWorld().serial.connectedPort === null) dropLocalOutput("released");
 }

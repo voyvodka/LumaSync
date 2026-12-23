@@ -128,7 +128,7 @@ export async function getHueLightNames(
   return invokeCommand(HUE_COMMANDS.GET_LIGHT_NAMES, { bridgeIp, username, lightIds });
 }
 
-/** Blink each light once; refused while a stream owns them. */
+/** Blink the lights for a few seconds; a running stream blinks its own and refuses the rest. */
 export async function identifyHueLights(
   bridgeIp: string,
   username: string,

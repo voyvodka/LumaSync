@@ -28,7 +28,7 @@ export interface WledStripPageProps {
   isActive: boolean;
   strip: LedStrip & { transport: WledTransport };
   name: string;
-  wled: Pick<ActiveWledSink, "activeWledIp" | "restoreOutcome" | "markConnected" | "forget">;
+  wled: Pick<ActiveWledSink, "activeWledIp" | "restore" | "markConnected" | "forget">;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
@@ -61,8 +61,8 @@ export function WledStripPage({
   const { ip, ledCount } = strip.transport.sink;
   const connector = useWledConnect(connectDeps);
   const unlit = useStripUnlit(strip.id);
-  const restore = wled.restoreOutcome;
-  const restoring = restore.kind === "restoring" && restore.sink.ip === ip;
+  const restore = wled.restore?.ip === ip ? wled.restore : null;
+  const restoring = restore !== null && restore.status === null;
   const bound = wled.activeWledIp === ip;
   const connecting = useHeldFlag(connector.connecting === ip || restoring);
   const state = wledStripState({ connecting, bound, unlit });
@@ -72,8 +72,8 @@ export function WledStripPage({
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
   const [forgetFailed, setForgetFailed] = useState<WledCommandStatus | null>(null);
   // A failed launch reconnect is said once, until this page tries again.
-  const restoreFailed = restore.kind === "failed" && restore.sink.ip === ip && !bound && failure === null;
-  const shownFailure = useHeldValue(failure ?? (restoreFailed && restore.kind === "failed" ? restore.status : null), connecting);
+  const restoreFailure = !bound && failure === null ? (restore?.status ?? null) : null;
+  const shownFailure = useHeldValue(failure ?? restoreFailure, connecting);
 
   const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
   const [checkRunning, setChecking] = useState(false);
@@ -170,7 +170,7 @@ export function WledStripPage({
               {shownFailure ? (
                 <WledCodedNote
                   status={shownFailure}
-                  prefix={restoreFailed ? t("device:page.wled.restore.failed", { ip }) : undefined}
+                  prefix={restoreFailure ? t("device:page.wled.restore.failed", { ip }) : undefined}
                   testId="wled-connect-failed"
                 />
               ) : null}

@@ -242,6 +242,34 @@ pub fn forget_wled_in(state: &mut Map<String, Value>, ip: &str) -> bool {
     changed
 }
 
+/// Saves the LED count the WLED device at `ip` reports. True when that changed the state.
+pub fn set_wled_led_count(state: &mut Map<String, Value>, ip: &str, led_count: u16) -> bool {
+    let update = |sink: &mut Value| {
+        let here = sink.get("ip").and_then(Value::as_str).map(str::trim) == Some(ip.trim());
+        match sink.as_object_mut() {
+            Some(sink) if here && sink.get("ledCount") != Some(&json!(led_count)) => {
+                sink.insert("ledCount".into(), json!(led_count));
+                true
+            }
+            _ => false,
+        }
+    };
+    match state.get_mut("ledStrips").filter(|rows| !rows.is_null()) {
+        Some(rows) => {
+            rows.as_array_mut()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| row.get_mut("transport")?.get_mut("sink"))
+                .map(update)
+                // Every row, not up to the first: the device can be on more than one.
+                .filter(|changed| *changed)
+                .count()
+                > 0
+        }
+        None => state.get_mut("lastWledSink").is_some_and(update),
+    }
+}
+
 fn describes_something(row: &Value) -> bool {
     row.get("layout").is_some_and(|layout| !layout.is_null())
         || row
@@ -411,6 +439,32 @@ mod tests {
 
     fn wled(ip: &str) -> Value {
         json!({ "ip": ip, "port": 21324, "ledCount": 60, "protocol": "drgb" })
+    }
+
+    #[test]
+    fn a_reported_led_count_is_saved_on_the_device_it_came_from() {
+        let mut state = json!({
+            "ledStrips": [
+                { "id": "s1", "transport": { "kind": "serial", "portName": "COM3" } },
+                { "id": "s2", "future": 1, "transport": { "kind": "wled", "sink": wled("10.0.0.5") } }
+            ]
+        });
+        let map = state.as_object_mut().unwrap();
+        assert!(!super::set_wled_led_count(map, "10.0.0.6", 48));
+        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert!(!super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert_eq!(
+            map["ledStrips"][1]["transport"]["sink"]["ledCount"],
+            json!(48)
+        );
+        assert_eq!(map["ledStrips"][1]["future"], json!(1));
+
+        // A file from before the strips were stored.
+        let mut legacy = json!({ "lastWledSink": wled("10.0.0.5") });
+        let map = legacy.as_object_mut().unwrap();
+        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert_eq!(map["lastWledSink"]["ledCount"], json!(48));
+        assert!(map.get("ledStrips").is_none());
     }
 
     #[test]

@@ -26,11 +26,12 @@ import type { FullTelemetrySnapshot } from "../../src/shared/contracts/telemetry
 import {
   LIGHTING_RUNTIME_COMMANDS,
   type ApplyOutputsResult,
+  type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
 import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
-import { __resetMockLightingRuntime } from "../handlers/lighting";
+import { __resetMockLightingRuntime, dropLocalOutput, localOutputConnected } from "../handlers/lighting";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, setWorld } from "../state";
 
@@ -274,17 +275,23 @@ describe("the mock's apply_outputs keeps the rules a caller can see", () => {
     expect(getWorld().hue.streaming).toBe(false);
   });
 
-  it("a choice is saved, a USB unplug is not", async () => {
+  it("a choice is saved, a USB unplug is not, and its return brings the output back", async () => {
     await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
       request: { mode: { kind: "ambilight" }, targets: ["usb"], origin: "user" },
     });
     expect(getWorld().shellState?.lightingMode?.kind).toBe("ambilight");
     expect(getWorld().shellState?.lastOutputTargets).toEqual(["usb"]);
 
-    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
-      request: { targets: [], origin: "usbUnplug" },
-    });
+    dropLocalOutput("unplugged");
+    const gone = (await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot;
+    expect(gone.usbHeldOutReason).toBe("unpluggedLightsOff");
+    expect(gone.mode.kind).toBe("off");
     expect(getWorld().shellState?.lastOutputTargets).toEqual(["usb"]);
+
+    localOutputConnected();
+    const back = (await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot;
+    expect(back.usbHeldOutReason).toBeNull();
+    expect(back.selectedTargets).toEqual(["usb"]);
   });
 });
 

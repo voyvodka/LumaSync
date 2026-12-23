@@ -753,6 +753,75 @@ pub(crate) mod test_helpers {
         ctx.color_sender = color_sender;
         (ctx, rx)
     }
+
+    /// Every write of a stand-in DTLS socket, in order.
+    #[derive(Clone, Default)]
+    pub(crate) struct PacketLog(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+
+    impl PacketLog {
+        pub(crate) fn packets(&self) -> Vec<Vec<u8>> {
+            self.0.lock().expect("packets").clone()
+        }
+    }
+
+    impl std::io::Write for PacketLog {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("packets").push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A DTLS stream whose real send loop writes to `socket`, one channel per
+    /// entry of `lights`.
+    pub(crate) fn live_stream_context<W>(
+        bridge_ip: &str,
+        lights: &[&[&str]],
+        mut socket: W,
+    ) -> HueActiveStreamContext
+    where
+        W: std::io::Write + Send + 'static,
+    {
+        use super::super::sender::{
+            signal_shutdown_complete, DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS,
+        };
+        use std::time::Duration;
+
+        let mut context = dummy_active_stream_context();
+        context.bridge_ip = bridge_ip.to_string();
+        context.uses_dtls = true;
+        context.channels = lights
+            .iter()
+            .enumerate()
+            .map(|(index, ids)| HueAreaChannel {
+                channel_id: index as u8,
+                light_ids: ids.iter().map(|id| id.to_string()).collect(),
+                ..context.channels[0].clone()
+            })
+            .collect();
+        let (color_sender, rx) = HueColorSender::with_mailbox(context.channels.len());
+        context.color_sender = color_sender;
+        let channels = context.channels.clone();
+        let shutdown = std::sync::Arc::clone(&context.shutdown_signal);
+        std::thread::spawn(move || {
+            DtlsSendLoop {
+                area_id: "area",
+                channels: &channels,
+                light_metadata: &std::collections::HashMap::new(),
+                packet_counter: &std::sync::atomic::AtomicU32::new(0),
+                deactivate_token: &DeactivateToken::new(),
+                min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
+                keepalive: Duration::from_secs(60),
+                pulse_length: Duration::from_secs(4),
+            }
+            .run(&mut socket, &rx);
+            signal_shutdown_complete(&shutdown);
+        });
+        context
+    }
 }
 
 #[cfg(test)]

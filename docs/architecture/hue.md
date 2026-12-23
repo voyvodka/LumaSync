@@ -786,8 +786,8 @@ room maps it to a fixture — a Play bar, a floor or table lamp, a pendant, a li
 `room-view/model/lampFamily.ts`, where a word it does not know draws as a bulb, and reads it only
 while the room is open (`useHueLampFamilies`).
 
-- **Identify toggles the light where it can.** The device's own identify (`identify: {action:
-  "identify"}` on `device`) is one breathe cycle, and on a light already at full brightness it read as
+- **With nothing streaming, the bridge toggles the light where it can.** The device's own identify
+  (`identify: {action: "identify"}` on `device`) is one breathe cycle, and on a light already at full brightness it read as
   nothing happening — the maintainer pressed it and saw only the button. A light whose `signaling`
   lists `on_off` (read from the same bulk light list, so no extra request) gets
   `{"signaling":{"signal":"on_off","duration":HUE_IDENTIFY_SIGNAL_MS}}` on `/clip/v2/resource/light/{id}`
@@ -799,10 +799,48 @@ while the room is open (`useHueLampFamilies`).
 - **Paced to the light budget** by one process-wide `RequestPacer` at
   `HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC`, held across a whole press so two presses queue rather
   than burst; a 429 widens it and is retried once.
-- **Refused while a stream owns the lights** (`HUE_IDENTIFY_BLOCKED_STREAMING`): a runtime
-  `Starting`, `Running` or `Reconnecting`, or an active stream context — checked before the read
-  and again before every write. The button is disabled while the card reads Running, described by
-  the channel map's streaming note, which says so.
+- **While our stream runs, its sender blinks the light** (`commands/hue/pulse.rs`). A press used to be
+  refused for as long as Hue ran. The request goes into the frame mailbox and the DTLS loop lays the
+  pulse over each packet, after the easing and before the encoder. So the mode keeps the frame,
+  whichever it is, the easing never learns of the pulse, and what is left when it ends is the picture
+  of that moment: no colour is saved and put back. Drawing it in the producers was rejected, since
+  Solid has none that runs; so was stopping the stream for the bridge's own identify, which takes the
+  whole area down and lets the bridge put its own state on every lamp.
+  - *Shape.* Three raised-cosine pulses in `HUE_IDENTIFY_SIGNAL_MS`, 0.75 a second, well under the
+    three flashes a second photosensitivity guidance allows. A light dips to a tenth of its picture; one
+    too dark for a dip to show, by luminance and not by its largest component, rises to white at the
+    user's brightness held between 0.05 and 0.25 linear, so a light under a 5 % brightness may rise
+    above it. The way and the height are fixed at the start of each pulse, where it weighs nothing, for
+    all of a light's channels at once: a slider moved mid-pulse would make the lamp jump, and a gradient
+    light's segments would pull against each other.
+  - *Pacing.* A pulse makes packets due at every tick and leaves the 50 ms floor as it is. A waiting
+    request cuts the mailbox wait short, and the loop takes it on every pass: read only when no frame
+    waits, it would never be seen under Ambilight. The end is decided when a packet is about to go out,
+    so the last one is always the plain picture; under a Solid colour it is what the lamp keeps until
+    the keep-alive.
+  - *Presses.* One pulse at a time in a sender. A newer request, the newest only, starts where the
+    running pulse ends, so no run of presses pulses a light faster.
+  - *Ending.* The request holds no sender handle, so a stop, a quit, a restart or an area move closes the
+    mailbox and the pulse goes with it, and the light restore writes the pre-stream snapshot as always. A
+    reconnect does not bring it back. A mode change that keeps Hue pulses on over the new picture.
+  - *Answer.* `HUE_IDENTIFY_OK` once a packet with the pulse is written, `HUE_IDENTIFY_FAILED` when none
+    was within two seconds or the stream ended first. A wait that ends as the first packet is written ends
+    the pulse with it: that packet weighs nothing, so no lamp blinks under "did not blink". A loop that has returned marks its mailbox unread,
+    because its thread still has a deactivate PUT to send, up to five seconds in which the runtime holds
+    the stream. A pulse cut short after its OK is not reported.
+  - *Lights.* A channel is what the protocol addresses, so a light on several channels blinks on all of
+    them and lights sharing one blink together. If only some of the lights are in the stream the answer is
+    `HUE_IDENTIFY_PARTIAL`.
+  - *What does not show it.* The LED preview and the 3D room draw the colours the worker made, before the
+    sender, so their lamps stay as they are. The packet rate in the telemetry rises to about 20 a second
+    on a still Solid colour while a pulse runs; that is real.
+- **Refused where no frame of ours carries the light** (`HUE_IDENTIFY_BLOCKED_STREAMING`): a stream
+  starting or being brought back, a light outside the streamed area (a CLIP write beside a running stream
+  has not been measured), and the HTTP fallback, which writes each light at the shared request budget and
+  has no frame to lay a pulse over. It is decided by the stream the runtime holds and not by `Running`,
+  which the status poll takes away from a live stream. The button stays enabled and the refusal says what
+  to do. A stream that comes up while a press is still on its way to the bridge blinks the lights that
+  press had not reached.
 
 ## Hue state vocabulary
 
@@ -850,7 +888,7 @@ success code (`HUE_DISCOVERY_OK`, `…_VALID`, `…_READY`) never stands for a f
 
 - **Placement is authored in one place, and it is the room map.** The Devices page carried a drag pad, then five coarse presets; both are gone. It lists what the bridge reports — the channel's own id, its bulb count, its zone — and owns the bridge sync, because that is bridge-side. Two writers for one value is what the earlier surfaces were, and the smaller of the two could not express distance and height in metres, which is what placement is for. The room map fetches the channel list itself (`useRoomMapHueChannels`) rather than waiting for the Devices page to have been opened; seeding is shared between both surfaces through `room-map/model/hueChannelSeeding.ts` so they cannot disagree about which channel is which.
 
-- **`hueCredentialEvents.ts` exists because pairing is invisible to everything outside `useHueOnboardingCore`.** App owns the `hueStartConfig` mirror — the projection the reachability probe and the USB reconciler both read — and until this bus it was written on boot and on a lighting-mode change and nowhere else. So pairing a bridge, or picking an area, left every one of those consumers on `null` until the user happened to switch modes. Subscribers deliberately re-read `shellStore` rather than trusting a payload: no single emit site holds the whole projection (pairing knows the bridge and credentials but not the area; area selection knows the reverse), and a diff assembled from partial knowledge is how the mirror drifts. Emit *after* the write resolves, never beside it — firing early hands the subscriber the value the write is replacing. Third bus of this shape, after `connectionEvents.ts` and `firmwareProfileEvents.ts`; when a fourth is needed, the shared-instance question in `device-output.md` is the one to reopen instead.
+- **`hueCredentialEvents.ts` exists because pairing is invisible to everything outside `useHueOnboardingCore`.** App owns the `hueStartConfig` mirror — the projection the reachability probe and the Hue auto-add both read — and until this bus it was written on boot and on a lighting-mode change and nowhere else. So pairing a bridge, or picking an area, left every one of those consumers on `null` until the user happened to switch modes. Subscribers deliberately re-read `shellStore` rather than trusting a payload: no single emit site holds the whole projection (pairing knows the bridge and credentials but not the area; area selection knows the reverse), and a diff assembled from partial knowledge is how the mirror drifts. Emit *after* the write resolves, never beside it — firing early hands the subscriber the value the write is replacing. Third bus of this shape, after `connectionEvents.ts` and `firmwareProfileEvents.ts`; when a fourth is needed, the shared-instance question in `device-output.md` is the one to reopen instead.
 - **A rejected runtime-status read is not a runtime state.** The health commands never answer with an error, so an `invoke` that rejects means the read itself failed — it says nothing about whether the stream is up. `useHueRuntimeStatus` once minted a `Failed` status for it, which conflated the two: the bridge card, finding no Running/Reconnecting, fell through to Ready, and the Devices-tab loop of the time, which polled only in Starting/Running/Reconnecting, went silent — one IPC blip mid-stream left the card on Ready. The health store keeps the last snapshot Rust published and holds the rejection beside it (`readFailure`, surfaced as `runtimeStatusReadFailure`, code `HUE_STREAM_STATUS_UNAVAILABLE`). While it is set, `deriveHueBridgeCardState` ignores the stale status for the runtime-derived states and shows `statusUnknown` where it would have said Ready, and the store re-asks, backing off 2 → 4 → 8 → 16 → 30 s (`runtimeStatusRetryDelayMs`) until a read lands; an event from Rust clears it too. A backend-reported `Failed` is a real answer and keeps its own mapping (next entry). This is not under the bridge give-up budget above: it is a local IPC read, and giving up would bring back the stuck card.
 - **A backend-reported `Failed` is a stopped stream, not a Ready bridge.** The runtime enters `Failed` with four codes: `TRANSIENT_RETRY_EXHAUSTED` (the reconnect budget ran out, `retry.rs`), `HUE_AREA_TAKEN_OVER` (a reconnect found another app streaming the area, so retrying could not win it back — `lighting-transaction.md`), `HUE_STREAM_START_ABORTED` (the start unwound before a stream context existed, `StartAbortGuard` in `reconnect.rs`) and `AUTH_INVALID_CREDENTIALS` (the bridge refused the key at start or mid-stream). Every way into it lets go of the stream — the runtime's sender handles and the worker's live slot are dropped, so the sender ends and deactivates the area; the health poll's exhausted budget and refused key used to skip that, and the lamps went on following the screen under a card that read Stopped. It stays there until the next start or stop, and `deriveHueBridgeCardState` used to have no branch for it: the card fell through to Ready, and `TRANSIENT_RETRY_EXHAUSTED`, matching the `TRANSIENT_` prefix, to a reconnect that was no longer happening. It now maps to `streamFailed` — FAILED pill, the code's own text via `hueStreamFailureReasonKey` (a generic "stream stopped" line for any code without one), and Start again, a restart through the lighting transaction, which re-reads readiness itself, so a stale check on the card cannot block the way back. Re-pair is added only when the status carries the repair hint; the runtime auth failure does not flip `credentialState`, and routing it to `authError` would keep asking for a re-pair after one had succeeded, since the runtime stays `Failed` until the next start. An unreachable bridge, a refused credential, a pairing run and a missing area keep their own cards ahead of it, and `statusUnknown` stays separate: a rejected read over a held `Failed` shows as unknown. The status bar (FAILED, red, deep-link to Devices) and the Lights Hue row ("stream stopped", red dot) read the same state from `useHueStreamHealth`, which only reports it while Hue is a selected output. A held `Failed` cannot outlive the start or stop that ended it: the health monitor publishes the runtime's new state as that command returns, where it used to wait out a 15 s dead-stream poll or an invalidation bus.
 - **Hue availability is read from the live stream, so a test pattern started with the mode off sees no bridge.** `start_led_test_pattern` asks `snapshot_hue_output_context`, which answers only while `active_stream` is `Some`. USB and WLED are read from the connection and the sink registry, which survive a mode change — so the same run reports a disconnected strip as available and a paired, reachable bridge as absent, and degrades to preview-only. The test lease does exactly that, in Rust: LED Setup's test sends `apply_outputs` with `origin: "leaseHue"` (`acquireHueForTest` / `releaseHueAfterTest` in `modeApi.ts`), and the transaction brings a stream up for the run from the saved bridge, area and pairing (`commands/hue/hue_config.rs`) and stops it afterwards ([`lighting-transaction.md`](lighting-transaction.md)). It must stop *only* what it opened — a stream that was already up belongs to a live mode or another surface, and releasing that switches off lights the test never turned on. It lives in Rust rather than in a window because LED Setup and the control popup are separate webviews with no shared React tree. What it opened can change hands: a mode started during the run (tray, shortcut, the popup's mode strip) finds the stream up and its worker drives it. So the release reads what runs first and leaves the stream to a running mode whose targets name Hue; a stop there would end that mode's Hue output (see "The worker follows the live stream").

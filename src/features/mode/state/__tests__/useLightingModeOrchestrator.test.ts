@@ -70,6 +70,7 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
+    usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
     ...overrides,
@@ -176,6 +177,80 @@ describe("useLightingModeOrchestrator", () => {
     });
   });
 
+  // Rust knows how the strip went and what the mode did; this window only says it.
+  describe("the strip held out of the lights", () => {
+    it("raises an unplug that happens while it is open, for five seconds", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { view } = mount();
+      await settle(view);
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+
+      publish(snapshot({ usbHeldOutReason: "unpluggedLightsOff" }));
+      expect(view.result.current.usbHeldOutNotice).toBe("unpluggedLightsOff");
+
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+    });
+
+    it("takes it down when the strip is back, and raises the next one", async () => {
+      const { view } = mount();
+      await settle(view);
+
+      publish(snapshot({ usbHeldOutReason: "unplugged" }));
+      publish(snapshot());
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+      publish(snapshot({ usbHeldOutReason: "unplugged" }));
+
+      expect(view.result.current.usbHeldOutNotice).toBe("unplugged");
+    });
+
+    // Rust can have met the port before the window was there to hear it.
+    it("says a port refused at launch from the first snapshot, for six seconds", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "portRefused" }));
+      const { view } = mount();
+      await settle(view);
+      expect(view.result.current.usbHeldOutNotice).toBe("portRefused");
+
+      act(() => {
+        vi.advanceTimersByTime(5_500);
+      });
+      expect(view.result.current.usbHeldOutNotice).toBe("portRefused");
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+    });
+
+    it("tells of a strip that came back dark from the first snapshot, until it is lit or eight seconds pass", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "deselected" }));
+      const { view } = mount();
+      await settle(view);
+      expect(view.result.current.stripOffNotice).toBe(true);
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+
+      publish(snapshot());
+      expect(view.result.current.stripOffNotice).toBe(false);
+      publish(snapshot({ usbHeldOutReason: "deselected" }));
+      act(() => {
+        vi.advanceTimersByTime(8_000);
+      });
+      expect(view.result.current.stripOffNotice).toBe(false);
+    });
+
+    it("says nothing of an unplug from before this window was open", async () => {
+      getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "unplugged" }));
+      const { view } = mount();
+      await settle(view);
+      publish(snapshot({ usbHeldOutReason: "unplugged" }));
+
+      expect(view.result.current.usbHeldOutNotice).toBeNull();
+    });
+  });
+
   describe("choices", () => {
     it("sends a kind change as one apply_outputs with the kind and the given payload", async () => {
       const { view } = mount();
@@ -196,45 +271,13 @@ describe("useLightingModeOrchestrator", () => {
       expect(applyOutputsMock).toHaveBeenCalledWith({ mode: { kind: "off" }, origin: "user" });
     });
 
-    it("sends an output change as a saved choice, and an unplug as a session change", async () => {
+    it("sends an output change as a saved choice", async () => {
       const { view } = mount();
       await settle(view);
 
       await act(() => view.result.current.handleOutputTargetsChange(["hue", "usb"]));
-      await act(() => view.result.current.dropUnpluggedUsbTarget(["hue"]));
 
-      expect(applyOutputsMock.mock.calls).toEqual([
-        [{ targets: ["usb", "hue"], origin: "user" }],
-        [{ targets: ["hue"], origin: "usbUnplug" }],
-      ]);
-    });
-
-    it("reports whether an unplug of the only strip ended the mode", async () => {
-      const { view } = mount();
-      await settle(view);
-      publish(running({ kind: "ambilight", ambilight: { brightness: 1 } }));
-      applyOutputsMock.mockResolvedValue(reply("OUTPUTS_APPLIED", snapshot(), { modeEnded: true }));
-
-      let ended = false;
-      await act(async () => {
-        ended = await view.result.current.endLightingOnUsbUnplug();
-      });
-
-      expect(ended).toBe(true);
-      expect(applyOutputsMock).toHaveBeenCalledWith({ targets: [], origin: "usbUnplug" });
-    });
-
-    it("asks nothing for an unplug while Off", async () => {
-      const { view } = mount();
-      await settle(view);
-
-      let ended = true;
-      await act(async () => {
-        ended = await view.result.current.endLightingOnUsbUnplug();
-      });
-
-      expect(ended).toBe(false);
-      expect(applyOutputsMock).not.toHaveBeenCalled();
+      expect(applyOutputsMock.mock.calls).toEqual([[{ targets: ["usb", "hue"], origin: "user" }]]);
     });
 
     it("joins a second Hue release to the one in flight", async () => {

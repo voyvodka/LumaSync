@@ -479,6 +479,17 @@ export interface LocalOutputsSnapshot {
   /** The output the "usb" channel drives, `null` when none. Rust's rule, named here so no reader
    * repeats it. */
   driven: DrivenOutputRef | null;
+  /** The saved WLED device the launch is binding, or could not. `null` once a device is bound, and
+   *  with none saved. */
+  wledRestore: WledRestoreStatus | null;
+}
+
+/** Rust binds the saved WLED device at launch (`local_reconnect.rs`), and keeps asking a silent one
+ * for half a minute. */
+export interface WledRestoreStatus {
+  ip: string;
+  /** `null` while it is still trying; then what the last try was refused with. */
+  status: WledCommandStatus | null;
 }
 
 /** Which output {@link LocalOutputsSnapshot.driven} names. */
@@ -565,14 +576,6 @@ export const WLED_PROTOCOL = {
 } as const;
 
 export type WledProtocol = (typeof WLED_PROTOCOL)[keyof typeof WLED_PROTOCOL];
-
-/** Coerce a persisted protocol to a value the union still admits. `"warls"`
- * predates its removal; it maps to `drgb`, the same realtime UDP transport on
- * the same port. Anything else falls back to the DDP default. */
-export function normalizeWledProtocol(value: unknown): WledProtocol {
-  if (value === WLED_PROTOCOL.DRGB || value === "warls") return WLED_PROTOCOL.DRGB;
-  return WLED_PROTOCOL.DDP;
-}
 
 /**
  * Persisted configuration for a WLED UDP sink.

@@ -78,7 +78,7 @@ describe("withStripForPort", () => {
     expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT }]);
   });
 
-  // A legacy drawn strip auto-reconnected on COM3 (nothing written); the user
+  // A legacy drawn strip came back on COM3 (nothing written); the user
   // then connected COM4, and the COM3 strip was relabelled COM4.
   it("leaves an unlinked strip to the port that was driving it", () => {
     const drawn = strip();

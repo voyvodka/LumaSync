@@ -708,7 +708,11 @@ mod leave {
             .serial_lost(PORT, u128::MAX)
             .expect("cleared");
 
-        crate::commands::device_connection::follow_lost_ports(&rig.handle(), &[PORT.to_string()]);
+        crate::commands::device_connection::follow_lost_ports(
+            &rig.handle(),
+            &[PORT.to_string()],
+            true,
+        );
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while !rig.state().drives_wled(wled().ip) {
@@ -740,6 +744,7 @@ mod leave {
         crate::commands::device_connection::follow_lost_ports(
             &rig.handle(),
             &[OTHER_PORT.to_string()],
+            true,
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
 

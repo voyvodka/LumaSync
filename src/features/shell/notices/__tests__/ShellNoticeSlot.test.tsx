@@ -22,7 +22,7 @@ vi.mock("react-i18next", () => ({
 const THREE: Partial<ShellNoticeInput> = {
   startFailure: { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" },
   hueLeftOut: HUE_LEFT_OUT_REASON.BUSY,
-  usbDisconnected: true,
+  usbHeldOut: "unplugged",
 };
 
 interface HarnessProps {
@@ -157,6 +157,17 @@ describe("ShellNoticeSlot", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the second action of a lone sentence that fits within reach in compact", async () => {
+    render(<Harness input={{ stripOff: true }} variant="compact" />);
+    expect(screen.queryByTestId("strip-off-hide")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+
+    // Pressed, it goes at once, though the pointer that pressed it still holds the strip.
+    await userEvent.click(screen.getByTestId("strip-off-hide"));
+    await waitFor(() => expect(screen.queryByTestId("strip-off-notice")).toBeNull());
+  });
+
   // Compact cuts the sentence with an ellipsis; the rest must still be
   // reachable — by hover, and without a pointer.
   it("offers a cut sentence as a tooltip and behind its own toggle", async () => {
@@ -204,7 +215,7 @@ describe("ShellNoticeSlot", () => {
   });
 
   it("offers a 32 px dismiss on events and none on conditions", async () => {
-    const { rerender } = render(<Harness input={{ usbDisconnected: true }} variant="compact" />);
+    const { rerender } = render(<Harness input={{ usbHeldOut: "unplugged" }} variant="compact" />);
     expect(screen.getByTestId("notice-dismiss")).toHaveAttribute("aria-label", "shell:notices.dismiss");
     await userEvent.click(screen.getByTestId("notice-dismiss"));
     await closed();

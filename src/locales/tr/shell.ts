@@ -115,6 +115,10 @@ const shell: Catalogue<typeof enShell> = {
       hueBootRetryGaveUp: "Hue açılışta hazır değildi, aydınlatma kapalı — Hue Bridge geri gelince yeniden aç",
       usbDisconnected: "USB şerit çıkarıldı — diğer ışıklar devam ediyor",
       usbDisconnectedLightingOff: "USB şerit çıkarıldı, aydınlatma kapalı — şeridi takıp bir mod seç",
+      stripOff: {
+        usb: "Şerit bağlı ama USB kapalı",
+        wled: "WLED cihazı bağlı ama WLED kapalı",
+      },
       usbUnsupportedFallback: "USB cihazı tanınmadı — yalnızca Hue'ya geçildi",
       usbUnsupportedNoFallback: "USB cihazı tanınmadı ve kurulu başka ışık yok",
       hueColorNoLights: "Hue rengi uygulanmadı — eğlence alanında adreslenebilir ışık yok",
@@ -139,6 +143,9 @@ const shell: Catalogue<typeof enShell> = {
       checkAgain: "Tekrar kontrol et",
       checking: "Kontrol ediliyor…",
       turnOnAmbilight: "Ambilight'ı aç",
+      turnOnUsb: "USB'yi aç",
+      turnOnWled: "WLED'i aç",
+      dontShowAgain: "Bir daha gösterme",
     },
   },
 };

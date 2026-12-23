@@ -37,8 +37,7 @@ describe("buildShellNotices", () => {
       stopFailedTargets: ["hue"],
       previewOpenFailure: "PREVIEW_OPEN_FAILED",
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
-      usbDisconnected: true,
-      usbUnsupported: true,
+      usbHeldOut: "unplugged",
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
       onboardingStep: ONBOARDING_STEPS.TURN_ON,
     };
@@ -51,7 +50,6 @@ describe("buildShellNotices", () => {
       SHELL_NOTICE_IDS.PREVIEW_OPEN_FAILED,
       SHELL_NOTICE_IDS.HUE_LEFT_OUT,
       SHELL_NOTICE_IDS.USB_DISCONNECTED,
-      SHELL_NOTICE_IDS.USB_UNSUPPORTED,
       SHELL_NOTICE_IDS.HUE_COLOR,
       SHELL_NOTICE_IDS.OUTPUT_CHECKING,
       SHELL_NOTICE_IDS.ONBOARDING,
@@ -276,9 +274,28 @@ describe("buildShellNotices", () => {
 
   describe("USB", () => {
     it("says lighting is off, not that it continues, when the unplugged strip was the only output", () => {
-      const notice = byId({ usbDisconnectedLightingOff: true }, SHELL_NOTICE_IDS.USB_DISCONNECTED);
+      const notice = byId({ usbHeldOut: "unpluggedLightsOff" }, SHELL_NOTICE_IDS.USB_DISCONNECTED);
       expect(notice.message).toBe("shell:notices.messages.usbDisconnectedLightingOff");
       expect(notice.testId).toBe("usb-disconnect-notice");
+    });
+
+    it("says a strip that came back is off, turns it on, and can be told to stop saying so", () => {
+      const handlers = makeHandlers();
+      const notice = byId({ stripOff: true }, SHELL_NOTICE_IDS.STRIP_OFF, handlers);
+      expect(notice.message).toBe("shell:notices.messages.stripOff.usb");
+      expect(notice.action?.label).toBe("shell:notices.actions.turnOnUsb");
+      notice.action?.onClick();
+      expect(handlers.turnOnStrip).toHaveBeenCalledOnce();
+      expect(notice.secondaryAction?.label).toBe("shell:notices.actions.dontShowAgain");
+      notice.secondaryAction?.onClick();
+      expect(handlers.hideStripOffNotice).toHaveBeenCalledOnce();
+      expect(notice.dismissible).toBe(true);
+    });
+
+    it("names WLED when a WLED device is what came back", () => {
+      const notice = byId({ stripOff: true, localTransport: "wled" }, SHELL_NOTICE_IDS.STRIP_OFF);
+      expect(notice.message).toBe("shell:notices.messages.stripOff.wled");
+      expect(notice.action?.label).toBe("shell:notices.actions.turnOnWled");
     });
 
     it("says the strip was left out of a choice that runs on Hue, and opens the USB devices", () => {
@@ -289,10 +306,16 @@ describe("buildShellNotices", () => {
       expect(handlers.openDevices).toHaveBeenCalledWith("strips");
     });
 
+    it("says Hue stands in for a port refused at launch, with nothing to do about it", () => {
+      const notice = byId({ usbHeldOut: "portRefused", hueSelected: true }, SHELL_NOTICE_IDS.USB_UNSUPPORTED);
+      expect(notice.message).toBe("shell:notices.messages.usbUnsupportedFallback");
+      expect(notice.action).toBeUndefined();
+    });
+
     it("never claims a switch to Hue when nothing took over from the unrecognised port", () => {
       const handlers = makeHandlers();
       const notice = byId(
-        { usbUnsupported: true, usbUnsupportedHueFallback: false },
+        { usbHeldOut: "portRefused", hueSelected: false },
         SHELL_NOTICE_IDS.USB_UNSUPPORTED,
         handlers,
       );
@@ -582,7 +605,7 @@ describe("buildShellNotices", () => {
         updateCheckFailed: FAILURE,
         onboardingStep: ONBOARDING_STEPS.TURN_ON,
         availability: "checking",
-        usbDisconnected: true,
+        usbHeldOut: "unplugged",
       }).map((n) => n.id);
 
       expect(ids[ids.length - 1]).toBe(SHELL_NOTICE_IDS.UPDATE_CHECK_FAILED);

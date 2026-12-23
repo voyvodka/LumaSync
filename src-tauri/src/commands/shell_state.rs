@@ -50,6 +50,17 @@ pub fn ui_zoom_factor(value: Option<&Value>) -> f64 {
     }
 }
 
+/// `WledUdpSinkConfig` in `src/shared/contracts/device.ts`, as far as a file from any version holds
+/// it. `protocol` is what `connect_wled_sink` takes, a retired name included.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWledSink {
+    pub ip: String,
+    pub port: Option<u16>,
+    pub led_count: Option<u16>,
+    pub protocol: Option<String>,
+}
+
 /// A copy of the persisted object, read through the accessors below so each
 /// key Rust depends on is spelled in exactly one place.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -223,13 +234,19 @@ impl PersistedShellState {
 
     /// The WLED device a launch binds again, whether or not its strip is the
     /// primary one.
+    pub fn saved_wled_sink(&self) -> Option<SavedWledSink> {
+        read_value(&self.saved_wled()?, "lastWledSink")
+    }
+
     pub fn saved_wled_ip(&self) -> Option<String> {
+        read_value(self.saved_wled()?.get("ip")?, "lastWledSink.ip")
+    }
+
+    fn saved_wled(&self) -> Option<Value> {
         self.strips()
             .into_iter()
             .find_map(|strip| match strip.transport {
-                Some(StripTransport::Wled { sink }) => {
-                    read_value(sink.get("ip")?, "lastWledSink.ip")
-                }
+                Some(StripTransport::Wled { sink }) => Some(sink),
                 _ => None,
             })
     }

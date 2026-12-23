@@ -14,9 +14,10 @@ pub(super) enum TxKind {
     BootSinkRetry,
     /// A strip or WLED panel bound while the mode ran without the `usb` it selects. Saves nothing.
     SinkJoin,
-    /// `previous` is the selection before the strip went away.
-    UsbUnplug {
+    /// The last local output went. `previous` is the selection before it did.
+    UsbGone {
         previous: OutputTargets,
+        gone: Gone,
     },
     Release {
         trigger: HueRuntimeTriggerSource,
@@ -60,7 +61,9 @@ impl TxKind {
     /// went: the user did not deselect anything.
     fn selection_to_keep(&self) -> Option<OutputTargets> {
         match self {
-            Self::UsbUnplug { previous } | Self::Release { previous, .. } => Some(previous.clone()),
+            Self::UsbGone { previous, .. } | Self::Release { previous, .. } => {
+                Some(previous.clone())
+            }
             _ => None,
         }
     }
@@ -448,7 +451,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             if intent.targets.is_empty() {
                 self.state
                     .outputs
-                    .update_intent(|intent| intent.targets = previous);
+                    .update_intent(|intent| intent.keep_selection(previous));
             }
         }
         self.held_out = Some(None);
@@ -551,8 +554,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             run_on.push(OutputTarget::Hue);
         }
         let mut hue_left_out = want_hue && !hue_ok;
-        // Choosing the running mode again is how the user restarts one whose capture died.
-        let restart_dead_worker = intent.persist_mode && blocking(self.app, worker_dead).await?;
+        // Choosing the running mode again is how the user restarts one whose capture died, and a new
+        // Hue stream with no frames to carry would stay dark.
+        let restart_dead_worker =
+            (intent.persist_mode || restarting) && blocking(self.app, worker_dead).await?;
         let attempt = Attempt {
             kind: intent.kind,
             intent,
@@ -813,9 +818,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// `target` did not run: it leaves this session's selection, never the saved one.
     fn drop_target(&mut self, target: OutputTarget) {
         self.outcome.dropped_targets.push(target);
-        self.state
-            .outputs
-            .update_intent(|intent| intent.targets.retain(|t| *t != target));
+        self.state.outputs.update_intent(|intent| match target {
+            OutputTarget::Usb => intent.miss_usb(),
+            OutputTarget::Hue => {
+                intent.targets.remove(&target);
+            }
+        });
     }
 
     /// The mode did not run. What was running still runs — unless it drives a
@@ -891,7 +899,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             intent.kind = LightingModeKind::Off;
             intent.persist_mode = false;
             if let Some(targets) = keep {
-                intent.targets = targets;
+                intent.keep_selection(targets);
             }
         });
         self.held_out = Some(None);
@@ -1061,6 +1069,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 _ => None,
             };
             let shared_brightness = self.state.tuning.brightness();
+            let ended_by_unplug = self.outcome.mode_ended
+                && matches!(
+                    self.kind,
+                    TxKind::UsbGone {
+                        gone: Gone::Unplugged,
+                        ..
+                    }
+                );
             self.state.snapshot.publish(self.app, |snapshot| {
                 // A Hue stop after the last apply changed what is driven.
                 let mode = snapshot.mode.clone();
@@ -1074,6 +1090,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 snapshot.selected_targets = intent.targets.iter().copied().collect();
                 if let Some(held_out) = held_out {
                     snapshot.hue_held_out_reason = held_out;
+                }
+                if ended_by_unplug {
+                    snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
                 }
                 if last_outcome.is_some() {
                     snapshot.last_outcome = last_outcome;
@@ -1142,6 +1161,28 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
+    apply_outputs_saving(app, request, SaveTargets::Changes).await
+}
+
+/// The user's outputs are `targets` from here on, whatever this session made of them: forgetting a
+/// bridge takes Hue out of the session first, so against that there is nothing left to change.
+pub(crate) async fn choose_targets_outright<R: Runtime>(
+    app: &AppHandle<R>,
+    targets: Vec<String>,
+) -> Result<ApplyOutputsResult, String> {
+    let request = ApplyOutputsRequest {
+        mode: None,
+        targets: Some(targets),
+        origin: LightingOrigin::User,
+    };
+    apply_outputs_saving(app, request, SaveTargets::Outright).await
+}
+
+async fn apply_outputs_saving<R: Runtime>(
+    app: &AppHandle<R>,
+    request: ApplyOutputsRequest,
+    save: SaveTargets,
+) -> Result<ApplyOutputsResult, String> {
     let targets = match request.targets.as_ref().map(parse_targets).transpose() {
         Ok(targets) => targets,
         Err(reason) => return Ok(invalid_request(app, reason)),
@@ -1157,9 +1198,6 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let kind = match request.origin {
         LightingOrigin::Boot => TxKind::Boot,
-        LightingOrigin::UsbUnplug => TxKind::UsbUnplug {
-            previous: state.outputs.intent().targets,
-        },
         origin => TxKind::Choice(origin),
     };
 
@@ -1168,33 +1206,18 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
         locked(&state.outputs.away).take();
     }
 
-    // The user always wins over the launch's wait for a held area. A target
-    // change that still includes Hue lets a resume keep waiting; a rejoin is
-    // answered by any output choice, since the user's own add speaks for itself.
-    let cancels_retry = request.mode.is_some()
-        || request.origin == LightingOrigin::Boot
-        || request.targets.as_ref().is_some_and(|targets| {
-            !targets.contains(&OutputTarget::Hue) || state.outputs.pending_retry_is_rejoin()
-        });
-    if cancels_retry {
-        cancel_boot_retry(app, "a newer lighting request");
-    }
-    // Any request that says what should run answers the launch's wait for a
-    // strip: a choice speaks for itself, and an unplug or a newer launch
-    // restore changes what the wait was for.
-    if request.mode.is_some() || request.targets.is_some() || request.origin == LightingOrigin::Boot
-    {
-        state
-            .outputs
-            .cancel_boot_sink_wait("a newer lighting request");
-    }
+    answer_boot_waits(
+        app,
+        request.mode.is_some() || request.origin == LightingOrigin::Boot,
+        request.targets.as_ref(),
+    );
 
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
     let (ticket, targets_to_save) =
         state
             .outputs
-            .record_arrival(&request, running_kind, persisted.as_ref());
+            .record_arrival(&request, running_kind, persisted.as_ref(), save);
     match (&request.mode, request.origin) {
         (Some(mode), _) => {
             // Stamped here, not only when applied, so what is saved carries it.
@@ -1231,11 +1254,24 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
         }
         _ => {}
     }
+    if request.origin == LightingOrigin::Boot {
+        // The launch's answer about the strip, whichever of the two came first.
+        let refused =
+            state.outputs.usb_refused.load(Ordering::SeqCst) && state.outputs.intent().usb_missing;
+        let unasked = state.outputs.unasked_output();
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.usb_held_out_reason =
+                refused.then_some(UsbHeldOutReason::PortRefused).or(unasked);
+        });
+    }
     if request.origin.is_choice() && (request.mode.is_some() || request.targets.is_some()) {
-        // A new choice answers "is Hue in the mode" afresh.
-        state
-            .snapshot
-            .publish(app, |snapshot| snapshot.hue_held_out_reason = None);
+        // A new choice answers "is Hue in the mode" afresh, and "is the strip". A mode picked for the
+        // other lights says nothing about a strip that waits with `usb` off.
+        let unasked = state.outputs.unasked_output();
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.hue_held_out_reason = None;
+            snapshot.usb_held_out_reason = unasked;
+        });
     }
     if let Some(targets) = targets_to_save {
         let _ = blocking(app, move |app| {
@@ -1245,6 +1281,61 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
         .await;
     }
     run_ticketed(app, ticket, kind).await
+}
+
+/// What a request answers of the launch's waits. `runs` says it names a mode, or is a launch.
+fn answer_boot_waits<R: Runtime>(app: &AppHandle<R>, runs: bool, targets: Option<&OutputTargets>) {
+    let state = app.state::<LightingRuntimeState>();
+    // The user always wins over the launch's wait for a held area. A target
+    // change that still includes Hue lets a resume keep waiting; a rejoin is
+    // answered by any output choice, since the user's own add speaks for itself.
+    let cancels_retry = runs
+        || targets.is_some_and(|targets| {
+            !targets.contains(&OutputTarget::Hue) || state.outputs.pending_retry_is_rejoin()
+        });
+    if cancels_retry {
+        cancel_boot_retry(app, "a newer lighting request");
+    }
+    // Any request that says what should run answers the launch's wait for a
+    // strip: a choice speaks for itself, and an unplug or a newer launch
+    // restore changes what the wait was for.
+    if runs || targets.is_some() {
+        state
+            .outputs
+            .cancel_boot_sink_wait("a newer lighting request");
+    }
+}
+
+/// The last local output went: a mode that ran on it goes on with the other outputs, or ends as Off
+/// does with none, and nothing is saved. `None` when nothing follows from it. Called once the
+/// registry holds no local output; with one left the running mode is refreshed onto it instead.
+pub(crate) async fn drop_local_output<R: Runtime>(
+    app: &AppHandle<R>,
+    gone: Gone,
+) -> Result<Option<ApplyOutputsResult>, String> {
+    if gone == Gone::Refused {
+        return refuse_local_output(app).await;
+    }
+    no_output_left(app);
+    let state = app.state::<LightingRuntimeState>();
+    let running = state.snapshot.read();
+    let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {
+        return Ok(None);
+    };
+    let rest = state.outputs.intent().targets;
+    info!("[outputs] the last local output is gone ({gone:?}); going on with {rest:?}");
+    answer_boot_waits(app, false, Some(&rest));
+    let missed = running.mode.kind != LightingModeKind::Off
+        && !rest.is_empty()
+        && previous.contains(&OutputTarget::Usb);
+    if gone == Gone::Unplugged && missed {
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
+        });
+    }
+    run_ticketed(app, ticket, TxKind::UsbGone { previous, gone })
+        .await
+        .map(Some)
 }
 
 /// The body of the settings refresh, over an `AppHandle` so tests drive it

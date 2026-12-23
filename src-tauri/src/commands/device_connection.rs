@@ -13,7 +13,9 @@ use super::device_handshake::{
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
+use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
+use super::local_reconnect;
 use super::port_gate::PortGates;
 use super::status::CommandStatus;
 
@@ -471,15 +473,16 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
     // Always Ok — every failure path returns a populated `SerialConnectionStatus`
     // with `connected: false` and a coded `status.code`. The Result wrapper is
     // mandated by Tauri's async command + tauri::State lifetime constraint.
-    Ok(connect_port(&app, &port_name).await)
+    Ok(connect_port(&app, &port_name, ConnectedBy::User).await)
 }
 
 /// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
 /// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
 /// recorded.
-async fn connect_port<R: tauri::Runtime>(
+pub(super) async fn connect_port<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
+    by: ConnectedBy,
 ) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
@@ -495,6 +498,7 @@ async fn connect_port<R: tauri::Runtime>(
         super::lighting_mode::outputs::output_connected(
             app,
             &UsbOutputPlan::Serial(port_name.to_string()),
+            by,
         );
     }
     status
@@ -1163,8 +1167,8 @@ pub fn spawn_serial_watch<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         .spawn(move || {
             let mut watch = SerialWatch::default();
             loop {
-                std::thread::sleep(SERIAL_WATCH_INTERVAL);
                 serial_watch_tick(&app, &mut watch);
+                std::thread::sleep(SERIAL_WATCH_INTERVAL);
             }
         });
     if let Err(error) = spawned {
@@ -1192,11 +1196,15 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
     if changed {
         log::info!("[serial-watch] the port listing works again");
     }
+    if watch.present.is_none() {
+        local_reconnect::ports_listed(app, &listing.ports);
+    }
     let outcome = watch.poll(
         listing.ports,
         listed_at,
         &app.state::<LocalOutputRegistry>(),
     );
+    let strip_lost = outcome.registry.is_some();
     // The registry first: a reader that sees a port go learns from it whether the strip was lost.
     if let Some(snapshot) = outcome.registry {
         local_outputs::announce(app, snapshot);
@@ -1207,6 +1215,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             event.appeared,
             event.lost
         );
+        local_reconnect::ports_appeared(app, &event.appeared);
         if let Err(error) = app.emit_to(
             crate::MAIN_WINDOW_LABEL,
             crate::events::DEVICE_SERIAL_PORTS_CHANGED_EVENT,
@@ -1215,27 +1224,39 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             log::warn!("[serial-watch] could not announce the change: {error}");
         }
     }
-    follow_lost_ports(app, &outcome.forget);
+    follow_lost_ports(app, &outcome.forget, strip_lost);
 }
 
 /// Drops the lost ports' cached writers. When the running mode wrote to one of them and another
-/// output remains, it moves onto that one; with nothing left, the main window's unplug handling
-/// trims or ends the mode.
-pub(crate) fn follow_lost_ports<R: tauri::Runtime>(app: &tauri::AppHandle<R>, lost: &[String]) {
+/// output remains, it moves onto that one; with nothing left, `usb` leaves the session and the mode
+/// goes on without it or ends. `strip_lost` says a connected strip was on one of them.
+pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    lost: &[String],
+    strip_lost: bool,
+) {
+    use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, Gone};
     use tauri::Manager;
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
         return;
     };
-    let moves = lost.iter().any(|port| lighting.drives_serial(port))
-        && app.state::<LocalOutputRegistry>().driven().is_some();
+    let left = app.state::<LocalOutputRegistry>().driven().is_some();
+    let moves = left && lost.iter().any(|port| lighting.drives_serial(port));
     for port in lost {
         lighting.forget_serial_session(port);
     }
     if moves {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = super::lighting_mode::outputs::refresh_running_with(&app).await {
+            if let Err(error) = refresh_running_with(&app).await {
                 log::warn!("[serial-watch] the mode did not move onto what remains: {error}");
+            }
+        });
+    } else if strip_lost && !left {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = drop_local_output(&app, Gone::Unplugged).await {
+                log::warn!("[serial-watch] the lighting did not let go of the strip: {error}");
             }
         });
     }

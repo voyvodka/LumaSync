@@ -7,8 +7,7 @@ use log::{info, warn};
 use tauri::{AppHandle, Runtime};
 
 use super::super::lighting_mode::outputs::{
-    apply_outputs_with, cancel_boot_hue_waits, release_hue_with, ApplyOutputsRequest,
-    LightingOrigin,
+    cancel_boot_hue_waits, choose_targets_outright, release_hue_with,
 };
 use super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::shell_state::{self, PersistedShellState};
@@ -95,12 +94,7 @@ pub(crate) async fn forget_hue_bridge_with<R: Runtime>(
         .filter(|targets| targets.iter().any(|target| target == "hue"))
     {
         let rest: Vec<String> = targets.into_iter().filter(|t| t != "hue").collect();
-        let request = ApplyOutputsRequest {
-            mode: None,
-            targets: Some(rest),
-            origin: LightingOrigin::User,
-        };
-        match apply_outputs_with(app, request).await {
+        match choose_targets_outright(app, rest).await {
             Ok(result) => info!(
                 "[hue-forget] saved selection without Hue: {}",
                 result.status.code
@@ -156,7 +150,9 @@ mod tests {
     use serde_json::json;
     use tauri::async_runtime::block_on;
 
-    use super::super::super::lighting_mode::outputs::apply_outputs_with;
+    use super::super::super::lighting_mode::outputs::{
+        apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
+    };
     use super::super::super::lighting_mode::{
         LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
     };
