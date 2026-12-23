@@ -138,7 +138,9 @@ ceiling. Both fields follow the same rule while dragged across: the 3D room show
 held, and release writes once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
 carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
-is held during a drag the same way, the box turning with the field. Carried or raised, only its centre is written, so a zone
+is held during a drag the same way, the box turning with the field. A release the map answers with the
+same record puts the preview back (`useHeldEdit`): a light at its zone's edge, dragged further out, left
+its box standing. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
 light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
