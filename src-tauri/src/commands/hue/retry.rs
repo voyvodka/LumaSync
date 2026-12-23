@@ -326,6 +326,7 @@ pub(crate) fn stop_with_timeout(
     trigger_source: HueRuntimeTriggerSource,
 ) -> HueRuntimeCommandResult {
     owner.user_override_pending = true;
+    owner.stops = owner.stops.wrapping_add(1);
     owner.state = HueRuntimeState::Stopping;
     owner.last_status = status_with(
         HueRuntimeState::Stopping,

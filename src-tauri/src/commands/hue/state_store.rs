@@ -223,6 +223,10 @@ pub(crate) struct HueRuntimeOwner {
     pub(crate) active_stream: Option<HueActiveStreamContext>,
     pub(crate) reconnect_attempt: u8,
     pub(crate) user_override_pending: bool,
+    /// Stops so far. A start compares it across its readiness read to learn
+    /// that one landed: the flag above cannot say, since a start clears it and
+    /// a restart's own stop sets it.
+    pub(crate) stops: u64,
     /// True while the reconnect monitor is actively driving a restart
     /// (`internal_restart_stream`). Set under the runtime lock in the same
     /// atomic check-and-set the monitor uses to claim the restart, and
@@ -480,6 +484,7 @@ impl Default for HueRuntimeOwner {
             active_stream: None,
             reconnect_attempt: 0,
             user_override_pending: false,
+            stops: 0,
             reconnect_in_progress: false,
             last_status: status_with(
                 HueRuntimeState::Idle,

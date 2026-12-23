@@ -544,6 +544,12 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   The wait includes the watch, so a start issued right after Off waits up to ~1.6 s longer than it
   used to, and it reads the lights as restored rather than as the bridge was about to leave them.
   The quit path does not take it: nothing starts after it.
+- **A stop or a quit that lands during a start's readiness read stands.** `start_hue_stream` and
+  `restart_hue_stream` run outside the lighting transaction, so Off or a quit can finish while they
+  await the bridge. `open_stream` compares `HueRuntimeOwner::stops` with the count the start was let
+  in at, asks `is_closing`, and gives up if a stop landed or the app is quitting. A restart used to clear the stop it had missed: Off was
+  then followed by a stream that no mode fed and that held the bridge's streamer slot. While the app
+  quits a restart does not even stop the old stream, since the quit's own stop waits for its sender.
 - **A channel list that could not be read is not an empty one.** A start that passed readiness and
   then failed to read the area's channels stores no stream: a refused key ends as
   `AUTH_INVALID_CREDENTIALS`, anything else as the readiness gate's own refusal
