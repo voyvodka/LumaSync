@@ -436,6 +436,7 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
+    usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
     ...overrides,

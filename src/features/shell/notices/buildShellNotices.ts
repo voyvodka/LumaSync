@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
+import { USB_HELD_OUT_REASON, type BootHueRetryState, type UsbHeldOutReason } from "@/shared/contracts/lightingRuntime";
 import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
 import {
@@ -65,8 +65,8 @@ export interface ShellNoticeInput {
   /** A choice runs on Hue without the strip it named, which is not connected. */
   usbLeftOut: boolean;
   hueBootRetry: BootHueRetryState | null;
-  usbDisconnected: boolean;
-  usbDisconnectedLightingOff: boolean;
+  /** The strip went away while the lights were on; the reason says what they did. */
+  usbHeldOut: UsbHeldOutReason | null;
   usbUnsupported: boolean;
   usbUnsupportedHueFallback: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
@@ -126,6 +126,10 @@ export const HUE_NOT_STARTED_MESSAGE: Record<HueLeftOutReason, TranslationKey> =
   [HUE_LEFT_OUT_REASON.NO_LIGHTS]: "shell:notices.messages.hueNotStarted.noLights",
 };
 
+const USB_UNPLUGGED_MESSAGE: Record<UsbHeldOutReason, TranslationKey> = {
+  [USB_HELD_OUT_REASON.UNPLUGGED]: "shell:notices.messages.usbDisconnected",
+  [USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF]: "shell:notices.messages.usbDisconnectedLightingOff",
+};
 
 /** `permission` is a notice of its own, and `internal` reads its reason. */
 const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | "internal">, TranslationKey> = {
@@ -412,17 +416,15 @@ export function buildShellNotices(
       data: { "data-state": input.hueBootRetry },
     });
   }
-  if (input.usbDisconnected || input.usbDisconnectedLightingOff) {
+  if (input.usbHeldOut) {
     notices.push({
       id: SHELL_NOTICE_IDS.USB_DISCONNECTED,
       tier: NOTICE_TIER.WARNING,
       severity: NOTICE_SEVERITY.WARNING,
       kind: "event",
-      message: input.usbDisconnectedLightingOff
-        ? t("shell:notices.messages.usbDisconnectedLightingOff")
-        : t("shell:notices.messages.usbDisconnected"),
+      message: t(USB_UNPLUGGED_MESSAGE[input.usbHeldOut]),
       dismissible: true,
-      source: input.usbDisconnectedLightingOff ? "lightingOff" : "continuing",
+      source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
     });
   }

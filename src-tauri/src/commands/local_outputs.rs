@@ -594,10 +594,8 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     left: &UsbOutputPlan,
 ) -> Result<(), String> {
     use super::lighting_mode::outputs::{
-        apply_outputs_with, power_off_left_wled, refresh_running_with, ApplyOutputsRequest,
-        LightingOrigin,
+        drop_local_output, power_off_left_wled, refresh_running_with, Gone,
     };
-    use super::lighting_mode::snapshot::OutputTarget;
     use super::lighting_mode::LightingRuntimeState;
     use tauri::Manager;
 
@@ -614,18 +612,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
         let moved = if registry.driven().is_some() {
             refresh_running_with(app).await.map(|_| ())
         } else {
-            let rest = before
-                .selected_targets
-                .iter()
-                .filter(|target| **target != OutputTarget::Usb)
-                .map(|target| target.as_str().to_string())
-                .collect();
-            let request = ApplyOutputsRequest {
-                mode: None,
-                targets: Some(rest),
-                origin: LightingOrigin::UsbUnplug,
-            };
-            apply_outputs_with(app, request).await.map(|_| ())
+            drop_local_output(app, Gone::Released).await.map(|_| ())
         };
         moved?;
         // A refusal can answer `Ok` too: what counts is whether the output is still written to.

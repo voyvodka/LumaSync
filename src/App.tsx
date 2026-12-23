@@ -21,6 +21,7 @@ import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
 import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
+import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
 import { useHueBridgeReachability } from "./features/hue/state/useHueBridgeReachability";
@@ -65,9 +66,9 @@ import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
 import { useActiveWledSink, useWledSinkRestore } from "./features/device/useWledSink";
-import { anyLocalConnected, connectedSerialPort, localSinkOf, sameDriven } from "./features/device/model/localOutputs";
+import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
-import { useUsbTargetReconciler, type LocalOutputFacts } from "./features/device/state/useUsbTargetReconciler";
+import { useRefusedPortFallback } from "./features/device/state/useRefusedPortFallback";
 import {
   canEnableLedMode,
   MODE_GUARD_REASONS,
@@ -178,14 +179,6 @@ function Shell() {
   // Which output Rust drives, as the registry names it. Memoised because the lighting store compares
   // by identity: a fresh object per render would re-render every section that reads it.
   const driven = useLocalOutputs((state) => state.snapshot?.driven ?? null, sameDriven);
-  const localFacts = useLocalOutputs(
-    ({ snapshot, lastLoss }) => ({
-      serialConnected: connectedSerialPort(snapshot) !== null,
-      localConnected: anyLocalConnected(snapshot),
-      lastLoss,
-    }),
-    shallowEqual,
-  );
   const wledReachable = useLocalOutputs(
     (state) => state.snapshot?.outputs.find((output) => output.kind === "wled")?.reachable !== false,
   );
@@ -256,10 +249,6 @@ function Shell() {
     streamFailed: hueStreamFailed,
   };
 
-  // The USB reconciler needs `bootstrapDone`, so it cannot be declared above
-  // the boot sequence; arming reaches it through a ref rather than moving the
-  // boot effect below every other effect.
-  const armUsbConnectedRef = useRef<((facts: LocalOutputFacts) => void) | null>(null);
   const { bootstrapDone, lightingRestored } = useShellBootstrap({
     t,
     setUIMode: setCurrentMode,
@@ -268,30 +257,20 @@ function Shell() {
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
-    armUsbConnected: (facts) => armUsbConnectedRef.current?.(facts),
     restoreLighting: mode.restoreAtBoot,
   });
 
-  const {
-    usbDisconnectNotice,
-    usbDisconnectLightingOffNotice,
-    usbUnsupportedNotice,
-    usbUnsupportedHueFallback,
-    armUsbConnected,
-  } =
-    useUsbTargetReconciler({
-      ...localFacts,
-      // It writes a selection from the one it reads, which the restore sets.
-      bootstrapDone: bootstrapDone && lightingRestored,
-      selectedOutputTargets,
-      lightingRunning: lightingMode.kind !== LIGHTING_MODE_KIND.OFF,
-      selectedOutputTargetsRef: mode.selectedOutputTargetsRef,
-      hueStartConfigRef,
-      onSelectTargets: handleOutputTargetsChange,
-      onDropUsbTarget: mode.dropUnpluggedUsbTarget,
-      onLastTargetUnplugged: mode.endLightingOnUsbUnplug,
-    });
-  armUsbConnectedRef.current = armUsbConnected;
+  const { usbUnsupportedNotice, usbUnsupportedHueFallback } = useRefusedPortFallback({
+    selectedOutputTargetsRef: mode.selectedOutputTargetsRef,
+    hueStartConfigRef,
+    onSelectTargets: handleOutputTargetsChange,
+  });
+  // Both write a selection from the one they read, which the restore sets.
+  useUsbTargetAutoAdd({
+    ready: bootstrapDone && lightingRestored,
+    selectedOutputTargets,
+    onSelectTargets: handleOutputTargetsChange,
+  });
   useHueTargetAutoAdd({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
@@ -545,8 +524,7 @@ function Shell() {
           hueNotStarted: mode.hueNotStartedNotice,
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
-          usbDisconnected: usbDisconnectNotice,
-          usbDisconnectedLightingOff: usbDisconnectLightingOffNotice,
+          usbHeldOut: mode.usbHeldOutNotice,
           usbUnsupported: usbUnsupportedNotice,
           usbUnsupportedHueFallback,
           hueColorNotice,
@@ -584,8 +562,7 @@ function Shell() {
       mode.hueNotStartedNotice,
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
-      usbDisconnectNotice,
-      usbDisconnectLightingOffNotice,
+      mode.usbHeldOutNotice,
       usbUnsupportedNotice,
       usbUnsupportedHueFallback,
       hueColorNotice,

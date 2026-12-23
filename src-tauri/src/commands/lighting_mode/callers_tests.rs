@@ -10,9 +10,10 @@ use tauri::async_runtime::block_on;
 
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, note_settings_saved, output_connected, refresh_running_with,
-    rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request, ApplyOutputsRequest,
-    ApplyOutputsResult, LightingOrigin, TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
+    refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request,
+    ApplyOutputsRequest, ApplyOutputsResult, Gone, LightingOrigin, TrayLighting,
+    SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
@@ -399,10 +400,8 @@ fn every_choice_publishes_its_outcome_and_nothing_else_does() {
     }
 
     let before = last_outcome(&rig);
-    apply(
-        &rig,
-        request(LightingOrigin::UsbUnplug, None, Some(&["usb"])),
-    );
+    rig.set_serial_connected(false);
+    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).expect("the drop resolves");
     assert_eq!(last_outcome(&rig), before, "an unplug is no choice");
 }
 
@@ -1465,6 +1464,7 @@ fn the_remaining_strip_uses_its_own_layout() {
     crate::commands::device_connection::follow_lost_ports(
         &rig.handle(),
         &[super::TEST_PORT.to_string()],
+        true,
     );
 
     let remaining = || -> Vec<ActiveStrip> {

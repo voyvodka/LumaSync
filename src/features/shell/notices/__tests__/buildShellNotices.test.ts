@@ -37,7 +37,7 @@ describe("buildShellNotices", () => {
       stopFailedTargets: ["hue"],
       previewOpenFailure: "PREVIEW_OPEN_FAILED",
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
-      usbDisconnected: true,
+      usbHeldOut: "unplugged",
       usbUnsupported: true,
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
       onboardingStep: ONBOARDING_STEPS.TURN_ON,
@@ -276,7 +276,7 @@ describe("buildShellNotices", () => {
 
   describe("USB", () => {
     it("says lighting is off, not that it continues, when the unplugged strip was the only output", () => {
-      const notice = byId({ usbDisconnectedLightingOff: true }, SHELL_NOTICE_IDS.USB_DISCONNECTED);
+      const notice = byId({ usbHeldOut: "unpluggedLightsOff" }, SHELL_NOTICE_IDS.USB_DISCONNECTED);
       expect(notice.message).toBe("shell:notices.messages.usbDisconnectedLightingOff");
       expect(notice.testId).toBe("usb-disconnect-notice");
     });
@@ -582,7 +582,7 @@ describe("buildShellNotices", () => {
         updateCheckFailed: FAILURE,
         onboardingStep: ONBOARDING_STEPS.TURN_ON,
         availability: "checking",
-        usbDisconnected: true,
+        usbHeldOut: "unplugged",
       }).map((n) => n.id);
 
       expect(ids[ids.length - 1]).toBe(SHELL_NOTICE_IDS.UPDATE_CHECK_FAILED);

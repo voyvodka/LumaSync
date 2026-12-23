@@ -6,9 +6,9 @@
  * of a cable only through Rust's announcements: the local-output registry
  * (`device://local-outputs-changed`, sent by `mock/localOutputs.ts` whenever the
  * world changes it) and then the serial port watcher
- * (`device://serial-ports-changed`). Without them the hot-plug edge — the
- * disconnect toast, dropping `usb` from the active targets — was unreachable
- * from the mock entirely.
+ * (`device://serial-ports-changed`), and of what the lighting did about it through
+ * the lighting snapshot. Without them the hot-plug edge — the disconnect toast,
+ * `usb` leaving the active targets — was unreachable from the mock entirely.
  *
  * These helpers flip the world and send what Rust would, in Rust's order, so the
  * app takes the identical route: follow the registry, reconcile, react.
@@ -30,6 +30,7 @@ import {
 } from "../src/shared/contracts/device";
 import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
+import { dropLocalOutput, localOutputConnected } from "./handlers/lighting";
 import { wledSinkEvents } from "../src/features/device/wledSinkEvents";
 import type { ShellState } from "../src/shared/contracts/shell";
 import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
@@ -55,6 +56,9 @@ export function setSerialConnected(portName: string, connected: boolean): void {
     }
   });
   announcePortsChanged(connected ? [portName] : [], connected ? [] : [portName]);
+  // The lighting last, as in Rust: with another output left the mode moves onto it.
+  if (connected) localOutputConnected();
+  else if (getWorld().wled.connectedHost === null) dropLocalOutput("unplugged");
 }
 
 /**

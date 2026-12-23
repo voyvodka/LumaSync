@@ -34,13 +34,13 @@ export type LightingEventName = (typeof LIGHTING_EVENTS)[keyof typeof LIGHTING_E
 
 /**
  * Who asked. Decides what the transaction may persist and a few boot-only
- * rules; it never changes how the outputs are reconciled.
+ * rules; it never changes how the outputs are reconciled. A strip unplugged and
+ * the user away are Rust's own and never a request.
  *
  * - `user`, `tray`, `popup` — a choice: the targets are saved on arrival, the
  *   mode once it runs.
  * - `boot` — the launch restore. Nothing is saved; a `usb` target is kept only
  *   if a strip or a WLED sink is there; a busy Hue area is waited out once.
- * - `usbUnplug` — the strip went away. Session only: nothing is saved.
  * - `leaseHue` — a test pattern borrowing the Hue stream. `targets` naming
  *   `hue` acquires, anything else releases; the mode is never touched.
  */
@@ -49,7 +49,6 @@ export const LIGHTING_ORIGIN = {
   TRAY: "tray",
   POPUP: "popup",
   BOOT: "boot",
-  USB_UNPLUG: "usbUnplug",
   LEASE_HUE: "leaseHue",
 } as const;
 
@@ -109,12 +108,27 @@ export const BOOT_HUE_RETRY_STATE = {
   GAVE_UP: "gaveUp",
 } as const;
 
+/**
+ * Why the `usb` output is out of the lights though the user has it on. Rust alone knows how the
+ * strip went and what the running mode did about it. Cleared when an output connects, and by a new
+ * choice.
+ */
+export const USB_HELD_OUT_REASON = {
+  /** Unplugged while a mode ran, which goes on with the other outputs. */
+  UNPLUGGED: "unplugged",
+  /** Unplugged with nothing else to run on, so the mode ended. */
+  UNPLUGGED_LIGHTS_OFF: "unpluggedLightsOff",
+} as const;
+
+export type UsbHeldOutReason = (typeof USB_HELD_OUT_REASON)[keyof typeof USB_HELD_OUT_REASON];
+
 export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_HUE_RETRY_STATE];
 
 export interface ApplyOutputsRequest {
   /** Absent keeps the requested mode; `solid`, `ambilight` and `effect` absent keep the last ones. */
   mode?: LightingModeConfig | null;
-  /** Absent keeps the selection. */
+  /** Absent keeps the selection. Built from `selectedTargets`: a choice saves only what it changes
+   *  against that, so an output missing from the session is not taken for one turned off. */
   targets?: HueRuntimeTarget[] | null;
   origin: LightingOrigin;
 }
@@ -137,6 +151,8 @@ export interface LightingRuntimeSnapshot {
   requestId: number | null;
   /** Why Hue is out of the running mode. Held until Hue joins or a new choice is made. */
   hueHeldOutReason: HueLeftOutReason | null;
+  /** Why the strip or WLED device is out of the lights; `null` when it is not, or nobody need know. */
+  usbHeldOutReason: UsbHeldOutReason | null;
   bootHueRetry: BootHueRetryState | null;
   /** The answer to the newest choice that ran to an end, from any window or the tray. */
   lastOutcome: LightingOutcome | null;

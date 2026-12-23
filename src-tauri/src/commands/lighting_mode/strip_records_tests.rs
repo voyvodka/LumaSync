@@ -245,9 +245,30 @@ fn a_forgotten_port_is_no_longer_asked_for() {
 #[test]
 fn a_strip_that_came_back_is_asked_for_again_unless_it_runs() {
     let mut records = a_and_b_running();
-    records.ask_again(&serial("B", 20).plan);
-    records.ask_again(&serial("C", 10).plan);
+    records.came_back(&serial("B", 20).plan);
+    records.came_back(&serial("C", 10).plan);
     let asked: Vec<_> = records.asked_beside().cloned().collect();
     assert_eq!(asked, [serial("B", 20)]);
     assert_eq!(records.running().count(), 2);
+}
+
+/// Painting it would open the port again, and reset the board if it is back by then.
+#[test]
+fn an_unplugged_strip_is_never_painted_unless_it_came_back() {
+    for back in [false, true] {
+        let (bridge, wire) = wire();
+        let mut records = a_and_b_running();
+        records.forget("A");
+        if back {
+            records.came_back(&serial("A", 30).plan);
+        }
+        records.begin_apply(true, true);
+        records.release_others(&bridge, &ports(&["B"]));
+        let expected: &[(String, Option<usize>)] = if back {
+            &[("A".into(), Some(frame_len(30))), ("A".into(), None)]
+        } else {
+            &[("A".into(), None)]
+        };
+        assert_eq!(wire.take(), expected, "came back: {back}");
+    }
 }

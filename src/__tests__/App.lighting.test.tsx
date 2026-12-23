@@ -46,6 +46,7 @@ vi.mock("../features/settings/SettingsLayout", async () => (await import("./supp
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
 import App from "../App";
+import { connectionEvents } from "../features/device/connectionEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
 import { __resetRuntimeHealthForTests } from "../features/telemetry/runtimeHealthSource";
@@ -230,19 +231,14 @@ describe("App lighting", () => {
   });
 
   describe("the strip coming and going", () => {
-    it("adds a paired strip as a saved choice", async () => {
-      env.isConnected = false;
-      installInvokeDispatch(false);
+    it("adds a strip the user connected as a saved choice", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       nextApplyRuns({ selectedTargets: ["hue"] });
 
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
-
-      env.isConnected = true;
-      installInvokeDispatch(true);
       await act(async () => {
-        await syncLocalOutputs();
+        connectionEvents.emit({ portName: "COM3", connected: true, userInitiated: true });
       });
 
       await waitFor(() =>
@@ -250,54 +246,28 @@ describe("App lighting", () => {
       );
     });
 
-    it("drops an unplugged strip for the session only, and says the rest carries on", async () => {
-      loadShellStateMock.mockResolvedValue({
-        lastSection: "general",
-        ledCalibration: CALIBRATION,
-        ...PAIRED,
-        lastOutputTargets: ["usb", "hue"],
-      });
-      nextApplyRuns({
-        mode: { kind: "ambilight", targets: ["usb", "hue"] },
-        active: true,
-        activeTargets: ["usb", "hue"],
-        selectedTargets: ["usb", "hue"],
-      });
-
+    // Rust drops and restores the strip itself: two sides acting on one cable is one too many.
+    it("asks nothing of a strip that comes or goes by itself, and says what Rust did", async () => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
+      nextApplyRuns({ selectedTargets: ["usb", "hue"] });
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
+      const asked = choices().length;
 
       env.isConnected = false;
       await act(async () => {
         await syncLocalOutputs();
+        publish({ selectedTargets: ["hue"], usbHeldOutReason: "unplugged" });
       });
-
-      await waitFor(() => expect(choices()).toContainEqual({ targets: ["hue"], origin: "usbUnplug" }));
-    });
-
-    it("ends a mode that ran on the strip alone, and says so", async () => {
-      nextApplyRuns({
-        mode: { kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 0.5 } },
-        active: true,
-        activeTargets: ["usb"],
-        selectedTargets: ["usb"],
-      });
-      render(<App />);
-      await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("solid"));
-      nextApplyRuns({ mode: { kind: "off" }, active: false, activeTargets: [] }, "OUTPUTS_APPLIED", {
-        modeEnded: true,
-      });
-
-      env.isConnected = false;
-      await act(async () => {
-        await syncLocalOutputs();
-      });
-
-      await waitFor(() => expect(choices()).toContainEqual({ targets: [], origin: "usbUnplug" }));
-      await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("off"));
       await waitFor(() =>
         expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toContain("usb-disconnected"),
       );
+      env.isConnected = true;
+      await act(async () => {
+        await syncLocalOutputs();
+      });
+
+      expect(choices()).toHaveLength(asked);
     });
   });
 

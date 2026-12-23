@@ -8,8 +8,8 @@ import { useUsbStripStatus } from "../useUsbStripStatus";
 const registry = vi.hoisted(() => ({ snapshot: null as LocalOutputsSnapshot | null }));
 
 vi.mock("@/features/device/state/localOutputsStore", () => ({
-  useLocalOutputs: <S>(select: (state: { snapshot: LocalOutputsSnapshot | null; lastLoss: null }) => S) =>
-    select({ snapshot: registry.snapshot, lastLoss: null }),
+  useLocalOutputs: <S>(select: (state: { snapshot: LocalOutputsSnapshot | null }) => S) =>
+    select({ snapshot: registry.snapshot }),
 }));
 
 const strip = { stripId: "s", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 30 };

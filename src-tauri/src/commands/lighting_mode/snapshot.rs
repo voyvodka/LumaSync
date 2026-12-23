@@ -90,6 +90,17 @@ pub enum HueLeftOutReason {
     NoLights,
 }
 
+/// `USB_HELD_OUT_REASON` in `src/shared/contracts/lightingRuntime.ts`: why the `usb` output the user
+/// has on is out of the lights. Rust alone knows how the strip went and what the mode did about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UsbHeldOutReason {
+    /// The strip was unplugged while a mode ran; it goes on with the other outputs.
+    Unplugged,
+    /// The same, with nothing else to run on: the mode ended.
+    UnpluggedLightsOff,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LightingPhase {
@@ -122,6 +133,7 @@ pub struct LightingRuntimeSnapshot {
     pub phase: LightingPhase,
     pub request_id: Option<u64>,
     pub hue_held_out_reason: Option<HueLeftOutReason>,
+    pub usb_held_out_reason: Option<UsbHeldOutReason>,
     pub boot_hue_retry: Option<BootHueRetryState>,
     pub last_outcome: Option<LightingOutcome>,
 }
@@ -138,6 +150,7 @@ impl Default for LightingRuntimeSnapshot {
             phase: LightingPhase::default(),
             request_id: None,
             hue_held_out_reason: None,
+            usb_held_out_reason: None,
             boot_hue_retry: None,
             last_outcome: None,
         }

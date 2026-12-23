@@ -335,22 +335,17 @@ pub(super) fn wait_for_local_sink<R: Runtime>(app: &AppHandle<R>, kind: Lighting
     info!("[outputs] boot restore: no strip or WLED panel yet; waiting for one to connect");
     // One that connected while the restore ran found no wait to answer.
     if usb_available(app) {
-        note_local_sink_connected(app);
+        answer_boot_sink_wait(app);
     }
 }
 
-/// A serial strip or a WLED panel was bound. Resumes a launch restore that
-/// was waiting for one: the mode it could not run, or the strip beside the
-/// Hue it ran on. Past that wait, a running mode whose selection names the
-/// strip takes it in.
-pub fn note_local_sink_connected<R: Runtime>(app: &AppHandle<R>) {
-    let Some(state) = app.try_state::<LightingRuntimeState>() else {
-        return;
-    };
+/// Resumes a launch restore that was waiting for a local output: the mode it could not run, or the
+/// strip beside the Hue it ran on. `false` when none was waiting.
+fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<LightingRuntimeState>();
     let wait = locked(&state.outputs.boot_sink_wait).take();
     let Some(wait) = wait.filter(|wait| Instant::now() < wait.deadline) else {
-        join_local_sink(app);
-        return;
+        return false;
     };
     let seen = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let app = app.clone();
@@ -375,16 +370,30 @@ pub fn note_local_sink_connected<R: Runtime>(app: &AppHandle<R>) {
             Err(error) => warn!("[outputs] boot strip resume failed: {error}"),
         }
     });
+    true
 }
 
-/// `output` was bound: a serial strip connected, or a WLED panel. The launch's wait and a mode running
-/// without the channel take it as `note_local_sink_connected` says; a mode already writing the
-/// channel takes it beside, or under, what it drives. The registry has announced it by now.
+/// `output` was bound: a serial strip connected, or a WLED panel. A `usb` that was only missing is
+/// selected again, for this session as it left it. Then the launch's wait takes the output, or a mode
+/// running without the channel does, or one already writing it takes this beside, or under, what it
+/// drives. A mode that is Off stays Off. The registry has announced the output by now.
 pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
-    if app.try_state::<LightingRuntimeState>().is_none() {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
         return;
+    };
+    let selected = state.outputs.usb_came_back();
+    let shown = state.snapshot.read();
+    let selected = selected
+        .map(|targets| targets.into_iter().collect())
+        .unwrap_or_else(|| shown.selected_targets.clone());
+    if shown.selected_targets != selected || shown.usb_held_out_reason.is_some() {
+        // With the mode Off no transaction follows to say so.
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.selected_targets = selected;
+            snapshot.usb_held_out_reason = None;
+        });
     }
-    note_local_sink_connected(app);
+    let resumed = answer_boot_sink_wait(app);
     let output = output.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -392,17 +401,26 @@ pub(crate) fn output_connected<R: Runtime>(app: &AppHandle<R>, output: &UsbOutpu
             app.state::<LightingRuntimeState>()
                 .lock_owner_recovered()
                 .strips
-                .ask_again(&output);
+                .came_back(&output);
             Ok(())
         });
         if let Err(error) = asked_again.await {
             warn!("[outputs] strip join: {error}");
         }
         let state = app.state::<LightingRuntimeState>();
-        // The newest ticket as it stands, as the join above takes.
-        let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
-        if let Err(error) = run_ticketed(&app, ticket, TxKind::StripJoin).await {
-            warn!("[outputs] strip join failed: {error}");
+        // In the turn both ask whether they are due: an unplug still on its way when the strip came
+        // back leaves a mode running without it only once it has run.
+        let kinds: &[TxKind] = if resumed {
+            &[TxKind::StripJoin]
+        } else {
+            &[TxKind::SinkJoin, TxKind::StripJoin]
+        };
+        for kind in kinds {
+            // The newest ticket as it stands, as `join_local_sink` takes.
+            let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
+            if let Err(error) = run_ticketed(&app, ticket, kind.clone()).await {
+                warn!("[outputs] strip join failed: {error}");
+            }
         }
     });
 }

@@ -17,6 +17,7 @@ vi.mock("../events", async (importOriginal) => ({
 }));
 
 import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent } from "../../src/shared/contracts/device";
+import { LIGHTING_EVENTS } from "../../src/shared/contracts/lightingRuntime";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
 import { connectionEvents } from "../../src/features/device/connectionEvents";
@@ -73,12 +74,15 @@ describe("serial hot-plug", () => {
   });
 
   // A reader that sees the port go learns from the registry, already announced, whether the strip went.
-  it("announces the registry before the watcher's ports", () => {
+  it("announces the registry before the watcher's ports, and what the lighting did last", () => {
+    setWledBound(WLED_HOST, false);
+    emitted.length = 0;
     setSerialConnected(PORT, false);
 
     expect(emitted.map((entry) => entry.event)).toEqual([
       DEVICE_EVENTS.LOCAL_OUTPUTS_CHANGED,
       DEVICE_EVENTS.SERIAL_PORTS_CHANGED,
+      LIGHTING_EVENTS.RUNTIME_CHANGED,
     ]);
     const ports = emitted[1]?.payload as SerialPortsChangedEvent;
     expect(ports.lost).toEqual([PORT]);

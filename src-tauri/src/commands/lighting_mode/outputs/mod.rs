@@ -23,7 +23,7 @@ use super::config::{normalize_effect, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEF
 use super::hue_driver::{hue_driver_for, HueAreaVerdict, HueDriver};
 use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
-    LightingRuntimeSnapshot, OutputTarget, OutputTargets,
+    LightingRuntimeSnapshot, OutputTarget, OutputTargets, UsbHeldOutReason,
 };
 use super::strip_set::strips_from;
 use super::transition::{apply_config_blocking, blank_usb_after_off, drives_strips_of};
@@ -109,7 +109,6 @@ pub enum LightingOrigin {
     Tray,
     Popup,
     Boot,
-    UsbUnplug,
     LeaseHue,
 }
 
@@ -209,6 +208,46 @@ pub(crate) struct LightingIntent {
     /// edge: a choice superseded by an unplug is saved by whichever
     /// transaction runs it.
     persist_mode: bool,
+    /// The user has `usb` on, and it left `targets` only because its output went away or would not
+    /// start: the next one to connect puts it back. Never set for an output the user turned off.
+    usb_missing: bool,
+}
+
+impl LightingIntent {
+    /// `usb` is out of the session through no choice of the user's.
+    fn miss_usb(&mut self) {
+        if self.targets.remove(&OutputTarget::Usb) {
+            self.usb_missing = true;
+        }
+    }
+
+    /// The selection a mode that ended keeps, for when its last output comes back.
+    fn keep_selection(&mut self, targets: OutputTargets) {
+        if targets.contains(&OutputTarget::Usb) {
+            self.usb_missing = false;
+        }
+        self.targets = targets;
+    }
+}
+
+/// How the last local output stopped being there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gone {
+    /// The cable, which the user is told about.
+    Unplugged,
+    /// Let go of from the Devices page.
+    Released,
+}
+
+/// What a choice's targets do to the saved ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SaveTargets {
+    /// Only what they change against the session's selection, which is what the sender saw. That one
+    /// can lack an output the user has on, a strip unplugged or a bridge that would not start, and
+    /// hold one that stands in for it; neither is the user's choice.
+    Changes,
+    /// Exactly as sent.
+    Outright,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -372,10 +411,11 @@ impl OutputsState {
         request: &Request,
         running_kind: LightingModeKind,
         persisted: Option<&PersistedShellState>,
+        save: SaveTargets,
     ) -> (u64, Option<OutputTargets>) {
         let mut intent = locked(&self.intent);
         let ticket = self.issue_ticket();
-        let to_save = self.write_intent(&mut intent, request, running_kind, persisted);
+        let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
         (ticket, to_save)
     }
 
@@ -396,6 +436,7 @@ impl OutputsState {
         request: &Request,
         running_kind: LightingModeKind,
         persisted: Option<&PersistedShellState>,
+        save: SaveTargets,
     ) -> Option<OutputTargets> {
         let saved = || {
             persisted
@@ -436,6 +477,7 @@ impl OutputsState {
                 },
                 targets: request.targets.clone().unwrap_or_else(saved),
                 persist_mode: false,
+                usb_missing: false,
             });
             return None;
         }
@@ -445,6 +487,7 @@ impl OutputsState {
                 kind: running_kind,
                 targets: saved(),
                 persist_mode: false,
+                usb_missing: false,
             });
         }
         if let Some(mode) = &request.mode {
@@ -452,11 +495,47 @@ impl OutputsState {
             intent.persist_mode = request.origin.is_choice();
         }
         let targets = request.targets.clone()?;
-        intent.targets = targets.clone();
-        if request.origin.is_choice() {
+        let before = std::mem::replace(&mut intent.targets, targets.clone());
+        // Only a request that turns `usb` on or off says what the user wants of it.
+        if targets.contains(&OutputTarget::Usb) != before.contains(&OutputTarget::Usb) {
+            intent.usb_missing = false;
+        }
+        if !request.origin.is_choice() {
+            return None;
+        }
+        if save == SaveTargets::Outright {
             return Some(targets);
         }
-        None
+        let mut chosen: OutputTargets = saved();
+        chosen.retain(|target| targets.contains(target) || !before.contains(target));
+        chosen.extend(targets.difference(&before));
+        Some(chosen)
+    }
+
+    /// The last local output went: takes `usb` out of the session and a ticket, and hands back the
+    /// selection as it was. `None` when nothing follows from it: `usb` is neither selected nor
+    /// driven, or it is all there is and nothing runs, which leaves the selection as Off does.
+    fn admit_drop(&self, running: &LightingRuntimeSnapshot) -> Option<(u64, OutputTargets)> {
+        let usb = OutputTarget::Usb;
+        let mut intent = locked(&self.intent);
+        let runs = running.mode.kind != LightingModeKind::Off;
+        let concerned = intent.targets.contains(&usb) || running.active_targets.contains(&usb);
+        if !intent.known || !concerned || (!runs && intent.targets.len() == 1) {
+            return None;
+        }
+        let previous = intent.targets.clone();
+        intent.miss_usb();
+        Some((self.issue_ticket(), previous))
+    }
+
+    /// A local output came: a `usb` that was only missing is selected again. The selection now, when
+    /// this session has one, for the snapshot.
+    fn usb_came_back(&self) -> Option<OutputTargets> {
+        let mut intent = locked(&self.intent);
+        if std::mem::take(&mut intent.usb_missing) {
+            intent.targets.insert(OutputTarget::Usb);
+        }
+        intent.known.then(|| intent.targets.clone())
     }
 
     fn update_intent(&self, change: impl FnOnce(&mut LightingIntent)) {
