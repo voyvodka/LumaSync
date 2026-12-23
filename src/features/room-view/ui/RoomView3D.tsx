@@ -340,6 +340,35 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     let moodTarget: RoomMood | null = null;
     let paletteNow: readonly number[] | undefined;
     const paintMood = () => room?.setMood(moodNow.colour.getHex(), moodNow, paletteNow);
+    // How far the throws are at Edit's strength; eased across a face switch as the mood is.
+    let editing = handlers.carries() ? 1 : 0;
+    let editingFrame = 0;
+    const stopThrowEase = () => {
+      cancelAnimationFrame(editingFrame);
+      editingFrame = 0;
+    };
+    closeHooks.push(stopThrowEase);
+    const easeThrows = () => {
+      stopThrowEase();
+      const from = editing;
+      const to = handlers.carries() ? 1 : 0;
+      const set = (value: number) => {
+        editing = value;
+        room?.setThrows(value);
+        request();
+      };
+      if (from === to || !ready || prefersReducedMotion()) {
+        set(to);
+        return;
+      }
+      const start = performance.now();
+      const step = () => {
+        const t = Math.min((performance.now() - start) / MOOD_MS, 1);
+        set(from + (to - from) * easeInOut(t));
+        editingFrame = t < 1 && !closed ? requestAnimationFrame(step) : 0;
+      };
+      editingFrame = requestAnimationFrame(step);
+    };
     orbit.addEventListener("change", () => {
       request();
       if (shownRoom) {
@@ -1056,7 +1085,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         replaced.push(room.scene);
       }
       room = buildRoomScene(config, { shadows, lambert: options.lambert ?? false, coldKey: options.coldKey, lampFamilies });
-      room.showThrows(handlers.carries());
+      room.setThrows(editing);
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
       if (first || roomKey(config) !== shownRoom) orbit.target.copy(room.target);
@@ -1373,6 +1402,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       ready: () => ready,
       park() {
         away = true;
+        stopThrowEase();
         press = null;
         drop(false);
         dropZone(false);
@@ -1388,7 +1418,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         away = false;
         host = next;
         host.appendChild(renderer.domElement);
-        room?.showThrows(handlers.carries());
+        easeThrows();
         if (ready) {
           host.setAttribute("data-ready", "");
           handlers.drawn();
