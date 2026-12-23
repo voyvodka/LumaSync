@@ -36,7 +36,7 @@
   .direction {
     display: grid;
     place-items: center;
-    width: 30px;
+    width: 32px;
     height: 32px;
     border-radius: 8px;
     color: var(--lm-ink-dim);
