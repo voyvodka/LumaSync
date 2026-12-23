@@ -36,6 +36,8 @@ struct FakeSerialPorts {
     opened: Mutex<Vec<String>>,
     /// Every open fails with this `Unknown` error, as a wedged driver's does.
     refuse_open: Option<&'static str>,
+    /// An open waits here until the test sends, so another call can meet it.
+    hold_open: Option<Mutex<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl FakeSerialPorts {
@@ -58,6 +60,12 @@ impl SerialPortIo for FakeSerialPorts {
             .lock()
             .expect("opened lock poisoned")
             .push(port_name.to_string());
+        if let Some(hold) = &self.hold_open {
+            hold.lock()
+                .expect("hold lock poisoned")
+                .recv()
+                .expect("the test lets the open go");
+        }
         if let Some(description) = self.refuse_open {
             return Err(serialport::Error::new(
                 serialport::ErrorKind::Unknown,
@@ -558,6 +566,62 @@ fn disconnecting_a_port_that_is_not_connected_touches_nothing() {
 
     assert_eq!(result.status.code, "SERIAL_DISCONNECT_NOT_CONNECTED");
     assert_eq!(recorder.forgotten(), Vec::<String>::new());
+}
+
+/// Polls once, so the call has taken its place in the port's queue, and expects it to wait there.
+async fn queued<F: std::future::Future + Unpin>(call: &mut F) {
+    std::future::poll_fn(|context| {
+        assert!(std::pin::Pin::new(&mut *call).poll(context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+}
+
+/// A reconnect and the user's Connect meet: a second open resets the board again, or fails on the
+/// OS lock and is recorded against a strip that is fine.
+#[test]
+fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
+    use crate::commands::device_connection::{connect_serial_port, run_serial_health_check};
+
+    let (let_open, hold) = std::sync::mpsc::channel();
+    let ports = Arc::new(FakeSerialPorts {
+        hold_open: Some(Mutex::new(hold)),
+        ..FakeSerialPorts::default()
+    });
+    ports
+        .ports
+        .lock()
+        .expect("ports")
+        .push(usb_port(CALL_OUT, CH340));
+    let app = connect_app(Arc::clone(&ports));
+    let handle = app.handle().clone();
+    let connect = || connect_serial_port(handle.clone(), CALL_OUT.to_string(), None);
+
+    tauri::async_runtime::block_on(async {
+        let mut first = Box::pin(connect());
+        queued(&mut first).await;
+        let mut second = Box::pin(connect());
+        queued(&mut second).await;
+        let mut check = Box::pin(run_serial_health_check(
+            handle.clone(),
+            CALL_OUT.to_string(),
+        ));
+        queued(&mut check).await;
+
+        let_open.send(()).expect("the connect is opening");
+        assert!(first.await.expect("connects").connected);
+        assert!(second.await.expect("connects").connected);
+        assert_eq!(ports.opened(), vec![CALL_OUT.to_string()]);
+        assert_eq!(
+            app.state::<LocalOutputRegistry>().snapshot().revision,
+            1,
+            "the joined call recorded nothing of its own"
+        );
+
+        let_open.send(()).expect("the check is opening");
+        check.await;
+        assert_eq!(ports.opened().len(), 2, "a check reads its own answer");
+    });
 }
 
 // The frontend follows the registry through this event from PR 4 on; each change announces itself.

@@ -14,6 +14,7 @@ use super::device_handshake::{
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
 use super::local_outputs::{self, LocalOutputRegistry};
+use super::port_gate::PortGates;
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
@@ -400,12 +401,14 @@ impl SerialPortIo for SystemSerialPortIo {
 #[derive(Clone)]
 pub struct SerialPortAccess {
     io: Arc<dyn SerialPortIo>,
+    gates: Arc<PortGates>,
 }
 
 impl Default for SerialPortAccess {
     fn default() -> Self {
         Self {
             io: Arc::new(SystemSerialPortIo),
+            gates: Arc::default(),
         }
     }
 }
@@ -413,7 +416,10 @@ impl Default for SerialPortAccess {
 impl SerialPortAccess {
     #[cfg(test)]
     pub fn from_io(io: Arc<dyn SerialPortIo>) -> Self {
-        Self { io }
+        Self {
+            io,
+            gates: Arc::default(),
+        }
     }
 
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
@@ -460,19 +466,52 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
     chip_type: Option<LedChipType>,
-    registry: tauri::State<'_, LocalOutputRegistry>,
-    port_access: tauri::State<'_, SerialPortAccess>,
 ) -> Result<SerialConnectionStatus, String> {
     let _ = chip_type;
-    let port_name_for_blocking = port_name.clone();
-    let io = port_access.io();
+    // Always Ok — every failure path returns a populated `SerialConnectionStatus`
+    // with `connected: false` and a coded `status.code`. The Result wrapper is
+    // mandated by Tauri's async command + tauri::State lifetime constraint.
+    Ok(connect_port(&app, &port_name).await)
+}
+
+/// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
+/// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
+/// recorded.
+async fn connect_port<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+) -> SerialConnectionStatus {
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    let mut opened = false;
+    let status = port_access
+        .gates
+        .connect(port_name, async {
+            opened = true;
+            attempt_connect(app, port_name, port_access.io()).await
+        })
+        .await;
+    if opened && status.connected {
+        super::lighting_mode::outputs::note_local_sink_connected(app);
+    }
+    status
+}
+
+async fn attempt_connect<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+    io: Arc<dyn SerialPortIo>,
+) -> SerialConnectionStatus {
+    use tauri::Manager;
+    let registry = app.state::<LocalOutputRegistry>();
+    let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
         connect_serial_port_blocking(io.as_ref(), port_name_for_blocking)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
         status: failed_connect_status(
-            &port_name,
+            port_name,
             "CONNECT_FAILED",
             "Serial connect worker terminated unexpectedly.",
             Some(join_error.to_string()),
@@ -486,19 +525,13 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
             (status, snapshot)
         }
         ConnectOutcome::Failed { status, admitted } => {
-            let admitted_port = admitted.then_some(port_name.as_str());
+            let admitted_port = admitted.then_some(port_name);
             let snapshot = registry.serial_failed(admitted_port, status.clone());
             (status, snapshot)
         }
     };
-    local_outputs::announce(&app, snapshot);
-    if status.connected {
-        super::lighting_mode::outputs::note_local_sink_connected(&app);
-    }
-    // Always Ok — every failure path returns a populated `SerialConnectionStatus`
-    // with `connected: false` and a coded `status.code`. The Result wrapper is
-    // mandated by Tauri's async command + tauri::State lifetime constraint.
-    Ok(status)
+    local_outputs::announce(app, snapshot);
+    status
 }
 
 /// Synchronous core of `connect_serial_port`, run on the blocking pool.
@@ -655,21 +688,28 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
 ) -> HealthCheckResult {
-    tokio::task::spawn_blocking(move || {
-        use tauri::Manager;
-        let io = app.state::<SerialPortAccess>().io();
-        run_serial_health_check_blocking(io.as_ref(), port_name)
-    })
-    .await
-    .unwrap_or_else(|join_error| {
-        HealthCheckResult::failed(vec![HealthStepResult {
-            step: "HEALTH_CHECK_WORKER".to_string(),
-            pass: false,
-            code: "SERIAL_HEALTH_WORKER_PANIC".to_string(),
-            message: "Health check worker terminated unexpectedly.".to_string(),
-            details: Some(join_error.to_string()),
-        }])
-    })
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    let io = port_access.io();
+    let port = port_name.clone();
+    port_access
+        .gates
+        .check(&port, async {
+            tokio::task::spawn_blocking(move || {
+                run_serial_health_check_blocking(io.as_ref(), port_name)
+            })
+            .await
+        })
+        .await
+        .unwrap_or_else(|join_error| {
+            HealthCheckResult::failed(vec![HealthStepResult {
+                step: "HEALTH_CHECK_WORKER".to_string(),
+                pass: false,
+                code: "SERIAL_HEALTH_WORKER_PANIC".to_string(),
+                message: "Health check worker terminated unexpectedly.".to_string(),
+                details: Some(join_error.to_string()),
+            }])
+        })
 }
 
 /// Synchronous core of `run_serial_health_check`, run on the blocking pool.

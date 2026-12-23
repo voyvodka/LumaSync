@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LedChipType, SerialConnectionStatus } from "@/shared/contracts/device";
+import type { LedChipType } from "@/shared/contracts/device";
 import { shellStore } from "../persistence/shellStore";
 import { listenSerialPortsChanged } from "./deviceEventsApi";
 import { persistSerialPort } from "./outputChannelPersistence";
@@ -30,18 +30,6 @@ export interface UseDeviceConnectionOptions {
    * plugged back in. One mount only (App) — two reconnecting at once race for the port.
    */
   ownsReconnects?: boolean;
-}
-
-// Two mounts asking for one port at once share the attempt: a second open of a port the first is
-// opening fails on the OS lock, and Rust would record that failure against a strip that is fine.
-const connecting = new Map<string, Promise<SerialConnectionStatus>>();
-
-function connectOnce(portName: string, chipType: LedChipType | undefined): Promise<SerialConnectionStatus> {
-  const running = connecting.get(portName);
-  if (running !== undefined) return running;
-  const attempt = connectSerialPort(portName, chipType).finally(() => connecting.delete(portName));
-  connecting.set(portName, attempt);
-  return attempt;
 }
 
 export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnectionOptions = {}): UseDeviceConnectionResult {
@@ -107,7 +95,7 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
           );
           chipType = undefined;
         }
-        return connectOnce(portName, chipType);
+        return connectSerialPort(portName, chipType);
       },
       localOutputs,
       runSerialHealthCheck,
