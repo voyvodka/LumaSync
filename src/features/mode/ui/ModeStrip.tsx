@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LIGHTING_MODE_KIND, type LightingModeKind, type LitModeKind } from "@/shared/contracts/mode";
@@ -7,6 +7,7 @@ import {
   resolveKeybindPlatform,
   type KeybindAction,
 } from "@/shared/contracts/shell";
+import { usePlaced } from "@/shared/lib/usePlaced";
 import { IconPower } from "@/shared/ui/icons";
 import { Segmented, type SegmentedOption } from "@/shared/ui/Segmented/Segmented";
 
@@ -48,13 +49,40 @@ interface ModeStripProps {
   subtitles?: Partial<Record<LightingModeKind, { text: string; key: string }>>;
   /** What the power button turns back on while the lights are off. Lights and compact only. */
   lastLit?: LitModeKind;
+  /** False while `value` is still being read, or its window is put away: the mark moves for nothing. */
+  ready?: boolean;
+}
+
+/**
+ * The popup's amber mark over its four buttons. With nothing chosen it fades where it stood, and
+ * the next choice brings it back in its own place: a scene ending is no move between modes.
+ */
+function PopupMark({ index, placed }: { index: number; placed: boolean }) {
+  const [seat, setSeat] = useState({ at: Math.max(index, 0), shown: index >= 0, round: 0, back: false });
+  if (index !== (seat.shown ? seat.at : -1)) {
+    if (index < 0) setSeat({ ...seat, shown: false });
+    else if (seat.shown) setSeat({ ...seat, at: index });
+    else setSeat({ at: index, shown: true, round: seat.round + 1, back: placed });
+  }
+  return (
+    <span
+      key={seat.round}
+      className={styles.popupMark}
+      aria-hidden
+      data-placed={placed || undefined}
+      data-none={!seat.shown || undefined}
+      data-back={seat.back || undefined}
+      style={{ "--i": seat.at } as CSSProperties}
+    />
+  );
 }
 
 /**
  * The modes. Lights and the compact window share one strip: a power button, then the modes that
  * light something as one radio group, shedding their second line and shortcut as it narrows; one
  * amber mark slides to the chosen mode. While the lights are off the mark stays on the mode the
- * power button would bring back, grey. The popup keeps its own buttons, Off among them.
+ * power button would bring back, grey. The popup keeps its own buttons, Off among them, and its mark
+ * slides the same way.
  */
 export function ModeStrip({
   variant,
@@ -64,14 +92,11 @@ export function ModeStrip({
   busy = false,
   subtitles,
   lastLit = LIGHTING_MODE_KIND.AMBILIGHT,
+  ready = true,
 }: ModeStripProps) {
   const { t } = useTranslation();
   // The mark lands in place first and travels only after that, so opening a page moves nothing.
-  const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setPlaced(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  const placed = usePlaced(ready);
 
   // Off's ⌥1, said in the power button's tooltip where the tiles show theirs as badges.
   const powerShortcut = useKeybindBadge(modeKind(LIGHTING_MODE_KIND.OFF).keybind);
@@ -92,28 +117,31 @@ export function ModeStrip({
 
   if (variant === "popup") {
     return (
-      <Segmented
-        options={MODE_KIND_ORDER.map((kind) => {
-          const { Icon, labelLang, labelKey } = modeKind(kind);
-          return {
-            value: kind,
-            label: (
-              <>
-                <span aria-hidden="true">
-                  <Icon />
-                </span>
-                <span lang={labelLang}>{t(labelKey)}</span>
-              </>
-            ),
-            disabled: isDisabled?.(kind),
-          };
-        })}
-        value={value}
-        onChange={select}
-        ariaLabel={t("common:mode.title")}
-        className={styles.popupStrip}
-        itemClassName={styles.popupItem}
-      />
+      <div className={styles.popup} style={{ "--n": MODE_KIND_ORDER.length } as CSSProperties}>
+        <Segmented
+          options={MODE_KIND_ORDER.map((kind) => {
+            const { Icon, labelLang, labelKey } = modeKind(kind);
+            return {
+              value: kind,
+              label: (
+                <>
+                  <span aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <span lang={labelLang}>{t(labelKey)}</span>
+                </>
+              ),
+              disabled: isDisabled?.(kind),
+            };
+          })}
+          value={value}
+          onChange={select}
+          ariaLabel={t("common:mode.title")}
+          className={styles.popupStrip}
+          itemClassName={styles.popupItem}
+        />
+        <PopupMark index={value === null ? -1 : MODE_KIND_ORDER.indexOf(value)} placed={placed} />
+      </div>
     );
   }
 

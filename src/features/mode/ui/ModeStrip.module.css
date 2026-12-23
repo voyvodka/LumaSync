@@ -136,11 +136,15 @@
   }
 
   /* The preview popup's strip: Off is one of four equal buttons, since the popup has no stage to dim. */
+  .popup {
+    --gap: 6px;
+    position: relative;
+  }
   .popupStrip {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 6px;
+    gap: var(--gap);
   }
 
   .popupItem {
@@ -156,20 +160,41 @@
     color: var(--lm-ink-dim);
     font-size: 11px;
     cursor: pointer;
+    transition: color var(--lm-dur-quick);
   }
   .popupItem:hover:not(:disabled) { color: var(--lm-ink); }
   .popupItem:disabled { opacity: 0.4; cursor: not-allowed; }
   .popupItem:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring); }
-  .popupItem[aria-checked="true"] {
-    color: var(--lm-amber);
-    border-color: rgba(255, 176, 32, 0.5);
-    background: rgba(255, 176, 32, 0.08);
-  }
+  .popupItem[aria-checked="true"] { color: var(--lm-amber); }
   .popupItem svg { width: 18px; height: 18px; }
+
+  /* Over the buttons, not under: each has a face of its own that would hide it. */
+  .popupMark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: calc((100% - (var(--n) - 1) * var(--gap)) / var(--n));
+    border: 1px solid rgba(255, 176, 32, 0.5);
+    border-radius: 8px;
+    background: rgba(255, 176, 32, 0.08);
+    transform: translateX(calc(var(--i) * (100% + var(--gap))));
+    pointer-events: none;
+  }
+  .popupMark[data-none] { opacity: 0; }
+  .popupMark[data-placed] {
+    transition: transform var(--lm-dur-slow) var(--lm-ease-out), opacity var(--lm-dur-quick);
+  }
+  .popupMark[data-back] { animation: mark-in var(--lm-dur-quick); }
+  @keyframes mark-in { from { opacity: 0; } }
+  :global(:root[data-reduced-motion]) .popupItem { transition: none; }
+  :global(:root[data-reduced-motion]) .popupMark[data-placed] { transition: none; }
+  :global(:root[data-reduced-motion]) .popupMark[data-back] { animation: none; }
 
   @media (forced-colors: active) {
     .popupItem { border-color: CanvasText; forced-color-adjust: none; }
     .popupItem[aria-checked="true"] { outline: 2px solid Highlight; }
+    .popupMark { display: none; }
     .popupItem:focus-visible { outline-color: Highlight; outline-offset: 2px; }
   }
 }

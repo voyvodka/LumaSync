@@ -78,6 +78,8 @@ export function ControlPopupApp() {
   const [runError, setRunError] = useState<string | null>(null);
   const [sceneBusy, setSceneBusy] = useState(false);
   const playing = session?.state === "scene" ? session : null;
+  // The window outlives its session, hidden: what it shows as it comes back is not a change.
+  const ready = snapshot !== null && session !== null && session.state !== "closed";
   const latency = useLatencyResult(playing?.scene === "latency");
 
   // ── Persist the popup centre so it reopens where the user left it ────────
@@ -263,7 +265,7 @@ export function ControlPopupApp() {
           <PopupScenePicker playing={playing?.scene ?? null} busy={sceneBusy} onPick={handleScene} />
         </div>
         {/* The scene has the lights, so no mode is marked; any press is a choice, and it ends the scene. */}
-        <ModeStrip variant="popup" value={playing ? null : kind} onSelect={handleModeClick} />
+        <ModeStrip variant="popup" value={playing ? null : kind} onSelect={handleModeClick} ready={ready} />
         {/* A scene's brightness is its own and never saved; the mode's settings wait until it stops. */}
         {/* A scene's rows sit under the strip, in the card the mode's settings use: above it, the
             latency readout pushed the strip down as the scene began. */}
