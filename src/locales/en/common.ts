@@ -1,4 +1,5 @@
 export default {
+  percent: "{{value}}%",
   hintFor: "About {{label}}",
   opensInBrowser: "opens in your browser",
   mode: {

@@ -54,7 +54,7 @@ export function AmbilightStage({
       <StageGrid>
         <RangeRow
           label={t("lights:signal.profile.brightness")}
-          valueLabel={(v) => `${Math.round(v)}%`}
+          valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
           min={0}
           max={100}
           step={1}
@@ -69,7 +69,7 @@ export function AmbilightStage({
         {dense ? null : (
           <RangeRow
             label={t("lights:signal.profile.saturation")}
-            valueLabel={(v) => `${Math.round(v)}%`}
+            valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
             min={50}
             max={200}
             step={1}

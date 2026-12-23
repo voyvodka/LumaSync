@@ -23,7 +23,7 @@ export function PopupBrightnessRow({ brightness, onChange }: PopupBrightnessRowP
   return (
     <RangeRow
       label={t("common:mode.brightness")}
-      valueLabel={`${percent}%`}
+      valueLabel={t("common:percent", { value: percent })}
       min={0}
       max={100}
       step={1}

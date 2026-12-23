@@ -93,7 +93,7 @@ export function SolidStage({
         <div data-flip-id="brightness">
         <RangeRow
           label={t("common:mode.brightness")}
-          valueLabel={(v) => `${Math.round(v)}%`}
+          valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
           min={0}
           max={100}
           step={1}

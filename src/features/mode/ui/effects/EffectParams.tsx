@@ -70,7 +70,6 @@ interface EffectParamsProps {
 }
 
 const pct = (v: number) => Math.round(v * 100);
-const percentLabel = (v: number) => `${Math.round(v)}%`;
 
 /**
  * The settings an effect shows, in order, as the ids its cells carry: what changes when the effect
@@ -137,7 +136,7 @@ export function EffectParams({
       key,
       <RangeRow
         label={label}
-        valueLabel={percentLabel}
+        valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
         min={0}
         max={100}
         step={1}

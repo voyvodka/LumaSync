@@ -65,7 +65,7 @@ export function ZoomControl({
         aria-label={t("roomMap:zoomControl.fit")}
         title={`${t("roomMap:zoomControl.fit")} · ${isMac ? "⌘0" : "Ctrl+0"}`}
       >
-        {Math.round(zoom * 100)}%
+        {t("common:percent", { value: Math.round(zoom * 100) })}
       </button>
       <IconButton
         className={buttonClassName}
