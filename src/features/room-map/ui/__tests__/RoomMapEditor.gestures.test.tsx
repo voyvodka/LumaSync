@@ -512,7 +512,8 @@ describe("RoomMapEditor — the frame's knob at a wall", () => {
     fireEvent.pointerUp(knob, { clientX: 100, clientY: 0, pointerId: 2 });
     await flush();
 
-    const saved = roomMapSaves().at(-1)!.furniture[0]!;
+    const saves = roomMapSaves();
+    const saved = saves[saves.length - 1]!.furniture[0]!;
     expect(saved).toMatchObject({ rotation: 90, width: 2, height: 0.9 });
     // Turned a quarter, half its length reaches up from its middle.
     expect(saved.y + saved.height / 2).toBeCloseTo(1, 3);
