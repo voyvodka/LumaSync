@@ -48,9 +48,14 @@ rebuilding LED Setup; apply it to every new screen:
 
 - **Work on the thing itself.** Edit where the object is drawn (numbers on the canvas edges, × and +
   on the edge) rather than in a form of labelled rows beside it.
-- **Few words.** No labels above controls, no uppercase or monospace captions, no explanatory
+- **Few words.** No uppercase or monospace captions, no explanatory
   sentences on screen: values, short names and buttons. An explanation goes in one ⓘ, in plain
   sentence case, a line or two.
+- **A value whose name the eye cannot supply carries it, small, over it.** There were to be no labels
+  above controls, and on LED Setup, where the number stands on the edge it counts, there are none. In
+  the room map's dock the numbers stand away from what they measure, and a letter or a glyph for each
+  was a code to learn: the maintainer could not tell a height from an axis. There each value has its
+  name over it, 11 px in `--lm-ink-dim`, starting where the value does.
 - **No enterprise chrome.** No left-border accent on rows, no button stack in the bottom-right, no
   "card of rows". Actions live in one place close to the work (LED Setup's floating dock).
 - **Nothing moves under the pointer.** Controls that change label or state keep a fixed width; a
@@ -87,6 +92,10 @@ rebuilding LED Setup; apply it to every new screen:
   Setup's counts once set a text cursor because a click turns them into a field — the field shows
   that itself, and until then they read as not clickable. A click on a backdrop or a canvas's empty
   ground is not a control and keeps the arrow.
+- **Where values, actions and facts share a row, each has a look of its own, at rest.** A value to
+  change is a quiet box, an action a filled button, a fact plain text (the room map's cards,
+  `room-map.md`). "Values at rest" holds where the value is on the thing itself; in a row of ten with
+  no frames, nobody could say which to press.
 - **A value that opens a list looks like one at rest.** A quiet box with a chevron that turns while
   the list is open, as LED Setup's display. The strip's colour order first showed as bare "RGB"
   beside its label, and read as plain text: nothing said it could be changed. In a row of settings
