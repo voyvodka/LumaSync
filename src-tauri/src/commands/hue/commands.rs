@@ -36,7 +36,8 @@ use super::light_restore::{
     HUE_LIGHT_RESTORE_BUDGET, HUE_LIGHT_SWITCH_ON_BUDGET,
 };
 use super::reconnect::{
-    spawn_hue_sender_with, spawn_reconnect_monitor, store_active_stream_context, StartAbortGuard,
+    spawn_hue_sender_with, spawn_reconnect_monitor, store_active_stream_context, AreaSession,
+    StartAbortGuard,
 };
 use super::retry::{
     block_start, register_auth_invalid, register_transient_fault, start_with_evidence,
@@ -45,9 +46,9 @@ use super::retry::{
 #[cfg(debug_assertions)]
 use super::sender::signal_shutdown_complete;
 use super::sender::{
-    apply_channel_placements, build_hue_sender, deactivate_with_token, fetch_area_channels,
-    fetch_lights_for_channels, is_shutdown_signaled, wait_for_shutdown, HueLightFetch,
-    HueLightMetadata, ShutdownSignal, SpawnedHueSender,
+    apply_channel_placements, build_hue_sender, fetch_area_channels, fetch_lights_for_channels,
+    is_shutdown_signaled, wait_for_shutdown, HueLightFetch, HueLightMetadata, ShutdownSignal,
+    SpawnedHueSender,
 };
 use super::state_store::{
     acquire_hue_runtime, channels_to_info_via_owner, commit_solid_color, flush_pending_solid_color,
@@ -55,10 +56,7 @@ use super::state_store::{
     HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeStateStore,
     HueRuntimeTriggerSource, HueSolidColorSnapshot, SetHueSolidColorRequest, StartHueStreamRequest,
 };
-use super::transport::{
-    blocking_client_for_key, blocking_client_with_timeout, is_valid_bridge_addr, trust_for_app_key,
-    HUE_HTTP_TIMEOUT_MS,
-};
+use super::transport::{is_valid_bridge_addr, HUE_HTTP_TIMEOUT_MS};
 
 // ---------------------------------------------------------------------------
 // Tauri-command-only constants
@@ -737,7 +735,7 @@ pub(crate) fn stop_hue_runtime(
     //    then initiate cleanup.  Dropping the active_stream (and thus the sender
     //    Arc) closes the frame mailbox, which unblocks the background thread's
     //    recv loop.  DTLS deactivation HTTP call happens AFTER the lock is released.
-    let (maybe_shutdown, dtls_deactivate, light_restore, reconnect_building) = {
+    let (maybe_shutdown, session, light_restore, reconnect_building) = {
         let mut owner = acquire_hue_runtime(runtime);
 
         // Grab the shutdown signal before stop_with_timeout drops active_stream.
@@ -750,18 +748,10 @@ pub(crate) fn stop_hue_runtime(
         // is cleared. The token is the coordination point: whichever of
         // {sender thread, foreground stop, reconnect monitor} acquires it
         // first performs the single PUT; later callers no-op.
-        let dtls_deactivate = owner
+        let session = owner
             .active_stream
             .as_ref()
-            .filter(|s| s.uses_dtls)
-            .map(|s| {
-                (
-                    s.bridge_ip.clone(),
-                    s.username.clone(),
-                    s.area_id.clone(),
-                    Arc::clone(&s.deactivate_token),
-                )
-            });
+            .and_then(AreaSession::of_stream);
 
         // Taken with or without a live stream: a `Failed` runtime has none,
         // and its lights still show what the session left them.
@@ -780,23 +770,22 @@ pub(crate) fn stop_hue_runtime(
         let _ = stop_with_timeout(&mut owner, false, trigger.clone());
         owner.output_live.release_solid();
 
-        (signal, dtls_deactivate, light_restore, reconnect_building)
+        (signal, session, light_restore, reconnect_building)
     }; // lock released -- background thread can now observe the channel close.
 
     // Best-effort, dedupe-aware DTLS deactivation outside the lock to avoid
     // blocking the mutex. If the sender thread's close_notify cleanup path
     // already drained the token, this call is a fast in-process no-op.
-    let deactivate = |(ip, username, area_id, token): &(String, String, String, Arc<_>)| {
+    let deactivate = |session: &AreaSession| {
         let request_timeout = remaining(Duration::from_millis(HUE_HTTP_TIMEOUT_MS));
         if request_timeout < HUE_STOP_MIN_REQUEST_WINDOW {
             return Err("no time left before the deadline".to_string());
         }
-        blocking_client_with_timeout(&trust_for_app_key(username), request_timeout)
-            .and_then(|client| deactivate_with_token(token, &client, ip, username, area_id))
+        session.deactivate_within(request_timeout)
     };
-    let our_deactivate_failed = dtls_deactivate
+    let our_deactivate_failed = session
         .as_ref()
-        .is_some_and(|params| deactivate(params).is_err());
+        .is_some_and(|session| deactivate(session).is_err());
 
     // 2. If there was an active stream, wait for the sender thread to confirm
     //    shutdown within HUE_STOP_TIMEOUT_SECS. The sender signals only after
@@ -814,11 +803,11 @@ pub(crate) fn stop_hue_runtime(
     // send one. Without it the area stays in entertainment and the restore's
     // writes are overridden. Not after our own PUT failed: that bridge is
     // not answering, and a second try only doubles the wait.
-    if let Some(params) = dtls_deactivate
+    if let Some(session) = session
         .as_ref()
-        .filter(|params| !our_deactivate_failed && !params.3.was_acquired())
+        .filter(|session| !our_deactivate_failed && !session.deactivate_taken())
     {
-        let _ = deactivate(params);
+        let _ = deactivate(session);
     }
 
     let result = {
@@ -946,33 +935,20 @@ where
     // 1. Stop first -- brief lock, no I/O. Extract DTLS deactivation params
     //    + dedupe token before the lock is released so we can deactivate
     //    outside the lock without re-PUTing what the sender thread already did.
-    let (dtls_deactivate, stops_before) = {
+    let (session, stops_before) = {
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
-        let dtls_deactivate = owner
+        let session = owner
             .active_stream
             .as_ref()
-            .filter(|s| s.uses_dtls)
-            .map(|s| {
-                (
-                    s.bridge_ip.clone(),
-                    s.username.clone(),
-                    s.area_id.clone(),
-                    Arc::clone(&s.deactivate_token),
-                )
-            });
+            .and_then(AreaSession::of_stream);
         let trigger = BringUpKind::Restart.trigger(request);
         let _ = stop_with_timeout(&mut owner, false, trigger);
-        (dtls_deactivate, owner.stops)
+        (session, owner.stops)
     }; // lock released before async I/O
 
     // Best-effort, dedupe-aware DTLS deactivation outside the lock.
-    if let Some((ip, username, area_id, token)) = dtls_deactivate {
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(client) = blocking_client_for_key(&username) {
-                let _ = deactivate_with_token(&token, &client, &ip, &username, &area_id);
-            }
-        })
-        .await;
+    if let Some(session) = session {
+        session.deactivate().await;
     }
 
     // 2. Gate and bring-up, readiness first: the deactivate above just changed

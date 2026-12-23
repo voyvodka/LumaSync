@@ -50,7 +50,7 @@ use super::state_store::{
     HueRuntimeActionHint, HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource,
     StartHueStreamRequest,
 };
-use super::transport::blocking_client_for_key;
+use super::transport::{blocking_client_for_key, blocking_client_with_timeout, trust_for_app_key};
 
 // ---------------------------------------------------------------------------
 // Active-stream-context store
@@ -117,6 +117,67 @@ where
 {
     let packet_counter = Arc::clone(&acquire_hue_runtime(runtime).packet_send_count);
     tokio::task::spawn_blocking(move || build(packet_counter)).await
+}
+
+/// An area a DTLS session of ours activated, and what giving it back takes.
+/// HTTP fallback activates nothing, so it has none.
+pub(crate) struct AreaSession {
+    bridge_ip: String,
+    username: String,
+    area_id: String,
+    token: Arc<DeactivateToken>,
+}
+
+impl AreaSession {
+    pub(crate) fn of_stream(stream: &HueActiveStreamContext) -> Option<Self> {
+        stream.uses_dtls.then(|| Self {
+            bridge_ip: stream.bridge_ip.clone(),
+            username: stream.username.clone(),
+            area_id: stream.area_id.clone(),
+            token: Arc::clone(&stream.deactivate_token),
+        })
+    }
+
+    fn of_request(request: &StartHueStreamRequest, token: &Arc<DeactivateToken>) -> Self {
+        Self {
+            bridge_ip: request.bridge_ip.clone(),
+            username: request.username.clone(),
+            area_id: request.area_id.clone(),
+            token: Arc::clone(token),
+        }
+    }
+
+    /// Somebody's deactivate PUT is on its way or has landed.
+    pub(crate) fn deactivate_taken(&self) -> bool {
+        self.token.was_acquired()
+    }
+
+    /// The single deactivate PUT, a no-op when somebody else has sent it. For
+    /// a stop with a deadline: `timeout` bounds the request.
+    pub(crate) fn deactivate_within(&self, timeout: Duration) -> Result<(), String> {
+        let client = blocking_client_with_timeout(&trust_for_app_key(&self.username), timeout)?;
+        self.deactivate_over(&client)
+    }
+
+    /// Best effort, on a blocking thread and over the shared client.
+    pub(crate) async fn deactivate(self) {
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(client) = blocking_client_for_key(&self.username) {
+                let _ = self.deactivate_over(&client);
+            }
+        })
+        .await;
+    }
+
+    fn deactivate_over(&self, client: &reqwest::blocking::Client) -> Result<(), String> {
+        deactivate_with_token(
+            &self.token,
+            client,
+            &self.bridge_ip,
+            &self.username,
+            &self.area_id,
+        )
+    }
 }
 
 /// Store an already-spawned sender into the runtime owner.  This function only
@@ -543,18 +604,8 @@ async fn internal_restart_stream(
     // the missing close_notify alert + double-deactivate race. Both root
     // causes are now fixed (sender emits close_notify before drop, and the
     // dedupe token guarantees a single PUT) so the sleep is gone.
-    if let Some(token) = session_token.cloned() {
-        let (ip, username, area_id) = (
-            request.bridge_ip.clone(),
-            request.username.clone(),
-            request.area_id.clone(),
-        );
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(client) = blocking_client_for_key(&username) {
-                let _ = deactivate_with_token(&token, &client, &ip, &username, &area_id);
-            }
-        })
-        .await;
+    if let Some(token) = session_token {
+        AreaSession::of_request(request, token).deactivate().await;
     }
     let our_session_may_hold_the_area = session_token.is_some_and(|token| !token.was_acquired());
 
