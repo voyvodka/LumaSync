@@ -205,7 +205,9 @@ only exposes it to every later step.
   - Tauri's crates and its `@tauri-apps/*` packages each have a group of their own. `tauri build`
     refuses a crate and its npm package on different minors, so a cargo-only PR that raised a
     plugin's minor failed on every system, and with it every unrelated update in the same group.
-    A Tauri minor still needs both PRs: bring one branch into the other before merging.
+    A Tauri minor still needs both PRs: bring one branch into the other before merging. One PR for
+    both sides was turned down: Dependabot allows one entry per ecosystem and directory, so a
+    multi-ecosystem group would take in every dependency, not only Tauri's.
   - All `github/codeql-action/*` updates share a PR, because `init` and `analyze` fail at different
     versions.
 
@@ -240,15 +242,34 @@ tests. Only add or adjust tests for changed behaviour.
 renames its status context, and a required context that no job produces blocks every PR until an
 admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those four names.
+must never take one of those names.
 
-**CI splits by what actually varies per platform.** `check:all`, `bun run test` and `cargo audit`
-run on Linux only; three OSes would add minutes and no signal. `cargo fmt`, `clippy -D warnings`
+**`Frontend checks` is meant to be the fifth required check.** Vitest, the type checks and the contract
+checks ran inside the required Ubuntu job until they got a job of their own, so while branch protection
+does not list it, a PR with a red `Frontend checks` can merge. A context can only be required once
+`main` produces it, or every open PR waits for a check that never comes.
+`gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
+
+**CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
+`check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
+the Ubuntu build job runs the second with `cargo audit`. Three OSes would add minutes and no signal.
+The frontend half has a job of its own because it was three of the Ubuntu job's eight minutes, which
+made that job the one a PR waited for. A new check that needs no Rust build goes into
+`check:frontend`, and so reaches CI, the pre-push hook and the release at once. `cargo fmt`, `clippy -D warnings`
 and `cargo test` run on all three and are *not* part of `check:all`, so a green `check:all` on a
 Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superseded run and never a
 run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
 together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
 half-published release is worse than a wasted run.
+
+**A required job that never gets a runner keeps blocking the merge; rerun only that job.** GitHub
+cancels a job no runner picked up within 15 minutes, with the annotation *"The job was not acquired by
+Runner of type hosted even after multiple attempts"*. It happened to `Build and Check (macos-latest)`
+three times in a row on 2026-12-23, for lack of macOS capacity at GitHub, not for anything in the
+workflow. The check has to stay red: nothing was tested on macOS. Auto-merge stays armed, so when the
+queue clears, `gh run rerun --job <databaseId>` (the id from `gh run view --json jobs`, not from the URL) is all it needs; the jobs that passed keep their result.
+An automatic rerun was left out while this is rare, because it needs a workflow holding an
+`actions: write` token.
 
 There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
 skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
@@ -311,7 +332,7 @@ review. The release job therefore asserts the tagged commit is contained in `mai
 introduced by a *merged* pull request. Provenance is checked rather than re-running the required
 contexts against the merge commit: `main`'s own run can be red for a reason that is not the commit's (a
 new advisory, a registry outage, no free runner) when its PR was fully green — requiring `success`
-there would block legitimate releases. A merged PR cannot exist without the four required checks having passed, which
+there would block legitimate releases. A merged PR cannot exist without the required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
 semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see

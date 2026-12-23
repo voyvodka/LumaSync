@@ -10,7 +10,7 @@
  * running into it rather than grepping for it. A regex over `vite.config.ts`
  * would pass against a guard someone had softened into a warning.
  *
- *   node scripts/verify/mock-not-shipped.mjs            # (a) + (b), in check:all
+ *   node scripts/verify/mock-not-shipped.mjs            # (a) + (b), in check:frontend
  *   node scripts/verify/mock-not-shipped.mjs --dist     # (c), CI after a real build
  */
 
