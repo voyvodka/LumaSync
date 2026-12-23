@@ -61,10 +61,16 @@ by hand when the disk fills; `cargo clean` remains the blunt alternative.
 
 **The Rust toolchain is pinned to an exact version** in `rust-toolchain.toml`, not `stable`. A new
 stable release brings new clippy lints, and CI runs clippy at deny level, so a floating channel turns
-an unrelated PR red on the day a release ships. The shared Rust setup still runs
-`dtolnay/rust-toolchain` (pinned to a commit of its `stable` branch) for its environment defaults and
-then `rustup toolchain install`, which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
+an unrelated PR red on the day a release ships. The shared Rust setup runs `rustup toolchain install`,
+which reads the file — the pinned toolchain has to exist before `release.yml` adds the macOS targets
 to it. Bump the pin deliberately, in a PR that also fixes whatever the new clippy finds.
+
+**CI removes every other toolchain, because the Rust cache keys on all of them.** `Swatinem/rust-cache`
+hashes the version of each toolchain rustup lists, not only the pinned one, and both the runner image
+and `dtolnay/rust-toolchain`, which the setup used to run first, bring a floating `stable`. With the pin
+unchanged at 1.98.1, `stable` moving from 1.99.1 to 1.100.0 in November 2026 gave all four caches a
+new key, and with nothing merged to `main` to save under it, every PR for the next five weeks built cold: 16–21 minutes on
+Windows instead of 7. A job that needs a second toolchain has to install it after the cache step.
 
 **The release profile is thin LTO, one codegen unit, stripped — and `panic = "unwind"` on purpose.**
 A panicking worker or command must unwind: its thread dies alone, the locks it held poison and are
@@ -145,8 +151,7 @@ candidate.
 can be moved to new code by whoever controls the action's repository; a SHA cannot. Dependabot's
 `github-actions` ecosystem reads the `# vX.Y.Z` comment and bumps both together; `/` covers only
 `.github/workflows`, so `dependabot.yml` lists `/.github/actions/*` beside it.
-`dtolnay/rust-toolchain` publishes no releases, so it is pinned to a commit of its `stable` branch
-and has to be bumped by hand. Every `actions/checkout` sets `persist-credentials: false`: no job
+Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
 only exposes it to every later step.
 

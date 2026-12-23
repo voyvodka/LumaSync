@@ -55,7 +55,6 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          components: rustfmt, clippy
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri + xcap (X11 capture)
@@ -261,7 +260,6 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          components: rustfmt, clippy
           shared-key: macos-latest-e2e
 
       - name: Install frontend dependencies
