@@ -107,7 +107,7 @@ export const BOOT_HUE_RETRY_STATE = {
 export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_HUE_RETRY_STATE];
 
 export interface ApplyOutputsRequest {
-  /** Absent keeps the requested mode; `solid` / `ambilight` absent keep the last ones. */
+  /** Absent keeps the requested mode; `solid`, `ambilight` and `effect` absent keep the last ones. */
   mode?: LightingModeConfig | null;
   /** Absent keeps the selection. */
   targets?: HueRuntimeTarget[] | null;
