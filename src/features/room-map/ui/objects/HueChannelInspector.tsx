@@ -8,6 +8,7 @@ import {
   resolveHueFacing,
   resolveHueFixture,
 } from "@/shared/contracts/roomMap";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { furnitureName } from "../../model/furnitureName";
@@ -19,7 +20,7 @@ import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
 import { DockPicker } from "../dock/DockPicker";
 import { DockSlider } from "../dock/DockSlider";
-import { Actions, Disc, FieldRow, InspectorRows, LinkSlot, Mark, Meta, NameField, Note, RowLink, Status } from "../dock/InspectorParts";
+import { Actions, Disc, FieldRow, FieldTip, InspectorRows, LinkSlot, Mark, Meta, NameField, Note, RowLink, Status, TipSlot } from "../dock/InspectorParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { GlyphHeight, GlyphRotation } from "./fieldGlyphs";
 import type { UsbStripConnectionStatus } from "./UsbStripInspector";
@@ -273,10 +274,14 @@ export function HueChannelInspector({
               label: t(heightBandKey(shownZ)),
             })}
             readout={t("roomMap:inspector.hueHeightReadout", { metres: heightMetres(shownZ) })}
-            note={
-              limitingZone ? t("roomMap:inspector.hueHeightZoneShort", { min: heightMetres(minZ), max: heightMetres(maxZ) }) : undefined
-            }
           />
+          <TipSlot>
+            {limitingZone && (
+              <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueHeightLabel") })}>
+                {t("roomMap:inspector.hueHeightZoneLimit", { name: limitingZone.name, min: heightMetres(minZ), max: heightMetres(maxZ) })}
+              </InfoTip>
+            )}
+          </TipSlot>
           {/* Held while empty: a link that came with a new height shrank the slider under the thumb. */}
           <LinkSlot>
             {hangTo !== null && !locked && <RowLink onClick={() => onHeightChange(hangTo)}>{t("roomMap:inspector.hueHang")}</RowLink>}
@@ -311,7 +316,6 @@ export function HueChannelInspector({
               <DecimalField
                 optional
                 label={t("roomMap:inspector.hueFacingLabel")}
-                tip={oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
                 prefix={<GlyphRotation />}
                 value={oneSided ? (turn.held ? turn.held.facing : resolveHueFacing(channel)) : undefined}
                 placeholder={oneSided ? String(autoFacing) : "–"}
@@ -325,6 +329,11 @@ export function HueChannelInspector({
                 onCommit={turnTo}
                 onScrubEnd={turn.release}
               />
+              <FieldTip>
+                <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueFacingLabel") })}>
+                  {oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
+                </InfoTip>
+              </FieldTip>
             </FieldRow>
           )}
         </>

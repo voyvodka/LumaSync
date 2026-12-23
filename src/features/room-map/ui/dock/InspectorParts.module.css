@@ -139,6 +139,13 @@
   }
   .action:disabled { opacity: 0.4; cursor: not-allowed; }
 
+  .tipSlot {
+    display: grid;
+    flex: 0 0 20px;
+    place-items: center;
+    margin-left: -4px;
+  }
+
   .fields {
     display: flex;
     flex: 1 1 auto;

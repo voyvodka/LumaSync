@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 
 import { cx } from "@/shared/lib/cx";
 
@@ -18,7 +18,6 @@ export function DockSlider({
   ariaValueText,
   disabled = false,
   width,
-  note,
   className,
   testId,
 }: {
@@ -38,18 +37,15 @@ export function DockSlider({
   disabled?: boolean;
   /** A fixed width, so the track never grows or shrinks with what shares its row. */
   width?: number;
-  /** A short line under the track, as a limit on its range. */
-  note?: string;
   className?: string;
   testId?: string;
 }) {
-  const noteId = useId();
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <label
       className={cx(styles.slider, disabled && styles.disabled, className)}
       style={width ? { flex: `0 1 ${width}px` } : undefined}
-      title={note ? `${label} · ${note}` : label}
+      title={label}
     >
       {prefix !== undefined && (
         <span className={styles.prefix} aria-hidden="true">
@@ -61,7 +57,6 @@ export function DockSlider({
         className={styles.input}
         style={{ "--fill": `${fill}%` } as React.CSSProperties}
         aria-label={label}
-        aria-describedby={note ? noteId : undefined}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={Math.round(value * 100) / 100}
@@ -81,11 +76,6 @@ export function DockSlider({
       <span className={styles.readout} aria-hidden="true">
         {readout}
       </span>
-      {note && (
-        <span id={noteId} className={styles.note} aria-hidden="true">
-          {note}
-        </span>
-      )}
     </label>
   );
 }

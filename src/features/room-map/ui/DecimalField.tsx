@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { cx } from "@/shared/lib/cx";
 import { clamp, roundTo } from "@/shared/lib/math";
@@ -9,8 +9,6 @@ import styles from "./DecimalField.module.css";
 interface CommonProps {
   /** The field's name: read out, and its tooltip, since the box itself shows only `prefix`. */
   label: string;
-  /** What the field means, in its tooltip after the name. */
-  tip?: string;
   /** A short mark inside the box — an axis letter or a glyph. */
   prefix?: ReactNode;
   /** Places shown and stored: a value is kept as it reads. */
@@ -76,7 +74,6 @@ export function parseDecimal(text: string): number | null {
 export function DecimalField(props: DecimalFieldProps) {
   const {
     label,
-    tip,
     prefix,
     decimals = 2,
     step = 0.05,
@@ -94,7 +91,6 @@ export function DecimalField(props: DecimalFieldProps) {
     onScrubEnd,
   } = props;
   const value: number | undefined = props.value;
-  const tipId = useId();
   const format = (v: number | undefined) => (v === undefined ? "" : v.toFixed(decimals));
   const [draft, setDraft] = useState(() => format(value));
   const [editing, setEditing] = useState(false);
@@ -210,7 +206,7 @@ export function DecimalField(props: DecimalFieldProps) {
         disabled && styles.disabled,
         className,
       )}
-      title={tip ? `${label} · ${tip}` : label}
+      title={label}
       onPointerDown={startScrub}
       onPointerMove={moveScrub}
       onPointerUp={endScrub}
@@ -237,7 +233,7 @@ export function DecimalField(props: DecimalFieldProps) {
         aria-valuemin={Number.isFinite(min) ? min : undefined}
         aria-valuemax={Number.isFinite(max) ? max : undefined}
         aria-valuetext={value === undefined ? undefined : `${format(value)}${unit ? ` ${unit}` : ""}`}
-        aria-describedby={[tip && tipId, describedBy].filter(Boolean).join(" ") || undefined}
+        aria-describedby={describedBy}
         disabled={disabled}
         className={styles.input}
         // As wide as the number: the value sits by its mark and unit instead of across the field.
@@ -292,11 +288,6 @@ export function DecimalField(props: DecimalFieldProps) {
             {unit}
           </span>
         ))}
-      {tip && (
-        <span id={tipId} hidden>
-          {tip}
-        </span>
-      )}
     </Box>
   );
 }
