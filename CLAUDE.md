@@ -77,7 +77,7 @@ Run after any change, lightest first:
 ## Release rules
 
 - **Work lands on `main` through pull requests, one per feature.** A PR carries one change that stands and reverts on its own — a feature, a screen pass, a fix with its test — never one per task-list item. Inside it, commit at every logical step and push freely; open the PR once the feature works, then auto-merge on green CI, sync and prune, each without a separate go-ahead. The next feature starts on a fresh branch from `main` in this checkout. A small fix found on the way rides along when it touches the same code; otherwise it goes to `devdocs/backlog.md`.
-- **A PR leaves `CHANGELOG.md` alone.** Its body carries one `User-visible:` sentence instead — what a user notices, in about 25 words, or `none`. The release writes the version's notes from those lines.
+- **A PR leaves `CHANGELOG.md` alone.** Its body carries one `User-visible:` sentence instead — what a user notices in a release build, in at most 25 words, or `none`. The release writes the notes from those lines, inside the limits `verify:version-parity` enforces.
 - **Commit subjects stay short** — one conventional-commit line; detail, when needed, goes briefly in the body.
 - **A release starts only on the maintainer's word** (in Claude Code, `/release`); the reasoning and the version and CI rules are in `build-and-release.md`.
 
