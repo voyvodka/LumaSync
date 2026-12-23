@@ -111,8 +111,8 @@ impl CapturedFrame {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AmbilightCaptureError {
-    /// Surfaced when a platform's capture pipeline reports a missing frame
-    /// (e.g. macOS SCDisplay drop, Windows DXGI desktop switch). Linux's
+    /// No frame to hand out: none has arrived yet, or macOS stopped the
+    /// stream (a display gone, a permission revoked). Linux's
     /// xcap branch currently constructs only `InvalidFrame`, so the
     /// variant is forward-looking there — keep allow(dead_code)
     /// unconditional rather than a per-platform cfg matrix that drifts
@@ -152,6 +152,9 @@ pub trait AmbilightFrameSource: Send {
 pub struct LatestFrame {
     slot: Mutex<Option<Arc<CapturedFrame>>>,
     ready: Condvar,
+    /// Set once: a capture that failed does not come back, so a frame still in
+    /// flight when it did must not clear it.
+    failure: OnceLock<AmbilightCaptureError>,
 }
 
 // Only the macOS and Windows sources push frames; Linux capture is a pull source.
@@ -171,7 +174,19 @@ impl LatestFrame {
         drop(replaced);
     }
 
+    /// The capture behind this slot stopped for good; the first reason is kept.
+    pub fn fail(&self, error: AmbilightCaptureError) {
+        let _ = self.failure.set(error);
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failure.get().is_some()
+    }
+
     pub fn latest(&self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        if let Some(error) = self.failure.get() {
+            return Err(error.clone());
+        }
         self.slot
             .lock()
             .map_err(|_| {
@@ -182,12 +197,14 @@ impl LatestFrame {
     }
 
     /// Wait at most `timeout` for a frame whose `seq` is not `seen`. `true`
-    /// when there is one; the caller reads it with `capture_frame`.
+    /// when there is one; the caller reads it with `capture_frame`. A failed
+    /// capture has none, so a caller looping on this keeps waiting instead of
+    /// spinning on a frame `latest` no longer hands out.
     pub fn wait_newer(&self, seen: u64, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut slot = self.lock();
         loop {
-            if slot.as_ref().is_some_and(|frame| frame.seq != seen) {
+            if !self.failed() && slot.as_ref().is_some_and(|frame| frame.seq != seen) {
                 return true;
             }
             let now = Instant::now();
@@ -575,22 +592,8 @@ mod platform {
         logged_downscale: Option<(u32, u32)>,
     }
 
-    impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-        type Flags = SharedFrame;
-        type Error = &'static str;
-
-        fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
-            Ok(Self {
-                latest_frame: ctx.flags,
-                logged_downscale: None,
-            })
-        }
-
-        fn on_frame_arrived(
-            &mut self,
-            frame: &mut Frame,
-            _capture_control: InternalCaptureControl,
-        ) -> Result<(), Self::Error> {
+    impl WindowsLiveCaptureHandler {
+        fn publish_frame(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
             let width = frame.width();
             let height = frame.height();
             let frame_buffer = frame
@@ -639,6 +642,65 @@ mod platform {
                 .publish(CapturedFrame::new(out_w, out_h, pixels_rgb));
 
             Ok(())
+        }
+    }
+
+    impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
+        type Flags = SharedFrame;
+        type Error = &'static str;
+
+        fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
+            Ok(Self {
+                latest_frame: ctx.flags,
+                logged_downscale: None,
+            })
+        }
+
+        /// An `Err` ends the capture thread, and `windows-capture` hands it back
+        /// only from a join, so it is left in the slot for the worker.
+        fn on_frame_arrived(
+            &mut self,
+            frame: &mut Frame,
+            _capture_control: InternalCaptureControl,
+        ) -> Result<(), Self::Error> {
+            let published = self.publish_frame(frame);
+            if let Err(code) = published {
+                self.latest_frame
+                    .fail(AmbilightCaptureError::InvalidFrame(code));
+            }
+            published
+        }
+
+        fn on_closed(&mut self) -> Result<(), Self::Error> {
+            log::warn!("[ambilight-capture/windows] the captured display closed");
+            self.latest_frame.fail(AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+            ));
+            Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_closed_display_fails_the_frame_slot() {
+            let latest_frame = LatestFrame::new();
+            latest_frame.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
+            let mut handler = WindowsLiveCaptureHandler {
+                latest_frame: Arc::clone(&latest_frame),
+                logged_downscale: None,
+            };
+
+            handler.on_closed().expect("closing is not an error");
+
+            assert_eq!(
+                latest_frame.latest(),
+                Err(AmbilightCaptureError::InvalidFrame(
+                    "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"
+                ))
+            );
         }
     }
 }
@@ -825,7 +887,13 @@ mod platform {
         let latest_frame: SharedFrame = LatestFrame::new();
         let frame_writer = Arc::clone(&latest_frame);
 
-        let mut stream = SCStream::new(&filter, &config).map_err(start_failed)?;
+        let stopped = Arc::clone(&latest_frame);
+        let on_stop = ErrorHandler::new(move |error: SCError| {
+            log::warn!("[ambilight-capture/macos] the stream stopped: {error}");
+            stopped.fail(AmbilightCaptureError::FrameUnavailable);
+        });
+        let mut stream =
+            SCStream::new_with_delegate(&filter, &config, on_stop).map_err(start_failed)?;
 
         let registered = stream.add_output_handler(
             move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {

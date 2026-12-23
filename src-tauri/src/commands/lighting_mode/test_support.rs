@@ -19,7 +19,7 @@ use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
 };
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -188,6 +188,35 @@ impl AmbilightFrameSource for StillFrame {
             2,
             vec![[200, 40, 10], [10, 200, 40], [40, 10, 200], [90, 90, 90]],
         )))
+    }
+}
+
+/// A push source, as ScreenCaptureKit and WGC are: the test publishes into its
+/// slot, or fails it, from outside the worker. Counts the worker's reads.
+pub(super) struct PushSource {
+    pub(super) slot: Arc<LatestFrame>,
+    pub(super) reads: Arc<AtomicUsize>,
+}
+
+impl PushSource {
+    pub(super) fn holding(first: CapturedFrame) -> Self {
+        let slot = LatestFrame::new();
+        slot.publish(first);
+        Self {
+            slot,
+            reads: Arc::default(),
+        }
+    }
+}
+
+impl AmbilightFrameSource for PushSource {
+    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.slot.latest()
+    }
+
+    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
+        Some(Arc::clone(&self.slot))
     }
 }
 

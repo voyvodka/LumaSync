@@ -45,6 +45,11 @@ const HUE_ONLY_OUTPUT_INTERVAL: Duration = Duration::from_millis(25);
 /// No single wait is longer, so a stop is seen within this long.
 const MAX_WAIT: Duration = Duration::from_millis(50);
 
+/// How often a push source that failed is read again. It never recovers, but
+/// its error counts as ongoing only while the last one recorded is recent
+/// (`CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`).
+const FAILED_CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
+
 /// Where the smoothing reads time. Waits and send pacing always use the real
 /// clock; a test swaps this one to make the smoothing reproducible.
 pub(super) type SmoothingClock = Arc<dyn Fn() -> Instant + Send + Sync>;
@@ -509,6 +514,8 @@ pub(super) fn start_ambilight_worker(
                 Some(signal) => {
                     let wait = next_tick.saturating_duration_since(now).min(MAX_WAIT);
                     signal.wait_newer(seen_seq, wait)
+                        || (signal.failed()
+                            && last_poll.is_none_or(|at| at.elapsed() >= FAILED_CAPTURE_INTERVAL))
                 }
                 None => {
                     let wait = next_tick
