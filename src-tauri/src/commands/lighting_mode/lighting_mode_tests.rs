@@ -1137,14 +1137,10 @@ fn a_solid_colour_follows_hue_into_the_next_stream() {
     let mut owner = owner_with_fake_sender();
     let applied = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        Some(Arc::clone(&slot)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
     assert_eq!(applied.status.code, "SOLID_MODE_APPLIED");
 
@@ -1165,14 +1161,10 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
     let mut owner = owner_with_fake_sender();
     let _ = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        Some(Arc::clone(&slot)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
     let tuning = TuningCell::default();
     let accepting = Accepting::Solid {
@@ -1219,14 +1211,10 @@ fn a_solid_colour_does_not_outlive_the_mode() {
         ] {
             let _ = apply_mode_change(
                 &mut owner,
-                mode,
-                true,
-                Some("COM-SOLID"),
-                None,
-                hue,
-                Some(shared_telemetry()),
-                None,
-                None,
+                ApplyRequest {
+                    hue_output: hue,
+                    ..ApplyRequest::on_port(mode, "COM-SOLID")
+                },
             );
         }
         assert_eq!(owner.active_mode.targets, next.targets);
