@@ -139,13 +139,17 @@ When GitHub retires the 22.04 image the floor rises with whatever replaces it â€
 release notes that ship it.
 
 **The setup the workflows share is in local composite actions**, so CI and release cannot drift
-apart: `.github/actions/setup-js` (Bun, Node, the Bun install cache) and
+apart: `.github/actions/setup-js` (Bun, Node) and
 `.github/actions/setup-rust` (the pinned toolchain, Xcode on macOS, the Rust cache). The Bun
 version is `packageManager` in `package.json`; the Node version is stated in `setup-js`. The Linux
 package lists stay in each workflow, because CI's and the release's differ. In a composite action a
 `run` step has to name its shell, and `shell: bash` adds `pipefail` where a workflow step's default
 does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
 candidate.
+
+**Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
+jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
+install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.
 
 **Every action is pinned to a full commit SHA, with the release it came from as a comment.** A tag
 can be moved to new code by whoever controls the action's repository; a SHA cannot. Dependabot's
