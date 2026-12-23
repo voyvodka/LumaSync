@@ -22,10 +22,11 @@ impossible inside the frame budget.
 
 Only macOS gets it for free: ScreenCaptureKit is asked for the smaller frame, so the reduction
 happens on the GPU before the buffer is handed over. Windows and Linux both receive a whole native
-frame — `windows-capture` 2.0 and `xcap` 0.9 each expose no equivalent of the `output_size` hint —
-and reduce it CPU-side through the shared `downscale_stride` / `subsample_rgb` pair. That is a
-nearest-neighbour scaffold, not the design, and keeping one implementation for both is what stops
-the two paths drifting apart.
+frame — `windows-capture` 2.0 and, on Linux, `xcap` 0.11 expose no equivalent of the `output_size`
+hint — and reduce it CPU-side through the shared `frame_from_rgba`. That is a nearest-neighbour
+scaffold, not the design, and keeping one implementation for both is what stops the two paths
+drifting apart. Both hand it RGBA (Windows is asked for `Rgba8`); only macOS delivers BGRA, and it
+does its own conversion.
 
 The stride is `longest_edge / 640` clamped to 1, so the cap is approximate rather than exact: a
 1280-wide display strides by 2 down to 640, but a 1279-wide one strides by 1 and passes through
@@ -241,8 +242,8 @@ and a first-run user would never be asked at all. That ordering is load-bearing,
 **A saved display that no longer resolves falls back to the primary, and says nothing.**
 `list_displays` builds each id as `<name>:<x>:<y>` from Tauri's monitor API, which no capture API
 can match whole, so each platform keys on the part it can see. Windows keys on the
-`\\.\DISPLAY<N>` device name and Linux on the xrandr output name, dropping the `:x:y` tail, so
-moving a display keeps the match. macOS keys on the `x:y` origin alone, because `SCDisplay` exposes
+`\\.\DISPLAY<N>` device name and Linux on the xrandr output name, dropping the `:x:y` tail
+(`select_named_monitor`), so moving a display keeps the match. macOS keys on the `x:y` origin alone, because `SCDisplay` exposes
 no name, so rearranging displays in System Settings breaks it. That origin is in points on both
 sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scale while
 `SCDisplay.frame()` reports points, so `list_displays` divides it back (`logical_origin`,
