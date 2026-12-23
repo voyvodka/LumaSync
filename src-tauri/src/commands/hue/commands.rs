@@ -477,11 +477,22 @@ where
     }
 
     // The build activates the area and can sit out the whole handshake.
-    if result.active && give_up() {
-        let mut owner = acquire_hue_runtime(runtime);
-        if !owner.overtaken(session) {
+    if result.active {
+        let stopped = {
+            let mut owner = acquire_hue_runtime(runtime);
+            if owner.overtaken(session) {
+                Some(make_result(&owner))
+            } else if give_up() {
+                abort_guard.disarm();
+                return leave_to_the_next_stop(&mut owner, Some(captured), kind.trigger(request));
+            } else {
+                None
+            }
+        };
+        if let Some(result) = stopped {
             abort_guard.disarm();
-            return leave_to_the_next_stop(&mut owner, Some(captured), kind.trigger(request));
+            switch_off_again(runtime, captured).await;
+            return result;
         }
     }
 
@@ -596,6 +607,20 @@ fn leave_to_the_next_stop(
         adopt_light_snapshot(owner, captured);
     }
     mark_stopped(owner, trigger)
+}
+
+/// A start that a stop overtook before its build took nothing on the bridge but
+/// may have switched lamps on, which that stop could not know of. Only those are
+/// written: the others are the stop's, whose restore may still be running.
+async fn switch_off_again(runtime: &Arc<Mutex<HueRuntimeOwner>>, captured: HueLightRestore) {
+    let lamps = captured.off_lights();
+    let runtime = Arc::clone(runtime);
+    let _ = tokio::task::spawn_blocking(move || {
+        restore_lights(&lamps, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
+            a_newer_session_began(&runtime)
+        })
+    })
+    .await;
 }
 
 /// A start whose channel read failed. An unread list is not an empty one: it
@@ -2498,6 +2523,64 @@ mod light_restore_flow {
 
         assert!(reads_off(&hue, "light-1"));
         assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
+    }
+
+    /// The quit's stop finds a start still switching lamps on. The start used
+    /// to go on, take the area and open its stream under the exit.
+    #[tokio::test]
+    async fn a_start_the_quit_overtook_builds_nothing_and_puts_its_lamps_back() {
+        let dark = light_json(false, 30.0, Some(367), (0.45, 0.41));
+        let app = app();
+        let runtime = runtime_of(&app);
+        // The bridge answers the switch-on only once the quit's stop has been.
+        let stopping = Arc::clone(&runtime);
+        let hue = FakeHue::start(&[(AREA, &["light-1"])], &[("light-1", dark)], move |_| {
+            let give_up = Instant::now() + Duration::from_secs(5);
+            while acquire_hue_runtime(&stopping).stops == 0 && Instant::now() < give_up {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Reply::ok()
+        });
+        let result = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let (request, alone) = (request(&hue, AREA), not_overtaken());
+        let built = Arc::new(AtomicBool::new(false));
+        let building = Arc::clone(&built);
+
+        let (result, _) = tokio::join!(
+            bring_up_stream(
+                &runtime,
+                session_of(&runtime),
+                &request,
+                result,
+                BringUpKind::Start,
+                &alone,
+                move |channels, lights, counter| {
+                    building.store(true, Ordering::SeqCst);
+                    fake_sender(true)(channels, lights, counter)
+                },
+            ),
+            async {
+                while hue.switch_ons().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let handle = app.handle().clone();
+                tokio::task::spawn_blocking(move || {
+                    let store = handle.state::<HueRuntimeStateStore>();
+                    let deadline = Instant::now() + Duration::from_millis(500);
+                    stop_hue_stream_before_exit(store.inner(), deadline);
+                })
+                .await
+                .unwrap();
+            }
+        );
+
+        assert!(!result.active);
+        assert!(!built.load(Ordering::SeqCst), "it opened a stream anyway");
+        assert!(reads_off(&hue, "light-1"));
     }
 
     /// Off pressed while a start reads the area: the lights are not read, and

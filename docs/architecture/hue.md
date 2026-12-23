@@ -741,8 +741,10 @@ and hands the stop a `HueLightsAfterStop`.
   snapshot keeps them off, so the session's restore — or a later Off — leaves them off again. A
   reconnect does not do it: its lamps were on the stream a moment ago. The cost is a brief glimpse
   of each lamp's own colour before the first frame.
-- **Not covered: a start that a stop overtook.** Such a start restores what it captured when it
-  settles (`settle_abandoned_start`), since the stop that overtook it found nothing to act on. The
+- **Not covered: a start that a stop overtook.** Only the quit does. Such a start restores what it
+  captured when it settles (`settle_abandoned_start`), since the stop that overtook it found nothing to
+  act on. Overtaken before its build it opens no stream at all, and puts back only the lamps it had
+  switched on (`switch_off_again`). The
   lighting transaction takes turns, so a user's Off never stops Hue under a transaction's own start;
   it makes that start give up.
 
