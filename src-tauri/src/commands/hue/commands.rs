@@ -748,6 +748,7 @@ pub(crate) fn stop_hue_runtime(
 
         // Perform synchronous cleanup (drop sender, reset state). If the wait
         // below times out we will re-lock and update the status.
+        owner.stops = owner.stops.wrapping_add(1);
         let _ = mark_stopped(&mut owner, trigger.clone());
         owner.output_live.release_solid();
 
@@ -2169,6 +2170,40 @@ mod light_restore_flow {
 
         assert!(!result.active);
         assert_eq!(result.status.code, "HUE_STREAM_STOPPED");
+    }
+
+    /// Start again pressed while a mode's own start reads readiness. The
+    /// restart's internal stop used to read as Off, and the start gave up.
+    #[tokio::test]
+    async fn a_restart_during_a_starts_readiness_read_does_not_cancel_it() {
+        let hue = one_area(&[("light-1", before_stream())]);
+        let app = app();
+        let store = app.state::<HueRuntimeStateStore>();
+        let refused = || async { readiness("HUE_STREAM_READINESS_FAILED", false, &["no answer"]) };
+
+        let result = open_stream(
+            store.inner(),
+            &request(&hue, AREA),
+            BringUpKind::Start,
+            0,
+            &|| false,
+            async {
+                restart_stream(
+                    store.inner(),
+                    &request(&hue, AREA),
+                    &|| false,
+                    refused(),
+                    |_: Vec<HueAreaChannel>, _, _| panic!("the restart was refused"),
+                )
+                .await;
+                ready()
+            },
+            fake_sender(true),
+        )
+        .await;
+        stop_hue_stream(None, app.state()).await.unwrap();
+
+        assert_eq!(result.status.code, "HUE_STREAM_RUNNING_DTLS");
     }
 
     #[tokio::test]
