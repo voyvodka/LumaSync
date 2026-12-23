@@ -95,8 +95,17 @@ pub(crate) async fn fetch_area_channels(
             let Some(rid) = service.get("rid").and_then(|value| value.as_str()) else {
                 continue;
             };
-            for light_id in resolve_to_light_ids(&client, bridge_ip, username, rtype, rid).await {
-                push_unique(&mut light_ids, &light_id);
+            match resolve_to_light_ids(&client, bridge_ip, username, rtype, rid).await {
+                Ok(resolved) => {
+                    for light_id in resolved {
+                        push_unique(&mut light_ids, &light_id);
+                    }
+                }
+                // Without a light id: no gamut clip, no restore on stop, no
+                // HTTP-fallback writes.
+                Err(reason) => warn!(
+                    "Hue channel {channel_id}: member {rtype}/{rid} resolved to no light: {reason}"
+                ),
             }
         }
 
@@ -143,38 +152,36 @@ async fn fetch_resource(
     serde_json::from_str::<Value>(&payload).map_err(|error| error.to_string())
 }
 
-async fn resolve_to_light_ids(
+/// The lights behind one channel member; never an empty `Ok`.
+pub(super) async fn resolve_to_light_ids(
     client: &reqwest::Client,
     bridge_ip: &str,
     username: &str,
     seed_rtype: &str,
     seed_rid: &str,
-) -> Vec<String> {
-    let mut resolved = Vec::new();
+) -> Result<Vec<String>, String> {
     if seed_rtype == "light" {
-        resolved.push(seed_rid.to_string());
-        return resolved;
+        return Ok(vec![seed_rid.to_string()]);
     }
     let mut current_rtype = seed_rtype.to_string();
     let mut current_rid = seed_rid.to_string();
     for _ in 0..4 {
-        let Ok(resource) =
-            fetch_resource(client, bridge_ip, username, &current_rtype, &current_rid).await
-        else {
-            return resolved;
-        };
+        let resource = fetch_resource(client, bridge_ip, username, &current_rtype, &current_rid)
+            .await
+            .map_err(|reason| format!("{current_rtype}/{current_rid}: {reason}"))?;
         let Some(item) = resource
             .get("data")
             .and_then(|value| value.as_array())
             .and_then(|items| items.first())
         else {
-            return resolved;
+            return Err(format!("{current_rtype}/{current_rid}: no data returned"));
         };
         let svc_array = item
             .get("light_services")
             .or_else(|| item.get("services"))
             .and_then(|value| value.as_array());
         if let Some(light_services) = svc_array {
+            let mut resolved = Vec::new();
             for light in light_services {
                 let rid = light.get("rid").and_then(|value| value.as_str());
                 let rtype = light.get("rtype").and_then(|value| value.as_str());
@@ -185,26 +192,25 @@ async fn resolve_to_light_ids(
                 }
             }
             if !resolved.is_empty() {
-                return resolved;
+                return Ok(resolved);
             }
         }
-        let Some(owner) = item.get("owner") else {
-            return resolved;
-        };
-        let Some(next_rtype) = owner.get("rtype").and_then(|value| value.as_str()) else {
-            return resolved;
-        };
-        let Some(next_rid) = owner.get("rid").and_then(|value| value.as_str()) else {
-            return resolved;
+        let owner = item.get("owner");
+        let owner_field = |key: &str| owner.and_then(|o| o.get(key)).and_then(|v| v.as_str());
+        let (Some(next_rtype), Some(next_rid)) = (owner_field("rtype"), owner_field("rid")) else {
+            return Err(format!(
+                "{current_rtype}/{current_rid}: neither a light service nor an owner"
+            ));
         };
         if next_rtype == "light" {
-            push_unique(&mut resolved, next_rid);
-            return resolved;
+            return Ok(vec![next_rid.to_string()]);
         }
         current_rtype = next_rtype.to_string();
         current_rid = next_rid.to_string();
     }
-    resolved
+    Err(format!(
+        "no light within four links; stopped at {current_rtype}/{current_rid}"
+    ))
 }
 
 /// A bridge channel's `position` as `(x, y, z)`. A missing `x`/`y` reads as

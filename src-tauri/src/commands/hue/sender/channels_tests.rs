@@ -2,13 +2,80 @@
 //! metadata parser — the read-only helpers `channels.rs` builds a stream
 //! from.
 
+use serde_json::json;
+
 use super::super::frame::{HueAreaChannel, HueScreenRegion};
 use super::super::state_store::HueChannelPlacementOverride;
+use super::super::test_bridge::{Reply, TestBridge};
+use super::super::transport::async_client_for_key;
 use super::channels::{
-    apply_channel_placements, parse_channel_position, parse_light_metadata, unique_light_ids,
-    HueGamutType,
+    apply_channel_placements, fetch_area_channels, parse_channel_position, parse_light_metadata,
+    resolve_to_light_ids, unique_light_ids, HueGamutType,
 };
 use super::test_support::bridge_channel;
+
+/// Two channels, one member each; the bridge fails the first member's read.
+fn bridge_failing_the_first_member() -> TestBridge {
+    let channel = |id: u8, service: &str| {
+        json!({
+            "channel_id": id,
+            "position": { "x": 0.0, "y": 0.8, "z": 0.0 },
+            "members": [{ "service": { "rid": service, "rtype": "entertainment" }, "index": 0 }]
+        })
+    };
+    let area = json!({ "data": [{ "channels": [channel(0, "ent-1"), channel(1, "ent-2")] }] });
+    TestBridge::start(
+        move |_, path, _| match path.trim_start_matches("/clip/v2/resource/") {
+            "entertainment_configuration/area-1" => Reply::json(200, area.clone()),
+            "entertainment/ent-2" => Reply::json(
+                200,
+                json!({ "data": [{ "owner": { "rid": "dev-2", "rtype": "device" } }] }),
+            ),
+            "device/dev-2" => Reply::json(
+                200,
+                json!({ "data": [{ "services": [{ "rid": "light-2", "rtype": "light" }] }] }),
+            ),
+            "device/plug" => Reply::json(200, json!({ "data": [{ "services": [] }] })),
+            _ => Reply::json(500, json!({})),
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_member_that_resolves_to_no_light_says_which_read_failed_and_why() {
+    let bridge = bridge_failing_the_first_member();
+    let client = async_client_for_key("app-key").unwrap();
+    let resolve = async |rtype: &str, rid: &str| {
+        resolve_to_light_ids(&client, &bridge.authority, "app-key", rtype, rid).await
+    };
+
+    let failed = resolve("entertainment", "ent-1").await.unwrap_err();
+    assert!(failed.contains("entertainment/ent-1"), "{failed}");
+    assert!(failed.contains("HUE_SERVER_ERROR: HTTP 500"), "{failed}");
+
+    let lightless = resolve("device", "plug").await.unwrap_err();
+    assert!(lightless.contains("device/plug"), "{lightless}");
+
+    assert_eq!(
+        resolve("entertainment", "ent-2").await.unwrap(),
+        ["light-2"]
+    );
+}
+
+#[tokio::test]
+async fn a_member_that_cannot_be_read_costs_only_its_own_channel_its_lights() {
+    let bridge = bridge_failing_the_first_member();
+
+    let channels = fetch_area_channels(&bridge.authority, "app-key", "area-1")
+        .await
+        .unwrap();
+
+    let lights: Vec<_> = channels
+        .iter()
+        .map(|channel| (channel.channel_id, channel.light_ids.clone()))
+        .collect();
+    assert_eq!(lights, [(0, vec![]), (1, vec!["light-2".to_string()])]);
+}
 
 #[test]
 fn placements_are_matched_by_bridge_id_not_by_list_position() {

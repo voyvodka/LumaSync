@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::super::super::hue_http::classify_hue_response_blocking;
 use super::super::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueRgb};
+use super::super::transport::send_error_text;
 use super::entertainment::{new_shutdown_signal, signal_shutdown_complete, ShutdownSignal};
 
 // ---------------------------------------------------------------------------
@@ -101,7 +102,7 @@ impl RequestPacer {
 
 /// Result of one per-light PUT, reduced to the three outcomes the pacing loop
 /// reacts to differently.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LightPutOutcome {
     Ok,
     /// The bridge asked us to slow down (429, or a 5xx from a saturated
@@ -110,7 +111,7 @@ pub(super) enum LightPutOutcome {
     /// Anything else. The light is left alone until its colour changes
     /// again — retrying a request the bridge rejected on its merits would
     /// just burn budget the other lights need.
-    Failed,
+    Failed(String),
 }
 
 /// Injection seam for [`run_http_fallback_loop`] so the request-budget
@@ -120,12 +121,13 @@ pub(super) trait LightPutSink {
 }
 
 /// Real sink: one `PUT /clip/v2/resource/light/{id}` per call, classified
-/// through the shared response classifier so the 403 re-pair contract and the
-/// 429 throttle signal both survive the trip.
-struct BridgeLightSink {
-    client: Arc<BlockingClient>,
-    bridge_ip: String,
-    username: String,
+/// through the shared response classifier so the 429 throttle signal reaches
+/// the pacer. A refused application key is only logged here: the health
+/// monitor's reads are what raise the re-pair.
+pub(super) struct BridgeLightSink {
+    pub(super) client: Arc<BlockingClient>,
+    pub(super) bridge_ip: String,
+    pub(super) username: String,
 }
 
 impl LightPutSink for BridgeLightSink {
@@ -147,8 +149,10 @@ impl LightPutSink for BridgeLightSink {
         {
             Ok(response) => response,
             Err(err) => {
-                warn!("Hue HTTP fallback: PUT light {light_id} failed to send: {err}");
-                return LightPutOutcome::Failed;
+                return LightPutOutcome::Failed(format!(
+                    "failed to send: {}",
+                    send_error_text(&err)
+                ))
             }
         };
 
@@ -159,10 +163,7 @@ impl LightPutSink for BridgeLightSink {
                     warn!("Hue HTTP fallback: bridge is throttling ({fault}); widening interval.");
                     LightPutOutcome::Throttled(retry_after_ms)
                 }
-                None => {
-                    warn!("Hue HTTP fallback: PUT light {light_id} rejected: {fault}");
-                    LightPutOutcome::Failed
-                }
+                None => LightPutOutcome::Failed(format!("rejected: {fault}")),
             },
         }
     }
@@ -321,7 +322,11 @@ pub(super) fn run_http_fallback_loop<S: LightPutSink>(
                 // and the wider interval is what stops us re-flooding.
                 pacer.on_throttle(retry_after_ms);
             }
-            LightPutOutcome::Failed => {
+            LightPutOutcome::Failed(reason) => {
+                warn!(
+                    "Hue HTTP fallback: PUT light {} {reason}",
+                    slots[index].light_id
+                );
                 // Mark clean so a light the bridge keeps rejecting cannot
                 // hold a permanent claim on the budget. The next colour
                 // change re-dirties it and we try again.
