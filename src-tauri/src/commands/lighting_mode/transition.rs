@@ -1021,33 +1021,6 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         payload.kind
     );
 
-    // Backend-side calibration safety net (v1.5 hardware repro fix).
-    //
-    // Frontend hydrators (`withLedCalibration` in App.tsx) stamp the
-    // persisted calibration onto every outgoing payload, but a v1.5
-    // regression on real hardware showed that some code paths still
-    // arrive here without it (live observed: `led_count=1` despite a
-    // 59-LED calibration sitting on disk). Rather than chasing every
-    // frontend hydration site, reload the persisted shell-state when
-    // the payload arrives without a usable calibration and reuse the
-    // saved value. The frontend remains the source of truth; this is a
-    // pure recovery path that fires only when the payload is missing
-    // or carries `total_leds <= 1`.
-    //
-    // Backend-side ambilight settings safety net (v1.5 H1 fix).
-    //
-    // Frontend `withAmbilightSettings` (App.tsx) stamps the persisted
-    // ambilight payload onto every outgoing dispatch via
-    // `savedAmbilightRef`, but a missed-stamp regression would otherwise
-    // strip the user's saturation / blackBorderDetection / smoothing
-    // preset down to backend defaults. The trigger is narrow — only when
-    // `kind == Ambilight` AND `payload.ambilight` is entirely absent —
-    // because the frontend is source of truth for present-but-default
-    // values (a deliberate slider commit at saturation 1.0 must round-
-    // trip without backend interference).
-    //
-    // Output stamps (colour correction, firmware profile, chip type) follow
-    // the same caller-wins rule; the LED control popup sends none of them.
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
     hydrate_mode_payload(&mut payload, &|| persisted.clone());
