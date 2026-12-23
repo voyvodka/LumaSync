@@ -262,7 +262,7 @@ export function ControlPopupApp() {
               {t("preview:control.twinHeld")}
             </p>
           </Reveal>
-          <PopupScenePicker playing={playing?.scene ?? null} busy={sceneBusy} onPick={handleScene} />
+          <PopupScenePicker playing={playing?.scene ?? null} busy={sceneBusy} ready={ready} onPick={handleScene} />
         </div>
         {/* The scene has the lights, so no mode is marked; any press is a choice, and it ends the scene. */}
         <ModeStrip variant="popup" value={playing ? null : kind} onSelect={handleModeClick} ready={ready} />
