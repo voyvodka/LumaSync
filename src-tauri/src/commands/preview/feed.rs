@@ -25,7 +25,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::session::{PreviewSessionState, PREVIEW_NOT_OPEN};
-use crate::commands::hue::state_store::{snapshot_hue_output_context, HueRuntimeStateStore};
+use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{scale_brightness, EncoderPlan};
 use crate::commands::lighting_mode::{LightingModeKind, LightingRuntimeState};
@@ -363,7 +363,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     // The stream's channels in the order the worker sends their colours.
     let channels = hue
         .filter(|_| view.drives_hue)
-        .and_then(|store| snapshot_hue_output_context(store.inner()).ok().flatten())
+        .and_then(|store| store.output_live().current())
         .map(|context| context.channels)
         .unwrap_or_default();
     let lamps = twin_lamps(&channels, view.room_geometry.as_ref());

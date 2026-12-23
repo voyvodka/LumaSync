@@ -656,28 +656,12 @@ pub(crate) fn flush_pending_solid_color(owner: &mut HueRuntimeOwner) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Lock-free output context snapshot + apply helpers
+// Per-channel apply helper
 // ---------------------------------------------------------------------------
-
-/// Take a lock-free snapshot of the active stream's output context, if a
-/// stream is currently running.
-pub fn snapshot_hue_output_context(
-    runtime_state: &HueRuntimeStateStore,
-) -> Result<Option<HueActiveOutputContext>, String> {
-    let owner = acquire_hue_runtime(&runtime_state.runtime);
-
-    Ok(owner
-        .active_stream
-        .as_ref()
-        .map(|stream| HueActiveOutputContext {
-            channels: stream.channels.clone(),
-            color_sender: stream.color_sender.clone(),
-        }))
-}
 
 /// Send individual colours per channel (ambilight path).
 /// `channel_colors` must be ordered the same as `context.channels`.
-/// Always returns `Ok(())` immediately -- never blocks the caller.
+/// `Err` when the context has no channels. Never blocks the caller.
 pub(crate) fn apply_hue_channels_with_context(
     context: &HueActiveOutputContext,
     channel_colors: Vec<HueRgb>,

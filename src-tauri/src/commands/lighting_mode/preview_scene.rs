@@ -24,7 +24,7 @@ use super::strip_set::{strips_from, StripSet};
 use super::transition::{
     apply_mode_change, blank_usb_after_off, note_applied_mode, run_mode_transition,
 };
-use crate::commands::hue::state_store::{snapshot_hue_output_context, HueRuntimeStateStore};
+use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
@@ -88,7 +88,9 @@ pub fn start_scene_lighting<R: Runtime>(
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
-    let hue_up = snapshot_hue_output_context(hue_runtime_state.inner())?
+    let hue_up = hue_runtime_state
+        .output_live()
+        .current()
         .is_some_and(|context| !context.channels.is_empty());
     let targets = scene_targets(
         &runtime_state.outputs.intent().targets,
