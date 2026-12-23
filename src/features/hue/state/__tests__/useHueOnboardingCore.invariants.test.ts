@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HUE_CREDENTIAL_STATUS, type HueStreamReadinessStatusCode } from "@/shared/contracts/hue";
@@ -390,6 +391,23 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     expect(result.current.selectedArea?.id).toBe("area-1");
     expect(result.current.state.status?.code).toBe(code);
     expect(result.current.state.credentialState).toBe(credentialState);
+  });
+
+  // StrictMode runs a state updater twice, so a write inside one is made twice.
+  it("saves and announces a listed area once", async () => {
+    const { result } = renderHook(() => useHueOnboardingCore(), { wrapper: StrictMode });
+    await waitFor(() => expect(result.current.state.areaGroups).not.toHaveLength(0));
+    shellSaveMock.mockClear();
+    const seen: string[] = [];
+    const unsubscribe = hueCredentialEvents.subscribe((event) => seen.push(event.reason));
+
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+
+    expect(shellSaveMock.mock.calls).toEqual([[{ lastHueAreaId: "area-1" }]]);
+    expect(seen).toEqual(["area-selected"]);
+    unsubscribe();
   });
 
   it("still clears the area when the bridge answers that it has none", async () => {

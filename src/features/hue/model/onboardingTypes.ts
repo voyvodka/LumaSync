@@ -20,8 +20,6 @@ import type {
 } from "./onboardingStatusCodes";
 import type { HueRuntimeTargetRow } from "./runtimeTargets";
 
-export type HueStep = "discover" | "pair" | "area" | "ready";
-
 export interface HueAreaReadiness {
   ready: boolean;
   reasons: string[];
@@ -53,7 +51,6 @@ export interface HueAreaChannelsRead {
 }
 
 export interface UseHueOnboardingResult {
-  step: HueStep;
   bridges: HueBridgeSummary[];
   selectedBridgeId: string | null;
   selectedBridge: HueBridgeSummary | null;
@@ -116,7 +113,6 @@ export interface UseHueOnboardingResult {
 /** `clientKey` is DTLS pre-shared key material: never put it in a status
  * `details` string, a log line, or any value that reaches the UI. */
 export interface HueOnboardingState {
-  step: HueStep;
   bridges: HueBridgeSummary[];
   selectedBridgeId: string | null;
   manualIp: string;
@@ -136,7 +132,6 @@ export interface HueOnboardingState {
 }
 
 export const DEFAULT_STATE: HueOnboardingState = {
-  step: "discover",
   bridges: [],
   selectedBridgeId: null,
   manualIp: "",

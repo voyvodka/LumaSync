@@ -30,7 +30,6 @@ function runtime(state: HueRuntimeState, code: HueRuntimeWireStatusCode): HueRun
 function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,

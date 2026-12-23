@@ -153,7 +153,6 @@ function defaultDeviceConnectionState() {
 
 function createHueHookState(overrides: Record<string, unknown> = {}) {
   return {
-    step: "ready",
     bridges: [{ id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" }],
     selectedBridgeId: "test-bridge",
     selectedBridge: { id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" },
