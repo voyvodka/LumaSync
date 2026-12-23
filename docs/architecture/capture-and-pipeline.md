@@ -4,7 +4,9 @@ From a captured frame to bytes on a wire. This is the only hot path in the appli
 here runs per frame, and a regression in it is a defect rather than a tuning matter.
 
 Implementation in `src-tauri/src/commands/ambilight_capture.rs` and `lighting_mode/` (the façade
-`lighting_mode.rs` lists its modules); the worker thread itself is `lighting_mode/worker.rs`.
+`lighting_mode.rs` lists its modules); the worker is `lighting_mode/worker.rs`:
+`start_ambilight_worker` opens the strips and sends the warm-up frame on the caller's thread, and
+`WorkerLoop` is the thread, one method per step of its loop.
 
 ## Decisions
 
