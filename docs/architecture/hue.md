@@ -402,8 +402,8 @@ What it reads, and when:
   it cost before — one probe at launch and nothing after, bar the bounded window above while a boot
   resume waits — and now also with the Devices view open behind it.
 - **`get_hue_health` never calls the bridge.** It runs the local part of the runtime refresh first,
-  so a caller that has just started or stopped the stream itself (the Devices card's Start and
-  Start Again) reads the result rather than the state it changed away from. `get_hue_stream_status`
+  so a caller that has just started or stopped the stream itself (the Hue page's
+  Start again) reads the result rather than the state it changed away from. `get_hue_stream_status`
   stays registered for its tests; no window is granted it.
 
 **Background bridge probing gives up; it never re-discovers on its own.** A bridge paired on another
