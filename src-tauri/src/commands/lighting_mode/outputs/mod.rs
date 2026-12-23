@@ -186,6 +186,14 @@ fn outputs_status(code: &str, message: &str, details: Option<String>) -> Command
     }
 }
 
+fn nothing_running_status() -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_NOTHING_RUNNING",
+        "Lighting is off, so there is no mode for Hue to join.",
+        None,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -352,10 +360,36 @@ impl OutputsState {
         locked(&self.lease).clone_from(&lease);
     }
 
-    /// Writes the request into the intent. Returns the targets to save, when
-    /// the request is a choice that named them.
+    /// Writes the request into the intent and takes its ticket, under one
+    /// lock: a Hue restart that arrives with an Off either sees it or is
+    /// overtaken by it. The targets are the ones to save, when the request is
+    /// a choice that named them.
     fn record_arrival(
         &self,
+        request: &Request,
+        running_kind: LightingModeKind,
+        persisted: Option<&PersistedShellState>,
+    ) -> (u64, Option<OutputTargets>) {
+        let mut intent = locked(&self.intent);
+        let ticket = self.issue_ticket();
+        let to_save = self.write_intent(&mut intent, request, running_kind, persisted);
+        (ticket, to_save)
+    }
+
+    /// Puts Hue in the intent and takes a ticket, unless there is no mode for
+    /// it to join.
+    fn admit_hue_restart(&self) -> Option<u64> {
+        let mut intent = locked(&self.intent);
+        if !intent.known || intent.kind == LightingModeKind::Off {
+            return None;
+        }
+        intent.targets.insert(OutputTarget::Hue);
+        Some(self.issue_ticket())
+    }
+
+    fn write_intent(
+        &self,
+        intent: &mut LightingIntent,
         request: &Request,
         running_kind: LightingModeKind,
         persisted: Option<&PersistedShellState>,
@@ -377,7 +411,6 @@ impl OutputsState {
                 })
                 .unwrap_or_else(|| OutputTargets::from([OutputTarget::Usb]))
         };
-        let mut intent = locked(&self.intent);
         if request.origin == LightingOrigin::Boot {
             let mode = request
                 .mode
@@ -826,6 +859,27 @@ fn persist_targets<R: Runtime>(app: &AppHandle<R>, targets: &OutputTargets) {
     }
 }
 
+/// Adds `hue` to the outputs as they are saved now. Never the session's
+/// selection: a strip that is only unplugged is missing from that one.
+fn persist_hue_target<R: Runtime>(app: &AppHandle<R>) {
+    let written = shell_state::update_from_rust(app, |state| {
+        let hue = Value::from(OutputTarget::Hue.as_str());
+        let mut targets = match state.get("lastOutputTargets") {
+            Some(Value::Array(saved)) => saved.clone(),
+            _ => vec![Value::from(OutputTarget::Usb.as_str())],
+        };
+        if targets.contains(&hue) {
+            return false;
+        }
+        targets.push(hue);
+        state.insert("lastOutputTargets".to_string(), Value::Array(targets));
+        true
+    });
+    if let Err(error) = written {
+        warn!("[outputs] could not save lastOutputTargets: {error}");
+    }
+}
+
 /// A retune's settled write: the running choice with its newest payloads.
 pub(crate) fn persist_running_choice<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightingRuntimeState>();
@@ -890,6 +944,15 @@ pub async fn release_hue_output<R: Runtime>(
     trigger_source: HueRuntimeTriggerSource,
 ) -> Result<ApplyOutputsResult, String> {
     release_hue_with(&app, trigger_source).await
+}
+
+/// Open a fresh Hue stream and take Hue into the running mode, saving it among
+/// the outputs. While Off there is no mode to join, and nothing is touched.
+#[tauri::command]
+pub async fn restart_hue_output<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<ApplyOutputsResult, String> {
+    restart_hue_with(&app).await
 }
 
 /// The last published snapshot. Sync and lock-free: it answers at once, even

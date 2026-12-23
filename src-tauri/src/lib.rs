@@ -94,8 +94,8 @@ use commands::hue_onboarding::{
 };
 use commands::launch::{get_launch_context, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, run_tray_lighting, tray_mode_items,
-    TrayLighting, TrayModeItem,
+    apply_outputs, get_lighting_runtime, release_hue_output, restart_hue_output, run_tray_lighting,
+    tray_mode_items, TrayLighting, TrayModeItem,
 };
 use commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
 use commands::lighting_mode::tuning::retune_lighting;
@@ -986,6 +986,7 @@ pub fn run() {
             apply_outputs,
             retune_lighting,
             release_hue_output,
+            restart_hue_output,
             get_lighting_runtime,
             get_hue_health,
             watch_hue_health,

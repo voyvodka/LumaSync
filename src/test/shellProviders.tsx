@@ -93,6 +93,7 @@ export function renderWithShellStores(
     changeMode: vi.fn(),
     changeOutputTargets: vi.fn(),
     stopHueOutput: vi.fn(async () => {}),
+    restartHueOutput: vi.fn<LightingControlActions["restartHueOutput"]>(async () => "OUTPUTS_APPLIED"),
     saveCalibration: vi.fn(),
     ...options.lightingActions,
   };

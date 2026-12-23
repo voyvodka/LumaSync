@@ -159,6 +159,17 @@ export async function releaseHueOutput(
   }
 }
 
+/** A fresh Hue stream, with Hue in the running mode; saved among the outputs. */
+export async function restartHueOutput(
+  invoker: CommandInvoker = invokeCommand,
+): Promise<ApplyOutputsResult> {
+  try {
+    return await invoker(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT);
+  } catch (error) {
+    throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT, error);
+  }
+}
+
 /** The last published runtime snapshot; answers at once, even mid-transition. */
 export async function getLightingRuntime(
   invoker: CommandInvoker = invokeCommand,

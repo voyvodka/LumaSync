@@ -403,6 +403,7 @@ function Shell() {
     },
     changeOutputTargets: handleOutputTargetsChange,
     stopHueOutput: mode.stopHueOutput,
+    restartHueOutput: mode.restartHueOutput,
     saveCalibration: (config: LedCalibrationConfig) => {
       setSavedCalibration(config);
     },

@@ -160,6 +160,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("start_hue_stream", MAIN_ONLY),
     ("restart_hue_stream", MAIN_ONLY),
     ("release_hue_output", MAIN_ONLY),
+    // Devices → Hue: a fresh stream, with Hue in the running mode.
+    ("restart_hue_output", MAIN_ONLY),
     // The one Hue health source; nothing else polls the bridge.
     ("get_hue_health", MAIN_ONLY),
     ("watch_hue_health", MAIN_ONLY),

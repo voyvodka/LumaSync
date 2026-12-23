@@ -383,6 +383,39 @@ impl FakeHue {
             .is_some_and(|rx| rx.recv_timeout(wait).is_ok())
     }
 
+    /// Answers from the script, once the gate lets it through.
+    async fn bring_up(&self, request: StartHueStreamRequest) -> HueRuntimeCommandResult {
+        self.start_areas
+            .lock()
+            .unwrap()
+            .push(request.area_id.clone());
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let gate = self.gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.acquire().await.expect("gate open").forget();
+        }
+        let (code, details) = self
+            .starts
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(("HUE_STREAM_RUNNING_DTLS", None));
+        let (state, active) = match code {
+            "HUE_STREAM_RUNNING" | "HUE_STREAM_RUNNING_DTLS" => {
+                self.publish_stream();
+                self.live_area.lock().unwrap().replace(request.area_id);
+                (HueRuntimeState::Running, true)
+            }
+            "HUE_START_NOOP_ALREADY_ACTIVE" => (HueRuntimeState::Running, true),
+            "HUE_STREAM_STARTING" => (HueRuntimeState::Starting, true),
+            "TRANSIENT_RETRY_SCHEDULED" => (HueRuntimeState::Reconnecting, true),
+            "AUTH_INVALID_CREDENTIALS" => (HueRuntimeState::Failed, false),
+            _ => (HueRuntimeState::Idle, false),
+        };
+        self.active.store(active, Ordering::SeqCst);
+        Self::result(state, code, details, active)
+    }
+
     fn publish_stream(&self) {
         let (color_sender, rx) = HueColorSender::with_mailbox(1);
         self.receivers.lock().unwrap().push(rx);
@@ -422,35 +455,23 @@ impl HueDriver for FakeHue {
     fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
         Box::pin(async move {
             self.log.record("hue:start");
-            self.start_areas
-                .lock()
-                .unwrap()
-                .push(request.area_id.clone());
-            self.entered.fetch_add(1, Ordering::SeqCst);
-            let gate = self.gate.lock().unwrap().clone();
-            if let Some(gate) = gate {
-                gate.acquire().await.expect("gate open").forget();
+            self.bring_up(request).await
+        })
+    }
+
+    /// The old stream is down before the bridge is asked, and its lights stay
+    /// owed a restore when the new one does not come up.
+    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+        Box::pin(async move {
+            self.log.record("hue:restart");
+            let lights_owed = self.runtime_active();
+            self.live.publish(None);
+            self.live_area.lock().unwrap().take();
+            let result = self.bring_up(request).await;
+            if lights_owed {
+                self.active.store(true, Ordering::SeqCst);
             }
-            let (code, details) = self
-                .starts
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(("HUE_STREAM_RUNNING_DTLS", None));
-            let (state, active) = match code {
-                "HUE_STREAM_RUNNING" | "HUE_STREAM_RUNNING_DTLS" => {
-                    self.publish_stream();
-                    self.live_area.lock().unwrap().replace(request.area_id);
-                    (HueRuntimeState::Running, true)
-                }
-                "HUE_START_NOOP_ALREADY_ACTIVE" => (HueRuntimeState::Running, true),
-                "HUE_STREAM_STARTING" => (HueRuntimeState::Starting, true),
-                "TRANSIENT_RETRY_SCHEDULED" => (HueRuntimeState::Reconnecting, true),
-                "AUTH_INVALID_CREDENTIALS" => (HueRuntimeState::Failed, false),
-                _ => (HueRuntimeState::Idle, false),
-            };
-            self.active.store(active, Ordering::SeqCst);
-            Self::result(state, code, details, active)
+            result
         })
     }
 

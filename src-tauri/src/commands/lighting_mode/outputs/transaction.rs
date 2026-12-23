@@ -22,6 +22,9 @@ pub(super) enum TxKind {
         trigger: HueRuntimeTriggerSource,
         previous: OutputTargets,
     },
+    /// The Hue page's Start again and Reconnect: a fresh stream, with Hue in
+    /// the mode that runs.
+    HueRestart,
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
@@ -36,6 +39,11 @@ pub(super) enum TxKind {
 impl TxKind {
     fn is_boot(&self) -> bool {
         matches!(self, Self::Boot | Self::BootRetry | Self::BootSinkRetry)
+    }
+
+    /// Someone pressed something and reads the answer.
+    fn is_a_press(&self) -> bool {
+        matches!(self, Self::Choice(_) | Self::HueRestart)
     }
 
     fn release_trigger(&self) -> Option<HueRuntimeTriggerSource> {
@@ -59,6 +67,8 @@ impl TxKind {
 pub(super) enum Ending {
     Applied,
     Refused(String),
+    /// A Hue restart whose mode ended before its turn.
+    NothingRunning,
     StartFailed,
     Superseded,
     CalibrationRequired,
@@ -154,8 +164,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn hue_request(&self) -> Option<StartHueStreamRequest> {
+        let trigger = match self.kind {
+            TxKind::HueRestart => HueRuntimeTriggerSource::DeviceSurface,
+            _ => HueRuntimeTriggerSource::ModeControl,
+        };
         self.persisted()
-            .and_then(|state| hue_start_request(&state, HueRuntimeTriggerSource::ModeControl))
+            .and_then(|state| hue_start_request(&state, trigger))
     }
 
     /// `waive_hue_gate` keeps a mode that already runs on Hue on it while the
@@ -224,11 +238,18 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// cancelled at once.
     async fn start_hue(&mut self, request: StartHueStreamRequest) -> bool {
         self.publish_phase(LightingPhase::StartingHue);
+        let restart = self.kind == TxKind::HueRestart;
         info!(
-            "[outputs] #{} start Hue on area {}",
-            self.ticket, request.area_id
+            "[outputs] #{} {} Hue on area {}",
+            self.ticket,
+            if restart { "restart" } else { "start" },
+            request.area_id
         );
-        let started = self.driver.start(request).await;
+        let started = if restart {
+            self.driver.restart(request).await
+        } else {
+            self.driver.start(request).await
+        };
         let code = started.status.code;
         self.outcome.hue_start_code = Some(code.clone());
         self.hue_start_details = started.status.details;
@@ -265,10 +286,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.start_hue(request).await
     }
 
-    /// A choice that named Hue alone, and Hue did not start: the reply says
-    /// why, since nothing runs to carry a held-out reason.
+    /// A press that named Hue alone, and Hue did not start: the reply says
+    /// why, since nothing runs beside it to carry a held-out reason.
     fn note_hue_not_started(&mut self, had_config: bool) {
-        if matches!(self.kind, TxKind::Choice(_)) {
+        if self.kind.is_a_press() {
             self.outcome.hue_not_started = Some(self.hue_refusal(had_config));
         }
     }
@@ -305,6 +326,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 );
                 return Ok(Ending::Applied);
             }
+        }
+        // What ran before this turn ended the mode; a restart never lights one.
+        if self.kind == TxKind::HueRestart && intent.kind == LightingModeKind::Off {
+            return Ok(Ending::NothingRunning);
         }
         self.publish_phase(if intent.kind == LightingModeKind::Off {
             LightingPhase::Stopping
@@ -434,7 +459,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             .is_some();
         // With no strip or WLED panel there is nothing to lay out yet: the
         // device gate answers that choice instead, and a Hue beside it runs.
-        if matches!(self.kind, TxKind::Choice(_))
+        if self.kind.is_a_press()
             && intent.kind != running.kind
             && intent.targets.contains(&OutputTarget::Usb)
             && !has_calibration
@@ -445,7 +470,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
 
         let usb_selected = intent.targets.contains(&OutputTarget::Usb);
-        let want_usb = usb_selected && (!self.kind.is_boot() || usb_present);
+        // A restart is about Hue: a strip that is not there is not its news.
+        let restarting = self.kind == TxKind::HueRestart;
+        let want_usb = usb_selected && (usb_present || !(self.kind.is_boot() || restarting));
         // Auto-reconnect is still settling the strip when the launch restore
         // runs; the first local sink to connect resumes it (`wait_for_local_sink`).
         self.boot_sink_missing = self.kind == TxKind::Boot && usb_selected && !usb_present;
@@ -465,8 +492,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.state.tuning.close(Some(intent.kind)).await;
 
         // Phase 1 — Hue first: the worker is handed the stream it will drive,
-        // so a stream that is not up yet leaves the worker without Hue.
-        let mut hue_ok = self.hue_live() || waive_hue_gate;
+        // so a stream that is not up yet leaves the worker without Hue. A
+        // restart opens a fresh one whatever is up, on the saved area; a
+        // worker already on Hue follows the slot to it.
+        let mut hue_ok = !restarting && (self.hue_live() || waive_hue_gate);
         let mut had_config = true;
         let mut hue_moved = false;
         if want_hue && hue_ok {
@@ -955,6 +984,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 "The lighting change was refused; what was running still runs.",
                 Some(reason),
             ),
+            Ending::NothingRunning => nothing_running_status(),
             Ending::StartFailed => outputs_status(
                 "OUTPUTS_START_FAILED",
                 "The lighting mode could not start, and nothing is running.",
@@ -1125,12 +1155,12 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
             .cancel_boot_sink_wait("a newer lighting request");
     }
 
-    let ticket = state.outputs.issue_ticket();
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
-    let targets_to_save = state
-        .outputs
-        .record_arrival(&request, running_kind, persisted.as_ref());
+    let (ticket, targets_to_save) =
+        state
+            .outputs
+            .record_arrival(&request, running_kind, persisted.as_ref());
     match (&request.mode, request.origin) {
         (Some(mode), _) => {
             // Stamped here, not only when applied, so what is saved carries it.

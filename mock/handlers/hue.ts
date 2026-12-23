@@ -291,61 +291,7 @@ export const hueHandlers = {
     };
   },
 
-  [HUE_COMMANDS.START_STREAM]: () => {
-    const { hue } = getWorld();
-    if (hue.streaming) {
-      return {
-        active: true,
-        status: runtimeStatus(
-          HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE,
-          HUE_RUNTIME_STATES.RUNNING,
-          "Already streaming",
-        ),
-      };
-    }
-    // A stopped runtime is Idle, so an unreachable bridge fails the strict
-    // gate, as on a fresh launch; only a key the bridge rejects moves it (to Failed).
-    if (hue.stopped && !hue.reachable) {
-      return {
-        active: false,
-        status: runtimeStatus(
-          HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
-          HUE_RUNTIME_STATES.IDLE,
-          "Hue stream start blocked by strict backend readiness gate.",
-        ),
-      };
-    }
-    if (!hue.credentialValid) {
-      mutate((w) => {
-        w.hue.stopped = false;
-      });
-    }
-    if (!hue.reachable || !hue.credentialValid) {
-      return { active: false, status: currentRuntime() };
-    }
-    // `start_with_evidence` fails its strict gate on a held area with the same
-    // `details` shape Rust builds (see `CONFIG_NOT_READY_GATE_BLOCKED` in
-    // hue.ts), so a consumer reads the mock exactly as it reads Rust.
-    if (activeStreamerHeld(hue)) {
-      return {
-        active: false,
-        status: {
-          ...runtimeStatus(
-            HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
-            HUE_RUNTIME_STATES.IDLE,
-            "Hue stream start blocked by strict backend readiness gate.",
-          ),
-          details: `Missing prerequisites: ready; readiness: ${HUE_STATUS.STREAM_NOT_READY}, ${HUE_READINESS_REASON.ACTIVE_STREAMER}`,
-        },
-      };
-    }
-    mutate((w) => {
-      w.hue.streaming = true;
-      w.hue.everActive = true;
-      w.hue.stopped = false;
-    });
-    return { active: true, status: currentRuntime() };
-  },
+  [HUE_COMMANDS.START_STREAM]: () => startHueStream(),
 
   [HUE_COMMANDS.RESTART_STREAM]: () => {
     mutate((w) => {
@@ -479,4 +425,67 @@ export function stopHueStream(): HueRuntimeCommandResult {
     w.hue.stopped = true;
   });
   return { active: false, status: currentRuntime() };
+}
+
+/** The lighting transaction's Hue start (`start_hue_stream_on` in Rust). */
+export function startHueStream(): HueRuntimeCommandResult {
+  const { hue } = getWorld();
+  if (hue.streaming) {
+    return {
+      active: true,
+      status: runtimeStatus(
+        HUE_RUNTIME_STATUS.START_NOOP_ALREADY_ACTIVE,
+        HUE_RUNTIME_STATES.RUNNING,
+        "Already streaming",
+      ),
+    };
+  }
+  // A stopped runtime is Idle, so an unreachable bridge fails the strict
+  // gate, as on a fresh launch; only a key the bridge rejects moves it (to Failed).
+  if (hue.stopped && !hue.reachable) {
+    return {
+      active: false,
+      status: runtimeStatus(
+        HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
+        HUE_RUNTIME_STATES.IDLE,
+        "Hue stream start blocked by strict backend readiness gate.",
+      ),
+    };
+  }
+  if (!hue.credentialValid) {
+    mutate((w) => {
+      w.hue.stopped = false;
+    });
+  }
+  if (!hue.reachable || !hue.credentialValid) {
+    return { active: false, status: currentRuntime() };
+  }
+  // `start_with_evidence` fails its strict gate on a held area with the same
+  // `details` shape Rust builds (see `CONFIG_NOT_READY_GATE_BLOCKED` in
+  // hue.ts), so a consumer reads the mock exactly as it reads Rust.
+  if (activeStreamerHeld(hue)) {
+    return {
+      active: false,
+      status: {
+        ...runtimeStatus(
+          HUE_RUNTIME_STATUS.CONFIG_NOT_READY_GATE_BLOCKED,
+          HUE_RUNTIME_STATES.IDLE,
+          "Hue stream start blocked by strict backend readiness gate.",
+        ),
+        details: `Missing prerequisites: ready; readiness: ${HUE_STATUS.STREAM_NOT_READY}, ${HUE_READINESS_REASON.ACTIVE_STREAMER}`,
+      },
+    };
+  }
+  mutate((w) => {
+    w.hue.streaming = true;
+    w.hue.everActive = true;
+    w.hue.stopped = false;
+  });
+  return { active: true, status: currentRuntime() };
+}
+
+/** Its restart: the old stream is let go first, whatever the new one meets. */
+export function restartHueStream(): HueRuntimeCommandResult {
+  stopHueStream();
+  return startHueStream();
 }

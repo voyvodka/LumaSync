@@ -79,6 +79,7 @@ export const invokeMock = vi.fn();
 export const applyOutputsMock = vi.fn();
 export const retuneLightingMock = vi.fn();
 export const releaseHueOutputMock = vi.fn();
+export const restartHueOutputMock = vi.fn<() => Promise<ApplyOutputsResult>>();
 export const getLightingRuntimeMock = vi.fn();
 
 // ---------------------------------------------------------------------------
@@ -198,6 +199,7 @@ export const mockModeApi = {
   applyOutputs: (request: ApplyOutputsRequest) => applyOutputsMock(request),
   retuneLighting: (tuning: unknown) => retuneLightingMock(tuning),
   releaseHueOutput: (trigger: string) => releaseHueOutputMock(trigger),
+  restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
   startHue: vi.fn(),
   restartHue: vi.fn(),

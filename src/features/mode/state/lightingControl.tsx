@@ -3,6 +3,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { LocalSink } from "@/features/device/localSink";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
+import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
@@ -39,6 +40,8 @@ export interface LightingControlActions {
   changeOutputTargets: (targets: HueRuntimeTarget[]) => void;
   /** The Devices Hue card's stop, routed through the mode orchestrator. */
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** The Devices Hue page's Start again and Reconnect; `null` when the request itself failed. */
+  restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   saveCalibration: (config: LedCalibrationConfig) => void;
 }
 

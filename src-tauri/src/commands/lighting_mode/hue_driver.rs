@@ -12,7 +12,9 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::LightingRuntimeState;
 use crate::commands::hue::area_cache::HueReadFreshness;
-use crate::commands::hue::commands::{start_hue_stream_on, stop_hue_stream_on};
+use crate::commands::hue::commands::{
+    restart_hue_stream_on, start_hue_stream_on, stop_hue_stream_on,
+};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueOutputLive, HueRuntimeCommandResult, HueRuntimeState,
@@ -39,6 +41,9 @@ pub(crate) enum HueAreaVerdict {
 
 pub(crate) trait HueDriver: Send + Sync {
     fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult>;
+    /// Lets a live or reconnecting stream go and opens a fresh one, where
+    /// `start` leaves it as it is.
+    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult>;
     /// `lights` is what the area's lights get once the stream is down.
     fn stop(
         &self,
@@ -88,6 +93,14 @@ impl<R: Runtime> HueDriver for ProductionHueDriver<R> {
             let store = self.app.state::<HueRuntimeStateStore>();
             let lighting = self.app.state::<LightingRuntimeState>();
             start_hue_stream_on(store.inner(), request, &|| lighting.is_closing()).await
+        })
+    }
+
+    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+        Box::pin(async move {
+            let store = self.app.state::<HueRuntimeStateStore>();
+            let lighting = self.app.state::<LightingRuntimeState>();
+            restart_hue_stream_on(store.inner(), request, &|| lighting.is_closing()).await
         })
     }
 

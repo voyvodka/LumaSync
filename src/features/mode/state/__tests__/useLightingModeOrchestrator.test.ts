@@ -14,6 +14,7 @@ import type { LightingModeConfig } from "@/shared/contracts/mode";
 const applyOutputsMock = vi.fn<typeof modeApiModule.applyOutputs>();
 const retuneLightingMock = vi.fn<typeof modeApiModule.retuneLighting>();
 const releaseHueOutputMock = vi.fn<typeof modeApiModule.releaseHueOutput>();
+const restartHueOutputMock = vi.fn<typeof modeApiModule.restartHueOutput>();
 const getLightingRuntimeMock = vi.fn<typeof modeApiModule.getLightingRuntime>();
 const getScreenCapturePermissionMock = vi.fn<typeof captureApiModule.getScreenCapturePermission>();
 let pushSnapshot: ((snapshot: LightingRuntimeSnapshot) => void) | null = null;
@@ -22,6 +23,7 @@ vi.mock("../../modeApi", () => ({
   applyOutputs: (...args: Parameters<typeof applyOutputsMock>) => applyOutputsMock(...args),
   retuneLighting: (...args: Parameters<typeof retuneLightingMock>) => retuneLightingMock(...args),
   releaseHueOutput: (...args: Parameters<typeof releaseHueOutputMock>) => releaseHueOutputMock(...args),
+  restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
 }));
 
@@ -245,6 +247,42 @@ describe("useLightingModeOrchestrator", () => {
 
       expect(releaseHueOutputMock).toHaveBeenCalledTimes(1);
       expect(releaseHueOutputMock).toHaveBeenCalledWith("device_surface");
+    });
+
+    it("joins a second Hue restart to the one in flight, and reads its answer", async () => {
+      let answer!: (value: ApplyOutputsResult) => void;
+      restartHueOutputMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { view } = mount();
+      await settle(view);
+
+      const first = view.result.current.restartHueOutput();
+      const second = view.result.current.restartHueOutput();
+      let codes: unknown;
+      await act(async () => {
+        answer(reply("OUTPUTS_REFUSED", snapshot({ mode: { kind: "ambilight" } }), { hueNotStarted: "auth" }));
+        codes = await Promise.all([first, second]);
+      });
+
+      expect(restartHueOutputMock).toHaveBeenCalledTimes(1);
+      expect(codes).toEqual(["OUTPUTS_REFUSED", "OUTPUTS_REFUSED"]);
+      expect(view.result.current.hueNotStartedNotice).toBe("auth");
+      expect(view.result.current.lightingMode.kind).toBe("ambilight");
+    });
+
+    it("tells the caller when a Hue restart is rejected, and lets the next one through", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      restartHueOutputMock.mockReset();
+      restartHueOutputMock.mockRejectedValueOnce(new Error("not allowed"));
+      restartHueOutputMock.mockResolvedValueOnce(reply("OUTPUTS_APPLIED"));
+      const { view } = mount();
+      await settle(view);
+
+      let codes: unknown[] = [];
+      await act(async () => {
+        codes = [await view.result.current.restartHueOutput(), await view.result.current.restartHueOutput()];
+      });
+
+      expect(codes).toEqual([null, "OUTPUTS_APPLIED"]);
     });
 
     it("sends the launch restore as a boot request with nothing else in it", async () => {

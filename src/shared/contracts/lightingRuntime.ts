@@ -17,6 +17,9 @@ export const LIGHTING_RUNTIME_COMMANDS = {
   APPLY_OUTPUTS: "apply_outputs",
   RETUNE_LIGHTING: "retune_lighting",
   RELEASE_HUE_OUTPUT: "release_hue_output",
+  /** A fresh Hue stream, with Hue in the running mode and among the saved outputs. While Off it
+   *  answers `OUTPUTS_NOTHING_RUNNING` and touches nothing. */
+  RESTART_HUE_OUTPUT: "restart_hue_output",
   GET_LIGHTING_RUNTIME: "get_lighting_runtime",
 } as const;
 
@@ -60,6 +63,8 @@ export const LIGHTING_OUTPUTS_STATUS = {
   OUTPUTS_APPLIED_PARTIAL: "OUTPUTS_APPLIED_PARTIAL",
   /** A gate refused before anything was torn down; the previous mode still runs. */
   OUTPUTS_REFUSED: "OUTPUTS_REFUSED",
+  /** Lighting is off, so a Hue restart had no mode to join; nothing was touched. */
+  OUTPUTS_NOTHING_RUNNING: "OUTPUTS_NOTHING_RUNNING",
   /** The previous mode was torn down and the new one did not start: nothing runs. */
   OUTPUTS_START_FAILED: "OUTPUTS_START_FAILED",
   /** A newer request took over; this one touched no hardware after that point. */

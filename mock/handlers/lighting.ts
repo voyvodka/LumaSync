@@ -31,7 +31,7 @@ import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
 import { getWorld, mutate } from "../state";
 import { applyLightingMode, stopLightingMode } from "./device";
-import { hueHandlers, stopHueStream } from "./hue";
+import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
 import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
@@ -147,6 +147,43 @@ function releaseHue(): ApplyOutputsResult {
   return reply("OUTPUTS_APPLIED", outcome);
 }
 
+/** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream, with Hue in the running mode. */
+function restartHue(): ApplyOutputsResult {
+  const outcome = emptyOutcome();
+  const running = getWorld().lighting.mode;
+  if (running.kind === "off") return reply("OUTPUTS_NOTHING_RUNNING", outcome);
+
+  const chosen = selection ?? savedTargets();
+  selection = chosen.includes("hue") ? chosen : [...chosen, "hue"];
+  const saved = savedTargets();
+  if (!saved.includes("hue")) writeShellStateKey("lastOutputTargets", [...saved, "hue"]);
+  heldOut = null;
+
+  const started = restartHueStream();
+  outcome.hueStartCode = started.status.code;
+  if (started.active) {
+    applyLightingMode({ ...running, targets: selection });
+    return reply("OUTPUTS_APPLIED", outcome);
+  }
+  const { hue } = getWorld();
+  const reason = !hue.credentialValid
+    ? HUE_LEFT_OUT_REASON.AUTH
+    : hue.reachable && activeStreamerHeld(hue)
+      ? HUE_LEFT_OUT_REASON.IN_USE
+      : HUE_LEFT_OUT_REASON.UNREACHABLE;
+  if (!selection.includes("usb")) {
+    // On Hue alone the mode keeps running, for the next try to join.
+    outcome.hueNotStarted = reason;
+    return reply("OUTPUTS_REFUSED", outcome, "HUE_NOT_READY");
+  }
+  heldOut = reason;
+  outcome.hueLeftOut = reason;
+  outcome.droppedTargets = ["hue"];
+  selection = ["usb"];
+  applyLightingMode({ ...running, targets: selection });
+  return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
+}
+
 /** `HUE_BRIDGE_STATE_KEYS` in `commands/hue/forget.rs`. */
 const HUE_BRIDGE_STATE_KEYS = [
   "lastHueBridge",
@@ -166,7 +203,7 @@ export const lightingRuntimeHandlers = {
 
     if (request.origin === LIGHTING_ORIGIN.LEASE_HUE) {
       if (request.targets?.includes("hue") && !getWorld().hue.streaming) {
-        outcome.hueStartCode = hueHandlers[HUE_COMMANDS.START_STREAM]().status.code;
+        outcome.hueStartCode = startHueStream().status.code;
       }
       return reply("OUTPUTS_APPLIED", outcome);
     }
@@ -200,7 +237,7 @@ export const lightingRuntimeHandlers = {
         return reply("OUTPUTS_APPLIED", outcome, null, choiceOrigin);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {
-        outcome.hueStartCode = hueHandlers[HUE_COMMANDS.START_STREAM]().status.code;
+        outcome.hueStartCode = startHueStream().status.code;
       }
       const payload = (targets: HueRuntimeTarget[]): LightingModeConfig => ({ kind, solid, ambilight, effect, targets });
       let applied = applyLightingMode(payload(run));
@@ -270,6 +307,7 @@ export const lightingRuntimeHandlers = {
   },
 
   [LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]: () => releaseHue(),
+  [LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT]: () => restartHue(),
 
   // Hue out of the lighting, the saved outputs and the saved pairing, as
   // `forget_hue_bridge` does it.

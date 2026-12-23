@@ -283,3 +283,30 @@ pub(crate) async fn release_hue_with<R: Runtime>(
         .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Hue));
     run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await
 }
+
+/// The body of `restart_hue_output`.
+pub(crate) async fn restart_hue_with<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let Some(ticket) = state.outputs.admit_hue_restart() else {
+        info!("[outputs] Hue restart: lighting is off, nothing to join");
+        return Ok(ApplyOutputsResult {
+            status: nothing_running_status(),
+            request_id: state.outputs.lease_id(),
+            snapshot: state.snapshot.read(),
+            outcome: ApplyOutputsOutcome::default(),
+        });
+    };
+    cancel_boot_retry(app, "Hue was restarted");
+    // The press answers "is Hue in the mode" afresh, as a choice does.
+    state
+        .snapshot
+        .publish(app, |snapshot| snapshot.hue_held_out_reason = None);
+    let _ = blocking(app, |app| {
+        persist_hue_target(app);
+        Ok(())
+    })
+    .await;
+    run_ticketed(app, ticket, TxKind::HueRestart).await
+}

@@ -119,7 +119,13 @@ describe("App lighting", () => {
         expect(env.lastLayoutProps[handler], handler).toBeUndefined();
       }
       // Nor through the lighting store the sections read instead of props.
-      expect(actions.sort()).toEqual(["changeMode", "changeOutputTargets", "saveCalibration", "stopHueOutput"]);
+      expect(actions.sort()).toEqual([
+        "changeMode",
+        "changeOutputTargets",
+        "restartHueOutput",
+        "saveCalibration",
+        "stopHueOutput",
+      ]);
     });
   });
 

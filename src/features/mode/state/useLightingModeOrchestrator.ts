@@ -17,6 +17,7 @@ import {
   type BootHueRetryState,
   type LightingOrigin,
   type LightingOutcome,
+  type LightingOutputsStatusCode,
 } from "@/shared/contracts/lightingRuntime";
 import {
   LIGHTING_MODE_KIND,
@@ -31,7 +32,7 @@ import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
 
 import { getScreenCapturePermission } from "../captureApi";
 import { HUE_SOLID_COLOR_STATUS } from "../model/hueSolidColorStatus";
-import { applyOutputs, releaseHueOutput, retuneLighting } from "../modeApi";
+import { applyOutputs, releaseHueOutput, restartHueOutput as requestHueRestart, retuneLighting } from "../modeApi";
 import {
   isOutputsApplied,
   needsCalibration,
@@ -116,6 +117,9 @@ export interface LightingModeOrchestrator {
   endLightingOnUsbUnplug: () => Promise<boolean>;
   /** A Hue stop from outside the mode controls: a running mode lets go of Hue first. */
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** The Hue page's Start again and Reconnect: a fresh stream, with Hue in the running mode.
+   *  Resolves to the answer's code, or `null` when the request itself failed. */
+  restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** The launch restore, once per boot. */
   restoreAtBoot: (saved: BootLightingInput) => Promise<void>;
   selectedOutputTargetsRef: RefObject<HueRuntimeTarget[]>;
@@ -429,6 +433,26 @@ export function useLightingModeOrchestrator({
     [readReply],
   );
 
+  // As for the stop: a second press while the first is in flight joins it.
+  const hueRestartRef = useRef<Promise<LightingOutputsStatusCode | null> | null>(null);
+  const restartHueOutput = useCallback(() => {
+    if (hueRestartRef.current !== null) return hueRestartRef.current;
+    const restart = (async () => {
+      try {
+        const result = await requestHueRestart();
+        readReply(result);
+        return result.status.code;
+      } catch (error) {
+        console.error("[LumaSync] Hue restart from the Devices page failed:", error);
+        return null;
+      } finally {
+        hueRestartRef.current = null;
+      }
+    })();
+    hueRestartRef.current = restart;
+    return restart;
+  }, [readReply]);
+
   const restoreAtBoot = useCallback(
     async (saved: BootLightingInput) => {
       // Off carries no payload in the snapshot; the saved mode has both.
@@ -462,6 +486,7 @@ export function useLightingModeOrchestrator({
     dropUnpluggedUsbTarget,
     endLightingOnUsbUnplug,
     stopHueOutput,
+    restartHueOutput,
     restoreAtBoot,
     selectedOutputTargetsRef,
   };
