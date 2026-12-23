@@ -197,6 +197,7 @@ pub(crate) fn start_with_evidence(
         return block_start(owner, evidence, trigger_source);
     }
 
+    owner.sessions = owner.sessions.wrapping_add(1);
     owner.reconnect_attempt = 0;
     owner.state = HueRuntimeState::Starting;
     owner.last_status = status_with(

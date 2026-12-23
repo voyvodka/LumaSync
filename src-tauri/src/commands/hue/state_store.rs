@@ -213,6 +213,9 @@ pub(crate) struct HueRuntimeOwner {
     /// compares it across its readiness read to learn that one landed: the
     /// flag above cannot say, since a start clears it and a restart sets it.
     pub(crate) stops: u64,
+    /// Sessions brought up so far, reconnects of one not counted. Whoever is
+    /// still at work on an older one compares it (`overtaken`).
+    pub(crate) sessions: u64,
     /// True while the reconnect monitor is actively driving a restart
     /// (`internal_restart_stream`). Set under the runtime lock in the same
     /// atomic check-and-set the monitor uses to claim the restart, and
@@ -265,6 +268,12 @@ impl HueRuntimeOwner {
     /// stream up, or waiting to bring one back, has been overtaken.
     pub(crate) fn has_ended(&self) -> bool {
         self.user_override_pending || !self.state.is_active()
+    }
+
+    /// `has_ended`, or a newer session has begun since `session`: a stop
+    /// followed by a start leaves nothing else to see.
+    pub(crate) fn overtaken(&self, session: u64) -> bool {
+        self.has_ended() || self.sessions != session
     }
 
     /// Every production write of `active_stream` goes through here, so the
@@ -463,6 +472,7 @@ impl Default for HueRuntimeOwner {
             reconnect_attempt: 0,
             user_override_pending: false,
             stops: 0,
+            sessions: 0,
             reconnect_in_progress: false,
             last_status: status_with(
                 HueRuntimeState::Idle,
@@ -650,6 +660,10 @@ pub(crate) mod test_helpers {
     use super::{HueActiveStreamContext, HueRuntimeGateEvidence, StartHueStreamRequest};
     use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
     use crate::commands::status::CommandStatus;
+
+    pub(crate) fn session_of(runtime: &std::sync::Mutex<super::HueRuntimeOwner>) -> u64 {
+        super::acquire_hue_runtime(runtime).sessions
+    }
 
     pub(crate) fn stream_request(bridge_ip: &str, area_id: &str) -> StartHueStreamRequest {
         StartHueStreamRequest {
