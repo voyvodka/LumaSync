@@ -141,12 +141,12 @@ async fn run_mdns_discovery() -> Vec<HueBridgeSummary> {
 /// 3. If both empty → `HUE_DISCOVERY_EMPTY`.
 /// 4. If cloud failed AND mDNS empty → `HUE_DISCOVERY_FAILED` (preserves
 ///    legacy v1.4 behaviour).
-fn merge_discovery_sources(
+pub(super) fn merge_discovery_sources(
     cloud: Result<HueDiscoveryResponse, String>,
     mdns_bridges: Vec<HueBridgeSummary>,
 ) -> HueDiscoveryResponse {
     let (mut bridges, cloud_status_code, cloud_error) = match cloud {
-        Ok(resp) => (resp.bridges, resp.status.code, None),
+        Ok(resp) => (resp.bridges, resp.status.code, resp.status.details),
         Err(err) => (Vec::new(), "HUE_DISCOVERY_FAILED".to_string(), Some(err)),
     };
 

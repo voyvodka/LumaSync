@@ -1,6 +1,6 @@
 //! Discovery payload parsing.
 
-use super::discovery::parse_discovery_payload;
+use super::discovery::{merge_discovery_sources, parse_discovery_payload};
 
 // ── discovery ────────────────────────────────────────────────────────
 
@@ -33,4 +33,18 @@ fn unparseable_discovery_json_fails_with_the_reason_attached() {
 
     assert_eq!(response.status.code, "HUE_DISCOVERY_FAILED");
     assert!(response.status.details.is_some());
+}
+
+/// The parser's reason has to reach the user: the merge is what the command
+/// returns.
+#[test]
+fn the_merge_keeps_why_the_cloud_reply_could_not_be_read() {
+    let cloud = parse_discovery_payload("<html>gateway timeout</html>");
+    let reason = cloud.status.details.clone();
+
+    let merged = merge_discovery_sources(Ok(cloud), Vec::new());
+
+    assert_eq!(merged.status.code, "HUE_DISCOVERY_FAILED");
+    assert!(reason.is_some());
+    assert_eq!(merged.status.details, reason);
 }
