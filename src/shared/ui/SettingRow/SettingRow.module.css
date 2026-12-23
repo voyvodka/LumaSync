@@ -8,7 +8,9 @@
     gap: 8px;
     min-height: 32px;
   }
-  .name { font-size: 13px; color: var(--lm-ink); }
+  /* Centred, 13 px type sits half a pixel above the 12.5 px of the value and the controls, which
+     the screen rounds to a whole one; the padding puts the row's words on one baseline. */
+  .name { padding-top: 1px; font-size: 13px; color: var(--lm-ink); }
   .value {
     min-width: 0;
     overflow: hidden;

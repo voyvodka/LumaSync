@@ -104,43 +104,45 @@ export function NumberField({ value, min, max, unit, labels, describe, suggestio
 
   return (
     <div ref={boxRef} className={cx(styles.box, editing && styles.editing, className)}>
-      <span className={styles.value}>
-        {editing ? (
-          <input
-            ref={inputRef}
-            autoFocus
-            type="text"
-            inputMode="numeric"
-            value={text}
-            aria-label={labels.field}
-            aria-invalid={(text !== "" && !valid) || undefined}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => change(e.target.value)}
-            onBlur={(e) => {
-              // A press on the suggestion keeps the field open.
-              if (boxRef.current?.contains(e.relatedTarget as Node | null)) return;
-              settle(valid && typed !== value, text !== "" && !valid);
-            }}
-            onKeyDown={(e) => {
-              const next = stepBy(e.key, e.shiftKey, typed);
-              if (next !== null) {
-                e.preventDefault();
-                change(String(next));
-              } else if (e.key === "Enter") confirm();
-              else if (e.key === "Escape") {
-                e.stopPropagation();
-                settle(false);
-              }
-            }}
-            className={styles.input}
-          />
-        ) : (
-          <span key={value} className={cx(styles.number, tick && styles.tick)}>
-            {value}
-          </span>
-        )}
+      <span className={styles.reading}>
+        <span className={styles.value}>
+          {editing ? (
+            <input
+              ref={inputRef}
+              autoFocus
+              type="text"
+              inputMode="numeric"
+              value={text}
+              aria-label={labels.field}
+              aria-invalid={(text !== "" && !valid) || undefined}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => change(e.target.value)}
+              onBlur={(e) => {
+                // A press on the suggestion keeps the field open.
+                if (boxRef.current?.contains(e.relatedTarget as Node | null)) return;
+                settle(valid && typed !== value, text !== "" && !valid);
+              }}
+              onKeyDown={(e) => {
+                const next = stepBy(e.key, e.shiftKey, typed);
+                if (next !== null) {
+                  e.preventDefault();
+                  change(String(next));
+                } else if (e.key === "Enter") confirm();
+                else if (e.key === "Escape") {
+                  e.stopPropagation();
+                  settle(false);
+                }
+              }}
+              className={styles.input}
+            />
+          ) : (
+            <span key={value} className={cx(styles.number, tick && styles.tick)}>
+              {value}
+            </span>
+          )}
+        </span>
+        <span className={styles.unit}>{unit}</span>
       </span>
-      <span className={styles.unit}>{unit}</span>
       {/* Pen at rest, ✓ while editing, in one slot: "apply this number", not a page's Save. */}
       <span className={styles.mark}>
         <svg viewBox="0 0 24 24" aria-hidden className={styles.pen} fill="none" stroke="currentColor" strokeWidth="2">
