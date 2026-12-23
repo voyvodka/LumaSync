@@ -1457,9 +1457,55 @@ fn an_effect_carries_the_room_map_to_hue() {
     let placements = running
         .room_geometry
         .expect("the room map reached the effect")
-        .hue_placements;
+        .hue_placements()
+        .to_vec();
     assert_eq!(placements.len(), 1);
     assert_eq!(placements[0].channel_id, 4);
+}
+
+/// A light dragged in a room with no TV: the saved placements reach the running worker, which is not restarted for them.
+#[test]
+fn a_room_without_a_tv_moves_the_running_modes_lights() {
+    let room = |x: f32| {
+        json!({ "roomMap": {
+            "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+            "hueChannels": [{
+                "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1",
+                "x": x, "y": 1, "z": 0.3
+            }],
+            "zones": []
+        } })
+    };
+    let effect = LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        effect: Some(super::config::DEFAULT_EFFECT),
+        ..LightingModeConfig::default()
+    };
+    for mode in [ambilight(1.0), effect] {
+        let rig = Rig::new(RigSetup {
+            state: room(0.5),
+            ..RigSetup::default()
+        });
+        apply(&rig, user(Some(mode), Some(&[Hue])));
+        let cell = || {
+            let state = rig.state();
+            let owner = state.runtime.lock().unwrap();
+            Arc::clone(owner.room_geometry_live.as_ref().expect("a worker runs"))
+        };
+        let before = cell();
+        let placed_at = |cell: &super::live::RoomGeometryLive| {
+            cell.snapshot().1.expect("placed").hue_placements()[0].position_x
+        };
+        assert_eq!(placed_at(&before), 0.5);
+
+        rig.seed(room(-0.25));
+        block_on(refresh_running_with(&rig.handle()))
+            .unwrap()
+            .expect("a mode runs");
+
+        assert!(Arc::ptr_eq(&before, &cell()), "the worker was restarted");
+        assert_eq!(placed_at(&before), -0.25);
+    }
 }
 
 #[test]

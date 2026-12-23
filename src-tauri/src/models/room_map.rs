@@ -54,6 +54,33 @@ pub struct RoomGeometry {
     pub hue_placements: Vec<HueChannelPlacementOverride>,
 }
 
+/// What the running worker places Hue channels by. Only a room with a TV goes on
+/// the wire, as its `RoomGeometry`; the placements alone stay in Rust.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum RoomSampling {
+    WithScreen(RoomGeometry),
+    #[serde(skip)]
+    PlacementsOnly(Vec<HueChannelPlacementOverride>),
+}
+
+impl RoomSampling {
+    /// The room-aware gate: `None` in a room with no TV.
+    pub fn geometry(&self) -> Option<&RoomGeometry> {
+        match self {
+            Self::WithScreen(geometry) => Some(geometry),
+            Self::PlacementsOnly(_) => None,
+        }
+    }
+
+    pub fn hue_placements(&self) -> &[HueChannelPlacementOverride] {
+        match self {
+            Self::WithScreen(geometry) => &geometry.hue_placements,
+            Self::PlacementsOnly(placements) => placements,
+        }
+    }
+}
+
 /// Zone-relative position used by `HueChannelPlacement.zone_relative_position`.
 /// Same `[-1, 1]` coordinate space as Hue native, but scoped to the parent
 /// `HueZone.center` + `HueZone.scale` frame. World-space resolves at

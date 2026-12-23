@@ -121,7 +121,11 @@ impl LightingRuntimeState {
                 still: owner.worker.is_none().then(|| owner.active_mode.clone()),
                 drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
                     && targets.iter().any(|t| t == "hue"),
-                room_geometry: owner.active_mode.room_geometry.clone(),
+                room_geometry: owner
+                    .active_mode
+                    .room_geometry
+                    .as_ref()
+                    .and_then(|room| room.geometry().cloned()),
             }
         };
         // A Solid retune reaches the outputs and the store, never the running

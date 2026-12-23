@@ -11,7 +11,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::WledSinkConfig;
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::RoomSampling;
 
 /// A kind this build does not know reads as `Off` (`lenient_enum!` below), so
 /// a mode saved by a newer build starts the lights off instead of failing the
@@ -507,11 +507,15 @@ pub struct LightingModeConfig {
     /// who never set it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_order: Option<LedColorOrder>,
-    /// Room-aware Hue sampling input (P3). Absent ⇒ no TV anchor, and the worker
-    /// samples exactly as before. Skipped when absent so the echoed mode stays
-    /// byte-identical for a user without a TV anchor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub room_geometry: Option<RoomGeometry>,
+    /// Room-aware Hue sampling input (P3). Absent ⇒ no Hue light is placed.
+    /// Skipped without a TV anchor too, so the echoed mode stays byte-identical
+    /// for a user without one.
+    #[serde(default, skip_serializing_if = "without_screen")]
+    pub room_geometry: Option<RoomSampling>,
+}
+
+fn without_screen(room: &Option<RoomSampling>) -> bool {
+    room.as_ref().is_none_or(|room| room.geometry().is_none())
 }
 
 impl Default for LightingModeConfig {
