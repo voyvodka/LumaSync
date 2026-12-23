@@ -11,7 +11,7 @@ https://keepachangelog.com/en/1.1.0/
 
 - A fourth mode, Effect: sixteen effects such as fireplace, aurora and sunrise, in eleven palettes or your own colours. Solid gains warm to cool white.
 - Scenes play a whole look with one press. Choose from fifteen or save your own.
-- LED preview shows your LEDs and Hue lights on screen, with six test scenes for your setup.
+- LED preview shows your LEDs and Hue lights on screen, with six test scenes.
 - Hue lights follow their place in the room map. With a TV on it, each takes the nearest screen colour.
 - The lights go off when the computer locks, sleeps or turns its display off, and come back with you (macOS and Windows).
 - New settings: interface size, reduced motion, what launch and close do, live stats, keyboard shortcuts, bug report and beta updates.

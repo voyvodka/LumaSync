@@ -165,7 +165,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           # ci.yml's key, so macOS and Windows can restore what CI saved on main.
-          # The 22.04 Linux build has a cache of its own.
+          # The 22.04 Linux build always starts cold: only CI saves, and it runs no 22.04.
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri bundle + xcap (X11 capture)
