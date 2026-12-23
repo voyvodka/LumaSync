@@ -316,7 +316,9 @@ describe("CalibrationPage — a failed save", () => {
 
     await user.click(screen.getByRole("button", { name: "calibration:setup.revert" }));
 
-    expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull();
+    // Out of reach at once, then gone when its fold has played.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull());
     consoleError.mockRestore();
   });
 });

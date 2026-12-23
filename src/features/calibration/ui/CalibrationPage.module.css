@@ -18,12 +18,10 @@
     top: 52px;
     left: 50%;
     z-index: 5;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
     width: min(560px, calc(100% - 32px));
     transform: translateX(-50%);
   }
+  .noticeList,
   .alerts { display: flex; flex-direction: column; gap: 4px; }
   .noticeDetail {
     display: block;

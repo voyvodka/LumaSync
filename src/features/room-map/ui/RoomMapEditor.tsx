@@ -28,6 +28,7 @@ import {
 } from "@/shared/contracts/roomMap";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { Callout } from "@/shared/ui/Callout/Callout";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
@@ -1077,27 +1078,29 @@ export function RoomMapEditor({
           }}
         />
 
-        {(error || imageError || hueZoneRejection) && (
-          <div className={styles.alerts}>
-            {error && (
-              <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
-                {t("roomMap:persistError")}
-              </Callout>
-            )}
-            {imageError && (
-              <Callout tone="error">
-                {imageErrorCode === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE
-                  ? t("roomMap:imageTooLarge", { maxMb: ROOM_MAP_BACKGROUND_MAX_MB })
-                  : t("roomMap:imageImportError")}
-              </Callout>
-            )}
-            {hueZoneRejection && (
-              <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
-                {t(HUE_ZONE_REJECTION_KEYS[hueZoneRejection])}
-              </Callout>
-            )}
-          </div>
-        )}
+        <Reveal open={Boolean(error || imageError || hueZoneRejection)} className={styles.alerts}>
+          {error || imageError || hueZoneRejection ? (
+            <div className={styles.alertList}>
+              {error && (
+                <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
+                  {t("roomMap:persistError")}
+                </Callout>
+              )}
+              {imageError && (
+                <Callout tone="error">
+                  {imageErrorCode === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE
+                    ? t("roomMap:imageTooLarge", { maxMb: ROOM_MAP_BACKGROUND_MAX_MB })
+                    : t("roomMap:imageImportError")}
+                </Callout>
+              )}
+              {hueZoneRejection && (
+                <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
+                  {t(HUE_ZONE_REJECTION_KEYS[hueZoneRejection])}
+                </Callout>
+              )}
+            </div>
+          ) : null}
+        </Reveal>
 
         <RoomDock
           config={docScopedConfig}

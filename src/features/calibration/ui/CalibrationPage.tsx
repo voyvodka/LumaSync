@@ -16,6 +16,7 @@ import { SetupStage } from "./SetupStage";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog/ConfirmDialog";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 /**
  * Past the longest entrance on the page (the ripple): what mounts as the page opens finishes its
@@ -138,6 +139,8 @@ export function CalibrationPage({
     )),
   ].filter(Boolean);
 
+  const testStale = testLayoutStale && !draftTestable;
+
   // Nothing true can be drawn before the displays are known: an empty list read as "no displays",
   // a 16:9 monitor reshaped to the real one, and Test turned on, all as the page opened.
   if (!loaded) return <div className={styles.page} aria-busy="true" data-testid="led-setup-loading" />;
@@ -153,16 +156,18 @@ export function CalibrationPage({
         testTarget={testPattern.isEnabled ? (testPattern.mode === "preview-only" ? "preview" : "strip") : null}
       />
 
-      {(notices.length > 0 || (testLayoutStale && !draftTestable)) && (
-        <div className={styles.notices}>
-          {notices.length > 0 && <div role="alert" className={styles.alerts}>{notices}</div>}
-          {testLayoutStale && !draftTestable && (
-            <Callout tone="warning" testId="calibration-test-stale">
-              {t("calibration:page.testKeepsLastValid")}
-            </Callout>
-          )}
-        </div>
-      )}
+      <Reveal open={notices.length > 0 || testStale} className={styles.notices}>
+        {notices.length > 0 || testStale ? (
+          <div className={styles.noticeList}>
+            {notices.length > 0 && <div role="alert" className={styles.alerts}>{notices}</div>}
+            {testStale && (
+              <Callout tone="warning" testId="calibration-test-stale">
+                {t("calibration:page.testKeepsLastValid")}
+              </Callout>
+            )}
+          </div>
+        ) : null}
+      </Reveal>
 
       <SetupStage
         draft={draft}
