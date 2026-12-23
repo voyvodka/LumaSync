@@ -235,7 +235,6 @@ function furnished(): MockWorld {
     lastHueAreaId: AREAS[0].id,
     hueAppKey: "mock-application-key",
     hueClientKey: "6d6f636b636c69656e746b6579303030",
-    hueOnboardingStep: "ready",
     hueCredentialStatus: "valid",
     credentialStorageBackend: "keychain",
     lightingMode: { kind: "ambilight" },

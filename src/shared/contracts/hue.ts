@@ -136,17 +136,6 @@ export const HUE_CREDENTIAL_STATUS = {
 export type HueCredentialStatus =
   (typeof HUE_CREDENTIAL_STATUS)[keyof typeof HUE_CREDENTIAL_STATUS];
 
-/** Steps of the Hue onboarding wizard, in order. */
-export const HUE_ONBOARDING_STEP = {
-  DISCOVER: "discover",
-  PAIR: "pair",
-  AREA_SELECT: "area_select",
-  READY: "ready",
-} as const;
-
-export type HueOnboardingStep =
-  (typeof HUE_ONBOARDING_STEP)[keyof typeof HUE_ONBOARDING_STEP];
-
 /** Status of the two Hue commands that answer in `HUE_STATUS` terms —
  * `pair_hue_bridge` and `migrate_hue_credentials`. Never throws. */
 export type HueCommandStatus = CommandStatusOf<HueStatusCode>;

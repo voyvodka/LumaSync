@@ -8,7 +8,6 @@ import type {
   HueCredentialStatus,
   HueIntensityPreset,
   HueOffBehavior,
-  HueOnboardingStep,
   HueRuntimeTarget,
 } from "./hue";
 import type { RoomMapConfig } from "./roomMap";
@@ -296,10 +295,6 @@ export interface ShellState {
    * Last selected Hue entertainment area.
    */
   lastHueAreaId?: string;
-  /**
-   * Last completed onboarding step for resume flow continuity.
-   */
-  hueOnboardingStep?: HueOnboardingStep;
   /**
    * What was last written to the bridge, per entertainment area. Compared
    * against the local placements to say whether the bridge's copy is behind.
