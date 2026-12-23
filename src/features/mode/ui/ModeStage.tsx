@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { usePresence } from "@/shared/lib/usePresence";
 import { IconPlus, IconPower } from "@/shared/ui/icons";
+import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
 import { useSceneEdit } from "@/features/scenes/state/scenesStore";
 
@@ -17,7 +18,6 @@ import {
   type LightingModeConfig,
   type LitModeKind,
 } from "@/shared/contracts/mode";
-import { StageSwap } from "./StageSwap";
 import styles from "./ModeStage.module.css";
 
 interface ModeStageProps {
