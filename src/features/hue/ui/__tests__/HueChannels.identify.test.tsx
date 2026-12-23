@@ -1,6 +1,6 @@
 // Rows used to read "#0 · 1 light": nothing said which lamp a channel was.
-// They now carry the Hue app's names, and an Identify button blinks the
-// channel's lights — never while a stream owns them, and the page says why.
+// They now carry the Hue app's names, and a Blink button blinks the channel's
+// lights, while Hue streams too.
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -98,14 +98,62 @@ describe("HueChannels — light names and Identify", () => {
     }
   });
 
-  it("is off while Hue streams, with the reason on the page", () => {
-    renderPanel({ onIdentify: vi.fn(async () => status("HUE_IDENTIFY_OK")), isStreaming: true });
+  it("blinks a light while Hue streams, and the note about positions is not the button's", async () => {
+    const onIdentify = vi.fn(async () => status("HUE_IDENTIFY_BLOCKED_STREAMING"));
+    const user = userEvent.setup();
+    renderPanel({ onIdentify, isStreaming: true });
 
     const button = screen.getByTestId("hue-chmap-identify-0");
-    expect(button).toBeDisabled();
-    const note = screen.getByTestId("hue-chmap-streaming-note");
-    expect(note).toHaveTextContent("hue:channelMap.streamingNote");
-    expect(button).toHaveAttribute("aria-describedby", note.id);
+    expect(button).toBeEnabled();
+    expect(screen.getByTestId("hue-chmap-streaming-note")).toHaveTextContent("hue:channelMap.streamingNote");
+    expect(button).not.toHaveAttribute("aria-describedby");
+
+    await user.click(button);
+    expect(onIdentify).toHaveBeenCalledWith(["light-a"]);
+  });
+
+  // The rest of them do blink, so the button says so, beside the line about the ones that do not.
+  it("holds the button while some of the lights blink", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderPanel({ onIdentify: vi.fn(async () => status("HUE_IDENTIFY_PARTIAL")) });
+
+      await user.click(screen.getByTestId("hue-chmap-identify-3"));
+      await waitFor(() => expect(screen.getByText("hue:channelMap.identifyPartial")).toBeInTheDocument());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HUE_IDENTIFY_SIGNAL_MS - 500);
+      });
+      expect(screen.getByTestId("hue-chmap-identify-3")).toHaveAttribute("aria-busy", "true");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      await waitFor(() => expect(screen.getByTestId("hue-chmap-identify-3")).toBeEnabled());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A press on another light waits out the pulse that runs, so the answer can be a second late.
+  it("counts the blink from the answer, not from the press", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const late = () => new Promise<HueIdentifyStatus>((resolve) => setTimeout(() => resolve(status("HUE_IDENTIFY_OK")), 1300));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderPanel({ onIdentify: vi.fn(late) });
+
+      await user.click(screen.getByTestId("hue-chmap-identify-0"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HUE_IDENTIFY_SIGNAL_MS + 500);
+      });
+      expect(screen.getByTestId("hue-chmap-identify-0")).toHaveAttribute("aria-busy", "true");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1300);
+      });
+      await waitFor(() => expect(screen.getByTestId("hue-chmap-identify-0")).toBeEnabled());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
