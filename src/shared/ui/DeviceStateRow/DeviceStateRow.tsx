@@ -23,7 +23,8 @@ interface DeviceStateRowProps {
   actions?: ReactNode;
   /** The "…" button; with no items it is not drawn. */
   menu: { label: string; testId: string; items: readonly MenuItem[] };
-  /** Why an action is off; the caller points the button's `aria-describedby` at `id`. */
+  /** Why an action is off; the caller points the button's `aria-describedby` at `id`. A row that
+   *  can have one passes `null` meanwhile, so the line grows in rather than appearing. */
   reason?: { id: string; text: string } | null;
   /** Notes and results that belong to the device, under the row. */
   children?: ReactNode;
@@ -41,7 +42,7 @@ export function DeviceStateRow({
   stateTestId,
   actions,
   menu,
-  reason = null,
+  reason,
   children,
 }: DeviceStateRowProps) {
   return (
@@ -66,13 +67,15 @@ export function DeviceStateRow({
         {word}
       </span>
       {children}
-      <Reveal open={reason !== null}>
-        {reason ? (
-          <RowNote tone="status">
-            <span id={reason.id}>{reason.text}</span>
-          </RowNote>
-        ) : null}
-      </Reveal>
+      {reason === undefined ? null : (
+        <Reveal open={reason !== null}>
+          {reason ? (
+            <RowNote tone="status">
+              <span id={reason.id}>{reason.text}</span>
+            </RowNote>
+          ) : null}
+        </Reveal>
+      )}
     </SettingRow>
   );
 }
