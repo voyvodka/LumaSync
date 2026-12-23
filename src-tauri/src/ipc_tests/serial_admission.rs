@@ -63,7 +63,7 @@ impl SerialPortIo for FakeSerialPorts {
         if let Some(hold) = &self.hold_open {
             hold.lock()
                 .expect("hold lock poisoned")
-                .recv()
+                .recv_timeout(Duration::from_secs(5))
                 .expect("the test lets the open go");
         }
         if let Some(description) = self.refuse_open {
