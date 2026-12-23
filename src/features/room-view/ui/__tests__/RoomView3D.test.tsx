@@ -851,7 +851,6 @@ describe("RoomView3D", () => {
       expect(onChangeZone).not.toHaveBeenCalled();
     });
 
-    // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("goes back where it was when its new place changes nothing", async () => {
       const { onChangeZone, at, press } = await open(HELD);
       const drawn = () => {
@@ -868,6 +867,7 @@ describe("RoomView3D", () => {
       expect(drawn()).toEqual(before);
     });
 
+    // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("is not carried unless it is itself the selection", async () => {
       const { onChangeZone, at, press } = await open({ active: "a", held: null, others: [] });
       press("pointerdown", at(3, 2));
