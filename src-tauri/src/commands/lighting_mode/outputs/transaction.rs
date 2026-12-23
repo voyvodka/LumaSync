@@ -65,6 +65,39 @@ pub(super) enum Ending {
     ShuttingDown,
 }
 
+/// Every Hue stop this module makes, so its owner and whether the bridge
+/// confirmed it are recorded alike. `true` when the stop confirmed.
+pub(super) async fn stop_hue_stream(
+    state: &LightingRuntimeState,
+    driver: &dyn HueDriver,
+    trigger: HueRuntimeTriggerSource,
+    lights: HueLightsAfterStop,
+    outcome: &mut ApplyOutputsOutcome,
+) -> bool {
+    let result = driver.stop(trigger, lights).await;
+    state.outputs.set_owner(HueOwner::Nobody);
+    let confirmed = result.status.code == "HUE_STREAM_STOPPED";
+    state
+        .outputs
+        .hue_stop_unconfirmed
+        .store(!confirmed, Ordering::SeqCst);
+    if !confirmed && !outcome.stop_failed.contains(&OutputTarget::Hue) {
+        outcome.stop_failed.push(OutputTarget::Hue);
+    }
+    confirmed
+}
+
+/// What an apply is asked for, and what its refusal has to know.
+struct Attempt<'t> {
+    kind: LightingModeKind,
+    intent: &'t LightingIntent,
+    running: &'t LightingModeConfig,
+    hue_ran_before: bool,
+    /// Hue's start had a saved bridge and area to go on.
+    had_config: bool,
+    waive_hue_gate: bool,
+}
+
 pub(super) struct Transaction<'a, R: Runtime> {
     app: &'a AppHandle<R>,
     state: State<'a, LightingRuntimeState>,
@@ -176,17 +209,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             "[outputs] #{} stop Hue ({trigger:?}, lights: {lights:?})",
             self.ticket
         );
-        let result = self.driver.stop(trigger, lights).await;
-        self.state.outputs.set_owner(HueOwner::Nobody);
-        let confirmed = result.status.code == "HUE_STREAM_STOPPED";
-        self.state
-            .outputs
-            .hue_stop_unconfirmed
-            .store(!confirmed, Ordering::SeqCst);
-        if !confirmed && !self.outcome.stop_failed.contains(&OutputTarget::Hue) {
-            self.outcome.stop_failed.push(OutputTarget::Hue);
-        }
-        confirmed
+        stop_hue_stream(
+            &self.state,
+            self.driver.as_ref(),
+            trigger,
+            lights,
+            &mut self.outcome,
+        )
+        .await
     }
 
     /// Starts Hue and says whether it is up, or on its way up. A start left
@@ -475,6 +505,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             run_on.push(OutputTarget::Hue);
         }
         let mut hue_left_out = want_hue && !hue_ok;
+        let attempt = Attempt {
+            kind: intent.kind,
+            intent,
+            running,
+            hue_ran_before,
+            had_config,
+            waive_hue_gate,
+        };
 
         if run_on.is_empty() {
             if want_hue {
@@ -494,14 +532,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     }
                 }
                 return self
-                    .refuse(
-                        intent,
-                        running,
-                        running_after,
-                        "HUE_NOT_READY".to_string(),
-                        hue_ran_before,
-                        had_config,
-                    )
+                    .refuse(&attempt, running_after, "HUE_NOT_READY".to_string())
                     .await;
             }
             return self.end_mode(running, hue_ran_before).await;
@@ -519,23 +550,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         } else {
             self.publish_phase(LightingPhase::Applying);
             let mut result = match self
-                .apply_waiving(&intent.kind, &run_on, waive_hue_gate)
-                .await
+                .apply_or_refuse(&attempt, &run_on, running.clone())
+                .await?
             {
                 Ok(result) => result,
-                Err(error) => {
-                    warn!("[outputs] apply failed: {error}");
-                    return self
-                        .refuse(
-                            intent,
-                            running,
-                            running.clone(),
-                            error,
-                            hue_ran_before,
-                            had_config,
-                        )
-                        .await;
-                }
+                Err(ending) => return Ok(ending),
             };
 
             // The Hue gate refused a [usb, hue] run: run on USB alone. The
@@ -550,23 +569,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 if self.superseded() {
                     return Ok(Ending::Superseded);
                 }
-                result = match self
-                    .apply_waiving(&intent.kind, &run_on, waive_hue_gate)
-                    .await
-                {
+                result = match self.apply_or_refuse(&attempt, &run_on, result.mode).await? {
                     Ok(result) => result,
-                    Err(error) => {
-                        return self
-                            .refuse(
-                                intent,
-                                running,
-                                running.clone(),
-                                error,
-                                hue_ran_before,
-                                had_config,
-                            )
-                            .await;
-                    }
+                    Err(ending) => return Ok(ending),
                 };
             }
 
@@ -576,33 +581,16 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             // USB drops from this session's selection until a strip connects.
             if result.status.code == "DEVICE_NOT_CONNECTED" && run_on.len() > 1 {
                 run_on.retain(|t| *t != OutputTarget::Usb);
-                self.outcome.dropped_targets.push(OutputTarget::Usb);
-                self.state
-                    .outputs
-                    .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Usb));
+                self.drop_target(OutputTarget::Usb);
                 if run_on == running_before && running.kind == intent.kind {
                     gate_absorbed = true;
                 } else {
                     if self.superseded() {
                         return Ok(Ending::Superseded);
                     }
-                    result = match self
-                        .apply_waiving(&intent.kind, &run_on, waive_hue_gate)
-                        .await
-                    {
+                    result = match self.apply_or_refuse(&attempt, &run_on, result.mode).await? {
                         Ok(result) => result,
-                        Err(error) => {
-                            return self
-                                .refuse(
-                                    intent,
-                                    running,
-                                    running.clone(),
-                                    error,
-                                    hue_ran_before,
-                                    had_config,
-                                )
-                                .await;
-                        }
+                        Err(ending) => return Ok(ending),
                     };
                 }
             }
@@ -618,30 +606,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.ticket, result.status.details
                 );
                 run_on.retain(|t| *t != OutputTarget::Usb);
-                self.outcome.dropped_targets.push(OutputTarget::Usb);
-                self.state
-                    .outputs
-                    .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Usb));
+                self.drop_target(OutputTarget::Usb);
                 if self.superseded() {
                     return Ok(Ending::Superseded);
                 }
-                result = match self
-                    .apply_waiving(&intent.kind, &run_on, waive_hue_gate)
-                    .await
-                {
+                result = match self.apply_or_refuse(&attempt, &run_on, result.mode).await? {
                     Ok(result) => result,
-                    Err(error) => {
-                        return self
-                            .refuse(
-                                intent,
-                                running,
-                                running.clone(),
-                                error,
-                                hue_ran_before,
-                                had_config,
-                            )
-                            .await;
-                    }
+                    Err(ending) => return Ok(ending),
                 };
             }
             running_after = result.mode;
@@ -657,16 +628,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             if reason == "HUE_NOT_READY" && run_on == [OutputTarget::Hue] {
                 self.note_hue_not_started(had_config);
             }
-            return self
-                .refuse(
-                    intent,
-                    running,
-                    running_after,
-                    reason,
-                    hue_ran_before,
-                    had_config,
-                )
-                .await;
+            return self.refuse(&attempt, running_after, reason).await;
         }
 
         let ran = running_targets(&running_after);
@@ -681,10 +643,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if hue_left_out && ran.contains(&OutputTarget::Usb) {
             let reason = self.hue_refusal(had_config);
             self.outcome.hue_left_out = Some(reason);
-            self.outcome.dropped_targets.push(OutputTarget::Hue);
-            self.state
-                .outputs
-                .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Hue));
+            self.drop_target(OutputTarget::Hue);
             if !self.maybe_schedule_rejoin(reason, had_config) {
                 self.held_out = Some(Some(reason));
             }
@@ -733,11 +692,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                         return self.end_mode(running, hue_ran_before).await;
                     }
                     self.outcome.hue_left_out = Some(reason);
-                    self.outcome.dropped_targets.push(OutputTarget::Hue);
                     self.held_out = Some(Some(reason));
-                    self.state
-                        .outputs
-                        .update_intent(|intent| intent.targets.retain(|t| *t != OutputTarget::Hue));
+                    self.drop_target(OutputTarget::Hue);
                 }
             }
         }
@@ -745,37 +701,58 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // What runs on Hue keeps it through a reconnect: the Hue gate would
         // refuse the whole re-apply, and the strip would never see the change.
         let waive_hue_gate = targets.contains(&OutputTarget::Hue);
+        let attempt = Attempt {
+            kind: running.kind,
+            intent,
+            running,
+            hue_ran_before,
+            had_config: true,
+            waive_hue_gate,
+        };
         let result = match self
-            .apply_waiving(&running.kind, &targets, waive_hue_gate)
-            .await
+            .apply_or_refuse(&attempt, &targets, running.clone())
+            .await?
         {
             Ok(result) => result,
-            Err(error) => {
-                warn!("[outputs] settings refresh failed: {error}");
-                return self
-                    .refuse(
-                        intent,
-                        running,
-                        running.clone(),
-                        error,
-                        hue_ran_before,
-                        true,
-                    )
-                    .await;
-            }
+            Err(ending) => return Ok(ending),
         };
         if result.status.code == "LIGHTING_MODE_SHUTTING_DOWN" {
             return Ok(Ending::ShuttingDown);
         }
         if is_gate_code(&result.status.code) || result.mode.kind != running.kind {
-            let reason = result.status.code.clone();
-            return self
-                .refuse(intent, running, result.mode, reason, hue_ran_before, true)
-                .await;
+            return self.refuse(&attempt, result.mode, result.status.code).await;
         }
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
+    }
+
+    /// `apply_waiving`, or the transaction's end when the apply broke rather than answered: a
+    /// poisoned lock, a blocking task that died. `running_after` is what runs if it does.
+    async fn apply_or_refuse(
+        &mut self,
+        attempt: &Attempt<'_>,
+        targets: &[OutputTarget],
+        running_after: LightingModeConfig,
+    ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        match self
+            .apply_waiving(&attempt.kind, targets, attempt.waive_hue_gate)
+            .await
+        {
+            Ok(result) => Ok(Ok(result)),
+            Err(error) => {
+                warn!("[outputs] #{} apply failed: {error}", self.ticket);
+                self.refuse(attempt, running_after, error).await.map(Err)
+            }
+        }
+    }
+
+    /// `target` did not run: it leaves this session's selection, never the saved one.
+    fn drop_target(&mut self, target: OutputTarget) {
+        self.outcome.dropped_targets.push(target);
+        self.state
+            .outputs
+            .update_intent(|intent| intent.targets.retain(|t| *t != target));
     }
 
     /// The mode did not run. What was running still runs — unless it drives a
@@ -783,13 +760,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// down mode (`running_after` Off) is a failed start, not a refusal.
     async fn refuse(
         &mut self,
-        intent: &LightingIntent,
-        running: &LightingModeConfig,
+        attempt: &Attempt<'_>,
         mut running_after: LightingModeConfig,
         reason: String,
-        hue_ran_before: bool,
-        had_config: bool,
     ) -> Result<Ending, String> {
+        let &Attempt {
+            intent,
+            running,
+            hue_ran_before,
+            had_config,
+            ..
+        } = attempt;
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));

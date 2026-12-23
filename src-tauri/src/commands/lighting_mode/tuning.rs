@@ -490,10 +490,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
             let needs_usb = targets.is_empty() || targets.iter().any(|t| t == "usb");
             // The strip the running Solid wrote, which is the mode's strip of its set rather than
             // the earliest connected; the registry's answer only when it recorded none.
-            let plan = owner
-                .active_usb_plan
-                .clone()
-                .or_else(|| driven.map(UsbOutputPlan::from));
+            let plan = owner.active_usb_plan.clone().or(driven);
             Some(Accepting::Solid {
                 usb: plan
                     .filter(|_| needs_usb)

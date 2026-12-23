@@ -17,7 +17,7 @@ use super::runtime::LightingRuntimeState;
 use super::snapshot;
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
-    apply_mode_change, command_status, note_applied_mode, run_mode_transition,
+    apply_mode_change, command_status, note_applied_mode, run_mode_transition, ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
 use crate::commands::calibration::list_displays;
@@ -74,27 +74,24 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
-    let (device_connected, connected_port, wled_sink) = strips.plan_args();
-
-    let twin_sink = Some(build_twin_sink(app));
 
     let starts_a_test = test_pattern.is_some();
     let result = {
         let mut owner = runtime_state.lock_owner()?;
-        let hue_output = Some(hue_runtime_state.output_live());
-        owner.preview.pending_test_pattern = test_pattern;
-        owner.preview.preview_gate = Some(preview_session.twin_open());
-        owner.strips = strips.clone();
         apply_mode_change(
             &mut owner,
-            payload,
-            device_connected,
-            connected_port,
-            wled_sink,
-            hue_output,
-            Some(telemetry_state.shared_snapshot()),
-            twin_sink,
-            None,
+            ApplyRequest {
+                mode: payload,
+                strips: strips.clone(),
+                hue_output: Some(hue_runtime_state.output_live()),
+                waive_hue_gate: false,
+                test_pattern,
+                preview_scene: false,
+                latency_sink: None,
+                telemetry: telemetry_state.shared_snapshot(),
+                twin_sink: Some(build_twin_sink(app)),
+                preview_gate: Some(preview_session.twin_open()),
+            },
         )
     };
 

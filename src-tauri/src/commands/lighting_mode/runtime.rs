@@ -15,7 +15,6 @@ use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
-use super::strip_set::StripSet;
 use super::tuning::TuningCell;
 use super::usb_output::{ActiveStrip, SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
@@ -106,8 +105,6 @@ pub(crate) struct LightingRuntimeOwner {
     /// Ambilight fast path compares against it: a retune must not keep a worker on an output that is
     /// no longer the driven one.
     pub(super) active_usb_plan: Option<UsbOutputPlan>,
-    /// The strips the last apply was planned with.
-    pub(super) strips: StripSet,
     /// Every strip the running mode writes, the mode's strip first — what actually started, not
     /// what was asked for.
     pub(super) active_strips: Vec<ActiveStrip>,
@@ -136,13 +133,10 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) effect_clock: EffectClockSlot,
     pub(super) output_bridge: LedOutputBridge,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
-    /// The LED preview: synthetic test request + shared enrichment gate.
+    /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
     /// `LightingRuntimeState::closing`, read under the runtime lock.
     pub(super) closing: Arc<AtomicBool>,
-    /// Set for one apply by the settings refresh of a mode already on Hue, so
-    /// a reconnecting stream does not refuse the strip its new settings.
-    pub(super) hue_gate_waived: bool,
 }
 
 impl Default for LightingRuntimeOwner {
@@ -151,7 +145,6 @@ impl Default for LightingRuntimeOwner {
             active_mode: LightingModeConfig::default(),
             active_ports: Vec::new(),
             active_usb_plan: None,
-            strips: StripSet::default(),
             active_strips: Vec::new(),
             requested_extras: Vec::new(),
             ended_run: Vec::new(),
@@ -180,7 +173,6 @@ impl Default for LightingRuntimeOwner {
                 }
             }),
             closing: Arc::default(),
-            hue_gate_waived: false,
         }
     }
 }

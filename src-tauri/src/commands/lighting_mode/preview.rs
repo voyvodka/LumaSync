@@ -7,7 +7,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
-use super::latency::LatencySink;
 use super::runtime::LightingRuntimeState;
 use crate::commands::preview::SceneKind;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
@@ -15,14 +14,8 @@ use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
 /// LED preview runtime state carried alongside the lighting worker.
 #[derive(Default)]
 pub(super) struct PreviewRuntime {
-    /// Synthetic test-pattern request consumed by the frame-source factory on
-    /// the next ambilight (re)start. `Some` ⇒ build a `SyntheticFrameSource`.
-    pub(super) pending_test_pattern: Option<TestPatternConfig>,
     /// The synthetic pattern currently driving the worker (status reporting).
     pub(super) active_test_pattern: Option<TestPatternConfig>,
-    /// The session's `twin_open` flag. Cloned into each worker so a twin
-    /// opened *after* the worker starts turns the feed on without a restart.
-    pub(super) preview_gate: Option<Arc<AtomicBool>>,
     /// The mode a running test pattern interrupted, for its stop to restore.
     /// Written and cleared under the runtime lock: a user's mode change drops
     /// it in the same critical section that replaces the test, so a stop that
@@ -45,8 +38,6 @@ pub(super) struct PreviewRuntime {
     /// rebuilds the worker rather than retuning it, so the history skip it was
     /// started with matches what it captures.
     pub(super) scene_worker: bool,
-    /// Where the latency scene's measurement goes; `Some` only while it plays.
-    pub(super) latency_sink: Option<LatencySink>,
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,

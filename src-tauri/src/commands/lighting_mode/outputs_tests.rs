@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::hue_driver::HueAreaVerdict;
 use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
@@ -26,7 +26,10 @@ use super::outputs::{
     BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
-use super::snapshot::{BootHueRetryState, HueLeftOutReason, LightingPhase, OutputTarget};
+use super::snapshot::{
+    BootHueRetryState, HueLeftOutReason, LightingPhase, OutputTarget,
+    LIGHTING_RUNTIME_CHANGED_EVENT,
+};
 use super::strip_set::StripSet;
 use super::test_support::{Rig, RigSetup};
 use super::transition::{set_lighting_mode_blocking, stop_lighting};
@@ -1514,6 +1517,35 @@ fn adding_usb_when_the_apply_errors_keeps_hue_running() {
     assert!(!events(&rig).iter().any(|e| e.starts_with("hue:stop")));
 }
 
+/// The strip's failed start tears the mode down before the retry without it:
+/// a retry that breaks leaves nothing running, not the mode from before.
+#[test]
+fn a_retry_that_breaks_after_the_teardown_reports_the_mode_ended() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Hue]);
+    rig.fail_usb_writes(2);
+    let app = rig.handle();
+    rig.app
+        .listen(LIGHTING_RUNTIME_CHANGED_EVENT, move |event| {
+            let snapshot: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            if snapshot["mode"]["kind"] == json!("off") {
+                app.state::<LocalOutputRegistry>().poison_for_tests();
+            }
+        });
+
+    let result = apply(&rig, user(None, Some(&[Usb, Hue])));
+
+    assert!(result
+        .status
+        .details
+        .as_deref()
+        .is_some_and(|d| d.starts_with("LIGHTING_CONNECTION_STATE_LOCK_FAILED")));
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(result.outcome.mode_ended);
+    assert!(result.snapshot.active_targets.is_empty());
+    assert!(has(&rig, "hue:stop:system"), "{:?}", events(&rig));
+}
+
 /// "shows Off and releases Hue when the re-apply tore the running mode down"
 #[test]
 fn adding_usb_whose_re_apply_tears_the_mode_down_releases_hue() {
@@ -1628,6 +1660,42 @@ fn the_lease_gives_back_only_what_it_opened() {
     apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
     apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
     assert!(events(&rig).is_empty(), "{:?}", events(&rig));
+}
+
+#[test]
+fn a_lease_stop_that_does_not_confirm_keeps_hue_listed() {
+    let rig = Rig::new(RigSetup::default());
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+
+    let result = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED_PARTIAL");
+    assert_eq!(result.outcome.stop_failed, vec![Hue]);
+    assert_eq!(result.snapshot.active_targets, vec![Hue]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["hue"])
+    );
+}
+
+#[test]
+fn a_confirmed_lease_stop_clears_an_earlier_unconfirmed_one() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Usb, Hue]);
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    let removed = apply(&rig, user(None, Some(&[Usb])));
+    assert_eq!(removed.snapshot.active_targets, vec![Usb, Hue]);
+
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+    let released = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(released.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(released.snapshot.active_targets, vec![Usb]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["usb"])
+    );
 }
 
 #[test]

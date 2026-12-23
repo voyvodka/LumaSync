@@ -325,6 +325,29 @@ pub fn primary_strip_changes(
         .collect()
 }
 
+/// Not a saved key: what a strips write is named by when a strip other than the
+/// primary changed in a way the running mode reads.
+pub const OTHER_STRIPS_CHANGED: &str = "ledStrips:others";
+
+/// Whether a write changed a strip other than the primary: its switch, layout
+/// or hardware, or which strips those are. Its transport and name are left out,
+/// as they are for the primary.
+pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
+    let others = |state: &Map<String, Value>| -> Vec<LedStrip> {
+        let mut strips = strips_of(state);
+        if let Some(primary) = strips.iter().position(|strip| strip.enabled) {
+            strips.remove(primary);
+        }
+        for strip in &mut strips {
+            strip.name = None;
+            strip.transport = None;
+            strip.color_correction = None;
+        }
+        strips
+    };
+    others(before) != others(after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{primary_strip, strip_json, strips_from_legacy, StripTransport};
@@ -441,6 +464,31 @@ mod tests {
             map.contains_key("lastWledSink"),
             "the legacy keys stay frozen"
         );
+    }
+
+    #[test]
+    fn another_strips_change_is_told_from_the_primarys() {
+        let state = |primary: Value, other: Value| {
+            let state = json!({ "ledStrips": [primary, other] });
+            state.as_object().unwrap().clone()
+        };
+        let row = |id: &str, enabled: bool, leds: u32| {
+            json!({ "id": id, "enabled": enabled, "transport": null, "hardware": {},
+                    "layout": { "totalLeds": leds } })
+        };
+        let before = state(row("a", true, 60), row("b", true, 20));
+        let changed = |after| super::other_strips_changed(&before, &after);
+
+        assert!(!changed(state(row("a", true, 61), row("b", true, 20))));
+        assert!(changed(state(row("a", true, 60), row("b", true, 21))));
+        assert!(changed(state(row("a", true, 60), row("b", false, 20))));
+        // The other strip becomes the primary.
+        assert!(changed(state(row("a", false, 60), row("b", true, 20))));
+
+        let mut moved = row("b", true, 20);
+        moved["name"] = json!("Shelf");
+        moved["transport"] = json!({ "kind": "serial", "portName": "COM9" });
+        assert!(!changed(state(row("a", true, 60), moved)));
     }
 
     #[test]

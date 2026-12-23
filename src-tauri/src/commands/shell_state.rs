@@ -891,7 +891,11 @@ fn window_wrote<R: Runtime>(
     let strip_keys = if changed.set.contains_key("ledStrips")
         || changed.remove.iter().any(|key| key == "ledStrips")
     {
-        led_strips::primary_strip_changes(transition.before, transition.after)
+        let mut keys = led_strips::primary_strip_changes(transition.before, transition.after);
+        if led_strips::other_strips_changed(transition.before, transition.after) {
+            keys.push(led_strips::OTHER_STRIPS_CHANGED);
+        }
+        keys
     } else {
         Vec::new()
     };
