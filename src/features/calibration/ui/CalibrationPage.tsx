@@ -25,6 +25,8 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 const OPENING_MS = 1000;
 /** Past the first-run card's exit. */
 const CARD_EXIT_MS = 400;
+/** Past the leave question's exit. */
+const QUESTION_EXIT_MS = 250;
 
 interface CalibrationPageProps {
   /** The strip being laid out; with none, the strip a layout with no strip named applies to. */
@@ -95,6 +97,7 @@ export function CalibrationPage({
     return () => clearTimeout(timer);
   }, [loaded]);
   const card = usePresence(firstRun, CARD_EXIT_MS);
+  const question = usePresence(confirmDiscard, QUESTION_EXIT_MS);
 
   const [savedFlash, setSavedFlash] = useState(false);
   useEffect(() => {
@@ -225,8 +228,9 @@ export function CalibrationPage({
 
       {/* Escape means "keep editing" — the safe answer for a dialog whose other
           option throws work away. */}
-      {confirmDiscard && (
+      {question.mounted && (
         <ConfirmDialog
+          leaving={question.leaving}
           tone="danger"
           title={t("calibration:overlay.unsavedTitle")}
           body={t("calibration:overlay.unsavedDescription")}
