@@ -442,14 +442,12 @@ fn update_hue_channel_positions_blocking(
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::thread::JoinHandle;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use super::*;
+    use crate::commands::hue_http::tests::{raw_reply, PlainBridge, PlainRequest, BRIDGE_403_PAGE};
     use crate::models::room_map::HueChannelHeightOrigin;
 
     const SVC_A: &str = "11111111-1111-1111-1111-111111111111";
@@ -731,104 +729,34 @@ mod tests {
     // Command path against a local stand-in for the bridge
     // -----------------------------------------------------------------------
 
-    #[derive(Debug)]
-    struct Recorded {
-        method: String,
-        body: String,
-    }
+    const AREA_PATH: &str = "/clip/v2/resource/entertainment_configuration/area-1";
 
-    struct FakeBridge {
-        endpoint: String,
-        stop: Arc<AtomicBool>,
-        seen: Arc<Mutex<Vec<Recorded>>>,
-        handle: Option<JoinHandle<()>>,
-    }
+    struct FakeBridge(PlainBridge);
 
     impl FakeBridge {
-        /// Answers the queued `(status, body)` pairs in order, one request per
-        /// connection; anything past the queue gets a 500.
+        /// Answers the queued `(status, body)` pairs in order; anything past
+        /// the queue gets a 500.
         fn start(replies: Vec<(u16, String)>) -> Self {
             Self::start_with_content_type("application/json", replies)
         }
 
-        fn start_with_content_type(
-            content_type: &'static str,
-            replies: Vec<(u16, String)>,
-        ) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.set_nonblocking(true).unwrap();
-            let endpoint = format!(
-                "http://{}/clip/v2/resource/entertainment_configuration/area-1",
-                listener.local_addr().unwrap()
-            );
-            let stop = Arc::new(AtomicBool::new(false));
-            let seen = Arc::new(Mutex::new(Vec::new()));
-            let (thread_stop, thread_seen) = (Arc::clone(&stop), Arc::clone(&seen));
-            let handle = std::thread::spawn(move || {
-                let mut replies = replies.into_iter();
-                while !thread_stop.load(Ordering::SeqCst) {
-                    let Ok((stream, _)) = listener.accept() else {
-                        std::thread::sleep(Duration::from_millis(5));
-                        continue;
-                    };
-                    stream.set_nonblocking(false).unwrap();
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    let mut request_line = String::new();
-                    reader.read_line(&mut request_line).unwrap();
-                    let mut content_length = 0usize;
-                    loop {
-                        let mut line = String::new();
-                        reader.read_line(&mut line).unwrap();
-                        if line == "\r\n" || line.is_empty() {
-                            break;
-                        }
-                        if let Some((name, value)) = line.split_once(':') {
-                            if name.eq_ignore_ascii_case("content-length") {
-                                content_length = value.trim().parse().unwrap();
-                            }
-                        }
-                    }
-                    let mut body = vec![0; content_length];
-                    reader.read_exact(&mut body).unwrap();
-                    thread_seen.lock().unwrap().push(Recorded {
-                        method: request_line
-                            .split_whitespace()
-                            .next()
-                            .unwrap_or_default()
-                            .to_string(),
-                        body: String::from_utf8(body).unwrap(),
-                    });
-                    let (status, reply) = replies.next().unwrap_or((
-                        500,
-                        r#"{"errors":[{"description":"unexpected"}]}"#.to_string(),
-                    ));
-                    let mut stream = stream;
-                    write!(
-                        stream,
-                        "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                        reply.len()
-                    )
-                    .unwrap();
-                }
-            });
-            Self {
-                endpoint,
-                stop,
-                seen,
-                handle: Some(handle),
-            }
+        fn start_with_content_type(content_type: &str, replies: Vec<(u16, String)>) -> Self {
+            Self(PlainBridge::start(|_| {
+                replies
+                    .iter()
+                    .map(|(status, body)| raw_reply(&format!("{status} X"), content_type, "", body))
+                    .collect()
+            }))
         }
 
-        fn run(mut self, placements: &[HueChannelPlacement]) -> (CommandStatus, Vec<Recorded>) {
+        fn run(self, placements: &[HueChannelPlacement]) -> (CommandStatus, Vec<PlainRequest>) {
             let client = BlockingClient::builder()
                 .timeout(Duration::from_secs(5))
                 .build()
                 .unwrap();
-            let status = write_channel_positions(&client, &self.endpoint, "app-key", placements);
-            self.stop.store(true, Ordering::SeqCst);
-            self.handle.take().unwrap().join().unwrap();
-            let seen = std::mem::take(&mut *self.seen.lock().unwrap());
-            (status, seen)
+            let endpoint = self.0.url(AREA_PATH);
+            let status = write_channel_positions(&client, &endpoint, "app-key", placements);
+            (status, self.0.finish())
         }
     }
 
@@ -935,10 +863,7 @@ mod tests {
     fn the_bridges_html_403_on_the_get_asks_for_a_re_pair() {
         let bridge = FakeBridge::start_with_content_type(
             "text/html",
-            vec![(
-                403,
-                crate::commands::hue_http::tests::BRIDGE_403_PAGE.to_string(),
-            )],
+            vec![(403, BRIDGE_403_PAGE.to_string())],
         );
         let (status, seen) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
 

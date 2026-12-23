@@ -1,6 +1,7 @@
 //! Pairing-payload error mapping and credential validation, including
 //! against a local stand-in for the bridge.
 
+use super::super::hue_http::tests::{raw_reply, PlainBridge, BRIDGE_403_PAGE};
 use super::pairing::{parse_bridge_resource_payload, parse_pairing_payload, validate_app_key_at};
 
 // ── pairing ──────────────────────────────────────────────────────────
@@ -134,57 +135,24 @@ fn another_error_type_is_inconclusive_rather_than_invalid() {
 
 // ── credential validation against a local stand-in for the bridge ────
 
-fn serve_once(
-    status: &str,
-    content_type: &str,
-    body: &str,
-) -> (String, std::thread::JoinHandle<()>) {
-    use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!(
-        "http://{}/clip/v2/resource/bridge",
-        listener.local_addr().unwrap()
-    );
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let handle = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
-                break;
-            }
-        }
-        stream.write_all(reply.as_bytes()).unwrap();
-    });
-    (endpoint, handle)
-}
-
 async fn validate_against(
     status: &str,
     content_type: &str,
     body: &str,
 ) -> super::pairing::HueValidateCredentialsResponse {
-    let (endpoint, server) = serve_once(status, content_type, body);
+    let bridge = PlainBridge::start(|_| vec![raw_reply(status, content_type, "", body)]);
+    let endpoint = bridge.url("/clip/v2/resource/bridge");
     let client = reqwest::Client::new();
     let store = super::super::hue::credential_store::tests::InMemoryStore::default();
     let response = validate_app_key_at(&client, &endpoint, "192.168.1.180", "bogus", &store).await;
-    server.join().unwrap();
+    assert_eq!(bridge.finish().len(), 1);
     response
 }
 
 /// The hardware case: a bogus key on a BSB002 gets the bridge's HTML 403.
 #[tokio::test]
 async fn a_bogus_key_answered_with_the_bridges_html_403_is_invalid() {
-    let response = validate_against(
-        "403 Forbidden",
-        "text/html",
-        super::super::hue_http::tests::BRIDGE_403_PAGE,
-    )
-    .await;
+    let response = validate_against("403 Forbidden", "text/html", BRIDGE_403_PAGE).await;
     assert_eq!(response.status.code, "HUE_CREDENTIAL_INVALID");
     assert!(!response.valid);
 }
