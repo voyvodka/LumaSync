@@ -55,7 +55,6 @@ export function runtimeResult(
   return {
     active: state !== HUE_RUNTIME_STATES.IDLE,
     status: runtimeStatus(state),
-    lastSolidColor: null,
   };
 }
 

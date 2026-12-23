@@ -75,13 +75,9 @@ const HUE_RUNTIME_NOT_ON_THIS_SHAPE = [
 checkWireUnion(
   "HueRuntimeWireStatusCode",
   [...rustHueRuntimeSource.matchAll(/status_with\(\s*[^,]+,\s*"([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1]),
-  [
-    ...constMembers(hueSource, "HUE_RUNTIME_STATUS").filter(
-      (c) => !HUE_RUNTIME_NOT_ON_THIS_SHAPE.includes(c)
-    ),
-    ...constMembers(hueSource, "HUE_SOLID_COLOR_STATUS"),
-  ],
-  20
+  constMembers(hueSource, "HUE_RUNTIME_STATUS").filter((c) => !HUE_RUNTIME_NOT_ON_THIS_SHAPE.includes(c)),
+  // 20 → 16: the four `HUE_COLOR_*` codes left with `set_hue_solid_color`.
+  16
 );
 
 checkWireUnion(

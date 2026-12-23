@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 
-import { isHueSolidColorUnapplied, type HueSolidColorStatusCode } from "@/shared/contracts/hue";
 import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
+
+import { isHueSolidColorUnapplied, type HueSolidColorStatusCode } from "../model/hueSolidColorStatus";
 
 const HUE_COLOR_NOTICE_MS = 5_000;
 
@@ -16,7 +17,7 @@ export function useHueSolidColorNotice(): HueSolidColorNotice {
   const { notice, report: raise, clear } = useExpiringNotice<HueSolidColorStatusCode>(HUE_COLOR_NOTICE_MS);
 
   // Surfaces the one outcome the user cannot otherwise see: the picker moved,
-  // the bulbs did not. Queued-pending-stream stays silent — it self-resolves.
+  // the bulbs did not. A stream still coming up stays silent: it is sent the colour.
   const report = useCallback(
     (code: string) => {
       if (!isHueSolidColorUnapplied(code)) {

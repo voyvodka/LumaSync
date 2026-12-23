@@ -27,8 +27,8 @@ use crate::commands::hue::state_store::{
     HueRuntimeTriggerSource, StartHueStreamRequest,
 };
 use crate::commands::led_output::{
-    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge,
-    LedOutputError, LedPacketSender,
+    apply_color_correction_rgb, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    LedOutputBridge, LedOutputError, LedPacketSender,
 };
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
@@ -1195,7 +1195,133 @@ fn solid_hue_only_reports_applied_when_the_color_reaches_the_sender() {
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 }
 
-/// Regression: an empty-channel Hue context made `apply_hue_color_with_context`
+/// The next stream the Hue runtime publishes into `slot`, and what it is sent.
+fn next_stream(
+    slot: &HueOutputLive,
+) -> std::sync::mpsc::Receiver<crate::commands::hue::frame::HueColorUpdate> {
+    let (color_sender, frames) = HueColorSender::recording(1);
+    slot.publish(None);
+    slot.publish(Some(HueActiveOutputContext {
+        channels: vec![channel(0, 0.0, 1.0, None)],
+        color_sender,
+    }));
+    frames
+}
+
+/// Under the default colour correction, which these modes carry.
+fn as_hue_gets(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
+    apply_color_correction_rgb((r, g, b), &ColorCorrectionConfig::default())
+}
+
+/// Solid is sent once, and no worker follows the stream for it: a reconnected
+/// session was handed nothing and streamed black.
+#[test]
+fn a_solid_colour_follows_hue_into_the_next_stream() {
+    let slot = HueOutputLive::holding(hue_context_with_channels(1));
+    let mut owner = owner_with_fake_sender();
+    let applied = apply_mode_change(
+        &mut owner,
+        solid_hue_only(),
+        false,
+        None,
+        None,
+        Some(Arc::clone(&slot)),
+        Some(shared_telemetry()),
+        None,
+        None,
+    );
+    assert_eq!(applied.status.code, "SOLID_MODE_APPLIED");
+
+    let frames = next_stream(&slot);
+
+    let first = frames.try_recv().expect("the new stream was sent nothing");
+    assert_eq!(first.rgb8(), vec![as_hue_gets(200, 10, 40)]);
+}
+
+/// A drag while the stream is down reaches no sender; the next stream must
+/// come up in the colour the drag ended on, not the one before it.
+#[test]
+fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
+    use super::tuning::{Accepting, LightingTuning, RetuneOutcome, TuningCell};
+    use tauri::async_runtime::block_on;
+
+    let slot = HueOutputLive::holding(hue_context_with_channels(1));
+    let mut owner = owner_with_fake_sender();
+    let _ = apply_mode_change(
+        &mut owner,
+        solid_hue_only(),
+        false,
+        None,
+        None,
+        Some(Arc::clone(&slot)),
+        Some(shared_telemetry()),
+        None,
+        None,
+    );
+    let tuning = TuningCell::default();
+    let accepting = Accepting::Solid {
+        usb: None,
+        hue: Some(Arc::clone(&slot)),
+        hue_correction: ColorCorrectionConfig::default(),
+    };
+    block_on(tuning.commit(Some(accepting), 0, true));
+
+    slot.publish(None);
+    let outcome = block_on(tuning.retune(LightingTuning {
+        solid: Some(SolidColorPayload {
+            r: 0,
+            g: 90,
+            b: 255,
+            brightness: 0.25,
+            kelvin: None,
+        }),
+        ..LightingTuning::default()
+    }));
+    assert!(matches!(outcome, RetuneOutcome::Applied));
+    let frames = next_stream(&slot);
+
+    let first = frames.try_recv().expect("the new stream was sent nothing");
+    assert_eq!(first.rgb8(), vec![as_hue_gets(0, 90, 255)]);
+    assert_eq!(first.brightness, 0.25);
+}
+
+/// Once Solid is over, a stream that comes up later is not painted its colour.
+/// Off hands the mode change no Hue slot at all, as `stop_lighting` does.
+#[test]
+fn a_solid_colour_does_not_outlive_the_mode() {
+    let off = LightingModeConfig::default();
+    let solid_on_usb = LightingModeConfig {
+        targets: Some(vec!["usb".to_string()]),
+        ..solid_hue_only()
+    };
+    for (next, names_the_slot) in [(off, false), (solid_on_usb, true)] {
+        let slot = HueOutputLive::holding(hue_context_with_channels(1));
+        let mut owner = owner_with_fake_sender();
+        for (mode, hue) in [
+            (solid_hue_only(), Some(Arc::clone(&slot))),
+            (next.clone(), names_the_slot.then(|| Arc::clone(&slot))),
+        ] {
+            let _ = apply_mode_change(
+                &mut owner,
+                mode,
+                true,
+                Some("COM-SOLID"),
+                None,
+                hue,
+                Some(shared_telemetry()),
+                None,
+                None,
+            );
+        }
+        assert_eq!(owner.active_mode.targets, next.targets);
+
+        let frames = next_stream(&slot);
+
+        assert!(frames.try_recv().is_err(), "{:?} replayed Solid", next.kind);
+    }
+}
+
+/// Regression: an empty-channel Hue context made the solid send
 /// return `HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS`, which was discarded with
 /// `let _ =` while the command still reported `SOLID_MODE_APPLIED` — a
 /// success status for a mode where no packet reached any sink.
