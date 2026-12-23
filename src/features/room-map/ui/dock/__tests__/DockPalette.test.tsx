@@ -138,6 +138,27 @@ describe("DockPalette", () => {
     expect(screen.getByTestId("palette-strip")).toBeInTheDocument();
   });
 
+  it("fades a shelf in only when it was changed, the tab keeping focus and its cards ready", async () => {
+    const props = renderPalette();
+    await openLibrary();
+    const first = tile("library-cards");
+    expect(first).not.toHaveAttribute("data-switched");
+    const other = [tile("library-tab-furniture"), tile("library-tab-light")].find((tab) => tab.getAttribute("aria-checked") === "false")!;
+    act(() => other.focus());
+    fireEvent.click(other);
+    // A new element, or the fade would play on the first change alone.
+    expect(tile("library-cards")).not.toBe(first);
+    expect(tile("library-cards")).toHaveAttribute("data-switched");
+    expect(other).toHaveFocus();
+    await shelf("light");
+    fireEvent.click(tile("palette-strip"));
+    expect(props.onAddStrip).toHaveBeenCalledTimes(1);
+
+    // Opened again, it is simply there.
+    await openLibrary();
+    expect(tile("library-cards")).not.toHaveAttribute("data-switched");
+  });
+
   it("walks the cards with the arrows as one tab stop, and never adds", async () => {
     const props = renderPalette();
     await shelf("furniture");

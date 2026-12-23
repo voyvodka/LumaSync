@@ -346,7 +346,8 @@ window and every fit's zoom with it. Now the plan fills the face; the View|Edit 
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 92 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is one quiet row — Add,
 the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
-piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing. There are
+piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
+and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
 zone — a third shelf for the screen and the strip split the lights in two. Two rows of
 tiles in the slot left no room for kinds the room gains, and the image, which traces the room
