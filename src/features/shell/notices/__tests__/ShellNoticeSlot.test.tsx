@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useMemo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +102,22 @@ describe("ShellNoticeSlot", () => {
     expect(screen.getByTestId("capture-start-failed-notice")).not.toHaveAttribute("data-replaced");
     view.rerender(<Harness input={{ ...THREE, startFailure: null }} variant="compact" />);
     expect(rows()[0]).toHaveAttribute("data-replaced", "true");
+  });
+
+  // Its actions move under the sentence when it expands and mount again on the line when it collapses,
+  // which played the entrance once more for a notice that had been there all along.
+  it("comes in once: expanding and collapsing it later does not bring its action in again", async () => {
+    const twoActions: Partial<ShellNoticeInput> = { stripOff: true };
+    const view = render(<Harness input={{ ...twoActions, startFailure: THREE.startFailure }} variant="compact" />);
+    view.rerender(<Harness input={twoActions} variant="compact" />);
+    const row = rows()[0]!;
+    expect(row).toHaveAttribute("data-replaced", "true");
+    fireEvent.animationEnd(row.querySelector("[data-notice-message]")!);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(row.querySelectorAll("button:not([data-testid^='notice-'])")).toHaveLength(2);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(rows()[0]).toBe(row);
+    expect(row).not.toHaveAttribute("data-replaced");
   });
 
   it("puts the slot in flow at the top of the compact body, never over it", () => {
