@@ -177,8 +177,8 @@ export interface RoomScene {
   /** A zone carried or resized, as its whole box on the plan rectangle; null sets it down. */
   holdZone(zoneId: string, rect: ZoneRect | null, centerZ?: number): boolean;
   /** A light's dock fields while dragged: its box where they put its stored point, as a carried light
-   *  shows it, turned to `facing` (degrees) when one is held; null hides it. The lamp moves when the
-   *  room is built again. */
+   *  shows it, and its throw turned to `facing` (degrees) when one is held; null hides the box and
+   *  puts the throw back. The lamp moves when the room is built again. */
   holdLight(objectId: string, at: ScenePoint | null, facing?: number): boolean;
   /** While the room is edited, each one-sided Hue light shows which way it throws (`scene/beams.ts`);
    *  off until asked. */
@@ -531,6 +531,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Built on first show: View has none to draw.
   let throws: Beams | null = null;
   let painted: Parameters<Beams["paint"]> = [null, 1];
+  let turnedThrow: { index: number; pivot: ScenePoint } | null = null;
+  const unturnThrow = () => {
+    if (!turnedThrow) return false;
+    throws?.turn(turnedThrow.index, turnedThrow.pivot, 0);
+    turnedThrow = null;
+    return true;
+  };
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -624,8 +631,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     holdZone: zoneBoxes.hold,
     holdLight(objectId, at, facing) {
       const item = at && pickables.find((p) => p.id === objectId && p.kind === "light");
+      const unturned = unturnThrow();
       if (!at || !item) {
-        if (!heldLight.visible) return false;
+        if (!heldLight.visible) return unturned;
         heldLight.visible = false;
         return true;
       }
@@ -635,6 +643,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
       heldLight.rotation.y = 0 - (facing === undefined ? item.angle : (facing * Math.PI) / 180);
       heldLight.visible = true;
+      const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
+      const pivot = item.stored;
+      if (facing !== undefined && pivot && throws?.turn(index, pivot, (facing * Math.PI) / 180 - item.angle)) turnedThrow = { index, pivot };
       return true;
     },
     showThrows(shown) {
