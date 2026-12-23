@@ -21,7 +21,7 @@ export default {
     inactive: "Ambilight off",
     lowFps: "Low FPS",
     latencyUnit: "ms",
-    ariaLabel: "Rendering performance: {{fps}} frames per second, {{latency}} millisecond latency",
+    ariaLabel: "Rendering performance: {{fps}} frames per second, {{latency}} milliseconds of processing per frame",
   },
   statusBar: {
     capture: "Capture",

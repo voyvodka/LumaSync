@@ -8,7 +8,7 @@
 
 **Website:** [lumasync.app](https://lumasync.app)
 
-LumaSync is a native desktop app that mirrors your screen to WS2812B LED strips and Philips Hue entertainment areas in real time. A single calibrated room map drives per-edge LED layouts and Hue channel placement; all processing stays on your machine — no cloud, no telemetry.
+LumaSync is a native desktop app that mirrors your screen to WS2812B LED strips, WLED devices and Philips Hue entertainment areas in real time. A single calibrated room map drives per-edge LED layouts and Hue channel placement; all processing stays on your machine, with no account and no telemetry. It goes online only for updates and to find a Hue Bridge.
 
 It combines a React + TypeScript frontend with a Rust/Tauri runtime to keep the UI responsive while handling native desktop behavior.
 
@@ -26,14 +26,14 @@ Compact tray-sized mode (320×480) and full workspace mode (900×620) — amber 
 - **Ambilight**: real-time screen capture drives LED strips and/or Hue lights simultaneously, with per-LED edge sampling anchored to the room map
 - **Philips Hue**: DTLS 1.2 PSK entertainment streaming, channel position editor, zone auto-derivation from room map
 - **Room map editor**: drag-and-drop canvas with furniture, TV anchor, and USB strip objects; Hue channels overlaid on normalized coordinates
-- **Multi-monitor capture**: pick which display feeds the lights; hot-plug and resolution changes are handled without restart
-- **Color correction**: per-channel R/G/B gamma, Kelvin white-balance, and saturation trim — tuned once per strip, persisted per layout
+- **Multi-monitor capture**: pick which display feeds the lights; resolution changes are followed while it runs. If the captured display is unplugged, choose the mode or a display again
+- **Color correction**: per-channel R/G/B gamma, Kelvin white-balance, and saturation trim — tuned once, for every output
 - **Solid color**: RGB + brightness push to USB and Hue with debounced 50 ms update
 - **LED calibration**: edge counts, gap, corner ownership, start anchor, direction — persisted per layout
 - **Firmware profiles**: LumaSync-native framing out of the box; Adalight profile for off-the-shelf microcontrollers
 - **Target-aware pipeline**: choose USB, Hue, or both per mode; hot-plug detection with suggestion banner
 - **Compact, stays out of your way**: lives in the tray; opens as a 320×480 panel for quick scene changes or a 900×620 full view for calibration, on demand
-- **Runtime HUD**: StatusBar pill surfaces live FPS and end-to-end latency with green/amber/red thresholds
+- **Runtime HUD**: with **Live stats** on, the status bar shows live FPS and the processing time per frame (not the delay of the display or the lights)
 - **Native notifications**: OS-level toast for connection, stream, and update events; permission banner asks once and never re-prompts
 - **Resilient shell**: global error boundary catches render faults and offers a localized restart/logs card instead of a white-screened tray window
 - **Auto-updater**: GitHub Releases with minisign signature verification
@@ -82,7 +82,7 @@ Profile is selected per device in the Devices section.
 |----------|--------|-------|
 | macOS | Full support | Primary development target. `macos-private-api` enabled for fullscreen overlays. |
 | Windows | Full support | USB and Hue features work. Windows Graphics Capture powers the capture pipeline. |
-| Linux | Full support (v1.5+) | X11 capture via xcap. Requires glibc 2.35 or newer (Ubuntu 22.04, Debian 12, or later), GTK 3, WebKitGTK 4.1, `libudev`, and `libgbm`. |
+| Linux | X11 sessions (v1.5+) | Wayland is not supported, and the lights do not react to lock or sleep. X11 capture via xcap. Requires glibc 2.35 or newer (Ubuntu 22.04, Debian 12, or later), GTK 3, WebKitGTK 4.1, `libudev`, and `libgbm`. |
 
 ## Getting Started
 

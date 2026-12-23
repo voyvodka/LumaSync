@@ -24,7 +24,7 @@ const shell: Catalogue<typeof enShell> = {
     inactive: "Ambilight kapalı",
     lowFps: "Düşük FPS",
     latencyUnit: "ms",
-    ariaLabel: "Oluşturma performansı: saniye başına {{fps}} kare, {{latency}} milisaniye gecikme",
+    ariaLabel: "Oluşturma performansı: saniye başına {{fps}} kare, kare başına {{latency}} milisaniye işleme",
   },
   statusBar: {
     capture: "Yakalama",
