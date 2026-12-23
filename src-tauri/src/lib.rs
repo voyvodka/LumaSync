@@ -769,7 +769,7 @@ pub fn run() {
             // square in the menu bar. We instead embed a dedicated
             // pre-built monochrome silhouette of the slash glyph at 44x44
             // (Retina-friendly; AppKit downscales to 22pt on non-Retina)
-            // and set `icon_as_template(true)` so AppKit treats the
+            // and hand it over with `icon_templated` so AppKit treats the
             // alpha as a mask and auto-tints for light/dark menu bar.
             //
             // The asset is `include_bytes!`'d at compile time so the
@@ -794,12 +794,11 @@ pub fn run() {
                     // `Image::new` without dragging in a PNG decoder at runtime.
                     const TRAY_ICON_RGBA: &[u8] = include_bytes!("../icons/tray-icon@2x.rgba");
                     const TRAY_ICON_DIM: u32 = 44;
-                    base.icon(tauri::image::Image::new(
+                    base.icon_templated(tauri::image::Image::new(
                         TRAY_ICON_RGBA,
                         TRAY_ICON_DIM,
                         TRAY_ICON_DIM,
                     ))
-                    .icon_as_template(true)
                 }
 
                 #[cfg(not(target_os = "macos"))]
