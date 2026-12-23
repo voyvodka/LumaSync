@@ -62,7 +62,7 @@ pub trait LedPacketSender: Send + Sync {
     /// Block until everything queued for `port_name` has been handled.
     #[cfg(test)]
     fn wait_idle(&self, _port_name: &str) {}
-    /// Drop the cached writer for `port_name`. Called by `set_active_port`
+    /// Drop the cached writer for `port_name`. Called by `set_active_ports`
     /// (lighting_mode/transition.rs) when the active port switches to a different one,
     /// so the abandoned port's OS handle is released instead of staying open
     /// until the app quits. Never called for a same-port overwrite — that
@@ -581,7 +581,7 @@ impl LedOutputBridge {
 
     /// Drop the cached port handle for `port_name`. `SerialSink::stop` still
     /// never calls this on a same-port transition — see the rationale
-    /// comment there — but `set_active_port` (lighting_mode/transition.rs) calls it
+    /// comment there — but `set_active_ports` (lighting_mode/transition.rs) calls it
     /// when the active port switches to a different one, and a failed write
     /// still drops its dead handle on the next `SerialLedPacketSender::send`.
     pub fn disconnect_session(&self, port_name: &str) {
