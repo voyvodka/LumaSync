@@ -17,7 +17,7 @@ vi.mock("../windowVisibility", () => ({
 }));
 
 vi.mock("@/features/i18n/i18n", () => ({
-  i18next: { t: (key: string) => key },
+  i18next: { t: (key: string, options?: { output?: string }) => (options?.output ? `${key}[${options.output}]` : key) },
 }));
 
 const { TRAY_FAILURE_COALESCE_MS, useTrayFailureNotification } = await import("../useTrayFailureNotification");
@@ -93,6 +93,21 @@ describe("useTrayFailureNotification", () => {
     view.rerender({ last: outcome(3, "OUTPUTS_APPLIED", {}) });
     view.rerender({ last: outcome(4, "OUTPUTS_CALIBRATION_REQUIRED", {}) });
     expect(showNotificationMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("calls the local output WLED when a WLED device drives it", () => {
+    const view = renderHook(({ last }: Props) => useTrayFailureNotification(last, "wled"), {
+      initialProps: { last: undefined } as Props,
+    });
+    view.rerender({ last: null });
+
+    view.rerender({ last: outcome(1, "OUTPUTS_APPLIED_PARTIAL", { hueLeftOut: "unreachable" }) });
+
+    expect(showNotificationMock).toHaveBeenCalledWith({
+      title: "tray:outcomeTitle",
+      body: "shell:notices.messages.hueLeftOut.unreachable[common:hotplug.wledLabel]",
+      kind: "warn",
+    });
   });
 
   it("leaves a visible window's notice to say it", () => {

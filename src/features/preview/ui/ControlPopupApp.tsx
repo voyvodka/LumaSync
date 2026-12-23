@@ -146,7 +146,8 @@ export function ControlPopupApp() {
           } else if (!isOutputsApplied(result)) {
             // Said here, in the main window's words: a choice that changed
             // nothing used to change nothing on screen either.
-            const failure = choiceFailureMessage(result, t);
+            // This window may not read the output registry, so it cannot name a WLED device.
+            const failure = choiceFailureMessage(result, t, null);
             if (failure !== null) {
               setRunError(failure);
               console.warn(

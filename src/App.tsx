@@ -481,7 +481,7 @@ function Shell() {
     status: { mode: lightingMode.kind, outputs: trayOutputs },
     lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
   });
-  useTrayFailureNotification(mode.lastOutcome);
+  useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
   const ambilightDisabled = isModeKindDisabled(LIGHTING_MODE_KIND.AMBILIGHT);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
   const keybindHandlers: KeybindHandlers = {

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { TFunction } from "i18next";
 
+import type { LocalSink } from "@/features/device/localSink";
 import { i18next } from "@/features/i18n/i18n";
 import { showNotification } from "@/features/platform/platformApi";
 import {
@@ -22,7 +23,10 @@ export const TRAY_FAILURE_COALESCE_MS = 60_000;
  * window's notice is enough, and a choice that ran needs no word at all.
  * Main window only — `isWindowVisible` reads the main window.
  */
-export function useTrayFailureNotification(lastOutcome: LightingOutcome | null | undefined): void {
+export function useTrayFailureNotification(
+  lastOutcome: LightingOutcome | null | undefined,
+  localTransport: LocalSink["transport"] | null = null,
+): void {
   const handledRef = useRef<number | null>(null);
   const lastToastRef = useRef<{ message: string; at: number } | null>(null);
 
@@ -40,7 +44,7 @@ export function useTrayFailureNotification(lastOutcome: LightingOutcome | null |
     if (lastOutcome.origin !== LIGHTING_ORIGIN.TRAY) return;
 
     const t = i18next.t.bind(i18next) as TFunction;
-    const message = choiceFailureMessage(lastOutcome, t);
+    const message = choiceFailureMessage(lastOutcome, t, localTransport);
     if (message === null) {
       lastToastRef.current = null;
       return;
@@ -61,5 +65,5 @@ export function useTrayFailureNotification(lastOutcome: LightingOutcome | null |
       .catch((error: unknown) => {
         console.error("[LumaSync] the tray failure notification failed:", error);
       });
-  }, [lastOutcome]);
+  }, [lastOutcome, localTransport]);
 }
