@@ -287,7 +287,7 @@ restore, needed a baseline of what had been connected before it looked, and did 
 window was there.
 
 **A saved port refused at launch leaves this session only.** `PORT_UNSUPPORTED` (off the allowlist) and
-`PORT_NOT_FOUND` on a port that is listed (another app holds it, on Windows) will not pass by
+`CONNECT_IO_ERROR` (another app holds the port; `device-output.md`) will not pass by
 themselves, and with `usb` still selected every mode start was refused `DEVICE_NOT_CONNECTED`. Once
 every launch attempt has answered, with one refused and nothing connected, `refuse_local_output` takes
 `usb` out, puts a paired Hue in its place, and runs the launch restore that was waiting on what is

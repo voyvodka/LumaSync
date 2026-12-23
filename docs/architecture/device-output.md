@@ -218,6 +218,15 @@ lock: a forget takes the wish away first (`wled_restore_dropped`), so an answer 
 binds nothing. A refused serial port waits for this device's first answer, not for the half minute,
 before the launch falls back to Hue.
 
+**A port another program holds is not a missing port.** serialport answers `NoDevice` for both:
+Windows' "access denied", `EBUSY` and a failed `flock` read the same as a port that is gone.
+`connect_error_code` asks the listing again after such a refusal. A port still on it is
+`CONNECT_IO_ERROR`, which the strip's page shows as "Busy" with Try again and "Another app may be using
+the port"; only one that has left it is `PORT_NOT_FOUND`, which the page shows as "Unplugged" with
+nothing to press, since a strip that is out comes back by itself. A held port gives no such sign when
+the other program lets go of it, so the retry is the user's. Both were `PORT_NOT_FOUND` once, and a
+strip refused at launch read "Unplugged" until its cable was pulled.
+
 **`CONNECT_REPLUG_REQUIRED`.** The macOS CH340 driver can wedge — after the app is killed
 mid-stream, or after rapid open/close — and then refuses every open's termios setup with EINVAL
 until the cable is re-plugged. serialport keeps no errno, only nix's fixed description, so

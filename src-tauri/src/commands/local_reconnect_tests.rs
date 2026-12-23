@@ -396,6 +396,11 @@ fn a_refused_port_with_no_hue_to_stand_in_leaves_the_lights_off() {
     assert!(shown(&rig).selected_targets.is_empty());
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
     assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
+    // Not "unplugged", which the page takes for a strip that comes back by itself.
+    assert_eq!(
+        registry(&rig)["outputs"][0]["status"]["code"],
+        json!("CONNECT_IO_ERROR")
+    );
 
     // Fixed, and connected by the user: the output comes back by itself, still saved as it was.
     let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();

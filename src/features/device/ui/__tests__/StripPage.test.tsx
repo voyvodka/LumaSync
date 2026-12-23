@@ -275,6 +275,8 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(screen.getByTestId("strip-connect-error")).toHaveTextContent(
       "device:healthCheck.serialHealthCodes.CONNECT_IO_ERROR.label",
     );
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.busy");
+    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
   });
 
   it("a strip let go of is not a failure", async () => {

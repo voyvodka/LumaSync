@@ -36,9 +36,9 @@ const TRANSIENT: &[&str] = &[
     "CONNECT_FAILED",
 ];
 
-/// The saved port is there and is no strip this session: off the allowlist, or taken by another app,
-/// which Windows reports as a port that does not exist.
-const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND"];
+/// The saved port is there and is no strip this session: off the allowlist, or it would not open,
+/// most often because another app holds it.
+const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND", "CONNECT_IO_ERROR"];
 
 /// A WLED controller on the strip's own supply can take this long to join the network after a power
 /// cut, or after the PC and the room are switched on together. As long as the launch waits for a strip.

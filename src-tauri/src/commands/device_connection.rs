@@ -608,7 +608,7 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
         Err(error) => ConnectOutcome::Failed {
             status: failed_connect_status(
                 &port_name,
-                connect_error_code(&error),
+                connect_error_code(io, &port_name, &error),
                 "Serial port connection attempt failed.",
                 Some(error.to_string()),
             ),
@@ -822,7 +822,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             steps.push(HealthStepResult {
                 step: "CONNECT_AND_VERIFY".to_string(),
                 pass: false,
-                code: connect_error_code(&error).to_string(),
+                code: connect_error_code(io, &port_name, &error).to_string(),
                 message: "Could not open serial port for health check.".to_string(),
                 details: Some(error.to_string()),
             });
@@ -939,7 +939,17 @@ fn is_macos_tty_path(name: &str) -> bool {
     }
 }
 
-fn connect_error_code(error: &serialport::Error) -> &'static str {
+/// serialport answers `NoDevice` both for a port that is gone and for one another program holds
+/// (Windows' "access denied", `EBUSY`, a failed `flock`); the listing tells them apart.
+fn connect_error_code(
+    io: &dyn SerialPortIo,
+    port_name: &str,
+    error: &serialport::Error,
+) -> &'static str {
+    let still_listed = || {
+        io.available_ports()
+            .map_or(true, |ports| ports.iter().any(|p| p.port_name == port_name))
+    };
     match error.kind() {
         // The macOS CH340 driver can wedge — after the app was killed mid-stream, or after rapid
         // open/close — and then refuses every open's termios setup with EINVAL until the cable is
@@ -947,6 +957,7 @@ fn connect_error_code(error: &serialport::Error) -> &'static str {
         serialport::ErrorKind::Unknown if error.description == "Invalid argument" => {
             "CONNECT_REPLUG_REQUIRED"
         }
+        serialport::ErrorKind::NoDevice if still_listed() => "CONNECT_IO_ERROR",
         serialport::ErrorKind::NoDevice => "PORT_NOT_FOUND",
         serialport::ErrorKind::InvalidInput => "CONNECT_INVALID_INPUT",
         serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {
@@ -1409,13 +1420,12 @@ mod tests {
 
     #[test]
     fn a_port_the_system_refuses_asks_for_a_replug() {
-        let wedged = serialport::Error::new(serialport::ErrorKind::Unknown, "Invalid argument");
-        assert_eq!(
-            super::connect_error_code(&wedged),
-            "CONNECT_REPLUG_REQUIRED"
-        );
-        let other = serialport::Error::new(serialport::ErrorKind::Unknown, "Something else");
-        assert_eq!(super::connect_error_code(&other), "CONNECT_FAILED");
+        let code = |description| {
+            let error = serialport::Error::new(serialport::ErrorKind::Unknown, description);
+            super::connect_error_code(&OnePort { reply: Vec::new() }, PORT, &error)
+        };
+        assert_eq!(code("Invalid argument"), "CONNECT_REPLUG_REQUIRED");
+        assert_eq!(code("Something else"), "CONNECT_FAILED");
     }
 
     // ---------------------------------------------------------------------------
@@ -1761,6 +1771,63 @@ mod tests {
 
         fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
             Ok(Box::new(UnpluggedPort))
+        }
+    }
+
+    /// A listed port whose open answers what serialport says of a port that is gone and of one
+    /// another program holds. `vanishes`: it leaves the listing as it is opened.
+    struct RefusedPort {
+        vanishes: bool,
+        opened: std::sync::atomic::AtomicBool,
+    }
+
+    impl RefusedPort {
+        fn new(vanishes: bool) -> Self {
+            Self {
+                vanishes,
+                opened: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+    }
+
+    impl SerialPortIo for RefusedPort {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            if self.vanishes && self.opened.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            self.opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(serialport::Error::new(
+                serialport::ErrorKind::NoDevice,
+                "Access is denied.",
+            ))
+        }
+    }
+
+    #[test]
+    fn a_port_another_program_holds_is_not_called_missing() {
+        for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
+            let outcome =
+                super::connect_serial_port_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let super::ConnectOutcome::Failed { status, admitted } = outcome else {
+                panic!("the open was refused");
+            };
+            assert!(admitted);
+            assert_eq!(status.status.code, code, "connect, vanishes={vanishes}");
+            let details = status.status.details.expect("the reason is carried");
+            assert!(details.contains("Access is denied."), "got {details}");
+
+            let check =
+                run_serial_health_check_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let step = check.steps.last().expect("a step");
+            assert_eq!(
+                (step.step.as_str(), step.code.as_str()),
+                ("CONNECT_AND_VERIFY", code),
+                "check, vanishes={vanishes}"
+            );
         }
     }
 
