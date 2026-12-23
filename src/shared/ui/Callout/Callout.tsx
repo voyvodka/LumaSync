@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
+import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import styles from "./Callout.module.css";
 
 export type CalloutTone = "error" | "warning" | "info" | "ok";
@@ -17,6 +18,8 @@ export interface CalloutAction {
   label: string;
   onClick: () => void;
   pending?: boolean;
+  /** Said while it is pending; the link keeps the wider label's width. */
+  pendingLabel?: string;
   testId?: string;
 }
 
@@ -58,7 +61,11 @@ export function Callout({ tone, children, action, announce = true, className, te
           aria-busy={action.pending || undefined}
           data-testid={action.testId}
         >
-          {action.label}
+          {action.pendingLabel === undefined ? (
+            action.label
+          ) : (
+            <StateSwap fit state={action.pending ? "busy" : "idle"} faces={{ idle: action.label, busy: action.pendingLabel }} />
+          )}
         </button>
       )}
     </div>

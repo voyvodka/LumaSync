@@ -78,7 +78,8 @@ export function HueAreaNote({ hue, noteRef }: { hue: PaletteHueArea; noteRef: Re
       action={
         hue.onRefresh
           ? {
-              label: refreshing ? t("roomMap:hueZones.areaState.refreshing") : t("roomMap:hueZones.areaState.refresh"),
+              label: t("roomMap:hueZones.areaState.refresh"),
+              pendingLabel: t("roomMap:hueZones.areaState.refreshing"),
               onClick: hue.onRefresh,
               pending: refreshing,
             }

@@ -34,6 +34,7 @@ import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconClose, IconEye, IconEyeOff, IconMinus } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
+import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import {
   closePreview,
   setPreviewPopupHidden,
@@ -232,7 +233,7 @@ export function ControlPopupApp() {
         <IconButton
           className={styles.headerButton}
           label={twinLabel}
-          icon={twinHidden || twinHeld ? <IconEyeOff /> : <IconEye />}
+          icon={<StateSwap fit state={twinHidden || twinHeld ? "off" : "on"} faces={{ on: <IconEye />, off: <IconEyeOff /> }} />}
           onClick={handleTwin}
           data-testid="popup-twin"
         />
