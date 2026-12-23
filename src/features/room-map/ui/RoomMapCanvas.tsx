@@ -250,10 +250,8 @@ const ImageLayerView = memo(function ImageLayerView({
         onPointerCancel={cancelGesture}
         onWheel={handleWheel}
       />
-      {/* Resize corner handles — same style as Furniture/TV ResizeHandle.
-          The outer div is a 32x32 transparent hit zone (a11y tap-target);
-          the inner span renders the visible 8x8 handle centered on the
-          parent corner. */}
+      {/* The image's corner handles: a 32x32 transparent hit zone around an 8x8 mark centred
+          on the corner. */}
       {selected && canDrag && naturalSize && cornerKeys.map((key) => (
         <div
           key={key}
