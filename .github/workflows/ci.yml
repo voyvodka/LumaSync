@@ -37,10 +37,9 @@ jobs:
   verify:
     name: Build and Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Windows needs ~30 min on a cold cache (vendored openssl + aws-lc-rs), and the
-    # cache save that follows was being cut off mid-write at the old 30. Raised
-    # again for the launch smoke test, which relinks the app under a second cfg.
-    timeout-minutes: 55
+    # The slowest cold run was 21 min (Windows, vendored openssl, cache save
+    # included). One slow apt mirror took Linux to 38, and that run was green.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +238,8 @@ jobs:
   e2e-macos:
     name: E2E (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 40
+    # 11 min on a cold cache.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout

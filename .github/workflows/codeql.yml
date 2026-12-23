@@ -26,8 +26,8 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     # Rust extraction resolves the whole dependency graph through rust-analyzer,
-    # which is the slow leg; the other two finish well inside ten minutes.
-    timeout-minutes: 45
+    # which is the slow leg, at 11-15 min; the other two take under three.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
