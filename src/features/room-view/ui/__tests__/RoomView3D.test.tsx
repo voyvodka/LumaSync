@@ -574,6 +574,26 @@ describe("RoomView3D", () => {
     unmount();
   });
 
+  it("shows a house light held at another height as a box, without building the room, and puts it back", async () => {
+    const structures = [{ id: "dining", kind: "light" as const, x: 2, y: 2, fixture: "pendant" as const }];
+    const dropRef: { current: RoomDropTarget | null } = { current: null };
+    const { unmount } = render(<RoomView3D config={{ ...DEFAULT_ROOM_MAP, structures }} label="Room" dropRef={dropRef} onFail={() => {}} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    const hidden = builds.scene!.getObjectsByProperty("type", "LineSegments").filter((box) => !box.visible);
+    const built = builds.count;
+    dropRef.current!.raiseLight("decor-dining", 0);
+    const box = hidden.find((one) => one.visible)!;
+    const from = box.position.y;
+    dropRef.current!.raiseLight("decor-dining", -0.5);
+    expect(box.position.y).toBeCloseTo(from - 0.5);
+    expect(builds.count).toBe(built);
+    dropRef.current!.raiseLight("decor-dining", null);
+    expect(box.visible).toBe(false);
+    unmount();
+  });
+
   describe("what stands beside the selection", () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
