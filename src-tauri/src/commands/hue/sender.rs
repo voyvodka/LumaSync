@@ -51,6 +51,9 @@ pub(crate) use http_fallback::spawn_hue_http_sender;
 mod test_support;
 
 #[cfg(test)]
+mod builder_tests;
+
+#[cfg(test)]
 mod channels_tests;
 
 #[cfg(test)]
