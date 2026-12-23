@@ -276,7 +276,12 @@ captured frame. Now the frame and the output steps are separate:
   words in the log). `latest` then returns the error, and `wait_newer` reports no frame but still
   waits its time out, so the loop keeps its pace; the worker reads the failed source twice a second
   (`FAILED_CAPTURE_INTERVAL`) to keep the error recent, and the outputs go on with the last frame.
-  Nothing restarts the capture. A healthy one pays a few atomic loads: no lock, allocation or log.
+  Nothing restarts the capture by itself: a settings refresh, a retune and an output choice all keep
+  the dead worker. The user's own repeat does — the running mode chosen again on any surface, or the
+  captured display picked again — as it does for a worker that stopped on a panic
+  (`ApplyRequest::restart_dead_worker`, `LightingWorkerRuntime::dead`). The main window sends that
+  press only while the pushed health says the lights stalled; a press on a mode that runs is no
+  choice. A healthy capture pays a few atomic loads: no lock, allocation or log.
   Whether Windows raises `Closed` for an unplugged monitor is unverified on hardware, and so is the
   macOS stop.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene

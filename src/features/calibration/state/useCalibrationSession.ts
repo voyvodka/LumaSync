@@ -458,6 +458,8 @@ export function useCalibrationSession({
     // lands on the display the switch was already heading for. Mid-toggle the
     // same: a start opens the overlay on the display selected when it began.
     if (previewToggleRunningRef.current || displayTargetRef.current.getSnapshot().isSwitching) return;
+    // The captured display again: saved all the same, which is how a capture that died starts over.
+    const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
     const selected = displayTargetRef.current.selectDisplay(display.id);
     setDisplayTarget(selected);
     // The save is what moves a running capture: Rust re-applies the mode
@@ -465,6 +467,7 @@ export function useCalibrationSession({
     void shellStore.save({ selectedDisplayId: display.id }).catch((error) => {
       console.error("[LumaSync] LED Setup could not save the capture display:", error);
     });
+    if (again) return;
 
     // An untouched automatic split follows the display it was made for.
     if (!hasSavedLayout && !editorState.isDirty && editorState.current.totalLeds > 0) {

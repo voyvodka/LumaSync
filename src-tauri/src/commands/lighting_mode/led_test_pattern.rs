@@ -85,6 +85,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 strips: strips.clone(),
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
+                restart_dead_worker: false,
                 test_pattern,
                 preview_scene: false,
                 latency_sink: None,

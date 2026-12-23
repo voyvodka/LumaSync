@@ -115,6 +115,9 @@ pub fn note_settings_saved<'k, R: Runtime>(
     if read.is_empty() {
         return;
     }
+    if read.contains(&"selectedDisplayId") {
+        state.outputs.display_chosen.store(true, Ordering::SeqCst);
+    }
     for key in &read {
         let named = match *key {
             "ledCalibration" => continue,
@@ -265,6 +268,17 @@ pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
         match apply_outputs_with(&app, tray_request(item)).await {
             Ok(result) => info!("[outputs] tray {item:?}: {}", result.status.code),
             Err(error) => warn!("[outputs] tray {item:?} failed: {error}"),
+        }
+    });
+}
+
+/// The running mode's own item: no choice, as its button in the main window is none, unless the
+/// mode's worker is dead and this is how it is started again.
+pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if blocking(&app, worker_dead).await.unwrap_or(false) {
+            run_tray_lighting(&app, item);
         }
     });
 }

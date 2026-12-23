@@ -223,6 +223,9 @@ pub(super) struct ApplyRequest {
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
     /// settings.
     pub(super) waive_hue_gate: bool,
+    /// The user chose the running mode or its display again: a worker that is dead starts afresh,
+    /// where every other apply keeps it. Nothing restarts one by itself.
+    pub(super) restart_dead_worker: bool,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
     pub(super) preview_scene: bool,
@@ -243,6 +246,7 @@ impl ApplyRequest {
             strips: StripSet::default(),
             hue_output: None,
             waive_hue_gate: false,
+            restart_dead_worker: false,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,
@@ -310,6 +314,7 @@ fn apply_mode_change_inner(
         strips,
         hue_output,
         waive_hue_gate,
+        restart_dead_worker,
         test_pattern,
         preview_scene,
         latency_sink,
@@ -457,7 +462,10 @@ fn apply_mode_change_inner(
     );
     if worker_kind
         && worker_identity(&normalized_next) == worker_identity(&owner.active_mode)
-        && owner.worker.is_some()
+        && owner
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !(restart_dead_worker && worker.dead()))
         && next_usb_plan.as_ref() == owner.strips.mode_plan()
         && next_extras.iter().eq(owner.strips.asked_beside())
         && preview_retune
@@ -905,7 +913,7 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     let hue_output = app
         .state::<crate::commands::hue::state_store::HueRuntimeStateStore>()
         .output_live();
-    let result = apply_config_blocking(app, payload, hue_output, false)?;
+    let result = apply_config_blocking(app, payload, hue_output, false, false)?;
     snapshot::publish_running(app, &result.mode);
     Ok(result)
 }
@@ -920,6 +928,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     mut payload: LightingModeConfig,
     hue_output: Arc<HueOutputLive>,
     waive_hue_gate: bool,
+    restart_dead_worker: bool,
 ) -> Result<LightingModeCommandResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     let local_outputs = app.state::<LocalOutputRegistry>();
@@ -965,6 +974,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             strips,
             hue_output: Some(hue_output),
             waive_hue_gate,
+            restart_dead_worker,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,

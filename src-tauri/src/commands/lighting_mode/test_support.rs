@@ -719,6 +719,15 @@ impl Rig {
         self.capture_failure.lock().unwrap().clone_from(&reason);
     }
 
+    /// Every worker start from here on captures from what `open` hands out.
+    pub(super) fn capture_from(
+        &self,
+        open: impl Fn() -> Box<dyn AmbilightFrameSource> + Send + Sync + 'static,
+    ) {
+        self.state().lock_owner_recovered().frame_source_factory =
+            Arc::new(move |_request| Ok(open()));
+    }
+
     pub(crate) fn running(&self) -> super::LightingModeConfig {
         self.state()
             .runtime

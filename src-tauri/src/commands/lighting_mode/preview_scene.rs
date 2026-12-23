@@ -144,6 +144,7 @@ pub fn start_scene_lighting<R: Runtime>(
                 strips,
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
+                restart_dead_worker: false,
                 test_pattern: None,
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),

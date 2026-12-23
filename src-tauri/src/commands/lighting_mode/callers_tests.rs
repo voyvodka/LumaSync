@@ -2,19 +2,21 @@
 //! the tray, the settings refresh that replaced the per-panel re-dispatches,
 //! and the coded refusals for a request or a config nothing should run.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
 use super::outputs::{
-    apply_outputs_with, note_settings_saved, refresh_running_with, tray_mode_items, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin, TrayLighting,
-    SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, note_settings_saved, refresh_running_with, rerun_tray_lighting,
+    tray_mode_items, tray_request, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
+    TrayLighting, SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::snapshot::OutputTarget::{self, Hue, Usb};
-use super::test_support::{Rig, RigSetup};
+use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
+use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
@@ -1134,4 +1136,132 @@ fn a_saved_sunrise_the_tray_brings_back_starts_over() {
         "{chosen:?}"
     );
     assert!(running_start(&chosen) >= before);
+}
+
+// -----------------------------------------------------------------------
+// A dead capture or worker, and the choice that starts it again
+// -----------------------------------------------------------------------
+
+/// Ambilight running on a pushed capture, with the slot of every capture opened since.
+fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
+    let rig = Rig::new(RigSetup::default());
+    let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
+    let slots = Arc::clone(&opened);
+    rig.capture_from(move || {
+        let source = PushSource::holding(CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]));
+        slots.lock().unwrap().push(Arc::clone(&source.slot));
+        Box::new(source)
+    });
+    running(&rig, ambilight(), &["usb"]);
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    (rig, opened)
+}
+
+fn again(origin: LightingOrigin) -> ApplyOutputsRequest {
+    request(origin, Some(kind_only(LightingModeKind::Ambilight)), None)
+}
+
+fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
+    let opened = opened.lock().unwrap();
+    opened
+        .last()
+        .unwrap()
+        .fail(AmbilightCaptureError::FrameUnavailable);
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_capture_that_died() {
+    let (rig, opened) = running_on_pushed_capture();
+    apply(&rig, again(LightingOrigin::Popup));
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    for (restarts, origin) in [(1, LightingOrigin::User), (2, LightingOrigin::Popup)] {
+        fail_last(&opened);
+        let chosen = apply(&rig, again(origin));
+        assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+        assert_eq!(opened.lock().unwrap().len(), 1 + restarts);
+        assert!(!rig.state().worker_dead());
+    }
+}
+
+#[test]
+fn a_dead_capture_is_restarted_by_nothing_but_the_users_choice() {
+    let (rig, opened) = running_on_pushed_capture();
+    fail_last(&opened);
+
+    // A setting saved, an output re-chosen, a nudge: none of them asks for the mode again.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    apply(&rig, request(LightingOrigin::User, None, Some(&["usb"])));
+    block_on(super::tuning::retune_lighting(
+        rig.handle(),
+        super::tuning::LightingTuning {
+            ambilight: ambilight().ambilight,
+            ..Default::default()
+        },
+    ))
+    .expect("retunes");
+
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    assert!(rig.state().worker_dead());
+}
+
+#[test]
+fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
+    let (rig, opened) = running_on_pushed_capture();
+    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
+    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE + Duration::from_millis(200));
+    assert_eq!(
+        opened.lock().unwrap().len(),
+        1,
+        "a live capture was reopened"
+    );
+
+    fail_last(&opened);
+    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
+    wait_until("the capture was not reopened", || {
+        opened.lock().unwrap().len() == 2
+    });
+}
+
+#[test]
+fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
+    let (rig, opened) = running_on_pushed_capture();
+    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.state().snapshot.read().last_outcome.unwrap().origin == LightingOrigin::User);
+
+    fail_last(&opened);
+    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    wait_until("the capture was not reopened", || {
+        opened.lock().unwrap().len() == 2
+    });
+}
+
+#[test]
+fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
+    let rig = Rig::new(RigSetup::default());
+    rig.capture_from(|| {
+        Box::new(ServesOnce::new(
+            CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
+            || panic!("frame source broke mid-run"),
+        ))
+    });
+    running(&rig, ambilight(), &["usb"]);
+    wait_until("the worker did not stop", || rig.state().worker_dead());
+    rig.capture_from(|| {
+        Box::new(PushSource::holding(CapturedFrame::new(
+            2,
+            2,
+            vec![[10, 20, 30]; 4],
+        )))
+    });
+
+    let chosen = apply(&rig, again(LightingOrigin::User));
+
+    assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+    assert!(!rig.state().worker_dead());
 }

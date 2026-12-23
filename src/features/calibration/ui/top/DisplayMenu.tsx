@@ -92,7 +92,7 @@ export function DisplayMenu({ displays, selectedId, busy, onSelect }: DisplayMen
           const d = displays[i];
           setOpen(false);
           buttonRef.current?.focus();
-          if (d && !busy && d.id !== selected.id) onSelect(d);
+          if (d && !busy) onSelect(d);
         }}
       />
     </>

@@ -104,6 +104,11 @@ export function useRuntimeHealth<S>(
   return useStoreSelector(store, selector, isEqual);
 }
 
+/** The health as last pushed, for a handler that asks at the press. */
+export function readRuntimeHealth(): RuntimeHealth {
+  return store.get();
+}
+
 /** Test-only: drop the listener and the held value. */
 export function __resetRuntimeHealthForTests(): void {
   unlisten?.();
