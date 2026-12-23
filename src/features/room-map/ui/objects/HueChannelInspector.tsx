@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FIXTURE_ORDER, type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
@@ -16,6 +15,7 @@ import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../mode
 import { hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, setHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
 import { getZoneColor } from "../../model/zoneColor";
+import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
 import { DockPicker } from "../dock/DockPicker";
 import { DockSlider } from "../dock/DockSlider";
@@ -112,9 +112,27 @@ export function HueChannelInspector({
   const { t } = useTranslation();
   const locked = !!channel.locked;
 
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   // A drag across a field rebuilt the 3D room each step, as the zone card's did: it is held instead.
-  const [dragged, setDragged] = useState<{ x: number; y: number; z: number } | null>(null);
-  const at = dragged ?? { x: world.x, y: world.y, z: worldZ };
+  const drag = useHeldEdit<{ x: number; y: number; z: number }>({
+    preview: (next) => {
+      if (!next) return onPreview?.(null) ?? false;
+      const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
+      return onPreview?.(next.z === worldZ ? moved : setHueChannelWorldZ(moved, zones, next.z)) ?? false;
+    },
+    same: (held) => same(held.x, world.x) && same(held.y, world.y) && same(held.z, worldZ),
+    commit: (held) => {
+      if (!same(held.x, world.x) || !same(held.y, world.y)) onMove(held.x, held.y);
+      if (!same(held.z, worldZ)) onHeightChange(held.z);
+    },
+  });
+  // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
+  const turn = useHeldEdit<{ facing: number | undefined }>({
+    preview: (next) => onPreview?.(next && { ...channel, facing: next.facing }) ?? false,
+    same: (held) => held.facing === resolveHueFacing(channel),
+    commit: (held) => onUpdate?.(held),
+  });
+  const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
   const minZ = heightRange?.min ?? -1;
   const maxZ = heightRange?.max ?? 1;
   const limitingZone = heightRange?.zone && (minZ > -1 || maxZ < 1) ? heightRange.zone : null;
@@ -124,39 +142,15 @@ export function HueChannelInspector({
   const heightMetres = (z: number) => hueToMetres(z, roomHeightMeters).toFixed(2);
   // Metres on the plan, as every other object's position reads; the cube's [-1, 1] stays inside.
   const plan = hueToPlanMetres(at, roomWidthMeters, roomDepthMeters);
-  const hold = (next: { x: number; y: number; z: number }) => {
-    const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
-    if (!onPreview?.(next.z === worldZ ? moved : setHueChannelWorldZ(moved, zones, next.z))) return false;
-    setDragged(next);
-    return true;
-  };
   const moveTo = (x: number, y: number, held = false) => {
     const next = planMetresToHue(x, y, roomWidthMeters, roomDepthMeters);
-    if (!held || !hold({ ...at, x: next.x, y: next.y })) onMove(next.x, next.y);
+    if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) onMove(next.x, next.y);
   };
-  // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
-  const [heldFacing, setHeldFacing] = useState<{ value: number | undefined } | null>(null);
   const turnTo = (facing: number | undefined, held = false) => {
-    if (held && onPreview?.({ ...channel, facing })) return setHeldFacing({ value: facing });
-    onUpdate?.({ facing });
-  };
-  const letGoFacing = () => {
-    if (!heldFacing) return;
-    setHeldFacing(null);
-    if (heldFacing.value === resolveHueFacing(channel)) return void onPreview?.(null);
-    onUpdate?.({ facing: heldFacing.value });
+    if (!held || !turn.hold({ facing })) onUpdate?.({ facing });
   };
   const raiseTo = (z: number) => {
-    if (!hold({ ...at, z })) onHeightChange(z);
-  };
-  // Saved on release, and held until the room is built with it, as a zone is.
-  const letGo = () => {
-    if (!dragged) return;
-    setDragged(null);
-    const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-    if (same(dragged.x, world.x) && same(dragged.y, world.y) && same(dragged.z, worldZ)) return void onPreview?.(null);
-    if (!same(dragged.x, world.x) || !same(dragged.y, world.y)) onMove(dragged.x, dragged.y);
-    if (!same(dragged.z, worldZ)) onHeightChange(dragged.z);
+    if (!drag.hold({ ...at, z })) onHeightChange(z);
   };
 
   const fixture = resolveHueFixture(channel);
@@ -247,7 +241,7 @@ export function HueChannelInspector({
               unit="m"
               disabled={locked}
               onCommit={(x, held) => moveTo(x, plan.y, held)}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
             <DecimalField
               label={t("roomMap:inspector.yLabel")}
@@ -258,7 +252,7 @@ export function HueChannelInspector({
               unit="m"
               disabled={locked}
               onCommit={(y, held) => moveTo(plan.x, y, held)}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
           </FieldRow>
           <DockSlider
@@ -271,7 +265,7 @@ export function HueChannelInspector({
             value={shownZ}
             disabled={locked || maxZ <= minZ}
             onChange={raiseTo}
-            onCommit={letGo}
+            onCommit={drag.release}
             // The raw -1..1 is meaningless read aloud; this is the whole reason the
             // control moved off the Devices strip, so do not drop it.
             ariaValueText={t("roomMap:inspector.hueHeightValueText", {
@@ -319,7 +313,7 @@ export function HueChannelInspector({
                 label={t("roomMap:inspector.hueFacingLabel")}
                 tip={oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
                 prefix={<GlyphRotation />}
-                value={oneSided ? (heldFacing ? heldFacing.value : resolveHueFacing(channel)) : undefined}
+                value={oneSided ? (turn.held ? turn.held.facing : resolveHueFacing(channel)) : undefined}
                 placeholder={oneSided ? String(autoFacing) : "–"}
                 decimals={0}
                 step={15}
@@ -329,7 +323,7 @@ export function HueChannelInspector({
                 unit="°"
                 disabled={locked || !oneSided}
                 onCommit={turnTo}
-                onScrubEnd={letGoFacing}
+                onScrubEnd={turn.release}
               />
             </FieldRow>
           )}

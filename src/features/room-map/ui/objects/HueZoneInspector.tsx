@@ -1,4 +1,4 @@
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
@@ -10,6 +10,7 @@ import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
 import { getZoneColor } from "../../model/zoneColor";
 import { bottomKeptCenterZ, maxZoneEdgeAt, withCubeEdge, zoneBase, zoneEdge } from "../../model/zoneCube";
 import { zoneEdgeBounds } from "../../model/zoneRect";
+import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
 import { ZoneSwatches } from "../dock/DockSwatches";
 import { Actions, Disc, FieldRow, InspectorRows, Mark, NameField, Spacer } from "../dock/InspectorParts";
@@ -58,9 +59,18 @@ export function HueZoneInspector({
   const colour = getZoneColor(zone, zoneIndex);
   const listRef = useRef<HTMLDivElement | null>(null);
   const more = useSideScroll(listRef, channels.map((ch) => ch.channelIndex).join(), undefined);
+  const cube = (next: HueZone) => {
+    const { centerX, centerY, centerZ, scaleX, scaleY, scaleZ } = next;
+    onUpdate({ centerX, centerY, centerZ, scaleX, scaleY, scaleZ });
+  };
   // A drag across a field rebuilt the 3D room each step; it is shown held instead and saved once on release.
-  const [dragged, setDragged] = useState<HueZone | null>(null);
-  const shown = dragged ?? zone;
+  const drag = useHeldEdit<HueZone>({
+    preview: (next) => onPreview?.(next) ?? false,
+    // Within float noise: a base turned back into a centre is rarely the same bits.
+    same: (held) => SHAPE.every((key) => Math.abs(held[key] - zone[key]) < 1e-9),
+    commit: cube,
+  });
+  const shown = drag.held ?? zone;
 
   const widthM = Math.max(0, roomWidthM);
   const depthM = Math.max(0, roomDepthM);
@@ -74,21 +84,8 @@ export function HueZoneInspector({
   const maxEdge = sized ? maxZoneEdgeAt(shown, room) : 0;
   // The base, not the centre: a centre's height named no place in the room.
   const base = sized ? zoneBase(shown, room) : 0;
-  const cube = (next: HueZone) => {
-    const { centerX, centerY, centerZ, scaleX, scaleY, scaleZ } = next;
-    onUpdate({ centerX, centerY, centerZ, scaleX, scaleY, scaleZ });
-  };
   const step = (next: HueZone, held = false) => {
-    if (held && onPreview?.(next)) setDragged(next);
-    else cube(next);
-  };
-  // Saved, it stays held until the room is built with it: putting it back first flashed the old zone.
-  const letGo = () => {
-    if (!dragged) return;
-    setDragged(null);
-    // Within float noise: a base turned back into a centre is rarely the same bits.
-    if (SHAPE.every((key) => Math.abs(dragged[key] - zone[key]) < 1e-9)) onPreview?.(null);
-    else cube(dragged);
+    if (!held || !drag.hold(next)) cube(next);
   };
 
   return (
@@ -127,7 +124,7 @@ export function HueZoneInspector({
                 const next = clamp(m, bounds.min, maxEdge);
                 step(withCubeEdge(shown, next, room, { x: shown.centerX, y: shown.centerY, z: bottomKeptCenterZ(shown, next, room) }), held);
               }}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
             <DecimalField
               label={t("roomMap:inspector.zoneHeightLabel")}
@@ -139,7 +136,7 @@ export function HueZoneInspector({
               disabled={!sized}
               testId="hue-zone-height-input"
               onCommit={(m, held) => step(withCubeEdge(shown, edge, room, { x: shown.centerX, y: shown.centerY, z: ((clamp(m, 0, heightM - edge) + edge / 2) / heightM) * 2 - 1 }), held)}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
           </FieldRow>
           <span className={styles.caption}>{t("roomMap:inspector.hueLightCountLabel")}</span>
