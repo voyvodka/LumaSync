@@ -32,7 +32,7 @@ https://keepachangelog.com/en/1.1.0/
 
 - Hue pairing finishes when you press the bridge button. Hue returns after a dropped connection, a restart or a new address.
 - Hue lights show strong reds, greens and blues correctly, and their positions save to the bridge.
-- WLED devices can be found and connected, return at launch, keep a Solid colour and light past 487 LEDs.
+- WLED devices can be found and connected, return at launch, keep a Solid colour and light strips longer than 487 LEDs.
 - Ambilight ignores black bars on strips too, through subtitles and dark scenes.
 - Unplugging a strip no longer stops Hue, and a strip that connects late at launch lights up.
 - Gamma works on every USB strip, so colours change if you moved a slider earlier.
