@@ -120,7 +120,7 @@ would not open or take its first frame is left out with a warning and the run go
 mode's own strip failing still fails the run. A retune keeps the worker only when the next apply
 would ask for the same strips beside it, in the same order. A strip that was asked for but dropped
 at start therefore stays out through a plain refresh: opening a port that just refused resets its
-board for nothing. Its own reconnect asks again (`ask_again`), as an unplug forgets it was asked
+board for nothing. Its own reconnect asks again (`StripRecords::came_back`), as an unplug forgets it was asked
 for. A strip that connects while the mode already writes another joins it (`output_connected`,
 `TxKind::StripJoin`): the turn re-applies the running mode when the strips it drives are not the
 ones an apply would drive now, so the ones that stay keep their sessions, and a connect that adds
