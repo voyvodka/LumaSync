@@ -208,7 +208,10 @@
     color: var(--lm-ink-dim);
     cursor: not-allowed;
   }
-  .main { min-width: 128px; padding: 0 10px; }
+  .main { min-width: 128px; padding: 0 8px; }
+  .word { display: grid; justify-items: start; }
+  .word > * { grid-area: 1 / 1; }
+  .word > [aria-hidden] { visibility: hidden; }
   .more { min-width: 74px; }
   .accent {
     background: color-mix(in srgb, var(--lm-amber) 16%, transparent);

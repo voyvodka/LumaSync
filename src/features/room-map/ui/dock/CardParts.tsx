@@ -180,7 +180,7 @@ export function Cell({ field, width, compact = false, tip = false }: { field: Fi
 }
 
 /** Who it is, on the cells' own two lines: how it stands over its name, which is pressed to rename. */
-export function Identity({ card, first = true }: { card: Pick<Card, "mark" | "name" | "onRename" | "status" | "roomy">; first?: boolean }) {
+export function Identity({ card }: { card: Pick<Card, "mark" | "name" | "onRename" | "status" | "roomy"> }) {
   const { t } = useTranslation();
   const { status } = card;
   return (
@@ -196,7 +196,7 @@ export function Identity({ card, first = true }: { card: Pick<Card, "mark" | "na
         </span>
         {card.onRename ? (
           <span className={styles.name}>
-            <NameField value={card.name} label={t("roomMap:inspector.furnitureNameLabel")} first={first} onCommit={card.onRename} />
+            <NameField value={card.name} label={t("roomMap:inspector.furnitureNameLabel")} first onCommit={card.onRename} />
           </span>
         ) : (
           <span className={styles.nameFixed} title={card.name} data-testid="dock-card-name">
@@ -231,7 +231,10 @@ export function MainButton({ main }: { main: Main }) {
         onClick={main.disabled ? undefined : press}
       >
         {main.icon}
-        {main.label}
+        <span className={styles.word}>
+          <span>{main.label}</span>
+          {main.otherLabel && <span aria-hidden="true">{main.otherLabel}</span>}
+        </span>
         {list && (
           <span className={cx(styles.chevron, open && styles.chevronOpen)}>
             <IconChevronUp />

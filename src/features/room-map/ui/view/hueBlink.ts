@@ -53,8 +53,10 @@ export function hueBlink(
 }
 
 export function blinkMain(blink: Blink, t: TFunction, icon: Main["icon"]): Main {
+  const words = [t("roomMap:view.identify"), t("hue:channelMap.identifying")] as const;
   return {
-    label: blink.busy ? t("hue:channelMap.identifying") : t("roomMap:view.identify"),
+    label: blink.busy ? words[1] : words[0],
+    otherLabel: blink.busy ? words[0] : words[1],
     icon,
     busy: blink.busy,
     disabled: blink.blocked !== null,

@@ -110,6 +110,8 @@ export interface Verb {
 
 export interface Main {
   label: string;
+  /** The other word it shows, whose width it keeps: wider when busy, it pushed a value out of the row. */
+  otherLabel?: string;
   icon?: ReactNode;
   /** Amber only where it is what to do next. */
   accent?: boolean;

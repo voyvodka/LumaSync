@@ -220,165 +220,165 @@ export function RoomDock(props: RoomDockProps) {
 
   return (
     <BesideContext value={{ id: raised, slot: besideSlot, follow: followSpot, onLeave: onFocusEditor }}>
-    {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
-    <DockFrame
-      dockRef={dockRef}
-      contentRef={contentRef}
-      label={t("roomMap:dock.label")}
-      page={group ? "group" : target.kind}
-      onKeyDown={onKeyDown}
-      rail={
-        <div className={styles.rail}>
-          <RailButton
-            ref={objectsRef}
-            label={t("roomMap:dock.objects")}
-            icon={<IconObjects />}
-            open={objectsOpen}
-            controls={objectsOpen ? objectsId : undefined}
-            testId="dock-objects"
-            onClick={() => setObjectsOpen((open) => !open)}
-          />
-          <RailButton
-            ref={roomRef}
-            label={t("roomMap:dock.room")}
-            icon={<IconRoom />}
-            open={roomOpen}
-            lit={confirmReset}
-            controls={roomOpen ? roomId : undefined}
-            testId="dock-room"
-            onClick={() => setRoomOpen((open) => !open)}
-          />
-        </div>
-      }
-      extra={
-        <>
-          <span className="sr-only" role="status" aria-live="polite">
-            {announcement}
-          </span>
+      {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
+      <DockFrame
+        dockRef={dockRef}
+        contentRef={contentRef}
+        label={t("roomMap:dock.label")}
+        page={group ? "group" : target.kind}
+        onKeyDown={onKeyDown}
+        rail={
+          <div className={styles.rail}>
+            <RailButton
+              ref={objectsRef}
+              label={t("roomMap:dock.objects")}
+              icon={<IconObjects />}
+              open={objectsOpen}
+              controls={objectsOpen ? objectsId : undefined}
+              testId="dock-objects"
+              onClick={() => setObjectsOpen((open) => !open)}
+            />
+            <RailButton
+              ref={roomRef}
+              label={t("roomMap:dock.room")}
+              icon={<IconRoom />}
+              open={roomOpen}
+              lit={confirmReset}
+              controls={roomOpen ? roomId : undefined}
+              testId="dock-room"
+              onClick={() => setRoomOpen((open) => !open)}
+            />
+          </div>
+        }
+        extra={
+          <>
+            <span className="sr-only" role="status" aria-live="polite">
+              {announcement}
+            </span>
 
-          <ObjectsPopover
-            open={objectsOpen}
-            onClose={() => setObjectsOpen(false)}
-            anchorRef={objectsRef}
-            id={objectsId}
-            config={config}
-            zones={zones}
-            selectedId={selectedId}
-            activeHueZoneId={activeHueZoneId}
-            onSelect={(objectId, event) =>
-              fromDock(
-                event,
-                () => {
-                  setObjectsOpen(false);
-                  props.onSelect(objectId);
-                },
-                // The object shows over any zone, so dropping the zone changes nothing on screen either.
-                objectId === selectedId,
-              )
-            }
-            onSelectZone={(zoneId, event) =>
-              fromDock(
-                event,
-                () => {
-                  setObjectsOpen(false);
-                  props.onSelectZone(zoneId);
-                },
-                zoneId === activeHueZoneId && selectedId === null,
-              )
-            }
-          />
-          <RoomPanel
-            open={roomOpen}
-            onClose={() => setRoomOpen(false)}
-            anchorRef={roomRef}
-            id={roomId}
-            settings={props.room}
-            onReset={() => {
-              setRoomOpen(false);
-              setConfirmReset(true);
-            }}
-            onTemplates={
-              props.templates &&
-              (() => {
+            <ObjectsPopover
+              open={objectsOpen}
+              onClose={() => setObjectsOpen(false)}
+              anchorRef={objectsRef}
+              id={objectsId}
+              config={config}
+              zones={zones}
+              selectedId={selectedId}
+              activeHueZoneId={activeHueZoneId}
+              onSelect={(objectId, event) =>
+                fromDock(
+                  event,
+                  () => {
+                    setObjectsOpen(false);
+                    props.onSelect(objectId);
+                  },
+                  // The object shows over any zone, so dropping the zone changes nothing on screen either.
+                  objectId === selectedId,
+                )
+              }
+              onSelectZone={(zoneId, event) =>
+                fromDock(
+                  event,
+                  () => {
+                    setObjectsOpen(false);
+                    props.onSelectZone(zoneId);
+                  },
+                  zoneId === activeHueZoneId && selectedId === null,
+                )
+              }
+            />
+            <RoomPanel
+              open={roomOpen}
+              onClose={() => setRoomOpen(false)}
+              anchorRef={roomRef}
+              id={roomId}
+              settings={props.room}
+              onReset={() => {
                 setRoomOpen(false);
-                openTemplates(roomRef.current);
-              })
-            }
-            onAddImage={(event) =>
-              fromDock(event, () => {
-                setRoomOpen(false);
-                // A cancelled picker selects nothing to land on; the rail keeps focus instead.
-                roomRef.current?.focus();
-                add.onAddImage();
-              })
-            }
+                setConfirmReset(true);
+              }}
+              onTemplates={
+                props.templates &&
+                (() => {
+                  setRoomOpen(false);
+                  openTemplates(roomRef.current);
+                })
+              }
+              onAddImage={(event) =>
+                fromDock(event, () => {
+                  setRoomOpen(false);
+                  // A cancelled picker selects nothing to land on; the rail keeps focus instead.
+                  roomRef.current?.focus();
+                  add.onAddImage();
+                })
+              }
+            />
+            <ConfirmPopover
+              open={confirmReset}
+              anchorRef={roomRef}
+              label={t("roomMap:settings.resetMap")}
+              text={t("roomMap:settings.resetMapHint")}
+              confirmLabel={t("roomMap:settings.resetConfirm")}
+              cancelLabel={t("roomMap:settings.resetCancel")}
+              danger
+              testId="room-reset-confirm"
+              confirmTestId="room-reset-confirm-yes"
+              onConfirm={() => {
+                setConfirmReset(false);
+                props.onReset();
+              }}
+              onCancel={() => setConfirmReset(false)}
+            />
+            {props.templates && templatesWanted && (
+              <Suspense fallback={null}>
+                <TemplatesPopover
+                  open={templatesOpen}
+                  onClose={closeTemplates}
+                  anchorRef={templatesAnchor}
+                  id={templatesId}
+                  onPreview={props.templates.onPreview}
+                  onApply={(template, name) => {
+                    setTemplatesOpen(false);
+                    props.templates?.onApply(template);
+                    const said = t("roomMap:templates.applied", { name });
+                    announcing.current = said;
+                    setAnnouncement(said);
+                    setTimeout(() => {
+                      if (announcing.current === said) announcing.current = null;
+                    }, 0);
+                    onFocusEditor();
+                  }}
+                />
+              </Suspense>
+            )}
+          </>
+        }
+      >
+        {target.kind === "empty" ? (
+          <DockPalette
+            hasTv={add.hasTv}
+            onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
+            onAddTv={(event) => fromDock(event, add.onAddTv)}
+            onSelectTv={(event) => fromDock(event, add.onSelectTv)}
+            onAddStrip={(event) => fromDock(event, add.onAddStrip)}
+            onAddZone={(event) => fromDock(event, () => add.onAddZone(event.detail === 0))}
+            onTemplates={props.templates && ((event) => openTemplates(event.currentTarget))}
+            templatesOpen={templatesOpen}
+            templatesId={templatesId}
+            hue={props.hue}
+            drop={add.drop}
           />
-          <ConfirmPopover
-            open={confirmReset}
-            anchorRef={roomRef}
-            label={t("roomMap:settings.resetMap")}
-            text={t("roomMap:settings.resetMapHint")}
-            confirmLabel={t("roomMap:settings.resetConfirm")}
-            cancelLabel={t("roomMap:settings.resetCancel")}
-            danger
-            testId="room-reset-confirm"
-            confirmTestId="room-reset-confirm-yes"
-            onConfirm={() => {
-              setConfirmReset(false);
-              props.onReset();
-            }}
-            onCancel={() => setConfirmReset(false)}
-          />
-          {props.templates && templatesWanted && (
-            <Suspense fallback={null}>
-              <TemplatesPopover
-                open={templatesOpen}
-                onClose={closeTemplates}
-                anchorRef={templatesAnchor}
-                id={templatesId}
-                onPreview={props.templates.onPreview}
-                onApply={(template, name) => {
-                  setTemplatesOpen(false);
-                  props.templates?.onApply(template);
-                  const said = t("roomMap:templates.applied", { name });
-                  announcing.current = said;
-                  setAnnouncement(said);
-                  setTimeout(() => {
-                    if (announcing.current === said) announcing.current = null;
-                  }, 0);
-                  onFocusEditor();
-                }}
-              />
-            </Suspense>
-          )}
-        </>
-      }
-    >
-      {target.kind === "empty" ? (
-        <DockPalette
-          hasTv={add.hasTv}
-          onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
-          onAddTv={(event) => fromDock(event, add.onAddTv)}
-          onSelectTv={(event) => fromDock(event, add.onSelectTv)}
-          onAddStrip={(event) => fromDock(event, add.onAddStrip)}
-          onAddZone={(event) => fromDock(event, () => add.onAddZone(event.detail === 0))}
-          onTemplates={props.templates && ((event) => openTemplates(event.currentTarget))}
-          templatesOpen={templatesOpen}
-          templatesId={templatesId}
-          hue={props.hue}
-          drop={add.drop}
-        />
-      ) : (
-        <DockCard target={target} group={group} source={props}>
-          {(card) => (
-            <>
-              <CardBar card={card} onClose={close} />
-              <Beside card={card} />
-            </>
-          )}
-        </DockCard>
-      )}
-    </DockFrame>
+        ) : (
+          <DockCard target={target} group={group} source={props}>
+            {(card) => (
+              <>
+                <CardBar card={card} onClose={close} />
+                <Beside card={card} />
+              </>
+            )}
+          </DockCard>
+        )}
+      </DockFrame>
     </BesideContext>
   );
 }
