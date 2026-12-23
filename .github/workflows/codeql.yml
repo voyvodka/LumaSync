@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '30 6 * * 1'
 
+# As in ci.yml: only a PR's outdated run is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   actions: read
   contents: read

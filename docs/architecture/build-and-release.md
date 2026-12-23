@@ -238,8 +238,10 @@ must never take one of those four names.
 **CI splits by what actually varies per platform.** `check:all`, `bun run test` and `cargo audit`
 run on Linux only; three OSes would add minutes and no signal. `cargo fmt`, `clippy -D warnings`
 and `cargo test` run on all three and are *not* part of `check:all`, so a green `check:all` on a
-Rust branch can still fail CI on formatting. CI cancels superseded runs; `release.yml` never does,
-because a half-published release is worse than a wasted run.
+Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superseded run and never a
+run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
+together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
+half-published release is worse than a wasted run.
 
 There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
 skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
@@ -301,9 +303,9 @@ it overwrites rather than consulting a product version — which is a separate c
 apply to pull requests into `main`; nothing stops a tag on any commit, including one that never saw
 review. The release job therefore asserts the tagged commit is contained in `main` and was
 introduced by a *merged* pull request. Provenance is checked rather than re-running the required
-contexts against the merge commit: `ci.yml` sets `cancel-in-progress`, so a superseded commit's run
-shows `cancelled` even when its PR was fully green — requiring `success` there would block
-legitimate releases. A merged PR cannot exist without the four required checks having passed, which
+contexts against the merge commit: `main`'s own run can be red for a reason that is not the commit's (a
+new advisory, a registry outage, no free runner) when its PR was fully green — requiring `success`
+there would block legitimate releases. A merged PR cannot exist without the four required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
 semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see

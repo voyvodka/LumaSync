@@ -20,12 +20,11 @@ on:
 env:
   MACOSX_DEPLOYMENT_TARGET: "12.3"
 
-# Cancel superseded runs when a branch is force-pushed or pushed multiple
-# times in quick succession. Saves ~15-20 minutes of duplicate Rust matrix
-# work per redundant push.
+# A new push to a PR cancels the run it replaces. A run on main is never
+# cancelled, nor replaced while it waits: each has a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
