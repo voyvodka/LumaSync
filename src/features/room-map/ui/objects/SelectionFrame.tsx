@@ -38,6 +38,26 @@ export function rotationToward(dx: number, dy: number, free: boolean): number {
   return (((Math.round(raw / step) * step) % 360) + 360) % 360;
 }
 
+const TARGET_PX = 32;
+/** A side this long on screen lets the front handle reach into the piece, clear of the knob. */
+const DEEP_PX = 64;
+
+/**
+ * What the handles' targets depend on, from the frame's size on screen. Every target reaches out from
+ * the frame, so it takes 4 px of the piece; a middle one narrows on a side too short for it beside the
+ * corners. With a knob above, the front handle cannot reach out under it: it goes 24 px into a deep
+ * piece and keeps its 24 px height on a shallow one.
+ */
+export function handleTargets(width: number, height: number, turns: boolean): Record<string, string> {
+  const along = (side: number) => `${Math.min(TARGET_PX, Math.max(0, side - 8))}px`;
+  const front = !turns ? null : height >= DEEP_PX ? { top: -8, height: TARGET_PX } : { top: -12, height: 24 };
+  return {
+    "--mid-x": along(width),
+    "--mid-y": along(height),
+    ...(front ? { "--front-top": `calc(50% + ${front.top}px)`, "--front-bottom": "auto", "--front-h": `${front.height}px` } : {}),
+  };
+}
+
 interface SelectionFrameProps {
   /** The piece's box on the plan, in object-layer pixels, before its rotation. */
   left: number;
@@ -50,8 +70,6 @@ interface SelectionFrameProps {
   editable: boolean;
   /** Which resize handles are drawn. */
   handles?: readonly FrameHandle[];
-  /** 32 px targets reaching out from the frame, for a piece too thin to share them with its body. */
-  outwardTargets?: boolean;
   /** The plan's zoom: the handles keep their size on screen. */
   zoom: number;
   onResizeStart: (handle: FrameHandle) => void;
@@ -80,7 +98,6 @@ export function SelectionFrame({
   label,
   editable,
   handles = FRAME_HANDLES,
-  outwardTargets = false,
   zoom,
   onResizeStart,
   onResizeMove,
@@ -146,7 +163,7 @@ export function SelectionFrame({
     <>
       <div
         ref={frameRef}
-        className={cx(styles.frame, !editable && styles.locked, outwardTargets && styles.outward)}
+        className={cx(styles.frame, !editable && styles.locked)}
         style={{
           left,
           top,
@@ -154,6 +171,7 @@ export function SelectionFrame({
           height,
           transform: `rotate(${rotation}deg)`,
           ["--frame-scale" as string]: scale,
+          ...handleTargets(width * zoom, height * zoom, onRotateMove !== undefined),
         }}
         data-testid="selection-frame"
       >

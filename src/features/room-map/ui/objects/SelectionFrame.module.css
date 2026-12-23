@@ -32,15 +32,16 @@
     touch-action: none;
     transform: scale(var(--frame-scale, 1));
   }
-  /* A 24 px target around a 10 px mark. */
-  .handle::before { content: ""; position: absolute; inset: -7px; }
+  /* A 32 px target around a 10 px mark, all but 4 px of it outside the piece; see `handleTargets`. */
+  .handle::before { content: ""; position: absolute; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; }
   .handle:hover { background: var(--lm-amber); }
-  /* 32 px, all but 4 px of it outside the piece: centred, a thin TV's targets covered its whole body. */
-  .outward .handle::before { inset: auto; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; }
-  .outward :is(.n, .ne, .nw)::before { top: auto; bottom: calc(50% - 4px); }
-  .outward :is(.s, .se, .sw)::before { top: calc(50% - 4px); }
-  .outward :is(.w, .nw, .sw)::before { left: auto; right: calc(50% - 4px); }
-  .outward :is(.e, .ne, .se)::before { left: calc(50% - 4px); }
+  .n::before { top: var(--front-top, auto); bottom: var(--front-bottom, calc(50% - 4px)); height: var(--front-h, 32px); }
+  :is(.ne, .nw)::before { top: auto; bottom: calc(50% - 4px); }
+  :is(.s, .se, .sw)::before { top: calc(50% - 4px); }
+  :is(.w, .nw, .sw)::before { left: auto; right: calc(50% - 4px); }
+  :is(.e, .ne, .se)::before { left: calc(50% - 4px); }
+  :is(.n, .s)::before { left: calc(50% - var(--mid-x, 32px) / 2); width: var(--mid-x, 32px); }
+  :is(.e, .w)::before { top: calc(50% - var(--mid-y, 32px) / 2); height: var(--mid-y, 32px); }
   .nw { top: 0; left: 0; }
   .n { top: 0; left: 50%; }
   .ne { top: 0; left: 100%; }
