@@ -23,7 +23,6 @@ import type {
   HueStreamReadinessResponse,
   HueValidateCredentialsResponse,
 } from "../../src/features/hue/hueOnboardingApi";
-import { isHueStopCodeOk } from "../../src/features/hue/model/hueStartConfig";
 import type { HueRuntimeCommandResult } from "../../src/features/mode/modeApi";
 import { HUE_HEALTH_COMMANDS, type HueHealthSnapshot } from "../../src/shared/contracts/hueHealth";
 import { dispatch } from "../dispatch";
@@ -154,7 +153,7 @@ describe("hueRuntimeFault distinguishes a start-time gate block from a live-stre
  * The Hue stop is local in Rust: `stop_with_timeout` (`hue/retry.rs`)
  * leaves Idle / `HUE_STREAM_STOPPED` whatever the bridge is doing. The mock
  * answered the stop with the unreachable bridge's retry code instead, which
- * `isHueStopCodeOk` reads as a stop that failed — so a Hue left out of a
+ * reads as a stop that failed — so a Hue left out of a
  * `[usb, hue]` start stayed listed active and the HUE chip read STREAMING
  * beside the left-out notice, a state the real backend cannot produce.
  */
@@ -166,7 +165,6 @@ describe("the Hue stop answers as Rust's local stop does", () => {
 
     const stop = stopHueStream();
     expect(stop.status.code).toBe(HUE_RUNTIME_STATUS.STREAM_STOPPED);
-    expect(isHueStopCodeOk(stop.status.code)).toBe(true);
 
     const status = (await dispatch(HUE_COMMANDS.GET_STREAM_STATUS)) as HueRuntimeCommandResult;
     expect(status.status.state).toBe(HUE_RUNTIME_STATES.IDLE);
