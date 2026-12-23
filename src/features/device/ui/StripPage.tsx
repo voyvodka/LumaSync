@@ -17,12 +17,10 @@ import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
-import { Menu } from "@/shared/ui/Menu/Menu";
-import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
+import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
 import { mapHealthSteps } from "../deviceStatusCard";
@@ -252,25 +250,18 @@ export function StripPage({
       <StripName stripId={strip.id} name={name} renamed={strip.name !== undefined} headingId={headingId} />
       <div className={pageStyles.rows}>
         <Reveal open>
-          <SettingRow
+          <DeviceStateRow
             label={t("device:strip.row.controller")}
             value={product ? `${product} · ${shortPortName(port)}` : shortPortName(port)}
             hint={controllerHint}
             testId="strip-controller"
-            controlFills
-            control={
-              <PageSwap id={state} way="fade" className={pageStyles.swap}>
-                <StateWord tone={view.tone} live={false}>
-                  {t(view.word)}
-                </StateWord>
-                {action}
-                <Menu label={t("device:strip.action.more", { name })} items={menuItems} testId="strip-more" />
-              </PageSwap>
-            }
+            stateKey={state}
+            word={t(view.word)}
+            tone={view.tone}
+            stateTestId="strip-state"
+            actions={action}
+            menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
-            <span className="sr-only" role="status" aria-live="polite" data-testid="strip-state">
-              {t(view.word)}
-            </span>
             <Reveal open={failure !== null}>
               {failure ? (
                 <CodedNote
@@ -306,7 +297,7 @@ export function StripPage({
             <Reveal open={state === "unlit"}>
               <UnlitHelp />
             </Reveal>
-          </SettingRow>
+          </DeviceStateRow>
         </Reveal>
 
         <Reveal open>
