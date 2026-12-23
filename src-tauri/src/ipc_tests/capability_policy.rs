@@ -179,10 +179,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("update_display_overlay_preview", MAIN_ONLY),
     ("copy_background_image", MAIN_ONLY),
     ("update_hue_channel_positions", MAIN_ONLY),
-    ("create_hue_zone", MAIN_ONLY),
-    ("update_hue_zone", MAIN_ONLY),
-    ("delete_hue_zone", MAIN_ONLY),
-    ("assign_channel_to_hue_zone", MAIN_ONLY),
     // The dev mock's panel passes it through to Rust from the main window.
     ("simulate_hue_fault", MAIN_ONLY),
     ("discover_wled_devices", MAIN_ONLY),

@@ -14,47 +14,6 @@ check(
   "MISSING HUE_INTENSITY_PRESET_COEFFICIENTS"
 );
 
-console.log("\n[ Hue zone re-export surface (v1.5 W4-F2) ]");
-// Zones are Hue-only, so hue.ts re-exports the canonical Hue zone
-// surface from `roomMap.ts`. The literal command strings must NOT appear
-// inline in `hue.ts` (they live in `roomMap.ts > HUE_ZONE_COMMANDS`); the
-// re-export pointer must.
-check(
-  hueSource.includes("HUE_ZONE_COMMANDS"),
-  "hue.ts re-exports HUE_ZONE_COMMANDS pointer",
-  "MISSING HUE_ZONE_COMMANDS re-export in hue.ts"
-);
-check(
-  hueSource.includes("HUE_ZONE_STATUS_CODES"),
-  "hue.ts re-exports HUE_ZONE_STATUS_CODES pointer",
-  "MISSING HUE_ZONE_STATUS_CODES re-export in hue.ts"
-);
-check(
-  /export\s+type\s+HueZone\s*=/.test(hueSource),
-  "hue.ts re-exports HueZone type alias from roomMap.ts",
-  "MISSING HueZone type re-export in hue.ts"
-);
-check(
-  !hueSource.includes(`"create_hue_zone"`)
-    && !hueSource.includes(`"update_hue_zone"`)
-    && !hueSource.includes(`"delete_hue_zone"`)
-    && !hueSource.includes(`"assign_channel_to_hue_zone"`),
-  "literal Hue zone command strings NOT inlined in hue.ts (live in roomMap.ts)",
-  "STILL PRESENT: literal Hue zone command strings in hue.ts (move to roomMap.ts > HUE_ZONE_COMMANDS)"
-);
-check(
-  !hueSource.includes(`"HUE_ZONE_CREATED"`)
-    && !hueSource.includes(`"HUE_ZONE_UPDATED"`)
-    && !hueSource.includes(`"HUE_ZONE_DELETED"`)
-    && !hueSource.includes(`"HUE_ZONE_NOT_FOUND"`)
-    && !hueSource.includes(`"HUE_ZONE_CHANNEL_OUT_OF_BOUNDS"`)
-    && !hueSource.includes(`"HUE_ZONE_LIMIT_REACHED"`)
-    && !hueSource.includes(`"HUE_ZONE_CHANNEL_NOT_IN_AREA"`)
-    && !hueSource.includes(`"HUE_ZONE_OVERSIZED"`),
-  "literal Hue zone status code strings NOT inlined in hue.ts",
-  "STILL PRESENT: literal Hue zone status code strings in hue.ts (move to roomMap.ts > HUE_ZONE_STATUS_CODES)"
-);
-
 console.log("\n[ Hue pairing response — Rust → hue.ts field parity ]");
 // credentialStorageBackend was dropped here once already and the DTLS
 // pre-shared key stayed in plaintext as a result — docs/architecture/hue.md.

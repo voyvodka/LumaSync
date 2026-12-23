@@ -21,13 +21,16 @@ a different zone let its dots drift out of their parent's box and the next save 
 that no longer round-tripped. If you touch one of the three, check the other two: they have to
 agree on which zone a channel belongs to or the contract breaks on save, not on screen.
 
-**Editing is local-first and optimistic; a zone command validates, it does not store.** Every zone
-handler (`state/useRoomMapHueZones.ts`) mutates the local `RoomMapConfig` and then fires its command.
-The local config is the only copy: the four `hue_zone` commands keep nothing, taking the lists as
-they were before the edit and answering with the result or a refusal. A refusal is undone: the lists
-it echoes are adopted back, outside undo history, and the reason is shown. A failed invoke (the call
-itself rejecting) is logged and the local edit stands, so a handler that returns early on one is
-wrong here even though it would be right elsewhere.
+**A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
+lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
+either the patch or a refusal, and nothing outside the editor knows them: Rust reads the stored zones
+only to resolve bound lights (`hue_config.rs`). `useRoomMapHueZones` plans every edit through its one
+`edit` helper, twice: on the map it holds, where a refusal is shown and nothing is written, selected
+or added to undo, and again inside `apply` on the state it lands on, so two edits in one tick both
+land and an edit from elsewhere is not written over. A refusal found only the second time is shown
+too. So a plan is a function of the map it is given, and whatever has to be the same both times — a
+new zone's id — is made outside it. A shape is checked only when the edit touches it: the map is not
+checked as it loads, and a zone an older build stored past a rule has to stay renamable.
 
 **The map belongs to the surface, not to a face.** `useRoomMapDocument` — the config, history,
 selection and save queue, the Hue area the map is bound to, and the bridge's channel seeding — runs
@@ -130,7 +133,7 @@ release, through the plan's own zone handlers: a live write rebuilt the room on 
 card's height is the base's height off the floor, since a centre's height named no place in the room,
 and its edge grows from the base as the grips do, the base giving way only once the top meets the
 ceiling. Both fields follow the same rule while dragged across: the 3D room shows the cube
-held, and release writes once and calls `update_hue_zone` once. In the plan, which has no held cube,
+held, and release writes once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
 carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
 is held during a drag the same way, the box turning with the field. Carried or raised, only its centre is written, so a zone
@@ -289,7 +292,7 @@ bridge position, never re-route a light.
 
 **The editor shows one area at a time, and the object-id scheme is why.** Room-map object ids are `hue-<index>` with no area (`model/objectId.ts`), so rendering two areas at once makes a selection ambiguous — every mutation matching on `channelIndex` alone would hit the same-numbered channel in the other area. `useRoomMapDocument` filters to the active `hueAreaId` and writes back through `replaceHueChannel`, which matches area *and* index against the full stored list. The filter has to cover every reader and writer keyed on an object id, not just the canvas: the object list, the inspector and the property bar once read the unfiltered config, and the nudge, typed-position, lock and zone-assignment paths matched on the index alone, so another area's same-numbered channel was listed, shown or moved. They all go through `model/hueChannelScope.ts` or the editor's area-scoped config now. Placing several areas independently is P3 work and needs a wider id first.
 
-**Anything the Rust zone commands echo back has to exist on the Rust struct, or the round trip erases it.** The four `hue_zone` commands return the channel list and `useRoomMapHueZones` re-applies it wholesale, so a field present in TypeScript and absent from `models/room_map.rs` is silently dropped the moment a channel is assigned to a zone. `locked` had been lost that way since it was added; `entertainmentAreaId` would have joined it. Both are mirrored now, and a channel synthesised by `assign_channel_to_hue_zone` inherits its area from the zone, which belongs to exactly one.
+**Rust's room-map structs are read, never handed back.** `HueChannelPlacement` in `models/room_map.rs` holds only what the write-back to the bridge reads, and `hue_config.rs` deserialises its own reduced records. A command that took the channel list and returned it would erase every field its Rust struct lacks: `locked` was lost that way until zones stopped going through Rust.
 
 **An editor's output is a subset, so it is merged into `hueChannels`, never assigned over it.** The panel only ever sees the channels one bridge is currently reporting. Assigning that array onto the config deleted every placement outside the view — another area's, and all of them while the bridge was unreachable. `mergeHueChannels` keeps the untouched records, which is the same rule as "the editor never deletes a Hue channel" applied to the save path rather than to a delete button.
 
@@ -314,11 +317,9 @@ cube) and reshapes it from eight grips on the active zone's box, which keep it s
 bottom (`bottomKeptCenterZ`) and move the box, its centre, its name chip and every bound light in
 place before writing the zone once on release (`model/zoneRect.ts`). Every write goes through
 `withCubeEdge` (`model/zoneCube.ts`), which clamps the edge and the centre so `|center| + scale ≤ 1`
-on every axis. Rust knows no room size, so it checks only the `HUE_ZONE_SCALE_MIN` /
-`HUE_ZONE_SCALE_MAX` band on each axis (`HUE_ZONE_OVERSIZED`) and the cube-overflow invariant on all
-three (`src-tauri/src/commands/room_map/hue_zone.rs`); a room resize would otherwise make every
-stored zone invalid. The frontend's `ZONE_SCALE_MIN` mirrors the band; the two constants have to
-move together. `isCubeZone` compares in metres within a millimetre: scale × side picks up ~1e-7
+on every axis, and `hueZoneRules.ts` refuses a zone that breaks the band (`ZONE_SCALE_MIN` to 1 per
+axis) or leaves the cube, whichever path wrote it. A room resize makes stored zones cubes again
+rather than refusing them. `isCubeZone` compares in metres within a millimetre: scale × side picks up ~1e-7
 through JSON and f32, and a tighter test rewrote the file on every load.
 
 **A file an older build wrote is made a cube where it is read, and a light moves only out of its
@@ -696,10 +697,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   plan's top), `FurniturePlacement.rotation`'s frame. Both are optional and absent means from the
   bridge and toward the nearest wall; both are drawing only, so neither reaches the stream or
   room-aware sampling, and both are read through `resolveHueFixture` / `resolveHueFacing`, which
-  read a newer build's value as absent and leave it stored. Rust mirrors them without reading them,
-  as it does `locked`: the zone commands echo the channel list back, and a field the mirror lacks
-  is erased by every zone assignment (`a_zone_command_keeps_a_channels_facing_and_fixture`). The
-  plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
+  read a newer build's value as absent and leave it stored. The plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
   and the 3D room agree on which way it points; the Edit face reads the bridge's archetypes too,
   for the inspector's "Auto · Play bar".
 - **A light set down sits on what is there.** Moved on the plan — dragged, typed or carried in 3D —
@@ -837,21 +835,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `isLocked` from the start and `handleRotate` / `handleArrowNudge` never did, so a locked object
   stayed keyboard-movable — a lock that holds against the mouse and not the keyboard reads as
   broken rather than partial.
-- **A refused Hue zone mutation arrives as a *resolved* promise.** The four `hue_zone` commands only
-  reject on IPC-transport failure; a validation refusal comes back as a non-applied `status.code`
-  with HTTP-200-shaped success. Six mutators in `useRoomMapHueZones.ts` held nothing but
-  `.catch(console.error)`, so every refusal was structurally invisible and the invalid zone the
-  frontend had already written optimistically stayed in `shell-state.json`. `isHueZoneApplied` in
-  the contract is the discriminator; read it, and re-apply the `zones`/`channels` the backend hands
-  back.
-- **That reconciliation only works if the payload carries the *pre*-mutation lists.** `existingZones`
-  is both the input the command validates against and the pre-image it echoes on refusal, and the
-  commands perform the mutation themselves. Sending the already-mutated list made a refusal return
-  the very state it refused — and in `assign_channel_to_hue_zone` it made `already_in_zone` always
-  true, so the per-area channel cap never ran at all.
 - **The scale clamp and the bounds check are two different rules, and the inspector only knew one.**
-  Rust refuses both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1`. `HueZoneInspector` clamped the
-  first, so growing a zone parked against a wall authored a state the backend refuses. The edge
+  Both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1` are refused. `HueZoneInspector` clamped the
+  first, so growing a zone parked against a wall authored a state the rules refuse. The edge
   maximum is bounded by the centre's remaining headroom; the drag path in `HueChannelOverlay` had
   always done this, which is why only the inspector could produce it.
 - **The dock inspector needs a `key` per selection or in-flight typed text leaks between objects.**
@@ -860,8 +846,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   typing — travels to the next object. Two strips on different ports both showed whichever was
   selected last. The key is `kind:id`, so it changes even when the kind does not.
 - **A derived world position can be `NaN` and React will stamp it into `style.left`.** `pxPerMeter`
-  is briefly 0 during mount, and a failed `update_hue_zone` mid-drag leaves a zone centre stale, so
-  the projection has real ways to produce `NaN`. React warns (`setValueForStyle: NaN is invalid`)
+  is briefly 0 during mount, so the projection has a real way to produce `NaN`. React warns (`setValueForStyle: NaN is invalid`)
   and the dot leaves the canvas. Every projection falls back to 0, and the imperative drag path
   needs the same guard as the render path — it bypasses render, so it does not inherit it.
 - **Zone drags move the DOM imperatively, not through React.** Moving a zone centre has to move the

@@ -128,7 +128,7 @@ describe("zoneCube", () => {
     expect(out.zones[1]).toBe(zones[1]);
   });
 
-  it("sizes a cube within the Rust band and the ceiling, centred so it fits", () => {
+  it("sizes a cube within the size band and the ceiling, centred so it fits", () => {
     const small = withCubeEdge(zone({ centerX: 0.9 }), 0.01, dimensions);
     expect([small.scaleX, small.scaleY, small.scaleZ]).toEqual([0.05, 0.0625, 0.1]);
     const tall = withCubeEdge(zone({ centerX: 0.9 }), 9, dimensions);

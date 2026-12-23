@@ -17,7 +17,7 @@
 
 import { HUE_DEBUG_COMMANDS } from "../../src/shared/contracts/hue";
 import type { ContractCommandName } from "../../src/shared/contracts/ipc";
-import { HUE_ZONE_COMMANDS, ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
+import { ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
 
 import { deviceHandlers } from "./device";
 import { hueHandlers } from "./hue";
@@ -37,17 +37,9 @@ export type TauriCommandName = ContractCommandName;
  * drives the real reconnect monitor. A fixture would return the same status
  * code and prove nothing, which would make the one control with genuine
  * backend consequences the fakest thing in the app.
- *
- * The zone commands are pure functions of their request — they validate and
- * echo back the mutated zones. Faking them makes every drag in the room map
- * vanish, so under `tauri dev` they reach the real implementation for free.
  */
 export const PASSTHROUGH_COMMANDS = [
   HUE_DEBUG_COMMANDS.SIMULATE_FAULT,
-  HUE_ZONE_COMMANDS.CREATE_HUE_ZONE,
-  HUE_ZONE_COMMANDS.UPDATE_HUE_ZONE,
-  HUE_ZONE_COMMANDS.DELETE_HUE_ZONE,
-  HUE_ZONE_COMMANDS.ASSIGN_CHANNEL_TO_HUE_ZONE,
   ROOM_MAP_COMMANDS.COPY_BACKGROUND_IMAGE,
 ] as const;
 

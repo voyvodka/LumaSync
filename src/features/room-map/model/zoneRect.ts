@@ -15,7 +15,7 @@ export type ZoneHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
 export const ZONE_HANDLES: readonly ZoneHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
-// Mirrors `HUE_ZONE_SCALE_MIN` in `commands/room_map/hue_zone.rs` — the two must move together.
+/** The smallest half-side of a zone on any axis; below it a light's place in the zone loses its meaning. */
 export const ZONE_SCALE_MIN = 0.05;
 
 type Footprint = Pick<HueZone, "centerX" | "centerY" | "scaleX" | "scaleY">;
@@ -33,7 +33,7 @@ export interface CubeFootprint {
   edge: number;
 }
 
-/** The edges every axis's Rust band allows: the room's longest side sets the floor, its shortest (the
+/** The edges every axis's band allows: the room's longest side sets the floor, its shortest (the
  *  ceiling, nearly always) the cap. In a room too long for any cube (30 × 1 m) the cap is the floor,
  *  and `withCubeEdge` holds the scales to the band per axis. */
 export function zoneEdgeBounds(widthM: number, depthM: number, heightM: number): { min: number; max: number } {

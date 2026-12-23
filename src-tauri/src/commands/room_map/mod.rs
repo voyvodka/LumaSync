@@ -7,16 +7,10 @@
 //!   shellStore, so neither command carries a `RoomMapConfig`.
 //! - `background` — the size-limited copy behind `copy_background_image` and
 //!   the startup prune of copies no image layer references.
-//! - `hue_zone` — Hue zone authoring commands
-//!   (`create_hue_zone`, `update_hue_zone`, `delete_hue_zone`,
-//!   `assign_channel_to_hue_zone`). The previous "logical zone" surface
-//!   was removed; future zone kinds (`ScreenZone`, `LedZone`)
-//!   will land as separate, explicit-prefix modules with their own
-//!   struct shapes.
 //!
-//! The frontend writes the mutated room map back through the shellStore;
-//! zone authoring commands do not own persistence.
+//! Hue zones have no command: their rules live in the editor
+//! (`src/features/room-map/model/hueZoneRules.ts`), and only
+//! `hue::hue_config` reads the stored ones.
 
 pub mod background;
-pub mod hue_zone;
 pub mod save_load;

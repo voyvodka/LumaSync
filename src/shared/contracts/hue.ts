@@ -7,14 +7,7 @@ import {
   type LightingSmoothingPreset,
 } from "./lighting";
 import type { CommandStatusOf } from "./status";
-import {
-  type CHANNEL_WRITEBACK_STATUS,
-  HUE_ZONE_COMMANDS as ROOM_MAP_HUE_ZONE_COMMANDS,
-  HUE_ZONE_STATUS_CODES as ROOM_MAP_HUE_ZONE_STATUS_CODES,
-  type HueZone as RoomMapHueZone,
-  type HueZoneCommandId as RoomMapHueZoneCommandId,
-  type HueZoneStatusCode as RoomMapHueZoneStatusCode,
-} from "./roomMap";
+import type { CHANNEL_WRITEBACK_STATUS } from "./roomMap";
 
 /** On every command carrying a `username`, `""` means "resolve from the OS
  * keychain" (same idiom as `clientKey`) and a non-empty value is the legacy
@@ -40,40 +33,6 @@ export const HUE_COMMANDS = {
 } as const;
 
 export type HueCommandId = (typeof HUE_COMMANDS)[keyof typeof HUE_COMMANDS];
-
-// ---------------------------------------------------------------------------
-// Hue zone authoring — canonical surface lives in `roomMap.ts`
-// ---------------------------------------------------------------------------
-
-/**
- * Re-export of the canonical Hue zone command map from `roomMap.ts`.
- *
- * A short-lived generic `ZONE_COMMANDS` map was rolled back to this
- * Hue-only `HUE_ZONE_COMMANDS` when zones became Hue-only.
- * The map is owned by `roomMap.ts` (zones are persisted on
- * `RoomMapConfig`); this is an alias of it.
- */
-export const HUE_ZONE_COMMANDS = ROOM_MAP_HUE_ZONE_COMMANDS;
-
-/** Re-export of the canonical Hue zone command id type. */
-export type HueZoneCommandId = RoomMapHueZoneCommandId;
-
-/**
- * Re-export of the canonical `HueZone` interface (single source of truth
- * in `roomMap.ts`). Hue-only — no longer a
- * discriminated-union projection.
- */
-export type HueZone = RoomMapHueZone;
-
-/**
- * Re-export of the eight Hue zone authoring status codes. Surfaced here
- * so consumers that already import from `hue.ts` keep a single import
- * surface for Hue runtime + Hue zone authoring.
- */
-export const HUE_ZONE_STATUS_CODES = ROOM_MAP_HUE_ZONE_STATUS_CODES;
-
-/** Re-export of the canonical Hue zone status code union. */
-export type HueZoneStatusCode = RoomMapHueZoneStatusCode;
 
 export const HUE_STATUS = {
   DISCOVERY_OK: "HUE_DISCOVERY_OK",

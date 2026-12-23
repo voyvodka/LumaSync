@@ -13,7 +13,6 @@ use serde::Serialize;
 use crate::commands::device_connection::{SerialConnectionStatus, SerialPortListResponse};
 use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
 use crate::commands::lighting_mode::LedTestPatternResult;
-use crate::commands::room_map::hue_zone::HueZoneCommandResult;
 use crate::commands::status::CommandStatus;
 use crate::commands::updater::{UpdateCheckResponse, UpdateInstallResponse};
 use crate::commands::wled_discovery::{WledConnectResponse, WledDiscoveryResponse};
@@ -91,15 +90,6 @@ fn hue_responses_are_unchanged() {
         },
         r#"{"status":{"code":"CONFIG_NOT_READY","message":"x","details":null},"readiness":{"ready":false,"reasons":["r"]}}"#,
     );
-    assert_wire(
-        "create_hue_zone",
-        &HueZoneCommandResult {
-            status: CommandStatus::new("HUE_ZONE_OK", "ok", details()),
-            zones: vec![],
-            channels: vec![],
-        },
-        r#"{"status":{"code":"HUE_ZONE_OK","message":"ok","details":"port \"COM3\" — busy\n"},"zones":[],"channels":[]}"#,
-    );
 }
 
 #[test]
@@ -149,8 +139,8 @@ fn updater_responses_are_unchanged() {
     );
 }
 
-/// `HueZoneCommandResult` and `HueStreamReadinessResponse` derive `Deserialize`,
-/// so the envelope must also read a payload that omits `details`.
+/// `HueStreamReadinessResponse` derives `Deserialize`, so the envelope must also
+/// read a payload that omits `details`.
 #[test]
 fn status_deserializes_with_details_absent_or_null() {
     let absent: CommandStatus =

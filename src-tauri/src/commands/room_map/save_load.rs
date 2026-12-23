@@ -423,19 +423,11 @@ mod tests {
 
     fn placement(channel_id: Option<u8>, x: f64, y: f64, z: f64) -> HueChannelPlacement {
         HueChannelPlacement {
-            channel_index: channel_id.unwrap_or(0),
             x,
             y,
             z,
             z_origin: Some(HueChannelHeightOrigin::User),
-            label: None,
-            locked: None,
-            entertainment_area_id: Some("area-1".to_string()),
             channel_id,
-            zone_id: None,
-            zone_relative_position: None,
-            facing: None,
-            fixture: None,
         }
     }
 

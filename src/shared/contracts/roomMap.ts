@@ -18,7 +18,6 @@
  */
 
 import type { HueChannelPlacementOverride } from "./hue";
-import type { CommandStatusOf } from "./status";
 
 // ---------------------------------------------------------------------------
 // Room Map Commands
@@ -965,128 +964,6 @@ export function migrateLegacyHueZone(legacy: LegacyHueZone): HueZone | null {
     channelIndices,
     borderColor: legacy.borderColor,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Hue Zone command surface (Hue-only; the short-lived generic
-// `ZONE_COMMANDS` map is replaced 1:1 by the renamed Hue-only map below).
-// ---------------------------------------------------------------------------
-
-/**
- * Authoring commands for `HueZone[]`. Backend dispatch is single-branch
- * (no `zoneType` discriminator). The four
- * verbs map 1:1 to the four Rust handlers under
- * `src-tauri/src/commands/room_map/hue_zone.rs`.
- */
-export const HUE_ZONE_COMMANDS = {
-  CREATE_HUE_ZONE: "create_hue_zone",
-  UPDATE_HUE_ZONE: "update_hue_zone",
-  DELETE_HUE_ZONE: "delete_hue_zone",
-  ASSIGN_CHANNEL_TO_HUE_ZONE: "assign_channel_to_hue_zone",
-} as const;
-
-export type HueZoneCommandId =
-  (typeof HUE_ZONE_COMMANDS)[keyof typeof HUE_ZONE_COMMANDS];
-
-// ---------------------------------------------------------------------------
-// Hue Zone status codes (Hue-only, renamed from the short-lived generic
-// `ZONE_*` family back to `HUE_ZONE_*`).
-// ---------------------------------------------------------------------------
-
-/**
- * Status codes emitted by the four Hue zone authoring commands. These
- * codes are Hue-only — the short-lived `ZONE_TYPE_INVALID` and
- * `ZONE_CONVERSION_OK` codes (which only made sense in a logical/Hue
- * discriminated world) are gone.
- */
-export const HUE_ZONE_STATUS_CODES = {
-  /** `create_hue_zone` succeeded; the new zone id is in the payload. */
-  HUE_ZONE_CREATED: "HUE_ZONE_CREATED",
-  /** `update_hue_zone` succeeded; the mutated zone is in the payload. */
-  HUE_ZONE_UPDATED: "HUE_ZONE_UPDATED",
-  /** `delete_hue_zone` succeeded; channels formerly in the zone fall back to legacy absolute placement. */
-  HUE_ZONE_DELETED: "HUE_ZONE_DELETED",
-  /** Referenced zone id does not exist in the active room map. */
-  HUE_ZONE_NOT_FOUND: "HUE_ZONE_NOT_FOUND",
-  /**
-   * Zone-relative position is outside the [-1, 1] cube on at least one
-   * axis.
-   */
-  HUE_ZONE_CHANNEL_OUT_OF_BOUNDS: "HUE_ZONE_CHANNEL_OUT_OF_BOUNDS",
-  /**
-   * Per-area bridge channel cap (Hue: 10 per area) reached.
-   */
-  HUE_ZONE_LIMIT_REACHED: "HUE_ZONE_LIMIT_REACHED",
-  /**
-   * Tried to assign a channel that lives in a different entertainment
-   * area than the zone's `entertainmentAreaId`.
-   */
-  HUE_ZONE_CHANNEL_NOT_IN_AREA: "HUE_ZONE_CHANNEL_NOT_IN_AREA",
-  /**
-   * Zone scale exceeds the room, undershoots the floor (`[0.05, 1.0]`), or
-   * is not finite.
-   */
-  HUE_ZONE_OVERSIZED: "HUE_ZONE_OVERSIZED",
-} as const;
-
-export type HueZoneStatusCode =
-  (typeof HUE_ZONE_STATUS_CODES)[keyof typeof HUE_ZONE_STATUS_CODES];
-
-// The four commands signal a refusal by *resolving* with a non-applied code —
-// they reject only on IPC-transport failure, so a caller holding just a
-// `.catch()` cannot see a validation refusal at all.
-const HUE_ZONE_SUCCESS_CODES = new Set<string>([
-  HUE_ZONE_STATUS_CODES.HUE_ZONE_CREATED,
-  HUE_ZONE_STATUS_CODES.HUE_ZONE_UPDATED,
-  HUE_ZONE_STATUS_CODES.HUE_ZONE_DELETED,
-]);
-
-/** True when a Hue zone command applied the mutation it was asked to apply. */
-export function isHueZoneApplied(code: HueZoneStatusCode): boolean {
-  return HUE_ZONE_SUCCESS_CODES.has(code);
-}
-
-// ---------------------------------------------------------------------------
-// Hue Zone command payloads (mirrors `commands/room_map/hue_zone.rs`)
-// ---------------------------------------------------------------------------
-
-/** Response for the four Hue zone authoring commands. `zones`/`channels` are the applied
- *  mutation on success and the pre-image on a refusal — only while callers send
- *  *pre*-mutation lists. See docs/architecture/room-map.md. */
-export interface HueZoneCommandResult {
-  status: CommandStatusOf<HueZoneStatusCode>;
-  zones: HueZone[];
-  channels: HueChannelPlacement[];
-}
-
-/** Payload for `create_hue_zone`. */
-export interface CreateHueZoneRequest {
-  zone: HueZone;
-  existingZones?: HueZone[];
-}
-
-/** Payload for `update_hue_zone`. */
-export interface UpdateHueZoneRequest {
-  zone: HueZone;
-  existingZones?: HueZone[];
-}
-
-/** Payload for `delete_hue_zone`. */
-export interface DeleteHueZoneRequest {
-  zoneId: string;
-  existingZones?: HueZone[];
-  channels?: HueChannelPlacement[];
-}
-
-/** Payload for `assign_channel_to_hue_zone`. */
-export interface AssignChannelRequest {
-  channelIndex: number;
-  /** `null` detaches the channel back to legacy absolute placement. */
-  zoneId: string | null;
-  zoneRelativePosition: ZoneRelativePosition | null;
-  entertainmentAreaId: string;
-  existingZones?: HueZone[];
-  channels?: HueChannelPlacement[];
 }
 
 /** Channel-position write-back to the bridge (`room_map/save_load.rs`). i18n keys

@@ -113,9 +113,6 @@ use commands::preview::session::{
     close_preview, get_preview_session, open_preview, set_preview_popup_hidden,
     set_preview_twin_hidden, PreviewSessionState,
 };
-use commands::room_map::hue_zone::{
-    assign_channel_to_hue_zone, create_hue_zone, delete_hue_zone, update_hue_zone,
-};
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
     get_runtime_telemetry, get_runtime_telemetry_history, register_runtime_health_sink,
@@ -953,10 +950,6 @@ pub fn run() {
             update_display_overlay_preview,
             copy_background_image,
             update_hue_channel_positions,
-            create_hue_zone,
-            update_hue_zone,
-            delete_hue_zone,
-            assign_channel_to_hue_zone,
             simulate_hue_fault, // debug: real fault injection, release: returns error stub
             discover_wled_devices,
             browse_wled_devices,

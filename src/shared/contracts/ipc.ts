@@ -91,14 +91,8 @@ import type {
   TwinSubscribeResult,
 } from "./preview";
 import type {
-  AssignChannelRequest,
-  CreateHueZoneRequest,
-  DeleteHueZoneRequest,
-  HUE_ZONE_COMMANDS,
   HueChannelPlacement,
-  HueZoneCommandResult,
   ROOM_MAP_COMMANDS,
-  UpdateHueZoneRequest,
 } from "./roomMap";
 import type {
   LaunchContext,
@@ -205,10 +199,6 @@ export interface CommandMap {
   retry_hue_health: NoArgs<HueHealthSnapshot>;
 
   // --- hue: zone authoring (room map) -------------------------------------
-  create_hue_zone: Command<{ request: CreateHueZoneRequest }, HueZoneCommandResult>;
-  update_hue_zone: Command<{ request: UpdateHueZoneRequest }, HueZoneCommandResult>;
-  delete_hue_zone: Command<{ request: DeleteHueZoneRequest }, HueZoneCommandResult>;
-  assign_channel_to_hue_zone: Command<{ request: AssignChannelRequest }, HueZoneCommandResult>;
   /** Resolves to the destination path. */
   copy_background_image: Command<{ srcPath: string }, string>;
 
@@ -288,7 +278,6 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_COMMANDS>
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
-  | ValuesOf<typeof HUE_ZONE_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>

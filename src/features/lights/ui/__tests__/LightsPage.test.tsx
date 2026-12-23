@@ -15,13 +15,11 @@ import { __resetRuntimeHealthForTests } from "@/features/telemetry/runtimeHealth
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 import { LightsPage } from "../LightsPage";
 import { hueUnavailableSubKey } from "../OutputsRail";
-import type * as roomMapApiModule from "@/features/room-map/roomMapApi";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 
-const { shellStateRef, saveMock, createHueZoneMock, telemetryMock, healthListeners } = vi.hoisted(() => ({
+const { shellStateRef, saveMock, telemetryMock, healthListeners } = vi.hoisted(() => ({
   shellStateRef: { current: {} as Partial<ShellState> },
   saveMock: vi.fn(),
-  createHueZoneMock: vi.fn<typeof roomMapApiModule.createHueZone>(),
   telemetryMock: vi.fn(),
   healthListeners: [] as Array<(health: RuntimeHealth) => void>,
 }));
@@ -58,13 +56,6 @@ vi.mock("@/features/persistence/shellStore", () => ({
       return Promise.resolve();
     },
     onSaved: () => () => undefined,
-  },
-}));
-
-vi.mock("@/features/room-map/roomMapApi", () => ({
-  createHueZone: (...args: Parameters<typeof createHueZoneMock>) => {
-    createHueZoneMock(...args);
-    return Promise.resolve({ status: { code: "HUE_ZONE_CREATED", message: "", details: null }, zones: [], channels: [] });
   },
 }));
 
@@ -672,7 +663,6 @@ describe("LightsPage — output availability gate", () => {
 describe("LightsPage — add output", () => {
   beforeEach(() => {
     saveMock.mockClear();
-    createHueZoneMock.mockClear();
     shellStateRef.current = { lastHueAreaId: "area-1", roomMap: { ...DEFAULT_ROOM_MAP } };
   });
 
@@ -699,7 +689,6 @@ describe("LightsPage — add output", () => {
 
     expect(onAddOutput).toHaveBeenCalledOnce();
     expect(saveMock).not.toHaveBeenCalled();
-    expect(createHueZoneMock).not.toHaveBeenCalled();
   });
 });
 

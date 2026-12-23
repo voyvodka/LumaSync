@@ -192,7 +192,9 @@ const checkedPairs = nullabilityPairs.filter(
 );
 // Pinned so the harvest cannot narrow silently; the change that moves it says why.
 // 95 → 94: `HueSolidColorSnapshot` left with `lastSolidColor`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 94;
+// 94 → 87: the zone commands left with their four requests, their result and `HueZone`, and
+// `HueChannelPlacement` is only ever read.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 87;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,
