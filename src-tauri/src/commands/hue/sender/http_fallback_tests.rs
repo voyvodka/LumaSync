@@ -7,12 +7,69 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::super::bridge_identity::tests::self_signed;
 use super::super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueScreenRegion};
+use super::super::test_bridge::{Reply, TestBridge};
+use super::super::transport::blocking_client_for_key;
 use super::http_fallback::{
-    flatten_light_slots, run_http_fallback_loop, LightPutOutcome, LightPutSink, LightState,
-    RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
+    flatten_light_slots, run_http_fallback_loop, BridgeLightSink, LightPutOutcome, LightPutSink,
+    LightState, RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
 };
 use crate::commands::led_output::EncoderPlan;
+
+fn put_one_light(bridge: &TestBridge) -> LightPutOutcome {
+    put_light(bridge, "light-1")
+}
+
+fn put_light(bridge: &TestBridge, light_id: &str) -> LightPutOutcome {
+    BridgeLightSink {
+        client: blocking_client_for_key("app-key").unwrap(),
+        bridge_ip: bridge.authority.clone(),
+        username: "app-key".to_string(),
+    }
+    .put_light(light_id, 0.3, 0.3, 50.0)
+}
+
+#[test]
+fn a_light_id_that_is_not_a_resource_id_is_never_written_to() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+
+    let outcome = put_light(&bridge, "../device/dev-1");
+
+    assert!(matches!(outcome, LightPutOutcome::Failed(_)), "{outcome:?}");
+    assert!(bridge.requests().is_empty());
+}
+
+/// reqwest's own `Display` stops at "error sending request", which reads as
+/// an offline bridge.
+#[test]
+fn a_put_refused_over_the_certificate_says_so() {
+    let impostor = TestBridge::presenting(&self_signed("not-a-bridge"), &[], |_, _, _| Reply::ok());
+
+    let LightPutOutcome::Failed(reason) = put_one_light(&impostor) else {
+        panic!("a refused certificate is a failed PUT");
+    };
+
+    assert!(reason.contains("HUE_BRIDGE_IDENTITY_MISMATCH"), "{reason}");
+    assert!(impostor.requests().is_empty());
+}
+
+#[test]
+fn a_bridge_put_is_ok_throttled_or_failed_by_its_status() {
+    let answering = |status| {
+        put_one_light(&TestBridge::start(move |_, _, _| {
+            Reply::json(status, serde_json::json!({}))
+        }))
+    };
+
+    assert_eq!(answering(200), LightPutOutcome::Ok);
+    assert_eq!(answering(429), LightPutOutcome::Throttled(None));
+    assert_eq!(answering(503), LightPutOutcome::Throttled(None));
+    assert_eq!(
+        answering(404),
+        LightPutOutcome::Failed("rejected: HUE_NOT_FOUND".to_string())
+    );
+}
 
 /// The fallback's `color.xy` is the chromaticity of the linear colour it was
 /// handed. Reference: skin tone (224, 172, 105) → `(v/255)^2.2` =

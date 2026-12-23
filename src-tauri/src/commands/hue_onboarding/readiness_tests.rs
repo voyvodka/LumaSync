@@ -88,15 +88,20 @@ fn a_null_active_streamer_means_the_area_is_free() {
     assert!(areas[1].active_streamer);
 }
 
+/// An area with no `active_streamer` key at all is free too.
 #[test]
-fn a_channel_count_is_read_from_the_channel_array_length() {
+fn an_area_carries_its_id_name_and_channel_count() {
     let payload = r#"{"data":[
         {"id":"a","metadata":{"name":"Room"},"channels":[{"channel_id":0},{"channel_id":1}]}
     ]}"#;
 
     let areas = parse_area_list_payload(payload).expect("valid payload");
 
+    assert_eq!(areas.len(), 1);
+    assert_eq!(areas[0].id, "a");
+    assert_eq!(areas[0].name, "Room");
     assert_eq!(areas[0].channel_count, 2);
+    assert!(!areas[0].active_streamer);
 }
 
 #[test]

@@ -13,13 +13,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
 
-use super::super::hue_http::{classify_hue_response, HueHttpFault};
+use super::super::hue_http::HueHttpFault;
 use super::super::status::CommandStatus;
 use super::credential_store::effective_hue_app_key;
 use super::sender::{RequestPacer, HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC};
 use super::state_store::{acquire_hue_runtime, HueRuntimeStateStore};
 use super::transport::{
-    async_client_for_key, is_safe_resource_id, is_valid_bridge_addr, read_body, send_error_text,
+    async_client_for_key, clip_errors, clip_url, is_safe_resource_id, is_valid_bridge_addr,
+    read_body, send_clip, ClipFailure,
 };
 
 /// More ids than any entertainment area holds; a longer list is refused
@@ -77,16 +78,11 @@ async fn read_bridge_lights(
     username: &str,
 ) -> Result<Vec<Value>, LightsReadError> {
     let client = async_client_for_key(username).map_err(LightsReadError::Other)?;
-    let response = client
-        .get(format!("https://{bridge_ip}/clip/v2/resource/light"))
-        .header("hue-application-key", username)
-        .send()
+    let request = client.get(format!("https://{bridge_ip}/clip/v2/resource/light"));
+    let response = send_clip(request, username)
         .await
-        .map_err(|error| LightsReadError::Other(send_error_text(&error)))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| match fault {
-            HueHttpFault::AuthInvalid => LightsReadError::AuthInvalid,
+        .map_err(|failure| match failure {
+            ClipFailure::Refused(HueHttpFault::AuthInvalid) => LightsReadError::AuthInvalid,
             other => LightsReadError::Other(other.to_string()),
         })?;
     let body = read_body(response).await.map_err(LightsReadError::Other)?;
@@ -337,42 +333,31 @@ async fn put_identify(
     username: &str,
     target: &IdentifyTarget,
 ) -> IdentifyPut {
-    let (path, body) = match target {
+    let (endpoint, body) = match target {
         IdentifyTarget::Signal(light) => (
-            format!("light/{light}"),
+            clip_url(bridge_ip, "light", light),
             json!({ "signaling": { "signal": "on_off", "duration": HUE_IDENTIFY_SIGNAL_MS } }),
         ),
         IdentifyTarget::Device(device) => (
-            format!("device/{device}"),
+            clip_url(bridge_ip, "device", device),
             json!({ "identify": { "action": "identify" } }),
         ),
     };
-    let response = match client
-        .put(format!("https://{bridge_ip}/clip/v2/resource/{path}"))
-        .header("hue-application-key", username)
-        .json(&body)
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(error) => return IdentifyPut::Failed(send_error_text(&error)),
+    let request = match endpoint {
+        Ok(endpoint) => client.put(endpoint).json(&body),
+        Err(reason) => return IdentifyPut::Failed(reason),
     };
-    let response = match classify_hue_response(response).await {
+    let response = match send_clip(request, username).await {
         Ok(response) => response,
-        Err(HueHttpFault::AuthInvalid) => return IdentifyPut::AuthInvalid,
-        Err(HueHttpFault::RateLimited { retry_after_ms, .. }) => {
+        Err(ClipFailure::Refused(HueHttpFault::AuthInvalid)) => return IdentifyPut::AuthInvalid,
+        Err(ClipFailure::Refused(HueHttpFault::RateLimited { retry_after_ms, .. })) => {
             return IdentifyPut::Throttled(retry_after_ms)
         }
-        Err(fault) => return IdentifyPut::Failed(fault.to_string()),
+        Err(failure) => return IdentifyPut::Failed(failure.to_string()),
     };
-    // A 2xx can still carry a refusal in `errors[]`.
     let body = read_body(response).await.unwrap_or_default();
-    let refused = serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|value| value.get("errors").and_then(Value::as_array).cloned())
-        .filter(|errors| !errors.is_empty());
-    match refused {
-        Some(errors) => IdentifyPut::Failed(Value::Array(errors).to_string()),
+    match clip_errors(&serde_json::from_str(&body).unwrap_or_default()) {
+        Some(errors) => IdentifyPut::Failed(json!(errors).to_string()),
         None => IdentifyPut::Ok,
     }
 }

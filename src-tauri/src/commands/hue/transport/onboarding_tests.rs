@@ -1,7 +1,5 @@
 //! The onboarding commands' network halves over the real transport, against a
-//! local HTTPS bridge. They live here rather than in `hue_onboarding.rs`
-//! because that file is also mounted by `tests/hue_onboarding_tdd.rs`, which
-//! stubs the transport out.
+//! local HTTPS bridge.
 
 use std::sync::Arc;
 use std::time::Duration;

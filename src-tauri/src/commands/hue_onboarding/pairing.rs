@@ -12,7 +12,7 @@ use super::super::hue::bridge_identity::BridgeTrust;
 use super::super::hue::credential_store::{effective_hue_app_key, HueCredentialBackend};
 use super::super::hue::transport::{
     answering_bridge_id, async_client, async_client_for_key, identity_rejection, read_body,
-    send_error_text,
+    send_clip, send_error_text, ClipFailure,
 };
 use super::super::hue_http::{classify_hue_response, HueHttpFault};
 use super::super::status::CommandStatus;
@@ -233,11 +233,6 @@ impl PairingTransportError {
     fn from_fault(fault: HueHttpFault) -> Self {
         match fault {
             HueHttpFault::RateLimited { .. } => Self::RateLimited,
-            HueHttpFault::Transient { status, body } if (500..=599).contains(&status) => {
-                Self::BridgeBusy {
-                    detail: format!("HTTP {status} — {body}"),
-                }
-            }
             HueHttpFault::ServerError { status } => Self::BridgeBusy {
                 detail: format!("HTTP {status}"),
             },
@@ -370,36 +365,29 @@ pub(crate) async fn validate_app_key_at(
     store: &dyn super::super::hue::credential_store::SecretStore,
 ) -> HueValidateCredentialsResponse {
     let mut answering = None;
-    let outcome = match client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
-        .await
-    {
+    let outcome = match send_clip(client.get(endpoint), username).await {
         Ok(response) => {
             answering = answering_bridge_id(&response);
-            match classify_hue_response(response).await {
-                Ok(ok) => read_body(ok).await,
-                // A bridge that explicitly rejected the key is not unreachable.
-                // Collapsing this into the transport arm made the frontend
-                // render "bridge offline" for an expired application key.
-                Err(HueHttpFault::AuthInvalid) => {
-                    error!("Hue credentials rejected by bridge {bridge_ip}");
-                    return HueValidateCredentialsResponse {
-                        status: CommandStatus::new(
-                            "HUE_CREDENTIAL_INVALID",
-                            "Bridge rejected the stored application key. Re-pair required.",
-                            None,
-                        ),
-                        valid: false,
-                    };
-                }
-                Err(fault) => Err(fault.to_string()),
-            }
+            read_body(response).await
         }
+        // A bridge that explicitly rejected the key is not unreachable.
+        // Collapsing this into the transport arm made the frontend
+        // render "bridge offline" for an expired application key.
+        Err(ClipFailure::Refused(HueHttpFault::AuthInvalid)) => {
+            error!("Hue credentials rejected by bridge {bridge_ip}");
+            return HueValidateCredentialsResponse {
+                status: CommandStatus::new(
+                    "HUE_CREDENTIAL_INVALID",
+                    "Bridge rejected the stored application key. Re-pair required.",
+                    None,
+                ),
+                valid: false,
+            };
+        }
+        Err(ClipFailure::Refused(fault)) => Err(fault.to_string()),
         // Refused before the key was sent: not an offline bridge, and not a
         // verdict on the key either.
-        Err(error) => match identity_rejection(&error) {
+        Err(ClipFailure::Send(error)) => match identity_rejection(&error) {
             Some(rejection) => {
                 warn!("Hue credential check refused the bridge at {bridge_ip}: {rejection}");
                 return HueValidateCredentialsResponse {

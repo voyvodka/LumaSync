@@ -13,10 +13,9 @@ use super::super::frame::{HueAreaChannel, HueColorSender};
 use super::super::state_store::StartHueStreamRequest;
 use super::super::transport::blocking_client_for_key;
 use super::channels::HueLightMetadata;
-use super::dtls_loop::spawn_hue_dtls_sender;
+use super::dtls_loop::{spawn_hue_dtls_sender, HueSenderTarget};
 use super::entertainment::{
-    deactivate_with_token, new_shutdown_signal, signal_shutdown_complete, DeactivateToken,
-    ShutdownSignal,
+    new_shutdown_signal, signal_shutdown_complete, DeactivateToken, ShutdownSignal,
 };
 use super::http_fallback::spawn_hue_http_sender;
 
@@ -106,150 +105,103 @@ pub(crate) fn build_hue_sender(
         warn!("[hue-cred] keychain holds an app key but the DTLS pair resolved from plaintext");
     }
 
-    let (resolved_username, resolved_client_key) = match resolved {
+    let (username, client_key) = match resolved {
         Some(r) => (r.username, r.client_key),
         None => (request.username.clone(), request.client_key.clone()),
     };
-    let has_client_key = !resolved_client_key.trim().is_empty();
 
-    // Single dedupe token shared by the sender thread, foreground stop, and
-    // reconnect monitor. The HTTP fallback path also gets a token so call
-    // sites have a uniform shape — fallback paths simply never need to
-    // acquire it because there is no DTLS slot to release on the bridge.
-    let deactivate_token = DeactivateToken::new();
-
-    if has_client_key {
-        match blocking_client_for_key(&resolved_username) {
-            Ok(client) => {
-                // A dedicated thread under a hard deadline: nothing the handshake waits on
-                // holds the caller past it.
-                let (tx_result, rx_result) = std::sync::mpsc::channel();
-                let client_clone = client.clone();
-                let bridge_ip_t = request.bridge_ip.clone();
-                let username_t = resolved_username.clone();
-                let client_key_t = resolved_client_key.clone();
-                let area_id_t = request.area_id.clone();
-                let channels_t = channels.clone();
-                let light_metadata_t = Arc::clone(&light_metadata);
-                let counter_t = Arc::clone(&packet_counter);
-                let token_t = Arc::clone(&deactivate_token);
-                let abandoned = Arc::new(AtomicBool::new(false));
-                let abandoned_t = Arc::clone(&abandoned);
-
-                std::thread::spawn(move || {
-                    let result = spawn_hue_dtls_sender(
-                        client_clone,
-                        bridge_ip_t,
-                        username_t,
-                        client_key_t,
-                        area_id_t,
-                        channels_t,
-                        light_metadata_t,
-                        counter_t,
-                        token_t,
-                        abandoned_t,
-                    );
-                    let _ = tx_result.send(result);
-                });
-
-                match rx_result.recv_timeout(Duration::from_secs(DTLS_CONNECT_TIMEOUT_SECS)) {
-                    Ok(Ok((sender, shutdown, cipher_name))) => {
-                        info!("DTLS entertainment stream established successfully.");
-                        SpawnedHueSender {
-                            color_sender: sender,
-                            uses_dtls: true,
-                            shutdown_signal: shutdown,
-                            cipher_name,
-                            deactivate_token,
-                        }
-                    }
-                    Ok(Err(err)) => {
-                        warn!("DTLS connection failed ({err}), falling back to HTTP.");
-                        let (sender, shutdown) = spawn_hue_http_sender(
-                            client,
-                            request.bridge_ip.clone(),
-                            resolved_username.clone(),
-                            channels.clone(),
-                        );
-                        SpawnedHueSender {
-                            color_sender: sender,
-                            uses_dtls: false,
-                            shutdown_signal: shutdown,
-                            cipher_name: None,
-                            deactivate_token,
-                        }
-                    }
-                    Err(_timeout) => {
-                        warn!(
-                            "DTLS handshake timed out after {}s, falling back to HTTP.",
-                            DTLS_CONNECT_TIMEOUT_SECS
-                        );
-                        // Flag first, then take the token: the handshake thread
-                        // already ran `activate_...`, and winning the token is
-                        // what stops it deactivating a later session's area.
-                        abandoned.store(true, AtomicOrdering::Release);
-                        if let Err(err) = deactivate_with_token(
-                            &deactivate_token,
-                            &client,
-                            &request.bridge_ip,
-                            &resolved_username,
-                            &request.area_id,
-                        ) {
-                            warn!(
-                                "Rollback deactivate after the abandoned DTLS handshake failed \
-                                 ({err}) — bridge may hold active_streamer for area {}",
-                                request.area_id
-                            );
-                        }
-                        let (sender, shutdown) = spawn_hue_http_sender(
-                            client,
-                            request.bridge_ip.clone(),
-                            resolved_username.clone(),
-                            channels.clone(),
-                        );
-                        SpawnedHueSender {
-                            color_sender: sender,
-                            uses_dtls: false,
-                            shutdown_signal: shutdown,
-                            cipher_name: None,
-                            deactivate_token,
-                        }
-                    }
-                }
-            }
-            Err(err) => {
-                error!("HUE_SENDER_INIT_FAILED: {err}");
-                SpawnedHueSender {
-                    deactivate_token,
-                    ..SpawnedHueSender::inert()
-                }
-            }
+    let client = match blocking_client_for_key(&username) {
+        Ok(client) => client,
+        Err(err) => {
+            error!("HUE_SENDER_INIT_FAILED: {err}");
+            return SpawnedHueSender::inert();
         }
-    } else {
+    };
+    let target = HueSenderTarget {
+        client,
+        bridge_ip: request.bridge_ip.clone(),
+        username,
+        client_key,
+        area_id: request.area_id.clone(),
+        channels,
+        light_metadata,
+        packet_counter,
+        // Single dedupe token shared by the sender thread, foreground stop, and
+        // reconnect monitor. The HTTP fallback path also gets a token so call
+        // sites have a uniform shape — fallback paths simply never need to
+        // acquire it because there is no DTLS slot to release on the bridge.
+        deactivate_token: DeactivateToken::new(),
+    };
+    if target.client_key.trim().is_empty() {
         info!("No clientKey provided, using HTTP fallback sender.");
-        match blocking_client_for_key(&resolved_username) {
-            Ok(client) => {
-                let (sender, shutdown) = spawn_hue_http_sender(
-                    client,
-                    request.bridge_ip.clone(),
-                    resolved_username.clone(),
-                    channels.clone(),
-                );
-                SpawnedHueSender {
-                    color_sender: sender,
-                    uses_dtls: false,
-                    shutdown_signal: shutdown,
-                    cipher_name: None,
-                    deactivate_token,
-                }
-            }
-            Err(err) => {
-                error!("HUE_SENDER_INIT_FAILED: {err}");
-                SpawnedHueSender {
-                    deactivate_token,
-                    ..SpawnedHueSender::inert()
-                }
+        return http_fallback(target);
+    }
+
+    // A dedicated thread under a hard deadline: nothing the handshake waits on
+    // holds the caller past it.
+    let (tx_result, rx_result) = std::sync::mpsc::channel();
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let (handshake_target, handshake_abandoned) = (target.clone(), Arc::clone(&abandoned));
+    std::thread::spawn(move || {
+        let _ = tx_result.send(spawn_hue_dtls_sender(
+            handshake_target,
+            &handshake_abandoned,
+        ));
+    });
+
+    match rx_result.recv_timeout(Duration::from_secs(DTLS_CONNECT_TIMEOUT_SECS)) {
+        Ok(Ok((color_sender, shutdown_signal, cipher_name))) => {
+            info!("DTLS entertainment stream established successfully.");
+            SpawnedHueSender {
+                color_sender,
+                uses_dtls: true,
+                shutdown_signal,
+                cipher_name,
+                deactivate_token: target.deactivate_token,
             }
         }
+        Ok(Err(err)) => {
+            warn!("DTLS connection failed ({err}), falling back to HTTP.");
+            http_fallback(target)
+        }
+        Err(_timeout) => {
+            warn!(
+                "DTLS handshake timed out after {}s, falling back to HTTP.",
+                DTLS_CONNECT_TIMEOUT_SECS
+            );
+            abandon_handshake(&target, &abandoned);
+            http_fallback(target)
+        }
+    }
+}
+
+/// Give the area back from under a handshake that is still running.
+pub(super) fn abandon_handshake(target: &HueSenderTarget, abandoned: &AtomicBool) {
+    // Flag first, then take the token: the handshake thread
+    // already ran `activate_...`, and winning the token is
+    // what stops it deactivating a later session's area.
+    abandoned.store(true, AtomicOrdering::Release);
+    if let Err(err) = target.deactivate() {
+        warn!(
+            "Rollback deactivate after the abandoned DTLS handshake failed \
+             ({err}) — bridge may hold active_streamer for area {}",
+            target.area_id
+        );
+    }
+}
+
+fn http_fallback(target: HueSenderTarget) -> SpawnedHueSender {
+    let (color_sender, shutdown_signal) = spawn_hue_http_sender(
+        target.client,
+        target.bridge_ip,
+        target.username,
+        target.channels,
+    );
+    SpawnedHueSender {
+        color_sender,
+        uses_dtls: false,
+        shutdown_signal,
+        cipher_name: None,
+        deactivate_token: target.deactivate_token,
     }
 }
