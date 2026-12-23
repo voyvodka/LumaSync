@@ -436,7 +436,7 @@ where
     }
     let has_no_lights = result.active && channels.is_empty();
 
-    // 4a-bis. Pre-fetch per-light archetype + gamut metadata, and the
+    // 4a-bis. Pre-fetch per-light gamut metadata, and the
     //         lights' state from the same GETs. The sender activates the area
     //         next, so this is the last read before we touch the lights: the
     //         restore's snapshot point. Graceful: failures fall back to
