@@ -546,6 +546,7 @@ where
         let owner = acquire_hue_runtime(runtime);
         if let Some(ref stream) = owner.active_stream {
             spawn_reconnect_monitor(
+                session,
                 Arc::clone(&stream.shutdown_signal),
                 stream
                     .uses_dtls
@@ -1563,24 +1564,11 @@ mod light_restore_flow {
         );
         let app = app();
         let runtime = runtime_of(&app);
-        let unwatched = Arc::strong_count(&runtime);
         start(&runtime, &request(&hue, "area-1"), BringUpKind::Start).await;
         let _ = mark_stopped(
             &mut acquire_hue_runtime(&runtime),
             HueRuntimeTriggerSource::DeviceSurface,
         );
-        // `restart_hue_stream_on` deactivates and reads readiness here; the old
-        // session's reconnect monitor sees `Idle` meanwhile and lets go. With
-        // no gap it would find the new start's `Starting` and claim a
-        // reconnect in the middle of it. It holds the runtime until it has.
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while Arc::strong_count(&runtime) > unwatched {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the stopped session's reconnect monitor lets go");
-
         start(&runtime, &request(&hue, "area-2"), BringUpKind::Restart).await;
 
         assert_eq!(
