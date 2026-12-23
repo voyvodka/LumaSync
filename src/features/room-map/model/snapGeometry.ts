@@ -57,8 +57,6 @@ export function snapReach(px: number, metresPerPx: number): number {
   return Math.min(px * metresPerPx, SNAP_REACH_MAX_M * (px / SNAP_RELEASE_PX));
 }
 
-export const SNAP_THRESHOLD_M = 0.08; // ~5px at typical zoom
-
 /** How far, in screen pixels, a press may wander and still be a click rather than a drag. 3 px let
  *  a trackpad click's wobble move what was only being selected. */
 export const CLICK_SLOP_PX = 6;

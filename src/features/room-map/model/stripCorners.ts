@@ -24,20 +24,6 @@ export function stripLegs(strip: UsbStripPlacement): StripLeg[] {
   return legs;
 }
 
-/** The point `distance` metres along the run from its start, held to the run. */
-export function pointAlongStrip(strip: UsbStripPlacement, distance: number): RoomCorner {
-  const legs = stripLegs(strip);
-  let left = Math.max(0, distance);
-  for (const leg of legs) {
-    if (left <= leg.length || leg === legs[legs.length - 1]) {
-      const k = leg.length < 1e-9 ? 0 : Math.min(1, left / leg.length);
-      return { x: leg.a.x + (leg.b.x - leg.a.x) * k, y: leg.a.y + (leg.b.y - leg.a.y) * k };
-    }
-    left -= leg.length;
-  }
-  return { x: strip.startX, y: strip.startY };
-}
-
 /** How the strip's LEDs fall across its legs, by length, adding up to its LED count. */
 export function ledsPerLeg(legs: readonly StripLeg[], ledCount: number): number[] {
   const total = legs.reduce((sum, leg) => sum + leg.length, 0);
