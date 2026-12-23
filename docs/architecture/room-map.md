@@ -107,8 +107,8 @@ does is done in 3D too: the palette adds a piece on free floor, a pick in the ro
 Delete, ⌘Z and the arrows work, and a selected piece or light is carried and turned
 (`useLandCarried`). View carries nothing: it is for looking at the room and its lights, and a drag
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
-the lights' throws are asked of the face on screen rather than fixed when the view is built, because a
-parked view changes faces. What only the plan draws stays there — the
+the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
+built, because a parked view changes faces. What only the plan draws stays there — the
 walls' handles, a strip's ends and corners and image layers — so picking or adding an image opens the
 plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
 drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
@@ -809,18 +809,22 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   half the lamps' — so the setting mostly reads with
   the lights off or dim. It eases with the lamps (`daylight` is a `MoodLevels` level), follows the
   thumb in this window and is saved where it is let go (`previewPreference`), so a drag is one write.
-- **While the room is edited, a one-sided light shows its throw.** Each Hue light with a beam (Play
-  bar, Signe, Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
-  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides by
-  how square it faces the eye: which way it shines reads without the room lit, and a facing changed
-  in the card turns it. While the facing field is dragged, that light's fan alone is reposed and its
-  vertices rewritten in place to what the rebuild will draw (`Beams.turn`); release leaves it to the
-  rebuild, and dropping the hold puts it back. The fans are built the first time Edit shows them, so
-  View never makes any. Faded only along its length, both sides added gave it a hard silhouette and
-  it read as a flat wedge. It reaches the wall, floor or ceiling its aim meets (0.3 to 2.4 m); one
-  stopping at a metre hung in mid-air. Drawn at its real spread a pendant's cone filled the room, so
-  it is drawn at 60% of it. Off it keeps half its strength, as the dark bulb still says where it is.
-  An all-round bulb already reads by its glow, and View draws none.
+- **A one-sided light shows its throw, faint in View.** Each Hue light with a beam (Play bar, Signe,
+  Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
+  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides
+  by how square it faces the eye: which way it shines reads without the room lit, and a facing
+  changed in the card turns it. While the facing field is dragged, that light's fan alone is reposed
+  and its vertices rewritten in place to what the rebuild will draw (`Beams.turn`); release leaves
+  it to the rebuild, and dropping the hold puts it back. Faded only along its length, both sides
+  added gave it a hard silhouette and it read as a flat wedge. It reaches the wall, floor or ceiling
+  its aim meets (0.3 to 2.4 m); one stopping at a metre hung in mid-air. Drawn at its real spread a
+  pendant's cone filled the room, so it is drawn at 60% of it. An all-round bulb already reads by
+  its glow. Edit draws the fans in full, and keeps half their strength for a light that is off, as
+  the dark bulb still says where it is. View draws them at `VIEW_THROW_SHARE` of that and none for a
+  light that is off: with no fan at all the room read as empty and gave no direction (2026-12-24,
+  replacing View drawing none), while a third or less lost the small lights' direction. A switch
+  between the two faces eases the strength as a mood change eases, and jumps under reduced motion;
+  the meshes are the same ones.
 - **The camera travels to what is picked.** A light or the screen picked in the room or the dock
   draws the camera most of the way to it at once and then settles (760 ms, an exponential ease-out),
   framed 1.55× closer with the light at the middle of the part the dock leaves free. Aiming 70% of

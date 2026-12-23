@@ -1,5 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { type Camera, Mesh, type Object3D, Vector3 } from "three";
+import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -10,6 +10,7 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { VIEW_THROW_SHARE } from "../scene/beams";
 import RoomView3D, { __closeParkedRoomViewForTests, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 
 const gl = vi.hoisted(() => ({
@@ -920,11 +921,25 @@ describe("RoomView3D", () => {
     const dims = { widthMeters: 5.6, depthMeters: 3.6, heightMeters: 2.5 };
     const bar = { channelIndex: 0, ...planMetresToHue(3, 2.5, 5.6, 3.6), z: (0.5 / 2.5) * 2 - 1, zOrigin: "bridge" as const, fixture: "playBar" as const };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: undefined, hueChannels: [bar] };
-    const view = (edit: boolean) => (
-      <RoomView3D config={config} label="Room" selectedId={hueChannelObjectId(0)} onPick={() => {}} onFail={() => {}} {...(edit ? { onMovePiece: () => true } : {})} />
+    const off = { level: 0, ambient: 0, strip: 0, daylight: 0.35, brightness: 0, lamp: 0xffffff, sky: { top: 0, mid: 0 } };
+    const view = (edit: boolean, mood?: typeof off) => (
+      <RoomView3D config={config} label="Room" mood={mood} selectedId={hueChannelObjectId(0)} onPick={() => {}} onFail={() => {}} {...(edit ? { onMovePiece: () => true } : {})} />
     );
 
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    const pass = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const reopen = (edit: boolean) => {
+      __closeParkedRoomViewForTests();
+      gl.orbits = [];
+      gl.renderers = [];
+      return open(edit);
+    };
 
     const open = async (edit: boolean) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
@@ -955,13 +970,21 @@ describe("RoomView3D", () => {
       point("pointercancel", 2, 1.5);
       return { cursor, carried };
     };
-    const throwsDrawn = () => {
-      let drawn = 0;
+    const throwMaterials = () => {
+      const found: Material[] = [];
       builds.scene!.traverseVisible((node) => {
         const material = (node as Mesh).material;
-        if (material && !Array.isArray(material) && material.customProgramCacheKey() === "lm-beam") drawn++;
+        if (material && !Array.isArray(material) && material.customProgramCacheKey() === "lm-beam") found.push(material);
       });
-      return drawn;
+      return found;
+    };
+    const throwStrength = () => Math.max(0, ...throwMaterials().map((m) => m.opacity));
+    /** Edit's strength for a light at full. */
+    const fullStrength = async () => {
+      const edit = await open(true);
+      const full = throwStrength();
+      edit.unmount();
+      return full;
     };
 
     it("does not pick the selected light up, so a drag on it turns the room", async () => {
@@ -969,34 +992,63 @@ describe("RoomView3D", () => {
       expect(dragLight()).toEqual({ cursor: "", carried: false });
     });
 
-    it("draws no throw, which Edit does", async () => {
-      const first = await open(false);
-      expect(throwsDrawn()).toBe(0);
-      first.unmount();
-      __closeParkedRoomViewForTests();
-      gl.orbits = [];
-      gl.renderers = [];
-      await open(true);
-      expect(throwsDrawn()).toBeGreaterThan(0);
+    it("draws the throws faintly, at its share of Edit's strength", async () => {
+      const full = await fullStrength();
+      expect(full).toBeGreaterThan(0);
+      await reopen(false);
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
     });
 
-    it("holds both when it adopts Edit's parked view, and Edit gets them back", async () => {
+    it("shows none for a light that is off, where Edit keeps a pointer", async () => {
+      const looking = await open(false);
+      looking.rerender(view(false, off));
+      await pass(1500);
+      expect(throwStrength()).toBe(0);
+      looking.rerender(view(true, off));
+      looking.unmount();
+      render(view(true, off));
+      await pass(1500);
+      expect(throwStrength()).toBeGreaterThan(0);
+    });
+
+    it("holds nothing when it adopts Edit's parked view, and eases the throws down and up with the switch", async () => {
       const edit = await open(true);
+      const full = throwStrength();
+      const materials = throwMaterials();
       expect(dragLight()).toEqual({ cursor: "grab", carried: true });
       point("pointermove", 3, 2.5);
+      await pass(1500);
       edit.unmount();
+      builds.count = 0;
 
       const looking = render(view(false));
       expect(gl.renderers).toHaveLength(1);
       expect(gl.renderers[0]!.domElement.style.cursor).toBe("");
-      expect(throwsDrawn()).toBe(0);
+      expect(throwStrength()).toBeCloseTo(full);
+      await pass(450);
+      expect(throwStrength()).toBeLessThan(full * 0.95);
+      expect(throwStrength()).toBeGreaterThan(full * VIEW_THROW_SHARE * 1.05);
+      await pass(1000);
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
       expect(dragLight()).toEqual({ cursor: "", carried: false });
       looking.unmount();
 
       render(view(true));
+      await pass(1500);
       expect(gl.renderers).toHaveLength(1);
-      expect(throwsDrawn()).toBeGreaterThan(0);
+      expect(throwStrength()).toBeCloseTo(full);
+      expect(throwMaterials()).toEqual(materials);
+      expect(builds.count).toBe(0);
       expect(dragLight()).toEqual({ cursor: "grab", carried: true });
+    });
+
+    it("jumps to the other face's strength under reduced motion", async () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+      const edit = await open(true);
+      const full = throwStrength();
+      edit.unmount();
+      render(view(false));
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
     });
   });
 

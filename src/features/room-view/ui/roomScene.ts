@@ -180,9 +180,9 @@ export interface RoomScene {
    *  shows it, and its throw turned to `facing` (degrees) when one is held; null hides the box and
    *  puts the throw back. The lamp moves when the room is built again. */
   holdLight(objectId: string, at: ScenePoint | null, facing?: number): boolean;
-  /** While the room is edited, each one-sided Hue light shows which way it throws (`scene/beams.ts`);
-   *  off until asked. */
-  showThrows(shown: boolean): void;
+  /** Draws which way each one-sided Hue light throws (`scene/beams.ts`), at View's strength for 0
+   *  and Edit's for 1; none until asked. */
+  setThrows(editing: number): void;
   /** Turns what faces the camera (the selection's ring, a zone's name) to it; call before each draw. */
   faceCamera(cameraQuaternion: Quaternion, camera?: Camera): void;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
@@ -529,9 +529,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   const surface = poolTexture(128);
   const glow = buildGlow(lamps, planes, H, surface, standing);
-  // Built on first show: View has none to draw.
   let throws: Beams | null = null;
-  let painted: Parameters<Beams["paint"]> = [null, 1];
+  let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0];
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -606,7 +605,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     lights.fill.intensity = unlit.fill;
     real?.paint(lampColour, level, palette);
     glow?.paint(lampColour, level, palette);
-    painted = [lampColour, level, palette];
+    painted = [lampColour, level, palette, painted[3]];
     throws?.paint(...painted);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
     screen?.paint(lampColour, strip, palette);
@@ -643,15 +642,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       heldLight.visible = true;
       return true;
     },
-    showThrows(shown) {
-      if (shown && !throws) {
+    setThrows(editing) {
+      if (!throws) {
         throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
-        if (throws) {
-          throws.paint(...painted);
-          scene.add(throws.group);
-        }
+        if (throws) scene.add(throws.group);
       }
-      if (throws) throws.group.visible = shown;
+      painted[3] = editing;
+      throws?.paint(...painted);
     },
     faceCamera(q, camera) {
       mark.orient(q);

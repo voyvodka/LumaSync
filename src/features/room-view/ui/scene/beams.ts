@@ -1,5 +1,6 @@
-// While the room is edited, a one-sided light's throw is drawn as a soft fan from its lit part, so
-// which way it shines reads without lighting the room. An all-round bulb already reads by its glow.
+// A one-sided light's throw is drawn as a soft fan from its lit part, so which way it shines reads
+// without lighting the room; faint in View, full while the room is edited. An all-round bulb already
+// reads by its glow.
 import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from "three";
 
 import { paletteColour } from "../../model/roomMood";
@@ -13,9 +14,13 @@ const MOUTH_MAX_M = 0.9;
 /** Its spread drawn narrower: at a fixture's real half-angle a pendant's cone filled the room. */
 const SPREAD_SHARE = 0.6;
 const OPACITY = 0.32;
+/** View's throw beside Edit's: enough to read which way a light points, with the room in front. */
+export const VIEW_THROW_SHARE = 1 / 2;
+/** Any lit mode's level is above this; under it View's throw fades out with the light. */
+const LIT_LEVEL = 0.02;
 // Faded by how square it faces the eye: flat across, both sides added gave the silhouette a hard step.
 const SOFT_SIDES = "diffuseColor.a *= pow(abs(dot(normalize(lmNormal), isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(lmView))), 1.5);";
-/** Off, a cone still says where its light points, as the dark bulb still says where it is. */
+/** Off, Edit's cone still says where its light points, as the dark bulb still says where it is. */
 const OFF_SHARE = 0.55;
 const DOWN = new Vector3(0, -1, 0);
 const UP = new Vector3(0, 1, 0);
@@ -24,7 +29,8 @@ const SIDES = 24;
 
 export interface Beams {
   group: Group;
-  paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
+  /** `editing` is how far the face on screen is Edit, 0 (View) to 1. */
+  paint(lampColour: number | null, level: number, palette?: readonly number[], editing?: number): void;
   /** Turns lamp `index`'s throw by `by` radians of facing about its mount at `pivot`, as a rebuild
    *  would draw it, and in place: it runs on every pointer move. Any other turned one goes back. */
   turn(index: number, pivot: ScenePoint, by: number): void;
@@ -119,10 +125,12 @@ export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number;
   const colour = new Color();
   return {
     group,
-    paint(lampColour, level, palette) {
+    paint(lampColour, level, palette, editing = 1) {
+      const view = VIEW_THROW_SHARE * Math.min(1, level / LIT_LEVEL);
+      const opacity = OPACITY * (OFF_SHARE + (1 - OFF_SHARE) * level) * (view + (1 - view) * editing);
       for (const { mesh, lamp, index } of cones) {
         mesh.material.color.copy(colour.set(paletteColour(palette, index) ?? lampColour ?? lamp.color));
-        mesh.material.opacity = OPACITY * (OFF_SHARE + (1 - OFF_SHARE) * level);
+        mesh.material.opacity = opacity;
       }
     },
     turn(index, pivot, by) {
