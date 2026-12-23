@@ -259,7 +259,7 @@ fn a_released_port_nothing_lit_is_only_let_go() {
 }
 
 #[test]
-fn set_active_port_preserves_same_port_but_releases_a_different_one() {
+fn set_active_ports_keeps_the_same_port_and_releases_a_different_one() {
     let (mut owner, recorder) = owner_with_recording_sender();
 
     set_active_ports(&mut owner, vec!["COM_A".to_string()], &nothing_running());
