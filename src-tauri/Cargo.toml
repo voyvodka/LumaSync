@@ -84,29 +84,28 @@ keyring = { version = "4", features = ["apple-native-keyring-store"] }
 # Caret, never exact: an exact pin blocks Dependabot carrying a security patch.
 # This crate has moved its consumer surface across minors before (0.13→0.19 took
 # ScopedIpV4/ResolvedService), so review a minor against `network::mdns`.
-mdns-sd = "0.21"
+mdns-sd = "0.23"
 uuid = { version = "1", features = ["v4"] }
 
-# Gated behind the `e2e` feature — see [features] below. Not on Windows: e2e runs
-# only on macOS, and 1.4.0 pins webview2-com 0.38 while Tauri 2.12 hands it 0.39
-# types, so `--all-features` there would not compile.
+# Gated behind the `e2e` feature — see [features] below. Not on Windows, because
+# e2e runs only on macOS.
 [target.'cfg(not(target_os = "windows"))'.dependencies]
-tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "2", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = "2.0.0"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-screencapturekit = "11.0.0"
+screencapturekit = "12.0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow", "NSControl", "NSButton", "NSView", "NSAnimationContext", "NSRunningApplication", "NSWorkspace", "libc", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSString", "block2", "objc2-core-foundation"] }
 block2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-xcap = "0.9.6"
+xcap = "0.11.0"
 
 [features]
 # Embeds a W3C WebDriver server in the binary for the `bun run e2e` suite. Off by

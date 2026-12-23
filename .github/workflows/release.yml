@@ -161,7 +161,7 @@ jobs:
       # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
       # Node shebang, so removing this breaks the run even though Bun installs.
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -173,7 +173,7 @@ jobs:
           restore-keys: ${{ runner.os }}-bun-
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       # See ci.yml. Also what `rustup target add` below adds the macOS targets
       # to, so it has to exist before that step.
@@ -181,7 +181,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
           # Mirror ci.yml so the release matrix can re-use the per-OS cache
@@ -347,7 +347,7 @@ jobs:
       # for every auto-update the app performs. Every action is pinned to a
       # commit; move the SHA and the version comment together.
       - name: Build and upload release assets
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
