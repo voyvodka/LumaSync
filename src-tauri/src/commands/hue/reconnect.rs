@@ -47,8 +47,8 @@ use super::sender::{
 };
 use super::state_store::{
     acquire_hue_runtime, flush_pending_solid_color, status_with, HueActiveStreamContext,
-    HuePersistentSender, HueRuntimeActionHint, HueRuntimeOwner, HueRuntimeState,
-    HueRuntimeTriggerSource, StartHueStreamRequest,
+    HueRuntimeActionHint, HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource,
+    StartHueStreamRequest,
 };
 use super::transport::blocking_client_for_key;
 
@@ -134,15 +134,6 @@ pub(crate) fn store_active_stream_context(
         cipher_name,
         deactivate_token,
     } = spawned;
-
-    // Keep a persistent clone that survives stream stop/start cycles.
-    if !channels.is_empty() {
-        owner.persistent_sender = Some(HuePersistentSender {
-            area_id: request.area_id.clone(),
-            channels: channels.clone(),
-            sender: color_sender.clone(),
-        });
-    }
 
     owner.set_active_stream(Some(HueActiveStreamContext {
         bridge_ip: request.bridge_ip.clone(),
@@ -540,11 +531,7 @@ async fn internal_restart_stream(
     session_token: Option<&Arc<DeactivateToken>>,
 ) -> RestartOutcome {
     // 1. Clear the dead stream, then deactivate its session.
-    {
-        let mut owner = acquire_hue_runtime(runtime);
-        owner.set_active_stream(None);
-        owner.persistent_sender = None;
-    }
+    acquire_hue_runtime(runtime).set_active_stream(None);
 
     // Best-effort, dedupe-aware DTLS deactivation outside the lock. If the
     // sender thread's own PUT landed, this call is a fast in-process no-op;
@@ -1055,7 +1042,6 @@ mod tests {
             HueRuntimeTriggerSource::System,
         );
         owner.active_stream = None;
-        owner.persistent_sender = None;
 
         // UI-facing status must still surface Reconnecting / scheduled retry.
         assert_eq!(poll.status.state, HueRuntimeState::Reconnecting);

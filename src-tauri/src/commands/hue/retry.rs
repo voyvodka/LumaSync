@@ -12,9 +12,8 @@
 //!   `start_hue_stream` and `restart_hue_stream`.
 //! - `status_refresh_with_evidence` — the periodic poll path used by
 //!   `get_hue_stream_status`.
-//! - `stop_with_timeout` — the synchronous cleanup that drops both
-//!   `active_stream` and `persistent_sender` so the background mpsc
-//!   channel can close.
+//! - `stop_with_timeout` — the synchronous cleanup that drops
+//!   `active_stream` so the sender's frame mailbox can close.
 
 use std::time::Instant;
 
@@ -31,11 +30,10 @@ pub(crate) fn next_backoff_ms(policy: &HueRetryPolicy, attempt_index: u8) -> u64
 }
 
 /// `Failed` is a stopped stream (docs/architecture/hue.md): dropping the
-/// runtime's handles and publishing `None` to the worker's slot is what ends
+/// runtime's handle and publishing `None` to the worker's slot is what ends
 /// the sender, which deactivates the area itself on the way out.
 fn let_go_of_the_stream(owner: &mut HueRuntimeOwner) {
     owner.set_active_stream(None);
-    owner.persistent_sender = None;
 }
 
 pub(crate) fn register_transient_fault(
@@ -337,16 +335,12 @@ pub(crate) fn stop_with_timeout(
         trigger_source.clone(),
     );
 
-    // Dropping active_stream (and thus the sender Arc) closes the mpsc channel,
+    // Dropping active_stream (and thus the sender Arc) closes the frame mailbox,
     // which causes the background thread to exit. DTLS deactivation is performed
     // by the caller AFTER releasing the lock to avoid blocking the mutex on HTTP I/O.
 
     owner.reconnect_attempt = 0;
     owner.set_active_stream(None);
-    // Drop persistent_sender so the background thread's mpsc channel closes
-    // immediately (Arc refcount falls to zero). Without this, wait_for_shutdown
-    // always times out because the thread's recv loop never sees Disconnected.
-    owner.persistent_sender = None;
     owner.state = HueRuntimeState::Idle;
     if timed_out {
         owner.last_status = status_with(
@@ -377,7 +371,6 @@ mod tests {
         dummy_active_stream_context, observable_active_stream_context,
         strict_gate_missing_readiness, strict_gate_ready,
     };
-    use super::super::state_store::HuePersistentSender;
 
     #[test]
     fn start_fails_with_config_not_ready_when_strict_gate_is_missing() {
@@ -682,11 +675,6 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
         let (context, rx) = observable_active_stream_context();
-        owner.persistent_sender = Some(HuePersistentSender {
-            area_id: context.area_id.clone(),
-            channels: context.channels.clone(),
-            sender: context.color_sender.clone(),
-        });
         owner.set_active_stream(Some(context));
         (owner, rx)
     }
@@ -697,10 +685,6 @@ mod tests {
     ) {
         assert_eq!(owner.state, HueRuntimeState::Failed);
         assert!(owner.active_stream.is_none(), "the stream context survived");
-        assert!(
-            owner.persistent_sender.is_none(),
-            "the persistent sender survived"
-        );
         assert!(
             owner.output_live.current().is_none(),
             "the worker's slot still holds the sender"
@@ -752,7 +736,6 @@ mod tests {
 
         assert_eq!(owner.state, HueRuntimeState::Reconnecting);
         assert!(owner.active_stream.is_some());
-        assert!(owner.persistent_sender.is_some());
         assert!(owner.output_live.current().is_some());
     }
 

@@ -698,7 +698,7 @@ pub(crate) fn stop_hue_runtime(
 
     // 1. Brief lock: extract the shutdown signal and DTLS deactivation params,
     //    then initiate cleanup.  Dropping the active_stream (and thus the sender
-    //    Arc) closes the mpsc channel, which unblocks the background thread's
+    //    Arc) closes the frame mailbox, which unblocks the background thread's
     //    recv loop.  DTLS deactivation HTTP call happens AFTER the lock is released.
     let (maybe_shutdown, dtls_deactivate, light_restore, reconnect_building) = {
         let mut owner = acquire_hue_runtime(runtime);
@@ -988,26 +988,6 @@ pub fn set_hue_solid_color(
         return Ok(make_result(&owner));
     }
 
-    // Fallback path: stream is not active but we have a persistent sender from
-    // a previous successful start. This covers app-startup and quick color
-    // adjustments that arrive before the runtime transitions to Running.
-    if let Some(persistent) = owner.persistent_sender.as_ref() {
-        if !persistent.channels.is_empty() {
-            persistent
-                .sender
-                .try_send(request.r, request.g, request.b, brightness);
-            commit_solid_color(&mut owner, snapshot);
-            owner.last_status = status_with(
-                owner.state.clone(),
-                "HUE_COLOR_APPLIED",
-                "Hue solid color queued via persistent sender (stream not active).",
-                None,
-                trigger,
-            );
-            return Ok(make_result(&owner));
-        }
-    }
-
     // No sender could take the color. Record it in EVERY branch so the next
     // usable stream context replays it — a dropped request is invisible.
     let state_for_status = owner.state.clone();
@@ -1108,7 +1088,6 @@ pub(crate) async fn refresh_hue_stream_status(
             {
                 // Clear dead stream/sender contexts so the next start can spawn fresh.
                 owner.set_active_stream(None);
-                owner.persistent_sender = None;
                 return refreshed(
                     register_transient_fault(
                         &mut owner,
@@ -2332,7 +2311,6 @@ mod light_restore_flow {
         {
             let mut owner = acquire_hue_runtime(&runtime);
             owner.set_active_stream(None);
-            owner.persistent_sender = None;
             owner.state = HueRuntimeState::Failed;
         }
         hue.another_app_streams(AREA, &["left", "right"]);
@@ -2701,7 +2679,6 @@ mod light_restore_flow {
         {
             let mut owner = acquire_hue_runtime(&runtime);
             owner.set_active_stream(None);
-            owner.persistent_sender = None;
             owner.state = HueRuntimeState::Failed;
         }
         hue.another_app_streams(AREA, &["left", "right"]);

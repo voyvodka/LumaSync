@@ -218,26 +218,9 @@ impl Default for HueRetryPolicy {
 // Runtime ownership types
 // ---------------------------------------------------------------------------
 
-/// Persists even when the stream is Idle so that solid-color commands keep
-/// working without requiring an active streaming session.
-pub(crate) struct HuePersistentSender {
-    /// Which area `channels` belongs to. Without it the cache could answer a
-    /// question about another area with these channels — see
-    /// `channels_to_info_via_owner`.
-    pub(crate) area_id: String,
-    pub(crate) channels: Vec<HueAreaChannel>,
-    /// Shares the same `Arc<SyncSender>` with `HueActiveStreamContext` while
-    /// the stream is running. When the stream stops, this is the sole owner
-    /// keeping the background thread alive.
-    pub(crate) sender: HueColorSender,
-}
-
 pub(crate) struct HueRuntimeOwner {
     pub(crate) state: HueRuntimeState,
     pub(crate) active_stream: Option<HueActiveStreamContext>,
-    /// Retained across stream stop/start cycles so that solid-color updates
-    /// succeed even when the runtime is temporarily Idle.
-    pub(crate) persistent_sender: Option<HuePersistentSender>,
     pub(crate) reconnect_attempt: u8,
     pub(crate) user_override_pending: bool,
     /// True while the reconnect monitor is actively driving a restart
@@ -428,7 +411,6 @@ impl Default for HueRuntimeOwner {
         Self {
             state: HueRuntimeState::Idle,
             active_stream: None,
-            persistent_sender: None,
             reconnect_attempt: 0,
             user_override_pending: false,
             reconnect_in_progress: false,
@@ -649,11 +631,6 @@ pub(crate) fn apply_hue_channels_with_context(
     Ok(())
 }
 
-/// Lock-only fast-path lookup of channel info from the runtime owner. Returns
-/// `Some(info)` if the active stream or persistent sender already has channel
-/// data for the requested area; the caller falls back to `fetch_area_channels`
-/// only when this returns `None`. Centralised here so the Tauri command stays
-/// free of `runtime.lock()` boilerplate.
 /// Does a live stream of THIS process hold this bridge's area? Read by the
 /// readiness poll so the bridge's `active_streamer` for our own running stream
 /// is not reported as a foreign client holding the area.
@@ -676,25 +653,22 @@ pub(crate) fn streams_area(
         })
 }
 
+/// Lock-only fast-path lookup of channel info from the runtime owner. Returns
+/// `Some(info)` if the active stream already has channel data for the
+/// requested area; the caller falls back to `fetch_area_channels` only when
+/// this returns `None`. The area check is load-bearing: the frontend persists
+/// channel overrides keyed by the area id it asked for, so a wrong answer here
+/// survives restart.
 pub(crate) fn channels_to_info_via_owner(
     runtime_state: &HueRuntimeStateStore,
     area_id: &str,
 ) -> Option<Vec<super::frame::HueAreaChannelInfo>> {
     let owner = acquire_hue_runtime(&runtime_state.runtime);
-    if let Some(stream) = owner.active_stream.as_ref() {
-        if stream.area_id == area_id && !stream.channels.is_empty() {
-            return Some(super::frame::channels_to_info(&stream.channels));
-        }
-    }
-    // Also check persistent sender (covers app-startup solid-only mode). The
-    // area check is load-bearing: the frontend persists channel overrides keyed
-    // by the area id it asked for, so a wrong answer here survives restart.
-    if let Some(persistent) = owner.persistent_sender.as_ref() {
-        if persistent.area_id == area_id && !persistent.channels.is_empty() {
-            return Some(super::frame::channels_to_info(&persistent.channels));
-        }
-    }
-    None
+    owner
+        .active_stream
+        .as_ref()
+        .filter(|stream| stream.area_id == area_id && !stream.channels.is_empty())
+        .map(|stream| super::frame::channels_to_info(&stream.channels))
 }
 
 #[cfg(test)]
@@ -765,29 +739,11 @@ pub(crate) mod test_helpers {
         ctx.color_sender = color_sender;
         (ctx, rx)
     }
-
-    /// A persistent sender carrying one channel, tagged with `area_id`.
-    pub(crate) fn dummy_persistent_sender(area_id: &str) -> super::HuePersistentSender {
-        super::HuePersistentSender {
-            area_id: area_id.to_string(),
-            channels: vec![HueAreaChannel {
-                channel_id: 7,
-                light_ids: vec!["light-persistent".to_string()],
-                screen_region: HueScreenRegion::Center,
-                position_x: 0.0,
-                position_y: 0.0,
-                position_z: None,
-            }],
-            sender: HueColorSender::with_mailbox(1).0,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_helpers::{
-        dummy_active_stream_context, dummy_persistent_sender, observable_active_stream_context,
-    };
+    use super::test_helpers::{dummy_active_stream_context, observable_active_stream_context};
     use super::*;
 
     fn snapshot(r: u8) -> HueSolidColorSnapshot {
@@ -943,7 +899,7 @@ mod tests {
     }
     // ---------------------------------------------------------------------
     // channels_to_info_via_owner — the cache answers an identity question, so
-    // every arm has to prove it matched the area it was asked about.
+    // it has to prove it matched the area it was asked about.
     // ---------------------------------------------------------------------
 
     fn store_with(owner: HueRuntimeOwner) -> HueRuntimeStateStore {
@@ -1054,39 +1010,14 @@ mod tests {
     }
 
     #[test]
-    fn persistent_sender_answers_only_for_its_own_area() {
-        let store = store_with(HueRuntimeOwner {
-            persistent_sender: Some(dummy_persistent_sender("area-a")),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area-a").is_some());
-        assert!(channels_to_info_via_owner(&store, "area-b").is_none());
-    }
-
-    #[test]
-    fn a_second_area_is_never_served_the_streaming_one_channels() {
-        // Streaming area-a, the picker asks for area-b. The active-stream
-        // arm declines, and the persistent-sender arm used to answer anyway —
-        // whose channels the frontend then persists under area-b's id.
-        let store = store_with(HueRuntimeOwner {
-            active_stream: Some(dummy_active_stream_context()),
-            persistent_sender: Some(dummy_persistent_sender("area")),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area-b").is_none());
-    }
-
-    #[test]
     fn an_empty_channel_list_is_not_an_answer() {
-        let mut persistent = dummy_persistent_sender("area-a");
-        persistent.channels.clear();
+        let mut stream = dummy_active_stream_context();
+        stream.channels.clear();
         let store = store_with(HueRuntimeOwner {
-            persistent_sender: Some(persistent),
+            active_stream: Some(stream),
             ..Default::default()
         });
 
-        assert!(channels_to_info_via_owner(&store, "area-a").is_none());
+        assert!(channels_to_info_via_owner(&store, "area").is_none());
     }
 }
