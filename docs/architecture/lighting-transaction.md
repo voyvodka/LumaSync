@@ -128,6 +128,11 @@ does; a failure of anything else (capture) still ends the mode (`usb_output_fail
 A settings refresh and a strip's join fall back the same way (`or_without_usb`): either can meet the
 dead port in the three seconds before the watcher calls it lost, and used to end the mode there. The
 unplug then only says why the strip is out.
+An output that was not unplugged, a cable loose for a second or a WLED device the network lost for a
+moment, never connects again, so nothing would take it back. The mode asks for it once more
+(`ask_for_output_again`, `SinkJoin { asked_again }`) after `OUTPUT_RETRY_WAIT`, 4 s, by which time the
+watcher has called an unplugged port lost. Once only, since each try restarts what runs on the other
+lights; after that it is out until it connects or `usb` is chosen.
 It used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
 
 **Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a

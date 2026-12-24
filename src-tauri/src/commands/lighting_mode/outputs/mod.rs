@@ -74,6 +74,10 @@ pub(crate) const BOOT_HUE_RETRY_WINDOW: Duration = Duration::from_secs(25);
 /// covers a slow USB enumeration too.
 pub(crate) const BOOT_SINK_WAIT_WINDOW: Duration = Duration::from_secs(30);
 
+/// How long a mode that went on without an output which failed to start, but is still there, waits
+/// before it asks for it once more: longer than the port watcher needs to call an unplugged one lost.
+pub(crate) const OUTPUT_RETRY_WAIT: Duration = Duration::from_secs(4);
+
 /// A settings save waits this long for the edit to settle before the running
 /// mode is re-applied: the room map saves on every drag move.
 pub(crate) const SETTINGS_REFRESH_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -433,6 +437,10 @@ pub(crate) struct OutputsState {
     boot_hue_park_generation: AtomicU64,
     /// `None` is `BOOT_RESUME_PROBE_WINDOW`; tests shorten it.
     boot_hue_park_window: Mutex<Option<Duration>>,
+    /// `None` is `OUTPUT_RETRY_WAIT`; tests shorten it.
+    output_retry_wait: Mutex<Option<Duration>>,
+    /// An output that failed to start is to be asked once more, when that wait ends.
+    output_retry_pending: AtomicBool,
     /// Bumped by every save of a setting the mode reads; a refresh runs only
     /// if no later save arrived during its debounce.
     settings_generation: AtomicU64,
@@ -835,6 +843,20 @@ impl OutputsState {
     #[cfg(test)]
     pub(crate) fn set_boot_hue_park_window(&self, window: Duration) {
         locked(&self.boot_hue_park_window).replace(window);
+    }
+
+    fn output_retry_wait(&self) -> Duration {
+        locked(&self.output_retry_wait).unwrap_or(OUTPUT_RETRY_WAIT)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn output_retry_pending(&self) -> bool {
+        self.output_retry_pending.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_output_retry_wait(&self, wait: Duration) {
+        locked(&self.output_retry_wait).replace(wait);
     }
 
     /// The parked plan, on the edge into reachable. Takes it: it fires once.

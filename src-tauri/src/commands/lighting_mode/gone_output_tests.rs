@@ -15,7 +15,10 @@ use super::outputs::{
     ApplyOutputsRequest, ConnectedBy, Gone, LightingOrigin,
 };
 use super::preview_scene::start_scene_queued;
-use super::snapshot::{OutputTarget::Hue, UsbHeldOutReason, LIGHTING_RUNTIME_CHANGED_EVENT};
+use super::snapshot::{
+    OutputTarget::{Hue, Usb},
+    UsbHeldOutReason, LIGHTING_RUNTIME_CHANGED_EVENT,
+};
 use super::strip_set::resolve_strips;
 use super::test_support::{Rig, RigSetup};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, TEST_PORT};
@@ -348,6 +351,60 @@ fn a_refresh_that_meets_a_dead_port_goes_on_with_hue() {
             rig.running().targets == Some(vec!["usb".to_string(), "hue".to_string()])
         });
     }
+}
+
+/// The cable was loose for less than an unplug takes to be called one: the port never left the
+/// registry, so no connect follows, and the strip stayed dark beside Hue for the whole session.
+#[test]
+fn a_strip_a_refresh_went_on_without_is_asked_once_more() {
+    let rig = Rig::new(RigSetup::default());
+    rig.state()
+        .outputs
+        .set_output_retry_wait(Duration::from_millis(50));
+    choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    rig.state().tuning.mark_stale();
+    rig.seed(json!({ "firmwareProfile": "adalight" }));
+    // The start's one write.
+    rig.fail_usb_writes(1);
+
+    block_on(refresh_running_with(&rig.handle())).unwrap();
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+
+    wait_until("the strip joined again", || {
+        rig.running().targets == Some(vec!["usb".to_string(), "hue".to_string()])
+    });
+    wait_until("the outputs say so", || {
+        rig.state().snapshot.read().selected_targets == [Usb, Hue]
+    });
+    assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
+}
+
+/// Each try restarts what runs on the other lights, so an output that keeps failing is left alone
+/// after the second.
+#[test]
+fn a_strip_that_fails_again_is_left_until_it_connects() {
+    let rig = Rig::new(RigSetup::default());
+    rig.state()
+        .outputs
+        .set_output_retry_wait(Duration::from_millis(50));
+    choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    rig.state().tuning.mark_stale();
+    rig.seed(json!({ "firmwareProfile": "adalight" }));
+    rig.fail_usb_writes(usize::MAX);
+    rig.log.clear();
+    let applied = || {
+        let events = rig.log.events();
+        events.iter().filter(|e| *e == "mode:ambilight:hue").count()
+    };
+
+    block_on(refresh_running_with(&rig.handle())).unwrap();
+    wait_until("the second try", || applied() == 2);
+
+    wait_until("that turn ended", || {
+        rig.running().targets == Some(vec!["hue".to_string()])
+    });
+    assert!(!rig.state().outputs.output_retry_pending());
+    assert_eq!(rig.state().snapshot.read().selected_targets, [Hue]);
 }
 
 /// A setting saved, or another strip joining, as the unplug is recorded: that turn comes first, on the

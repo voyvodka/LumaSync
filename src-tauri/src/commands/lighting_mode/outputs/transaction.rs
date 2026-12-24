@@ -13,7 +13,10 @@ pub(super) enum TxKind {
     /// missing connects.
     BootSinkRetry,
     /// A strip or WLED panel bound while the mode ran without the `usb` it selects. Saves nothing.
-    SinkJoin,
+    /// `asked_again`: it never went, but failed to start in an earlier turn (`ask_for_output_again`).
+    SinkJoin {
+        asked_again: bool,
+    },
     /// The last local output went. `previous` is the selection before it did.
     UsbGone {
         previous: OutputTargets,
@@ -376,7 +379,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
             return self.reconcile_refresh(&intent, &running).await;
         }
-        if self.kind == TxKind::SinkJoin {
+        if matches!(self.kind, TxKind::SinkJoin { .. }) {
             // Asked again in the turn: what ran before it may have answered the join.
             // A choice still to save shares this ticket and gets its own turn to answer.
             let running = blocking(self.app, read_running).await?;
@@ -552,7 +555,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
         // answers "already active", and the gate would then stop the stream.
-        let mut waive_hue_gate = self.kind == TxKind::SinkJoin && hue_ran_before;
+        let mut waive_hue_gate = matches!(self.kind, TxKind::SinkJoin { .. }) && hue_ran_before;
 
         self.state.tuning.close(Some(intent.kind)).await;
 
@@ -859,8 +862,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// `result`, or the apply that follows it when the local output failed its own start beside
     /// another output — a dead port after a replug, a WLED device that stopped answering. Unlike a
     /// gate refusal this comes after the teardown, so the mode starts again on the rest, and USB
-    /// drops from the session's selection until a strip connects. Any other failure (capture) still
-    /// ends the mode.
+    /// drops from the session's selection until a strip connects. One that is still there gets one more
+    /// try without a connect. Any other failure (capture) still ends the mode.
     async fn or_without_usb(
         &mut self,
         attempt: &Attempt<'_>,
@@ -876,6 +879,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         );
         run_on.retain(|t| *t != OutputTarget::Usb);
         self.drop_target(OutputTarget::Usb);
+        if self.kind != (TxKind::SinkJoin { asked_again: true }) {
+            ask_for_output_again(self.app);
+        }
         if self.superseded() {
             return Ok(Err(Ending::Superseded));
         }
