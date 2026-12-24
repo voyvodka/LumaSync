@@ -58,29 +58,16 @@ interface HueChannelOverlayProps {
   /** Called once when a grip on the active zone's bounds is let go. */
   onHueZoneResize?: (zoneId: string, footprint: CubeFootprint) => void;
   /**
-   * When supplied, every zone in the array renders its
-   * dashed bounds box on the canvas (not just the active one). Passive
-   * zones render dimmer and without the center-drag handle so they
-   * cannot be accidentally moved while selecting elsewhere; the active
-   * zone (if any) keeps its full chrome and is matched by id so the
-   * drag-time DOM lookup (`data-zone-bounds-id`) still resolves a
-   * single element.
-   *
-   * This list also drives the
-   * channel-bound zone lookup used by the drag handler and the world-
-   * pos derivation, so it MUST stay populated even when the user
-   * toggles the dashed-bounds visibility off. Pair this with the
-   * `hidePassiveZoneBounds` flag below to hide the dashed boxes for
-   * non-active zones without breaking the channel zone-binding.
+   * Every stored zone, other areas' included: a bound light's place and a zone's
+   * colour are read from it, so it stays whole whatever is outlined.
    */
   allHueZones?: HueZone[];
   /**
-   * When true, suppress the dashed bounds-box rendering for every
-   * zone except the active one. Channel positions are still resolved
-   * through their bound zone via `allHueZones` — only the visual
-   * outline is hidden.
+   * The zones drawn as a dashed box besides the active one, which keeps its full
+   * chrome: dimmer and with no centre handle, so none is moved while selecting
+   * elsewhere. Absent, all of `allHueZones`.
    */
-  hidePassiveZoneBounds?: boolean;
+  outlinedZones?: readonly HueZone[];
 }
 
 /** A dragged light stays inside its zone's box. A zero `scale*` (a degenerate zone) is taken as 1. */
@@ -180,7 +167,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   onSnapDragEnd,
   glow = null,
   allHueZones,
-  hidePassiveZoneBounds = false,
+  outlinedZones = allHueZones ?? [],
   facings,
   overhead,
 }: HueChannelOverlayProps) {
@@ -404,11 +391,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   const zoneBoundsBox = activeHueZone ? computeZoneBoundsBox(activeHueZone) : null;
   // Passive zones render dimmer and without the centre handle. Matched by id,
   // so the drag-time `[data-zone-bounds-id=...]` lookup stays single-element.
-  const passiveZones = hidePassiveZoneBounds
-    ? []
-    : (allHueZones ?? []).filter(
-        (z) => !activeHueZone || z.id !== activeHueZone.id,
-      );
+  const passiveZones = outlinedZones.filter((z) => z.id !== activeHueZone?.id);
 
   const placed = channels.map((ch) => {
     // Render from zone-relative coords for any bound channel: the absolute

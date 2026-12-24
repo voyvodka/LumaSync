@@ -433,6 +433,32 @@ describe("RoomMapEditor — a held arrow key is one undo step and one save", () 
   });
 });
 
+describe("RoomMapEditor — the zones the plan outlines", () => {
+  const zone = (id: string, entertainmentAreaId: string, centerX: number) => ({ id, name: id, entertainmentAreaId, centerX, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [] });
+  const outlines = () => [...document.querySelectorAll<HTMLElement>("div")].filter((el) => el.style.zIndex === "17").map((el) => el.style.left);
+  const show = async (shown: boolean) => {
+    const bound = { channelIndex: 0, x: 0, y: 0, z: 0, entertainmentAreaId: "a", label: "Lamp", zoneId: "far", zoneRelativePosition: { x: 0, y: 0, z: 0 } };
+    stored(
+      { furniture: [SOFA], zones: [zone("near", "a", -0.5), zone("far", "b", 0.5)], hueChannels: [bound] },
+      { lastHueAreaId: "a", roomMapShowHueZones: shown },
+    );
+    await renderEditor();
+    await flush();
+  };
+
+  // The 3D room and the dock show the area's alone, and another area's box cannot be picked.
+  it("are the shown area's alone, though a light bound to another's still stands in it", async () => {
+    await show(true);
+    expect(outlines()).toEqual(["60px"]);
+    expect(screen.getByRole("button", { name: "Lamp" }).parentElement!.style.left).toBe("300px");
+  });
+
+  it("are none with the zones switched off", async () => {
+    await show(false);
+    expect(outlines()).toEqual([]);
+  });
+});
+
 describe("RoomMapEditor — a light set on what is under it", () => {
   const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 2, y: 1.5, width: 1, height: 1 };
   const DESK_TOP = 0.755;

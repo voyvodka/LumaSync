@@ -15,6 +15,7 @@ import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
+  HueZone,
   RoomDimensions,
   RoomMapConfig,
   TvAnchorPlacement,
@@ -117,6 +118,7 @@ import { SnapGuideOverlay } from "./SnapGuideOverlay";
 import { ZoneDrawLayer } from "./ZoneDrawLayer";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_ZONES: readonly HueZone[] = [];
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -1106,7 +1108,7 @@ export function RoomMapEditor({
                 mount whenever the user has at least one Hue zone AND
                 the visibility toggle is on, so passive zones paint
                 without needing an active selection. */}
-            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && hueZones.length > 0)) && (
+            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && areaZones.length > 0)) && (
               <HueChannelOverlay
                 channels={visibleHueChannels}
                 liveChannelIds={liveChannelIds}
@@ -1126,7 +1128,7 @@ export function RoomMapEditor({
                 onSnapDragEnd={snapDragEnd}
                 glow={glow}
                 allHueZones={hueZones}
-                hidePassiveZoneBounds={!showHueZones}
+                outlinedZones={showHueZones ? areaZones : NO_ZONES}
                 facings={facings}
                 overhead={overhead}
               />
