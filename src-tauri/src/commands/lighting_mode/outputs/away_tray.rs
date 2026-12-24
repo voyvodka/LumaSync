@@ -188,10 +188,18 @@ pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
             == shell_state::persisted(app).and_then(|state| state.led_calibration())
 }
 
+/// Test hook called while a transaction compares the strips, off its thread.
+#[cfg(test)]
+pub(crate) struct StripsCheckProbe(pub(crate) Box<dyn Fn() + Send + Sync>);
+
 /// The running mode drives the strips the saved setup asks for, each as it is
 /// saved. A strip that is not connected, or that the mode would leave out, is
 /// saved without restarting anything.
 pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    #[cfg(test)]
+    if let Some(probe) = app.try_state::<StripsCheckProbe>() {
+        (probe.0)();
+    }
     let strips = strips_from(
         &app.state::<LocalOutputRegistry>(),
         shell_state::persisted(app).as_ref(),

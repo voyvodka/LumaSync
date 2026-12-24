@@ -623,6 +623,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             return self.end_mode(running, hue_ran_before).await;
         }
 
+        // Read before the checks: a retune that lands during them is still to be replayed.
+        let generation = self.state.tuning.stored().generation;
         let unchanged = intent.kind == running.kind
             && run_on == running_before
             && !hue_moved
@@ -634,7 +636,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut gate_absorbed = false;
         let mut apply_code = None;
         if unchanged {
-            self.applied_generation = self.state.tuning.stored().generation;
+            self.applied_generation = generation;
         } else {
             self.publish_phase(LightingPhase::Applying);
             let mut result = match self
