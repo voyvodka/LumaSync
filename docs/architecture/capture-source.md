@@ -238,8 +238,10 @@ hardware.
   still screen sends none either, so silence proves nothing after the first frame. The callbacks that hear of it call
   `SessionWriter::fail`, which is final for that session: Windows' `on_closed` (`AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND`)
   and an error from its frame handler (its own code), which ends the `windows-capture` thread; on
-  macOS the stream delegate's stop (`AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE`, ScreenCaptureKit's own
-  words in the log). `latest` then returns the error, and `wait_beyond` reports no frame but still
+  macOS the stream delegate's stop (`stop_reason`: `AMBILIGHT_CAPTURE_STOPPED_BY_USER` from the menu bar,
+  `…PERMISSION_DENIED` where the permission was taken away, else `…STREAM_STOPPED`, with
+  ScreenCaptureKit's own words in the log). `…FRAME_UNAVAILABLE` is no stop: a capture opened, or is
+  still opening, and no first frame came. `latest` then returns the error, and `wait_beyond` reports no frame but still
   waits its time out, so the loop keeps its pace; the worker reads the failed source twice a second
   (`FAILED_CAPTURE_INTERVAL`). Two more ends reach no callback: a graphics device Windows removed and a
   capture thread that finished without a word, which `CaptureSession::ended` is asked about on every
