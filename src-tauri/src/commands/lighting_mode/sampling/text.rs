@@ -35,6 +35,16 @@ const GROUND: usize = 9;
 const STROKE: usize = 4;
 /// Where the parts of a letter meet it is this many cells wider than a stroke.
 const BULGE: f32 = 0.5;
+/// Of a thing that stands alone and is no wider than this many cells the light can be summed up, which is
+/// the same wherever it falls on the cells.
+const ALONE: usize = 10;
+/// It stands less and less alone until this many cells of white are right round the square it is in: an
+/// arm of a bold letter is as many.
+const ARM: f32 = 3.0;
+/// It is a thing if this much of the light is in the darkest of four cells each way, and none below the
+/// first: between the strokes of a small letter, narrower than a cell, there is not half of it.
+const HOLLOW: f32 = 0.5;
+const FILLED: f32 = 0.6;
 /// No letter is this many cells long, however thin: that is the margin of a white band with a line on it.
 const LONG: usize = 24;
 /// Letters keep this share of the picture's width away from its sides, and of its height from where the
@@ -184,17 +194,87 @@ fn brightest_round(levels: &[u8], here: usize, padded: usize) -> u8 {
     most[0].max(most[1]).max(most[2])
 }
 
+/// From a cell of ink back to the first of those round the square of `ALONE` it is in the middle of.
+const TO_ROUND: usize = ALONE / 2 + 1;
+
+/// Whether less than `ARM` cells as bright as `most` are round a square of `ALONE`, by what is behind its
+/// middle: a quick look before the exact one.
+fn seems_alone(levels: &[u8], padded: usize, behind: u8, most: u8) -> bool {
+    let light = |level: &u8| u16::from(level.saturating_sub(behind));
+    let line = |line: usize| &levels[line * padded..][..ALONE + 2];
+    let ends = [line(0), line(ALONE + 1)];
+    let ends: u16 = ends.into_iter().flatten().map(light).sum();
+    let arm = ARM as u16 * u16::from(most - behind);
+    ends < arm
+        && ends
+            + (1..=ALONE)
+                .map(|at| light(&line(at)[0]) + light(&line(at)[ALONE + 1]))
+                .sum::<u16>()
+            < arm
+}
+
+/// How far from a stroke to `THICK` what is in a square of `ALONE` cells is, if nothing but it is there.
+/// `light` begins with the first line of the cells round the square, `padded` from line to line; `solid`
+/// is what fills four cells both ways.
+#[inline]
+fn alone_in(light: &[u8], padded: usize, solid: u8) -> f32 {
+    let line = |line: usize| &light[line * padded..][..ALONE + 2];
+    let sum = |cells: &[u8]| cells.iter().map(|&level| u16::from(level)).sum::<u16>();
+    let (first, last) = (line(0), line(ALONE + 1));
+    // Most of what is looked at is a letter with arms.
+    let mut round = sum(first) + sum(last);
+    let all = 255 * ARM as u16;
+    if round >= all {
+        return 0.0;
+    }
+    let (mut area, mut longest, mut most) = (0u16, 0u16, 1u8);
+    let mut columns = [0u16; ALONE];
+    for at in 1..=ALONE {
+        let cells = line(at);
+        round += u16::from(cells[0]) + u16::from(cells[ALONE + 1]);
+        if round >= all {
+            return 0.0;
+        }
+        let cells = &cells[1..=ALONE];
+        let across = sum(cells);
+        area += across;
+        longest = longest.max(across);
+        most = cells.iter().fold(most, |most, &level| most.max(level));
+        for (column, &level) in columns.iter_mut().zip(cells) {
+            *column += u16::from(level);
+        }
+    }
+    let in_cells = |sum: u16| f32::from(sum) / f32::from(most);
+    let tallest = columns.into_iter().fold(0, u16::max);
+    let width = in_cells(longest.min(tallest)).min(in_cells(area).sqrt());
+    let alone = (1.0 - in_cells(round) / ARM).max(0.0);
+    smoothstep(HOLLOW, FILLED, in_cells(u16::from(solid)))
+        * alone
+        * past_a_stroke(width - STROKE as f32)
+}
+
+/// How far from a stroke to `THICK` a thing so many cells wider than a stroke is, from 0 to 1.
+fn past_a_stroke(wider: f32) -> f32 {
+    ((wider - BULGE) / ((THICK - 1 - STROKE) as f32 - BULGE)).clamp(0.0, 1.0)
+}
+
 /// How wide what stands out is, in the lines that have ink.
 #[derive(Default)]
 struct Widths {
     /// The least of every square so far.
     eroded: Vec<u8>,
     /// The levels with everything thinner taken off, for the widths between a stroke's and `THICK`.
-    openings: [Vec<u8>; THICK - STROKE - 1],
+    openings: [Vec<u8>; THICK - STROKE],
     /// The same for `GROUND`.
     ground: Vec<u8>,
     /// How far from a stroke to `THICK` each cell of ink is, and what is near it.
     wide: Vec<u8>,
+    /// The same for what stands alone.
+    alone: Vec<u8>,
+    /// The levels less those of `ground`.
+    above: Vec<u8>,
+    /// Down to which line what is in each column has been found to stand alone and to be no letter.
+    done: Vec<usize>,
     /// `Letter::beside`.
     beside: Vec<u8>,
 }
@@ -315,10 +395,30 @@ impl TextGuard {
             }
         }
         if self.found {
+            self.leave_rims();
             let brightest = self.keep_short();
             self.spread();
             self.weigh(h, brightest);
         }
+    }
+
+    /// Leaves as ink what is no rim: within two cells of something thick, and no brighter. No thick square
+    /// reaches into the rim of a disc.
+    fn leave_rims(&mut self) {
+        let mut thick = std::mem::take(&mut self.long);
+        let square = [1, self.padded];
+        most_of(
+            &mut thick,
+            &self.behind,
+            &mut self.spare,
+            &[1, 2, 1],
+            &square,
+        );
+        self.keep(|guard, line, cell, level| {
+            let two_on = (line + RIM + 1 - THICK - 2) * guard.padded + cell + RIM + 1 - THICK - 2;
+            stands_out(level, thick[two_on])
+        });
+        self.long = thick;
     }
 
     /// The levels of a line of cells.
@@ -382,6 +482,9 @@ impl TextGuard {
             return;
         };
         let last = lines.filter_map(has_ink).next_back().unwrap_or(first);
+        // A thing's faint edge may be no ink.
+        let first = first.saturating_sub(1);
+        let last = (last + 1).min(self.ink.len() / words - 1);
         // What is open is looked at in the lines with ink alone, and as far round them as it reaches.
         let levels = &self.levels[first * padded..(last + 1 + 2 * RIM) * padded];
         let Widths {
@@ -389,14 +492,19 @@ impl TextGuard {
             openings,
             ground,
             wide,
+            alone,
+            above,
+            done,
             beside,
         } = &mut self.widths;
         let spare = &mut self.spare;
         eroded.clear();
         eroded.extend_from_slice(levels);
-        let [five, six] = openings;
+        let [four, five, six] = openings;
         let square = [1, padded];
-        least_of(eroded, spare, &[1, 2, 1], &square);
+        least_of(eroded, spare, &[1, 2], &square);
+        most_of(four, eroded, spare, &[1, 2], &square);
+        least_of(eroded, spare, &[1], &square);
         most_of(five, eroded, spare, &[1, 2, 1], &square);
 
         // An opening of one width lies as far back as it is wide.
@@ -413,18 +521,27 @@ impl TextGuard {
         };
         beside.clear();
         beside.resize(levels.len(), 0);
-        let mut any_wide = false;
+        let (mut any_wide, mut any_alone) = (false, false);
         each(&self.ink, words, |line, cell| {
             let here = at(line, cell, 1);
             let behind = behind_at(line, cell);
-            any_wide |= five[at(line, cell, 5)] > behind;
             let most = brightest_round(levels, here, padded);
+            any_wide |= five[at(line, cell, 5)] > behind;
+            any_alone = any_alone
+                || covered(four[at(line, cell, 4)], behind, most) > HOLLOW
+                    && seems_alone(
+                        &levels[here - TO_ROUND * (padded + 1)..],
+                        padded,
+                        behind,
+                        most,
+                    );
             beside[here] = (covered(levels[here], behind, most) * 255.0) as u8;
         });
         let reach = SOFT_EDGE.div_ceil(self.step);
         let round: &[usize] = if reach == 1 { &[1, 1] } else { &[1, 2, 1] };
         spread_most(beside, spare, round, &square);
         // Letters alone are the most common thing by far, and nothing of them is wide.
+        let any_wide = any_wide || any_alone;
         if any_wide {
             least_of(eroded, spare, &[1], &square);
             most_of(six, eroded, spare, &[1, 2, 2], &square);
@@ -443,13 +560,53 @@ impl TextGuard {
                 let most = brightest_round(levels, here, padded);
                 let openings = [five, six[at(line, cell, 6)], behind];
                 let wider: u16 = openings.iter().map(|level| u16::from(level - ground)).sum();
-                let wider = f32::from(wider) / f32::from(most - ground) - BULGE;
+                let wider = past_a_stroke(f32::from(wider) / f32::from(most - ground));
                 let alone = f32::from(five - behind) / f32::from(most - behind);
-                let wider = (wider / ((THICK - 1 - STROKE) as f32 - BULGE)).clamp(0.0, 1.0);
                 let share = (alone * 4.0).min(1.0) * wider;
                 wide[here] = (share * 255.0) as u8;
             });
             spread_most(wide, spare, round, &square);
+        }
+        if any_alone {
+            above.clear();
+            for (line, levels) in levels.chunks(padded).enumerate() {
+                // Past the picture's lines and columns, what is behind the last of them.
+                let ground =
+                    &ground[line.saturating_sub(RIM).min(last - first) * padded..][..cells];
+                let less = |(&level, &ground): (&u8, &u8)| level.saturating_sub(ground);
+                let (left, rest) = levels.split_at(RIM);
+                let (inside, right) = rest.split_at(cells);
+                above.extend(left.iter().map(|level| less((level, &ground[0]))));
+                above.extend(inside.iter().zip(ground).map(less));
+                above.extend(right.iter().map(|level| less((level, &ground[cells - 1]))));
+            }
+            alone.clear();
+            alone.resize(levels.len(), 0);
+            done.clear();
+            done.resize(cells, 0);
+            each(&self.ink, words, |line, cell| {
+                let four = four[at(line, cell, 4)];
+                if four <= behind_at(line, cell) || line < done[cell] {
+                    return;
+                }
+                let start = at(line, cell, 1) - TO_ROUND * (padded + 1);
+                let solid = four - ground[at(line, cell, GROUND)];
+                let share = alone_in(&above[start..], padded, solid);
+                if share >= 1.0 {
+                    let from = (cell + 1).saturating_sub(TO_ROUND);
+                    let to = (cell + ALONE / 2).min(cells);
+                    done[from..to].fill(line + ALONE / 2);
+                }
+                // `spread_most` takes a cell to those before it, so from the last that is near it.
+                let end = start + (ALONE + reach) * (padded + 1);
+                alone[end] = alone[end].max((share * 255.0) as u8);
+            });
+            spread_most(alone, spare, &[1, 2, 4, 2 + reach, reach], &square);
+            // `wide` is `reach` behind.
+            let ahead = &alone[reach * (padded + 1)..];
+            for (wide, &alone) in wide.iter_mut().zip(ahead) {
+                *wide = (*wide).max(alone);
+            }
         }
 
         let side = NEAR_THE_SIDE * cells as f32;

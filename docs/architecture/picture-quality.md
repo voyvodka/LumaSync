@@ -121,8 +121,17 @@ lowest quarter of the frame, away from the sides, and what lies under them count
   off with every pixel, 42 L\* a step beyond what the picture did, because its width in cells changed with
   where it stood. So the width is a sum: how much of the light is left after taking off what is thinner
   than five, six and seven cells. A half covered cell counts for half in each, and the sum is the same
-  wherever the thing stands. The guard also comes on gradually, over a twentieth of the picture, from the
-  sides and from its first row.
+  wherever the thing stands, if it is taller than the largest of the squares. One that is not lies across
+  the cells both ways, and its corners are taken off twice: a die or a ball of 10 to 26 pixels still
+  blinked by up to 21 L\*.
+- *What stands alone is measured by its light* (`alone_in`), and the wider of the two answers counts. In a
+  square of ten cells with nothing right round it, the longest line, the longest column and the root of
+  the whole are sums, and a sum is the same wherever the cells cut it. Something four cells thick has to
+  be in it, which the strokes of small letters are not, and an arm that leads out of the square, as from
+  the corner of a bold letter, leaves the squares above to say.
+- *The rim of a disc belongs to it* (`leave_rims`): no square of seven cells reaches there, and what is
+  within two cells of something thick and no brighter is no ink.
+- *The guard comes on gradually*, over a twentieth of the picture, from the sides and from its first row.
 - *What is longer than 48 pixels is picture*, the margin of a white band with a news line on it, and so is
   what is as bright above or below it with nothing dark between (`reach_from`): the white between the dark
   letters of a page is its paper. Letters of a heading cut by the edge of the screen used to turn it into
@@ -134,8 +143,9 @@ lowest quarter of the frame, away from the sides, and what lies under them count
 
 The known price, all of it low in the picture: small grey and white things under 9 pixels count for
 nothing, a glint on water or a thin white line of a drawing, and up to 12 for a part. Fine white detail
-that covers much can read as letters: dots of two pixels on half of the picture give 20 L\* instead of 76
-where they fall on the cells and 76 where they lie across them, and white stripes 8 pixels wide and 8 apart
+that covers much can read as letters: dots of two pixels on half of the picture give 1 to 20 L\* instead of
+76 where they fall on the cells, by how they are spread, and 76 where they lie across them, so such a
+pattern that moves by one pixel a frame jumps between the two; white stripes 8 pixels wide and 8 apart give
 19 instead of 71. From three quarters on it is an area. A white band drawn so tightly round black
 letters that not two rows of it are free cannot be told from white letters and loses its light. Grain in
 a grey ground costs 0.4 L\* while it is a twelfth of the grey or finer (its standard deviation), 0.6 at an
@@ -477,6 +487,7 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.0 | |
 | Page of small letters scrolling on a 1440p screen, made small as the capture does, at the top: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
 | White page scrolling past the bottom, letters 21, 42 and 84 pixels high: the same | 1.4, 2.7, 13.0 L\*, now 1.2, 2.3, 2.7 | 4.2 |
-| White thing 6 to 18 pixels wide moving along the bottom: largest step beyond the picture's own | 42 L\*, 50 in the card's picture, now 1.5, 0.8 | |
+| White thing 6 to 18 pixels wide moving along the bottom: largest step beyond the picture's own | 42 L\*, 50 in the card's picture, now 1.1, 0.8 | |
+| Square or disc 8 to 26 pixels wide, free of the edge, moving sideways or up: the same | 21 L\*, 18 in the card's picture, now 1.3, 0.1 | |
 | Two seconds after a second's fade to black, the screen still since: a lamp behind the viewer | 13 % of full light, now 0 | 0 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

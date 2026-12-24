@@ -1608,11 +1608,16 @@ fn a_small_white_light_low_in_the_picture_is_light() {
 /// How much further one of the lights under the picture, the strip's or a lamp, moves from a frame to
 /// the next than it would if nothing were taken for a letter: the same picture on its head.
 fn restlessness_of_the_guard(clip: impl IntoIterator<Item = CapturedFrame>) -> f32 {
+    restlessness_beside(true, clip)
+}
+
+/// Without `a_lamp` for the strip alone.
+fn restlessness_beside(a_lamp: bool, clip: impl IntoIterator<Item = CapturedFrame>) -> f32 {
     let rig = |lamp_y| {
         Rig::new(Setup {
             scene: false,
             smoothing: false,
-            lamp: Some((0.0, lamp_y)),
+            lamp: a_lamp.then_some((0.0, lamp_y)),
             ..Setup::default()
         })
     };
@@ -1669,7 +1674,7 @@ const SIZES: [(usize, usize); 2] = [(W, H), (480, 270)];
 #[test]
 fn a_small_white_thing_moving_along_the_bottom_does_not_blink() {
     // From frame to frame a pixel of 640, and a pixel of the screen.
-    for (size, by, limit) in [(SIZES[0], 1.0, 1.6), (SIZES[1], 0.334, 0.86)] {
+    for (size, by, limit) in [(SIZES[0], 1.0, 1.1), (SIZES[1], 0.334, 0.86)] {
         let mut worst: f32 = 0.0;
         for wide in 6..=18 {
             let clip = (0..60).map(|n| {
@@ -1680,6 +1685,60 @@ fn a_small_white_thing_moving_along_the_bottom_does_not_blink() {
         }
         let what = format!("white thing moving in {size:?}, step beyond the picture's own in L*");
         at_most(&what, worst, limit);
+    }
+}
+
+/// A white disc round `middle`, soft where its rim runs through a pixel, as `white_thing` draws.
+fn white_disc(size: (usize, usize), middle: (f32, f32), across: f32) -> CapturedFrame {
+    const PARTS: usize = 8;
+    let wide = W as f32 / size.0 as f32;
+    let inside = |x: f32, y: f32| (x - middle.0).hypot(y - middle.1) < across / 2.0;
+    let mut pixels = vec![[12; 3]; size.0 * size.1];
+    let near = |at: f32| {
+        let from = ((at - across / 2.0) / wide).floor() as usize;
+        from..from + (across / wide).ceil() as usize + 1
+    };
+    let part = |at: usize, n: usize| (at as f32 + (n as f32 + 0.5) / PARTS as f32) * wide;
+    for (row, col) in near(middle.1).flat_map(|row| near(middle.0).map(move |col| (row, col))) {
+        let parts = (0..PARTS * PARTS)
+            .filter(|n| inside(part(col, n % PARTS), part(row, n / PARTS)))
+            .count();
+        let cover = parts as f32 / (PARTS * PARTS) as f32;
+        if row < size.1 {
+            pixels[row * size.0 + col] = [(12.0 + 223.0 * cover).round() as u8; 3];
+        }
+    }
+    CapturedFrame::new(size.0 as u32, size.1 as u32, pixels)
+}
+
+/// The same for one that stands free of the edge, no taller than it is wide: a ball, a die, a moon. By
+/// squares of white alone it was as wide as the way it fell on the cells of the guard, both ways at once.
+#[test]
+fn a_small_white_thing_free_of_the_edge_does_not_blink() {
+    // A lamp reads every fourth pixel, on its head other ones of a thing this small.
+    for (size, by, limit) in [(SIZES[0], 1.0, 1.3), (SIZES[1], 0.334, 0.12)] {
+        let (mut squares, mut discs): (f32, f32) = (0.0, 0.0);
+        for wide in (8..=26).map(|wide| wide as f32) {
+            // Sideways over an even and an odd row, and on the way up.
+            for (below, up) in [(2.0, 0.0), (3.0, 0.0), (1.0, by)] {
+                let places = (0..9).map(|n| {
+                    let n = n as f32;
+                    (300.0 + n * by, 360.0 - below - wide - n * up)
+                });
+                let square = places
+                    .clone()
+                    .map(|(left, top)| white_thing(size, (left, left + wide), (top, top + wide)));
+                squares = squares.max(restlessness_beside(false, square));
+                let half = wide / 2.0;
+                let disc = places.map(|(x, y)| white_disc(size, (x + half, y + half), wide));
+                discs = discs.max(restlessness_beside(false, disc));
+            }
+        }
+        for (what, worst) in [("square", squares), ("disc", discs)] {
+            let what =
+                format!("small white {what} in {size:?}, step beyond the picture's own in L*");
+            at_most(&what, worst, limit);
+        }
     }
 }
 
