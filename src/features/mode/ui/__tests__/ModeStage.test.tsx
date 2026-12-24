@@ -18,7 +18,6 @@ function renderStage(dense = false) {
       mode={WAVE}
       dense={dense}
       disabled={false}
-      brightnessLocked={false}
       onModeChange={() => {}}
       lastLit="effect"
     />,

@@ -270,7 +270,6 @@ const lights: Catalogue<typeof enLights> = {
     firmwareProfile: {
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
-      brightnessDisabledTooltip: "Adalight profili: parlaklık bellenim tarafından kontrol edilir",
     },
   },
 };

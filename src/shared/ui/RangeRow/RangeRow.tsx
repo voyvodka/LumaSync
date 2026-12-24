@@ -32,9 +32,6 @@ interface RangeRowProps {
   ariaLabel?: string;
   /** Read aloud instead of the raw number, when the number means nothing on its own. */
   ariaValueText?: ValueText<string>;
-  title?: string;
-  /** Shown under the row — why it is locked. */
-  note?: string;
   className?: string;
   /** Drag bracketing, for a caller that must not take outside updates mid-drag. */
   onDragStart?: () => void;
@@ -64,8 +61,6 @@ export function RangeRow({
   disabled = false,
   ariaLabel,
   ariaValueText,
-  title,
-  note,
   className,
   onDragStart,
   onDragEnd,
@@ -173,7 +168,6 @@ export function RangeRow({
       aria-valuemax={max}
       aria-valuenow={Math.round(shown * 100) / 100}
       aria-valuetext={ariaValueText === undefined ? undefined : resolve(ariaValueText, shown)}
-      title={title}
       className={extra.className}
       style={extra.style}
       data-testid={testId}
@@ -251,11 +245,6 @@ export function RangeRow({
           <span className={styles.tick} style={{ ["--at" as string]: share(neutral.value) } as CSSProperties} aria-hidden />
         ) : null}
       </div>
-      {note && (
-        <p className={styles.note} role="note">
-          {note}
-        </p>
-      )}
     </div>
   );
 }

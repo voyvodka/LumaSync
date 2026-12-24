@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 
 import { shellStore } from "@/features/persistence/shellStore";
-import { primaryStripOf } from "@/features/strips/model/stripSelectors";
-import { FIRMWARE_PROFILE } from "@/shared/contracts/device";
 import type { LightingRuntimeSnapshot } from "@/shared/contracts/lightingRuntime";
 import type {
   AmbilightPayload,
@@ -22,17 +19,10 @@ interface Remembered {
  * What the popup's stage shows: the running mode with every mode's last settings, as the main
  * window keeps them. The snapshot carries only what runs, so the others come from what was saved
  * and from what ran while the popup was open — the stage dimmed under Off shows the mode the power
- * button brings back, not its defaults. Each at the one shared brightness. Also whether the strip
- * takes a brightness at all: Adalight carries no brightness byte.
+ * button brings back, not its defaults. Each at the one shared brightness.
  */
-export function usePopupStage(snapshot: LightingRuntimeSnapshot | null): {
-  mode: LightingModeConfig;
-  brightnessLocked: boolean;
-  brightnessTitle: string | undefined;
-} {
-  const { t } = useTranslation();
+export function usePopupStage(snapshot: LightingRuntimeSnapshot | null): LightingModeConfig {
   const [saved, setSaved] = useState<Remembered>({});
-  const [brightnessLocked, setBrightnessLocked] = useState(false);
   useEffect(() => {
     let cancelled = false;
     shellStore
@@ -45,7 +35,6 @@ export function usePopupStage(snapshot: LightingRuntimeSnapshot | null): {
           ambilight: mode?.ambilight ?? undefined,
           effect: mode?.effect ?? undefined,
         });
-        setBrightnessLocked(primaryStripOf(state)?.hardware.firmwareProfile === FIRMWARE_PROFILE.ADALIGHT);
       })
       .catch((error: unknown) => {
         console.error("[LumaSync] ControlPopupApp reading the saved modes failed:", error);
@@ -58,7 +47,7 @@ export function usePopupStage(snapshot: LightingRuntimeSnapshot | null): {
   const remembered = useRef<Remembered>({});
   const running = snapshot?.mode;
   const brightness = snapshot?.brightness;
-  const mode = useMemo<LightingModeConfig>(() => {
+  return useMemo<LightingModeConfig>(() => {
     if (running?.solid) remembered.current.solid = running.solid;
     if (running?.ambilight) remembered.current.ambilight = running.ambilight;
     if (running?.effect) remembered.current.effect = running.effect;
@@ -71,10 +60,4 @@ export function usePopupStage(snapshot: LightingRuntimeSnapshot | null): {
       effect: shared(running?.effect ?? remembered.current.effect ?? saved.effect),
     };
   }, [running, brightness, saved]);
-
-  return {
-    mode,
-    brightnessLocked,
-    brightnessTitle: brightnessLocked ? t("lights:led.firmwareProfile.brightnessDisabledTooltip") : undefined,
-  };
 }

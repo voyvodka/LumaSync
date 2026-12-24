@@ -25,7 +25,7 @@ import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { OutputsRail } from "./OutputsRail";
-import { useLightsModel } from "./useLightsModel";
+import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
 
 const selectLinkBudget = (health: RuntimeHealth) => ({
@@ -84,7 +84,7 @@ export function LightsPage({
   onAddOutput,
 }: LightsPageProps) {
   const { t } = useTranslation();
-  const { brightnessLocked, brightnessTitle, tvAnchor } = useLightsModel();
+  const tvAnchor = useTvAnchor();
   const lastLit = usePreference("lastLitKind");
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
   // notice queue, not here (docs/architecture/ui-and-shell.md).
@@ -176,8 +176,6 @@ export function LightsPage({
           <ModeStage
             mode={normalized}
             disabled={calibrationLocked}
-            brightnessLocked={brightnessLocked}
-            brightnessTitle={brightnessTitle}
             linkNote={linkNote}
             onModeChange={onModeChange}
             lastLit={lastLit}

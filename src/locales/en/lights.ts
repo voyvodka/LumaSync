@@ -267,7 +267,6 @@ export default {
     firmwareProfile: {
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
-      brightnessDisabledTooltip: "Adalight profile: brightness is fixed in firmware",
     },
   },
 };
