@@ -9,12 +9,15 @@ use serde_json::json;
 use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
-use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
+use super::led_test_pattern::{
+    apply_and_broadcast, start_led_test_pattern, stop_led_test_pattern, LedTestPatternResult,
+    StartLedTestPatternPayload,
+};
 use super::outputs::{
     apply_outputs_with, drop_local_output, output_connected, refresh_running_with,
     ApplyOutputsRequest, ConnectedBy, Gone, LightingOrigin,
 };
-use super::preview_scene::start_scene_queued;
+use super::preview_scene::{start_scene_queued, SceneLighting};
 use super::snapshot::{
     OutputTarget::{Hue, Usb},
     UsbHeldOutReason, LIGHTING_RUNTIME_CHANGED_EVENT,
@@ -417,6 +420,86 @@ fn a_test_over_off_goes_on_when_the_lights_are_kept_on_while_away() {
 
     std::thread::sleep(Duration::from_millis(100));
     assert!(rig.worker_running() && rig.state().test_pattern_active());
+}
+
+/// How far a start gets. The mock app has no displays to size the pattern with, so one that is let
+/// through is stopped at the next check, by its brightness.
+fn press_test(rig: &Rig) -> LedTestPatternResult {
+    let payload = StartLedTestPatternPayload {
+        pattern: TestPatternKind::Guide,
+        brightness: 2.0,
+        speed: None,
+        targets: Some(vec!["usb".to_string()]),
+        led_calibration: None,
+    };
+    block_on(start_led_test_pattern(rig.handle(), payload)).unwrap()
+}
+
+/// Test pressed, and the computer locked while the start was still on its way: the lock found nothing
+/// lit to end, and the start lit the strip behind it.
+#[test]
+fn a_test_or_a_scene_does_not_start_behind_a_lock() {
+    for mode_on in [false, true] {
+        let rig = Rig::new(RigSetup::default());
+        rig.app.manage(AwayWatch::default());
+        if mode_on {
+            choose(&rig, LightingModeKind::Solid, &["usb"]);
+        }
+        away_changes(&rig, true);
+        wait_until("the lights are off", || {
+            rig.running().kind == LightingModeKind::Off
+        });
+
+        let scene = block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+        assert!(matches!(scene, SceneLighting::NobodyThere));
+        assert!(!rig.worker_running() && !rig.state().scene_active());
+        let test = press_test(&rig);
+        assert!(!test.active);
+        assert_eq!(test.status.code, "LED_TEST_PATTERN_RUNTIME_ERROR");
+
+        away_changes(&rig, false);
+        if mode_on {
+            wait_until("the mode is back", || {
+                rig.running().kind == LightingModeKind::Solid
+            });
+        }
+        assert_eq!(
+            press_test(&rig).status.code,
+            "LED_TEST_PATTERN_INVALID_PARAMS"
+        );
+        block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+        assert!(rig.state().scene_active());
+    }
+}
+
+#[test]
+fn a_test_or_a_scene_starts_behind_a_lock_when_the_lights_are_kept_on_while_away() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "awayLights": "keep" }),
+        ..RigSetup::default()
+    });
+    rig.app.manage(AwayWatch::default());
+    away_changes(&rig, true);
+
+    assert_eq!(
+        press_test(&rig).status.code,
+        "LED_TEST_PATTERN_INVALID_PARAMS"
+    );
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    assert!(rig.state().scene_active());
+}
+
+/// The lock came between the stream opening and the test that asked for it.
+#[test]
+fn a_lock_hands_back_the_hue_stream_of_a_test_that_has_not_started() {
+    let rig = Rig::new(RigSetup::default());
+    rig.app.manage(AwayWatch::default());
+    open_hue_for_a_test(&rig);
+
+    away_changes(&rig, true);
+
+    wait_until("the stream is handed back", || !rig.hue.streaming());
+    assert_eq!(rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
 }
 
 /// The strip holds the last frame it was sent, and with the mode Off nothing sends another.

@@ -63,6 +63,17 @@ impl AwayWatch {
     }
 }
 
+/// The user is away now. A report counts from the moment it is heard, before the lights follow.
+pub fn is_away<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<AwayWatch>().is_some_and(|watch| {
+        let reasons = watch
+            .reasons
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *reasons != 0
+    })
+}
+
 /// Called from the platform's notification, on whatever thread delivers it.
 pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
     let Some(watch) = app.try_state::<AwayWatch>() else {

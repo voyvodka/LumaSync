@@ -16,7 +16,7 @@ use super::led_test_pattern::{
     restore_mode_after_test,
 };
 use super::live::retune_ambilight_live;
-use super::outputs::{ambilight_payload_for, join_local_sink};
+use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
@@ -39,6 +39,8 @@ pub enum SceneLighting {
     TestPatternActive,
     /// Nothing to light: no strip or WLED panel, and no Hue stream up.
     NoOutput,
+    /// The user is away, and the lights stay off until the return.
+    NobodyThere,
     /// Ambilight did not start; the interrupted mode is back. The apply's status.
     Failed(CommandStatus),
 }
@@ -82,6 +84,9 @@ pub fn start_scene_lighting<R: Runtime>(
     let runtime_state = app.state::<LightingRuntimeState>();
     if runtime_state.test_pattern_active() {
         return Ok(SceneLighting::TestPatternActive);
+    }
+    if dark_while_away(app) {
+        return Ok(SceneLighting::NobodyThere);
     }
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;

@@ -289,6 +289,12 @@ the leave's own Off ends the test, and hands that stream back too (`hand_back_th
 leaves a leased stream to the window that asked for it, which is behind the lock, and the lamps stayed
 with a stream nothing fed.
 
+A test or a scene whose start was still on its way, behind a slow Hue start say, was not there for the
+leave to end, and lit the strip behind the lock. Both starts ask in their own turn whether the user is
+away (`dark_while_away`) and are refused with the codes of a start that failed; a stream opened for a test
+that never came is handed back all the same. The leave asks the same question in its turn, so one that
+runs late does not end what the user started after coming back.
+
 Each way of being away is tracked on its own (lock, display off, sleep): the lights go out on the
 first and come back only when none is left, so waking to a lock screen keeps them off until the
 unlock. Going to sleep waits up to two seconds for the Off to finish, because the system suspends

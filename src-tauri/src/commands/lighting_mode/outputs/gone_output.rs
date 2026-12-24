@@ -32,25 +32,37 @@ pub(super) async fn end_borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) 
     }
 }
 
+/// The user is away and the lights are off until the return. A test or a scene asks before it starts, in
+/// the turn: one whose start was still on its way when the user left is not there yet for the leave to
+/// end.
+pub(crate) fn dark_while_away<R: Runtime>(app: &AppHandle<R>) -> bool {
+    crate::away::is_away(app)
+        && !shell_state::persisted(app).is_some_and(|persisted| persisted.away_lights_kept())
+}
+
 /// The user went away with the mode Off: a test or scene that lights something ends, dark, and nothing
-/// is kept to bring back. Asked in the turn, since the snapshot shows neither.
+/// is kept to bring back. Asked in the turn, since the snapshot shows neither, and the user may be back
+/// by then.
 pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if shell_state::persisted(app).is_some_and(|persisted| persisted.away_lights_kept()) {
-        return Ok(());
-    }
     let state = app.state::<LightingRuntimeState>();
     let _turn = state.transitions.lock().await;
-    let ended = blocking(app, |app| {
-        if !borrowed_lights_something(app)? {
+    let left = blocking(app, |app| {
+        if !dark_while_away(app) {
             return Ok(false);
         }
-        info!("[outputs] the user went away while a test or scene lights the outputs; ending it");
-        end_borrowed(app).map(|()| true)
+        if borrowed_lights_something(app)? {
+            info!(
+                "[outputs] the user went away while a test or scene lights the outputs; ending it"
+            );
+            end_borrowed(app)?;
+        }
+        Ok(true)
     });
-    if !ended.await? {
+    if !left.await? {
         return Ok(());
     }
-    // The window that opened the stream for its test cannot hand it back from behind the lock.
+    // The window that opened the stream for its test cannot hand it back from behind the lock, whether
+    // the test had started or not.
     let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let mut outcome = ApplyOutputsOutcome::default();
     lease_release(app, ticket, hue_driver_for(app).as_ref(), &mut outcome).await

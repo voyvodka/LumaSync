@@ -11,7 +11,9 @@ use super::config::{
     AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
 };
 use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration, stamp_stand_in};
-use super::outputs::{join_local_sink, power_off_left_wled_blocking, restore_payload_for};
+use super::outputs::{
+    dark_while_away, join_local_sink, power_off_left_wled_blocking, restore_payload_for,
+};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot;
@@ -191,6 +193,13 @@ fn start_led_test_pattern_blocking<R: Runtime>(
             LED_TEST_PATTERN_SCENE_ACTIVE,
             "A preview scene is running; stop it first.",
             None,
+        ));
+    }
+    if dark_while_away(app) {
+        return Ok(not_started(
+            LED_TEST_PATTERN_RUNTIME_ERROR,
+            "The test does not start while the lights are off for a user who is away.",
+            Some("away".to_string()),
         ));
     }
     if !payload.brightness.is_finite() || !(0.0..=1.0).contains(&payload.brightness) {
