@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { DESK_MIN } from "@/features/room-view/model/deskPlan";
+import { DESK_MIN, LEGS_LEAST } from "@/features/room-view/model/deskPlan";
 import { autoVariant, classifyFurniture, furnitureColours, modelTop } from "@/features/room-view/model/furnitureModel";
 import {
   DESK_LEG_TONES,
@@ -75,6 +75,14 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
   const deskFields = useDeskFields(item, desk, source);
   const style = desk && resolveDeskStyle(item);
   const lifts = style?.legs === DESK_LEGS.LIFT;
+  const { loose, cramped } = desk?.look ?? {};
+  const least = cramped && LEGS_LEAST[cramped];
+  // Why it stands on the steel frame and not on the legs picked.
+  const onFrame = loose
+    ? { text: t(loose === "wing" ? "roomMap:inspector.deskWingOffWall" : "roomMap:inspector.deskOffWall"), note: t(loose === "wing" ? "roomMap:inspector.deskWingNeedsWall" : "roomMap:inspector.deskNeedsWall") }
+    : least
+      ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: least[0].toFixed(2), depth: least[1].toFixed(2) }) }
+      : null;
   const [leastWidth, leastDepth] = style ? DESK_MIN[style.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
   const side = (key: "width" | "height", label: string): Field => ({
     key,
@@ -162,10 +170,10 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status: outside
       ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
-      : desk?.look?.loose
-        ? { text: t("roomMap:inspector.deskOffWall"), warn: true, title: t("roomMap:inspector.deskNeedsWall") }
+      : onFrame
+        ? { text: onFrame.text, warn: true, title: onFrame.note }
         : { text: furnitureOwnName(item) ? typeName : `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m` },
-    note: desk?.look?.loose ? t("roomMap:inspector.deskNeedsWall") : undefined,
+    note: onFrame?.note,
     main: lock.main,
     // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
     // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
@@ -203,8 +211,10 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ...(desk ? [] : [angleField]),
     ],
     more: [
+      // First, so that it follows the width where that is here too.
+      ...(lifts ? [depthField] : []),
       ...(desk ? [angleField, ...modelFields] : []),
-      ...(lifts ? [depthField] : topFields),
+      ...(lifts ? [] : topFields),
       {
         key: "type",
         label: t("roomMap:inspector.furnitureTypeLabel"),

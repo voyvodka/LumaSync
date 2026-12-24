@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { coveredPieces, deskPlan } from "@/features/room-view/model/deskPlan";
+import { classifyFurniture, pieceAt } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { DEFAULT_ROOM_MAP, DESK_SHAPES, type DeskShape, type FurniturePlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -16,9 +17,9 @@ const monitor = (x: number, over: Partial<NonNullable<RoomMapConfig["tvAnchor"]>
 
 const shaped = (config: RoomMapConfig, shape: DeskShape, id = "d") => {
   const item = config.furniture.find((f) => f.id === id)!;
-  const { patch, joined } = reshapeDesk(config, item, shape);
+  const { patch, joined, moved } = reshapeDesk(config, item, shape)!;
   const after = { ...item, ...patch };
-  return { after, joined, right: after.x + after.width, wing: deskPlan(after.width, after.height, shape).wingW };
+  return { after, joined, moved, right: after.x + after.width, wing: deskPlan(after.width, after.height, shape).wingW };
 };
 
 describe("reshapeDesk", () => {
@@ -60,7 +61,7 @@ describe("reshapeDesk", () => {
 
   it("goes back to straight at its run's depth, the back edge where it was", () => {
     const corner = desk({ width: 1.6, height: 1.4, deskShape: "cornerLeft" });
-    expect(reshapeDesk(room([corner]), corner, "straight").patch).toEqual({ variant: "desk", deskShape: undefined, x: 2, y: 0, width: 1.6, height: 0.7 });
+    expect(reshapeDesk(room([corner]), corner, "straight")!.patch).toEqual({ variant: "desk", deskShape: undefined, x: 2, y: 0, width: 1.6, height: 0.7 });
   });
 
   it("swaps the wing's side about who sits there", () => {
@@ -75,7 +76,7 @@ describe("reshapeDesk", () => {
     const a = (rotation * Math.PI) / 180;
     const back = (f: FurniturePlacement) => -Math.sin(a) * (f.x + f.width / 2) + Math.cos(a) * (f.y + f.height / 2) - f.height / 2;
     for (const shape of Object.values(DESK_SHAPES)) {
-      const after = { ...item, ...reshapeDesk(room([item]), item, shape).patch };
+      const after = { ...item, ...reshapeDesk(room([item]), item, shape)!.patch };
       expect(after.rotation).toBe(rotation);
       expect(back(after)).toBeCloseTo(back(item), 2);
     }
@@ -95,17 +96,139 @@ describe("reshapeDesk", () => {
     expect(after.y + after.height).toBeLessThanOrEqual(1.2);
   });
 
-  it("leaves both computer templates' pieces clear of the wing", () => {
-    const gaming = ROOM_TEMPLATES.find((t) => t.id === "gaming")!.config();
-    for (const shape of ["cornerLeft", "cornerRight"] as const) {
-      const { after } = shaped(gaming, shape, "desk-main");
+  it.each(["gaming", "ldesk"])("leaves the %s template's pieces clear of the wing, one way and then the other", (id) => {
+    const template = ROOM_TEMPLATES.find((t) => t.id === id)!.config();
+    for (const [first, shape] of [["straight", "cornerLeft"], ["straight", "cornerRight"], ["cornerLeft", "cornerRight"], ["cornerRight", "cornerLeft"]] as const) {
+      const stored = shaped(template, first, "desk-main").after;
+      const config = { ...template, furniture: template.furniture.map((f) => (f.id === "desk-main" ? stored : f)) };
+      const { after } = shaped(config, shape, "desk-main");
       for (const part of coveredPieces(after)) {
-        for (const f of gaming.furniture.filter((o) => o.id !== "desk-main" && o.type !== "rug" && !(o.type === "chair" && part.y === 0))) {
+        for (const f of config.furniture.filter((o) => o.id !== "desk-main" && o.type !== "rug" && !(o.type === "chair" && part.y === 0))) {
           const apart = f.x + f.width <= part.x + 0.021 || part.x + part.width <= f.x + 0.021 || f.y + f.height <= part.y + 0.021 || part.y + part.height <= f.y + 0.021;
-          expect(apart, `${shape} ${f.id}`).toBe(true);
+          expect(apart, `${first} to ${shape}: ${f.id}`).toBe(true);
         }
       }
     }
+  });
+});
+
+/** How much of `f` the desk's own top or its wing lies over, the shallower way. */
+const over = (after: FurniturePlacement, f: { x: number; y: number; width: number; height: number }) =>
+  Math.max(...coveredPieces(after).map((part) => Math.min(part.x + part.width - f.x, f.x + f.width - part.x, part.y + part.height - f.y, f.y + f.height - part.y)));
+
+describe("reshapeDesk — where there is no room", () => {
+  it("swaps the wing's side no further than the piece there and the wall", () => {
+    const corner = desk({ width: 1.8, height: 1.4, deskShape: "cornerLeft" });
+    const shelf = piece("s", "storage", 3.9, 0, 0.8, 0.32);
+    const { after, right } = shaped(room([corner, shelf], { tvAnchor: monitor(3.1) }), "cornerRight");
+    expect(right).toBeLessThanOrEqual(3.9 + 1e-6);
+    expect(after.y).toBe(0);
+    // Slid along by the room's edge it was no longer about its sitter.
+    const atWall = shaped(room([{ ...corner, x: 4.1 }], { tvAnchor: monitor(5.2) }), "cornerRight");
+    expect(atWall.right).toBeLessThanOrEqual(6);
+    expect(atWall.after.x).toBeGreaterThanOrEqual(4.1);
+  });
+
+  it("takes in the desk at the side the wing is swapped to", () => {
+    const corner = desk({ width: 1.8, height: 1.4, deskShape: "cornerLeft" });
+    const side = piece("side", "table", 3.8, 0, 0.6, 1.5, { variant: "desk" });
+    const { after, joined, right } = shaped(room([corner, side], { tvAnchor: monitor(3.1) }), "cornerRight");
+    expect(joined?.id).toBe("side");
+    expect(right).toBeCloseTo(4.4);
+    expect(after.height).toBeCloseTo(1.5);
+  });
+
+  it("has none for a corner that would lie over the next desk", () => {
+    // The two desks an L was set up from: the one that looks like the wing has a wall and the other beside it.
+    const pair = room([piece("side", "table", 0, 0, 0.6, 1.3, { variant: "desk" }), desk({ x: 0.6 })], { tvAnchor: monitor(1.3) });
+    for (const shape of ["cornerLeft", "cornerRight"] as const) expect(reshapeDesk(pair, pair.furniture[0]!, shape)).toBeNull();
+    const bed = piece("b", "bed", 1, 0.8, 4, 2);
+    expect(reshapeDesk(room([desk(), bed], { tvAnchor: monitor(2.7) }), desk(), "cornerRight")).toBeNull();
+  });
+
+  it("comes no further than an inner wall, or the wall the desk faces, its back where it was", () => {
+    const footprint = [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 1.15 }, { x: 3, y: 1.15 }, { x: 3, y: 5 }, { x: 0, y: 5 }];
+    const inner = shaped(room([desk()], { tvAnchor: monitor(2.7), footprint }), "cornerRight").after;
+    expect([inner.y, inner.height]).toEqual([0, expect.closeTo(1.15)]);
+    const facing = desk({ y: 3.8 });
+    const { after } = shaped(room([facing]), "cornerRight");
+    expect([after.y, after.height]).toEqual([3.8, expect.closeTo(1.2)]);
+  });
+
+  it("stops at a column", () => {
+    const column = { id: "c", kind: "column" as const, x: 3.7, y: 0.5, width: 0.3, depth: 0.3 };
+    const config = room([desk()], { tvAnchor: monitor(3.1), structures: [column] });
+    expect(over(shaped(config, "cornerRight").after, { x: 3.55, y: 0.35, width: 0.3, height: 0.3 })).toBeLessThanOrEqual(1e-6);
+    const before = { ...column, x: 3.2, y: 1.4 };
+    expect(shaped({ ...config, tvAnchor: monitor(2.7), structures: [before] }, "cornerRight").after.height).toBeLessThanOrEqual(1.25);
+  });
+
+  it("lies over nothing it did not before, wherever the desk and one piece stand", () => {
+    let corners = 0;
+    for (const x of [0, 1.3, 4.6]) {
+      for (const y of [0, 1.6, 4.3]) {
+        for (const deskShape of [undefined, "cornerLeft", "cornerRight"] as const) {
+          const item = desk({ x, y, ...(deskShape && { deskShape, width: 1.8, height: 1.3 }) });
+          for (const px of [0, 0.7, 1.9, 2.7, 3.4, 5]) {
+            for (const py of [0, 0.9, 1.5, 2.6, 4]) {
+              const other = piece("o", "storage", px, py, 0.8, 0.45);
+              if (item.x + item.width > 6 || item.y + item.height > 5 || over(item, other) > 1e-6) continue;
+              for (const shape of ["cornerLeft", "cornerRight"] as const) {
+                const made = shape === deskShape ? null : reshapeDesk(room([item, other]), item, shape);
+                if (!made) continue;
+                corners++;
+                const after = { ...item, ...made.patch };
+                const where = `${deskShape} at ${x},${y} to ${shape} by ${px},${py}`;
+                expect(over(after, other), where).toBeLessThanOrEqual(0.021);
+                expect([after.x >= 0, after.x + after.width <= 6, after.y, after.y + after.height <= 5], where).toEqual([true, true, y, true]);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(corners).toBeGreaterThan(200);
+  });
+});
+
+describe("reshapeDesk — what stands on the desk", () => {
+  const speaker = (x: number, y: number, over: Partial<FurniturePlacement> = {}) => piece("sp", "other", x - 0.085, y - 0.1, 0.17, 0.2, { variant: "speaker", ...over });
+  const standsOn = (config: RoomMapConfig, shape: DeskShape) => {
+    const made = reshapeDesk(config, config.furniture.find((f) => f.id === "d")!, shape)!;
+    const next = { ...config, ...deskEdited(config, "d", made.patch, { remove: made.joined?.id, put: made.moved }) };
+    const sp = next.furniture.find((f) => f.id === "sp")!;
+    return { made, sp, on: pieceAt(next.furniture, classifyFurniture(next), sp.x + sp.width / 2, sp.y + sp.height / 2)?.item.id ?? null };
+  };
+  const main = desk({ x: 0.8 });
+  const deep = piece("side", "table", 0, 0, 0.8, 1.6, { variant: "desk" });
+
+  it("covers a joined desk as far as it came into the room", () => {
+    const { made, on, sp } = standsOn(room([main, deep, speaker(0.3, 1.5)], { tvAnchor: monitor(1.5) }), "cornerLeft");
+    expect(made.joined?.id).toBe("side");
+    expect(made.patch.height).toBeCloseTo(1.6);
+    expect(on).toBe("d");
+    expect(sp).toEqual(speaker(0.3, 1.5));
+  });
+
+  it("takes along what stood on the part that goes: a wide desk's inner side, a deep one's front, a wing", () => {
+    const inner = standsOn(room([main, deep, speaker(0.7, 1.4)], { tvAnchor: monitor(1.5) }), "cornerLeft");
+    expect(inner.on).toBe("d");
+    expect(inner.sp.x + inner.sp.width).toBeCloseTo(deskPlan(2.2, 1.6, "cornerLeft").wingW);
+    expect(inner.sp.y).toBeCloseTo(1.3);
+    expect(standsOn(room([desk({ height: 1 }), speaker(2.2, 0.85)], { tvAnchor: monitor(2.7) }), "cornerRight").on).toBe("d");
+    expect(standsOn(room([desk({ width: 1.8, height: 1.4, deskShape: "cornerLeft" }), speaker(2.2, 1.2)]), "straight").on).toBe("d");
+    // Locked, it stays where it was put.
+    expect(standsOn(room([desk({ height: 1 }), speaker(2.2, 0.85, { locked: true })], { tvAnchor: monitor(2.7) }), "cornerRight").made.moved).toEqual([]);
+  });
+
+  it("leaves alone a desk with a Hue light on the part that would go, and one no wing covers", () => {
+    const config = room([main, deep], { tvAnchor: monitor(1.5) });
+    const light = (x: number, y: number) => ({ channelIndex: 0, x: (x / 6) * 2 - 1, y: 1 - (y / 5) * 2, z: (0.8 / 2.6) * 2 - 1, zOrigin: "user" as const });
+    const withLight = (x: number) => reshapeDesk({ ...config, hueChannels: [light(x, 1.4)] }, main, "cornerLeft");
+    expect(withLight(0.3)?.joined?.id).toBe("side");
+    expect(withLight(0.75)?.joined ?? null).toBeNull();
+    const wide = piece("side", "table", 0.4, 0, 1.6, 0.85, { variant: "desk" });
+    expect(joinedDesk(room([wide, desk()]), desk(), "cornerLeft")).toBeNull();
   });
 });
 
@@ -126,14 +249,21 @@ describe("a desk joined at the wing's side", () => {
     for (const other of others) expect(joinedDesk(room([other, desk()], { tvAnchor: monitor(2.7) }), desk(), "cornerLeft")).toBeNull();
   });
 
+  it("is taken in by a desk turned about under the screen as by one that was not", () => {
+    const turned = room([side(), desk({ rotation: 180 })], { tvAnchor: monitor(2.7) });
+    expect(shaped(turned, "cornerLeft").joined?.id).toBe("side");
+    expect(joinedDesk(turned, turned.furniture[1]!, "cornerLeft")?.id).toBe("side");
+    expect(joinedDesk(turned, turned.furniture[1]!, "cornerRight")).toBeNull();
+  });
+
   it("goes and comes back in one step each", () => {
-    const { patch, joined } = reshapeDesk(config, config.furniture[1]!, "cornerLeft");
+    const { patch, joined } = reshapeDesk(config, config.furniture[1]!, "cornerLeft")!;
     const before = { ...initialRoomMapState(), config };
     const one = roomMapReducer(before, { type: "apply", patch: (cfg) => deskEdited(cfg, "d", patch, { remove: joined!.id }) });
     expect(one.config.furniture.map((f) => f.id)).toEqual(["d"]);
     expect(roomMapReducer(one, { type: "undo" }).config).toEqual(config);
     const { x, y, width, height } = config.furniture[1]!;
-    const two = roomMapReducer(one, { type: "apply", patch: (cfg) => deskEdited(cfg, "d", { x, y, width, height, deskShape: undefined }, { add: joined! }) });
+    const two = roomMapReducer(one, { type: "apply", patch: (cfg) => deskEdited(cfg, "d", { x, y, width, height, deskShape: undefined }, { put: [joined!] }) });
     expect(two.config.furniture.map((f) => f.id).sort()).toEqual(["d", "side"]);
     expect(two.config.furniture.find((f) => f.id === "d")).toMatchObject({ x, y, width, height });
     expect(two.past).toHaveLength(2);
@@ -153,6 +283,11 @@ describe("furnitureEdited — a desk raised", () => {
       const down = { ...up, ...furnitureEdited(up, "d", { topMeters: undefined }) };
       expect(gap(down)).toBeCloseTo(gap(config));
     }
+  });
+
+  it("leaves a locked monitor where it was put", () => {
+    const config = room([desk()], { tvAnchor: monitor(2.7, { mountHeightMeters: 1.1, locked: true }) });
+    expect(furnitureEdited(config, "d", { topMeters: 1.1 }).tvAnchor).toBeUndefined();
   });
 
   it("leaves the screen for any other piece, and any other edit of the desk", () => {

@@ -12,6 +12,7 @@ import type {
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
+import type { BesideDesk } from "../../model/deskEdit";
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
 import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
@@ -54,8 +55,8 @@ const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) =
 export interface CardActions {
   onUpdateTvAnchor: (patch: Partial<TvAnchorPlacement>, held?: boolean) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
-  /** A desk's shape or legs: an undo step for each press, `beside` being the desk its wing took in or gives back. */
-  onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: { remove?: string; add?: FurniturePlacement }) => void;
+  /** A desk's shape or legs: an undo step for each press. */
+  onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: BesideDesk) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;
   onUpdateImageLayer: (id: string, patch: Partial<ImageLayer>, held?: boolean) => void;
   /** A typed position, in the kind's own units: a strip by its start point, a Hue channel in the cube. */

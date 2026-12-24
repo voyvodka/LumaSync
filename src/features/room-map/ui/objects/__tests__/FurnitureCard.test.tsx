@@ -258,6 +258,35 @@ describe("FurnitureCard — a desk", () => {
     expect(screen.getByText("roomMap:inspector.deskNeedsWall")).toBeInTheDocument();
   });
 
+  it("says which wall a corner desk is short of", () => {
+    const corner = { ...desk, width: 1.8, height: 1.4, deskShape: "cornerLeft" as const, deskLegs: "wall" as const };
+    show(corner);
+    expect(screen.getByText("roomMap:inspector.deskWingOffWall")).toBeInTheDocument();
+    expect(screen.queryByText("roomMap:inspector.deskOffWall")).toBeNull();
+    openMore();
+    expect(screen.getByText("roomMap:inspector.deskWingNeedsWall")).toBeInTheDocument();
+    cleanup();
+    show({ ...corner, y: 1 });
+    expect(screen.getByText("roomMap:inspector.deskOffWall")).toBeInTheDocument();
+  });
+
+  it("says that a desk is too small for the legs picked", () => {
+    show({ ...desk, width: 0.7, height: 0.6, deskLegs: "drawers" });
+    expect(screen.getByText("roomMap:inspector.deskTooSmall")).toBeInTheDocument();
+    openMore();
+    expect(screen.getByText('roomMap:inspector.deskNeedsSize {"width":"0.75","depth":"0.38"}')).toBeInTheDocument();
+    cleanup();
+    show({ ...desk, width: 0.7, height: 0.6, deskLegs: "wood" });
+    expect(screen.queryByText("roomMap:inspector.deskTooSmall")).toBeNull();
+  });
+
+  it("keeps the depth of one that lifts next to its width when both are under More", () => {
+    show({ ...desk, deskLegs: "lift" });
+    openMore();
+    const more = screen.getAllByRole("spinbutton").map((input) => input.getAttribute("aria-label"));
+    expect(more.indexOf("roomMap:inspector.depthLabel")).toBe(more.indexOf("roomMap:inspector.furnitureRotationLabel") - 1);
+  });
+
   it("locks both pickers with the desk", () => {
     show({ ...desk, locked: true });
     for (const id of ["desk-shape", "desk-legs"]) expect(screen.getByTestId(id)).toBeDisabled();
@@ -278,7 +307,15 @@ describe("FurnitureCard — a desk", () => {
       pick("deskShapeLabel", name);
       return answer();
     };
-    return { shape, ids: () => config.furniture.map((f) => f.id).sort(), actions: view.actions };
+    const legs = (name: string) => {
+      pick("deskLegsLabel", `roomMap:inspector.deskLegs.${name}`);
+      return answer();
+    };
+    const raise = (topMeters: number) => {
+      config = { ...config, ...deskEdited(config, "t", { topMeters }) };
+      view.store({ kind: "furniture", item: config.furniture.find((f) => f.id === "t")! }, { config });
+    };
+    return { shape, legs, raise, piece: (id: string) => config.furniture.find((f) => f.id === id), ids: () => config.furniture.map((f) => f.id).sort(), actions: view.actions };
   }
 
   it("gives back the exact size after looking through the shapes", () => {
@@ -289,6 +326,53 @@ describe("FurnitureCard — a desk", () => {
     const left = shape(shapeOf("cornerLeft"));
     expect(left.x + left.width).toBeCloseTo(2.9);
     expect(shape(shapeOf("straight"))).toMatchObject({ x: 1.5, y: 0, width: 1.4, height: 0.7 });
+  });
+
+  // Raised to 1.30 m, a chest of drawers was as tall and the field to lower it had left the bar.
+  it("puts a raised desk back to the height it had when its legs no longer lift", () => {
+    const own = live([desk]);
+    own.legs("lift");
+    own.raise(1.3);
+    expect(own.legs("drawers").topMeters).toBeUndefined();
+    cleanup();
+    const typed = live([{ ...desk, topMeters: 0.8 }]);
+    typed.legs("lift");
+    typed.raise(1.2);
+    expect(typed.legs("wood").topMeters).toBe(0.8);
+    cleanup();
+    // Between two that do not, a height of the desk's own stays.
+    expect(live([{ ...desk, topMeters: 0.8 }]).legs("wood").topMeters).toBe(0.8);
+  });
+
+  it("puts what stands on the desk back where it was with the shape", () => {
+    const speaker: FurniturePlacement = { id: "sp", type: "other", variant: "speaker", x: 1.6, y: 0.75, width: 0.17, height: 0.2 };
+    const { shape, piece } = live([{ ...desk, height: 1 }, speaker]);
+    shape(shapeOf("cornerRight"));
+    expect(piece("sp")!.y).toBeLessThan(0.6);
+    shape(shapeOf("straight"));
+    expect(piece("sp")).toEqual(speaker);
+  });
+
+  it("offers no corner where the next desk leaves no room for one", () => {
+    const main: FurniturePlacement = { ...desk, id: "main", x: 0.6 };
+    const { onUpdateDesk } = show({ ...desk, x: 0, width: 0.6, height: 1.3 }, { furniture: [{ ...desk, x: 0, width: 0.6, height: 1.3 }, main], tvAnchor: { x: 1, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" } });
+    fireEvent.click(screen.getByTestId("desk-shape"));
+    const left = screen.getByRole("option", { name: `roomMap:inspector.deskNoRoom ${JSON.stringify({ shape: shapeOf("cornerLeft") })}` });
+    expect(left).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(left);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(onUpdateDesk).not.toHaveBeenCalled();
+  });
+
+  it("names the desk a turned one takes in, as it does", () => {
+    const side: FurniturePlacement = { id: "side", type: "table", variant: "desk", x: 0.9, y: 0, width: 0.6, height: 1.3 };
+    const turned = { ...desk, rotation: 180 };
+    const config = { furniture: [side, turned], tvAnchor: { x: 1.9, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const } };
+    const { onUpdateDesk } = show(turned, config);
+    pick("deskShapeLabel", `roomMap:inspector.deskJoins ${JSON.stringify({ shape: shapeOf("cornerLeft") })}`);
+    expect(onUpdateDesk.mock.lastCall![2]).toMatchObject({ remove: "side" });
   });
 
   it("says that a corner takes in the desk beside it, takes it in, and gives it back", () => {
