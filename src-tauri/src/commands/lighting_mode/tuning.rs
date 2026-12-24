@@ -23,8 +23,9 @@ use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeKind, LightingRuntimeState, SolidColorPayload,
 };
-use crate::commands::hue::state_store::{HueOutputLive, HueSolidColor, HUE_OUTPUT_CONTEXT_MISSING};
-use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
+use crate::commands::hue::frame::HueSolidColor;
+use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
+use crate::commands::led_output::ColorCorrectionConfig;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
@@ -155,16 +156,11 @@ impl Accepting {
                     }
                 }
                 if let Some(live) = hue {
-                    let (r, g, b) = apply_color_correction_rgb(
-                        (payload.r, payload.g, payload.b),
+                    let sent = live.hold_solid(HueSolidColor::corrected(
+                        [payload.r, payload.g, payload.b],
+                        payload.brightness,
                         hue_correction,
-                    );
-                    let sent = live.hold_solid(HueSolidColor {
-                        r,
-                        g,
-                        b,
-                        brightness: payload.brightness,
-                    });
+                    ));
                     match sent {
                         // Between streams: the next one is sent this colour.
                         Ok(()) | Err(HUE_OUTPUT_CONTEXT_MISSING) => {}

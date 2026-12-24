@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::sender::HueLightMetadata;
+use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
 
 // ---------------------------------------------------------------------------
 // HueStream binary protocol constants (v2.0, API version 1.0)
@@ -280,6 +281,37 @@ pub struct HueColorSender {
     pub(crate) tx: Arc<HueFrameTx>,
     /// Number of channels; used by `try_send` to broadcast a solid colour.
     pub(crate) channel_count: usize,
+}
+
+/// A Solid mode's colour as the lights get it, colour correction applied.
+#[derive(Clone, Debug)]
+pub(crate) struct HueSolidColor {
+    rgb: [u8; 3],
+    brightness: f32,
+}
+
+impl HueSolidColor {
+    pub(crate) fn corrected(
+        [r, g, b]: [u8; 3],
+        brightness: f32,
+        correction: &ColorCorrectionConfig,
+    ) -> Self {
+        let (r, g, b) = apply_color_correction_rgb((r, g, b), correction);
+        Self {
+            rgb: [r, g, b],
+            brightness,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plain(rgb: [u8; 3], brightness: f32) -> Self {
+        Self { rgb, brightness }
+    }
+
+    pub(super) fn send_to(&self, sender: &HueColorSender) {
+        let [r, g, b] = self.rgb;
+        sender.try_send(r, g, b, self.brightness);
+    }
 }
 
 impl HueColorSender {

@@ -27,9 +27,8 @@ use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
-use crate::commands::hue::state_store::{
-    HueOutputLive, HueSolidColor, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING,
-};
+use crate::commands::hue::frame::HueSolidColor;
+use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::apply_color_correction_rgb;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
@@ -644,17 +643,12 @@ fn apply_mode_change_inner(
                     Some(live) => {
                         let hue_corrections =
                             normalized_next.color_correction.clone().unwrap_or_default();
-                        let (r, g, b) = apply_color_correction_rgb(
-                            (payload.r, payload.g, payload.b),
-                            &hue_corrections,
-                        );
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
-                        live.hold_solid(HueSolidColor {
-                            r,
-                            g,
-                            b,
-                            brightness: payload.brightness,
-                        })
+                        live.hold_solid(HueSolidColor::corrected(
+                            [payload.r, payload.g, payload.b],
+                            payload.brightness,
+                            &hue_corrections,
+                        ))
                     }
                     None => Err(HUE_OUTPUT_CONTEXT_MISSING),
                 };
@@ -694,25 +688,7 @@ fn apply_mode_change_inner(
 
             let ambilight_cfg =
                 worker_ambilight(effect.as_ref(), normalized_next.ambilight.as_ref());
-            let live_settings = AmbilightLiveSettings::new(
-                ambilight_cfg.brightness,
-                ambilight_cfg.black_border_detection,
-                ambilight_cfg.smoothing_alpha.unwrap_or(0.35),
-                ambilight_cfg.saturation.unwrap_or(1.0),
-            );
-            // Seed the Hue branch alpha from the intensity preset when set.
-            // `update` below is the only path that honors the preset, so
-            // re-apply it immediately so the first frame after start already
-            // uses the user's chosen response curve.
-            live_settings.update(
-                ambilight_cfg.brightness,
-                ambilight_cfg.black_border_detection,
-                ambilight_cfg.smoothing_alpha.unwrap_or(0.35),
-                ambilight_cfg.saturation.unwrap_or(1.0),
-                ambilight_cfg
-                    .lighting_smoothing_preset
-                    .or(ambilight_cfg.hue_intensity_preset),
-            );
+            let live_settings = AmbilightLiveSettings::for_payload(&ambilight_cfg);
             live_settings.store_color_order(normalized_next.color_order.unwrap_or_default());
 
             info!("[apply_mode_change] starting ambilight — needs_usb={needs_usb} needs_hue={needs_hue} hue_output={}", hue_context.is_some());

@@ -1,8 +1,9 @@
 //! Settings a running worker re-reads instead of restarting: the ambilight
 //! atomics and the room-geometry cell.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::config::AmbilightPayload;
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
@@ -29,10 +30,19 @@ pub(crate) struct AmbilightLiveSettings {
     saturation: AtomicU32,
     /// `LedColorOrder as u8`. Set from every apply, running or starting.
     color_order: AtomicU8,
+    output_delay_ms: AtomicU16,
     wake: WorkerWake,
 }
 
 impl AmbilightLiveSettings {
+    /// What a worker starts with. The preset counts from the first frame on, over the raw slider
+    /// value.
+    pub(super) fn for_payload(cfg: &AmbilightPayload) -> Arc<Self> {
+        let live = Self::new(cfg.brightness, cfg.black_border_detection, 0.35, 1.0);
+        write_payload(&live, cfg);
+        live
+    }
+
     pub(super) fn new(
         brightness: f32,
         black_border_detection: bool,
@@ -46,6 +56,7 @@ impl AmbilightLiveSettings {
             smoothing_alpha: AtomicU32::new(clamped_alpha.to_bits()),
             saturation: AtomicU32::new(saturation.clamp(0.5, 2.0).to_bits()),
             color_order: AtomicU8::new(LedColorOrder::Rgb as u8),
+            output_delay_ms: AtomicU16::new(0),
             wake: WorkerWake::default(),
         })
     }
@@ -62,6 +73,12 @@ impl AmbilightLiveSettings {
     pub(super) fn store_color_order(&self, order: LedColorOrder) {
         self.color_order.store(order as u8, Ordering::Relaxed);
         self.wake.poke();
+    }
+
+    /// How long every light is held back, as the user asked. No output waits yet.
+    #[allow(dead_code)]
+    pub(super) fn read_output_delay(&self) -> Duration {
+        Duration::from_millis(self.output_delay_ms.load(Ordering::Relaxed).into())
     }
 
     pub(super) fn read_brightness(&self) -> f32 {
@@ -109,6 +126,18 @@ impl AmbilightLiveSettings {
 /// Writes an Ambilight payload into a running worker's atomics. Shared by the
 /// `apply_mode_change` fast path and `retune_lighting`.
 pub(super) fn retune_ambilight_live(live: &AmbilightLiveSettings, cfg: &AmbilightPayload) {
+    write_payload(live, cfg);
+    log::info!(
+        "[ambilight-live-update] brightness={:.3} smoothing={:.3} saturation={:.3} black_border={} preset={:?}",
+        cfg.brightness,
+        cfg.smoothing_alpha.unwrap_or_else(|| live.read_smoothing_alpha()),
+        live.read_saturation(),
+        cfg.black_border_detection,
+        cfg.lighting_smoothing_preset.or(cfg.hue_intensity_preset),
+    );
+}
+
+fn write_payload(live: &AmbilightLiveSettings, cfg: &AmbilightPayload) {
     // None-preservation: when the incoming payload omits saturation
     // or smoothing_alpha (e.g. brightness-only slider tweak from the
     // frontend), keep the currently running atomic value instead of
@@ -118,14 +147,9 @@ pub(super) fn retune_ambilight_live(live: &AmbilightLiveSettings, cfg: &Ambiligh
         .smoothing_alpha
         .unwrap_or_else(|| live.read_smoothing_alpha());
     let next_saturation = cfg.saturation.unwrap_or_else(|| live.read_saturation());
-    log::info!(
-        "[ambilight-live-update] brightness={:.3} smoothing={:.3} saturation={:.3} black_border={} preset={:?}",
-        cfg.brightness,
-        next_smoothing_alpha,
-        next_saturation,
-        cfg.black_border_detection,
-        cfg.lighting_smoothing_preset.or(cfg.hue_intensity_preset),
-    );
+    if let Some(delay_ms) = cfg.output_delay_ms {
+        live.output_delay_ms.store(delay_ms, Ordering::Relaxed);
+    }
     live.update(
         cfg.brightness,
         cfg.black_border_detection,
