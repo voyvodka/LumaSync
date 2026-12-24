@@ -79,6 +79,9 @@ describe("isRoomMapEmpty", () => {
     ["between two of those lines", { startY: 1.45, endY: 1.45 }],
     ["on one of them but shorter", { startY: 1.3, endY: 1.3, endX: 3 }],
     ["before the first", { startY: 0.7, endY: 0.7 }],
+    // Six and nine presses of an arrow key in an older build, which marked nothing.
+    ["on the third line, alone", { startY: 1.6, endY: 1.6 }],
+    ["on the fourth, alone", { startY: 1.9, endY: 1.9 }],
   ])("does not with one %s", (_where, place) => {
     expect(isRoomMapEmpty(map({ usbStrips: [strip({ portName: PORT, ...place })] }))).toBe(false);
   });

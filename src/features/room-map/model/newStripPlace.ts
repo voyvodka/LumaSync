@@ -3,7 +3,6 @@ import {
   resolveRoomFootprint,
   resolveStripCorners,
   resolveStripMountHeight,
-  type RoomDimensions,
   type RoomMapConfig,
   translateStrip,
   type UsbStripPlacement,
@@ -77,12 +76,11 @@ export function newStripPlace(room: Room): StripRun {
   return { startX: line.from + inset, startY: line.at, endX: line.to - inset, endY: line.at };
 }
 
-/** The lines a connect lays strips on in a rectangular room without a screen, nearest the TV wall first. */
-function connectLines(dimensions: RoomDimensions): StripRun[] {
-  const line = newStripPlace({ dimensions, usbStrips: [] });
-  const lines = [line];
-  for (let y = line.startY + BESIDE_M; y < dimensions.depthMeters; y += BESIDE_M) lines.push({ ...line, startY: y, endY: y });
-  return lines;
+/** Where `count` connects in a row lay their strips in a room without a screen. */
+function connectPlaces({ dimensions, footprint }: Pick<RoomMapConfig, "dimensions" | "footprint">, count: number): UsbStripPlacement[] {
+  const laid: UsbStripPlacement[] = [];
+  while (laid.length < count) laid.push({ stripId: "", ledCount: 0, ...newStripPlace({ dimensions, footprint, usbStrips: laid }) });
+  return laid;
 }
 
 /** A strip as a size typed since the first map's moved it: by half the difference, held inside. */
@@ -93,17 +91,19 @@ function sizedSince<T extends UsbStripPlacement>(strip: T, room: Pick<RoomMapCon
 }
 
 /**
- * Whether a connected strip in a bare rectangular room lies as its connect left it: straight, and on one
- * of the lines a connect uses here, or in the first map with the room's size typed since. Which line does
- * not depend on the other strips: an older build laid every one on the first, and one left alone stays on
- * its own. Read from the strip, since an older build marked none that was dragged. One it cannot tell
- * counts as placed: that costs a room kept too many, the other way round a strip's place.
+ * Whether a connected strip lies as its connect left it: straight, and in a place a connect uses in this
+ * room, or in the first map with the room's size typed since. The places are the ones for as many connects
+ * as there are strips and one more, since one may be gone: a strip alone stays on the second line once the
+ * first is removed, and two an older build laid lie on the first together. Read from the strip, since an
+ * older build marked none that was moved: one it moved onto such a line passes for unmoved, and further
+ * lines would only let more of those through. One it cannot tell counts as placed: that costs a room kept
+ * too many, the other way round a strip's place.
  */
-export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions">): boolean {
+export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions" | "footprint" | "usbStrips">): boolean {
   if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripMountHeight(strip) !== undefined) return false;
-  const first = connectLines(DEFAULT_ROOM_DIMENSIONS);
-  const moved = first.map((run) => sizedSince({ stripId: "", ledCount: 0, ...run }, room));
-  return [...connectLines(room.dimensions), ...first, ...moved].some((run) => sameRun(run, strip));
+  const connects = room.usbStrips.length + 1;
+  const first = connectPlaces({ dimensions: DEFAULT_ROOM_DIMENSIONS }, connects);
+  return [...connectPlaces(room, connects), ...first, ...first.map((place) => sizedSince(place, room))].some((place) => sameRun(place, strip));
 }
 
 /** Whether a strip in a blank room lies as another room holds it: on its port, at its height, bent as it

@@ -61,11 +61,18 @@ export function isRoomWorkedOn(config: RoomMapConfig, name: string | undefined, 
   return !config.usbStrips.every((strip) => liesAsConnected(strip, config) || held.some((other) => liesAsHeld(strip, other, config)));
 }
 
-/** The connected strip as a room without its screen takes it: as it lies, unless a template nobody has
- *  changed put it behind that screen. That place goes with the template, and it lies as a connect lays it. */
-function withoutScreen(strip: UsbStripPlacement, current: RoomMapConfig, room: RoomMapConfig, others: UsbStripPlacement[]): UsbStripPlacement {
-  if (!isUntouched(current) || backlightOf(current)?.strip !== strip) return strip;
-  return { ...strip, ...newStripPlace({ ...room, usbStrips: others }) };
+/** Connected strips brought into another room, after the ones `placed` there: each as it lies, held inside.
+ *  One that nobody placed is laid as a connect lays it there: it lies as its connect left it, or behind the
+ *  screen of a template nobody has changed, and that place goes with the template. */
+function bringStrips(strips: readonly UsbStripPlacement[], current: RoomMapConfig, room: RoomMapConfig, placed: UsbStripPlacement[]): UsbStripPlacement[] {
+  const light = isUntouched(current) ? backlightOf(current)?.strip : undefined;
+  return strips.reduce(
+    (laid, strip) => [
+      ...laid,
+      strip === light || liesAsConnected(strip, current) ? { ...strip, ...newStripPlace({ ...room, usbStrips: laid }) } : keepStripInside(strip, roomBoxOf(room)),
+    ],
+    placed,
+  );
 }
 
 /**
@@ -79,29 +86,25 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
   const [first, ...others] = current.usbStrips.filter((strip) => Boolean(strip.portName));
   const [placement, ...otherTemplateStrips] = template.usbStrips;
 
-  const room = roomBoxOf(template);
   let usbStrips: UsbStripPlacement[];
   let tvAnchor = template.tvAnchor;
   if (!first) {
     usbStrips = template.usbStrips;
   } else if (!placement) {
-    usbStrips = [withoutScreen(first, current, template, others), ...others].map((strip) => keepStripInside(strip, room));
+    usbStrips = bringStrips([first, ...others], current, template, []);
   } else {
     // The template's screen names its strip by the id the connected one replaces.
     if (tvAnchor?.backlightStripId === placement.stripId) tvAnchor = { ...tvAnchor, backlightStripId: first.stripId };
-    usbStrips = [
-      {
-        ...placement,
-        stripId: first.stripId,
-        portName: first.portName,
-        ledCount: first.ledCount,
-        // The density is the tape's, like its LED count; the template's run is still drawn as is. A `null`
-        // is the word on the place it had (`placedByHand`), and stays there.
-        ...(typeof first.ledsPerMeter === "number" ? { ledsPerMeter: first.ledsPerMeter } : {}),
-      },
-      ...others.map((strip) => keepStripInside(strip, room)),
-      ...otherTemplateStrips,
-    ];
+    const own = {
+      ...placement,
+      stripId: first.stripId,
+      portName: first.portName,
+      ledCount: first.ledCount,
+      // The density is the tape's, like its LED count; the template's run is still drawn as is. A `null`
+      // is the word on the place it had (`placedByHand`), and stays there.
+      ...(typeof first.ledsPerMeter === "number" ? { ledsPerMeter: first.ledsPerMeter } : {}),
+    };
+    usbStrips = bringStrips(others, current, { ...template, tvAnchor }, [own, ...otherTemplateStrips]);
   }
 
   // A template lays out the furniture and the room's build; the room's finish is the user's and stays.

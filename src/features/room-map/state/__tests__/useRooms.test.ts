@@ -732,9 +732,14 @@ describe("useRooms — a pick of a template", () => {
   });
 
   // The strip was where the template before it had its screen: nobody put it there.
-  it("keeps one room when the blank one is tried between two templates, with a strip connected", async () => {
-    const { result } = await open({ roomMap: room({ usbStrips: [strip({ portName: "COM3" })] }), ledStrips: saved("COM3") });
-    for (const id of ["ldesk", "empty", "bedroom"]) {
+  it.each<[string, string[], Partial<RoomMapConfig>]>([
+    ["a strip connected", ["ldesk", "empty", "bedroom"], { usbStrips: [strip({ portName: "COM3" })] }],
+    ["two connected", ["ldesk", "empty", "bedroom"], { usbStrips: [strip({ portName: "COM3" }), strip({ stripId: "s2", portName: "COM4", startY: 1.3, endY: 1.3 })] }],
+    ["two on one line and a room cut into an L among them", ["studio", "empty", "bedroom"], { usbStrips: [strip({ portName: "COM3" }), strip({ stripId: "s2", portName: "COM4" })] }],
+    ["a strip connected in a wider room", ["empty", "bedroom"], { ...wide(7), usbStrips: [strip({ portName: "COM3", endX: 6 })] }],
+  ])("keeps one room when the blank one is tried before another template, with %s", async (_what, tried, patch) => {
+    const { result } = await open({ roomMap: room(patch), ledStrips: saved("COM3", "COM4") });
+    for (const id of tried) {
       act(() => void result.current.rooms.onPick(template(id)));
       await settle();
     }

@@ -6,6 +6,7 @@ import type { LedStrip } from "@/shared/contracts/strips";
 import { sameSnapshot, toSyncSnapshot } from "@/features/hue/model/hueSyncState";
 
 import { backlightOf } from "../backlight";
+import { isRoomMapEmpty } from "../roomTemplate";
 import { buildFootprint, outsideOutline } from "../roomFootprint";
 import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, normalizeRoomLayouts, reconcileRoomSwitch, renameRoom, switchRoom } from "../roomLayouts";
 
@@ -206,6 +207,15 @@ describe("reconcileRoomSwitch", () => {
     expect(adopt({}).usbStrips).toEqual([{ ...drawn, stripId: "s-live", portName: "/dev/a", ledsPerMeter: null }]);
     expect(backlightOf(adopt({}))).toBeNull();
     expect(adopt({ ledsPerMeter: 60 }).usbStrips[0]!.ledsPerMeter).toBe(60);
+  });
+
+  // Marked for good, a screen added later did not take it as its light, and a bare room counted as worked on.
+  it("does not hold a strip its connect laid there, whose controller came back on another port", () => {
+    const laid = run("s-old", { portName: "/dev/a", startX: 1, endX: 4, startY: 1, endY: 1 });
+    const live = run("s-live", { portName: "/dev/b" });
+    const next = reconcileRoomSwitch(room({ usbStrips: [live] }), room({ usbStrips: [laid] }), [saved("/dev/b")], newStripId);
+    expect(next.usbStrips).toEqual([{ ...laid, stripId: "s-live", portName: "/dev/b" }]);
+    expect(isRoomMapEmpty(next)).toBe(true);
   });
 
   it.each([

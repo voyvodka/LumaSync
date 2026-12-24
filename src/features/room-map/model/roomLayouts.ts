@@ -176,7 +176,9 @@ function reconcileStrips(
   const missing = linked.filter((strip) => onPort(own, strip.portName!).length === 0);
   const drawn = strips.filter((entry) => !entry.strip.portName);
   const only = drawn.length === strips.length && drawn.length === 1 && linked.length === 1 ? missing[0] : undefined;
-  if (only) strips = strips.map((entry) => ({ ...entry, strip: onDevice(heldInPlace(entry.strip, target.tvAnchor), only), device: true }));
+  // One that had a port until now was laid by a connect or marked as it was moved: only a drawn one needs the word.
+  const place = (strip: UsbStripPlacement) => (own[0]?.portName ? strip : heldInPlace(strip, target.tvAnchor));
+  if (only) strips = strips.map((entry) => ({ ...entry, strip: onDevice(place(entry.strip), only), device: true }));
   else {
     for (const device of missing) {
       const room = { ...target, usbStrips: strips.map((entry) => entry.strip) };
