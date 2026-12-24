@@ -1,13 +1,14 @@
 //! Display enumeration: the ids, geometry and scale the display picker shows
 //! and the overlay windows are placed by, and the display the lights follow.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::ambilight_capture::CaptureTarget;
 use super::lighting_mode::outputs::note_settings_saved;
@@ -121,6 +122,10 @@ pub struct SavedDisplay {
 pub struct DisplayState {
     /// Numbers the looks as they begin, so one that took longer cannot undo a newer one.
     looks: AtomicU64,
+    /// A change was heard of that no look has begun after.
+    changed: AtomicBool,
+    /// Where `watch` hears of a change.
+    changes: OnceLock<UnboundedSender<()>>,
     known: Mutex<Known>,
 }
 
@@ -139,8 +144,13 @@ type Look = (u64, Vec<ConnectedDisplay>);
 impl DisplayState {
     /// Holds nothing while it looks: that can wait for the main thread, which may wait for `known`.
     fn look<R: Runtime>(&self, app: &AppHandle<R>) -> Result<Look, String> {
+        self.changed.store(false, Ordering::SeqCst);
         let look = self.looks.fetch_add(1, Ordering::SeqCst) + 1;
         listing::look(app).map(|displays| (look, displays))
+    }
+
+    fn outdated(&self) {
+        self.changed.store(true, Ordering::SeqCst);
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {
@@ -391,13 +401,28 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) -> Result<DisplaySnapshot, String> {
         .ok_or_else(|| failed.unwrap_or_else(|| "DISPLAY_LIST_FAILED: no list".to_string()))
 }
 
-/// Before a capture starts: what it is told to open follows the choice as saved now.
+/// `refresh` for the watch: whether the list was read and named the monitors.
+fn look_again<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let look = app.state::<DisplayState>().look(app);
+    let whole = match &look {
+        Ok((_, displays)) => !is_blind(displays),
+        Err(error) => {
+            warn!("[displays] {error}");
+            false
+        }
+    };
+    settle(app, look.ok());
+    whole
+}
+
+/// Before a capture starts: what it is told to open follows the choice as saved now, on a list no
+/// older than the last change heard of.
 pub(crate) fn aim_capture<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<DisplayState>() else {
         return;
     };
-    let listed = state.known().displays.is_some();
-    if listed {
+    let current = state.known().displays.is_some() && !state.changed.load(Ordering::SeqCst);
+    if current {
         settle(app, None);
     } else {
         // An error is logged, and the capture finds the display by its old id.
@@ -832,6 +857,20 @@ mod tests {
         desk.connect(vec![unidentified("D1", 1)]);
         assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
         assert_eq!(desk.target(), CaptureTarget::Saved(Some("D2:0:0".into())));
+    }
+
+    /// A start right after a wake, before the changes have settled and been looked at.
+    #[test]
+    fn a_start_looks_again_when_a_change_was_heard_of_since_the_last_list() {
+        let desk = Desk::new(json!({}), vec![monitor("D1", "p1", "a", 1)]);
+        desk.look();
+        desk.connect(vec![monitor("D1", "p1", "a", 2)]);
+        let main = |handle| CaptureTarget::FollowMain(NativeDisplay::Monitor(handle));
+        aim_capture(desk.app.handle());
+        assert_eq!(desk.target(), main(1), "nothing was heard of");
+        watch::changed(desk.app.handle());
+        aim_capture(desk.app.handle());
+        assert_eq!(desk.target(), main(2));
     }
 
     /// Another choice was made while the look was under way.

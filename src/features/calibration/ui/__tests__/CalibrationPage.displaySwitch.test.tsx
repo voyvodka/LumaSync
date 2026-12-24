@@ -43,6 +43,15 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setFocus: () => Promise.resolve() }),
 }));
 
+/** Rust telling the page of a change of the displays. */
+let announce: (snapshot: DisplaySnapshot) => void = () => {};
+vi.mock("../../displayEventsApi", () => ({
+  listenDisplaysChanged: (handler: (snapshot: DisplaySnapshot) => void) => {
+    announce = handler;
+    return Promise.resolve(() => {});
+  },
+}));
+
 const saveMock = vi.fn<typeof shellStoreType.save>();
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
@@ -259,6 +268,69 @@ describe("CalibrationPage — while the test pattern starts", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "calibration:setup.stop" })).not.toHaveAttribute("aria-disabled"),
     );
+  });
+});
+
+describe("CalibrationPage — a display that comes and goes while the page is open", () => {
+  const third: DisplayInfo = { ...DISPLAYS[1]!, id: "display-3", label: "Display 3" };
+
+  it("lists it, and leaves the picker where the light comes from", async () => {
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    act(() => announce(displaySnapshot([...DISPLAYS, third], null, 2)));
+    await user.click(monitorMenu());
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    expect(screen.getByRole("option", { name: /Display 1/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("follows the light to the display that stands in, and back to the chosen one, with the test", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+    await user.click(runButton());
+    await waitFor(() => expect(openedOn).toEqual(["display-2"]));
+    await act(async () => finishOpening());
+    await waitFor(() => expect(monitorMenu()).not.toHaveAttribute("aria-busy"));
+
+    act(() => announce(displaySnapshot([DISPLAYS[0]!], "display-2", 2)));
+    expect(screen.getByText("Display 1")).toBeInTheDocument();
+    await waitFor(() => expect(openedOn).toEqual(["display-2", "display-1"]));
+    await act(async () => finishOpening());
+
+    act(() => announce(displaySnapshot(DISPLAYS, "display-2", 3)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    await waitFor(() => expect(openedOn).toEqual(["display-2", "display-1", "display-2"]));
+    expect(chosen).toEqual([]);
+  });
+
+  it("keeps a pick that a change announced before it was heard does not know of", async () => {
+    let answer: () => void = () => {};
+    answerChoice = (displayId) =>
+      new Promise((resolve) => {
+        answer = () => resolve({ ...saveChoice(displayId), snapshot: displaySnapshot([...DISPLAYS, third], displayId, 3) });
+      });
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+    await pickMonitor(user, "Display 2");
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+
+    act(() => announce(displaySnapshot([...DISPLAYS, third], null, 2)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    await act(async () => answer());
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+  });
+
+  it("does not go back to an older answer", async () => {
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+    act(() => announce(displaySnapshot(DISPLAYS, "display-2", 5)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    act(() => announce(displaySnapshot(DISPLAYS, null, 4)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
   });
 });
 

@@ -2,7 +2,8 @@
 //! locks, sleeps or blanks its display, and later unlocks, wakes or lights it
 //! again. Each is tracked on its own, so the lights go out on the first and
 //! come back only once none is left. docs/architecture/lighting-transaction.md
-//! ("Away").
+//! ("Away"). Its listeners hear of a changed display too, and pass it on to
+//! `displays::watch`.
 
 use std::sync::mpsc;
 use std::sync::Mutex;
@@ -11,6 +12,7 @@ use std::time::Duration;
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::commands::displays::watch as display_watch;
 use crate::commands::lighting_mode::outputs::{end_borrowed_while_away, prepare_away, AwayEdge};
 
 // Linux reports none of these yet.
@@ -88,6 +90,8 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
     );
     if matches!(edge, AwayEdge::Return) {
         crate::commands::ambilight_capture::forget_refused_settings();
+        // A display that was asleep may be listed anew, or not yet.
+        display_watch::changed(app);
     }
     // Prepared here, in the order the reports arrive; only the lights wait.
     let turn = prepare_away(app, edge);
@@ -115,8 +119,9 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
     }
 }
 
-/// Starts listening. After `AwayWatch` and the lighting runtime are managed.
+/// Starts listening. After `AwayWatch`, the displays and the lighting runtime are managed.
 pub fn watch<R: Runtime>(app: &AppHandle<R>) {
+    display_watch::start(app);
     platform::watch(app);
 }
 
@@ -126,7 +131,8 @@ mod platform {
 
     use block2::RcBlock;
     use objc2_app_kit::{
-        NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
+        NSApplicationDidChangeScreenParametersNotification, NSWorkspace,
+        NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
         NSWorkspaceScreensDidWakeNotification, NSWorkspaceWillSleepNotification,
     };
     use objc2_foundation::{
@@ -134,20 +140,13 @@ mod platform {
     };
     use tauri::{AppHandle, Runtime};
 
-    use super::{note, Reason};
+    use super::{display_watch, note, Reason};
 
-    fn observe<R: Runtime>(
-        center: &NSNotificationCenter,
-        name: &NSString,
-        app: &AppHandle<R>,
-        reason: Reason,
-        active: bool,
-    ) {
-        let app = app.clone();
-        let block = RcBlock::new(move |_: NonNull<NSNotification>| note(&app, reason, active));
+    fn observe(center: &NSNotificationCenter, name: &NSString, heard: impl Fn() + Send + 'static) {
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| heard());
         // SAFETY: no object filter and no queue, so the block runs on the
-        // posting thread (the main thread for both centres); it only clones an
-        // `AppHandle`, which is Send.
+        // posting thread (the main thread for all three centres); what it
+        // calls is Send.
         let token = unsafe {
             center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
         };
@@ -167,17 +166,29 @@ mod platform {
                 NSWorkspaceScreensDidWakeNotification,
             )
         };
-        observe(&center, will_sleep, app, Reason::Asleep, true);
-        observe(&center, did_wake, app, Reason::Asleep, false);
-        observe(&center, screens_sleep, app, Reason::DisplayOff, true);
-        observe(&center, screens_wake, app, Reason::DisplayOff, false);
+        let away = |reason, active| {
+            let app = app.clone();
+            move || note(&app, reason, active)
+        };
+        observe(&center, will_sleep, away(Reason::Asleep, true));
+        observe(&center, did_wake, away(Reason::Asleep, false));
+        observe(&center, screens_sleep, away(Reason::DisplayOff, true));
+        observe(&center, screens_wake, away(Reason::DisplayOff, false));
         // The lock has no public NSWorkspace notification; the screen saver's
         // distributed pair is what every macOS app reads.
         let distributed = NSDistributedNotificationCenter::defaultCenter();
         let locked = NSString::from_str("com.apple.screenIsLocked");
         let unlocked = NSString::from_str("com.apple.screenIsUnlocked");
-        observe(&distributed, &locked, app, Reason::Locked, true);
-        observe(&distributed, &unlocked, app, Reason::Locked, false);
+        observe(&distributed, &locked, away(Reason::Locked, true));
+        observe(&distributed, &unlocked, away(Reason::Locked, false));
+        // SAFETY: AppKit's notification-name constant, read once.
+        let displays = unsafe { NSApplicationDidChangeScreenParametersNotification };
+        let app = app.clone();
+        observe(
+            &NSNotificationCenter::defaultCenter(),
+            displays,
+            move || display_watch::changed(&app),
+        );
     }
 }
 
@@ -200,13 +211,18 @@ mod platform {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
         TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND,
-        PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
-        WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+        PBT_POWERSETTINGCHANGE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
+        WNDCLASSW, WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
     };
 
-    use super::Reason;
+    use super::{display_watch, Reason};
 
-    type Report = Box<dyn Fn(Reason, bool) + Send + Sync>;
+    enum Heard {
+        Away(Reason, bool),
+        Displays,
+    }
+
+    type Report = Box<dyn Fn(Heard) + Send + Sync>;
 
     /// The window procedure has no user data to carry the app in.
     static REPORT: OnceLock<Report> = OnceLock::new();
@@ -225,12 +241,15 @@ mod platform {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        let report = |reason, active| {
+        let tell = |heard| {
             if let Some(report) = REPORT.get() {
-                report(reason, active);
+                report(heard);
             }
         };
+        let report = |reason, active| tell(Heard::Away(reason, active));
         match message {
+            // Sent to every top-level window, a hidden one too.
+            WM_DISPLAYCHANGE => tell(Heard::Displays),
             WM_POWERBROADCAST => match wparam as u32 {
                 PBT_APMSUSPEND => report(Reason::Asleep, true),
                 PBT_APMRESUMEAUTOMATIC => report(Reason::Asleep, false),
@@ -262,8 +281,9 @@ mod platform {
     /// broadcast, and registers for the display state and the session lock.
     pub fn watch<R: Runtime>(app: &AppHandle<R>) {
         let app = app.clone();
-        let _ = REPORT.set(Box::new(move |reason, active| {
-            super::note(&app, reason, active)
+        let _ = REPORT.set(Box::new(move |heard| match heard {
+            Heard::Away(reason, active) => super::note(&app, reason, active),
+            Heard::Displays => display_watch::changed(&app),
         }));
         let spawned = std::thread::Builder::new()
             .name("away-watch".into())
@@ -319,6 +339,32 @@ mod platform {
             });
         if let Err(error) = spawned {
             warn!("[away] could not start the watch thread: {error}");
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        use super::*;
+
+        #[test]
+        fn a_change_of_the_displays_is_passed_on() {
+            let heard = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&heard);
+            let set = REPORT.set(Box::new(move |heard| {
+                if matches!(heard, Heard::Displays) {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                }
+            }));
+            assert!(set.is_ok(), "no other test may listen");
+            // SAFETY: the procedure of a window that is not there, whose default does nothing.
+            unsafe {
+                window_proc(std::ptr::null_mut(), WM_DISPLAYCHANGE, 32, 0);
+                window_proc(std::ptr::null_mut(), WM_POWERBROADCAST, 0, 0);
+            }
+            assert_eq!(heard.load(Ordering::SeqCst), 1);
         }
     }
 }

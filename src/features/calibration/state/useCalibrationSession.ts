@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { shellStore } from "@/features/persistence/shellStore";
 import { withLayoutOf, withStripLayout } from "@/features/strips/model/stripWrites";
@@ -74,6 +74,7 @@ import {
   openDisplayOverlay,
   updateDisplayOverlayPreview,
 } from "../calibrationApi";
+import { listenDisplaysChanged } from "../displayEventsApi";
 import {
   createDefaultTestPatternFlow,
   isTestPatternFailure,
@@ -85,6 +86,7 @@ import {
   CHOOSE_CAPTURE_DISPLAY_STATUS,
   type DisplayId,
   type DisplayInfo,
+  type DisplaySnapshot,
   type OverlayPreviewPayload,
 } from "@/shared/contracts/display";
 import { LED_CHIP_TYPE, type LedChipType } from "@/shared/contracts/device";
@@ -153,8 +155,8 @@ function withReportedTotal(
   return autofillEditorConfig(state, patch);
 }
 
-function selectedIn(source: LedSetupSource, snapshot: DisplayTargetSnapshot): DisplayInfo | undefined {
-  return source.displays.find((candidate) => candidate.id === snapshot.selectedDisplayId);
+function selectedOf(snapshot: DisplayTargetSnapshot): DisplayInfo | undefined {
+  return snapshot.displays.find((candidate) => candidate.id === snapshot.selectedDisplayId);
 }
 
 /** A layout the backend would accept for a test: valid, and more than one LED. */
@@ -192,12 +194,14 @@ export function useCalibrationSession({
   );
   /** How many displays were picked on this visit. */
   const picksRef = useRef(0);
+  /** Picks Rust has not answered yet. */
+  const pendingPicksRef = useRef(0);
   /** False until the displays and saved values are known; the page draws nothing true before. */
   const [loaded, setLoaded] = useState(cached !== null);
   const [editorState, setEditorState] = useState<CalibrationEditorState>(() => {
     const opened = createCalibrationEditorState(initialConfig ?? resetToManual());
     return cached
-      ? withReportedTotal(opened, reportedStripTotal(cachedFacts?.wledLedCount), selectedIn(cached, displayTarget))
+      ? withReportedTotal(opened, reportedStripTotal(cachedFacts?.wledLedCount), selectedOf(displayTarget))
       : opened;
   });
   const hasSavedLayout = initialConfig !== undefined && sumSegmentCounts(initialConfig.counts) > 0;
@@ -239,7 +243,7 @@ export function useCalibrationSession({
         setDisplayTarget(selected);
         const reported = reportedStripTotal(facts.wledLedCount);
         setKnownTotal(reported);
-        setEditorState((prev) => withReportedTotal(prev, reported, selectedIn(source, selected)));
+        setEditorState((prev) => withReportedTotal(prev, reported, selectedOf(selected)));
         setLoaded(true);
       })
       .catch((error) => {
@@ -541,10 +545,14 @@ export function useCalibrationSession({
       if (picksRef.current !== pick) return;
       const kept = selectCaptured(displayTargetRef.current, captured);
       setDisplayTarget(kept);
-      const back = kept.displays.find((candidate) => candidate.id === kept.selectedDisplayId);
+      const back = selectedOf(kept);
       if (back && back.id !== display.id) void followDisplay(back);
     };
+    pendingPicksRef.current += 1;
     void chooseCaptureDisplay(display.id)
+      .finally(() => {
+        pendingPicksRef.current -= 1;
+      })
       .then(({ status, snapshot }) => {
         const shown = noteDisplays(snapshot);
         // Unplugged since the list was read.
@@ -558,9 +566,36 @@ export function useCalibrationSession({
     if (!again) await followDisplay(display);
   }, [followDisplay]);
 
+  // A display that came, went or changed while the page is open. The page shows the one the light
+  // comes from now, and what follows the display follows this too.
+  const handleDisplaysChanged = useEffectEvent((snapshot: DisplaySnapshot) => {
+    const target = displayTargetRef.current;
+    const before = selectedOf(target.getSnapshot());
+    const shown = noteDisplays(snapshot);
+    // A pick on its way to Rust stays picked: this was announced before it was heard.
+    const keepsPick = pendingPicksRef.current > 0 || shown.capture.displayId === before?.id;
+    const next = keepsPick ? target.setDisplays(shown.displays) : selectCaptured(target, shown);
+    setDisplayTarget(next);
+    const now = selectedOf(next);
+    const same = before?.id === now?.id && before?.width === now?.width && before?.height === now?.height;
+    if (now && !same && !previewToggleRunningRef.current) void followDisplay(now);
+  });
+  useEffect(() => {
+    let cancelled = false;
+    const listening = listenDisplaysChanged((snapshot) => {
+      if (!cancelled) handleDisplaysChanged(snapshot);
+    }).catch((error: unknown) => {
+      console.error("[LumaSync] LED Setup cannot follow display changes:", error);
+      return null;
+    });
+    return () => {
+      cancelled = true;
+      void listening.then((stop) => stop?.());
+    };
+  }, []);
+
   const displayAspect = useCallback((): DisplayAspect => {
-    const snapshot = displayTargetRef.current.getSnapshot();
-    return aspectOf(snapshot.displays.find((candidate) => candidate.id === snapshot.selectedDisplayId));
+    return aspectOf(selectedOf(displayTargetRef.current.getSnapshot()));
   }, []);
 
   /** Lets a save tell whether the page was edited while its write was in flight. */

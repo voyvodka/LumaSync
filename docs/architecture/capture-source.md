@@ -132,7 +132,17 @@ open beside the one that asked hears of it.
 A look at the displays can wait for the main thread, so it holds no lock, runs off that thread and has
 a number: one that took longer cannot undo a newer one. Every start of a capture settles its target
 first (`aim_capture`), from the last list and the choice as saved then, before it takes the runtime
-lock.
+lock; it looks again when a change was heard of since that list.
+
+**Displays are looked at when the system says they changed.** `displays/watch.rs` looks at the start and
+half a second after the last report of a burst, since one plug is told in several steps. A list that
+could not be read or named no monitor is read again after 1, 2 and 5 seconds, then with the next
+report; nothing polls. `away.rs` hears the reports, as it already listens to the system there:
+`WM_DISPLAYCHANGE` in its hidden window on Windows, `NSApplicationDidChangeScreenParametersNotification`
+on macOS. X11 has a connection and thread of its own for RandR's. Coming back from away counts as a
+report too: a display that was asleep may be listed anew. LED Setup follows `displays://changed` while
+it is open: the list, the display it shows, an untouched automatic split and a running test's overlay.
+Whether every system reports a display that joins late after a wake is unverified on hardware.
 
 **One source per worker, whatever captures come and go behind it.** A worker is given one
 `SupervisedSource` (`ambilight_capture/supervised.rs`) and one frame slot (`LatestFrame`, `slot.rs`)
