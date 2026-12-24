@@ -53,6 +53,22 @@ describe("CapturedScreenRow", () => {
     expect(screen.getByTestId("captured-display")).toHaveTextContent("Studio Display");
   });
 
+  it("reads the screens again when the window is back in front", async () => {
+    world.displays = [display("main", "Studio Display", true)];
+    await renderRow();
+    expect(screen.queryByTestId("captured-display")).toBeNull();
+
+    world.displays = [display("tv", "TV"), display("main", "Studio Display", true)];
+    world.stored = { selectedDisplayId: "tv" };
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(screen.getByTestId("captured-display")).toHaveTextContent("TV");
+
+    // Unplugged again: with one screen left there is nothing to choose.
+    world.displays = [display("main", "Studio Display", true)];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(screen.queryByTestId("captured-display")).toBeNull();
+  });
+
   it("is not there with one screen", async () => {
     world.displays = [display("main", "Studio Display", true)];
     const { container } = await renderRow();

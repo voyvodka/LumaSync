@@ -41,8 +41,11 @@ export function useCapturedDisplays(): CapturedDisplays | null {
     const stop = shellStore.onSaved((saved) => {
       if ("selectedDisplayId" in saved) read();
     });
+    // Nothing announces a display plugged in or out; coming back to the window is when it is looked for.
+    window.addEventListener("focus", read);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", read);
       stop();
     };
   }, []);
