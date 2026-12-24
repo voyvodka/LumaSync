@@ -44,7 +44,6 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   liveChannelIds: null,
   stripStatus: () => ({ status: "unknown", port: null }),
   hueBridgeStatus: "unknown",
-  modelChoices: true,
   lampFamilies: new Map(),
   blinkOf: (): Blink => ({ busy: false, blocked: null, failure: null, onPress: () => {} }),
   actions: cardActions(),

@@ -9,7 +9,7 @@ import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
-import { ROOM_VIEW_3D_AVAILABLE, RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
+import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
@@ -130,7 +130,7 @@ export interface RoomMapEditorProps {
   lampFamilies?: ReadonlyMap<number, LampFamily>;
   /** The room laid out from a template, the user's own lights and finish kept; one undo step. */
   onApplyTemplate?: (room: RoomMapConfig) => void;
-  /** Whether the room can be edited in 3D; a WebGL failure reports through `onRoomFail`. */
+  /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
   /** Said over the plan while the 3D room could not be drawn; null once dismissed or before any failure. */
@@ -283,7 +283,7 @@ export function RoomMapEditor({
   });
   // Memoised: the overlay is, and a fresh map each render redrew every dot through a pan.
   const facings = useMemo(
-    () => (ROOM_VIEW_3D_AVAILABLE ? hueFacings(visibleHueChannels, config, lampFamilies) : undefined),
+    () => hueFacings(visibleHueChannels, config, lampFamilies),
     [visibleHueChannels, config, lampFamilies],
   );
   const overhead = useMemo(() => hueOverhead(visibleHueChannels, config, lampFamilies), [visibleHueChannels, config, lampFamilies]);
@@ -1221,7 +1221,6 @@ export function RoomMapEditor({
           liveChannelIds={liveChannelIds}
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
-          modelChoices={ROOM_VIEW_3D_AVAILABLE}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
@@ -1261,19 +1260,17 @@ export function RoomMapEditor({
             onShowHueZonesChange: setShowHueZones,
             onPlan: !inRoom,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
-            surfaces: ROOM_VIEW_3D_AVAILABLE
-              ? {
-                  value: config.surfaces,
-                  onChange: (patch) =>
-                    apply(
-                      (cfg) => ({
-                        // A hand-edited file may hold anything here; only an object is spread.
-                        surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
-                      }),
-                      { gesture: "room-surfaces" },
-                    ),
-                }
-              : undefined,
+            surfaces: {
+              value: config.surfaces,
+              onChange: (patch) =>
+                apply(
+                  (cfg) => ({
+                    // A hand-edited file may hold anything here; only an object is spread.
+                    surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
+                  }),
+                  { gesture: "room-surfaces" },
+                ),
+            },
           }}
           onReset={reset}
           templates={onApplyTemplate && dockTemplates}

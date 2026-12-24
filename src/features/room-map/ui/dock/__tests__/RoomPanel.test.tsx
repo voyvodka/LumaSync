@@ -52,6 +52,7 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
     showHueZones: true,
     onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
+    surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
     ...overrides,
   };
 }
@@ -136,11 +137,6 @@ describe("RoomPanel — what the plan draws", () => {
 });
 
 describe("RoomPanel — the room's floor and walls", () => {
-  it("offers them only where the 3D room draws them", () => {
-    renderPanel();
-    expect(screen.queryByRole("radiogroup", { name: "roomMap:settings.floor" })).toBeNull();
-  });
-
   it("marks what is stored and hands over only the surface picked", () => {
     const onChange = vi.fn<(patch: { floor?: string; walls?: string }) => void>();
     renderPanel(settings({ surfaces: { value: { floor: "walnut" }, onChange } }));

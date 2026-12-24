@@ -45,7 +45,7 @@ function TypeMark({ type }: { type: FurnitureType }) {
  *  by the 3D room; a build without it does not offer them, so nothing is stored that nothing shows. */
 export function FurnitureCard({ item, source, children }: { item: FurniturePlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, modelChoices, actions } = source;
+  const { config, actions } = source;
   const id = furnitureObjectId(item.id);
   const locked = !!item.locked;
   const type = resolveFurnitureType(item.type);
@@ -91,7 +91,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       : { text: furnitureOwnName(item) ? typeName : `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m` },
     main: lock.main,
     quick: [
-      ...(modelChoices && spec.variants.length > 0
+      ...(spec.variants.length > 0
         ? ([
             {
               key: "model",
@@ -112,18 +112,14 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             },
           ] satisfies Field[])
         : []),
-      ...(modelChoices
-        ? ([
-            {
-              key: "tone",
-              label: t("roomMap:inspector.toneLabel"),
-              kind: "node",
-              span: 1,
-              rank: 1,
-              node: <TonePicker value={resolveFurnitureTone(item)} tones={spec.tones} disabled={locked} onChange={(tone) => update({ tone })} />,
-            },
-          ] satisfies Field[])
-        : []),
+      {
+        key: "tone",
+        label: t("roomMap:inspector.toneLabel"),
+        kind: "node",
+        span: 1,
+        rank: 1,
+        node: <TonePicker value={resolveFurnitureTone(item)} tones={spec.tones} disabled={locked} onChange={(tone) => update({ tone })} />,
+      },
       side("width", t("roomMap:inspector.widthLabel")),
       side("height", t("roomMap:inspector.depthLabel")),
       {
@@ -144,7 +140,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       },
     ],
     more: [
-      ...(modelChoices && type !== "rug" && model
+      ...(type !== "rug" && model
         ? ([
             {
               key: "top",

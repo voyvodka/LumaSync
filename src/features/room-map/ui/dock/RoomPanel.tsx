@@ -45,8 +45,8 @@ export interface RoomSettings {
   onShowHueZonesChange: (show: boolean) => void;
   /** The grid is the plan's; the 3D stage hides its switch. */
   onPlan?: boolean;
-  /** What the room is finished in; offered only where the 3D room draws it. */
-  surfaces?: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
+  /** What the room is finished in; the 3D room draws it. */
+  surfaces: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
 }
 
 /** The room itself: its size, what the plan draws over it, and starting over. */
@@ -121,7 +121,7 @@ export function RoomPanel({
         {/* The plan's walls are handles with no mark of their own until hovered; this is where that is said. */}
         <FieldHint>{settings.shape.kind === "rect" ? t("roomMap:shape.planHintRect") : t("roomMap:shape.planHintShaped")}</FieldHint>
 
-        {settings.surfaces ? <SurfaceFields {...settings.surfaces} /> : null}
+        <SurfaceFields {...settings.surfaces} />
 
         {/* Both stages carry pieces and draw the zones, so these stay out of the plan's switches below. */}
         <label className={styles.toggle}>

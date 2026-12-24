@@ -16,18 +16,15 @@ vi.mock("react-i18next", () => ({
 const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60 };
 const show = (
   over: Partial<UsbStripPlacement> = {},
-  { status = "unknown", port = null, config = {}, modelChoices = true }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; modelChoices?: boolean } = {},
+  { status = "unknown", port = null, config = {} }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig> } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripStatus: () => ({ status, port }), modelChoices });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripStatus: () => ({ status, port }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
 describe("UsbStripCard", () => {
-  it("offers a height only where the 3D room draws the strip by one", () => {
-    const { unmount } = show({}, { modelChoices: false });
-    expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.heightLabel" })).toBeNull();
-    unmount();
+  it("offers a height, except to the screen's backlight", () => {
     // Behind the screen it is the screen's backlight, at the screen's height.
     const backlight = show({}, { config: { tvAnchor: { x: 1.4, y: 0, width: 1.2, height: 0.1, backlightStripId: "s" } } });
     expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.heightLabel" })).toBeNull();

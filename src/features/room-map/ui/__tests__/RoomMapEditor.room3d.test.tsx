@@ -35,8 +35,6 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4 }));
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
-  ROOM_VIEW_3D_AVAILABLE: true,
-  preloadRoomView3D: () => {},
   RoomView3DHost: (props: RoomView3DProps) => {
     room.props = props;
     if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth } as unknown as RoomDropTarget;

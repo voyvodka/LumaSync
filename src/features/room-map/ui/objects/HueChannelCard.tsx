@@ -40,7 +40,7 @@ const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 /** A Hue light: its height and zone in the bar, and the one thing asked of it most, which one it is. */
 export function HueChannelCard({ channel, source, children }: { channel: HueChannelPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, modelChoices, lampFamilies, actions, blinkOf } = source;
+  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf } = source;
   const { channelIndex, channelId } = channel;
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const id = hueChannelObjectId(channelIndex);
@@ -217,37 +217,33 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
       },
     ],
     more: [
-      ...(modelChoices
-        ? ([
-            {
-              key: "model",
-              label: t("roomMap:inspector.modelLabel"),
-              caption: fixture ? undefined : t("roomMap:inspector.modelAutoLabel"),
-              hint: t("roomMap:inspector.hueModelInfo"),
-              kind: "pick",
-              span: 3,
-              rank: 3,
-              value: fixture ?? AUTO,
-              shown: t(FAMILY_KEY[drawnAs]),
-              disabled: locked,
-              options: [
-                {
-                  value: AUTO,
-                  label: bridgeFixture ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[bridgeFixture]) }) : t("roomMap:inspector.hueModelAutoUnknown"),
-                },
-                ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
-              ],
-              onChange: (next) => {
-                const picked = next === AUTO ? undefined : (next as LampFamily);
-                const family = picked ?? bridgeFixture ?? "bulb";
-                // A lamp picked to hang goes up to where it hangs, unless it is there already.
-                const to = HANGING_FIXTURES.has(family) ? hangsFor(family) : null;
-                actions.onUpdateHueChannel(channelIndex, { fixture: picked }, to === null || isHung(family, height, heightMeters) ? undefined : toZ(to));
-              },
-            },
-            facing,
-          ] satisfies Field[])
-        : []),
+      {
+        key: "model",
+        label: t("roomMap:inspector.modelLabel"),
+        caption: fixture ? undefined : t("roomMap:inspector.modelAutoLabel"),
+        hint: t("roomMap:inspector.hueModelInfo"),
+        kind: "pick",
+        span: 3,
+        rank: 3,
+        value: fixture ?? AUTO,
+        shown: t(FAMILY_KEY[drawnAs]),
+        disabled: locked,
+        options: [
+          {
+            value: AUTO,
+            label: bridgeFixture ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[bridgeFixture]) }) : t("roomMap:inspector.hueModelAutoUnknown"),
+          },
+          ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
+        ],
+        onChange: (next) => {
+          const picked = next === AUTO ? undefined : (next as LampFamily);
+          const family = picked ?? bridgeFixture ?? "bulb";
+          // A lamp picked to hang goes up to where it hangs, unless it is there already.
+          const to = HANGING_FIXTURES.has(family) ? hangsFor(family) : null;
+          actions.onUpdateHueChannel(channelIndex, { fixture: picked }, to === null || isHung(family, height, heightMeters) ? undefined : toZ(to));
+        },
+      },
+      facing,
       ...positionFields(
         t,
         plan,

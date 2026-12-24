@@ -13,9 +13,12 @@ import { HueChannelOverlay } from "../HueChannelOverlay";
 import { FurnitureObject } from "../objects/FurnitureObject";
 import { TvAnchorObject } from "../objects/TvAnchorObject";
 import { UsbStripObject } from "../objects/UsbStripObject";
-import { RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
 
-const RoomMapEditor = () => <RoomMapSurface view3dAvailable={false} />;
+const RoomMapEditor = () => {
+  __openOnPlanForTests();
+  return <RoomMapSurface />;
+};
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),

@@ -34,8 +34,8 @@ vi.mock("@/features/persistence/shellStore", () => ({
 // The plan stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
-  RoomMapEditor: ({ doc, onApplyTemplate, roomFailure }: { doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => (
-    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-room-failed={roomFailure ? "true" : undefined}>
+  RoomMapEditor: ({ doc, onApplyTemplate, roomFailure, lampFamilies }: { lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => (
+    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined}>
       <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
       <button
         type="button"
@@ -56,13 +56,12 @@ interface ViewerProps {
   onPick?: (objectId: string | null) => void;
   onMovePiece?: unknown;
   selectedId?: string | null;
+  lampFamilies?: ReadonlyMap<number, string>;
 }
 
 const viewer = vi.hoisted(() => ({ fail: null as ((error: unknown) => void) | null, props: null as ViewerProps | null }));
 
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
-  ROOM_VIEW_3D_AVAILABLE: true,
-  preloadRoomView3D: () => {},
   RoomView3DHost: (props: ViewerProps) => {
     viewer.fail = props.onFail;
     viewer.props = props;
@@ -70,15 +69,8 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   },
 }));
 
-const lampReads = vi.hoisted(() => ({ enabled: [] as boolean[] }));
-const lastLampRead = () => lampReads.enabled[lampReads.enabled.length - 1];
-
-vi.mock("../../state/useHueLampFamilies", () => ({
-  useHueLampFamilies: (_channels: unknown, enabled: boolean) => {
-    lampReads.enabled.push(enabled);
-    return new Map();
-  },
-}));
+const lamps = vi.hoisted(() => new Map([[0, "playBar"]]));
+vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => lamps }));
 
 vi.mock("../TemplateSelector", () => ({
   TemplateSelector: ({ onSelect }: { onSelect: (config: RoomMapConfig) => void }) => (
@@ -94,8 +86,8 @@ function stored(roomMap: Partial<RoomMapConfig>) {
   store.state = { roomMap: { ...DEFAULT_ROOM_MAP, ...roomMap } };
 }
 
-async function renderSurface(props: { view3dAvailable?: boolean } = {}) {
-  const view = render(<RoomMapSurface view3dAvailable={props.view3dAvailable ?? true} />);
+async function renderSurface() {
+  const view = render(<RoomMapSurface />);
   await act(async () => {});
   return view;
 }
@@ -104,7 +96,6 @@ const radio = (name: string) => screen.getByRole("radio", { name });
 
 beforeEach(() => {
   stored({ tvAnchor: TV });
-  lampReads.enabled = [];
   viewer.fail = null;
   viewer.props = null;
 });
@@ -116,7 +107,7 @@ afterEach(() => {
 });
 
 describe("RoomMapSurface — faces", () => {
-  it("opens on the room where the 3D room is built, and Edit swaps it for the plan", async () => {
+  it("opens on the room, and Edit swaps it for the plan", async () => {
     await renderSurface();
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
     expect(screen.queryByTestId("plan")).toBeNull();
@@ -158,12 +149,12 @@ describe("RoomMapSurface — faces", () => {
   });
 
   // Edit needs them too: a Hue light's inspector names the model the bridge reports.
-  it("reads the lamp shapes in either face while the room is open", async () => {
+  it("hands the lamp shapes to either face", async () => {
     await renderSurface();
-    expect(lastLampRead()).toBe(true);
+    expect(viewer.props?.lampFamilies).toBe(lamps);
 
     act(() => radio("roomMap:face.edit").click());
-    expect(lastLampRead()).toBe(true);
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-lamps", "1");
   });
 
   it("keeps keyboard focus on the switch as the arrow keys change the face", async () => {
@@ -177,13 +168,6 @@ describe("RoomMapSurface — faces", () => {
 
     expect(screen.getByTestId("plan")).toBeInTheDocument();
     expect(document.activeElement).toBe(radio("roomMap:face.edit"));
-  });
-
-  it("shows the plan alone, with no switch, in a build without the 3D room", async () => {
-    await renderSurface({ view3dAvailable: false });
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
-    expect(screen.queryByRole("radiogroup")).toBeNull();
-    expect(screen.queryByTestId("room-view-3d")).toBeNull();
   });
 
   it("offers no templates over a map it could not read, and reads it again on a retry", async () => {
@@ -209,7 +193,8 @@ describe("RoomMapSurface — faces", () => {
   });
 
   it("lays a template out over a furnished room from the editor as one undo step, staying in it", async () => {
-    await renderSurface({ view3dAvailable: false });
+    await renderSurface();
+    act(() => radio("roomMap:face.edit").click());
     // The pick saves the map; its write settles inside act.
     await act(async () => {
       fireEvent.click(screen.getByTestId("plan-template"));

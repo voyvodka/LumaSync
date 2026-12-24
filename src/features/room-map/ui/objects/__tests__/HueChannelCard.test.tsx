@@ -257,13 +257,6 @@ describe("HueChannelCard — model and facing", () => {
     expect(screen.getByRole("dialog", { name: /hintFor.*modelLabel/ })).toHaveTextContent("roomMap:inspector.hueModelInfo");
     expect(screen.getByRole("button", { name: 'common:hintFor {"label":"roomMap:inspector.hueFacingLabel"}' })).toBeInTheDocument();
   });
-
-  it("offers neither in a build without the 3D room, since nothing would draw them", () => {
-    show({}, { modelChoices: false });
-    openMore();
-    expect(screen.queryByRole("button", { name: /^roomMap:inspector\.modelLabel/ })).toBeNull();
-    expect(screen.queryByText("roomMap:inspector.hueFacingLabel")).toBeNull();
-  });
 });
 
 describe("HueChannelCard — hanging from the ceiling", () => {

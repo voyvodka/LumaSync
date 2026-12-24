@@ -6,7 +6,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { useRoomMapHueChannels as realHueChannels } from "../../state/useRoomMapHueChannels";
-import { RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
@@ -45,7 +45,8 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 const openOnLight = async () => {
   await act(async () => {
-    render(<RoomMapSurface view3dAvailable={false} />);
+    __openOnPlanForTests();
+    render(<RoomMapSurface />);
   });
   fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
   return screen.getByTestId("dock-blink");

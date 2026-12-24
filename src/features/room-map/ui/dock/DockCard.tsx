@@ -72,8 +72,6 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
   hueBridgeStatus: UsbStripConnectionStatus;
-  /** The 3D room is in this build: model, tone, height and screen kind are offered. */
-  modelChoices: boolean;
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
