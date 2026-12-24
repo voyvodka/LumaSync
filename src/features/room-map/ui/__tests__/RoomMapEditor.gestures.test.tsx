@@ -1397,10 +1397,10 @@ describe("RoomMapEditor — Esc in a field", () => {
     const input = screen.getByTestId("room-width") as HTMLInputElement;
     typeInto(input, "7");
     fireEvent.keyDown(input, { key: "Escape" });
-    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole("dialog", { name: "roomMap:dock.room" })).toHaveFocus();
     expect(input.value).toBe("5.00");
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "false");
     expect(roomMapSaves()).toHaveLength(0);
   });

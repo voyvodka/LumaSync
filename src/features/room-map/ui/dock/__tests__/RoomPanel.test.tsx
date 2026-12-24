@@ -102,6 +102,19 @@ describe("RoomPanel — room height", () => {
     expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MIN_M }, false);
   });
 
+  it("keeps the keys in the panel when Esc leaves a field, so the next Esc closes it", () => {
+    const { onClose } = renderPanel();
+    const input = screen.getByLabelText("roomMap:settings.roomHeight");
+    input.focus();
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue(DEFAULT_ROOM_DIMENSIONS.heightMeters.toFixed(2));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("says what the height is for", () => {
     renderPanel();
     expect(screen.getByLabelText("roomMap:settings.roomHeight")).toHaveAccessibleDescription("roomMap:settings.roomHeightHint");
