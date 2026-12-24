@@ -88,24 +88,48 @@ const SWATCH_LABEL = {
   cyan: "roomMap:zoneProperties.swatch.cyan",
 } as const satisfies Record<ZoneSwatchName, TranslationKey>;
 
-/** A zone's colour as the six palette discs in a row. A colour of the user's own marks none and is
- *  kept until a disc is pressed. */
-export function ZoneSwatches({ value, onChange }: { value: string | null | undefined; onChange: (token: string) => void }) {
+/** A zone's colour as one disc that opens the palette's six. A colour of the user's own marks none
+ *  and is kept until a disc is pressed. */
+export function ZoneColourPicker({ value, colour, onChange }: { value: string | null | undefined; colour: string; onChange: (token: string) => void }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement | null>(null);
+  const popoverId = useId();
   const index = zoneSwatchIndex(value);
+  const name = ZONE_SWATCH_NAMES[index];
+  const label = t("roomMap:zoneProperties.color");
   return (
-    <Segmented
-      className={styles.inline}
-      ariaLabel={t("roomMap:zoneProperties.color")}
-      value={index >= 0 ? ZONE_TOKENS[index]! : null}
-      options={ZONE_SWATCH_NAMES.map((name, i) => ({
-        value: ZONE_TOKENS[i]!,
-        label: <span className={styles.disc} style={{ background: ZONE_TOKENS[i] }} aria-hidden="true" />,
-        ariaLabel: t(SWATCH_LABEL[name]),
-        title: t(SWATCH_LABEL[name]),
-        className: styles.swatch,
-      }))}
-      onChange={onChange}
-    />
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        className={cx(styles.button, open && styles.open)}
+        aria-label={name ? `${label}: ${t(SWATCH_LABEL[name])}` : label}
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        title={name ? t(SWATCH_LABEL[name]) : label}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className={styles.disc} style={{ background: colour }} />
+        <span className={styles.chevron}>
+          <IconChevronUp />
+        </span>
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width="fit" id={popoverId} label={label} role="dialog">
+        <Segmented
+          className={styles.row}
+          ariaLabel={label}
+          value={index >= 0 ? ZONE_TOKENS[index]! : null}
+          options={ZONE_SWATCH_NAMES.map((swatch, i) => ({
+            value: ZONE_TOKENS[i]!,
+            label: <span className={styles.disc} style={{ background: ZONE_TOKENS[i] }} aria-hidden="true" />,
+            ariaLabel: t(SWATCH_LABEL[swatch]),
+            title: t(SWATCH_LABEL[swatch]),
+            className: styles.swatch,
+          }))}
+          onChange={onChange}
+        />
+      </Popover>
+    </>
   );
 }

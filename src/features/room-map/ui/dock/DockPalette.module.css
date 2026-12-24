@@ -28,6 +28,20 @@
     color: var(--lm-ink);
     background: rgb(255 255 255 / 4%);
   }
+  /* The one thing to do with nothing selected. */
+  .add {
+    margin-right: 4px;
+    padding: 0 14px 0 10px;
+    background: color-mix(in srgb, var(--lm-amber) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-amber) 50%, transparent);
+    color: var(--lm-amber);
+  }
+  .add:hover,
+  .add.open,
+  .add.open:hover {
+    background: color-mix(in srgb, var(--lm-amber) 26%, transparent);
+    color: var(--lm-amber);
+  }
   .open,
   .open:hover {
     color: var(--lm-amber);
@@ -54,6 +68,7 @@
   :global(:root[data-reduced-motion]) .action { transition: none; }
 
   @media (forced-colors: active) {
+    .add { border: 1px solid ButtonBorder; }
     .open { outline: 1px solid Highlight; }
     .action:focus-visible { outline: 2px solid Highlight; }
   }

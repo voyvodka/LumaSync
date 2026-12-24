@@ -47,10 +47,11 @@ export function useHueIdentify(bridgeIp: string | null): HueIdentify {
           console.warn(`[LumaSync] Hue identify failed (${code}): ${status?.details ?? status?.message ?? message ?? ""}`);
           setFailure({ id, code });
         }
-        const hold = blinked ? HUE_IDENTIFY_SIGNAL_MS : MIN_BUSY_MS;
+        // The answer comes as the blink begins, in a stream up to a second or so after the press.
+        const hold = blinked ? HUE_IDENTIFY_SIGNAL_MS : Math.max(MIN_BUSY_MS - (Date.now() - started), 0);
         timer.current = setTimeout(() => {
           if (mounted.current) setBusyId(null);
-        }, Math.max(hold - (Date.now() - started), 0));
+        }, hold);
       };
       identifyHueLights(bridgeIp, "", [...lightIds]).then(
         (status) => settle(status),

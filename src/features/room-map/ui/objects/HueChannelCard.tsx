@@ -1,0 +1,270 @@
+import { useTranslation } from "react-i18next";
+
+import { FIXTURE_ORDER, type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
+import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture } from "@/shared/contracts/roomMap";
+import { clamp } from "@/shared/lib/math";
+
+import { furnitureName } from "../../model/furnitureName";
+import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
+import {
+  hueChannelZRange,
+  hueToMetres,
+  hueToPlanMetres,
+  metresToHue,
+  moveHueChannelToWorld,
+  planMetresToHue,
+  resolveHueChannelWorld,
+  resolveHueChannelWorldZ,
+  setHueChannelWorldZ,
+} from "../../model/hueChannelPosition";
+import { autoHueFacing } from "../../model/hueFacing";
+import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { pieceUnder, SITTING_METRES } from "../../model/lightSeat";
+import { hueChannelObjectId } from "../../model/objectId";
+import { getZoneColor } from "../../model/zoneColor";
+import { useHeldEdit } from "../../state/useHeldEdit";
+import type { CardRender, Field, HeightStop } from "../dock/card";
+import { lockParts, positionFields } from "../dock/cardFields";
+import styles from "../dock/CardParts.module.css";
+import type { CardSource } from "../dock/DockCard";
+import { IconIdentify } from "../dock/dockIcons";
+import { Disc } from "../dock/DockParts";
+import { FAMILY_KEY } from "../view/viewLightLabel";
+import { blinkMain } from "../view/hueBlink";
+
+const AUTO = "auto";
+const NO_ZONE = "none";
+const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
+const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+/** A Hue light: its height and zone in the bar, and the one thing asked of it most, which one it is. */
+export function HueChannelCard({ channel, source, children }: { channel: HueChannelPlacement; source: CardSource; children: CardRender }) {
+  const { t } = useTranslation();
+  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, modelChoices, lampFamilies, actions, blinkOf } = source;
+  const { channelIndex, channelId } = channel;
+  const { widthMeters, depthMeters, heightMeters } = config.dimensions;
+  const id = hueChannelObjectId(channelIndex);
+  const locked = !!channel.locked;
+  const world = resolveHueChannelWorld(channel, config.zones);
+  const worldZ = resolveHueChannelWorldZ(channel, config.zones);
+  const drag = useHeldEdit<{ x: number; y: number; z: number }>({
+    preview: (next) => {
+      if (!next) return actions.onPreviewHueChannel(channelIndex, null);
+      const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
+      return actions.onPreviewHueChannel(channelIndex, next.z === worldZ ? moved : setHueChannelWorldZ(moved, zones, next.z));
+    },
+    same: (held) => same(held.x, world.x) && same(held.y, world.y) && same(held.z, worldZ),
+    commit: (held) => {
+      if (!same(held.x, world.x) || !same(held.y, world.y)) actions.onMoveObject(id, held.x, held.y);
+      if (!same(held.z, worldZ)) actions.onHueChannelHeightChange(channelIndex, held.z);
+    },
+  });
+  const facingStored = resolveHueFacing(channel);
+  // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
+  const turn = useHeldEdit<{ facing: number | undefined }>({
+    preview: (next) => actions.onPreviewHueChannel(channelIndex, next && { ...channel, facing: next.facing }),
+    same: (held) => held.facing === facingStored,
+    commit: (held) => actions.onUpdateHueChannel(channelIndex, held),
+  });
+  const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
+  const plan = hueToPlanMetres(at, widthMeters, depthMeters);
+
+  const range = hueChannelZRange(channel, config.zones);
+  const metres = (z: number) => hueToMetres(z, heightMeters);
+  const toZ = (m: number) => clamp(metresToHue(m, heightMeters), range.min, range.max);
+  const height = metres(clamp(at.z, range.min, range.max));
+  const setHeight = (m: number) => actions.onHueChannelHeightChange(channelIndex, toZ(m));
+
+  const fixture = resolveHueFixture(channel);
+  const bridgeFixture = lampFamilies.get(channelIndex) ?? null;
+  const drawnAs = fixture ?? bridgeFixture ?? "bulb";
+  /** Where `family` hangs, or null when it stands or its zone stops short of there. */
+  const hangsFor = (family: LampFamily) => {
+    const to = hangHeight(family, heightMeters);
+    return to !== null && metresToHue(to, heightMeters) <= range.max + 0.005 ? to : null;
+  };
+  const hangsAt = hangsFor(drawnAs);
+  const hung = hangsAt !== null && isHung(drawnAs, height, heightMeters);
+  // A lamp made to hang goes to the ceiling even over a table; any other stands on what is under it.
+  const seat = HANGING_FIXTURES.has(drawnAs) ? null : pieceUnder(config, plan.x, plan.y);
+  const seatName = seat && furnitureName(seat.item, t);
+  const stop: HeightStop | undefined =
+    seat && seatName
+      ? {
+          label: seatName,
+          title: t("roomMap:inspector.hueSeatOn", { name: seatName }),
+          at: seat.top,
+          on: height >= seat.top - 0.02 && height - seat.top <= SITTING_METRES,
+          onPress: () => setHeight(seat.top),
+        }
+      : hangsAt !== null
+        ? {
+            label: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHangShort"),
+            title: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHang"),
+            at: hangsAt,
+            on: hung,
+            onPress: () => setHeight(hangsAt),
+          }
+        : undefined;
+
+  const ghost = liveChannelIds !== null && channelId != null && !liveChannelIds.has(channelId);
+  const bridgeChannel = channelId == null ? undefined : areaChannels.find((c) => c.channelId === channelId);
+  const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
+  const zone = zones[zoneIndex];
+  const limit = range.zone && (range.min > -1 || range.max < 1) ? range.zone : null;
+  const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost });
+  const lock = lockParts(t, locked, () => actions.onToggleLock(id));
+  const online = hueBridgeStatus === "connected";
+  const band =
+    at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
+
+  const facing: Field = ONE_SIDED.has(drawnAs)
+    ? {
+        key: "facing",
+        label: t("roomMap:inspector.hueFacingLabel"),
+        hint: t("roomMap:inspector.hueFacingInfo", { degrees: autoHueFacing(channel, config) }),
+        kind: "number",
+        span: 2,
+        rank: 3,
+        unit: "°",
+        decimals: 0,
+        step: 15,
+        min: 0,
+        max: 359,
+        normalize: wrapDegrees,
+        optional: true,
+        value: turn.held ? turn.held.facing : facingStored,
+        placeholder: String(autoHueFacing(channel, config)),
+        disabled: locked,
+        onCommit: (next, held) => {
+          if (!held || !turn.hold({ facing: next })) actions.onUpdateHueChannel(channelIndex, { facing: next });
+        },
+        onScrubEnd: turn.release,
+      }
+    : {
+        key: "facing",
+        label: t("roomMap:inspector.hueFacingLabel"),
+        hint: t("roomMap:inspector.hueFacingNone"),
+        kind: "node",
+        span: 2,
+        rank: 3,
+        node: <span className={styles.plain}>{t("roomMap:inspector.hueFacingAll")}</span>,
+      };
+
+  return children({
+    id,
+    mark: (
+      <Disc fill="rgb(255 255 255 / 80%)" ring={zone && getZoneColor(zone, zoneIndex)} ghost={ghost}>
+        {hueChannelDotText(channelId)}
+      </Disc>
+    ),
+    name: hueChannelName(channel, t),
+    onRename: locked ? undefined : (label) => actions.onRename(id, label),
+    status: blink.failure
+      ? { text: t("roomMap:view.blinkFailed"), warn: true, title: blink.failure }
+      : ghost
+        ? { text: t("roomMap:inspector.hueGhostShort"), warn: true, title: t("roomMap:inspector.hueChannelGhostNote") }
+        : channelId == null
+          ? { text: t("roomMap:inspector.hueChannelUnresolved"), warn: true }
+          : {
+              text: [
+                hueBridgeStatus === "unknown" ? null : online ? t("roomMap:inspector.usbConnectedFallback") : t("roomMap:inspector.usbConnectionDisconnected"),
+                bridgeChannel && t("roomMap:view.lightCount", { count: bridgeChannel.lightCount }),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              tone: hueBridgeStatus === "unknown" ? undefined : online ? "live" : "idle",
+              title: hueChannelIdLabel(channelId) ?? undefined,
+            },
+    main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
+    quick: [
+      {
+        key: "height",
+        label: t("roomMap:inspector.heightLabel"),
+        hint: limit
+          ? t("roomMap:inspector.hueHeightZoneLimit", { name: limit.name, min: metres(range.min).toFixed(2), max: metres(range.max).toFixed(2) })
+          : undefined,
+        kind: "height",
+        span: 4,
+        narrow: 3,
+        wide: 5,
+        rank: 1,
+        value: height,
+        min: metres(range.min),
+        max: metres(range.max),
+        disabled: locked || range.max <= range.min,
+        valueText: t("roomMap:inspector.hueHeightValueText", { metres: height.toFixed(2), label: band }),
+        stop,
+        onChange: (m, { typed }) => {
+          const z = toZ(m);
+          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z);
+        },
+        onRelease: drag.release,
+      },
+      {
+        key: "zone",
+        label: t("roomMap:inspector.hueZoneLabel"),
+        kind: "pick",
+        span: 3,
+        rank: 1,
+        value: zone?.id ?? NO_ZONE,
+        disabled: locked || zones.length === 0,
+        options: [
+          { value: NO_ZONE, label: t("roomMap:hueZones.unassignedTitle"), mark: <Disc /> },
+          ...zones.map((z, i) => ({ value: z.id, label: z.name, mark: <Disc fill={getZoneColor(z, i)} /> })),
+        ],
+        onChange: (next) => actions.onAssignChannelToZone(channelIndex, next === NO_ZONE ? null : next),
+      },
+    ],
+    more: [
+      ...(modelChoices
+        ? ([
+            {
+              key: "model",
+              label: t("roomMap:inspector.modelLabel"),
+              caption: fixture ? undefined : t("roomMap:inspector.modelAutoLabel"),
+              hint: t("roomMap:inspector.hueModelInfo"),
+              kind: "pick",
+              span: 3,
+              rank: 3,
+              value: fixture ?? AUTO,
+              shown: t(FAMILY_KEY[drawnAs]),
+              disabled: locked,
+              options: [
+                {
+                  value: AUTO,
+                  label: bridgeFixture ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[bridgeFixture]) }) : t("roomMap:inspector.hueModelAutoUnknown"),
+                },
+                ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
+              ],
+              onChange: (next) => {
+                const picked = next === AUTO ? undefined : (next as LampFamily);
+                const family = picked ?? bridgeFixture ?? "bulb";
+                // A lamp picked to hang goes up to where it hangs, unless it is there already.
+                const to = HANGING_FIXTURES.has(family) ? hangsFor(family) : null;
+                actions.onUpdateHueChannel(channelIndex, { fixture: picked }, to === null || isHung(family, height, heightMeters) ? undefined : toZ(to));
+              },
+            },
+            facing,
+          ] satisfies Field[])
+        : []),
+      ...positionFields(
+        t,
+        plan,
+        locked,
+        (to, held) => {
+          const next = planMetresToHue(to.x ?? plan.x, to.y ?? plan.y, widthMeters, depthMeters);
+          if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y);
+        },
+        { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
+      ),
+    ],
+    verbs: [],
+    moreVerbs: [
+      ...(seat && !hung && hangsAt !== null
+        ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), disabled: locked, onPress: () => setHeight(hangsAt) }]
+        : []),
+      ...lock.verbs,
+    ],
+  });
+}

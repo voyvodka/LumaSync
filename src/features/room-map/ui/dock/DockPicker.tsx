@@ -23,10 +23,8 @@ export function DockPicker<T extends string>({
   options,
   onChange,
   disabled = false,
-  width,
-  buttonMark = true,
-  listWidth = "fit",
-  className,
+  shown,
+  describedBy,
   testId,
 }: {
   /** The picker's name, read out before its value. */
@@ -35,13 +33,9 @@ export function DockPicker<T extends string>({
   options: readonly DockOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
-  /** A fixed width, so a longer value never moves what follows. */
-  width?: number;
-  /** Off where the button has no room for the option's mark; the list still shows it. */
-  buttonMark?: boolean;
-  /** For options longer than the button, which would wrap at its width. */
-  listWidth?: number | "fit";
-  className?: string;
+  /** On the button in place of the choice's own name. */
+  shown?: string;
+  describedBy?: string;
   testId?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -54,19 +48,19 @@ export function DockPicker<T extends string>({
       <button
         ref={anchorRef}
         type="button"
-        className={cx(styles.button, open && styles.open, className)}
-        style={width ? { width } : undefined}
+        className={cx(styles.button, open && styles.open)}
         aria-label={`${label}: ${current?.label ?? value}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
+        aria-describedby={describedBy}
         title={current?.label}
         disabled={disabled}
         data-testid={testId}
         onClick={() => setOpen((was) => !was)}
       >
-        {buttonMark && current?.mark && <span className={styles.mark}>{current.mark}</span>}
-        <span className={styles.value}>{current?.label ?? value}</span>
+        {current?.mark && <span className={styles.mark}>{current.mark}</span>}
+        <span className={styles.value}>{shown ?? current?.label ?? value}</span>
         <span className={styles.chevron}>
           <IconChevronUp />
         </span>
@@ -78,7 +72,7 @@ export function DockPicker<T extends string>({
         side="above"
         id={listId}
         label={label}
-        width={listWidth}
+        width="fit"
         items={options}
         itemKey={(option) => option.value}
         selectedIndex={options.findIndex((option) => option.value === value)}

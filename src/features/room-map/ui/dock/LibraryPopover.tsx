@@ -9,6 +9,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
+import { furnitureName } from "../../model/furnitureName";
 import { FURNITURE_TILES } from "../../model/paletteTiles";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
@@ -83,7 +84,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
       ? [
           tv,
           ...FURNITURE_TILES.map((tile): Card => {
-            const name = t(`roomMap:furniture.type.${tile.type}`);
+            const name = furnitureName({ type: tile.type }, t);
             return {
               id: tile.type,
               name,

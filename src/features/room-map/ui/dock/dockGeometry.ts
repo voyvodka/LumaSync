@@ -1,8 +1,8 @@
 import type { FitInsets } from "../../state/useRoomMapViewport";
 
-/** The dock's outer height: two 32 px rows, 6 px between, 10 px padding and a 1 px border. It never
+/** The dock's outer height: one row, a 16 px name over a 32 px value, with 10 px around it. It never
  *  changes with what it shows, so nothing moves under the pointer. */
-export const DOCK_HEIGHT_PX = 92;
+export const DOCK_HEIGHT_PX = 68;
 /** Its gap from the canvas's bottom edge. */
 export const DOCK_BOTTOM_PX = 12;
 /** What a fit keeps the room clear of: the switch and corner row above, the dock below. */

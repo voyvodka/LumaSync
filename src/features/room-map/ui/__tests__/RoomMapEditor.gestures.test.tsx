@@ -273,7 +273,7 @@ describe("RoomMapEditor — a held arrow key is one undo step and one save", () 
 
 // `hue-<index>` names no area, so the dock and its inspector have to read
 // the one area the canvas draws. See docs/architecture/room-map.md.
-describe("RoomMapEditor — the dock and its inspector show the viewed area only", () => {
+describe("RoomMapEditor — the dock and its card show the viewed area only", () => {
   it("lists, inspects and reports the viewed area's channel 0, not another area's", async () => {
     stored(
       {
@@ -295,6 +295,7 @@ describe("RoomMapEditor — the dock and its inspector show the viewed area only
     expect(screen.queryByText("Lamp A")).toBeNull();
 
     // Cube x 0.5 is three quarters across the 5 m room; area A's channel 0 would read 1.25.
+    fireEvent.click(screen.getByTestId("dock-more"));
     const x = screen.getByRole("spinbutton", { name: "roomMap:inspector.xLabel" }) as HTMLInputElement;
     expect(x.value).toBe("3.75");
   });
@@ -315,6 +316,7 @@ describe("RoomMapEditor — stepping a typed position is one undo step and one s
     // The light's dot on the plan.
     fireEvent.click(screen.getByRole("button", { name: "Lamp B" }));
 
+    fireEvent.click(screen.getByTestId("dock-more"));
     const x = screen.getByRole("spinbutton", { name: "roomMap:inspector.xLabel" }) as HTMLInputElement;
     fireEvent.focus(x);
     for (let i = 0; i < 5; i++) {
@@ -351,6 +353,7 @@ describe("RoomMapEditor — a light chosen as a ceiling light goes up in the sam
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Lamp B" }));
 
+    fireEvent.click(screen.getByTestId("dock-more"));
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
     fireEvent.click(screen.getByRole("option", { name: "roomMap:view.family.ceiling" }));
     act(() => vi.advanceTimersByTime(200));
@@ -493,6 +496,76 @@ describe("RoomMapEditor — several pieces at once", () => {
     await flush();
     const saves = roomMapSaves();
     expect(saves[saves.length - 1]?.furniture).toEqual([]);
+  });
+});
+
+describe("RoomMapEditor — deleting several", () => {
+  const CHAIR = { id: "chair", type: "chair" as const, x: 3, y: 2, width: 1, height: 1, label: "Seat" };
+  const TABLE = { id: "table", type: "table" as const, x: 0, y: 0, width: 1, height: 1, label: "Bar", locked: true };
+  const piece = (id: string) => document.querySelector(`[data-furniture-id="${id}"]`) as HTMLElement;
+  const press = (id: string, shiftKey = false) => {
+    fireEvent.pointerDown(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
+    fireEvent.pointerUp(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
+  };
+  const left = () => roomMapSaves()[roomMapSaves().length - 1]?.furniture.map((f) => f.id);
+
+  // The card showed the last piece's bin, which took that one alone while Delete took them all.
+  it.each([
+    ["the card's bin", () => fireEvent.click(screen.getByTestId("dock-delete-all"))],
+    ["Delete", (root: HTMLElement) => fireEvent.keyDown(root, { key: "Delete", code: "Delete" })],
+    [
+      "the menu",
+      () => {
+        fireEvent.contextMenu(piece("chair"));
+        fireEvent.click(screen.getByRole("menuitem", { name: /dock\.deleteAll/ }));
+      },
+    ],
+  ] as [string, (root: HTMLElement) => void][])("takes every one that is not locked with %s, and one undo brings them back", async (_way, remove) => {
+    stored({ furniture: [SOFA, CHAIR, TABLE] });
+    const { root } = await renderEditor();
+    press("sofa");
+    press("table", true);
+    press("chair", true);
+    await flush();
+    expect(screen.getByTestId("dock-card-name")).toHaveTextContent("roomMap:dock.groupSelected");
+    remove(root);
+    await flush();
+    expect(left()).toEqual(["table"]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(left()).toEqual(["sofa", "chair", "table"]);
+  });
+});
+
+describe("RoomMapEditor — a house light", () => {
+  const LAMP = { id: "dining", kind: "light" as const, x: 2, y: 2, fixture: "pendant" as const };
+  const lamps = () => roomMapSaves()[roomMapSaves().length - 1]?.structures;
+  const lamp = () => document.querySelector('[data-object-id="decor-dining"]') as HTMLElement;
+  const press = () => {
+    fireEvent.pointerDown(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
+  };
+
+  it("is deleted with the Delete key, and undo brings it back", async () => {
+    stored({ structures: [LAMP] });
+    const { root } = await renderEditor();
+    press();
+    await flush();
+    fireEvent.keyDown(root, { key: "Delete", code: "Delete" });
+    await flush();
+    expect(lamps()).toEqual([]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(lamps()).toEqual([LAMP]);
+  });
+
+  it("is deleted from its right-click menu", async () => {
+    stored({ structures: [LAMP] });
+    await renderEditor();
+    fireEvent.contextMenu(lamp());
+    fireEvent.click(screen.getByRole("menuitem", { name: /contextMenu\.delete/ }));
+    await flush();
+    expect(lamps()).toEqual([]);
   });
 });
 

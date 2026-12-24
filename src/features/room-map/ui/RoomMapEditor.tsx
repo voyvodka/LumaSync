@@ -75,8 +75,10 @@ import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
 import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
+import { removeGroup } from "../model/groupRemove";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { useCameraCommand } from "../state/useCameraCommand";
+import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
@@ -84,12 +86,15 @@ import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMap
 import { useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
+import { useStandingSpot } from "../state/useStandingSpot";
 import { HoverChip } from "./view/HoverChip";
+import { type BlinkTarget, hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls, EDIT_STAGES, type EditStage } from "./CornerControls";
 import { ROOM_MAP_FIT_INSETS, ROOM_MAP_PREVIEW_INSETS } from "./dock/dockGeometry";
-import type { InspectorActions } from "./dock/DockInspector";
+import type { CardActions } from "./dock/DockCard";
+import type { GroupSelection } from "./dock/GroupCard";
 import { RoomDock } from "./dock/RoomDock";
 import { HueChannelOverlay } from "./HueChannelOverlay";
 import { IS_MAC } from "./keyCaps";
@@ -679,6 +684,7 @@ export function RoomMapEditor({
 
     const parsed = parseObjectId(id);
     const adapter = parsed ? roomObjectAdapter(parsed) : null;
+    const many = grouped && groupSet.has(id);
     if (adapter?.duplicate) {
       actions.push({
         label: t("roomMap:contextMenu.duplicate"),
@@ -700,23 +706,43 @@ export function RoomMapEditor({
 
     if (adapter?.remove) {
       actions.push({
-        label: t("roomMap:contextMenu.delete"),
+        label: many ? t("roomMap:dock.deleteAll") : t("roomMap:contextMenu.delete"),
         shortcut: IS_MAC ? "⌫" : t("roomMap:shortcuts.keys.del"),
         danger: true,
-        onClick: () => deleteById(id),
+        // The shortcut beside it takes the whole selection, so this does too.
+        onClick: () => (many ? handleDeleteSelection() : deleteById(id)),
       });
     }
 
     return actions;
   };
 
+  const identify = useHueIdentify(doc.hueBridgeIp);
+  const { report: reportSpot, follow: followSpot } = useStandingSpot();
+  const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
+  // and leaves with the light it is about.
+  const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false }).failure : null;
+  const groupSelection = (): GroupSelection | null => {
+    if (!grouped) return null;
+    const rows = buildObjectList(docScopedConfig, t);
+    return {
+      names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
+      removable: Object.keys(removeGroup(docConfig, groupSet, { hueAreaId })).length > 0,
+      holdsHue: [...groupSet].some((id) => parseObjectId(id)?.kind === "hue"),
+      // The room carries one piece at a time.
+      movesTogether: !inRoom,
+      onDelete: handleDeleteSelection,
+    };
+  };
+
   // Inline closures: the dock is not memoised, and each reads the saved room now, never a preview.
-  const inspectorActions: InspectorActions = {
+  const inspectorActions: CardActions = {
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
-    onUpdateTvAnchor: (patch) => {
+    onUpdateTvAnchor: (patch, held) => {
       if (!docConfig.tvAnchor) return;
-      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}` });
+      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
     },
     onUpdateFurniture: (id, patch) => {
       apply(
@@ -762,10 +788,10 @@ export function RoomMapEditor({
       const next = updateDecorLight(docConfig, structureId, patch);
       if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
     },
-    onDecorLightHeightChange: (structureId, height) => {
+    onDecorLightHeightChange: (structureId, height, held) => {
       const next =
         height === undefined ? updateDecorLight(docConfig, structureId, { dropMeters: undefined }) : setDecorLightHeight(docConfig, structureId, height);
-      if (next) apply(next, { gesture: `decor-height:${structureId}` });
+      if (next) apply(next, { gesture: `decor-height:${structureId}`, continued: held });
     },
     onDriveDecorWithHue: (structureId, channelIndex) => {
       const channel = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
@@ -791,6 +817,7 @@ export function RoomMapEditor({
     },
     onDuplicate: handleDuplicate,
     onDelete: deleteById,
+    onRotate: handleRotate,
     onUpdateHueZone: handleHueZoneUpdate,
     onPreviewHueZone: (zoneId, zone) => {
       const view = roomDropRef.current;
@@ -800,6 +827,11 @@ export function RoomMapEditor({
     onPreviewHueChannel: (channelIndex, channel) => {
       const view = roomDropRef.current;
       view?.holdLight(channelIndex, channel);
+      return view !== null;
+    },
+    onPreviewLightRise: (objectId, rise) => {
+      const view = roomDropRef.current;
+      view?.raiseLight(objectId, rise);
       return view !== null;
     },
     onRenameHueZone: handleRenameHueZone,
@@ -857,6 +889,7 @@ export function RoomMapEditor({
             onChangeZone={handleRoomZoneChange}
             onFail={(failure) => onRoomFail?.(failure)}
             dropRef={roomDropRef}
+            onSpot={reportSpot}
             morphKey={morphKey}
           />
         ) : (
@@ -1085,8 +1118,8 @@ export function RoomMapEditor({
           }}
         />
 
-        <Reveal open={Boolean(error || imageError || hueZoneRejection)} className={styles.alerts}>
-          {error || imageError || hueZoneRejection ? (
+        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure)} className={styles.alerts}>
+          {error || imageError || hueZoneRejection || blinkFailure ? (
             <div className={styles.alertList}>
               {error && (
                 <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
@@ -1100,6 +1133,7 @@ export function RoomMapEditor({
                     : t("roomMap:imageImportError")}
                 </Callout>
               )}
+              {blinkFailure && <Callout tone="warning">{blinkFailure}</Callout>}
               {hueZoneRejection && (
                 <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
                   {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
@@ -1114,6 +1148,9 @@ export function RoomMapEditor({
           zones={areaZones}
           selectedId={docSelectedId}
           activeHueZoneId={activeHueZoneId}
+          group={groupSelection()}
+          followSpot={inRoom && !preview ? followSpot : null}
+          blinkOf={blinkOf}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}

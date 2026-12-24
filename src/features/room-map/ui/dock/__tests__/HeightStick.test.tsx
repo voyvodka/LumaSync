@@ -1,0 +1,180 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { StandingSpot } from "@/features/room-view/ui/standingSpot";
+
+import type { FollowSpot } from "../../../state/useStandingSpot";
+import type { HeightChange, HeightField } from "../card";
+import { HeightStick } from "../HeightStick";
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+const SPOT: StandingSpot = { id: "hue-0", left: 400, right: 460, top: 200, bottom: 260, floorY: 450, ceilingY: 150, stageWidth: 1000, stageHeight: 700 };
+
+const onChange = vi.fn<(metres: number, change: HeightChange) => void>();
+const onRelease = vi.fn<() => void>();
+const onLeave = vi.fn<() => void>();
+let place: (spot: StandingSpot | null) => void = () => {};
+let renders = 0;
+const unfollow = vi.fn<() => void>();
+const follow: FollowSpot = (next) => {
+  place = next;
+  next(SPOT);
+  return unfollow;
+};
+
+/** A 2.5 m room, whose stick is 300 px long: 1 cm is 1.2 px. */
+function Harness({ from = 1, stop }: { from?: number; stop?: HeightField["stop"] }) {
+  renders++;
+  const [value, setValue] = useState(from);
+  const field: HeightField = {
+    key: "height",
+    label: "Height",
+    kind: "height",
+    span: 4,
+    rank: 1,
+    value,
+    min: 0,
+    max: 2.5,
+    stop,
+    onChange: (metres, change) => {
+      onChange(metres, change);
+      setValue(metres);
+    },
+    onRelease,
+  };
+  return <HeightStick id="hue-0" field={field} follow={follow} onLeave={onLeave} />;
+}
+
+const slider = () => screen.getByRole("slider");
+const stick = () => screen.getByTestId("height-stick");
+const last = () => onChange.mock.lastCall!;
+
+beforeEach(() => {
+  for (const spy of [onChange, onRelease, onLeave, unfollow]) spy.mockReset();
+  renders = 0;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 150, 32, 300));
+});
+
+describe("HeightStick", () => {
+  it("is a vertical slider a reader hears in metres", () => {
+    render(<Harness />);
+    expect(slider()).toHaveAttribute("aria-orientation", "vertical");
+    expect(slider()).toHaveAttribute("aria-valuemax", "2.5");
+    expect(slider()).toHaveAttribute("aria-valuetext", "1.00 m");
+    expect(slider()).toHaveAccessibleName("roomMap:inspector.hueHeightAriaLabel");
+  });
+
+  describe("by keyboard", () => {
+    const press = (key: string, more = {}) => fireEvent.keyDown(slider(), { key, ...more });
+
+    it("steps 5 cm, half a metre with ⇧ or a page, and goes to the floor and the ceiling", () => {
+      render(<Harness />);
+      press("ArrowUp");
+      expect(last()[0]).toBe(1.05);
+      press("ArrowDown", { shiftKey: true });
+      expect(last()[0]).toBe(0.55);
+      press("PageUp");
+      expect(last()[0]).toBe(1.05);
+      press("End");
+      expect(last()[0]).toBe(2.5);
+      press("Home");
+      expect(last()[0]).toBe(0);
+    });
+
+    it("lets go with the key, a held one being one change", () => {
+      render(<Harness />);
+      press("ArrowUp");
+      press("ArrowUp", { repeat: true });
+      expect(onChange.mock.calls.map(([, change]) => change.held)).toEqual([false, true]);
+      expect(onRelease).not.toHaveBeenCalled();
+      fireEvent.keyUp(slider(), { key: "ArrowUp" });
+      expect(onRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it("steps off a stop it stands on instead of being taken back to it", () => {
+      const stop = { label: "To ceiling", title: "Hang", at: 1, on: true, onPress: vi.fn<() => void>() };
+      render(<Harness stop={{ ...stop, at: 1.02 }} />);
+      press("ArrowUp");
+      expect(last()).toEqual([1.05, expect.objectContaining({ stop: false })]);
+    });
+
+    it("keeps its keys from the editor, whose arrows move the light, and leaves the rest to it", () => {
+      const onEditorKey = vi.fn<(event: React.KeyboardEvent) => void>();
+      render(
+        <div onKeyDown={onEditorKey}>
+          <Harness />
+        </div>,
+      );
+      press("ArrowUp");
+      expect(onEditorKey).not.toHaveBeenCalled();
+      press("z", { ctrlKey: true });
+      expect(onEditorKey).toHaveBeenCalledTimes(1);
+      press("Escape");
+      expect(onLeave).toHaveBeenCalledTimes(1);
+      expect(onEditorKey).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("by pointer", () => {
+    const at = (clientY: number) => ({ button: 0, pointerId: 1, clientY });
+
+    it("moves to where it is pressed and follows until let go", () => {
+      render(<Harness />);
+      // 60 px from the top of 300: four fifths of 2.5 m.
+      fireEvent.pointerDown(slider(), at(210));
+      expect(last()[0]).toBe(2);
+      fireEvent.pointerMove(slider(), at(270));
+      expect(last()).toEqual([1.5, { stop: false, held: true, typed: false }]);
+      fireEvent.pointerUp(slider(), at(270));
+      expect(onRelease).toHaveBeenCalledTimes(1);
+      fireEvent.pointerMove(slider(), at(300));
+      expect(onChange).toHaveBeenCalledTimes(2);
+    });
+
+    it("takes hold of the thumb where it is caught, without a jump", () => {
+      render(<Harness />);
+      // The thumb is at 330 px; caught 10 px under its middle.
+      fireEvent.pointerDown(slider(), at(340));
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(slider(), at(328));
+      expect(last()[0]).toBeCloseTo(1.1, 2);
+    });
+
+    it("stops where the light hangs or stands", () => {
+      render(<Harness stop={{ label: "To ceiling", title: "Hang", at: 1.75, on: false, onPress: () => {} }} />);
+      fireEvent.pointerDown(slider(), at(243));
+      expect(last()).toEqual([1.75, { stop: true, held: false, typed: false }]);
+    });
+  });
+
+  describe("beside the light", () => {
+    it("is placed by the view, without a render of its own", () => {
+      render(<Harness />);
+      const drawn = renders;
+      expect(stick().style.height).toBe("300px");
+      expect(stick().style.transform).toBe("translate(474px, 150px)");
+      act(() => place({ ...SPOT, right: 560 }));
+      expect(stick().style.transform).toBe("translate(574px, 150px)");
+      expect(renders).toBe(drawn);
+    });
+
+    it("is away while the light is in the hand, out of sight, or not the one it is for", () => {
+      render(<Harness />);
+      expect(stick()).not.toHaveAttribute("data-away");
+      for (const away of [null, { ...SPOT, right: -10 }, { ...SPOT, id: "hue-1" }]) {
+        act(() => place(away));
+        expect(stick()).toHaveAttribute("data-away");
+        act(() => place(SPOT));
+        expect(stick()).not.toHaveAttribute("data-away");
+      }
+    });
+
+    it("stops following once it goes", () => {
+      const { unmount } = render(<Harness />);
+      unmount();
+      expect(unfollow).toHaveBeenCalledTimes(1);
+    });
+  });
+});

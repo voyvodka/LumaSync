@@ -145,7 +145,7 @@ light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, 
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
 one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The inspector's zone picker still assigns, at the zone's middle. The plan's own switches and keys step aside in 3D: the grid and zone-outline switches
+unseen. The light card's zone picker still assigns, at the zone's middle. The plan's own switches and keys step aside in 3D: the grid and zone-outline switches
 are hidden, ⌘0 is the camera's Whole room, the arrows with nothing selected do nothing, and the keys
 list drops panning and box selection. Edit opens on the 3D room where it is built; the stage picked
 is remembered for the session, like the face, and not stored. A room that cannot open in 3D falls back to the plan with
@@ -174,9 +174,10 @@ L only where `cornerFits`, a seat facing the TV wall unrotated. Each drawing sta
 piece's footprint at any size, as the 3D models do; `FurnitureGlyph.test.tsx` holds that for every
 model. The template cards draw their rooms with it (`RoomPreview`).
 
-**Every typed number is one field, and the inspector holds them all.** `ui/DecimalField.tsx` is
-the room map's only number input: the inspectors' position, size, height and rotation, a strip's
-LED count, a zone's size and height and the room's size. It reads as a value at rest, applies on leaving or
+**Every typed number is one field.** `ui/DecimalField.tsx` is
+the room map's only number input: the cards' position, size, height and rotation, a strip's
+LED count, a zone's size and height and the room's size. In a card it is `boxed`, larger and in the
+interface face under its name; in the room panel it is a bare value beside a mark. It applies on leaving or
 Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
 clamped. ↑/↓ step and apply at once, so a caller that saves per commit passes a gesture key: typed
@@ -244,7 +245,7 @@ lamps on it and the seat reads it, and two copies drifted would put the ghost an
 different heights.
 
 **Channel-to-zone assignment keeps three shapes in sync by hand.** One handler serves both ways a
-light changes zone — the zone picker in the light's inspector and the light chips in the zone's —
+light changes zone — the zone picker on the light's card and the light chips on the zone's —
 because both have to write the same three fields: the channel's `zoneId` (the join key), its
 `zoneRelativePosition` (where the light stands, read in the zone's cube and held to it), and the zone's
 `channelIndices` (denormalised for the runtime sampler). Letting those drift desyncs the frame
@@ -343,25 +344,60 @@ relative` formula on every axis.
 **The editor's chrome is one floating dock of fixed height, and the plan gets the rest.** A toolbar
 above, chips down the left, a 300 px side dock and a coordinate readout used to take a quarter of the
 window and every fit's zoom with it. Now the plan fills the face; the View|Edit switch, a corner
-capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 92 px dock
-floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is one quiet row — Add,
+capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 68 px dock
+floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is Add,
 the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
 piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
 and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
 zone — a third shelf for the screen and the strip split the lights in two. Two rows of
 tiles in the slot left no room for kinds the room gains, and the image, which traces the room
-rather than furnishing it, moved to the room's settings. With a selection the slot holds its
-two-row inspector; the rail opens the objects list and the room's settings as popovers above it.
+rather than furnishing it, moved to the room's settings. With a selection the slot holds its card
+(below); the rail opens the objects list and the room's settings as popovers above it.
 The height never changes with what it shows, so nothing above it moves, and `ROOM_MAP_FIT_INSETS`
 keeps a fit's room clear of both bands. The objects list is the keyboard's way to select furniture,
 the TV, strips and images at all, and the way to reach a piece the dock covers. A selection made
-from the dock lands keyboard focus on the inspector's first field and gives pointer focus back to
+from the dock lands keyboard focus on the card's first field and gives pointer focus back to
 the editor root; one made on the canvas leaves focus alone and is announced instead. Escape in the
 dock goes back to the editor without letting go; on the canvas, and on ✕, it steps back one
 selection — an object, then the zone it was picked over, then the palette — and a click on empty
 ground lets go of both (`clearSelection`), since `select(null)` alone left a zone selected under the
 palette.
+
+**A card is one row, every value under its name.** It was two rows of frameless values marked by a
+letter or a small glyph (X, ↔, ⌀) and up to six icons in a row. Nothing told a value from an action,
+Y stood for a height in one place and an axis in another, and picking another kind moved nearly
+every edge. Now each kind says its card once as data (`ui/dock/card.ts`, built by the `*Card.tsx` in
+`ui/objects/`) and one bar lays them all out (`CardBar`), so a new kind cannot bring a layout of its
+own:
+
+- *Three looks for three things.* A box is a value to change, a filled button does something, plain
+  text only tells. Amber is at most one button, and only where it is what to do next: a house light's
+  "Use a Hue light", a strip off its wall.
+- *One grid.* Every value is a whole number of 40 px columns with 8 px between, and a name starts
+  where its value does, so an edge stays put from one card to the next and between the languages.
+- *What does not fit goes under "More", never away.* `useFitting` measures the space and gives up
+  the least used value first, a width with its depth; a height is wider in a wide window and drops
+  its stop button in a narrow one. More is the same button on every card, and the place on the floor
+  is always its last pair: it is mostly dragged, so typing it can wait a press.
+- *A height is dragged or typed, and knows where it stops.* Within 4 cm of where the lamp hangs, or
+  of the top of the piece under it, a drag is taken there. A key and a typed number are not: 5 cm
+  steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
+  the skirting) shows as a placeholder and is never written.
+- *A locked object says so by its main button*, which unlocks it, and holds everything else.
+- *Several selected are one card*: how many, which, and one bin. That bin, Delete and the menu's
+  Delete are the same call (`removeGroup`), a locked piece and a Hue light staying. The card used to
+  be the last-picked piece's, whose bin took that piece alone.
+
+**In 3D a light and the screen are raised by a stick beside them** (`HeightStick`), from the floor
+under the light to its ceiling, on the card's own height field, so both move as one and hold and save
+the same way. It is a slider to a reader and to the keys. The view reports where the selection stands
+after each frame it draws (`onSpot`, `standingSpot.ts`), and the stick writes its transform straight to
+its element: no loop of its own, no render while the camera turns, nothing at all while the room is
+still. It is held between the top row and the dock, changes sides at the window's edge, never gets
+shorter than a hand can stop on, and goes while the light is carried or out of sight. It is drawn
+outside the dock through a context, not props: a card fading out keeps the props it had, and its
+stick would have stood beside the next light. A strip has none, since its height is drawing-only.
 
 **A furniture or TV card dragged out of the library is the piece itself until it is let go.** Past
 the click slop the drawer closes and the card's real model floats on the 3D floor under the pointer
@@ -392,13 +428,16 @@ about a piece, and Edit is one switch away — and a furniture or image selectio
 View but left stored for the way back. The selection's mark (`scene/selection.ts`) is moved, never
 rebuilt: a floor outline under a piece, a frame in front of the screen, and for a light a ring that
 faces the camera, never under 20 px, with a faint copy drawn through whatever stands in front. The
-View dock is the editor's box (`ui/dock/DockFrame.tsx`) without a rail: the lights as chips, or one
-light's card with identify, how it reads now and how bright the room is, and the way to the plan.
+View dock is the editor's box (`ui/dock/DockFrame.tsx`) without a rail: the lights as one row of chips, or one
+light's card in the editor's parts, with Blink, how it stands now, and the way to its place in Edit. What stops
+a light (offline, no port) comes before how bright it is, since a narrow card cuts the line's end.
+Edit's Hue card has the same Blink from the same answer (`view/hueBlink.ts`): a running stream blinks its own
+lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and what a stream
+cannot reach is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks through the Devices page's
-flash instead, sized by the layout of the strip on its port. The card keeps its second row's
-end and its facts' width for a power switch and a brightness bar, so neither moves anything when
-per-light control arrives; until the live feed reaches the view, the lamps' colours are placeholders.
+flash instead, sized by the layout of the strip on its port. Until the live feed reaches the view, the
+lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -502,7 +541,7 @@ strip dragged off the screen would light the room as a backlight from across it.
 exempt it, for the same reason: the plan would draw it across the room while the 3D room still lit
 and picked it as the screen's. An id naming no
 strip reads as absent, and deleting the strip clears it. Like `screenKind`, the field is the
-editor's alone — Rust stores it in the file it owns and never reads it — so the inspector offers
+editor's alone — Rust stores it in the file it owns and never reads it — so its card offers
 it with nothing below changing.
 
 The carried piece itself follows the pointer, not a stand-in. The scene merges every piece into one
@@ -517,10 +556,10 @@ the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
 light and glow are built into the scene, so it moves as the amber frame alone.
 
-The inspector's X and Y take the same path. Stepped or dragged, each step rebuilt the room —
+The card's X and Y take the same path. Stepped or dragged, each step rebuilt the room —
 about 90 ms a step in the furnished Showroom, so dragging the field stuttered. A config that differs
 from the one the scene was built from only by one piece, the TV or a strip slid across the floor
-(`pieceNudge`) lifts that piece without its riders, which the inspector does not move, and slides it
+(`pieceNudge`) lifts that piece without its riders, which the card does not move, and slides it
 and the selection's mark; the room is built once the edits rest for 250 ms (`SETTLE_MS`). Any other
 edit within 200 ms of a build waits for that rest too, rather than building on every step. A press
 in the room builds a waiting one first, and a landed carry builds at once, so a carry never lifts a
@@ -556,7 +595,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **A strip's height is the 3D room's alone.** `UsbStripPlacement.mountHeightMeters` is optional and
   drawing-only: Rust reads a strip's id and port and nothing else, so there is no mirror. Absent, a
   strip within 25 cm of a wall runs at the skirting and one further out lies flat on the floor
-  (`defaultStripHeight`, `model/stripWall.ts`), which the inspector shows as the field's placeholder.
+  (`defaultStripHeight`, `model/stripWall.ts`), which its card shows as the field's placeholder.
   `resolveStripMountHeight` takes any finite height at or above the floor with no cap — a room can be
   8 m tall — and the 3D room holds it under its own ceiling; a ceiling lowered under a stored height
   keeps the number in the field while the strip is drawn just under the new ceiling, with no warning
@@ -609,7 +648,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   Every part stays inside the
   footprint the 2D map gives the piece, at any size — the containment test runs each model at seven
   sizes, including a 3.81 × 0.17 m piece a user really drew. The reading lives in the three-free
-  `room-view/model/furnitureModel.ts`, so the inspector can say what "Auto" reads as without the 3D
+  `room-view/model/furnitureModel.ts`, so its card can say what "Auto" reads as without the 3D
   chunk.
 - **A monitor stands on its desk.** With no mount height of its own, a monitor over a desk is drawn
   on the desk's top (its stored height, else `DESK_TOP`) on a 10 cm stand, near the desk's back —
@@ -632,7 +671,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     does not take goes, because `dining` means a table and a chair alike and a spread would carry it
     across silently.
   The piece's own height is `topMeters` — `height` on this type is the footprint's depth. The TV
-  inspector offers no field for it: it moved the screen off its wall and read as the screen's size.
+  card offers no field for it: it moved the screen off its wall and read as the screen's size.
   The screen is sized as it is sold, by its diagonal in inches or centimetres
   (`roomMapScreenUnit`), and `screenAspect` gives its shape; `width` stays what is stored, and a
   new diagonal or shape rewrites it about the screen's centre, since Hue sampling and the backlight
@@ -642,7 +681,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   field by field, and its fixture pins it. `resolveScreenKind` and `resolveFurnitureTop` read the two
   without a type's help, so a value from a newer build or a hand-edited file reads as absent. The
   model, tone, height and screen choices are offered only where the 3D room is built
-  (`ROOM_VIEW_3D_AVAILABLE`): nothing stores what nothing draws. Their inspector edits carry a
+  (`ROOM_VIEW_3D_AVAILABLE`): nothing stores what nothing draws. Their edits on the card carry a
   gesture key, because a chip or swatch group selects on every arrow key and each save re-applies
   the running mode.
 - **The 3D room keeps its draw count fixed.** Furniture merges into one mesh per material by
@@ -722,14 +761,14 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   room-aware sampling, and both are read through `resolveHueFixture` / `resolveHueFacing`, which
   read a newer build's value as absent and leave it stored. The plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
   and the 3D room agree on which way it points; the Edit face reads the bridge's archetypes too,
-  for the inspector's "Auto · Play bar".
+  for the card's "Auto · Play bar".
 - **A light set down sits on what is there.** Moved on the plan — dragged, typed or carried in 3D —
   a Hue light that stood on the floor or a piece (within 15 cm of its top) goes on standing on the
   new surface the same distance up, and one the new piece would swallow rises onto its top
   (`model/lightSeat.ts`); one hung above both keeps its height. The 3D room already drew a lamp on
   the piece under it, but the stored height — which the stream and room-aware sampling read — was
-  left at the floor until typed in. The inspector offers "Stand on {piece}" for a light over a piece
-  it is not on.
+  left at the floor until typed in. The stop beside the card's height is the piece under the light,
+  "Stand on {piece}".
 - **A light chosen as a ceiling light goes up to where it hangs** (`model/hueHang.ts`). The 3D room
   draws a ceiling light on the ceiling and a pendant under it whatever the stored height says, and
   the stream samples the stored height, so a light set to Ceiling on the floor glowed overhead and
@@ -772,9 +811,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   one of the house's, not a Hue light: never streamed and no channel. It is an object of its own
   (`decor-<id>`, `model/decorLight.ts`): picked and carried in Edit, on the plan and in 3D, as a Hue
   light is, with a card for where it is, how it hangs (`dropMeters`) and its fixture. The card's
-  "Drive with a Hue light" moves the chosen channel onto it — position, height and fixture through
+  "Use a Hue light" moves the chosen channel onto it — position, height and fixture through
   the channel's own helpers, out of a zone the lamp is not in — and removes it, in one patch, so one
-  undo puts both back. It has no delete or duplicate: a template lays it out. In 3D it is a Hue
+  undo puts both back. It is deleted as a piece is — its card, its menu, Delete, one undo — but not
+  duplicated. In 3D it is a Hue
   lamp's fixture glowing in its own white (`kelvin`, 2700 K by default) at a fixed level whatever
   the mode — Off darkens what LumaSync drives, not the house's lights — and it takes glow only,
   after the Hue lamps: no real light (the six are the Hue lights'), and it leaves the room's rig
@@ -836,7 +876,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the way from the room's centre instead centred the view on neither. Clearing the pick travels back to where the
   camera was; turning or zooming by hand in between (OrbitControls' `start`) forgets the way back, so
   a view the user set is never taken from them. A piece of furniture picked to be carried does not
-  move the camera. Over a light or the screen the pointer shows a chip with its name and whether it
+  move the camera, unless the dock hides its foot: then the view slides up by just that much, at the
+  same zoom (`clearOfDock`), and back once the piece is let go. Fitting the room higher for the piece
+  was rejected, since every pick would then zoom. Over a light or the screen the pointer shows a chip with its name and whether it
   is lit (`HoverChip`), placed by transform so following the pointer re-renders nothing; it is
   `aria-hidden`, the dock listing the same lights with their state.
 - **The glow comes from the bulbs alone.** `scene/bloom.ts` draws the room a second time at half
@@ -865,12 +907,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `isLocked` from the start and `handleRotate` / `handleArrowNudge` never did, so a locked object
   stayed keyboard-movable — a lock that holds against the mouse and not the keyboard reads as
   broken rather than partial.
-- **The scale clamp and the bounds check are two different rules, and the inspector only knew one.**
-  Both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1` are refused. `HueZoneInspector` clamped the
+- **The scale clamp and the bounds check are two different rules, and the zone's card only knew one.**
+  Both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1` are refused. Its edge field clamped the
   first, so growing a zone parked against a wall authored a state the rules refuse. The edge
   maximum is bounded by the centre's remaining headroom; the drag path in `HueChannelOverlay` had
-  always done this, which is why only the inspector could produce it.
-- **The dock inspector needs a `key` per selection or in-flight typed text leaks between objects.**
+  always done this, which is why only the card could produce it.
+- **The dock's card needs a `key` per selection or in-flight typed text leaks between objects.**
   The dispatcher returns the same component identity for two different USB strips, so React reuses
   the instance and the number field's local draft string — the value the user is mid-way through
   typing — travels to the next object. Two strips on different ports both showed whichever was

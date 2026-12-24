@@ -1,0 +1,310 @@
+/* What a thing is, by its look: a box is a value to change, a filled button does something, and
+   plain text only tells. Amber is one button at most: what to do next. */
+@layer components {
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+  }
+  .fields {
+    display: flex;
+    flex: 1 1 0;
+    align-items: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  /* On the values' line, under no label of its own. */
+  .tail {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    padding-top: 16px;
+  }
+  .tail > .button { margin-left: 4px; }
+
+  .identity {
+    display: flex;
+    flex: 0 0 184px;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .bar > .roomy { flex: 0 1 auto; min-width: 184px; max-width: 60%; }
+  .roomy .names { flex: 0 1 auto; }
+  .mark {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+  }
+  .mark > * { scale: 1.3; }
+  .iconMark { display: grid; }
+  .names {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-rows: 16px 32px;
+    min-width: 0;
+  }
+  /* The field's own padding taken back, so the name starts where the status over it does. */
+  .name { display: block; min-width: 0; margin-left: -8px; }
+  .nameFixed {
+    overflow: hidden;
+    color: var(--lm-ink);
+    font: 600 13px/32px var(--lm-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 16px;
+    color: var(--lm-ink-dim);
+    font: 400 11px/14px var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .statusText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .short { display: none; }
+  .warn { color: var(--lm-amber); }
+  .dot {
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--lm-ink-faint);
+  }
+  .dotLive { background: var(--lm-green); box-shadow: none; }
+
+  .cell {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-rows: 16px 32px;
+    min-width: 0;
+  }
+  .newLine { grid-column: 1; }
+  /* The box's padding, so a name and its value share one left edge. */
+  .label {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    height: 16px;
+    padding-left: 10px;
+    color: var(--lm-ink-dim);
+    font: 400 11px/14px var(--lm-sans);
+  }
+  .tight > .label { padding-left: 3px; }
+  .labelText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tip {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    height: 14px;
+  }
+
+  .box {
+    display: flex;
+    grid-row: 2;
+    align-items: center;
+    min-width: 0;
+    height: 32px;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 6%);
+    transition: background var(--lm-dur-quick);
+  }
+  .box:hover { background: rgb(255 255 255 / 9%); }
+  .off { opacity: 0.55; }
+  .node {
+    display: flex;
+    grid-row: 2;
+    align-items: center;
+    min-width: 0;
+    height: 32px;
+  }
+  .number { flex: 1 1 auto; min-width: 0; }
+  .heightNumber { flex: 0 0 62px; }
+
+  .range {
+    flex: 1 1 0;
+    min-width: 30px;
+    height: 32px;
+    margin: 0 10px 0 4px;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  .range:disabled { cursor: not-allowed; }
+  .range::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--lm-amber) var(--fill), rgb(255 255 255 / 16%) var(--fill));
+  }
+  .range::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5.5px;
+    border: 0;
+    border-radius: 50%;
+    appearance: none;
+    background: var(--lm-ink);
+  }
+  .range:focus-visible { outline: none; }
+  .range:focus-visible::-webkit-slider-thumb { box-shadow: var(--lm-focus-ring); }
+  .stop {
+    flex-shrink: 0;
+    max-width: 84px;
+    height: 32px;
+    padding: 0 10px;
+    overflow: hidden;
+    border: 0;
+    border-left: 1px solid var(--lm-panel-2);
+    border-radius: 0 8px 8px 0;
+    background: rgb(255 255 255 / 5%);
+    color: var(--lm-ink);
+    font: 500 12px/1.3 var(--lm-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: background var(--lm-dur-quick);
+  }
+  .stop:hover:not(:disabled) { background: rgb(255 255 255 / 12%); }
+  .stop[aria-pressed="true"] { color: var(--lm-amber); }
+
+  .button,
+  .verb {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 11%);
+    color: var(--lm-ink);
+    font: 500 12.5px/1 var(--lm-sans);
+    white-space: nowrap;
+    transition: background var(--lm-dur-quick), color var(--lm-dur-quick);
+  }
+  .button:hover:not([aria-disabled="true"]),
+  .verb:hover:not(:disabled),
+  .buttonOpen { background: rgb(255 255 255 / 17%); }
+  .button[aria-disabled="true"] {
+    background: rgb(255 255 255 / 5%);
+    color: var(--lm-ink-dim);
+    cursor: not-allowed;
+  }
+  .main { min-width: 128px; padding: 0 8px; }
+  .word { display: grid; justify-items: start; }
+  .word > * { grid-area: 1 / 1; }
+  .word > [aria-hidden] { visibility: hidden; }
+  .more { min-width: 74px; }
+  .accent {
+    background: color-mix(in srgb, var(--lm-amber) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-amber) 50%, transparent);
+    color: var(--lm-amber);
+  }
+  .accent:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--lm-amber) 26%, transparent); }
+  .accent[aria-disabled="true"] { box-shadow: none; }
+  .chevron {
+    display: grid;
+    opacity: 0.7;
+    transform: rotate(180deg);
+    transition: transform var(--lm-dur-base) var(--lm-ease-out);
+  }
+  .chevronOpen { transform: none; }
+  .icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .icon svg { width: 15px; height: 15px; }
+  .icon:hover:not(:disabled) { color: var(--lm-ink); background: rgb(255 255 255 / 8%); }
+  .icon:disabled,
+  .verb:disabled { opacity: 0.45; cursor: not-allowed; }
+  .danger:hover:not(:disabled) { color: var(--lm-red); }
+  .verb[aria-pressed="true"] { color: var(--lm-amber); }
+
+  .button:focus-visible,
+  .verb:focus-visible,
+  .stop:focus-visible,
+  .icon:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
+
+  /* What the bar has no place for: a grid of two, the position always the last pair, on its own line. */
+  .sheet { display: grid; gap: 10px; padding: 6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; }
+  .note {
+    margin: 0;
+    padding: 0 10px;
+    color: var(--lm-ink-dim);
+    font: 400 12px/17px var(--lm-sans);
+  }
+  .plain {
+    overflow: hidden;
+    padding-left: 10px;
+    color: var(--lm-ink-dim);
+    font: 400 13px/16px var(--lm-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .count { color: var(--lm-amber); font: 600 11px/1 var(--lm-sans); }
+  .aside {
+    color: var(--lm-ink-dim);
+    font: 400 12px/16px var(--lm-sans);
+    white-space: nowrap;
+  }
+  .verbs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .grid + .verbs { padding-top: 10px; border-top: 1px solid var(--lm-line-2); }
+
+  @media (max-width: 980px) {
+    .bar > .identity:not(.roomy) { flex-basis: 128px; }
+    .bar .short { display: inline; }
+    .bar .long { display: none; }
+    .more { min-width: 70px; padding: 0 10px; }
+  }
+
+  :global(:root[data-reduced-motion]) :is(.box, .stop, .button, .verb, .icon, .chevron) { transition: none; }
+
+  @media (forced-colors: active) {
+    .box { outline: 1px solid CanvasText; outline-offset: -1px; }
+    .button,
+    .verb,
+    .stop { border: 1px solid ButtonBorder; }
+    .stop[aria-pressed="true"],
+    .verb[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .button[aria-disabled="true"],
+    .off { color: GrayText; opacity: 1; }
+    .dot { border: 1px solid CanvasText; }
+    .dotLive { background: CanvasText; }
+    .range { appearance: auto; }
+    .button:focus-visible,
+    .verb:focus-visible,
+    .stop:focus-visible,
+    .icon:focus-visible,
+    .range:focus-visible { outline: 2px solid Highlight; }
+  }
+}

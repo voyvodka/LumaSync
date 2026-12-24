@@ -1,0 +1,112 @@
+@layer components {
+  /* Beside the light it raises, placed by the 3D view after each frame it draws. */
+  .stick {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 32px;
+    pointer-events: auto;
+    animation: stick-in var(--lm-dur-base) var(--lm-ease-out);
+  }
+  .stick[data-away] { visibility: hidden; }
+  @keyframes stick-in { from { opacity: 0; } }
+
+  .track {
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    outline: none;
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  /* Read over the room's lightest wall and its darkest floor alike: ink on a dark edge. */
+  .line {
+    position: absolute;
+    inset: 0 14px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--lm-ink) 55%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lm-bg) 60%, transparent);
+  }
+  .fill {
+    position: absolute;
+    inset: 0;
+    background: var(--lm-amber);
+    transform-origin: 50% 100%;
+  }
+  .notch {
+    position: absolute;
+    left: 9px;
+    width: 14px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--lm-ink);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lm-bg) 60%, transparent);
+    transform: translateY(-50%);
+  }
+  .thumb {
+    position: absolute;
+    left: 7px;
+    width: 18px;
+    height: 18px;
+    border: 3px solid var(--lm-panel-2);
+    border-radius: 50%;
+    background: var(--lm-amber);
+    transform: translateY(-50%);
+  }
+  .track:focus-visible .thumb { box-shadow: var(--lm-focus-ring); }
+
+  .value {
+    position: absolute;
+    left: 34px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--lm-panel-2);
+    box-shadow: inset 0 0 0 1px var(--lm-line-2);
+    color: var(--lm-ink);
+    font: 500 11.5px/14px var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+  /* Words on the room itself, so on a plate of their own, 20 px tall in a 32 px target. */
+  .stop {
+    position: absolute;
+    left: 34px;
+    display: flex;
+    align-items: center;
+    max-width: 104px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    transform: translateY(-50%);
+  }
+  .stopWord {
+    padding: 3px 7px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--lm-panel-2) 88%, transparent);
+    color: var(--lm-ink-dim);
+    font: 500 11.5px/14px var(--lm-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: color var(--lm-dur-quick);
+  }
+  .stop:hover .stopWord { color: var(--lm-ink); }
+  .stick[data-side="left"] :is(.value, .stop) { right: 34px; left: auto; }
+
+  :global(:root[data-reduced-motion]) .stick { animation: none; }
+  :global(:root[data-reduced-motion]) .stopWord { transition: none; }
+
+  @media (forced-colors: active) {
+    .line { background: CanvasText; }
+    .fill { background: Highlight; }
+    .notch { background: CanvasText; }
+    .thumb { border-color: Canvas; background: Highlight; }
+    .track:focus-visible { outline: 2px solid Highlight; }
+    .value { border: 1px solid CanvasText; background: Canvas; }
+    .stopWord { border: 1px solid ButtonBorder; }
+  }
+}
