@@ -435,10 +435,11 @@ pub fn sample_frame_for_sequence(
 }
 
 /// `sample_frame_for_sequence` over the picture inside the black-border
-/// `insets`: LED positions map onto the content rectangle, and no window
-/// reaches into the bars, so on letterboxed content the top and bottom LEDs
-/// take the picture's edge rather than going dark. Zero insets give exactly
-/// the full-frame answer.
+/// `insets`: an LED keeps its place on the screen, one beside a bar takes the
+/// picture's nearest edge, and no window reaches into the bars, so on
+/// letterboxed content the top and bottom LEDs are lit and those beside the
+/// picture show what is next to them. Zero insets give exactly the full-frame
+/// answer.
 pub fn sample_frame_within_insets(
     frame: &crate::commands::ambilight_capture::CapturedFrame,
     sequence: &[LedSequenceItem],
@@ -464,8 +465,12 @@ pub fn sample_frame_within_insets(
         .iter()
         .map(|item| {
             let (nx, ny) = led_to_screen_pos(item, shape);
-            let cx = cols.start + (nx * (content_w as f32 - 1.0)).round() as usize;
-            let cy = rows.start + (ny * (content_h as f32 - 1.0)).round() as usize;
+            let cx = (nx * (w as f32 - 1.0)).round() as usize;
+            let cy = (ny * (h as f32 - 1.0)).round() as usize;
+            let (cx, cy) = (
+                cx.clamp(cols.start, cols.end - 1),
+                cy.clamp(rows.start, rows.end - 1),
+            );
 
             let row_start = cy.saturating_sub(half_h).max(rows.start);
             let row_end = (cy + half_h + 1).min(rows.end);
@@ -647,6 +652,67 @@ mod tests {
         let seq = build_led_sequence(&config);
         assert_eq!(seq[0].segment, LedSegment::Bottom);
         assert_eq!(seq[0].local_index, 40);
+    }
+
+    /// Beside black bars a side LED shows what is next to it on the screen, not the picture stretched
+    /// over the whole side; one beside a bar takes the picture's edge.
+    #[test]
+    fn leds_beside_black_bars_keep_their_place_on_the_screen() {
+        const W: usize = 320;
+        const H: usize = 180;
+        const BAR: usize = 30;
+        let at = |x: usize, y: usize| [(x / 2) as u8, y as u8, 0];
+        let framed = |inside: &dyn Fn(usize, usize) -> bool| {
+            let pixels = (0..H)
+                .flat_map(|y| (0..W).map(move |x| (x, y)))
+                .map(|(x, y)| if inside(x, y) { at(x, y) } else { [0; 3] })
+                .collect();
+            CapturedFrame::new(W as u32, H as u32, pixels)
+        };
+        let config = simple_config(30, 20, 30, 20);
+        let (seq, shape) = (build_led_sequence(&config), StripShape::of(&config));
+        let sample = |frame: &CapturedFrame, insets: &BlackBorderInsets| {
+            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets)
+        };
+        let whole = sample(&framed(&|_, _| true), &BlackBorderInsets::default());
+
+        let share = |pixels: usize, of: usize| pixels as f32 / of as f32;
+        let letterbox = BlackBorderInsets {
+            top: share(BAR, H),
+            bottom: share(BAR, H),
+            ..Default::default()
+        };
+        let pillarbox = BlackBorderInsets {
+            left: share(BAR, W),
+            right: share(BAR, W),
+            ..Default::default()
+        };
+        for (insets, axis, len, sides) in [
+            (letterbox, 1, H, [LedSegment::Left, LedSegment::Right]),
+            (pillarbox, 0, W, [LedSegment::Top, LedSegment::Bottom]),
+        ] {
+            let inside =
+                |x: usize, y: usize| (BAR..len - BAR).contains(&if axis == 1 { y } else { x });
+            let cropped = sample(&framed(&inside), &insets);
+            let mut beside_a_bar = 0;
+            for ((item, whole), cropped) in seq.iter().zip(&whole).zip(&cropped) {
+                if !sides.contains(&item.segment) {
+                    assert_ne!(cropped, &[0; 3], "{item:?} is lit");
+                    continue;
+                }
+                let (nx, ny) = led_to_screen_pos(item, &shape);
+                let place = [nx, ny][axis] * (len as f32 - 1.0);
+                if (BAR as f32 + 2.0..(len - BAR) as f32 - 3.0).contains(&place) {
+                    assert_eq!(cropped, whole, "{item:?} is beside the picture");
+                } else {
+                    beside_a_bar += 1;
+                    let edge = place.clamp(BAR as f32, (len - BAR) as f32 - 1.0);
+                    let shown = f32::from(cropped[axis]) * [2.0, 1.0][axis];
+                    assert!((shown - edge).abs() <= 3.0, "{item:?}: {shown} for {edge}");
+                }
+            }
+            assert!(beside_a_bar > 4, "some LEDs sit beside a bar");
+        }
     }
 
     // Test 5: sample_frame_for_sequence — deterministic pixel averaging
