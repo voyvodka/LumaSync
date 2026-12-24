@@ -127,6 +127,12 @@ mod pacing_tests;
 mod send_timing_tests;
 
 #[cfg(test)]
+mod schedule_tests;
+
+#[cfg(test)]
+mod picture_quality_tests;
+
+#[cfg(test)]
 mod preview_scene_tests;
 #[cfg(test)]
 mod preview_tests;

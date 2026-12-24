@@ -13,6 +13,15 @@ use super::shell_state;
 use super::status::CommandStatus;
 use crate::events::DISPLAYS_CHANGED_EVENT;
 
+pub(crate) mod identity;
+#[cfg(target_os = "linux")]
+mod list_linux;
+#[cfg(target_os = "macos")]
+mod list_macos;
+#[cfg(target_os = "windows")]
+mod list_windows;
+pub(crate) mod watch;
+
 /// What `read_displays` answers in a test: `MockRuntime` panics on the monitor list.
 #[cfg(test)]
 pub(crate) struct TestDisplays(pub(crate) Vec<DisplayInfoPayload>);

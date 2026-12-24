@@ -8,12 +8,14 @@
 //! - `correction` — correction settings, the gamma/Kelvin/saturation stages
 //!   and `EncoderPlan`
 //! - `encode` — the packet encoders
+//! - `output_stage` — from light to what one output takes
 //! - `serial` — the coded error, the writer thread, the sender and the bridge
 //! - `sink` — `SerialSink`
 //! - `strip_wire` — what one strip needs of all of these, as one value
 
 pub(crate) mod correction;
 pub(crate) mod encode;
+pub(crate) mod output_stage;
 pub(crate) mod serial;
 pub(crate) mod sink;
 pub(crate) mod strip_wire;

@@ -39,6 +39,7 @@ mod commands {
     pub mod shell_state;
     pub mod status;
     pub mod test_pattern;
+    pub mod thread_priority;
     pub mod updater;
     pub mod window_drag;
     pub mod window_visibility;
