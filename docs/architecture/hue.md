@@ -554,15 +554,23 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   wait — nothing is held across a start, so a stop can still overtake a start as described above.
   The wait includes the watch, so a start issued right after Off waits up to ~1.6 s longer than it
   used to, and it reads the lights as restored rather than as the bridge was about to leave them.
-  The quit path does not take it: nothing starts after it.
+  The quit path waits for it too, up to its own deadline: an Off, a restore or a Stop Hue already
+  writing the lights has taken the snapshot with it, so the quit's stop found nothing to do and the
+  process ended with some lamps not yet switched off, or switched back on by the bridge.
 - **A stop or a quit that lands during a start's readiness read stands.** The lighting transaction
   takes turns, but the quit does not wait for it, and the runtime does not rely on its caller for
   this. `open_stream` compares `HueRuntimeOwner::stops` with the count the start was let
-  in at, asks `is_closing`, and gives up if a stop landed or the app is quitting. A restart used to clear the stop it had missed: Off was
+  in at, asks `GiveUp` (the app is quitting, or a newer lighting request runs without Hue), and gives up on either. A restart used to clear the stop it had missed: Off was
   then followed by a stream that no mode fed and that held the bridge's streamer slot. Only a stop
   somebody asked for counts: a restart opens with a stop of its own, and counting that one made a
   restart cancel a start under way. While the app
   quits a restart does not even stop the old stream, since the quit's own stop waits for its sender.
+- **A start nobody wants any more stops short.** Each step before the build can wait seconds on the
+  bridge, so `GiveUp` is asked again before readiness, after the channel read, before and during the
+  switch-on and before the build, which activates the area. The start never writes the lights itself:
+  what it read, lamps it had just switched on included, is held as the session's snapshot
+  (`leave_to_the_next_stop`), because only the stop that follows knows whether they go back or off.
+  Once the stream is stored nothing asks; that stop takes it down like any other.
 - **A restart waits for the old sender before it reads readiness.** The bridge admits one streamer
   and the start gate reads any as foreign. The old sender may already hold the deactivate token, so
   the restart's own deactivate returns at once while that PUT is still on its way; a readiness read
@@ -640,7 +648,12 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   it is held. A retune while no stream is up is held the same way. Letting go matters as much: the
   lighting runtime's `HueSolidHold` releases it in `stop_previous`, so Off and every other mode or
   target set end it, and `stop_hue_runtime` releases it with the stream. A `Failed` runtime and a
-  restart keep it: the mode still runs, and the retry has to bring its colour back.
+  restart keep it: the mode still runs, and the retry has to bring its colour back. The HTTP fallback
+  has no stream to lose, so a network drop reaches it as a light PUT nobody answered
+  (`LightPutOutcome::Unanswered`): the light stays owed and is sent again, at a pace that widens while
+  the silence lasts and goes back with the next success, or gives way to the one a throttle asks for. It
+  used to count as sent, and the lamp kept its old colour. A PUT the bridge
+  refused on its merits still counts as sent.
 - **The sender streams the newest frame, never an older one.** The worker hands frames to the
   sender through a newest-wins mailbox (`HueFrameMailbox` in `frame.rs`): a put replaces a frame
   the sender has not taken yet. It replaced a two-slot `sync_channel`, whose `try_send` dropped the
@@ -735,9 +748,12 @@ and hands the stop a `HueLightsAfterStop`.
   snapshot keeps them off, so the session's restore — or a later Off — leaves them off again. A
   reconnect does not do it: its lamps were on the stream a moment ago. The cost is a brief glimpse
   of each lamp's own colour before the first frame.
-- **Not covered: a start that a stop overtook.** Such a start restores what it captured when it
-  settles (`settle_abandoned_start`), since the stop that overtook it found nothing to act on. The
-  lighting transaction takes turns, so a user's Off cannot overtake a transaction's own start.
+- **Not covered: a start that a stop overtook.** Only the quit does. Such a start restores what it
+  captured when it settles (`settle_abandoned_start`), since the stop that overtook it found nothing to
+  act on. Overtaken before its build it opens no stream at all, and puts back only the lamps it had
+  switched on (`switch_off_again`). The
+  lighting transaction takes turns, so a user's Off never stops Hue under a transaction's own start;
+  it makes that start give up.
 
 **Forgetting a bridge removes everything the app keeps about it.** The card's Forget used to drop
 the selection in the window and nothing else: `lastHueBridge`, the area and the keychain pair

@@ -170,6 +170,8 @@ impl Default for LightingRuntimeOwner {
 /// the running worker (if any), live-tunable settings, and the output bridge.
 pub struct LightingRuntimeState {
     pub(super) runtime: Mutex<LightingRuntimeOwner>,
+    /// The owner's `output_bridge`, for a caller that must not wait for `runtime`.
+    serial: Mutex<LedOutputBridge>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// Set first by the quit path. A mode start checks it under the runtime
@@ -192,6 +194,7 @@ impl LightingRuntimeState {
         let closing = Arc::new(AtomicBool::new(false));
         owner.closing = Arc::clone(&closing);
         Self {
+            serial: Mutex::new(owner.output_bridge.clone()),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             closing,
@@ -258,16 +261,35 @@ impl LightingRuntimeState {
             .contains(&port_name)
     }
 
-    /// Drops `port_name`'s cached serial writer, for a strip that was unplugged: the next write
-    /// opens the port afresh instead of failing on a dead handle. The bridge is cloned under the
-    /// runtime lock and the drop — which may wait for the writer to exit — runs after it.
+    /// Drops `port_name`'s cached serial writer: the next write opens the port afresh. The bridge is
+    /// cloned under the runtime lock and the drop — which may wait for the writer to exit — runs
+    /// after it.
     pub fn forget_serial_session(&self, port_name: &str) {
-        let bridge = {
-            let mut owner = self.lock_owner_recovered();
-            owner.strips.forget(port_name);
-            owner.output_bridge.clone()
-        };
-        bridge.disconnect_session(port_name);
+        self.forget_strip_on(port_name)
+            .disconnect_session(port_name);
+    }
+
+    /// `forget_serial_session` for a port that was unplugged. A run still on it opens it no more, so
+    /// the connect that brings the strip back does not meet the app's own handle.
+    pub fn lose_serial_port(&self, port_name: &str) {
+        self.forget_strip_on(port_name).port_lost(port_name);
+    }
+
+    fn forget_strip_on(&self, port_name: &str) -> LedOutputBridge {
+        let mut owner = self.lock_owner_recovered();
+        owner.strips.forget(port_name);
+        owner.output_bridge.clone()
+    }
+
+    /// `port_name` is connected: what runs may write it. Never waits for the runtime lock, which a
+    /// mode change can hold for seconds.
+    pub(super) fn serial_port_back(&self, port_name: &str) {
+        let bridge = self
+            .serial
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        bridge.port_back(port_name);
     }
 }
 
@@ -281,6 +303,7 @@ impl LightingRuntimeState {
     /// Swaps the serial write path, so an IPC test sees every write — and
     /// every port open — a mode change would make.
     pub(crate) fn replace_output_bridge_for_tests(&self, bridge: LedOutputBridge) {
+        *self.serial.lock().expect("serial bridge lock poisoned") = bridge.clone();
         self.runtime
             .lock()
             .expect("lighting runtime lock poisoned")

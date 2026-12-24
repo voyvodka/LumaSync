@@ -68,6 +68,15 @@ describe("useGlobalKeybinds — platform-aware shortcut routing", () => {
     expect(openSettings).not.toHaveBeenCalled();
   });
 
+  it("takes a held key as one press", () => {
+    renderHook(() => useGlobalKeybinds(handlers, { platform: "default" }));
+    act(() => {
+      dispatchKey({ code: "Digit1", altKey: true });
+      expect(dispatchKey({ code: "Digit1", altKey: true, repeat: true }).defaultPrevented).toBe(true);
+    });
+    expect(modeOff).toHaveBeenCalledTimes(1);
+  });
+
   it("suppresses every shortcut while an <input> holds focus", () => {
     renderHook(() => useGlobalKeybinds(handlers, { platform: "default" }));
 

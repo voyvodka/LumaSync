@@ -91,7 +91,7 @@ use commands::hue_onboarding::{
 };
 use commands::launch::{get_launch_context, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, rerun_tray_lighting,
+    apply_outputs, get_lighting_runtime, is_tray_choice, release_hue_output, rerun_tray_lighting,
     restart_hue_output, run_tray_lighting, tray_mode_items, TrayLighting, TrayModeItem,
 };
 use commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
@@ -210,17 +210,17 @@ impl<R: Runtime> TrayState<R> {
 /// group is redrawn from what runs at once; the transaction's own publishes
 /// move the check.
 fn choose_tray_mode<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
-    let mut running = None;
+    let mut choice = true;
     if let Some(tray) = app.try_state::<TrayState<R>>() {
         tray.update_modes(app, true, |view| {
-            running = Some(view.running);
+            choice = is_tray_choice(item, view.running, view.transitioning);
             true
         });
     }
-    if running == Some(item.kind()) {
-        rerun_tray_lighting(app, item);
-    } else {
+    if choice {
         run_tray_lighting(app, item);
+    } else {
+        rerun_tray_lighting(app, item);
     }
 }
 

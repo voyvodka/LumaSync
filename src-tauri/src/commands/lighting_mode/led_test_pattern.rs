@@ -400,7 +400,7 @@ pub async fn stop_led_test_pattern<R: Runtime>(
     run_mode_transition(app, |app| stop_led_test_pattern_blocking(app)).await
 }
 
-fn stop_led_test_pattern_blocking<R: Runtime>(
+pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<LedTestPatternResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();

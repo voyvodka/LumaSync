@@ -154,6 +154,21 @@ describe("ModeStrip", () => {
     expect(onSelect).toHaveBeenCalledWith(LIGHTING_MODE_KIND.AMBILIGHT);
   });
 
+  // A Hue start can wait many seconds on the bridge, with the strip lit all the while.
+  it("lets Off through while a choice is in flight, and nothing that turns a light on", async () => {
+    const onSelect = vi.fn<(kind: string) => void>();
+    const view = render(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.AMBILIGHT} busy onSelect={onSelect} />);
+    await userEvent.click(screen.getByTestId("mode-button-solid"));
+    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("mode-button-off"));
+    expect(onSelect.mock.calls).toEqual([[LIGHTING_MODE_KIND.OFF]]);
+
+    // While off the same button turns the last mode back on.
+    view.rerender(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.OFF} busy onSelect={onSelect} />);
+    await userEvent.click(screen.getByTestId("mode-button-off"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("says ⌥1 only where the power button turns the lights off", () => {
     const view = render(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.SOLID} onSelect={() => {}} />);
     expect(screen.getByRole("switch").title).toMatch(/\(.+\)$/);

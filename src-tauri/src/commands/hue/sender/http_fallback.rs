@@ -11,7 +11,9 @@ use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
 use super::super::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueRgb};
-use super::super::transport::{clip_url, send_clip_blocking, ClipFailure};
+use super::super::transport::{
+    clip_url, identity_rejection, send_clip_blocking, send_error_text, ClipFailure,
+};
 use super::entertainment::{new_shutdown_signal, signal_shutdown_complete, ShutdownSignal};
 
 // ---------------------------------------------------------------------------
@@ -48,6 +50,8 @@ pub(crate) struct RequestPacer {
     pub(super) floor: Duration,
     ceiling: Duration,
     pub(super) interval: Duration,
+    /// The interval to go back to once an unanswered bridge answers again.
+    before_silence: Option<Duration>,
     next_slot: Instant,
 }
 
@@ -58,6 +62,7 @@ impl RequestPacer {
             floor,
             ceiling: Duration::from_millis(HUE_HTTP_FALLBACK_MAX_INTERVAL_MS),
             interval: floor,
+            before_silence: None,
             next_slot: Instant::now(),
         }
     }
@@ -79,15 +84,26 @@ impl RequestPacer {
     }
 
     pub(crate) fn on_success(&mut self) {
+        if let Some(interval) = self.before_silence.take() {
+            self.interval = interval;
+        }
         if self.interval > self.floor {
             self.interval = (self.interval * 9 / 10).max(self.floor);
         }
     }
 
+    /// Widen while nobody answers: the light is tried again, and a network that
+    /// is gone for minutes must not be asked at the full rate.
+    pub(super) fn on_unanswered(&mut self) {
+        self.before_silence.get_or_insert(self.interval);
+        self.interval = (self.interval * 2).min(self.ceiling);
+    }
+
     /// Widen after a throttle signal, honouring a bridge-supplied
     /// `Retry-After` when it asks for more than our own doubling would.
     pub(crate) fn on_throttle(&mut self, retry_after_ms: Option<u64>) {
-        let doubled = self.interval * 2;
+        // An answer, so the silence is over: what this asks for holds from the pace before it.
+        let doubled = self.before_silence.take().unwrap_or(self.interval) * 2;
         let requested = retry_after_ms
             .map(Duration::from_millis)
             .unwrap_or(Duration::ZERO);
@@ -99,14 +115,17 @@ impl RequestPacer {
 // HTTP-fallback per-light PUT sink
 // ---------------------------------------------------------------------------
 
-/// Result of one per-light PUT, reduced to the three outcomes the pacing loop
-/// reacts to differently.
+/// Result of one per-light PUT, reduced to the outcomes the pacing loop reacts
+/// to differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LightPutOutcome {
     Ok,
     /// The bridge asked us to slow down (429, or a 5xx from a saturated
     /// ZigBee queue). Carries `Retry-After` in ms when supplied.
     Throttled(Option<u64>),
+    /// The request never got an answer: a network that dropped, a timeout. The
+    /// light is owed its colour still, and nothing else repeats a Solid one.
+    Unanswered(String),
     /// Anything else. The light is left alone until its colour changes
     /// again — retrying a request the bridge rejected on its merits would
     /// just burn budget the other lights need.
@@ -143,9 +162,11 @@ impl LightPutSink for BridgeLightSink {
 
         match send_clip_blocking(request, &self.username) {
             Ok(_) => LightPutOutcome::Ok,
-            Err(failure @ ClipFailure::Send(_)) => {
-                LightPutOutcome::Failed(format!("failed to send: {failure}"))
+            // Another device at the address, which asking again does not change.
+            Err(ClipFailure::Send(error)) if identity_rejection(&error).is_some() => {
+                LightPutOutcome::Failed(format!("failed to send: {}", send_error_text(&error)))
             }
+            Err(failure @ ClipFailure::Send(_)) => LightPutOutcome::Unanswered(failure.to_string()),
             Err(ClipFailure::Refused(fault)) => match fault.throttle_hint() {
                 Some(retry_after_ms) => {
                     warn!("Hue HTTP fallback: bridge is throttling ({fault}); widening interval.");
@@ -309,6 +330,14 @@ pub(super) fn run_http_fallback_loop<S: LightPutSink>(
                 // Deliberately leave the slot dirty: the write never landed,
                 // and the wider interval is what stops us re-flooding.
                 pacer.on_throttle(retry_after_ms);
+            }
+            LightPutOutcome::Unanswered(reason) => {
+                // Left dirty, as a throttled write is.
+                warn!(
+                    "Hue HTTP fallback: PUT light {} went unanswered, to be sent again: {reason}",
+                    slots[index].light_id
+                );
+                pacer.on_unanswered();
             }
             LightPutOutcome::Failed(reason) => {
                 warn!(

@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CALIBRATION,
   PAIRED,
+  applyOutputsMock,
   bootDone,
   choices,
   env,
@@ -76,6 +77,24 @@ describe("App lighting", () => {
         expect(choices()).toContainEqual({ mode: { kind: "off" }, origin: "user" }),
       );
       expect(saveShellStateMock).not.toHaveBeenCalledWith(expect.objectContaining({ lightingMode: expect.anything() }));
+    });
+
+    it("takes the Off shortcut while a choice waits on the bridge, and no other mode's", async () => {
+      render(<App />);
+      await bootDone();
+      const press = (code: string) =>
+        act(async () => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { code, altKey: true, bubbles: true }));
+        });
+      applyOutputsMock.mockImplementationOnce(() => new Promise(() => {}));
+      await press("Digit3");
+      await waitFor(() => expect(screen.getByTestId("transitioning").textContent).toBe("true"));
+      const sent = choices().length;
+
+      await press("Digit4");
+      expect(choices()).toHaveLength(sent);
+      await press("Digit1");
+      await waitFor(() => expect(choices().slice(sent)).toEqual([{ mode: { kind: "off" }, origin: "user" }]));
     });
 
     it("sends an output toggle as one saved choice", async () => {

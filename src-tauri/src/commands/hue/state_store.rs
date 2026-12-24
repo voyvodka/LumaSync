@@ -206,6 +206,8 @@ impl Default for HueRetryPolicy {
 pub(crate) struct HueRuntimeOwner {
     pub(crate) state: HueRuntimeState,
     pub(crate) active_stream: Option<HueActiveStreamContext>,
+    /// The area of the last stream that was up; `stream_area` says whether it still counts.
+    pub(crate) last_stream_area: Option<String>,
     pub(crate) reconnect_attempt: u8,
     pub(crate) user_override_pending: bool,
     /// Stops asked for so far, never the one a restart opens with. A start
@@ -287,8 +289,19 @@ impl HueRuntimeOwner {
     pub(crate) fn set_active_stream(&mut self, stream: Option<HueActiveStreamContext>) {
         self.output_live
             .publish(stream.as_ref().map(HueActiveStreamContext::output_context));
+        if let Some(stream) = &stream {
+            self.last_stream_area = Some(stream.area_id.clone());
+        }
         self.active_stream = stream;
         super::health::wake();
+    }
+
+    /// The area this session streams to, between two streams of it too: a reconnect goes back to the
+    /// area it was started on, whatever has been saved since.
+    pub(crate) fn stream_area(&self) -> Option<&str> {
+        self.last_stream_area
+            .as_deref()
+            .filter(|_| self.active_stream.is_some() || self.state.is_active())
     }
 }
 
@@ -475,6 +488,7 @@ impl Default for HueRuntimeOwner {
         Self {
             state: HueRuntimeState::Idle,
             active_stream: None,
+            last_stream_area: None,
             reconnect_attempt: 0,
             user_override_pending: false,
             stops: 0,
