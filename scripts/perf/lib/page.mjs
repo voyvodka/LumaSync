@@ -3,8 +3,11 @@
 
 const WAIT = 30_000;
 
-async function retry(what, attempt) {
-  const until = Date.now() + WAIT;
+/** The port answers within a second of the page's start, or never. */
+const PORT_WAIT = 5_000;
+
+async function retry(what, attempt, wait = WAIT) {
+  const until = Date.now() + wait;
   for (;;) {
     const answer = await attempt().catch(() => null);
     if (answer !== null) return answer;
@@ -39,6 +42,11 @@ async function evaluate({ webSocketDebuggerUrl }, expression) {
   } finally {
     socket.close();
   }
+}
+
+/** Fails soon where the debugging port did not open, which no later wait would change. */
+export async function reachPort(port, wait = PORT_WAIT) {
+  await retry("the page's debugging port", async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok || null, wait);
 }
 
 /** Every window loads the same document, so the main one is known by its label alone. */

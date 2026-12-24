@@ -40,6 +40,19 @@ export const LOADS = {
 /** Whether the light has to keep changing, because what it follows does. */
 export const movesLights = (load) => load.mode === "ambilight" && load.screen !== "still";
 
+/** Whether something has to be done in its page, over the page's debugging port. */
+export const needsPage = (load) => load.act !== undefined || load.press !== undefined;
+
+/** Why these loads cannot be measured with the rights this script has, or `null`. WebView2 takes no
+ *  arguments from the environment in a program with administrator rights, so the port never opens. */
+export function refusalFor(names, elevated) {
+  const unreachable = names.filter((name) => needsPage(LOADS[name]));
+  if (!elevated || unreachable.length === 0) return null;
+  const others = names.filter((name) => !unreachable.includes(name)).map((name) => `--only ${name}`);
+  const without = others.length === 0 ? "" : `, or leave them out with ${others.join(" ")}`;
+  return `refused: with administrator rights the page of ${unreachable.join(", ")} cannot be reached; use an ordinary terminal${without}`;
+}
+
 /** The settings file for `load`, whose one strip is the WLED device at `address`. */
 export function settingsFor(load, address) {
   const file = read("bench-state.json");

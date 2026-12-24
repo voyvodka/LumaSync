@@ -6,7 +6,7 @@ import { isRoomMapEmpty } from "@/features/room-map/model/roomTemplate";
 import { readStoredStrips } from "@/features/strips/model/storedStrips";
 import { SECTION_IDS, SHELL_STATE_SCHEMA_VERSION, SHELL_STORE_KEY } from "@/shared/contracts/shell";
 
-import { argumentsFor, LOADS, movesLights, settingsFor } from "../lib/loads.mjs";
+import { argumentsFor, LOADS, movesLights, refusalFor, settingsFor } from "../lib/loads.mjs";
 
 describe("the settings a measured app starts with", () => {
   it.each(Object.entries(LOADS))("%s names its light, its window and one strip that is this computer", (_name, load) => {
@@ -45,6 +45,19 @@ describe("the settings a measured app starts with", () => {
   it("waits for changing lights only where the screen moves under them", () => {
     const moving = Object.keys(LOADS).filter((name) => movesLights(LOADS[name]));
     expect(moving).toEqual(["ambilight-page", "ambilight-film", "preview-open", "preview-closed"]);
+  });
+
+  it("is refused with administrator rights where its page has to be reached, and only there", () => {
+    const all = Object.keys(LOADS);
+    const reached = ["room-3d", "off-closed", "preview-open", "preview-closed"];
+    expect(refusalFor(all, false)).toBeNull();
+    expect(refusalFor(all.filter((name) => !reached.includes(name)), true)).toBeNull();
+    expect(refusalFor(["effect", "room-3d", "solid"], true)).toBe(
+      "refused: with administrator rights the page of room-3d cannot be reached; use an ordinary terminal, or leave them out with --only effect --only solid",
+    );
+    expect(refusalFor(reached, true)).toBe(
+      `refused: with administrator rights the page of ${reached.join(", ")} cannot be reached; use an ordinary terminal`,
+    );
   });
 
   it("starts in the tray only where no window is asked for", () => {

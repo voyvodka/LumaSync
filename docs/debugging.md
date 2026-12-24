@@ -84,6 +84,10 @@ stood still for ten seconds is no row but a failure.
 was held, its row says `NOISY`, the table ends in `NOISY, no verdict`, and the script ends with 1. Those
 numbers settle nothing: run it again with no build beside it.
 
+**Start it from an ordinary terminal.** The 3D room, the closed window and both preview loads are brought
+about in the app's page, and a WebView2 with administrator rights opens no port to it, so there the script
+refuses them before it builds.
+
 **It cannot reach the installed app's settings.** `src-tauri/tauri.bench.conf.json` gives the build an
 identifier of its own, and with it another settings folder, log, page folder, running instance and
 keychain service. Four things hold it to that, in this order:

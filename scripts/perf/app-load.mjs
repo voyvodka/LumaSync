@@ -30,10 +30,10 @@ import {
   refuseRealFolder,
   refuseSharedIdentity,
 } from "./lib/identity.mjs";
-import { argumentsFor, LOADS, movesLights, settingsFile, settingsFor } from "./lib/loads.mjs";
+import { argumentsFor, LOADS, movesLights, needsPage, refusalFor, settingsFile, settingsFor } from "./lib/loads.mjs";
 import { noiseOf, table } from "./lib/loadTable.mjs";
-import { describeCommit, describeMachine, othersShare, processorTimes } from "./lib/machine.mjs";
-import { finds, invoke, press } from "./lib/page.mjs";
+import { describeCommit, describeMachine, isElevated, othersShare, processorTimes } from "./lib/machine.mjs";
+import { finds, invoke, press, reachPort } from "./lib/page.mjs";
 import { readProcesses, spentBy, summary, treeOf, usage } from "./lib/processTree.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -75,6 +75,12 @@ if (!options["nobody-here"]) {
   console.log(`Nothing was run. With --nobody-here this takes over the screen for about ${Math.ceil((options.only.length * (seconds + SETTLE_MS / 1000 + 15)) / 60)} minutes:`);
   for (const name of options.only) console.log(`  ${name}: ${JSON.stringify(LOADS[name])}`);
   process.exit(0);
+}
+
+const refusal = refusalFor(options.only, isElevated());
+if (refusal !== null) {
+  console.error(refusal);
+  process.exit(1);
 }
 
 function build() {
@@ -138,13 +144,14 @@ async function measure(program, name, strip, display) {
         ...process.env,
         // The program ends itself before it touches anything if it is not the bench build.
         LUMASYNC_EXPECT_IDENTIFIER: BENCH_IDENTIFIER,
-        ...((load.act || load.press) && { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }),
+        ...(needsPage(load) && { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }),
       },
     });
     const folder = await waitFor("it named its settings", app, START_MS, () => folderInLog(log()));
     refuseRealFolder(folder, { bench: bench.data, real: real.data });
     await waitFor("its page was up", app, START_MS, () => log().includes(READY));
     if (load.mode !== "off") await waitFor("the strip was lit", app, START_MS, () => strip.packets() > strip.seen);
+    if (needsPage(load)) await reachPort(port);
     for (const [command, args] of load.act ?? []) {
       await sleep(5_000);
       await invoke(port, command, args);

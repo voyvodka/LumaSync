@@ -41,6 +41,12 @@ function details() {
   return { graphics: (ask("lspci", []) ?? "").split("\n").filter((line) => / VGA | 3D /.test(line)) };
 }
 
+const ELEVATED_QUESTION =
+  "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
+
+/** Whether this script, and so whatever it starts, runs with administrator rights. Windows only. */
+export const isElevated = () => ask("powershell", ["-NoProfile", "-NonInteractive", "-Command", ELEVATED_QUESTION]) === "True";
+
 /** Processor seconds of the whole machine since it started. */
 export function processorTimes(processors = os.cpus()) {
   const sum = (part) => processors.reduce((total, { times }) => total + part(times), 0) / 1000;
