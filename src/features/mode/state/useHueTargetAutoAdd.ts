@@ -16,7 +16,7 @@ export interface HueTargetAutoAddInput {
 
 /**
  * Finishing Hue setup is the "I want Hue output" intent, as pairing a strip is
- * for USB (`useUsbTargetReconciler`): a fresh install selects only `usb`, and
+ * for USB (`useUsbTargetAutoAdd`): a fresh install selects only `usb`, and
  * nothing else added `hue`, so a Hue-only user had no output to run a mode on.
  * Only the edge counts — a setup that was already there at launch, or a Hue
  * the user turned off afterwards, is left as it is. Pairing again is an edge

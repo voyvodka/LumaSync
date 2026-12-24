@@ -55,7 +55,7 @@ const settings: Catalogue<typeof enSettings> = {
   },
   about: {
     tagline: "Ekran senkronlu ortam aydınlatması",
-    local: "Her şey bu bilgisayarda çalışır. Hiçbir veri gönderilmez.",
+    local: "Ekranın bu bilgisayarda işlenir, hiçbir yere yüklenmez. LumaSync internete yalnızca güncellemeler ve Hue Bridge'i bulmak için bağlanır.",
     copyVersion: "Sürümü kopyala",
     copied: "Kopyalandı",
     site: "Site",

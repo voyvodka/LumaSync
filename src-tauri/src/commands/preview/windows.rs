@@ -8,15 +8,14 @@ use tauri::{
     window::Color, AppHandle, LogicalPosition, LogicalSize, Manager, Position, Runtime, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
-#[cfg(target_os = "windows")]
-use tauri::{PhysicalPosition, PhysicalSize};
 
-use crate::commands::calibration::{build_transparent_overlay, DisplayInfoPayload};
+use crate::commands::displays::DisplayInfoPayload;
+use crate::commands::overlay_window::{build_transparent_overlay, place_on_display};
 use crate::commands::shell_state;
 
 /// Mirrors `LED_TWIN_OVERLAY_LABEL_PREFIX` in `src/shared/contracts/preview.ts`.
 /// Both preview labels end in a counter, never given to a second window: a
-/// label stays reserved until its destroy completes (see calibration.rs
+/// label stays reserved until its destroy completes (see overlay_window.rs
 /// `OVERLAY_LABEL_COUNTER`), and a destroyed window's late `Destroyed` must not
 /// be mistaken for the next session's. A kept window keeps its label from one
 /// session to the next.
@@ -94,43 +93,10 @@ pub(super) fn reuse_on_display<R: Runtime>(
     window: &WebviewWindow<R>,
     display: &DisplayInfoPayload,
 ) -> Result<(), String> {
-    // Windows converts a logical position with the scale of the monitor the
-    // window is on *now* — the previous display — so a kept window crossing
-    // to a display of another scale lands off by their ratio. The monitor's
-    // own physical numbers need no conversion. macOS places in points, which
-    // the target's scale gives.
-    #[cfg(target_os = "windows")]
-    let placed = window
-        .set_position(Position::Physical(PhysicalPosition::new(
-            display.x, display.y,
-        )))
-        .and_then(|()| {
-            window.set_size(PhysicalSize::new(
-                display.width.max(1),
-                display.height.max(1),
-            ))
-        });
-    #[cfg(not(target_os = "windows"))]
-    let placed = {
-        let scale = if display.scale_factor.is_finite() && display.scale_factor > 0.0 {
-            display.scale_factor
-        } else {
-            1.0
-        };
-        window
-            .set_position(Position::Logical(LogicalPosition::new(
-                f64::from(display.x) / scale,
-                f64::from(display.y) / scale,
-            )))
-            .and_then(|()| {
-                window.set_size(LogicalSize::new(
-                    f64::from(display.width) / scale,
-                    f64::from(display.height) / scale,
-                ))
-            })
-    };
-    placed
-        .and_then(|()| window.reload())
+    place_on_display(window, display)
+        .map_err(|error| format!("could not bring {} back: {error}", window.label()))?;
+    window
+        .reload()
         .and_then(|()| window.show())
         .map_err(|error| format!("could not bring {} back: {error}", window.label()))
 }

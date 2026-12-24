@@ -5,7 +5,7 @@ import { moveTvWithBacklight } from "./backlight";
 import { nudgeHueChannel } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -34,7 +34,7 @@ export function moveGroup(
 
   return {
     furniture: cfg.furniture.map((f) =>
-      members.has(furnitureObjectId(f.id)) && !f.locked ? keepPlacedInside({ ...f, x: round(f.x + dx), y: round(f.y + dy) }, room) : f,
+      members.has(furnitureObjectId(f.id)) && !f.locked ? slidInside({ ...f, x: round(f.x + dx), y: round(f.y + dy) }, room) : f,
     ),
     ...(tvMoves ? { tvAnchor } : {}),
     usbStrips: cfg.usbStrips.map((st, i) =>

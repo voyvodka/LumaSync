@@ -92,13 +92,14 @@ beforeEach(() => {
         startedWith.push(payload.ledCalibration ?? undefined);
         const answer = () => {
           const active = startStatus === LED_TEST_STATUS.PATTERN_STARTED;
-          return { active, previewOnly: false, status: { code: startStatus, message: "", details: null } };
+          return { active, previewOnly: false, runId: active ? 1 : null, status: { code: startStatus, message: "", details: null } };
         };
         return startGate !== null ? startGate.then(answer) : answer();
       },
       stop_led_test_pattern: {
         active: false,
         previewOnly: false,
+        runId: null,
         status: { code: LED_TEST_STATUS.PATTERN_STOPPED, message: "", details: null },
       },
     }),
@@ -180,7 +181,9 @@ describe("CalibrationPage — leaving with an unsaved draft", () => {
     });
     await user.click(screen.getByRole("button", { name: "calibration:overlay.keepEditing" }));
 
-    expect(dialog()).toBeNull();
+    // Out of reach at once, then gone when its exit has played.
+    expect(dialog()).toHaveAttribute("inert");
+    await waitFor(() => expect(dialog()).toBeNull());
     // A later move is held on its own; Discard sends the user there, not to the forgotten one.
     const later = vi.fn<() => void>();
     act(() => {
@@ -316,7 +319,9 @@ describe("CalibrationPage — a failed save", () => {
 
     await user.click(screen.getByRole("button", { name: "calibration:setup.revert" }));
 
-    expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull();
+    // Out of reach at once, then gone when its fold has played.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("calibration:overlay.errors.saveFailed")).toBeNull());
     consoleError.mockRestore();
   });
 });

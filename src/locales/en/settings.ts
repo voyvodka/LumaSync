@@ -52,7 +52,7 @@ export default {
   },
   about: {
     tagline: "Screen-synced ambient lighting",
-    local: "Everything runs on this computer. Nothing is sent anywhere.",
+    local: "Your screen is processed on this computer and never uploaded. LumaSync goes online only for updates and to find a Hue Bridge.",
     copyVersion: "Copy version",
     copied: "Copied",
     site: "Website",

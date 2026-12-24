@@ -41,6 +41,8 @@
     gap: 4px;
     height: calc(72px * 2 + 4px);
   }
+  .grid[data-switched] { animation: shelf-in var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes shelf-in { from { opacity: 0; } }
 
   .card {
     display: flex;
@@ -129,6 +131,7 @@
   :global(:root[data-reduced-motion]) .tab,
   :global(:root[data-reduced-motion]) .card,
   :global(:root[data-reduced-motion]) .glyph { transition: none; }
+  :global(:root[data-reduced-motion]) .grid[data-switched] { animation: none; }
 
   @media (forced-colors: active) {
     .tab[aria-checked="true"] { outline: 1px solid Highlight; }

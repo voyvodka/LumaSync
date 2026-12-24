@@ -6,7 +6,7 @@ import type { ImageLayer } from "@/shared/contracts/roomMap";
 import { ImageLayerInspector } from "../ImageLayerInspector";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, vars?: { value?: number }) => (key === "common:percent" ? `%${vars?.value}` : key) }),
 }));
 
 const layer: ImageLayer = { id: "img", path: "/plan.png", label: "Plan", offsetX: 80, offsetY: 160, scale: 1 };
@@ -84,11 +84,12 @@ describe("ImageLayerInspector — scale", () => {
 describe("ImageLayerInspector — opacity", () => {
   beforeEach(() => cleanup());
 
+  // The sign goes where the language puts it: before the number in Turkish.
   it("writes a whole percentage from the slider and reads it back", () => {
     const { onUpdate } = renderInspector({ opacity: 40 });
     const slider = screen.getByRole("slider", { name: "roomMap:inspector.imageOpacityLabel" });
     expect(slider).toHaveValue("40");
-    expect(screen.getByText("40%")).toBeInTheDocument();
+    expect(screen.getByText("%40")).toBeInTheDocument();
     fireEvent.change(slider, { target: { value: "65" } });
     expect(onUpdate).toHaveBeenLastCalledWith({ opacity: 65 });
   });

@@ -352,7 +352,7 @@ export function applyLightingMode(payload: LightingModeConfig): LightingModeComm
   }
 
   // Hue gate. `hue_output` there is `Some`
-  // only once `start_hue_stream` has actually spawned a sender —
+  // only once a Hue start has actually spawned a sender —
   // `snapshot_hue_output_context` (`commands/hue/state_store.rs`) reads
   // `owner.active_stream`, which is set only at start's step 4c and cleared
   // by every stop/gate-block/abort/reconnect path (`commands/hue/retry.rs`,

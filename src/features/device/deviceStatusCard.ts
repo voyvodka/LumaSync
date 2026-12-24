@@ -1,5 +1,5 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { SERIAL_OUTPUT_STATUS, type HealthCheckView, type SerialHealthStepCode } from "@/shared/contracts/device";
+import type { HealthCheckView, SerialHealthStepCode } from "@/shared/contracts/device";
 
 const HEALTH_STEP_ORDER = ["PORT_VISIBLE", "PORT_SUPPORTED", "CONNECT_AND_VERIFY"] as const;
 
@@ -26,6 +26,11 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
     labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.label",
     hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
     showDetails: false,
+  },
+  SERIAL_HEALTH_IO_ERROR: {
+    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.label",
+    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint",
+    showDetails: true,
   },
   SERIAL_HEALTH_VERSION_MISMATCH: {
     labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_VERSION_MISMATCH.label",
@@ -111,14 +116,6 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
   },
 };
 
-/** Entry states that are not connect outcomes, so they stay out of the health-step copy. */
-const OUTPUT_STATUS_COPY: Record<typeof SERIAL_OUTPUT_STATUS.DISCONNECTED, { labelKey: TranslationKey; hintKey: TranslationKey }> = {
-  DISCONNECTED: {
-    labelKey: "device:outputStatus.DISCONNECTED.label",
-    hintKey: "device:outputStatus.DISCONNECTED.hint",
-  },
-};
-
 function healthCodeCopy(code: string): HealthCodeCopy | null {
   return Object.prototype.hasOwnProperty.call(HEALTH_CODE_COPY, code)
     ? HEALTH_CODE_COPY[code as SerialHealthStepCode] ?? null
@@ -142,18 +139,7 @@ export interface DeviceStatusHealthStepModel {
   details: string | null;
 }
 
-export interface DeviceStatusCardModel {
-  variant: "success" | "error" | "info";
-  code: string;
-  titleKey: TranslationKey;
-  bodyKey: TranslationKey;
-  details?: string;
-  /** Wins over `details`: the localized label of a known failure code. */
-  detailsKey?: TranslationKey;
-  healthSteps?: DeviceStatusHealthStepModel[];
-}
-
-function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealthStepModel[] {
+export function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealthStepModel[] {
   const rank = new Map<string, number>(HEALTH_STEP_ORDER.map((step, index) => [step, index]));
   return [...healthCheck.steps]
     .sort((left, right) => {
@@ -185,174 +171,18 @@ function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealthStepMod
     });
 }
 
-export interface DeviceStatusCardInput {
-  status: string;
-  statusCard: {
-    variant: "success" | "error" | "info";
-    code: string;
-    message: string;
-    details?: string;
-    detailsKey?: TranslationKey;
-  } | null;
-  connectedPort: string | null;
-  isReconnecting?: boolean;
-  isHealthChecking?: boolean;
-  latestHealthCheck?: HealthCheckView | null;
-  /** What enumerated, so the idle copy can say why there is nothing to connect. */
-  ports?: ReadonlyArray<{ isSupported: boolean }>;
+export interface CodedFailureCopy {
+  titleKey: TranslationKey;
+  bodyKey: TranslationKey;
+  details?: string;
 }
 
-// Minted advice renders through i18n; backend text stays verbatim.
-function statusCardDetails(
-  card: NonNullable<DeviceStatusCardInput["statusCard"]>,
-): Pick<DeviceStatusCardModel, "details" | "detailsKey"> {
-  return card.detailsKey ? { detailsKey: card.detailsKey } : { details: card.details };
-}
-
-export function buildDeviceStatusCard(input: DeviceStatusCardInput): DeviceStatusCardModel {
-  if (input.isHealthChecking) {
-    return {
-      variant: "info",
-      code: "HEALTH_CHECK_IN_PROGRESS",
-      titleKey: "device:healthCheck.inProgressTitle",
-      bodyKey: "device:healthCheck.inProgressBody",
-    };
+/** A failed connect or check in the user's language: a known code names itself, and only Rust's
+ *  data (an OS error, a VID/PID) stays verbatim beneath it. */
+export function codedFailureCopy(code: string, details?: string): CodedFailureCopy {
+  const known = healthCodeCopy(code);
+  if (known) {
+    return { titleKey: known.labelKey, bodyKey: known.hintKey, details: known.showDetails ? details : undefined };
   }
-
-  if (input.isReconnecting) {
-    return {
-      variant: "info",
-      code: "RECOVERY_IN_PROGRESS",
-      titleKey: "device:status.reconnectingTitle",
-      bodyKey: "device:status.reconnectingBody",
-    };
-  }
-
-  const healthCheck = input.latestHealthCheck;
-  if (healthCheck && !healthCheck.pass) {
-    const firstFailed = healthCheck.steps.find((step) => !step.pass);
-    const firstFailedCopy = firstFailed ? healthCodeCopy(firstFailed.code) : null;
-    return {
-      variant: "error",
-      code: "HEALTH_CHECK_FAIL",
-      titleKey: "device:healthCheck.failTitle",
-      bodyKey: "device:healthCheck.failBody",
-      ...(firstFailedCopy
-        ? { detailsKey: firstFailedCopy.labelKey }
-        : { details: firstFailed?.message ?? firstFailed?.details ?? undefined }),
-      healthSteps: mapHealthSteps(healthCheck),
-    };
-  }
-
-  if (healthCheck && healthCheck.pass) {
-    return {
-      variant: "success",
-      code: "HEALTH_CHECK_PASS",
-      titleKey: "device:healthCheck.passTitle",
-      bodyKey: "device:healthCheck.passBody",
-      healthSteps: mapHealthSteps(healthCheck),
-    };
-  }
-
-  if (input.statusCard?.code === "SELECTED_PORT_MISSING") {
-    return {
-      variant: "info",
-      code: "SELECTED_PORT_MISSING",
-      titleKey: "device:status.missingTitle",
-      bodyKey: "device:status.missingBody",
-      ...statusCardDetails(input.statusCard),
-    };
-  }
-
-  if (input.statusCard?.code === SERIAL_OUTPUT_STATUS.DISCONNECTED && input.connectedPort === null) {
-    const copy = OUTPUT_STATUS_COPY.DISCONNECTED;
-    return { variant: "info", code: input.statusCard.code, titleKey: copy.labelKey, bodyKey: copy.hintKey };
-  }
-
-  if (input.statusCard?.variant === "error") {
-    const card = input.statusCard;
-    const known = card.detailsKey ? null : healthCodeCopy(card.code);
-    // A known connect code names itself in the user's language; only Rust's
-    // data (an OS error, a VID/PID) stays verbatim beneath it.
-    if (known) {
-      return {
-        variant: "error",
-        code: card.code,
-        titleKey: known.labelKey,
-        bodyKey: known.hintKey,
-        details: known.showDetails ? card.details : undefined,
-      };
-    }
-    return {
-      variant: "error",
-      code: card.code,
-      titleKey: "device:status.errorTitle",
-      bodyKey: "device:status.errorBody",
-      ...statusCardDetails(card),
-    };
-  }
-
-  // An info card the controller minted (a Rescan too soon, a cancelled
-  // recovery) is advice about the state below it, not a state of its own.
-  const hint =
-    input.statusCard?.variant === "info" && input.statusCard.detailsKey
-      ? { detailsKey: input.statusCard.detailsKey }
-      : {};
-
-  if (input.statusCard?.variant === "success" || input.status === "connected") {
-    return {
-      variant: "success",
-      code: input.statusCard?.variant === "success" ? input.statusCard.code : "CONNECTED",
-      titleKey: "device:status.connectedTitle",
-      bodyKey: "device:status.connectedBody",
-      ...hint,
-    };
-  }
-
-  if (input.status === "connecting") {
-    return {
-      variant: "info",
-      code: "CONNECTING",
-      titleKey: "device:status.connectingTitle",
-      bodyKey: "device:status.connectingBody",
-      ...hint,
-    };
-  }
-
-  if (input.status === "scanning") {
-    return {
-      variant: "info",
-      code: "SCANNING",
-      titleKey: "device:status.scanningTitle",
-      bodyKey: "device:status.scanningBody",
-    };
-  }
-
-  if (input.ports && input.ports.length === 0) {
-    return {
-      variant: "info",
-      code: "NO_PORTS",
-      titleKey: "device:status.noPortsTitle",
-      bodyKey: "device:status.noPortsBody",
-      ...hint,
-    };
-  }
-
-  if (input.ports && !input.ports.some((port) => port.isSupported)) {
-    return {
-      variant: "info",
-      code: "NO_SUPPORTED_PORTS",
-      titleKey: "device:status.noSupportedTitle",
-      bodyKey: "device:status.noSupportedBody",
-      ...hint,
-    };
-  }
-
-  return {
-    variant: "info",
-    code: "IDLE",
-    titleKey: "device:status.idleTitle",
-    bodyKey: "device:status.idleBody",
-    ...hint,
-  };
+  return { titleKey: "device:status.errorTitle", bodyKey: "device:status.errorBody", details };
 }

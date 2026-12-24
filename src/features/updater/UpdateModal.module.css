@@ -168,7 +168,7 @@
 
   :global(:root[data-reduced-motion]) :is(.scrim, .card, .incoming, .outgoing) { animation: none; }
   :global(:root[data-reduced-motion]) .card[data-sized][data-swapping],
-  :global(:root[data-reduced-motion]) :is(.fill, .fold, .chevron) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.fill, .fold, .chevron, .summary, .ghost, .primary) { transition: none; }
 
   @media (forced-colors: active) {
     .card { border-color: CanvasText; }

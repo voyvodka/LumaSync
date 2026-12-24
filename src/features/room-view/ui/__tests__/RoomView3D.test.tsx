@@ -1,5 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { type Camera, Mesh, type Object3D, Vector3 } from "three";
+import { useState } from "react";
+import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -10,6 +11,7 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { VIEW_THROW_SHARE } from "../scene/beams";
 import RoomView3D, { __closeParkedRoomViewForTests, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 
 const gl = vi.hoisted(() => ({
@@ -779,7 +781,9 @@ describe("RoomView3D", () => {
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
       const press = (type: string, p: { x: number; y: number }, shiftKey = false) =>
-        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, shiftKey }));
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, shiftKey }));
+        });
       return { onPick, onPickZone, onChangeZone, at, press };
     };
 
@@ -847,6 +851,22 @@ describe("RoomView3D", () => {
       expect(onChangeZone).not.toHaveBeenCalled();
     });
 
+    it("goes back where it was when its new place changes nothing", async () => {
+      const { onChangeZone, at, press } = await open(HELD);
+      const drawn = () => {
+        const nodes: unknown[] = [];
+        builds.scene!.traverseVisible((node) => nodes.push([node.id, ...node.position.toArray(), ...node.scale.toArray()]));
+        return nodes;
+      };
+      const before = drawn();
+      press("pointerdown", at(3, 2));
+      press("pointermove", at(3.5, 2.5));
+      expect(drawn()).not.toEqual(before);
+      press("pointerup", at(3.5, 2.5));
+      expect(onChangeZone).toHaveBeenCalledTimes(1);
+      expect(drawn()).toEqual(before);
+    });
+
     // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("is not carried unless it is itself the selection", async () => {
       const { onChangeZone, at, press } = await open({ active: "a", held: null, others: [] });
@@ -872,10 +892,19 @@ describe("RoomView3D", () => {
     const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.5, depthMeters: 3.5, heightMeters: 2.5 }, furniture: [sofa], tvAnchor: undefined, hueChannels: [] };
 
-    const open = async () => {
+    const open = async (land: (id: string, x: number, z: number) => RoomMapConfig = () => config) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
-      const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
-      render(<RoomView3D config={config} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} />);
+      const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>();
+      // The map as its owner keeps it: a landing that changes nothing hands the same one back.
+      const Owner = () => {
+        const [room, setRoom] = useState(config);
+        onMovePiece.mockImplementation((...landing) => {
+          setRoom(land(...landing));
+          return true;
+        });
+        return <RoomView3D config={room} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} />;
+      };
+      render(<Owner />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
@@ -887,7 +916,9 @@ describe("RoomView3D", () => {
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
       const press = (type: string, p: { x: number; y: number }, altKey = false) =>
-        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey }));
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey }));
+        });
       return { onMovePiece, at, press };
     };
 
@@ -912,6 +943,179 @@ describe("RoomView3D", () => {
       press("pointerup", at(4.97, 1.8, 0.2), true);
       expect(onMovePiece.mock.calls[0]![1]).toBeCloseTo(2.22, 1);
       expect(onMovePiece.mock.calls[0]![1]).toBeLessThan(2.24);
+    });
+
+    /** What the merged meshes hold, a lifted piece's points folded away. */
+    const drawnPoints = () => {
+      const points: number[] = [];
+      builds.scene!.traverse((node) => {
+        if (node instanceof Mesh && node.parent === builds.scene) points.push(...(node.geometry.getAttribute("position").array as Float32Array));
+      });
+      return points;
+    };
+
+    // Carried into a corner it already stands in, it is clamped back to its own place and no new room comes.
+    it("goes back to where it stood when its landing changes nothing, and can be carried again", async () => {
+      const { onMovePiece, at, press } = await open();
+      const before = drawnPoints();
+      const count = builds.scene!.children.length;
+      for (const carry of [1, 2]) {
+        press("pointerdown", at(2.5, 1.8, 0.2));
+        press("pointermove", at(3.5, 1.8, 0.2));
+        expect(drawnPoints()).not.toEqual(before);
+        expect(builds.scene!.getObjectByName("snap-guides")).toBeDefined();
+        press("pointerup", at(4.97, 1.8, 0.2));
+        expect(onMovePiece).toHaveBeenCalledTimes(carry);
+        expect(drawnPoints()).toEqual(before);
+        expect(builds.scene!.children).toHaveLength(count);
+      }
+    });
+
+    it("stays where it was let go until the room is built with it there", async () => {
+      const { at, press } = await open((_, x) => ({ ...config, furniture: [{ ...sofa, x: x + 2.75 - 0.5 }] }));
+      const was = builds.scene!;
+      builds.count = 0;
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect(builds.count).toBe(1);
+      expect(builds.scene).not.toBe(was);
+    });
+  });
+
+  describe("View, which carries nothing", () => {
+    // A room size no other test opens. A Play bar, so there is a throw to draw.
+    const dims = { widthMeters: 5.6, depthMeters: 3.6, heightMeters: 2.5 };
+    const bar = { channelIndex: 0, ...planMetresToHue(3, 2.5, 5.6, 3.6), z: (0.5 / 2.5) * 2 - 1, zOrigin: "bridge" as const, fixture: "playBar" as const };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: undefined, hueChannels: [bar] };
+    const off = { level: 0, ambient: 0, strip: 0, daylight: 0.35, brightness: 0, lamp: 0xffffff, sky: { top: 0, mid: 0 } };
+    const view = (edit: boolean, mood?: typeof off) => (
+      <RoomView3D config={config} label="Room" mood={mood} selectedId={hueChannelObjectId(0)} onPick={() => {}} onFail={() => {}} {...(edit ? { onMovePiece: () => true } : {})} />
+    );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    const pass = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const reopen = (edit: boolean) => {
+      __closeParkedRoomViewForTests();
+      gl.orbits = [];
+      gl.renderers = [];
+      return open(edit);
+    };
+
+    const open = async (edit: boolean) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const rendered = render(view(edit));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      return rendered;
+    };
+    const point = (type: string, x: number, y: number) => {
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      camera.updateMatrixWorld();
+      const p = new Vector3(x - 2.8, 0.5, y - 1.8).project(camera);
+      gl.renderers[0]!.domElement.dispatchEvent(
+        new PointerEvent(type, { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true }),
+      );
+    };
+    /** The cursor over the selected light, then whether dragging it added a carry's frame. */
+    const dragLight = () => {
+      const canvas = gl.renderers[0]!.domElement;
+      const lines = () => builds.scene!.getObjectsByProperty("type", "LineSegments").length;
+      point("pointermove", 3, 2.5);
+      const cursor = canvas.style.cursor;
+      const before = lines();
+      point("pointerdown", 3, 2.5);
+      point("pointermove", 2, 1.5);
+      const carried = lines() > before;
+      point("pointercancel", 2, 1.5);
+      return { cursor, carried };
+    };
+    const throwMaterials = () => {
+      const found: Material[] = [];
+      builds.scene!.traverseVisible((node) => {
+        const material = (node as Mesh).material;
+        if (material && !Array.isArray(material) && material.customProgramCacheKey() === "lm-beam") found.push(material);
+      });
+      return found;
+    };
+    const throwStrength = () => Math.max(0, ...throwMaterials().map((m) => m.opacity));
+    /** Edit's strength for a light at full. */
+    const fullStrength = async () => {
+      const edit = await open(true);
+      const full = throwStrength();
+      edit.unmount();
+      return full;
+    };
+
+    it("does not pick the selected light up, so a drag on it turns the room", async () => {
+      await open(false);
+      expect(dragLight()).toEqual({ cursor: "", carried: false });
+    });
+
+    it("draws the throws faintly, at its share of Edit's strength", async () => {
+      const full = await fullStrength();
+      expect(full).toBeGreaterThan(0);
+      await reopen(false);
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
+    });
+
+    it("shows none for a light that is off, where Edit keeps a pointer", async () => {
+      const looking = await open(false);
+      looking.rerender(view(false, off));
+      await pass(1500);
+      expect(throwStrength()).toBe(0);
+      looking.rerender(view(true, off));
+      looking.unmount();
+      render(view(true, off));
+      await pass(1500);
+      expect(throwStrength()).toBeGreaterThan(0);
+    });
+
+    it("holds nothing when it adopts Edit's parked view, and eases the throws down and up with the switch", async () => {
+      const edit = await open(true);
+      const full = throwStrength();
+      const materials = throwMaterials();
+      expect(dragLight()).toEqual({ cursor: "grab", carried: true });
+      point("pointermove", 3, 2.5);
+      await pass(1500);
+      edit.unmount();
+      builds.count = 0;
+
+      const looking = render(view(false));
+      expect(gl.renderers).toHaveLength(1);
+      expect(gl.renderers[0]!.domElement.style.cursor).toBe("");
+      expect(throwStrength()).toBeCloseTo(full);
+      await pass(450);
+      expect(throwStrength()).toBeLessThan(full * 0.95);
+      expect(throwStrength()).toBeGreaterThan(full * VIEW_THROW_SHARE * 1.05);
+      await pass(1000);
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
+      expect(dragLight()).toEqual({ cursor: "", carried: false });
+      looking.unmount();
+
+      render(view(true));
+      await pass(1500);
+      expect(gl.renderers).toHaveLength(1);
+      expect(throwStrength()).toBeCloseTo(full);
+      expect(throwMaterials()).toEqual(materials);
+      expect(builds.count).toBe(0);
+      expect(dragLight()).toEqual({ cursor: "grab", carried: true });
+    });
+
+    it("jumps to the other face's strength under reduced motion", async () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+      const edit = await open(true);
+      const full = throwStrength();
+      edit.unmount();
+      render(view(false));
+      expect(throwStrength()).toBeCloseTo(full * VIEW_THROW_SHARE);
     });
   });
 

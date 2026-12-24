@@ -4,7 +4,8 @@
     border-right: 1px solid var(--lm-line);
     overflow-y: auto;
   }
-  .list { position: relative; display: grid; }
+  /* `minmax(0, …)`: a long device name is cut in its row instead of widening the rail. */
+  .list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 
   .tint {
     position: absolute;
@@ -14,7 +15,7 @@
   }
   .moving { transition: transform var(--lm-dur-base) var(--lm-ease-out), height var(--lm-dur-base) var(--lm-ease-out); }
 
-  .group { display: grid; }
+  .group { display: grid; grid-template-columns: minmax(0, 1fr); }
   .heading {
     padding: 14px 12px 6px;
     font-size: 11.5px;
@@ -50,6 +51,9 @@
     border-radius: 50%;
     border: 1px solid var(--lm-ink-faint);
   }
+  /* As wide as the dot, so the names under one heading start on one line. */
+  .plus { display: grid; flex: none; place-items: center; width: 6px; }
+  .plus svg { width: 10px; height: 10px; }
   .dotOn { border-color: transparent; background: var(--lm-green); }
 
   /* A device that turns up (a cable plugged in, a bridge found) slides in; one that goes closes. */
@@ -62,7 +66,7 @@
   }
   @keyframes rail-leave { to { opacity: 0; height: 0; } }
 
-  :global(:root[data-reduced-motion]) .moving { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.moving, .item) { transition: none; }
   :global(:root[data-reduced-motion]) .arrive,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
   :global(:root[data-reduced-motion]) .leaving { display: none; }

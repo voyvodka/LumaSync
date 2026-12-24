@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { prefersReducedMotion } from "@/shared/lib/motion";
 import styles from "./PageSwap.module.css";
 
 /** How the new content arrives: from the side a step went, dropping from a list above, or in place. */
@@ -25,7 +26,11 @@ export function PageSwap({ id, way, children, className }: PageSwapProps) {
   const [state, setState] = useState({ id, prev: null as ReactNode, way, n: 0 });
   // What was on screen at the last commit: the content that has to leave when `id` moves on.
   const shownRef = useRef<ReactNode>(children);
-  if (id !== state.id) setState({ id, prev: shownRef.current, way, n: state.n + 1 });
+  if (id !== state.id) {
+    // No animation runs under reduced motion, so no animationend would ever take the old page and
+    // the box's soft edges away.
+    setState({ id, prev: prefersReducedMotion() ? null : shownRef.current, way, n: state.n + 1 });
+  }
   useLayoutEffect(() => {
     shownRef.current = children;
   });

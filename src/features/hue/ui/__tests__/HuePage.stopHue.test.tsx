@@ -30,7 +30,6 @@ function runtime(state: HueRuntimeState, code: HueRuntimeWireStatusCode): HueRun
 function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,
@@ -52,8 +51,6 @@ function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
     status: null,
     runtimeStatus,
     runtimeStatusReadFailure: null,
-    runtimeTargets: [],
-    isRuntimeMutating: false,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -68,8 +65,7 @@ function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
-    startRuntime: noop,
-    retryRuntimeTarget: noop,
+    refreshRuntimeStatus: async () => {},
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),
@@ -92,6 +88,9 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
+        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        lightingOff={false}
+        leftOutReason={null}
       />,
     );
 
@@ -113,6 +112,9 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
+        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        lightingOff={false}
+        leftOutReason={null}
       />,
     );
     expect(screen.queryByRole("button", { name: "hue:actions.stop" })).toBeNull();

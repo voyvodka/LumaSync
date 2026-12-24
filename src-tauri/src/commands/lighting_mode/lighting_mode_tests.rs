@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
-use super::transition::apply_mode_change;
+use super::strip_set::strips_from;
+use super::test_support::{ServesOnce, StillFrame};
+use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
@@ -27,12 +29,13 @@ use crate::commands::hue::state_store::{
     HueRuntimeTriggerSource, StartHueStreamRequest,
 };
 use crate::commands::led_output::{
-    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge,
-    LedOutputError, LedPacketSender,
+    apply_color_correction_rgb, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    LedOutputBridge, LedOutputError, LedPacketSender,
 };
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
-use crate::models::room_map::{RoomDimensions, RoomGeometry, TvAnchorPlacement};
+use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
 
 #[derive(Default)]
 struct FakeLedSender {
@@ -51,27 +54,15 @@ impl LedPacketSender for FakeLedSender {
     fn disconnect_session(&self, _port_name: &str) {}
 }
 
-struct FakeFrameSource {
-    frame: CapturedFrame,
-}
-
-impl AmbilightFrameSource for FakeFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        Ok(Arc::new(self.frame.clone()))
-    }
-}
-
 fn owner_with_fake_sender() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     }
@@ -81,37 +72,19 @@ fn shared_telemetry() -> SharedRuntimeTelemetry {
     SharedRuntimeTelemetry::default()
 }
 
-/// Warms up once, then fails forever — the display-unplugged-mid-stream
-/// shape. The first frame must succeed or `start_ambilight_worker` never
-/// gets past its warm-up retry loop and no worker exists to observe.
-struct FailsAfterFirstFrameSource {
-    frame: CapturedFrame,
-    served: std::sync::atomic::AtomicBool,
-}
-
-impl AmbilightFrameSource for FailsAfterFirstFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        if self.served.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ));
-        }
-        Ok(Arc::new(self.frame.clone()))
-    }
-}
-
+/// A pull source whose display is unplugged mid-stream.
 fn owner_that_fails_after_first_frame() -> LightingRuntimeOwner {
     LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(Arc::new(FakeLedSender::default())),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FailsAfterFirstFrameSource {
-                frame: CapturedFrame::new(
+            Ok(Box::new(ServesOnce::new(
+                CapturedFrame::new(
                     2,
                     2,
                     vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
                 ),
-                served: std::sync::atomic::AtomicBool::new(false),
-            }))
+                || AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+            )))
         }),
         ..Default::default()
     }
@@ -190,17 +163,7 @@ fn hue_only_target_bypasses_usb_gate() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_targets(Some(vec!["hue".to_string()])),
-        false,
-        // device not connected
-        None,
-        None,
-        // no serial port
-        None,
-        // hue_output=None triggers HUE_NOT_READY gate
-        None,
-        None,
-        None,
+        ApplyRequest::unconnected(solid_with_targets(Some(vec!["hue".to_string()]))),
     );
 
     assert_ne!(
@@ -218,15 +181,7 @@ fn usb_target_requires_device_connected() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_targets(Some(vec!["usb".to_string()])),
-        false,
-        // device not connected
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::unconnected(solid_with_targets(Some(vec!["usb".to_string()]))),
     );
 
     assert_eq!(result.status.code, "DEVICE_NOT_CONNECTED");
@@ -237,20 +192,18 @@ fn usb_target_requires_device_connected() {
 #[test]
 fn a_recorded_port_without_a_connection_does_not_arm_serial_output() {
     let mut owner = owner_with_fake_sender();
+    let registry = LocalOutputRegistry::default();
+    registry.set_serial_for_tests("/dev/cu.Bluetooth-Incoming-Port", false, 0);
     let result = apply_mode_change(
         &mut owner,
-        solid_with_targets(Some(vec!["usb".to_string()])),
-        false,
-        Some("/dev/cu.Bluetooth-Incoming-Port"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest {
+            strips: strips_from(&registry, None).unwrap(),
+            ..ApplyRequest::unconnected(solid_with_targets(Some(vec!["usb".to_string()])))
+        },
     );
 
     assert_eq!(result.status.code, "DEVICE_NOT_CONNECTED");
-    assert!(owner.active_ports.is_empty());
+    assert!(owner.strips.held_ports().is_empty());
 }
 
 #[test]
@@ -259,15 +212,7 @@ fn none_targets_preserves_legacy_usb_gate() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_targets(None),
-        false,
-        // device not connected
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::unconnected(solid_with_targets(None)),
     );
 
     assert_eq!(result.status.code, "DEVICE_NOT_CONNECTED");
@@ -279,14 +224,7 @@ fn hue_only_target_returns_hue_not_ready_when_no_hue_output() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        ambilight_with_targets(Some(vec!["hue".to_string()])),
-        false, // device not connected (irrelevant for hue-only)
-        None,
-        None, // wled_sink
-        None, // no hue output -> HUE_NOT_READY
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::unconnected(ambilight_with_targets(Some(vec!["hue".to_string()]))),
     );
 
     assert_eq!(result.status.code, "HUE_NOT_READY");
@@ -382,8 +320,8 @@ fn a_channel_height_does_not_reach_the_scene_stage() {
 /// 4 × 5 × 2.5 m room, 1.2 m TV centred on the TV wall, default mount (1.0 m).
 fn room_geometry(
     placements: Vec<crate::commands::hue::state_store::HueChannelPlacementOverride>,
-) -> RoomGeometry {
-    RoomGeometry {
+) -> RoomSampling {
+    RoomSampling::WithScreen(RoomGeometry {
         dimensions: RoomDimensions {
             width_meters: 4.0,
             depth_meters: 5.0,
@@ -398,7 +336,7 @@ fn room_geometry(
             mount_height_meters: None,
         },
         hue_placements: placements,
-    }
+    })
 }
 
 fn placement(
@@ -479,12 +417,60 @@ fn room_geometry_placements_overlay_the_stream_channels_by_channel_id() {
 #[test]
 fn invalid_room_geometry_falls_back_to_the_legacy_table() {
     let channels = [channel(0, -0.7, 0.4, Some(1.0))];
-    let mut broken = room_geometry(vec![placement(0, 0.5, 0.5, None)]);
+    let whole = room_geometry(vec![placement(0, 0.5, 0.5, None)]);
+    let mut broken = whole.geometry().expect("a TV").clone();
     broken.dimensions.width_meters = 0.0;
+    let broken = RoomSampling::WithScreen(broken);
     let table = super::sampling::hue_sample_table(&channels, Some(&broken));
     let legacy = super::sampling::hue_sample_table(&channels, None);
     assert_eq!(table.sample_points, legacy.sample_points);
     assert_eq!(table.affinity, legacy.affinity);
+}
+
+#[test]
+fn without_a_tv_the_placements_move_the_legacy_table() {
+    let channels = [
+        channel(0, -0.7, 0.4, Some(1.0)),
+        channel(3, 0.1, -0.9, None),
+    ];
+    let table = super::sampling::hue_sample_table(
+        &channels,
+        Some(&RoomSampling::PlacementsOnly(vec![placement(
+            3,
+            0.6,
+            0.8,
+            Some(-1.0),
+        )])),
+    );
+    let there = [
+        channel(0, -0.7, 0.4, Some(1.0)),
+        channel(3, 0.6, 0.8, Some(-1.0)),
+    ];
+    let legacy = super::sampling::hue_sample_table(&there, None);
+    assert_eq!(table.sample_points, vec![(-0.7, 0.4), (0.6, 0.8)]);
+    assert_eq!(table.sample_points, legacy.sample_points);
+    assert_eq!(table.affinity, legacy.affinity);
+}
+
+#[test]
+fn a_room_without_a_tv_stays_off_the_wire() {
+    let mode = LightingModeConfig {
+        room_geometry: Some(RoomSampling::PlacementsOnly(vec![placement(
+            0, 0.1, 0.2, None,
+        )])),
+        ..ambilight_with_payload(AmbilightPayload {
+            brightness: 1.0,
+            ..Default::default()
+        })
+    };
+    let bare = LightingModeConfig {
+        room_geometry: None,
+        ..mode.clone()
+    };
+    assert_eq!(
+        serde_json::to_string(&mode).unwrap(),
+        serde_json::to_string(&bare).unwrap()
+    );
 }
 
 #[test]
@@ -548,17 +534,7 @@ fn a_room_geometry_change_retunes_the_running_worker_in_place() {
         ..Default::default()
     });
     let apply = |owner: &mut LightingRuntimeOwner, mode: LightingModeConfig| {
-        apply_mode_change(
-            owner,
-            mode,
-            true,
-            Some("COM-RG"),
-            None,
-            None,
-            Some(shared_telemetry()),
-            None,
-            None,
-        )
+        apply_mode_change(owner, ApplyRequest::on_port(mode, "COM-RG"))
     };
 
     assert_eq!(
@@ -626,9 +602,9 @@ fn split_frame_owner() -> LightingRuntimeOwner {
                 std::iter::repeat_n(px, w as usize)
             })
             .collect();
-        Ok(Box::new(FakeFrameSource {
-            frame: CapturedFrame::new(w, h, pixels_rgb),
-        }))
+        Ok(Box::new(StillFrame::new(CapturedFrame::new(
+            w, h, pixels_rgb,
+        ))))
     });
     owner
 }
@@ -740,14 +716,10 @@ fn a_mode_re_applied_without_hue_lets_the_hue_sender_exit() {
     let mut apply = |targets: &[&str]| {
         apply_mode_change(
             &mut owner,
-            hue_mode(targets),
-            true,
-            Some("COM-HUE"),
-            None,
-            Some(store.output_live()),
-            Some(shared_telemetry()),
-            None,
-            None,
+            ApplyRequest {
+                hue_output: Some(store.output_live()),
+                ..ApplyRequest::on_port(hue_mode(targets), "COM-HUE")
+            },
         )
         .status
         .code
@@ -802,14 +774,10 @@ fn assert_a_hue_stop_under_a_live_worker_lets_the_sender_exit(targets: &[&str]) 
     });
     let started = apply_mode_change(
         &mut owner,
-        hue_mode(targets),
-        true,
-        Some("COM-HUE"),
-        None,
-        Some(store.output_live()),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(store.output_live()),
+            ..ApplyRequest::on_port(hue_mode(targets), "COM-HUE")
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
     wait_until("the worker never drove the Hue sender", || {
@@ -872,14 +840,10 @@ fn a_worker_without_a_hue_target_never_uses_a_live_hue_stream() {
 
     let started = apply_mode_change(
         &mut owner,
-        hue_mode(&["usb"]),
-        true,
-        Some("COM-HUE"),
-        None,
-        hue,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: hue,
+            ..ApplyRequest::on_port(hue_mode(&["usb"]), "COM-HUE")
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
     std::thread::sleep(Duration::from_millis(300));
@@ -1038,6 +1002,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
         store_active_stream_context(&mut owner, &request, channels, spawned);
         let _enter = rt.0.as_ref().expect("runtime").enter();
         spawn_reconnect_monitor_with(
+            owner.sessions,
             signal,
             Some(token),
             Arc::clone(&runtime),
@@ -1052,14 +1017,10 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     });
     let started = apply_mode_change(
         &mut owner,
-        hue_mode(&["hue"]),
-        false,
-        None,
-        None,
-        Some(store.output_live()),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: Some(store.output_live()),
+            ..ApplyRequest::unconnected(hue_mode(&["hue"]))
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
     let first = session(0);
@@ -1108,6 +1069,21 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
 
 #[test]
 fn a_live_room_geometry_update_reaches_hue_sampling() {
+    // By height, as the TV's mount reads it.
+    a_live_move_crosses_the_picture(|up| room_geometry(vec![placement(0, 0.0, 1.0, Some(up))]));
+}
+
+/// A light dragged where the map has no TV.
+#[test]
+fn a_live_move_in_a_room_without_a_tv_reaches_hue_sampling() {
+    // By depth, as the legacy table reads it; at the far wall a light takes the ambience alone.
+    a_live_move_crosses_the_picture(|up| {
+        RoomSampling::PlacementsOnly(vec![placement(0, 0.0, up * 0.4, None)])
+    });
+}
+
+/// `room(-1.0)` puts the one light on the bottom row, `room(1.0)` on the top one.
+fn a_live_move_crosses_the_picture(room: impl Fn(f32) -> RoomSampling) {
     let _guard = acquire_worker_test_guard();
     let mut owner = split_frame_owner();
     let (color_sender, rx) = HueColorSender::with_mailbox(1);
@@ -1123,20 +1099,16 @@ fn a_live_room_geometry_update_reaches_hue_sampling() {
             ..Default::default()
         }),
         targets: Some(vec!["hue".to_string()]),
-        room_geometry: Some(room_geometry(vec![placement(0, 0.0, 1.0, Some(z))])),
+        room_geometry: Some(room(z)),
         ..LightingModeConfig::default()
     };
     let apply = |owner: &mut LightingRuntimeOwner, mode: LightingModeConfig| {
         apply_mode_change(
             owner,
-            mode,
-            false,
-            None,
-            None,
-            hue.clone(),
-            Some(shared_telemetry()),
-            None,
-            None,
+            ApplyRequest {
+                hue_output: hue.clone(),
+                ..ApplyRequest::unconnected(mode)
+            },
         )
     };
     // Blue-dominant vs red-dominant: the scene stage mixes in some ambience,
@@ -1160,7 +1132,7 @@ fn a_live_room_geometry_update_reaches_hue_sampling() {
     );
     assert!(
         wait_for(false),
-        "a floor-level light must sample the bottom (blue) half"
+        "the light must start on the bottom (blue) half"
     );
 
     assert_eq!(
@@ -1182,20 +1154,130 @@ fn solid_hue_only_reports_applied_when_the_color_reaches_the_sender() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        live(hue_context_with_channels(2)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: live(hue_context_with_channels(2)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 }
 
-/// Regression: an empty-channel Hue context made `apply_hue_color_with_context`
+/// The next stream the Hue runtime publishes into `slot`, and what it is sent.
+fn next_stream(
+    slot: &HueOutputLive,
+) -> std::sync::mpsc::Receiver<crate::commands::hue::frame::HueColorUpdate> {
+    let (color_sender, frames) = HueColorSender::recording(1);
+    slot.publish(None);
+    slot.publish(Some(HueActiveOutputContext {
+        channels: vec![channel(0, 0.0, 1.0, None)],
+        color_sender,
+    }));
+    frames
+}
+
+/// Under the default colour correction, which these modes carry.
+fn as_hue_gets(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
+    apply_color_correction_rgb((r, g, b), &ColorCorrectionConfig::default())
+}
+
+/// Solid is sent once, and no worker follows the stream for it: a reconnected
+/// session was handed nothing and streamed black.
+#[test]
+fn a_solid_colour_follows_hue_into_the_next_stream() {
+    let slot = HueOutputLive::holding(hue_context_with_channels(1));
+    let mut owner = owner_with_fake_sender();
+    let applied = apply_mode_change(
+        &mut owner,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
+    );
+    assert_eq!(applied.status.code, "SOLID_MODE_APPLIED");
+
+    let frames = next_stream(&slot);
+
+    let first = frames.try_recv().expect("the new stream was sent nothing");
+    assert_eq!(first.rgb8(), vec![as_hue_gets(200, 10, 40)]);
+}
+
+/// A drag while the stream is down reaches no sender; the next stream must
+/// come up in the colour the drag ended on, not the one before it.
+#[test]
+fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
+    use super::tuning::{Accepting, LightingTuning, RetuneOutcome, TuningCell};
+    use tauri::async_runtime::block_on;
+
+    let slot = HueOutputLive::holding(hue_context_with_channels(1));
+    let mut owner = owner_with_fake_sender();
+    let _ = apply_mode_change(
+        &mut owner,
+        ApplyRequest {
+            hue_output: Some(Arc::clone(&slot)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
+    );
+    let tuning = TuningCell::default();
+    let accepting = Accepting::Solid {
+        usb: None,
+        hue: Some(Arc::clone(&slot)),
+        hue_correction: ColorCorrectionConfig::default(),
+    };
+    block_on(tuning.commit(Some(accepting), 0, true));
+
+    slot.publish(None);
+    let outcome = block_on(tuning.retune(LightingTuning {
+        solid: Some(SolidColorPayload {
+            r: 0,
+            g: 90,
+            b: 255,
+            brightness: 0.25,
+            kelvin: None,
+        }),
+        ..LightingTuning::default()
+    }));
+    assert!(matches!(outcome, RetuneOutcome::Applied));
+    let frames = next_stream(&slot);
+
+    let first = frames.try_recv().expect("the new stream was sent nothing");
+    assert_eq!(first.rgb8(), vec![as_hue_gets(0, 90, 255)]);
+    assert_eq!(first.brightness, 0.25);
+}
+
+/// Once Solid is over, a stream that comes up later is not painted its colour.
+/// Off hands the mode change no Hue slot at all, as `stop_lighting` does.
+#[test]
+fn a_solid_colour_does_not_outlive_the_mode() {
+    let off = LightingModeConfig::default();
+    let solid_on_usb = LightingModeConfig {
+        targets: Some(vec!["usb".to_string()]),
+        ..solid_hue_only()
+    };
+    for (next, names_the_slot) in [(off, false), (solid_on_usb, true)] {
+        let slot = HueOutputLive::holding(hue_context_with_channels(1));
+        let mut owner = owner_with_fake_sender();
+        for (mode, hue) in [
+            (solid_hue_only(), Some(Arc::clone(&slot))),
+            (next.clone(), names_the_slot.then(|| Arc::clone(&slot))),
+        ] {
+            let _ = apply_mode_change(
+                &mut owner,
+                ApplyRequest {
+                    hue_output: hue,
+                    ..ApplyRequest::on_port(mode, "COM-SOLID")
+                },
+            );
+        }
+        assert_eq!(owner.active_mode.targets, next.targets);
+
+        let frames = next_stream(&slot);
+
+        assert!(frames.try_recv().is_err(), "{:?} replayed Solid", next.kind);
+    }
+}
+
+/// Regression: an empty-channel Hue context made the solid send
 /// return `HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS`, which was discarded with
 /// `let _ =` while the command still reported `SOLID_MODE_APPLIED` — a
 /// success status for a mode where no packet reached any sink.
@@ -1204,14 +1286,10 @@ fn solid_hue_only_reports_skipped_when_no_lights_resolve() {
     let mut owner = owner_with_fake_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_hue_only(),
-        false,
-        None,
-        None,
-        live(hue_context_with_channels(0)),
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            hue_output: live(hue_context_with_channels(0)),
+            ..ApplyRequest::unconnected(solid_hue_only())
+        },
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_HUE_OUTPUT_SKIPPED");
@@ -1261,17 +1339,16 @@ fn a_worker_failing_mid_stream_reaches_telemetry() {
 
     let started = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 1.0,
-            ..Default::default()
-        }),
-        true,
-        Some("COM-MIDFAIL"),
-        None,
-        None,
-        Some(Arc::clone(&telemetry)),
-        None,
-        None,
+        ApplyRequest {
+            telemetry: Arc::clone(&telemetry),
+            ..ApplyRequest::on_port(
+                ambilight_with_payload(AmbilightPayload {
+                    brightness: 1.0,
+                    ..Default::default()
+                }),
+                "COM-MIDFAIL",
+            )
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
 
@@ -1321,20 +1398,18 @@ fn a_running_test_retunes_in_place_instead_of_rebuilding() {
     let _guard = acquire_worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
-    owner.preview.pending_test_pattern = Some(test_config(guide(), TestPatternSpeed::Slow, 1.78));
     let started = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 0.5,
-            ..Default::default()
-        }),
-        true,
-        Some("COM-R15"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(test_config(guide(), TestPatternSpeed::Slow, 1.78)),
+            ..ApplyRequest::on_port(
+                ambilight_with_payload(AmbilightPayload {
+                    brightness: 0.5,
+                    ..Default::default()
+                }),
+                "COM-R15",
+            )
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
     let slot = owner
@@ -1343,24 +1418,22 @@ fn a_running_test_retunes_in_place_instead_of_rebuilding() {
         .clone()
         .expect("a synthetic worker must publish its live cell");
 
-    owner.preview.pending_test_pattern = Some(test_config(
-        TestPatternKind::Solid { r: 1, g: 2, b: 3 },
-        TestPatternSpeed::Fast,
-        1.78,
-    ));
     let retuned = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 0.5,
-            ..Default::default()
-        }),
-        true,
-        Some("COM-R15"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(test_config(
+                TestPatternKind::Solid { r: 1, g: 2, b: 3 },
+                TestPatternSpeed::Fast,
+                1.78,
+            )),
+            ..ApplyRequest::on_port(
+                ambilight_with_payload(AmbilightPayload {
+                    brightness: 0.5,
+                    ..Default::default()
+                }),
+                "COM-R15",
+            )
+        },
     );
     assert_eq!(
         retuned.status.code, "AMBILIGHT_MODE_UPDATED",
@@ -1389,35 +1462,25 @@ fn a_display_aspect_change_still_rebuilds_the_source() {
     let _guard = acquire_worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
-    owner.preview.pending_test_pattern = Some(test_config(guide(), TestPatternSpeed::Slow, 1.78));
     let payload = ambilight_with_payload(AmbilightPayload {
         brightness: 0.5,
         ..Default::default()
     });
     let started = apply_mode_change(
         &mut owner,
-        payload.clone(),
-        true,
-        Some("COM-R15B"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(test_config(guide(), TestPatternSpeed::Slow, 1.78)),
+            ..ApplyRequest::on_port(payload.clone(), "COM-R15B")
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
 
-    owner.preview.pending_test_pattern = Some(test_config(guide(), TestPatternSpeed::Slow, 1.6));
     let after = apply_mode_change(
         &mut owner,
-        payload,
-        true,
-        Some("COM-R15B"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(test_config(guide(), TestPatternSpeed::Slow, 1.6)),
+            ..ApplyRequest::on_port(payload, "COM-R15B")
+        },
     );
     assert_eq!(after.status.code, "AMBILIGHT_MODE_STARTED");
 
@@ -1439,29 +1502,17 @@ fn starting_a_test_over_live_ambilight_rebuilds() {
     });
     let live = apply_mode_change(
         &mut owner,
-        payload.clone(),
-        true,
-        Some("COM-R15C"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(payload.clone(), "COM-R15C"),
     );
     assert_eq!(live.status.code, "AMBILIGHT_MODE_STARTED");
     assert!(owner.preview.pattern_live.is_none());
 
-    owner.preview.pending_test_pattern = Some(test_config(guide(), TestPatternSpeed::Slow, 1.78));
     let to_test = apply_mode_change(
         &mut owner,
-        payload,
-        true,
-        Some("COM-R15C"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest {
+            test_pattern: Some(test_config(guide(), TestPatternSpeed::Slow, 1.78)),
+            ..ApplyRequest::on_port(payload, "COM-R15C")
+        },
     );
     assert_eq!(to_test.status.code, "AMBILIGHT_MODE_STARTED");
     assert!(owner.preview.pattern_live.is_some());
@@ -1485,32 +1536,13 @@ fn fast_path_guard_restarts_the_worker_on_a_chip_type_change() {
         ..Default::default()
     });
     start.chip_type = Some(LedChipType::Ws2812bGrb);
-    let brought_up = apply_mode_change(
-        &mut owner,
-        start.clone(),
-        true,
-        Some("COM-CHIP"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
-    );
+    let brought_up =
+        apply_mode_change(&mut owner, ApplyRequest::on_port(start.clone(), "COM-CHIP"));
     assert_eq!(brought_up.status.code, "AMBILIGHT_MODE_STARTED");
 
     let mut swapped = start.clone();
     swapped.chip_type = Some(LedChipType::Sk6812Rgbw);
-    let after = apply_mode_change(
-        &mut owner,
-        swapped,
-        true,
-        Some("COM-CHIP"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
-    );
+    let after = apply_mode_change(&mut owner, ApplyRequest::on_port(swapped, "COM-CHIP"));
     assert_eq!(
         after.status.code, "AMBILIGHT_MODE_STARTED",
         "a chip-type change must rebuild the encoder, not retune atomics",
@@ -1519,22 +1551,18 @@ fn fast_path_guard_restarts_the_worker_on_a_chip_type_change() {
     // …while an unchanged chip still takes the cheap path.
     let retune = apply_mode_change(
         &mut owner,
-        {
-            let mut same = start.clone();
-            same.chip_type = Some(LedChipType::Sk6812Rgbw);
-            same.ambilight = Some(AmbilightPayload {
-                brightness: 0.3,
-                ..Default::default()
-            });
-            same
-        },
-        true,
-        Some("COM-CHIP"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            {
+                let mut same = start.clone();
+                same.chip_type = Some(LedChipType::Sk6812Rgbw);
+                same.ambilight = Some(AmbilightPayload {
+                    brightness: 0.3,
+                    ..Default::default()
+                });
+                same
+            },
+            "COM-CHIP",
+        ),
     );
     assert_eq!(retune.status.code, "AMBILIGHT_MODE_UPDATED");
 
@@ -1551,18 +1579,14 @@ fn fast_path_preserves_saturation_when_payload_omits_it() {
     // First call: bring up ambilight with explicit saturation = 1.5
     let bring_up = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 0.8,
-            saturation: Some(1.5),
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP1"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 0.8,
+                saturation: Some(1.5),
+                ..Default::default()
+            }),
+            "COM-FP1",
+        ),
     );
     assert_eq!(bring_up.status.code, "AMBILIGHT_MODE_STARTED");
     let live_after_start = owner
@@ -1576,18 +1600,14 @@ fn fast_path_preserves_saturation_when_payload_omits_it() {
     // Must hit the fast path and KEEP the running 1.5 saturation.
     let tweak = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 0.42,
-            saturation: None,
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP1"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 0.42,
+                saturation: None,
+                ..Default::default()
+            }),
+            "COM-FP1",
+        ),
     );
     assert_eq!(
         tweak.status.code, "AMBILIGHT_MODE_UPDATED",
@@ -1616,35 +1636,27 @@ fn fast_path_preserves_smoothing_alpha_when_payload_omits_it() {
 
     let bring_up = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 1.0,
-            smoothing_alpha: Some(0.20),
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP2"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 1.0,
+                smoothing_alpha: Some(0.20),
+                ..Default::default()
+            }),
+            "COM-FP2",
+        ),
     );
     assert_eq!(bring_up.status.code, "AMBILIGHT_MODE_STARTED");
 
     let tweak = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 0.5,
-            smoothing_alpha: None,
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP2"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 0.5,
+                smoothing_alpha: None,
+                ..Default::default()
+            }),
+            "COM-FP2",
+        ),
     );
     assert_eq!(tweak.status.code, "AMBILIGHT_MODE_UPDATED");
     let live = owner.ambilight_live.as_ref().expect("live present");
@@ -1669,34 +1681,26 @@ fn fast_path_explicit_saturation_overrides_running_atomic() {
 
     let _ = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 1.0,
-            saturation: Some(1.0),
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP3"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 1.0,
+                saturation: Some(1.0),
+                ..Default::default()
+            }),
+            "COM-FP3",
+        ),
     );
 
     let tweak = apply_mode_change(
         &mut owner,
-        ambilight_with_payload(AmbilightPayload {
-            brightness: 1.0,
-            saturation: Some(1.8),
-            ..Default::default()
-        }),
-        true,
-        Some("COM-FP3"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(
+            ambilight_with_payload(AmbilightPayload {
+                brightness: 1.0,
+                saturation: Some(1.8),
+                ..Default::default()
+            }),
+            "COM-FP3",
+        ),
     );
     assert_eq!(tweak.status.code, "AMBILIGHT_MODE_UPDATED");
     let live = owner.ambilight_live.as_ref().expect("live present");
@@ -1729,13 +1733,11 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     let owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
         frame_source_factory: Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-            Ok(Box::new(FakeFrameSource {
-                frame: CapturedFrame::new(
-                    2,
-                    2,
-                    vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
-                ),
-            }))
+            Ok(Box::new(StillFrame::new(CapturedFrame::new(
+                2,
+                2,
+                vec![[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]],
+            ))))
         }),
         ..Default::default()
     };
@@ -1804,14 +1806,7 @@ fn solid_mode_with_59_led_calibration_emits_full_strip_packet() {
     let (mut owner, recorder) = owner_with_recording_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_calibration(59),
-        true,
-        Some("COM-FULL"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on_port(solid_with_calibration(59), "COM-FULL"),
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
@@ -1867,14 +1862,10 @@ fn solid_mode_without_calibration_falls_back_to_single_led_legacy_frame() {
     let (mut owner, recorder) = owner_with_recording_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_targets(Some(vec!["usb".to_string()])),
-        true,
-        Some("COM-LEGACY"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on_port(
+            solid_with_targets(Some(vec!["usb".to_string()])),
+            "COM-LEGACY",
+        ),
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
@@ -1893,14 +1884,7 @@ fn solid_mode_with_30_led_calibration_emits_96_byte_packet() {
     let (mut owner, recorder) = owner_with_recording_sender();
     let result = apply_mode_change(
         &mut owner,
-        solid_with_calibration(30),
-        true,
-        Some("COM-30"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on_port(solid_with_calibration(30), "COM-30"),
     );
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 
@@ -1921,14 +1905,7 @@ fn solid_mode_packet_xor_checksum_is_valid() {
     let (mut owner, recorder) = owner_with_recording_sender();
     let _ = apply_mode_change(
         &mut owner,
-        solid_with_calibration(59),
-        true,
-        Some("COM-XOR"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on_port(solid_with_calibration(59), "COM-XOR"),
     );
 
     let writes = recorder.writes.lock().expect("writes lock poisoned");
@@ -1979,14 +1956,7 @@ fn unstamped_ambilight_click_keeps_a_running_sk6812_worker_on_rgbw() {
     running.chip_type = Some(LedChipType::Sk6812Rgbw);
     let up = apply_mode_change(
         &mut owner,
-        running.clone(),
-        true,
-        Some("COM-RGBW"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
+        ApplyRequest::on_port(running.clone(), "COM-RGBW"),
     );
     assert_eq!(up.status.code, "AMBILIGHT_MODE_STARTED");
 
@@ -1995,17 +1965,7 @@ fn unstamped_ambilight_click_keeps_a_running_sk6812_worker_on_rgbw() {
     popup_click.firmware_profile = None;
     popup_click.color_correction = None;
     let hydrated = hydrated_like_set_lighting_mode(popup_click, SK6812_SHELL_STATE);
-    let after = apply_mode_change(
-        &mut owner,
-        hydrated,
-        true,
-        Some("COM-RGBW"),
-        None,
-        None,
-        Some(shared_telemetry()),
-        None,
-        None,
-    );
+    let after = apply_mode_change(&mut owner, ApplyRequest::on_port(hydrated, "COM-RGBW"));
 
     assert_eq!(
         after.status.code, "AMBILIGHT_MODE_UPDATED",
@@ -2033,17 +1993,7 @@ fn solid_on_sk6812_writes_four_byte_rgbw_pixels() {
     });
     let hydrated = hydrated_like_set_lighting_mode(solid, SK6812_SHELL_STATE);
 
-    let result = apply_mode_change(
-        &mut owner,
-        hydrated,
-        true,
-        Some("COM-RGBW"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(hydrated, "COM-RGBW"));
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 
     let writes = recorder.writes.lock().expect("writes lock poisoned");
@@ -2078,14 +2028,7 @@ fn solid_reports_its_own_serial_write_failure() {
 
     let result = apply_mode_change(
         &mut owner,
-        solid_with_calibration(10),
-        true,
-        Some("COM-REFUSING"),
-        None,
-        None,
-        None,
-        None,
-        None,
+        ApplyRequest::on_port(solid_with_calibration(10), "COM-REFUSING"),
     );
 
     assert_eq!(result.status.code, "SOLID_MODE_APPLY_FAILED");
@@ -2116,17 +2059,7 @@ fn solid_on_the_default_setup_applies_the_user_gamma() {
             gamma_b: gamma,
             ..ColorCorrectionConfig::default()
         });
-        let result = apply_mode_change(
-            &mut owner,
-            solid,
-            true,
-            Some("COM-GAMMA"),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let result = apply_mode_change(&mut owner, ApplyRequest::on_port(solid, "COM-GAMMA"));
         assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
         let writes = recorder.writes.lock().expect("writes lock poisoned");
         writes[0].1.clone()
@@ -2148,17 +2081,7 @@ fn solid_on_sk6812_under_adalight_keeps_the_adalight_frame() {
     solid.chip_type = Some(LedChipType::Sk6812Rgbw);
     solid.firmware_profile = Some(FirmwareProfile::Adalight);
 
-    let result = apply_mode_change(
-        &mut owner,
-        solid,
-        true,
-        Some("COM-ADA"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(solid, "COM-ADA"));
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
 
     let writes = recorder.writes.lock().expect("writes lock poisoned");
@@ -2184,6 +2107,7 @@ fn restored_after_test(prior: LightingModeConfig, shell_state: String) -> Lighti
     let mut restore = super::led_test_pattern::restore_mode_after_test(
         Some(prior),
         &super::tuning::StoredTuning::default(),
+        &super::strip_set::StripSet::default(),
         &load,
     );
     super::hydrate::hydrate_mode_payload(&mut restore, &load);
@@ -2202,17 +2126,7 @@ fn stopping_a_test_restores_the_chip_type_saved_during_it() {
     let restored = restored_after_test(prior, SK6812_SHELL_STATE.to_string());
     assert_eq!(restored.chip_type, Some(LedChipType::Sk6812Rgbw));
 
-    let result = apply_mode_change(
-        &mut owner,
-        restored,
-        true,
-        Some("COM-RGBW"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(restored, "COM-RGBW"));
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     assert_eq!(owner.active_mode.chip_type, Some(LedChipType::Sk6812Rgbw));
     let writes = recorder.writes.lock().expect("writes lock poisoned");
@@ -2233,17 +2147,7 @@ fn stopping_a_test_restores_the_calibration_saved_during_it() {
     .to_string();
 
     let restored = restored_after_test(prior, shell_state);
-    let result = apply_mode_change(
-        &mut owner,
-        restored,
-        true,
-        Some("COM-CAL"),
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
+    let result = apply_mode_change(&mut owner, ApplyRequest::on_port(restored, "COM-CAL"));
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     let writes = recorder.writes.lock().expect("writes lock poisoned");
     let (_, packet) = &writes[0];
@@ -2362,7 +2266,6 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
 
     let session = app.state::<PreviewSessionState>();
     let mut owner = owner_with_fake_sender();
-    owner.preview.preview_gate = Some(session.twin_open());
     let mode = LightingModeConfig {
         kind: LightingModeKind::Ambilight,
         ambilight: Some(AmbilightPayload {
@@ -2375,14 +2278,12 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
     };
     let started = apply_mode_change(
         &mut owner,
-        mode,
-        true,
-        Some("COM-TWIN"),
-        None,
-        live(hue_context_with_channels(2)),
-        Some(shared_telemetry()),
-        Some(sink),
-        None,
+        ApplyRequest {
+            hue_output: live(hue_context_with_channels(2)),
+            twin_sink: Some(sink),
+            preview_gate: Some(session.twin_open()),
+            ..ApplyRequest::on_port(mode, "COM-TWIN")
+        },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
 

@@ -32,7 +32,6 @@ export function onboarding(code: HueOnboardingStatus["code"]): HueOnboardingStat
 export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,
@@ -54,8 +53,6 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     status: null,
     runtimeStatus: null,
     runtimeStatusReadFailure: null,
-    runtimeTargets: [],
-    isRuntimeMutating: false,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -70,8 +67,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
-    startRuntime: noop,
-    retryRuntimeTarget: noop,
+    refreshRuntimeStatus: async () => {},
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),
@@ -91,6 +87,9 @@ export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePagePr
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
       {...props}
     />,
   );

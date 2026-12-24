@@ -159,6 +159,52 @@ fn a_stale_replace_is_refused_and_writes_nothing() {
     );
 }
 
+/// The write waits for the store's lock and then for the disk. On an async
+/// worker either wait stalls every other command on that worker, so while a
+/// write is stuck the task that sent it must still be able to run others.
+#[test]
+fn a_stuck_write_does_not_hold_its_async_worker() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::Manager;
+
+    let app = app();
+    let (locked, is_locked) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let holder = app.handle().clone();
+    let holding = std::thread::spawn(move || {
+        let mut released_in_time = false;
+        holder
+            .state::<crate::commands::shell_state::ShellStateStore>()
+            .update(
+                None,
+                |_| {
+                    locked.send(()).expect("the test waits for the lock");
+                    released_in_time = released.recv_timeout(Duration::from_secs(3)).is_ok();
+                    false
+                },
+                |_, _| {},
+            )
+            .expect("nothing is written");
+        released_in_time
+    });
+    is_locked.recv().expect("the lock is held");
+
+    let patch = serde_json::from_value(json!({ "set": { "language": "tr" } })).expect("a patch");
+    let (written, ()) = tauri::async_runtime::block_on(async {
+        tokio::join!(
+            crate::commands::shell_state::patch_shell_state(app.handle().clone(), patch),
+            async { release.send(()).unwrap_or_default() }
+        )
+    });
+
+    assert!(
+        holding.join().expect("the holder ends"),
+        "the patch blocked the worker the release had to run on"
+    );
+    assert_eq!(written.expect("the patch lands").revision, 1);
+}
+
 /// The ACL, not the handler, is what stops these: the twin reads settings and
 /// never writes them, and only the main window runs the migration write-back.
 #[test]

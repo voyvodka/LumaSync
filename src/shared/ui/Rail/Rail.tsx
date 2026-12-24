@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { IconPlus } from "../icons";
 import { useLeavingItems, type ListRow } from "../Reveal/useLeavingItems";
 import styles from "./Rail.module.css";
 
@@ -13,6 +14,8 @@ export interface RailItem<Id extends string> {
   dot?: { tone: "on" | "off"; label: string };
   /** Something there to add rather than something already here: drawn faint. */
   ghost?: boolean;
+  /** The row is the act of adding, not a thing: a plus stands where the dot goes. */
+  plus?: boolean;
   testId: string;
 }
 
@@ -135,6 +138,11 @@ function RailButton<Id extends string>({
       data-testid={item.testId}
     >
       {item.dot && <span className={cx(styles.dot, item.dot.tone === "on" && styles.dotOn)} aria-hidden="true" />}
+      {item.plus && (
+        <span className={styles.plus} aria-hidden="true">
+          <IconPlus />
+        </span>
+      )}
       <span className={styles.label}>{item.label}</span>
       {item.dot && <span className="sr-only">, {item.dot.label}</span>}
     </button>

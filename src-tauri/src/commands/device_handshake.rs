@@ -153,6 +153,9 @@ pub enum HandshakeError {
     /// The layout nibble is unknown, or names RGBW under Adalight framing,
     /// which has no four-byte pixel.
     UnknownPixelLayout,
+    /// The port itself failed under the round-trip, as it does when the board
+    /// is unplugged: what was being done, and the OS error.
+    Io(String),
 }
 
 impl HandshakeError {
@@ -166,6 +169,7 @@ impl HandshakeError {
             | Self::UnknownProfile
             | Self::UnknownPixelLayout => "SERIAL_HEALTH_PROTOCOL_ERROR",
             Self::TooShort => "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
+            Self::Io(_) => "SERIAL_HEALTH_IO_ERROR",
         }
     }
 }
@@ -441,7 +445,7 @@ pub fn perform_handshake<T: SerialRoundTrip + ?Sized>(
     let ping = encode_handshake_ping();
 
     port.write_all(&ping)
-        .map_err(|_| HandshakeError::TooShort)?;
+        .map_err(|error| HandshakeError::Io(format!("could not send the PING: {error}")))?;
 
     let start = Instant::now();
     let deadline = start + timeout;
@@ -476,7 +480,7 @@ pub fn perform_handshake<T: SerialRoundTrip + ?Sized>(
         }
         let n = port
             .read_with_timeout(&mut chunk, deadline - now)
-            .map_err(|_| HandshakeError::TooShort)?;
+            .map_err(|error| HandshakeError::Io(format!("could not read the reply: {error}")))?;
         reader.extend(&chunk[..n]);
     }
 }
@@ -485,9 +489,8 @@ pub fn perform_handshake<T: SerialRoundTrip + ?Sized>(
 // probe_firmware — the connect-time PING
 // ---------------------------------------------------------------------------
 
-/// What a PING on connect found. Only `Answered` carries information; the other
-/// two mean "unknown firmware" and must leave connect exactly as it was before
-/// the probe existed.
+/// What a PING on connect found. `Silent` and `Garbled` mean "unknown firmware"
+/// and must leave connect exactly as it was before the probe existed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FirmwareProbe {
     Answered(HandshakePongResponse),
@@ -496,6 +499,8 @@ pub enum FirmwareProbe {
     Silent,
     /// Bytes came back, but no valid PONG among them.
     Garbled(HandshakeError),
+    /// The port failed under the probe, so nothing is known about the firmware.
+    PortFailed(String),
 }
 
 pub fn probe_firmware<T: SerialRoundTrip + ?Sized>(
@@ -505,6 +510,7 @@ pub fn probe_firmware<T: SerialRoundTrip + ?Sized>(
     match perform_handshake(port, timeout) {
         Ok((response, _)) => FirmwareProbe::Answered(response),
         Err(HandshakeError::TooShort) => FirmwareProbe::Silent,
+        Err(HandshakeError::Io(reason)) => FirmwareProbe::PortFailed(reason),
         Err(error) => FirmwareProbe::Garbled(error),
     }
 }
@@ -784,6 +790,49 @@ mod tests {
         let err = perform_handshake(&mut port, Duration::from_millis(100))
             .expect_err("silent port should fail");
         assert_eq!(err, HandshakeError::TooShort);
+    }
+
+    /// A board pulled out: the write or the read fails with what the OS said.
+    struct UnpluggedPort {
+        write_fails: bool,
+    }
+
+    impl SerialRoundTrip for UnpluggedPort {
+        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            if self.write_fails {
+                return Err(std::io::Error::other("device not configured"));
+            }
+            Ok(())
+        }
+
+        fn read_with_timeout(&mut self, _: &mut [u8], _: Duration) -> std::io::Result<usize> {
+            Err(std::io::Error::other("device not configured"))
+        }
+    }
+
+    #[test]
+    fn a_port_that_fails_keeps_its_reason_and_is_not_a_silent_firmware() {
+        for write_fails in [true, false] {
+            let err = perform_handshake(
+                &mut UnpluggedPort { write_fails },
+                Duration::from_millis(100),
+            )
+            .expect_err("a failing port must not succeed");
+            assert!(
+                matches!(&err, HandshakeError::Io(reason) if reason.contains("device not configured")),
+                "got {err:?}"
+            );
+            assert_eq!(err.as_status_code(), "SERIAL_HEALTH_IO_ERROR");
+
+            let probe = probe_firmware(
+                &mut UnpluggedPort { write_fails },
+                Duration::from_millis(100),
+            );
+            assert!(
+                matches!(&probe, FirmwareProbe::PortFailed(reason) if reason.contains("device not configured")),
+                "got {probe:?}"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------

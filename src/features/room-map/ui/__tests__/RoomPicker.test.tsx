@@ -31,9 +31,10 @@ function renderPicker(patch: Partial<RoomPickerProps> = {}) {
     onFromTemplate: vi.fn<() => void>(),
     ...patch,
   };
-  render(<RoomPicker {...props} />);
+  const { rerender } = render(<RoomPicker {...props} />);
+  const update = (next: Partial<RoomPickerProps>) => rerender(<RoomPicker {...props} {...next} />);
   const openList = () => act(() => fireEvent.click(screen.getByTestId("room-picker")));
-  return { props, openList };
+  return { props, openList, update };
 }
 
 describe("RoomPicker", () => {
@@ -95,6 +96,16 @@ describe("RoomPicker", () => {
     expect(props.onDelete).not.toHaveBeenCalled();
     fireEvent.click(remove);
     expect(props.onDelete).toHaveBeenCalledWith("b");
+  });
+
+  it("closes a deleted room's row where it stood, out of reach, then drops it", () => {
+    vi.useFakeTimers();
+    const { openList, update } = renderPicker();
+    openList();
+    update({ rooms: ROOMS.slice(0, 1) });
+    expect(screen.getByTestId("room-row-b").closest("[inert]")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.queryByTestId("room-row-b")).toBeNull();
   });
 
   it("disarms a delete left alone", () => {

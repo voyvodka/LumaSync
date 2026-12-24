@@ -76,6 +76,7 @@ export interface ZoneLight {
   zoneId: string;
   rel: { x: number; y: number; z: number };
   half: readonly [number, number, number];
+  angle?: number;
   /** From the zone point to the box's middle: a fixture's lit part is not where it is stored. */
   offset: { x: number; y: number; z: number };
 }
@@ -218,6 +219,7 @@ export function buildZoneBoxes(
       new LineBasicMaterial({ ...ghostTint, color: LIGHT_GHOST, opacity: 0.9 }),
     );
     box.name = "zone-light";
+    box.rotation.y = -(light.angle ?? 0);
     box.visible = false;
     group.add(box);
     return { light, box };

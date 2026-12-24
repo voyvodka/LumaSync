@@ -64,6 +64,26 @@ describe("RoomMapCanvas — the toolbar fade", () => {
   });
 });
 
+describe("RoomMapCanvas — the TV wall's name", () => {
+  // At the left end the status pill of a strip that starts there covered it.
+  it("ends at the wall's right end", () => {
+    const view = render(
+      <RoomMapCanvas
+        config={DEFAULT_ROOM_MAP}
+        pxPerMeter={100}
+        canvasSize={{ w: 800, h: 500 }}
+        showGrid={false}
+        gridStrokeWidth={1}
+        selectedId={null}
+        onCanvasClick={() => {}}
+      />,
+    );
+    const name = view.getByTestId("room-front-wall");
+    expect(name.style.left).toBe(`${DEFAULT_ROOM_MAP.dimensions.widthMeters * 100}px`);
+    expect(name.style.transform).toContain("translate(-100%");
+  });
+});
+
 describe("RoomMapCanvas — an image layer", () => {
   const LAYER = { id: "img-1", path: "/x/plan.png", label: "Plan", offsetX: 10, offsetY: 20, scale: 1 };
 

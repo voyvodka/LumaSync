@@ -17,6 +17,7 @@ export function DockSlider({
   readout,
   ariaValueText,
   disabled = false,
+  width,
   className,
   testId,
 }: {
@@ -34,12 +35,18 @@ export function DockSlider({
   /** What a screen reader says for the value when the raw number names nothing. */
   ariaValueText?: string;
   disabled?: boolean;
+  /** A fixed width, so the track never grows or shrinks with what shares its row. */
+  width?: number;
   className?: string;
   testId?: string;
 }) {
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
-    <label className={cx(styles.slider, disabled && styles.disabled, className)} title={label}>
+    <label
+      className={cx(styles.slider, disabled && styles.disabled, className)}
+      style={width ? { flex: `0 1 ${width}px` } : undefined}
+      title={label}
+    >
       {prefix !== undefined && (
         <span className={styles.prefix} aria-hidden="true">
           {prefix}

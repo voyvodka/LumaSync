@@ -79,6 +79,7 @@ export const invokeMock = vi.fn();
 export const applyOutputsMock = vi.fn();
 export const retuneLightingMock = vi.fn();
 export const releaseHueOutputMock = vi.fn();
+export const restartHueOutputMock = vi.fn<() => Promise<ApplyOutputsResult>>();
 export const getLightingRuntimeMock = vi.fn();
 
 // ---------------------------------------------------------------------------
@@ -146,11 +147,16 @@ export const mockAutoUpdater = {
   },
 };
 
-export const mockWindowLifecycle = {
+// The store under `shellStore`; `windowLifecycle` re-exports it to App, so both mocks share it.
+export const mockWindowShellState = {
   loadShellState: () => loadShellStateMock(),
   saveShellState: (patch: unknown) => saveShellStateMock(patch),
-  initWindowLifecycle: () => initWindowLifecycleMock(),
   onShellStateSaved: () => () => {},
+};
+
+export const mockWindowLifecycle = {
+  ...mockWindowShellState,
+  initWindowLifecycle: () => initWindowLifecycleMock(),
   resizeToMode: (mode: unknown) => resizeToModeMock(mode),
 };
 
@@ -163,12 +169,11 @@ export const mockDeviceConnection = {
 };
 
 // Not a convenience stub. Both hooks read shell state through
-// `shellStore.load()`, which *is* the mocked `windowLifecycle.loadShellState`,
+// `shellStore.load()`, which *is* the mocked `windowShellState.loadShellState`,
 // so leaving them real gives every scenario's `mockResolvedValueOnce` a second
 // consumer racing App's bootstrap — the loser silently falls through to the
 // beforeEach default and the persisted targets under test disappear.
 export const mockWledSink = {
-  useWledSinkRestore: () => undefined,
   useActiveWledSink: () => ({
     activeWledIp: env.activeWledIp,
     savedSink: null,
@@ -193,9 +198,8 @@ export const mockModeApi = {
   applyOutputs: (request: ApplyOutputsRequest) => applyOutputsMock(request),
   retuneLighting: (tuning: unknown) => retuneLightingMock(tuning),
   releaseHueOutput: (trigger: string) => releaseHueOutputMock(trigger),
+  restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
-  startHue: vi.fn(),
-  restartHue: vi.fn(),
   acquireHueForTest: vi.fn(),
   releaseHueAfterTest: vi.fn(),
 };
@@ -271,6 +275,7 @@ function LayoutProbe() {
         {hueReconnecting ? "reconnecting" : hueStreaming ? "streaming" : "none"}
       </p>
       <p data-testid="output-targets">{lighting.outputTargets.join(",")}</p>
+      <p data-testid="ended-test-run">{lighting.endedTestRun}</p>
       <p data-testid="transitioning">{String(lighting.isModeTransitioning)}</p>
       <p data-testid="local-sink">
         {lighting.localSink ? `${lighting.localSink.transport}:${lighting.localSink.id}` : "none"}
@@ -405,6 +410,7 @@ function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
   return {
     revision: localOutputsRevision,
     outputs,
+    wledRestore: null,
     // What Rust drives, as the test says; never a rule worked out here.
     driven: env.driven !== undefined ? env.driven : connected ? { kind: "serial", portName: TEST_PORT } : null,
   };
@@ -431,8 +437,10 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
+    usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    endedTestRun: 0,
     ...overrides,
     revision: env.revision,
   };

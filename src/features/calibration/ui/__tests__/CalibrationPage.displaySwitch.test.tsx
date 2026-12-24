@@ -112,6 +112,7 @@ beforeEach(() => {
         const started = {
           active: true,
           previewOnly: true,
+          runId: 1,
           status: { code: LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, message: "", details: null },
         };
         if (!holdStart) return started;
@@ -122,6 +123,7 @@ beforeEach(() => {
       stop_led_test_pattern: {
         active: false,
         previewOnly: false,
+        runId: null,
         status: { code: LED_TEST_STATUS.PATTERN_STOPPED, message: "", details: null },
       },
     }),
@@ -252,5 +254,18 @@ describe("CalibrationPage — the monitor picker", () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-2" }));
     expect(monitorMenu()).toHaveTextContent("Display 2");
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  });
+
+  // Rust restarts a capture that died on this save; a live one is left alone.
+  it("saves the selected monitor picked again, and moves nothing", async () => {
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 1");
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-1" }));
+    expect(monitorMenu()).toHaveTextContent("Display 1");
+    expect(openedOn).toEqual([]);
   });
 });

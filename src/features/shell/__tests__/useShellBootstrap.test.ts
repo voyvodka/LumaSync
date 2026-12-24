@@ -3,7 +3,6 @@ import { StrictMode, createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadShellStateMock = vi.fn();
-const readRegistryMock = vi.fn<() => Promise<LocalOutputsSnapshot | null>>();
 
 const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
 vi.mock("../windowLifecycle", () => ({
@@ -16,34 +15,12 @@ vi.mock("../windowLifecycle", () => ({
 }));
 vi.mock("../useTrayIntegration", () => ({ pushTrayLabels: vi.fn() }));
 vi.mock("@/features/platform/platformApi", () => ({ showNotification: vi.fn() }));
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  localOutputs: { refresh: () => readRegistryMock() },
-}));
+
+const readRegistryMock = vi.hoisted(() => vi.fn<() => Promise<null>>());
+vi.mock("@/features/device/state/localOutputsStore", () => ({ localOutputs: { refresh: () => readRegistryMock() } }));
 
 import { pushTrayLabels } from "../useTrayIntegration";
 import { useShellBootstrap, type ShellBootstrapSink } from "../useShellBootstrap";
-import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
-
-function registry(connected: "strip" | "wled" | "nothing"): LocalOutputsSnapshot {
-  const strip = {
-    kind: "serial",
-    portName: "COM3",
-    connected: connected === "strip",
-    status: { code: connected === "strip" ? "CONNECT_OK" : "DISCONNECTED", message: "m", details: null },
-    firmware: null,
-    updatedAtUnixMs: 0,
-  } as const;
-  return {
-    revision: 1,
-    outputs: connected === "wled" ? [strip, { kind: "wled", ip: "192.168.1.42", ledCount: 60, connected: true, reachable: true }] : [strip],
-    driven:
-      connected === "strip"
-        ? { kind: "serial", portName: "COM3" }
-        : connected === "wled"
-          ? { kind: "wled", ip: "192.168.1.42" }
-          : null,
-  };
-}
 
 function sink(overrides: Partial<ShellBootstrapSink> = {}): ShellBootstrapSink {
   return {
@@ -54,7 +31,6 @@ function sink(overrides: Partial<ShellBootstrapSink> = {}): ShellBootstrapSink {
     setHasCompletedOnboarding: vi.fn(),
     setOnboardingBootFacts: vi.fn<ShellBootstrapSink["setOnboardingBootFacts"]>(),
     setHueStartConfig: vi.fn(),
-    armUsbConnected: vi.fn(),
     restoreLighting: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
@@ -71,12 +47,12 @@ describe("useShellBootstrap", () => {
     vi.clearAllMocks();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
+    readRegistryMock.mockResolvedValue(null);
     loadShellStateMock.mockResolvedValue({
       uiMode: "compact",
       lightingMode: { kind: "ambilight", ambilight: { brightness: 0.6 } },
       lastOutputTargets: ["usb", "hue"],
     });
-    readRegistryMock.mockResolvedValue(registry("strip"));
   });
 
   // The window shows once `initWindowLifecycle` resolves; what its first frame draws must already
@@ -160,37 +136,18 @@ describe("useShellBootstrap", () => {
     expect(bag.setOnboardingBootFacts).toHaveBeenCalledWith({ outputRemembered: true, hasRunLighting: true });
   });
 
-  it("arms the USB edge detector from the registry before the restore", async () => {
-    readRegistryMock.mockResolvedValue(registry("nothing"));
+  // Rust may have the strip connected before the window opens; unread, it would show as no light.
+  it("is not done before the connected outputs are read", async () => {
+    let answer!: () => void;
+    readRegistryMock.mockReturnValue(new Promise((resolve) => (answer = () => resolve(null))));
     const bag = sink();
+    const { result } = renderHook(() => useShellBootstrap(bag));
+    await waitFor(() => expect(readRegistryMock).toHaveBeenCalled());
+    expect(result.current.bootstrapDone).toBe(false);
 
-    renderHook(() => useShellBootstrap(bag));
+    answer();
 
-    await waitFor(() => expect(bag.restoreLighting).toHaveBeenCalled());
-    expect(bag.armUsbConnected).toHaveBeenCalledWith({ serialConnected: false, localConnected: false });
-    expect(
-      (bag.armUsbConnected as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0],
-    ).toBeLessThan((bag.restoreLighting as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]);
-  });
-
-  it("arms a WLED device that took the strip's place as a local output, not a strip", async () => {
-    readRegistryMock.mockResolvedValue(registry("wled"));
-    const bag = sink();
-
-    renderHook(() => useShellBootstrap(bag));
-
-    await waitFor(() => expect(bag.armUsbConnected).toHaveBeenCalled());
-    expect(bag.armUsbConnected).toHaveBeenCalledWith({ serialConnected: false, localConnected: true });
-  });
-
-  it("arms as nothing connected when the registry could not be read", async () => {
-    readRegistryMock.mockResolvedValue(null);
-    const bag = sink();
-
-    renderHook(() => useShellBootstrap(bag));
-
-    await waitFor(() => expect(bag.armUsbConnected).toHaveBeenCalled());
-    expect(bag.armUsbConnected).toHaveBeenCalledWith({ serialConnected: false, localConnected: false });
+    await waitFor(() => expect(result.current.bootstrapDone).toBe(true));
   });
 
   it("still reports done when the restore throws, so the UI is not blocked", async () => {

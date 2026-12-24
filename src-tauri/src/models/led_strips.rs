@@ -242,6 +242,34 @@ pub fn forget_wled_in(state: &mut Map<String, Value>, ip: &str) -> bool {
     changed
 }
 
+/// Saves the LED count the WLED device at `ip` reports. True when that changed the state.
+pub fn set_wled_led_count(state: &mut Map<String, Value>, ip: &str, led_count: u16) -> bool {
+    let update = |sink: &mut Value| {
+        let here = sink.get("ip").and_then(Value::as_str).map(str::trim) == Some(ip.trim());
+        match sink.as_object_mut() {
+            Some(sink) if here && sink.get("ledCount") != Some(&json!(led_count)) => {
+                sink.insert("ledCount".into(), json!(led_count));
+                true
+            }
+            _ => false,
+        }
+    };
+    match state.get_mut("ledStrips").filter(|rows| !rows.is_null()) {
+        Some(rows) => {
+            rows.as_array_mut()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| row.get_mut("transport")?.get_mut("sink"))
+                .map(update)
+                // Every row, not up to the first: the device can be on more than one.
+                .filter(|changed| *changed)
+                .count()
+                > 0
+        }
+        None => state.get_mut("lastWledSink").is_some_and(update),
+    }
+}
+
 fn describes_something(row: &Value) -> bool {
     row.get("layout").is_some_and(|layout| !layout.is_null())
         || row
@@ -325,6 +353,29 @@ pub fn primary_strip_changes(
         .collect()
 }
 
+/// Not a saved key: what a strips write is named by when a strip other than the
+/// primary changed in a way the running mode reads.
+pub const OTHER_STRIPS_CHANGED: &str = "ledStrips:others";
+
+/// Whether a write changed a strip other than the primary: its switch, layout
+/// or hardware, or which strips those are. Its transport and name are left out,
+/// as they are for the primary.
+pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
+    let others = |state: &Map<String, Value>| -> Vec<LedStrip> {
+        let mut strips = strips_of(state);
+        if let Some(primary) = strips.iter().position(|strip| strip.enabled) {
+            strips.remove(primary);
+        }
+        for strip in &mut strips {
+            strip.name = None;
+            strip.transport = None;
+            strip.color_correction = None;
+        }
+        strips
+    };
+    others(before) != others(after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{primary_strip, strip_json, strips_from_legacy, StripTransport};
@@ -391,6 +442,32 @@ mod tests {
     }
 
     #[test]
+    fn a_reported_led_count_is_saved_on_the_device_it_came_from() {
+        let mut state = json!({
+            "ledStrips": [
+                { "id": "s1", "transport": { "kind": "serial", "portName": "COM3" } },
+                { "id": "s2", "future": 1, "transport": { "kind": "wled", "sink": wled("10.0.0.5") } }
+            ]
+        });
+        let map = state.as_object_mut().unwrap();
+        assert!(!super::set_wled_led_count(map, "10.0.0.6", 48));
+        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert!(!super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert_eq!(
+            map["ledStrips"][1]["transport"]["sink"]["ledCount"],
+            json!(48)
+        );
+        assert_eq!(map["ledStrips"][1]["future"], json!(1));
+
+        // A file from before the strips were stored.
+        let mut legacy = json!({ "lastWledSink": wled("10.0.0.5") });
+        let map = legacy.as_object_mut().unwrap();
+        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
+        assert_eq!(map["lastWledSink"]["ledCount"], json!(48));
+        assert!(map.get("ledStrips").is_none());
+    }
+
+    #[test]
     fn forgetting_a_wled_device_keeps_the_primary_strip_layout() {
         let mut state = json!({
             "ledStrips": [{
@@ -441,6 +518,31 @@ mod tests {
             map.contains_key("lastWledSink"),
             "the legacy keys stay frozen"
         );
+    }
+
+    #[test]
+    fn another_strips_change_is_told_from_the_primarys() {
+        let state = |primary: Value, other: Value| {
+            let state = json!({ "ledStrips": [primary, other] });
+            state.as_object().unwrap().clone()
+        };
+        let row = |id: &str, enabled: bool, leds: u32| {
+            json!({ "id": id, "enabled": enabled, "transport": null, "hardware": {},
+                    "layout": { "totalLeds": leds } })
+        };
+        let before = state(row("a", true, 60), row("b", true, 20));
+        let changed = |after| super::other_strips_changed(&before, &after);
+
+        assert!(!changed(state(row("a", true, 61), row("b", true, 20))));
+        assert!(changed(state(row("a", true, 60), row("b", true, 21))));
+        assert!(changed(state(row("a", true, 60), row("b", false, 20))));
+        // The other strip becomes the primary.
+        assert!(changed(state(row("a", false, 60), row("b", true, 20))));
+
+        let mut moved = row("b", true, 20);
+        moved["name"] = json!("Shelf");
+        moved["transport"] = json!({ "kind": "serial", "portName": "COM9" });
+        assert!(!changed(state(row("a", true, 60), moved)));
     }
 
     #[test]

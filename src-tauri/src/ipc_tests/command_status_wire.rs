@@ -13,7 +13,6 @@ use serde::Serialize;
 use crate::commands::device_connection::{SerialConnectionStatus, SerialPortListResponse};
 use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
 use crate::commands::lighting_mode::LedTestPatternResult;
-use crate::commands::room_map::hue_zone::HueZoneCommandResult;
 use crate::commands::status::CommandStatus;
 use crate::commands::updater::{UpdateCheckResponse, UpdateInstallResponse};
 use crate::commands::wled_discovery::{WledConnectResponse, WledDiscoveryResponse};
@@ -72,9 +71,10 @@ fn test_pattern_responses_are_unchanged() {
         &LedTestPatternResult {
             active: true,
             preview_only: true,
+            run_id: Some(3),
             status: CommandStatus::ok("LED_TEST_PATTERN_PREVIEW_ONLY", "Preview only"),
         },
-        r#"{"active":true,"previewOnly":true,"status":{"code":"LED_TEST_PATTERN_PREVIEW_ONLY","message":"Preview only","details":null}}"#,
+        r#"{"active":true,"previewOnly":true,"runId":3,"status":{"code":"LED_TEST_PATTERN_PREVIEW_ONLY","message":"Preview only","details":null}}"#,
     );
 }
 
@@ -90,15 +90,6 @@ fn hue_responses_are_unchanged() {
             },
         },
         r#"{"status":{"code":"CONFIG_NOT_READY","message":"x","details":null},"readiness":{"ready":false,"reasons":["r"]}}"#,
-    );
-    assert_wire(
-        "create_hue_zone",
-        &HueZoneCommandResult {
-            status: CommandStatus::new("HUE_ZONE_OK", "ok", details()),
-            zones: vec![],
-            channels: vec![],
-        },
-        r#"{"status":{"code":"HUE_ZONE_OK","message":"ok","details":"port \"COM3\" — busy\n"},"zones":[],"channels":[]}"#,
     );
 }
 
@@ -149,8 +140,8 @@ fn updater_responses_are_unchanged() {
     );
 }
 
-/// `HueZoneCommandResult` and `HueStreamReadinessResponse` derive `Deserialize`,
-/// so the envelope must also read a payload that omits `details`.
+/// `HueStreamReadinessResponse` derives `Deserialize`, so the envelope must also
+/// read a payload that omits `details`.
 #[test]
 fn status_deserializes_with_details_absent_or_null() {
     let absent: CommandStatus =

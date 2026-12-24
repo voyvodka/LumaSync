@@ -1,6 +1,5 @@
-/** Two hooks over one restore: `useWledSinkRestore` runs it once at boot from App.tsx, `useActiveWledSink` is the read-only view the WLED picker mounts later. */
+/** The WLED device the lights use and the saved one behind it, for App and the WLED strip's page. Rust binds the saved one at launch; see docs/architecture/device-output.md. */
 import { useCallback, useEffect, useRef, useState } from "react";
-
 
 import {
   WLED_DEFAULT_DDP_PORT,
@@ -8,69 +7,27 @@ import {
   type DrivenOutputRef,
   type WledCommandStatus,
   type WledDeviceInfo,
+  type WledRestoreStatus,
   type WledUdpSinkConfig,
 } from "@/shared/contracts/device";
 import { parseCommandError } from "@/shared/contracts/status";
 import type { ShellState } from "@/shared/contracts/shell";
 import { shellStore } from "../persistence/shellStore";
-import { connectWledSink, discoverWledDevices, forgetWledDevice } from "./wledApi";
+import { forgetWledDevice } from "./wledApi";
 import { wledOutput } from "./model/localOutputs";
 import { localOutputs as defaultLocalOutputs, type LocalOutputs } from "./state/localOutputsStore";
 import { releaseOthersInApp } from "./state/releaseOthers";
 import { useStoreSelector } from "@/shared/lib/store";
-import {
-  wledSinkEvents as defaultWledSinkEvents,
-  type WledSinkEventBus,
-} from "./wledSinkEvents";
 import { persistWledSink, type ShellStateUpdater } from "./outputChannelPersistence";
-import {
-  restoreWledSink,
-  type WledRestoreOutcome,
-  type WledSinkRestoreDeps,
-} from "./wledSinkRestore";
 import { savedWledSink } from "@/features/strips/model/stripSelectors";
-
-/** Guards StrictMode's double-mount, which would otherwise probe and connect twice. */
-let restoreStarted = false;
-
-/** Test seam — resets the module-level once-guard. */
-export function resetWledRestoreGuard(): void {
-  restoreStarted = false;
-}
-
-export interface UseWledSinkRestoreDeps
-  extends Partial<Pick<WledSinkRestoreDeps, "loadShellState" | "updateShellState" | "discover" | "connect">> {
-  wledSinkEvents?: WledSinkEventBus;
-}
-
-/** Mount exactly once, at boot. The sink must be registered before a lighting mode starts. */
-export function useWledSinkRestore(deps: UseWledSinkRestoreDeps = {}): void {
-  const bus = deps.wledSinkEvents ?? defaultWledSinkEvents;
-  const loadShellState = deps.loadShellState ?? (() => shellStore.load());
-  const updateShellState = deps.updateShellState ?? ((update) => shellStore.update(update));
-  const discover = deps.discover ?? discoverWledDevices;
-  const connect = deps.connect ?? connectWledSink;
-
-  useEffect(() => {
-    if (restoreStarted) return;
-    restoreStarted = true;
-
-    void restoreWledSink({
-      loadShellState,
-      updateShellState,
-      discover,
-      connect,
-      onOutcome: (outcome) => bus.publish(outcome),
-    });
-  }, [bus, loadShellState, updateShellState, discover, connect]);
-}
 
 export interface ActiveWledSink {
   /** IP Rust actually has bound, or null, from the local-output registry. Drives the picker's active-card highlight. */
   activeWledIp: string | null;
-  /** Persisted restore intent, which survives a failed restore. */
+  /** The device a launch binds, whether or not this one could. */
   savedSink: WledUdpSinkConfig | null;
-  restoreOutcome: WledRestoreOutcome;
+  /** How the launch's bind of the saved device stands, from the registry. */
+  restore: WledRestoreStatus | null;
   /** True once both the registry and the persisted record have resolved. */
   ready: boolean;
   /** Record a successful manual connect and re-read the registry. */
@@ -81,14 +38,13 @@ export interface ActiveWledSink {
 }
 
 export interface UseActiveWledSinkDeps {
-  wledSinkEvents?: WledSinkEventBus;
   localOutputs?: LocalOutputs;
   forgetDevice?: typeof forgetWledDevice;
   /** The one-output-at-a-time switch, after the user's own connect. */
   releaseOthers?: (kept: DrivenOutputRef) => Promise<void>;
   loadShellState?: () => Promise<ShellState>;
   updateShellState?: ShellStateUpdater;
-  /** After the user's own connect, never the launch's restore: like pairing a strip, it is the "use it" intent. */
+  /** After the user's own connect, never the launch's bind: like pairing a strip, it is the "use it" intent. */
   onUserConnected?: () => void;
 }
 
@@ -100,7 +56,6 @@ const updateShell: ShellStateUpdater = (update) => shellStore.update(update);
 export function useActiveWledSink(
   deps: UseActiveWledSinkDeps = {},
 ): ActiveWledSink {
-  const bus = deps.wledSinkEvents ?? defaultWledSinkEvents;
   const outputs = deps.localOutputs ?? defaultLocalOutputs;
   const forgetDevice = deps.forgetDevice ?? forgetWledDevice;
   const releaseOthers = deps.releaseOthers ?? releaseOthersInApp;
@@ -111,11 +66,9 @@ export function useActiveWledSink(
 
   useEffect(() => outputs.start(), [outputs]);
   const activeWledIp = useStoreSelector(outputs.store, (state) => wledOutput(state.snapshot)?.ip ?? null);
+  const restore = useStoreSelector(outputs.store, (state) => state.snapshot?.wledRestore ?? null);
   const [savedSink, setSavedSink] = useState<WledUdpSinkConfig | null>(null);
   const [ready, setReady] = useState(false);
-  const [restoreOutcome, setRestoreOutcome] = useState<WledRestoreOutcome>(() =>
-    bus.latest(),
-  );
 
   const refresh = useCallback(async () => {
     try {
@@ -130,12 +83,12 @@ export function useActiveWledSink(
 
   useEffect(() => {
     void refresh();
-    const unsubscribe = bus.subscribe((outcome) => {
-      setRestoreOutcome(outcome);
-      void refresh();
+    // Rust writes it too: a launch heals the LED count, a forget drops the device.
+    // A save names only the keys it wrote. A file not yet migrated holds the device under `lastWledSink`.
+    return shellStore.onSaved((saved) => {
+      if ("ledStrips" in saved || "lastWledSink" in saved) setSavedSink(savedWledSink(saved) ?? null);
     });
-    return unsubscribe;
-  }, [bus, refresh]);
+  }, [refresh]);
 
   const markConnected = useCallback(
     async (device: WledDeviceInfo) => {
@@ -174,13 +127,11 @@ export function useActiveWledSink(
           details: parseCommandError(err).message,
         };
       }
-      // The launch's restore note is about the device that just went.
-      if (status.code === WLED_STATUS.FORGET_OK) bus.publish({ kind: "no-saved-device" });
       await refresh();
       return status;
     },
-    [bus, forgetDevice, refresh],
+    [forgetDevice, refresh],
   );
 
-  return { activeWledIp, savedSink, restoreOutcome, ready, markConnected, forget };
+  return { activeWledIp, savedSink, restore, ready, markConnected, forget };
 }

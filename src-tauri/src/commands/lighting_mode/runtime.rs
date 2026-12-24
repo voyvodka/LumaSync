@@ -15,12 +15,13 @@ use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
-use super::strip_set::StripSet;
+use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
-use super::usb_output::{ActiveStrip, SolidHold, UsbOutputPlan};
+use super::usb_output::{SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
-    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource,
+    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource, LatestFrame,
 };
+use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedOutputBridge;
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
@@ -59,6 +60,8 @@ type AmbilightFrameSourceFactory = dyn Fn(AmbilightCaptureRequest) -> Result<Box
 pub(super) struct LightingWorkerRuntime {
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) handle: JoinHandle<()>,
+    /// The frame source's slot, when the OS pushes frames into it.
+    pub(super) frame_signal: Option<Arc<LatestFrame>>,
     /// The strips whose outputs started, by their place in the strips the worker was given.
     pub(super) started: Vec<usize>,
     /// Holds the frame source alongside the worker thread.
@@ -74,6 +77,12 @@ pub(super) struct LightingWorkerRuntime {
 }
 
 impl LightingWorkerRuntime {
+    /// It sends the last frame at most and never will another: its capture failed, which is final, or
+    /// its thread ended on a panic.
+    pub(super) fn dead(&self) -> bool {
+        self.handle.is_finished() || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+    }
+
     pub(super) fn stop(self) {
         let t0 = std::time::Instant::now();
         self.cancel.store(true, Ordering::Relaxed);
@@ -97,29 +106,14 @@ impl LightingWorkerRuntime {
 
 pub(crate) struct LightingRuntimeOwner {
     pub(super) active_mode: LightingModeConfig,
-    /// The serial ports whose cached sessions the runtime holds, the mode's strip first. Kept by
-    /// `stop_previous`, which deliberately leaves the cached serial handles open — reopening a port
-    /// toggles DTR and resets the MCU; `set_active_ports` lets go of the ones a new run drops.
-    pub(super) active_ports: Vec<String>,
-    /// The output the running mode writes the "usb" channel to, `None` when it writes none. The
-    /// Ambilight fast path compares against it: a retune must not keep a worker on an output that is
-    /// no longer the driven one.
-    pub(super) active_usb_plan: Option<UsbOutputPlan>,
-    /// The strips the last apply was planned with.
-    pub(super) strips: StripSet,
-    /// Every strip the running mode writes, the mode's strip first — what actually started, not
-    /// what was asked for.
-    pub(super) active_strips: Vec<ActiveStrip>,
-    /// The strips the running Ambilight asked for beside the mode's strip, whether or not each
-    /// started: a retune keeps the run only when the next apply would ask for the same.
-    pub(super) requested_extras: Vec<ActiveStrip>,
-    /// The strips the last run wrote — empty when it drove none — kept past its stop so an Off can
-    /// paint each of them black; taken by the Off that does.
-    pub(super) ended_run: Vec<ActiveStrip>,
-    /// Ports a run on the mode's strip alone keeps warm beside it, with the records they ran with.
-    pub(super) held_strips: Vec<ActiveStrip>,
+    /// Every strip the runtime writes, wrote last or holds a session of. Kept by `stop_previous`,
+    /// which deliberately leaves the cached serial handles open — reopening a port toggles DTR and
+    /// resets the MCU; `StripRecords::release_others` lets go of the ones a new run drops.
+    pub(super) strips: StripRecords,
     /// Resends a Solid colour to a WLED device while Solid runs there (`SolidHold`).
     pub(super) solid_hold: Option<SolidHold>,
+    /// The colour a Solid mode keeps on Hue across its streams.
+    pub(super) hue_solid_hold: Option<HueSolidHold>,
     pub(super) worker: Option<LightingWorkerRuntime>,
     /// Shared settings for the currently running ambilight worker.
     /// Updated in-place when only ambilight settings change, avoiding worker restart.
@@ -133,27 +127,19 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) effect_clock: EffectClockSlot,
     pub(super) output_bridge: LedOutputBridge,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
-    /// The LED preview: synthetic test request + shared enrichment gate.
+    /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
     /// `LightingRuntimeState::closing`, read under the runtime lock.
     pub(super) closing: Arc<AtomicBool>,
-    /// Set for one apply by the settings refresh of a mode already on Hue, so
-    /// a reconnecting stream does not refuse the strip its new settings.
-    pub(super) hue_gate_waived: bool,
 }
 
 impl Default for LightingRuntimeOwner {
     fn default() -> Self {
         Self {
             active_mode: LightingModeConfig::default(),
-            active_ports: Vec::new(),
-            active_usb_plan: None,
-            strips: StripSet::default(),
-            active_strips: Vec::new(),
-            requested_extras: Vec::new(),
-            ended_run: Vec::new(),
-            held_strips: Vec::new(),
+            strips: StripRecords::default(),
             solid_hold: None,
+            hue_solid_hold: None,
             worker: None,
             ambilight_live: None,
             room_geometry_live: None,
@@ -176,7 +162,6 @@ impl Default for LightingRuntimeOwner {
                 }
             }),
             closing: Arc::default(),
-            hue_gate_waived: false,
         }
     }
 }
@@ -185,6 +170,8 @@ impl Default for LightingRuntimeOwner {
 /// the running worker (if any), live-tunable settings, and the output bridge.
 pub struct LightingRuntimeState {
     pub(super) runtime: Mutex<LightingRuntimeOwner>,
+    /// The owner's `output_bridge`, for a caller that must not wait for `runtime`.
+    serial: Mutex<LedOutputBridge>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// Set first by the quit path. A mode start checks it under the runtime
@@ -207,6 +194,7 @@ impl LightingRuntimeState {
         let closing = Arc::new(AtomicBool::new(false));
         owner.closing = Arc::clone(&closing);
         Self {
+            serial: Mutex::new(owner.output_bridge.clone()),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             closing,
@@ -242,37 +230,66 @@ impl LightingRuntimeState {
 
     /// The running mode writes the "usb" channel, or one of the strips beside it, to this port.
     pub fn drives_serial(&self, port_name: &str) -> bool {
-        let owner = self.lock_owner_recovered();
-        let names =
-            |plan: &UsbOutputPlan| matches!(plan, UsbOutputPlan::Serial(port) if port == port_name);
-        owner.active_usb_plan.as_ref().is_some_and(names)
-            || owner.active_strips.iter().any(|strip| names(&strip.plan))
+        self.lock_owner_recovered()
+            .strips
+            .running()
+            .any(|strip| matches!(&strip.plan, UsbOutputPlan::Serial(port) if port == port_name))
     }
 
     /// The running mode writes the "usb" channel, or one of the strips beside it, to the WLED
     /// device at `ip`.
     pub fn drives_wled(&self, ip: std::net::Ipv4Addr) -> bool {
-        let owner = self.lock_owner_recovered();
-        let names =
-            |plan: &UsbOutputPlan| matches!(plan, UsbOutputPlan::Wled(config) if config.ip == ip);
-        owner.active_usb_plan.as_ref().is_some_and(names)
-            || owner.active_strips.iter().any(|strip| names(&strip.plan))
+        self.lock_owner_recovered()
+            .strips
+            .running()
+            .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
+    }
+
+    /// The running mode's worker is dead and only a user's repeated choice starts it again.
+    pub(super) fn worker_dead(&self) -> bool {
+        self.lock_owner_recovered()
+            .worker
+            .as_ref()
+            .is_some_and(LightingWorkerRuntime::dead)
     }
 
     /// `port_name` is one of the ports whose cached writers the runtime holds.
     pub fn holds_port(&self, port_name: &str) -> bool {
         self.lock_owner_recovered()
-            .active_ports
-            .iter()
-            .any(|port| port == port_name)
+            .strips
+            .held_ports()
+            .contains(&port_name)
     }
 
-    /// Drops `port_name`'s cached serial writer, for a strip that was unplugged: the next write
-    /// opens the port afresh instead of failing on a dead handle. The bridge is cloned under the
-    /// runtime lock and the drop — which may wait for the writer to exit — runs after it.
+    /// Drops `port_name`'s cached serial writer: the next write opens the port afresh. The bridge is
+    /// cloned under the runtime lock and the drop — which may wait for the writer to exit — runs
+    /// after it.
     pub fn forget_serial_session(&self, port_name: &str) {
-        let bridge = self.lock_owner_recovered().output_bridge.clone();
-        bridge.disconnect_session(port_name);
+        self.forget_strip_on(port_name)
+            .disconnect_session(port_name);
+    }
+
+    /// `forget_serial_session` for a port that was unplugged. A run still on it opens it no more, so
+    /// the connect that brings the strip back does not meet the app's own handle.
+    pub fn lose_serial_port(&self, port_name: &str) {
+        self.forget_strip_on(port_name).port_lost(port_name);
+    }
+
+    fn forget_strip_on(&self, port_name: &str) -> LedOutputBridge {
+        let mut owner = self.lock_owner_recovered();
+        owner.strips.forget(port_name);
+        owner.output_bridge.clone()
+    }
+
+    /// `port_name` is connected: what runs may write it. Never waits for the runtime lock, which a
+    /// mode change can hold for seconds.
+    pub(super) fn serial_port_back(&self, port_name: &str) {
+        let bridge = self
+            .serial
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        bridge.port_back(port_name);
     }
 }
 
@@ -286,6 +303,7 @@ impl LightingRuntimeState {
     /// Swaps the serial write path, so an IPC test sees every write — and
     /// every port open — a mode change would make.
     pub(crate) fn replace_output_bridge_for_tests(&self, bridge: LedOutputBridge) {
+        *self.serial.lock().expect("serial bridge lock poisoned") = bridge.clone();
         self.runtime
             .lock()
             .expect("lighting runtime lock poisoned")

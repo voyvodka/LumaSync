@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 
 import { shellStore } from "@/features/persistence/shellStore";
 import { withLayoutOf, withStripLayout } from "@/features/strips/model/stripWrites";
+import { useEndedTestRun } from "@/features/mode/state/lightingControl";
 import { focusCurrentWindow } from "@/features/shell/windowApi";
 import type { LeaveGuard } from "@/features/shell/navigationStore";
 import type {
@@ -436,7 +437,7 @@ export function useCalibrationSession({
           const next = await flowRef.current.retune();
           setTestPattern(next);
           if (!next.isEnabled) {
-            setTestPatternError(testPatternRefusalNotice(next.lastStatus));
+            if (isTestPatternFailure(next.lastStatus)) setTestPatternError(testPatternRefusalNotice(next.lastStatus));
             setDisplayTarget(await displayTargetRef.current.closeActiveDisplay());
           }
         } catch (error) {
@@ -453,11 +454,43 @@ export function useCalibrationSession({
     return () => clearTimeout(timer);
   }, [retuneKey, isTogglingTestPattern]);
 
+  // Rust ended the test this page started: a lock, an unplug, a mode chosen elsewhere. The page goes
+  // back to Test as if Stop had been pressed, and sends no stop.
+  const endedTestRun = useEndedTestRun();
+  useEffect(() => {
+    if (testPattern.runId === null || endedTestRun < testPattern.runId) return;
+    // A press in flight answers first; its end runs this again.
+    if (isTogglingTestPattern) return;
+    let cancelled = false;
+    void (async () => {
+      await retuneRunningRef.current;
+      if (cancelled || previewToggleRunningRef.current) return;
+      if (!flowRef.current.noteEnded(endedTestRun)) return;
+      setTestPattern(flowRef.current.getSnapshot());
+      // Held as a press is: a start over an overlay still closing would lose it.
+      previewToggleRunningRef.current = true;
+      setIsTogglingTestPattern(true);
+      try {
+        setDisplayTarget(await displayTargetRef.current.closeActiveDisplay());
+      } catch (error) {
+        console.error("[LumaSync] LED Setup could not close the overlay of a test that ended:", error);
+      } finally {
+        previewToggleRunningRef.current = false;
+        setIsTogglingTestPattern(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [endedTestRun, testPattern.runId, isTogglingTestPattern]);
+
   const handleSelectDisplay = useCallback(async (display: DisplayInfo) => {
     // A pick mid-switch would be saved as the capture source while the overlay
     // lands on the display the switch was already heading for. Mid-toggle the
     // same: a start opens the overlay on the display selected when it began.
     if (previewToggleRunningRef.current || displayTargetRef.current.getSnapshot().isSwitching) return;
+    // The captured display again: saved all the same, which is how a capture that died starts over.
+    const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
     const selected = displayTargetRef.current.selectDisplay(display.id);
     setDisplayTarget(selected);
     // The save is what moves a running capture: Rust re-applies the mode
@@ -465,6 +498,7 @@ export function useCalibrationSession({
     void shellStore.save({ selectedDisplayId: display.id }).catch((error) => {
       console.error("[LumaSync] LED Setup could not save the capture display:", error);
     });
+    if (again) return;
 
     // An untouched automatic split follows the display it was made for.
     if (!hasSavedLayout && !editorState.isDirty && editorState.current.totalLeds > 0) {

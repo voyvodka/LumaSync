@@ -55,8 +55,6 @@ function Harness() {
     isReadinessStale: hook.isReadinessStale,
     runtimeStatus: null,
     runtimeStatusReadFailure: null,
-    runtimeTargets: [],
-    isRuntimeMutating: false,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -71,8 +69,7 @@ function Harness() {
     refreshAreas: hook.refreshAreas,
     selectArea: hook.selectArea,
     revalidateArea: hook.revalidateArea,
-    startRuntime: async () => {},
-    retryRuntimeTarget: async () => {},
+    refreshRuntimeStatus: async () => {},
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),
@@ -86,6 +83,9 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
     />
   );
 }

@@ -2,13 +2,14 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock windowLifecycle so the hook doesn't try to talk to Tauri.
-const resizeToModeMock = vi.fn<(mode: "compact" | "full") => Promise<void>>(() => Promise.resolve());
-type ZoomResize = (mode: "compact" | "full", opts: { zoom: number; fromZoom: number }) => Promise<void>;
+type ModeResize = (mode: "compact" | "full", opts?: { animate: boolean }) => Promise<void>;
+const resizeToModeMock = vi.fn<ModeResize>(() => Promise.resolve());
+type ZoomResize = (mode: "compact" | "full", opts: { zoom: number; fromZoom: number; animate?: boolean }) => Promise<void>;
 const zoomResizeMock = vi.fn<ZoomResize>(() => Promise.resolve());
 let framedZoom = 1;
 vi.mock("../windowLifecycle", () => ({
-  resizeToMode: (mode: "compact" | "full", opts?: { zoom: number; fromZoom: number }) =>
-    opts ? zoomResizeMock(mode, opts) : resizeToModeMock(mode),
+  resizeToMode: (mode: "compact" | "full", opts?: { zoom: number; fromZoom: number } | { animate: boolean }) =>
+    opts && "zoom" in opts ? zoomResizeMock(mode, opts) : opts ? resizeToModeMock(mode, opts) : resizeToModeMock(mode),
   framedUiZoom: () => framedZoom,
   windowLifecycleSettled: () => Promise.resolve(),
 }));
@@ -97,6 +98,29 @@ describe("useUIMode — transition orchestration", () => {
     });
     expect(resizeToModeMock).toHaveBeenCalledTimes(1);
     expect(result.current.currentMode).toBe("full");
+  });
+
+  it("neither fades nor animates the resize with motion reduced", async () => {
+    document.documentElement.setAttribute("data-reduced-motion", "");
+    try {
+      const { result } = renderHook(() => useUIMode());
+      const content = document.createElement("div");
+      result.current.contentRef.current = content;
+      const waitedFor = vi.spyOn(content, "addEventListener");
+      await act(async () => {
+        const run = result.current.switchUIMode("full");
+        await vi.advanceTimersByTimeAsync(1500);
+        await run;
+      });
+
+      expect(resizeToModeMock).toHaveBeenCalledWith("full", { animate: false });
+      // A transition that never runs has no end to wait for.
+      expect(waitedFor).not.toHaveBeenCalled();
+      expect(result.current.currentMode).toBe("full");
+      expect(result.current.isContentVisible).toBe(true);
+    } finally {
+      document.documentElement.removeAttribute("data-reduced-motion");
+    }
   });
 
   it("resolves at once when the window is already in the requested mode", async () => {

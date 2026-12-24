@@ -155,11 +155,11 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("migrate_hue_credentials", MAIN_ONLY),
     ("list_hue_entertainment_areas", MAIN_ONLY),
     ("check_hue_stream_readiness", MAIN_ONLY),
-    // The Devices card starts and restarts the stream beside a mode; its stop
-    // goes through the transaction, which lets a running mode go of Hue first.
-    ("start_hue_stream", MAIN_ONLY),
-    ("restart_hue_stream", MAIN_ONLY),
+    // Devices → Hue: a stop through the transaction, which lets a running mode
+    // go of Hue first.
     ("release_hue_output", MAIN_ONLY),
+    // Devices → Hue: a fresh stream, with Hue in the running mode.
+    ("restart_hue_output", MAIN_ONLY),
     // The one Hue health source; nothing else polls the bridge.
     ("get_hue_health", MAIN_ONLY),
     ("watch_hue_health", MAIN_ONLY),
@@ -179,10 +179,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("update_display_overlay_preview", MAIN_ONLY),
     ("copy_background_image", MAIN_ONLY),
     ("update_hue_channel_positions", MAIN_ONLY),
-    ("create_hue_zone", MAIN_ONLY),
-    ("update_hue_zone", MAIN_ONLY),
-    ("delete_hue_zone", MAIN_ONLY),
-    ("assign_channel_to_hue_zone", MAIN_ONLY),
     // The dev mock's panel passes it through to Rust from the main window.
     ("simulate_hue_fault", MAIN_ONLY),
     ("discover_wled_devices", MAIN_ONLY),
@@ -200,10 +196,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("download_and_install_update", MAIN_ONLY),
     // Registered, but nothing in the frontend calls it.
     ("request_notification_permission", NO_WINDOW),
-    // The last bare Hue command the lighting transaction replaced. Still
-    // registered, and its tests grant it; a window calling it would skip the
-    // transaction's ordering and saving.
-    ("set_hue_solid_color", NO_WINDOW),
     // Read by the health monitor in Rust; its test grants it.
     ("get_hue_stream_status", NO_WINDOW),
     // The local-output registry: the main window follows it and lets a strip go.

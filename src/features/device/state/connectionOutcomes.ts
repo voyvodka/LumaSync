@@ -18,19 +18,18 @@ export async function persistSuccessfulPort(
   }
 }
 
-// Shared success-arm for manual connect, auto-recovery, and boot-time
-// auto-reconnect — only `statusCard` differs between the three callers. The
-// connection itself is the registry's: `sync` reads it, and a port Rust does not
-// hold connected by then (let go of meanwhile) is not a success. Another strip
-// still connected beside it is: the user's switch lets that one go next.
+// The success arm of the user's connect. The connection itself is the registry's:
+// `sync` reads it, and a port Rust does not hold connected by then (let go of
+// meanwhile) is not a success. Another strip still connected beside it is: the
+// user's switch lets that one go next.
 export async function applySuccessfulConnection(
   store: ConnectionStore,
   deps: DeviceConnectionControllerDeps,
   connectionEventsBus: ConnectionEventBus | null,
   sync: () => Promise<void>,
-  params: { connectedPortName: string; statusCard: DeviceStatusCard; userInitiated?: boolean },
+  params: { connectedPortName: string; statusCard: DeviceStatusCard },
 ): Promise<boolean> {
-  const { connectedPortName, statusCard, userInitiated } = params;
+  const { connectedPortName, statusCard } = params;
 
   await sync();
   if (store.isDisposed()) return false;
@@ -54,11 +53,7 @@ export async function applySuccessfulConnection(
   await persistSuccessfulPort(deps, connectedPortName);
 
   if (connectionEventsBus) {
-    connectionEventsBus.emit({
-      portName: connectedPortName,
-      connected: true,
-      ...(userInitiated ? { userInitiated: true } : {}),
-    });
+    connectionEventsBus.emit({ portName: connectedPortName });
   }
   return true;
 }

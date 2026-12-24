@@ -47,7 +47,9 @@
   .headerButton:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring); color: var(--lm-ink); }
   .headerButton svg { width: 14px; height: 14px; }
 
+  /* Its gap to the scenes is its own, so it takes none while it is not said; the error's too. */
   .held {
+    padding-bottom: 14px;
     font-size: 11.5px;
     line-height: 1.4;
     color: var(--lm-ink-dim);
@@ -56,7 +58,8 @@
   .body {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    /* Never sideways: a stage passes in from 14 px, past the padding, and flashed a scrollbar. */
+    overflow: hidden auto;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -70,14 +73,17 @@
   /* A scene's own settings, in the card the mode's settings are drawn in, so the two line up. */
   .sceneCard {
     display: grid;
-    gap: 6px;
     min-width: 0;
     padding: 10px 14px;
     border-radius: 14px;
     background: var(--lm-panel);
   }
 
+  /* A row only this scene has: it folds with its gap when another scene takes over. */
+  .sceneRow { padding-top: 6px; }
+
   .error {
+    padding-top: 14px;
     font-size: 11.5px;
     line-height: 1.4;
     color: var(--lm-red);

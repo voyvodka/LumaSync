@@ -37,7 +37,8 @@ use serde::{Deserialize, Serialize};
 
 use super::hue::transport::is_valid_bridge_addr;
 use super::led_sink::LedSink;
-use super::local_outputs::{self, LocalOutputRegistry};
+use super::lighting_mode::outputs::ConnectedBy;
+use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::status::CommandStatus;
 use super::wled_sink::{WledProtocol, WledSinkConfig, WledUdpSink};
 use crate::network::mdns::{self, MdnsBrowserError, MdnsWledCandidate};
@@ -184,8 +185,7 @@ struct WledLedsInfo {
 
 /// `"warls"` still maps, to `Drgb`. No writer ever produced it, but a
 /// hand-edited store can, and DRGB is the same realtime UDP transport on the
-/// same port that a WARLS user was asking for. `normalizeWledProtocol` does the
-/// same on the TS side — both ends absorb it so neither has to trust the other.
+/// same port that a WARLS user was asking for.
 fn parse_protocol(s: Option<&str>) -> WledProtocol {
     match s {
         Some("drgb") | Some("warls") => WledProtocol::Drgb,
@@ -315,18 +315,16 @@ fn wled_answers(ip: Ipv4Addr) -> bool {
 /// Any status counts, a 503 too: a device too busy to build `/json/info` is still powered.
 /// Only no answer at all is a miss.
 fn probe_answers(url: &str, timeout: Duration) -> bool {
-    let client = match reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            log::warn!("[wled-probe] could not build its HTTP client: {error}");
-            return false;
+    match wled_http_client() {
+        Ok(client) => client.get(url).timeout(timeout).send().is_ok(),
+        Err(status) => {
+            log::warn!(
+                "[wled-probe] could not build its HTTP client: {}",
+                status.details.unwrap_or(status.message)
+            );
+            false
         }
-    };
-    client.get(url).send().is_ok()
+    }
 }
 
 fn fetch_wled_info(ip: &str) -> Result<WledInfoResponse, CommandStatus> {
@@ -558,7 +556,9 @@ pub async fn discover_wled_devices(request: WledDiscoveryRequest) -> WledDiscove
         })
 }
 
-fn discover_wled_devices_blocking(request: WledDiscoveryRequest) -> WledDiscoveryResponse {
+pub(super) fn discover_wled_devices_blocking(
+    request: WledDiscoveryRequest,
+) -> WledDiscoveryResponse {
     match fetch_wled_info(&request.ip) {
         Ok(info) => {
             let device = info_to_device(&request.ip, info);
@@ -682,61 +682,58 @@ pub async fn connect_wled_sink<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     request: WledConnectRequest,
 ) -> WledConnectResponse {
-    let worker_app = app.clone();
-    let (response, bound) = tokio::task::spawn_blocking(move || {
-        use tauri::Manager;
-        connect_wled_sink_blocking(request, &worker_app.state::<LocalOutputRegistry>())
-    })
-    .await
-    .unwrap_or_else(|join_error| {
-        let response = WledConnectResponse {
-            status: CommandStatus::new(
+    use tauri::Manager;
+    let status = match sink_config(request).await {
+        Ok(config) => {
+            let snapshot = app.state::<LocalOutputRegistry>().wled_bound(config);
+            wled_connected(&app, snapshot, config, ConnectedBy::User);
+            CommandStatus::ok("WLED_CONNECT_OK", "WLED sink connected and registered.")
+        }
+        Err(status) => status,
+    };
+    WledConnectResponse { status }
+}
+
+/// What follows any binding of a WLED device: the registry is announced, then the lights take it up.
+pub(super) fn wled_connected<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    snapshot: local_outputs::LocalOutputsSnapshot,
+    config: WledSinkConfig,
+    by: ConnectedBy,
+) {
+    local_outputs::announce(app, snapshot);
+    super::lighting_mode::outputs::output_connected(app, &UsbOutputPlan::Wled(config), by);
+}
+
+/// The sink a connect asks for, once its UDP socket has shown that it can bind.
+pub(super) async fn sink_config(
+    request: WledConnectRequest,
+) -> Result<WledSinkConfig, CommandStatus> {
+    tokio::task::spawn_blocking(move || sink_config_blocking(request))
+        .await
+        .unwrap_or_else(|join_error| {
+            Err(CommandStatus::new(
                 "WLED_CONNECT_WORKER_FAILED",
                 "WLED connect worker terminated unexpectedly.",
                 Some(join_error.to_string()),
-            ),
-        };
-        (response, None)
-    });
-    if let Some(snapshot) = bound {
-        local_outputs::announce(&app, snapshot);
-        super::lighting_mode::outputs::note_local_sink_connected(&app);
-    }
-    response
+            ))
+        })
 }
 
-fn connect_wled_sink_blocking(
-    request: WledConnectRequest,
-    registry: &LocalOutputRegistry,
-) -> (
-    WledConnectResponse,
-    Option<local_outputs::LocalOutputsSnapshot>,
-) {
+fn sink_config_blocking(request: WledConnectRequest) -> Result<WledSinkConfig, CommandStatus> {
     let device = &request.device;
 
     // Guard: led_count == 0 is not a valid strip configuration.
     if device.led_count == 0 {
-        return (
-            WledConnectResponse {
-                status: CommandStatus::new(
-                    "WLED_INVALID_LED_COUNT",
-                    "LED count must be greater than zero.",
-                    None,
-                ),
-            },
+        return Err(CommandStatus::new(
+            "WLED_INVALID_LED_COUNT",
+            "LED count must be greater than zero.",
             None,
-        );
+        ));
     }
 
-    let ip = match parse_ipv4(&device.ip) {
-        Ok(addr) => addr,
-        Err(msg) => {
-            let response = WledConnectResponse {
-                status: CommandStatus::new("WLED_INVALID_IP", &msg, None),
-            };
-            return (response, None);
-        }
-    };
+    let ip =
+        parse_ipv4(&device.ip).map_err(|msg| CommandStatus::new("WLED_INVALID_IP", &msg, None))?;
 
     let protocol = parse_protocol(request.protocol.as_deref());
     let port = request.port.unwrap_or_else(|| default_port_for(protocol));
@@ -750,28 +747,18 @@ fn connect_wled_sink_blocking(
     let mut sink = config.build();
 
     if let Err(e) = sink.start() {
-        return (
-            WledConnectResponse {
-                status: CommandStatus::new(
-                    "WLED_BRIDGE_UNREACHABLE",
-                    "Failed to bind UDP socket for WLED sink.",
-                    Some(e),
-                ),
-            },
-            None,
-        );
+        return Err(CommandStatus::new(
+            "WLED_BRIDGE_UNREACHABLE",
+            "Failed to bind UDP socket for WLED sink.",
+            Some(e),
+        ));
     }
 
     // `sink` only proved the UDP socket could bind; `lighting_mode.rs`
     // rebuilds a fresh sink per mode-change from `config`, so it sees live
     // colour-correction settings (mirrors `SerialSink`'s rebuild-from-`port_name`).
     let _ = sink.stop();
-    let snapshot = registry.wled_bound(config);
-
-    let response = WledConnectResponse {
-        status: CommandStatus::ok("WLED_CONNECT_OK", "WLED sink connected and registered."),
-    };
-    (response, Some(snapshot))
+    Ok(config)
 }
 
 /// The body of `forget_wled_device`. Contacts nothing on the network.
@@ -790,6 +777,10 @@ pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
             ),
         };
     };
+    // Before the binding is looked at: a launch still asking this device must not bind it after.
+    if let Some(snapshot) = app.state::<LocalOutputRegistry>().wled_restore_dropped(ip) {
+        local_outputs::announce(app, snapshot);
+    }
     if let Some(config) = app
         .state::<LocalOutputRegistry>()
         .wled_config()
@@ -801,7 +792,7 @@ pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
         if let Some(snapshot) = registry.wled_forgotten(addr) {
             local_outputs::announce(app, snapshot);
         }
-        if let Err(error) = local_outputs::let_go(app, &local_outputs::Left::Wled(config)).await {
+        if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
             log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
             if let Some(snapshot) = registry.restore_wled(config, connected_at) {
                 local_outputs::announce(app, snapshot);

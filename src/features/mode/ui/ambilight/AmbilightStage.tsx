@@ -6,7 +6,8 @@ import type { AmbilightPayload } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
-import { Stage, StageChoice, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
+import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
+import { Stage, StageGrid, StageNote, StageRow } from "@/shared/ui/Stage/Stage";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 const SMOOTHING_LABEL = {
@@ -53,7 +54,7 @@ export function AmbilightStage({
       <StageGrid>
         <RangeRow
           label={t("lights:signal.profile.brightness")}
-          valueLabel={(v) => `${Math.round(v)}%`}
+          valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
           min={0}
           max={100}
           step={1}
@@ -68,7 +69,7 @@ export function AmbilightStage({
         {dense ? null : (
           <RangeRow
             label={t("lights:signal.profile.saturation")}
-            valueLabel={(v) => `${Math.round(v)}%`}
+            valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
             min={50}
             max={200}
             step={1}
@@ -80,8 +81,9 @@ export function AmbilightStage({
           />
         )}
         <StageRow label={t("lights:signal.smoothing.title")}>
-          <StageChoice
-            ariaLabel={t("lights:signal.smoothing.title")}
+          <ChoiceStrip
+            look="stage"
+            label={t("lights:signal.smoothing.title")}
             value={smoothing}
             disabled={disabled}
             onChange={(next) => void setPreference("lightingIntensityPreset", next)}
@@ -112,7 +114,7 @@ export function AmbilightStage({
         )}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
-      {linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}
+      <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>
     </Stage>
   );
 }

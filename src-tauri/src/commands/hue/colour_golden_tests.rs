@@ -68,7 +68,6 @@ fn wire(srgb: [u8; 3], gamut: Option<HueGamutType>) -> [u16; 3] {
             "bulb".to_string(),
             HueLightMetadata {
                 light_id: "bulb".to_string(),
-                archetype: None,
                 gamut_type,
             },
         );

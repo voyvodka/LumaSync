@@ -32,7 +32,6 @@ const idle: HueRuntimeStatusView = {
 function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingResult {
   const noop = async () => {};
   return {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,
@@ -54,8 +53,6 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
     status: null,
     runtimeStatus: idle,
     runtimeStatusReadFailure: null,
-    runtimeTargets: [],
-    isRuntimeMutating: false,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -71,8 +68,7 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
-    startRuntime: noop,
-    retryRuntimeTarget: noop,
+    refreshRuntimeStatus: async () => {},
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK", message: "", details: null }),
     ...overrides,
@@ -89,6 +85,9 @@ function renderCategory(hue: UseHueOnboardingResult) {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
     />,
   );
 }

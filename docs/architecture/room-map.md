@@ -21,12 +21,16 @@ a different zone let its dots drift out of their parent's box and the next save 
 that no longer round-tripped. If you touch one of the three, check the other two: they have to
 agree on which zone a channel belongs to or the contract breaks on save, not on screen.
 
-**Editing is local-first and optimistic; the Tauri call mirrors, it does not confirm.** Every zone
-and channel handler mutates the local `RoomMapConfig` and then fires its command. The local config
-is the persistence source of truth — the Rust side keeps its own copy only so the runtime sampler
-can see the change. A failed invoke is logged, never swallowed, but the local edit stands: reverting
-it would flicker the canvas, and the next save round reconciles. That is why a handler that returns
-early on an invoke failure is wrong here even though it would be right elsewhere.
+**A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
+lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
+either the patch or a refusal, and nothing outside the editor knows them: Rust reads the stored zones
+only to resolve bound lights (`hue_config.rs`). `useRoomMapHueZones` plans every edit through its one
+`edit` helper, twice: on the map it holds, where a refusal is shown and nothing is written, selected
+or added to undo, and again inside `apply` on the state it lands on, so two edits in one tick both
+land and an edit from elsewhere is not written over. A refusal found only the second time is shown
+too. So a plan is a function of the map it is given, and whatever has to be the same both times — a
+new zone's id — is made outside it. A shape is checked only when the edit touches it: the map is not
+checked as it loads, and a zone an older build stored past a rule has to stay renamable.
 
 **The map belongs to the surface, not to a face.** `useRoomMapDocument` — the config, history,
 selection and save queue, the Hue area the map is bound to, and the bridge's channel seeding — runs
@@ -102,7 +106,9 @@ they are a page's choice, and the popover keeps to what the room changes as you 
 does is done in 3D too: the palette adds a piece on free floor, a pick in the room opens its card,
 Delete, ⌘Z and the arrows work, and a selected piece or light is carried and turned
 (`useLandCarried`). View carries nothing: it is for looking at the room and its lights, and a drag
-there that moved the sofa while turning the room was a layout change made by accident. What only the plan draws stays there — the
+there that moved the sofa while turning the room was a layout change made by accident. Carrying and
+the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
+built, because a parked view changes faces. What only the plan draws stays there — the
 walls' handles, a strip's ends and corners and image layers — so picking or adding an image opens the
 plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
 drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
@@ -129,9 +135,12 @@ release, through the plan's own zone handlers: a live write rebuilt the room on 
 card's height is the base's height off the floor, since a centre's height named no place in the room,
 and its edge grows from the base as the grips do, the base giving way only once the top meets the
 ceiling. Both fields follow the same rule while dragged across: the 3D room shows the cube
-held, and release writes once and calls `update_hue_zone` once. In the plan, which has no held cube,
+held, and release writes once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
-carried light's amber box where the fields put it (`holdLight`), and release writes once. Carried or raised, only its centre is written, so a zone
+carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
+is held during a drag the same way, the box turning with the field. A release the map answers with the
+same record puts the preview back (`useHeldEdit`): a light at its zone's edge, dragged further out, left
+its box standing. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
 light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
@@ -188,7 +197,10 @@ flagged as a key auto-repeat, fold into one undo step, and their save waits unti
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider and wheel, and the on-canvas LED count use it. A pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
-and calls back once, on release. Undo can remove the selected object, so the reducer drops a
+and calls back once, on release. On release the object drops that position before it calls back, and is
+drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
+unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
+room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
 selection that no longer resolves. History is snapshots, so undoing past an `adopt` also takes the
 adopted change back; the adopts that exist are rare and re-run on the next bridge read.
 
@@ -267,7 +279,7 @@ gone: channels enter `hueChannels` only by seeding from the bridge's own list
 (`seedChannelPlacements` in `model/hueChannelSeeding.ts`, shared by the room map and the Devices
 panel so the two cannot disagree about which channel is which). `resolveChannelPlacement` there is
 the one place a placement meets its live channel, so it stamps `channelId`; the stream start and
-room-aware sampling (`toChannelPlacements` → `apply_channel_placements`) and the write-back
+room-aware sampling (`to_channel_placements` → `apply_channel_placements`) and the write-back
 (`merge_service_locations`) all match on it and skip a record without one. Which light gets which
 colour still comes from the bridge's channel array (`flatten_light_slots` in
 `commands/hue/sender/http_fallback.rs`), so a bad placement can move a real channel's sampled region or its
@@ -275,19 +287,19 @@ bridge position, never re-route a light.
 
 **The Devices channel map writes the same `hueChannels` the room map does, so it has to carry the whole record rather than flatten it.** It no longer edits positions — placement is authored here — but it still seeds, pushes and takes the bridge's arrangement. Its rebuild once emitted a bare `{channelIndex, x, y, z}` literal, dropping `label`, `locked`, `zoneId` and `zoneRelativePosition` on every save: a zone-bound channel came back detached, and with no area attribution a second entertainment area's placements overwrote the first's. `resolveChannelPlacement` returns the stored record with its world position resolved through the zone, and every position write (drag, nudge, the height inspector, "Take bridge's") goes through `model/hueChannelPosition.ts` so a bound channel's `zoneRelativePosition` moves with it — writing only the absolute pair would leave the runtime resolving the old position. Height has its own helper (`setHueChannelWorldZ`) because Rust resolves `center_z + scale_z * relative.z` too.
 
-**A channel's height carries its provenance, because a stored `z = 0` does not say whether anyone measured it.** Until heights were carried end to end, seeding wrote `z: 0` for every new channel whatever the bridge reported, so a stored `0` is as likely a placeholder as a measurement. `zOrigin` (`"bridge"` | `"user"`, absent ⇒ unknown) settles it without a migration or a schema bump, since an absent field already means "unknown". A new record takes the bridge's `z` stamped `"bridge"`, or `0` with no origin when the bridge reports none. A legacy record with no origin and `z === 0`, not bound to a zone, is a seeding placeholder: it adopts the bridge's height when there is one. A legacy non-zero `z` was authored locally — the height slider, or a zone the channel has since left — so it is stamped `"user"`, and every later slider write (`setHueChannelWorldZ`) stamps `"user"` too. A zone-bound legacy record is left alone — its height is the zone's projection, not a seeded default, and adopting the bridge's would quietly detach it. The start request (`toChannelPlacements`) honours an unknown origin rather than trusting the number: it omits `positionZ`, so the stream keeps the bridge's own height. The bridge write-back consults it the same way: a height of unknown origin keeps the bridge's own `z` instead of writing the placeholder (`merge_service_locations` in `room_map/save_load.rs`; the write path itself is in `hue.md`). The bridge-sync state (`hueSyncState.ts`) does: a recorded arrangement carries `positionZ` only for a height of known origin (or, for a read of the bridge, only when the bridge reported one), and height counts toward "in sync" only when both sides carry one — a snapshot written before heights were recorded compares `x`/`y` alone, so an upgrade does not turn every area "not saved to bridge". "Take bridge's" adopts the bridge's height with `zOrigin: "bridge"` through `setHueChannelWorldZ`, so a zone-bound channel's relative height moves with it (`adoptBridgePlacement` in `hueChannelSeeding.ts`); how the verdict is reached is in `hue.md`. The persisted `z` stays a plain `number`. Only room-aware sampling reads it (below), and only while a TV anchor exists; without one, region, topology and screen affinity still read `x`/`y` alone, so for that user carrying it changes no colour.
+**A channel's height carries its provenance, because a stored `z = 0` does not say whether anyone measured it.** Until heights were carried end to end, seeding wrote `z: 0` for every new channel whatever the bridge reported, so a stored `0` is as likely a placeholder as a measurement. `zOrigin` (`"bridge"` | `"user"`, absent ⇒ unknown) settles it without a migration or a schema bump, since an absent field already means "unknown". A new record takes the bridge's `z` stamped `"bridge"`, or `0` with no origin when the bridge reports none. A legacy record with no origin and `z === 0`, not bound to a zone, is a seeding placeholder: it adopts the bridge's height when there is one. A legacy non-zero `z` was authored locally — the height slider, or a zone the channel has since left — so it is stamped `"user"`, and every later slider write (`setHueChannelWorldZ`) stamps `"user"` too. A zone-bound legacy record is left alone — its height is the zone's projection, not a seeded default, and adopting the bridge's would quietly detach it. The start request (`to_channel_placements` in `commands/hue/hue_config.rs`) honours an unknown origin rather than trusting the number: it omits `positionZ`, so the stream keeps the bridge's own height. The bridge write-back consults it the same way: a height of unknown origin keeps the bridge's own `z` instead of writing the placeholder (`merge_service_locations` in `room_map/save_load.rs`; the write path itself is in `hue.md`). The bridge-sync state (`hueSyncState.ts`) does: a recorded arrangement carries `positionZ` only for a height of known origin (or, for a read of the bridge, only when the bridge reported one), and height counts toward "in sync" only when both sides carry one — a snapshot written before heights were recorded compares `x`/`y` alone, so an upgrade does not turn every area "not saved to bridge". "Take bridge's" adopts the bridge's height with `zOrigin: "bridge"` through `setHueChannelWorldZ`, so a zone-bound channel's relative height moves with it (`adoptBridgePlacement` in `hueChannelSeeding.ts`); how the verdict is reached is in `hue.md`. The persisted `z` stays a plain `number`. Only room-aware sampling reads it (below), and only while a TV anchor exists; without one, region, topology and screen affinity still read `x`/`y` alone, so for that user carrying it changes no colour.
 
-**Room-aware sampling is gated on the TV anchor, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`); without a TV the field is absent and the worker runs exactly the legacy path. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth no longer stands in for vertical, which is what the legacy path does and is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never the sample window's size, and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). The legacy path (`hue_default_screen_affinity`, no TV anchor) has no floor and is unchanged. Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker keeps the legacy table; it is never a refused mode change and has no status code. Every room template except Empty places a TV, so a user who picked one becomes room-aware on the upgrade that brought the gate; `RoomAwareIndicator` is how they can tell. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
+**Room-aware sampling is gated on the TV anchor, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`); without a TV the worker runs the legacy path, by each light's `x` and `y` in the Hue cube, where the room map puts it now. The mode then carries the placements alone inside Rust (`RoomSampling::PlacementsOnly`) and the field stays off the wire. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth no longer stands in for vertical, which is what the legacy path does and is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never the sample window's size, and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). The legacy path (`hue_default_screen_affinity`, no TV anchor) has no floor and is unchanged. Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker keeps the legacy table; it is never a refused mode change and has no status code. Every room template except Empty places a TV, so a user who picked one becomes room-aware on the upgrade that brought the gate; `RoomAwareIndicator` is how they can tell. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
 
-**A drag reaches the running worker through a cell, not a restart.** `roomGeometry` is deliberately left out of the `apply_mode_change` fast-path equality list. The fast path writes it into `RoomGeometryLive` and bumps a generation counter; the worker reads that counter once per frame and rebuilds its per-channel table only when it moved, overlaying `huePlacements` onto the stream's channels by `channel_id` with the same `apply_channel_placements` the stream start uses. The placements travel twice because the stream's copy is fixed at stream start — restarting the Hue stream per drag commit is exactly the teardown this avoids. See `capture-and-pipeline.md` for the fast-path rule it is an exception to.
+**A drag reaches the running worker through a cell, not a restart.** `roomGeometry` is deliberately left out of the `apply_mode_change` fast-path equality list. The fast path writes it into `RoomGeometryLive` and bumps a generation counter, with a TV in the room or without one; the worker reads that counter once per frame and rebuilds its per-channel table only when it moved, overlaying `huePlacements` onto the stream's channels by `channel_id` with the same `apply_channel_placements` the stream start uses; an effect redraws its lights from the same cell. Without a TV the placements were once not sent, so a dragged light kept its old place until the stream started again. The placements travel twice because the stream's copy is fixed at stream start — restarting the Hue stream per drag commit is exactly the teardown this avoids. See `capture-and-pipeline.md` for the fast-path rule it is an exception to.
 
-**The geometry is projected when the mode is applied, and never stored.** Rust projects it from the saved `roomMap` and `lastHueAreaId` each time the lighting transaction applies an Ambilight mode (`room_geometry_from_state` in `commands/hue/hue_config.rs`, a port of `toRoomGeometry`; one JSON fixture keeps the two in parity). `normalizeLightingModeConfig` still drops the field, so a persisted `lightingMode` can never carry a geometry that outlives its room map. The room map has many writers and none of them knows about the worker, so the reload lives where every write passes: a window's save of `roomMap` or `lastHueAreaId` re-applies the running mode 300 ms after the last one (`lighting-transaction.md`, "Settings refresh"), and the unforced re-apply reaches the worker through the geometry cell below rather than a restart. It used to be the main window listening to its own saves, with a retry around a dispatcher cooldown that dropped rather than queued; a save from any other window was never seen.
+**The geometry is projected when the mode is applied, and never stored.** Rust projects it from the saved `roomMap` and `lastHueAreaId` each time the lighting transaction applies an Ambilight or Effect mode (`room_sampling_from_state` in `commands/hue/hue_config.rs`: `to_room_geometry`, or the placements alone in a room with no TV). `normalizeLightingModeConfig` still drops the field, so a persisted `lightingMode` can never carry a geometry that outlives its room map. The room map has many writers and none of them knows about the worker, so the reload lives where every write passes: a window's save of `roomMap` or `lastHueAreaId` re-applies the running mode 300 ms after the last one (`lighting-transaction.md`, "Settings refresh"), and the unforced re-apply reaches the worker through the geometry cell below rather than a restart. It used to be the main window listening to its own saves, with a retry around a dispatcher cooldown that dropped rather than queued; a save from any other window was never seen.
 
 **A channel placement names its entertainment area, because `channelIndex` is unique only inside one.** `HueZone` has carried `entertainmentAreaId` since v1.5 (and the since-retired `hueChannelRegionOverrides` was keyed by it); `hueChannels` was the one place that was not, so two areas' channel 0 were a single record and the second area's placements overwrote the first's. The `4 → 5` migration backfills from `lastHueAreaId` — sound because one bridge is paired at a time and, until this landed, a second area *overwrote* rather than joined. A state with no `lastHueAreaId` is left unscoped rather than bound to an invented area, and an unscoped record is adopted by whichever area is being viewed. Treat empty as unscoped rather than testing for `undefined`: the field is nullable like `zoneId` because the Rust mirror echoes `None` back as `null`, and a strict `=== undefined` hides every round-tripped record from every area.
 
 **The editor shows one area at a time, and the object-id scheme is why.** Room-map object ids are `hue-<index>` with no area (`model/objectId.ts`), so rendering two areas at once makes a selection ambiguous — every mutation matching on `channelIndex` alone would hit the same-numbered channel in the other area. `useRoomMapDocument` filters to the active `hueAreaId` and writes back through `replaceHueChannel`, which matches area *and* index against the full stored list. The filter has to cover every reader and writer keyed on an object id, not just the canvas: the object list, the inspector and the property bar once read the unfiltered config, and the nudge, typed-position, lock and zone-assignment paths matched on the index alone, so another area's same-numbered channel was listed, shown or moved. They all go through `model/hueChannelScope.ts` or the editor's area-scoped config now. Placing several areas independently is P3 work and needs a wider id first.
 
-**Anything the Rust zone commands echo back has to exist on the Rust struct, or the round trip erases it.** The four `hue_zone` commands return the channel list and `useRoomMapHueZones` re-applies it wholesale, so a field present in TypeScript and absent from `models/room_map.rs` is silently dropped the moment a channel is assigned to a zone. `locked` had been lost that way since it was added; `entertainmentAreaId` would have joined it. Both are mirrored now, and a channel synthesised by `assign_channel_to_hue_zone` inherits its area from the zone, which belongs to exactly one.
+**Rust's room-map structs are read, never handed back.** `HueChannelPlacement` in `models/room_map.rs` holds only what the write-back to the bridge reads, and `hue_config.rs` deserialises its own reduced records. A command that took the channel list and returned it would erase every field its Rust struct lacks: `locked` was lost that way until zones stopped going through Rust.
 
 **An editor's output is a subset, so it is merged into `hueChannels`, never assigned over it.** The panel only ever sees the channels one bridge is currently reporting. Assigning that array onto the config deleted every placement outside the view — another area's, and all of them while the bridge was unreachable. `mergeHueChannels` keeps the untouched records, which is the same rule as "the editor never deletes a Hue channel" applied to the save path rather than to a delete button.
 
@@ -312,11 +324,9 @@ cube) and reshapes it from eight grips on the active zone's box, which keep it s
 bottom (`bottomKeptCenterZ`) and move the box, its centre, its name chip and every bound light in
 place before writing the zone once on release (`model/zoneRect.ts`). Every write goes through
 `withCubeEdge` (`model/zoneCube.ts`), which clamps the edge and the centre so `|center| + scale ≤ 1`
-on every axis. Rust knows no room size, so it checks only the `HUE_ZONE_SCALE_MIN` /
-`HUE_ZONE_SCALE_MAX` band on each axis (`HUE_ZONE_OVERSIZED`) and the cube-overflow invariant on all
-three (`src-tauri/src/commands/room_map/hue_zone.rs`); a room resize would otherwise make every
-stored zone invalid. The frontend's `ZONE_SCALE_MIN` mirrors the band; the two constants have to
-move together. `isCubeZone` compares in metres within a millimetre: scale × side picks up ~1e-7
+on every axis, and `hueZoneRules.ts` refuses a zone that breaks the band (`ZONE_SCALE_MIN` to 1 per
+axis) or leaves the cube, whichever path wrote it. A room resize makes stored zones cubes again
+rather than refusing them. `isCubeZone` compares in metres within a millimetre: scale × side picks up ~1e-7
 through JSON and f32, and a tighter test rewrote the file on every load.
 
 **A file an older build wrote is made a cube where it is read, and a light moves only out of its
@@ -341,7 +351,8 @@ window and every fit's zoom with it. Now the plan fills the face; the View|Edit 
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 92 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is one quiet row — Add,
 the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
-piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing. There are
+piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
+and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
 zone — a third shelf for the screen and the strip split the lights in two. Two rows of
 tiles in the slot left no room for kinds the room gains, and the image, which traces the room
@@ -368,7 +379,11 @@ and the view only moves a ghost (`RoomDropTarget.preview`): a build per pointer 
 carry's lift was made to avoid. The drag listens on the window, since the card goes with the drawer;
 it eats the one click the drag ends with, which on the plan's floor would deselect what just landed,
 and takes Escape in the capture phase, ahead of the editor's own. Strips and zones stay click-only:
-both are placed against a wall or a light, not on the floor. The drawer is its own chunk, fetched when
+both are placed against a wall or a light, not on the floor. On the plan a piece added by a press or
+duplicated lands with a small scale of its drawing alone, its box, frame and handles in place from the
+first frame; `useRoomMapObjects` names it (`addedId`) for the one commit that draws it, so a load, an
+undo, a template or a stage switch draws everything at once. A dropped card does not land again, and
+in 3D an added piece is simply there: only a template raises its pieces. The drawer is its own chunk, fetched when
 Add is reached, to keep the room map's chunk under its budget.
 
 **The View face selects lights, not furniture, and shares the selection with the plan.** The 3D
@@ -454,7 +469,22 @@ carried element takes `data-dragging`, which the plan's stylesheet lifts with a 
 change: nothing moves under the pointer but the piece), and it stays a drag even if it comes back
 near its start. Esc mid-drag restores the start and writes nothing, caught on the window ahead of
 the editor's own Esc so the selection survives. A drag also stops at the room's walls, the same
-`keepPlacedInside` / `keepStripInside` that typed positions and arrow nudges go through.
+`slidInside` / `keepStripInside` that typed positions and arrow nudges go through. A move or a turn
+never resizes a piece: only an edit that changes its size is cut to the room (`keepEditedInside`),
+since a turn passes through angles where a long piece does not fit. Object drags and zone grips go
+through `objects/usePointerDrag.ts`; a strip's cancel writes back only what it had already moved.
+
+**The frame's handles reach outward.** Furniture and the TV share `SelectionFrame` (the TV without
+the turn knob), and zones have their own grips. Each 10 px mark has a 32 px target that takes only
+4 px of the piece, since centred targets covered a TV a few pixels deep. A middle handle narrows on a
+short side rather than cover the corners, and the front handle, under the turn knob, keeps 24 px on a
+shallow piece (`handleTargets`). A side under 24 px on screen cannot hold two marks apart, so a thin
+piece — the TV, a shelf, a rug zoomed far out — has one handle at the middle of each end, for its
+length, and none over its body (`frameHandles`): in pairs they hid an 8 cm TV and its name. An end
+leaves the depth as it was, even under the 24 px floor a dragged side stops at. A resize keeps the
+handles it began with until it ends; a corner that vanished as it made the piece thin never let go.
+A selected TV is named under the frame, as furniture is, and drags to the same live target
+(`dragTargetOf`).
 
 In Edit's 3D room only the selected object is carried (`pressStartsCarry` in
 `room-view/model/carryIntent.ts`); a drag that starts on anything else turns the room. Carrying from
@@ -486,7 +516,10 @@ for the Showroom — far over a frame. On the first move, `RoomScene.lift` copie
 out of the merged meshes into a group of its own and collapses them onto the origin, a zero-area
 point (`room-view/ui/scene/lift.ts`), so nothing is rebuilt while it is held. On landing, the scene
 rebuilt from the landed room replaces both. A refused landing, Esc, or a rebuild by another writer
-mid-carry copies the vertices back. A wheel turn before the first move lifts the piece too. A desk
+mid-carry copies the vertices back, and so does a landing the map answers with the room it had: a
+cabinet carried out past its own corner is clamped to where it stood, no new room comes, and it stayed
+outside the walls. The view finds that out from the render that follows the landing (`landed` in
+`RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
 carries the monitor standing on it: the screen rides along without turning and lands by as far as
 the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
@@ -613,8 +646,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   new diagonal or shape rewrites it about the screen's centre, since Hue sampling and the backlight
   match both read the screen from there. A width the room cannot hold is clamped, so a very wide
   pick reads back smaller. `screenKind` and `screenAspect` are the editor's alone: Rust receives
-  them in the file it owns but never mirrors or projects them — `toRoomGeometry` copies the anchor
-  field by field, and the shared parity fixture pins it. `resolveScreenKind` and `resolveFurnitureTop` read the two
+  them in the file it owns but never mirrors or projects them — `to_room_geometry` copies the anchor
+  field by field, and its fixture pins it. `resolveScreenKind` and `resolveFurnitureTop` read the two
   without a type's help, so a value from a newer build or a hand-edited file reads as absent. The
   model, tone, height and screen choices are offered only where the 3D room is built
   (`ROOM_VIEW_3D_AVAILABLE`): nothing stores what nothing draws. Their inspector edits carry a
@@ -673,7 +706,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   line source (20 cm or longer) keeps its stripe at 60% even when it has a real light, since one
   `SpotLight` from its middle leaves only a round spot, and its wash across the line is held to
   1.6 times its length (35 cm at least), or a Play bar's read round. A light at least 10 cm long and
-  twice as long as it is thick is selected by a frame along it, as a strip is (`scene/selection.ts`):
+  twice as long as it is thick is selected by a frame along it, as a strip is (`scene/selection.ts`; a one-sided light's pick box, selection frame and held boxes
+  turn with its facing):
   a ring sized by a Signe's height drew a 1.6 m disc round the middle of its pole. A `RectAreaLight` would light from the
   surface itself and was turned down: it does not light the room's Lambert surfaces, casts no
   shadow, and its lookup tables would not fit the 3D chunk's budget. More spots per bar were
@@ -694,10 +728,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   plan's top), `FurniturePlacement.rotation`'s frame. Both are optional and absent means from the
   bridge and toward the nearest wall; both are drawing only, so neither reaches the stream or
   room-aware sampling, and both are read through `resolveHueFixture` / `resolveHueFacing`, which
-  read a newer build's value as absent and leave it stored. Rust mirrors them without reading them,
-  as it does `locked`: the zone commands echo the channel list back, and a field the mirror lacks
-  is erased by every zone assignment (`a_zone_command_keeps_a_channels_facing_and_fixture`). The
-  plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
+  read a newer build's value as absent and leave it stored. The plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
   and the 3D room agree on which way it points; the Edit face reads the bridge's archetypes too,
   for the inspector's "Auto · Play bar".
 - **A light set down sits on what is there.** Moved on the plan — dragged, typed or carried in 3D —
@@ -711,8 +742,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   draws a ceiling light on the ceiling and a pendant under it whatever the stored height says, and
   the stream samples the stored height, so a light set to Ceiling on the floor glowed overhead and
   was coloured as if at the floor. Choosing Ceiling or Pendant now moves it in the same undo step —
-  the ceiling, or a shade 0.75 m below it — unless it hangs already or its zone stops short; a spot,
-  or a bulb on nothing, is offered "Hang from the ceiling". The plan rings a light that hangs
+  the ceiling, or a shade 0.75 m below it — unless it hangs already or its zone stops short; a spot
+  or a bulb on nothing is offered "Hang from the ceiling", and over a piece only "Stand on {piece}". The plan rings a light that hangs
   overhead in a dashed circle, as a reflected ceiling plan draws what is above the floor, and its
   name reads "— overhead".
 - **The room's own build — columns, beams, windows, doors, niches, and the house's own ceiling
@@ -791,15 +822,22 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   half the lamps' — so the setting mostly reads with
   the lights off or dim. It eases with the lamps (`daylight` is a `MoodLevels` level), follows the
   thumb in this window and is saved where it is let go (`previewPreference`), so a drag is one write.
-- **While the room is edited, a one-sided light shows its throw.** Each Hue light with a beam (Play
-  bar, Signe, Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
-  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides by
-  how square it faces the eye: which way it shines reads without the room lit, and a facing changed
-  in the card turns it. Faded only along its length, both sides added gave it a hard silhouette and
-  it read as a flat wedge. It reaches the wall, floor or ceiling its aim meets (0.3 to 2.4 m); one
-  stopping at a metre hung in mid-air. Drawn at its real spread a pendant's cone filled the room, so
-  it is drawn at 60% of it. Off it keeps half its strength, as the dark bulb still says where it is.
-  An all-round bulb already reads by its glow, and View draws none.
+- **A one-sided light shows its throw, faint in View.** Each Hue light with a beam (Play bar, Signe,
+  Iris, Bloom, a pendant, a downlight) draws a soft cone from its lit part along its aim
+  (`scene/beams.ts`), additive, in its colour, fading to nothing at the mouth and across its sides
+  by how square it faces the eye: which way it shines reads without the room lit, and a facing
+  changed in the card turns it. While the facing field is dragged, that light's fan alone is reposed
+  and its vertices rewritten in place to what the rebuild will draw (`Beams.turn`); release leaves
+  it to the rebuild, and dropping the hold puts it back. Faded only along its length, both sides
+  added gave it a hard silhouette and it read as a flat wedge. It reaches the wall, floor or ceiling
+  its aim meets (0.3 to 2.4 m); one stopping at a metre hung in mid-air. Drawn at its real spread a
+  pendant's cone filled the room, so it is drawn at 60% of it. An all-round bulb already reads by
+  its glow. Edit draws the fans in full, and keeps half their strength for a light that is off, as
+  the dark bulb still says where it is. View draws them at `VIEW_THROW_SHARE` of that and none for a
+  light that is off: with no fan at all the room read as empty and gave no direction (2026-12-24,
+  replacing View drawing none), while a third or less lost the small lights' direction. A switch
+  between the two faces eases the strength as a mood change eases, and jumps under reduced motion;
+  the meshes are the same ones.
 - **The camera travels to what is picked.** A light or the screen picked in the room or the dock
   draws the camera most of the way to it at once and then settles (760 ms, an exponential ease-out),
   framed 1.55× closer with the light at the middle of the part the dock leaves free. Aiming 70% of
@@ -835,21 +873,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `isLocked` from the start and `handleRotate` / `handleArrowNudge` never did, so a locked object
   stayed keyboard-movable — a lock that holds against the mouse and not the keyboard reads as
   broken rather than partial.
-- **A refused Hue zone mutation arrives as a *resolved* promise.** The four `hue_zone` commands only
-  reject on IPC-transport failure; a validation refusal comes back as a non-applied `status.code`
-  with HTTP-200-shaped success. Six mutators in `useRoomMapHueZones.ts` held nothing but
-  `.catch(console.error)`, so every refusal was structurally invisible and the invalid zone the
-  frontend had already written optimistically stayed in `shell-state.json`. `isHueZoneApplied` in
-  the contract is the discriminator; read it, and re-apply the `zones`/`channels` the backend hands
-  back.
-- **That reconciliation only works if the payload carries the *pre*-mutation lists.** `existingZones`
-  is both the input the command validates against and the pre-image it echoes on refusal, and the
-  commands perform the mutation themselves. Sending the already-mutated list made a refusal return
-  the very state it refused — and in `assign_channel_to_hue_zone` it made `already_in_zone` always
-  true, so the per-area channel cap never ran at all.
 - **The scale clamp and the bounds check are two different rules, and the inspector only knew one.**
-  Rust refuses both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1`. `HueZoneInspector` clamped the
-  first, so growing a zone parked against a wall authored a state the backend refuses. The edge
+  Both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1` are refused. `HueZoneInspector` clamped the
+  first, so growing a zone parked against a wall authored a state the rules refuse. The edge
   maximum is bounded by the centre's remaining headroom; the drag path in `HueChannelOverlay` had
   always done this, which is why only the inspector could produce it.
 - **The dock inspector needs a `key` per selection or in-flight typed text leaks between objects.**
@@ -858,8 +884,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   typing — travels to the next object. Two strips on different ports both showed whichever was
   selected last. The key is `kind:id`, so it changes even when the kind does not.
 - **A derived world position can be `NaN` and React will stamp it into `style.left`.** `pxPerMeter`
-  is briefly 0 during mount, and a failed `update_hue_zone` mid-drag leaves a zone centre stale, so
-  the projection has real ways to produce `NaN`. React warns (`setValueForStyle: NaN is invalid`)
+  is briefly 0 during mount, so the projection has a real way to produce `NaN`. React warns (`setValueForStyle: NaN is invalid`)
   and the dot leaves the canvas. Every projection falls back to 0, and the imperative drag path
   needs the same guard as the render path — it bypasses render, so it does not inherit it.
 - **Zone drags move the DOM imperatively, not through React.** Moving a zone centre has to move the

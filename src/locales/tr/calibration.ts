@@ -119,9 +119,9 @@ const calibration: Catalogue<typeof enCalibration> = {
       saveFailed: "Düzen kaydedilemedi. Değişikliklerin hâlâ burada.",
     },
     unsavedTitle: "Kaydedilmemiş değişiklik",
-    unsavedDescription: "LED kurulumunda kaydedilmemiş değişikliklerin var. Vazgeçip çıkmak istiyor musun?",
+    unsavedDescription: "LED kurulumunda kaydedilmemiş değişikliklerin var. Kaydetmeden çıkmak istiyor musun?",
     keepEditing: "Düzenlemeye devam et",
-    discard: "Vazgeç",
+    discard: "Kaydetmeden çık",
   },
 };
 

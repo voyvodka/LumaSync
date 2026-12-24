@@ -1,14 +1,11 @@
-import { type CSSProperties, lazy, type MutableRefObject, Suspense, useCallback, useEffect, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useWindowPresence, type WindowPresence } from "@/features/shell/windowVisibility";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
-import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import type { LampFamily } from "../model/lampFamily";
 import { hexCss, type RoomMood, roomMood } from "../model/roomMood";
-import type { CameraCommand, MovePiece, RoomDropTarget, ZoneEdit } from "./RoomView3D";
+import type { RoomView3DProps } from "./RoomView3D";
 import styles from "./RoomView3DHost.module.css";
 
 // Spike: built into dev builds and into a measuring build with VITE_ROOM_VIEW_SPIKE=1. A release
@@ -56,25 +53,7 @@ function skyStyle(mood: RoomMood): CSSProperties {
 
 /** The 3D room, filling its slot. It holds a WebGL context only while the window is on screen:
  *  put away, it unmounts and hands everything back at once; covered, after `COVERED_KEEP_MS`. */
-export function RoomView3DHost(props: {
-  config: RoomMapConfig;
-  lampFamilies?: ReadonlyMap<number, LampFamily>;
-  label: string;
-  selectedId?: string | null;
-  zones?: ZoneMarks | null;
-  bottomInset?: number;
-  topInset?: number;
-  cameraCommand?: CameraCommand;
-  mood?: RoomMood;
-  onPick?: (objectId: string | null) => void;
-  onHover?: (objectId: string | null, clientX: number, clientY: number) => void;
-  onMovePiece?: MovePiece;
-  onPickZone?: ZoneEdit["pick"];
-  onChangeZone?: ZoneEdit["change"];
-  onFail: (error: unknown) => void;
-  dropRef?: MutableRefObject<RoomDropTarget | null>;
-  morphKey?: number;
-}) {
+export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn">) {
   const { t } = useTranslation();
   const kept = useKeptOnScreen(useWindowPresence());
   // A parked view is adopted already drawn: switching faces must not flash the wait.

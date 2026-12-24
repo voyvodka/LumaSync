@@ -14,6 +14,8 @@ interface RailRowSpec<K extends Kind> {
   group: TranslationKey;
   /** Something there to add rather than something already here. */
   ghost: (entry: EntryOf<K>) => boolean;
+  /** Whether the row is the act of adding, marked by a plus. */
+  plus: (entry: EntryOf<K>) => boolean;
   /** Whether it is connected (or streaming), for the dot; `null` draws no dot. */
   on: (entry: EntryOf<K>) => boolean | null;
 }
@@ -24,12 +26,14 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
     label: (entry, t) => stripName(entry, t),
     group: "device:page.rail.strips",
     ghost: () => false,
+    plus: () => false,
     on: ({ connected }) => connected,
   },
   port: {
     label: ({ port }, t) => t("device:page.rail.addPort", { name: port.product ?? shortPortName(port.portName) }),
     group: "device:page.rail.found",
     ghost: () => true,
+    plus: () => false,
     on: () => null,
   },
   bridge: {
@@ -37,18 +41,21 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
       t("device:page.rail.pairBridge", { name: sameNameAsAnother ? bridge.ip : bridgeDisplayName(bridge.name) }),
     group: "device:page.rail.found",
     ghost: () => true,
+    plus: () => false,
     on: () => null,
   },
   hue: {
     label: ({ bridgeName }, t) => (bridgeName === null ? t("device:page.rail.addBridge") : bridgeDisplayName(bridgeName)),
     group: "device:page.rail.hue",
     ghost: ({ bridgeName }) => bridgeName === null,
+    plus: ({ bridgeName }) => bridgeName === null,
     on: ({ bridgeName, streaming }) => (bridgeName === null ? null : streaming),
   },
   add: {
     label: (_entry, t) => t("device:page.rail.addStrip"),
     group: "device:page.rail.strips",
     ghost: () => true,
+    plus: () => true,
     on: () => null,
   },
 };
@@ -80,6 +87,7 @@ export function railItem(entry: DeviceRailEntry, t: TFunction): RailItem<DeviceR
     label: spec.label(narrow, t),
     group: t(spec.group),
     ghost: spec.ghost(narrow),
+    plus: spec.plus(narrow),
     dot: on === null ? undefined : { tone: on ? "on" : "off", label: t(on ? "device:page.rail.on" : "device:page.rail.off") },
     testId: `device-entry-${entry.kind}`,
   };

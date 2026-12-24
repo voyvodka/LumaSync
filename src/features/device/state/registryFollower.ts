@@ -54,7 +54,7 @@ export function createRegistryFollower(store: ConnectionStore, outputs: LocalOut
       return;
     }
 
-    // Another mount's reconnect met a wedged driver; this one shows it too.
+    // Rust's own reconnect met a wedged driver: the one refusal of it that is shown.
     const candidate = prev.selectedPort ?? prev.lastSuccessfulPort;
     const entry = candidate ? serialEntry(snapshot, candidate) : null;
     if (entry?.status.code === SERIAL_CONNECT_STATUS.REPLUG_REQUIRED && prev.statusCard?.code !== entry.status.code) {

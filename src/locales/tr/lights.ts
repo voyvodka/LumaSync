@@ -198,8 +198,6 @@ const lights: Catalogue<typeof enLights> = {
     outputs: "Çıkışlar",
     addAria: "Çıkış ekle",
     preview: "LED önizlemesi",
-    addHueZoneTooltip: "Yeni bir Hue bölgesi ekle",
-    addDisabledTooltip: "Bölge eklemek için bir Hue Bridge eşle",
     rows: {
       usbName: "USB",
       usbType: "şerit",
@@ -209,7 +207,7 @@ const lights: Catalogue<typeof enLights> = {
       wledName: "WLED",
       wledSub: "{{count}} LED · <b>UDP</b>",
       wledSubSilent: "{{count}} LED · <b>yanıt vermiyor</b>",
-      hueName: "HUE",
+      hueName: "Hue",
       hueType: "ışıklar",
       hueSubStreaming: "Hue Bridge · <b>canlı · {{hz}} Hz</b>",
       hueSubIdle: "Hue Bridge · <b>hazır</b>",
@@ -239,7 +237,6 @@ const lights: Catalogue<typeof enLights> = {
     colorOrder: {
       currentAria: "Geçerli renk sırası: {{order}}",
       identify: {
-        button: "Sırayı bul",
         title: "Renk sırasını bul",
         step: "Adım {{current}}/{{total}}",
         prompt: "Şerit hangi renkte yanıyor?",
@@ -264,6 +261,7 @@ const lights: Catalogue<typeof enLights> = {
           notSending: "Test bir şeride değil, yalnızca önizlemeye ulaştı. Şeridi bağlayıp tekrar dene.",
           noCalibration: "Önce LED kurulumunda LED'lerini ayarla, sonra tekrar dene.",
           sceneActive: "LED önizlemesinde bir sahne oynuyor. Onu LED önizlemesinden durdur, sonra tekrar dene.",
+          ended: "Test sen bitirmeden sona erdi. Hiçbir şey değişmedi.",
           startFailed: "Test başlatılamadı. Hiçbir şey değişmedi.",
           saveFailed: "Renk sırası kaydedilemedi. Hiçbir şey değişmedi.",
           stopFailed: "Renk sırası kaydedildi ama test hâlâ çalışıyor olabilir. Tamamlamak için tekrar dene.",
@@ -271,7 +269,6 @@ const lights: Catalogue<typeof enLights> = {
       },
     },
     firmwareProfile: {
-      title: "Bellenim profili",
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
       brightnessDisabledTooltip: "Adalight profili: parlaklık bellenim tarafından kontrol edilir",

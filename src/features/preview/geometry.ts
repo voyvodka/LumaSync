@@ -34,8 +34,6 @@ import { gapRightCount } from "../calibration/model/startPoint";
 /** What an LED's place depends on: the edge counts and the stand gap. */
 export type StripPlacement = Pick<LedCalibrationConfig, "counts" | "bottomMissing">;
 
-/** How far the dot row sits in from the viewport edge (fraction of W/H). */
-const EDGE_INSET = 0.022;
 /** Padding from each corner so adjacent edges do not collide visually. */
 const CORNER_INSET = 0.05;
 
@@ -49,7 +47,8 @@ export interface TwinLedPosition {
   edge: LedSegmentKey;
   /** Normalized 0..1 X across the display viewport (0 = left, 1 = right). */
   x: number;
-  /** Normalized 0..1 Y across the display viewport (0 = top, 1 = bottom). */
+  /** Normalized 0..1 Y across the display viewport (0 = top, 1 = bottom). Across its edge a dot is
+   *  at 0 or 1: the drawing places the row itself. */
   y: number;
 }
 
@@ -86,11 +85,6 @@ function alongEdge(value: number): number {
   return CORNER_INSET + value * (1 - 2 * CORNER_INSET);
 }
 
-/** Across an edge, pinned just inside the viewport border. */
-function acrossEdge(value: number): number {
-  return EDGE_INSET + value * (1 - 2 * EDGE_INSET);
-}
-
 /**
  * Compute normalized perimeter positions for every LED, in strip order.
  * `result[N]` is the screen position of strip LED #N.
@@ -102,8 +96,8 @@ export function computeTwinLedPositions(config: LedCalibrationConfig): TwinLedPo
     return {
       index: stripIndex,
       edge: item.segment,
-      x: horizontal ? alongEdge(x) : acrossEdge(x),
-      y: horizontal ? acrossEdge(y) : alongEdge(y),
+      x: horizontal ? alongEdge(x) : x,
+      y: horizontal ? y : alongEdge(y),
     };
   });
 }

@@ -17,14 +17,6 @@ const getAreaChannelsMock = vi.fn<typeof hueOnboardingApiModule.getHueAreaChanne
 
 vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHueHealthApi);
 
-vi.mock("@/features/mode/modeApi", async () => {
-  const { runtimeResult } = await import("./fakeHueHealth");
-  return {
-    restartHue: vi.fn<typeof modeApiModule.restartHue>(),
-    startHue: vi.fn<typeof modeApiModule.startHue>().mockResolvedValue(runtimeResult()),
-  };
-});
-
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: vi.fn().mockResolvedValue({
@@ -66,7 +58,6 @@ function streamIs(state: "Idle" | "Running") {
 }
 
 import { useHueOnboarding } from "../useHueOnboarding";
-import type * as modeApiModule from "@/features/mode/modeApi";
 import type * as hueOnboardingApiModule from "../hueOnboardingApi";
 
 async function mountWithArea() {
@@ -105,11 +96,9 @@ describe("useHueOnboarding channel re-read", () => {
     await waitFor(() => expect(result.current.runtimeStatus?.state).toBe("Running"));
     const before = getAreaChannelsMock.mock.calls.length;
 
-    // `startRuntime` ends in a fresh status read, which is the transition a
-    // stop is observed through.
     streamIs("Idle");
     await act(async () => {
-      await result.current.startRuntime();
+      await result.current.refreshRuntimeStatus();
     });
 
     await waitFor(() => expect(result.current.runtimeStatus?.state).toBe("Idle"));

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   FurniturePlacement,
   RoomMapConfig,
@@ -32,6 +32,12 @@ export interface UseRoomMapObjectsArgs {
 }
 
 export interface UseRoomMapObjectsReturn {
+  /**
+   * The object a press just added or duplicated, for the one commit that draws it: a load, an undo
+   * or a stage switch that draws it again later finds `null`. A dropped card is not one: it was
+   * already on the floor under the pointer.
+   */
+  addedId: string | null;
   /** `at` is the top-left a drop names; absent, the default place. */
   handleAddTv: (at?: { x: number; y: number }) => void;
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }) => void;
@@ -56,6 +62,10 @@ export function useRoomMapObjects({
   select,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters, depthMeters } = config.dimensions;
+  const [addedId, setAddedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (addedId !== null) setAddedId(null);
+  }, [addedId]);
 
   const handleAddTv = useCallback(
     (at?: { x: number; y: number }) => {
@@ -66,6 +76,7 @@ export function useRoomMapObjects({
         height: TV_DEFAULT_FOOTPRINT.depth,
       };
       apply({ tvAnchor: newTv });
+      if (!at) setAddedId(TV_ANCHOR_OBJECT_ID);
       select(TV_ANCHOR_OBJECT_ID);
     },
     [widthMeters, apply, select],
@@ -102,6 +113,7 @@ export function useRoomMapObjects({
         height: size.depth,
       };
       apply({ furniture: [...config.furniture, newItem] });
+      if (!at) setAddedId(furnitureObjectId(id));
       select(furnitureObjectId(id));
     },
     [widthMeters, depthMeters, config, apply, select],
@@ -118,6 +130,7 @@ export function useRoomMapObjects({
       ledCount: 60,
     };
     apply({ usbStrips: [...config.usbStrips, newStrip] });
+    setAddedId(usbStripObjectId(stripId));
     select(usbStripObjectId(stripId));
   }, [widthMeters, config.usbStrips, apply, select]);
 
@@ -161,6 +174,7 @@ export function useRoomMapObjects({
       const result = ref && duplicate ? duplicate(config, ref, 0.2) : null;
       if (!result) return;
       apply(result.patch);
+      setAddedId(result.objectId);
       select(result.objectId);
     },
     [config, apply, select],
@@ -205,6 +219,7 @@ export function useRoomMapObjects({
   );
 
   return {
+    addedId,
     handleAddTv,
     handleAddFurniture,
     handleAddUsb,

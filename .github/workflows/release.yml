@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-release:
@@ -40,6 +40,11 @@ jobs:
         # required status contexts; do not mirror this change there.
         os: [macos-latest, ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    # 33 min at the slowest (Windows, cold cache). Without a limit a hung job holds
+    # the draft for GitHub's default six hours.
+    timeout-minutes: 75
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -127,9 +132,9 @@ jobs:
 
       # Branch protection gates pull requests, not tag pushes — a tag on a commit
       # that never saw a PR would build and publish. Provenance is asserted
-      # rather than re-checking contexts here: ci.yml cancels superseded runs, so
-      # a cancelled CI run on a legitimately released commit is expected, while a
-      # merged PR cannot exist without the four required checks having passed.
+      # rather than re-checking contexts here: main's own run can be red for a
+      # reason that is not the commit's, while a merged PR cannot exist without
+      # the required checks having passed.
       - name: Verify the tagged commit reached main through a pull request
         shell: bash
         env:
@@ -153,41 +158,14 @@ jobs:
           fi
           echo "Introduced by ${MERGED} merged pull request(s)."
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          bun-version: 1.5.0
-
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      # See ci.yml. Also what `rustup target add` below adds the macOS targets
-      # to, so it has to exist before that step.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # Mirror ci.yml so the release matrix can re-use the per-OS cache
-          # the CI job populated against the same Cargo.lock. v1.6: busted
-          # alongside ci.yml for the Xcode-26 rebuild of the upgraded deps.
-          prefix-key: v1.6-rust-cache
+          # ci.yml's key, so macOS and Windows can restore what CI saved on main.
+          # The 22.04 Linux build always starts cold: only CI saves, and it runs no 22.04.
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri bundle + xcap (X11 capture)
@@ -218,29 +196,15 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
 
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        if: matrix.os == 'macos-latest'
-        run: |
-          # See ci.yml: screencapturekit 8 -> apple-metal 0.8.8 needs the
-          # macOS 26 SDK at compile time (Metal 4 sampler APIs behind an
-          # `#available(macOS 26.0, *)` guard). Select the newest installed
-          # Xcode so the universal release build links the correct SDK; the
-          # availability guard keeps the binary runnable on older macOS.
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
-
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: TypeScript type check
-        run: bun run typecheck
-
-      - name: Rust check (cargo check)
-        run: bun run check:rust
+      # A tag push runs no CI, so everything a PR has to pass is run again here,
+      # split over the systems as ci.yml splits it. The frontend checks read the
+      # same files on every system, and clippy below covers `cargo check`.
+      - name: Full check (Linux only)
+        if: runner.os == 'Linux'
+        run: bun run check:all
 
       - name: Rust format check (cargo fmt)
         run: cargo fmt --all -- --check
@@ -254,34 +218,9 @@ jobs:
         run: cargo test --all-features -- --test-threads=1
         working-directory: src-tauri
 
-      # Frontend-only verification — Linux runner is enough; running it on
-      # all three platforms in the release matrix wastes ~2-4 min per build
-      # without adding signal (the CI gate already covers cross-platform
-      # parity for these JS-only checks).
-      - name: Verify shell contracts (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run verify:shell-contracts
-
-      # A command a window calls without a grant is refused only at runtime, in
-      # that window — the release must not be the first place that shows.
-      - name: Verify window command grants (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run verify:window-grants
-
       - name: Run frontend tests (Linux only)
         if: runner.os == 'Linux'
         run: bun run test
-
-      # The two members of `check:all` the release was missing. check:i18n is the
-      # ratchet for an orphaned translation key — exactly what a release must not
-      # carry — and it can only be caught here, since a tag push runs no CI.
-      - name: E2E type check (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run typecheck:e2e
-
-      - name: Verify i18n catalogue (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run check:i18n
 
       - name: Rust audit (Linux only)
         if: runner.os == 'Linux'
@@ -298,7 +237,7 @@ jobs:
           # as a stable GitHub Release while `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`,
           # etc. land flagged as prerelease. Installs on the beta channel read
           # `latest-beta.json`, which `publish` refreshes below.
-          TAG="${{ github.ref_name }}"
+          TAG="$GITHUB_REF_NAME"
           if [[ "$TAG" == *-* ]]; then
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "channel=beta" >> "$GITHUB_OUTPUT"
@@ -311,32 +250,18 @@ jobs:
         id: changelog
         shell: bash
         run: |
-          VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
-          CORE_VERSION="${VERSION%%[-+]*}"
+          VERSION="${GITHUB_REF_NAME#v}"
 
-          # Blanks are stripped before the emptiness test: a heading with an
-          # empty body yields newlines, not an empty string.
-          extract() {
-            awk "/^## \[$1\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md
-          }
-          nonempty() { [ -n "$(printf '%s' "$1" | tr -d '[:space:]')" ]; }
-
-          NOTES=$(extract "${VERSION}")
-          SOURCE="${VERSION}"
-          # A prerelease is the candidate for its core version, so it publishes
-          # that section. ## [Unreleased] would ship notes for unbuilt work.
-          if ! nonempty "$NOTES" && [ "$CORE_VERSION" != "$VERSION" ]; then
-            NOTES=$(extract "${CORE_VERSION}")
-            SOURCE="${CORE_VERSION}"
-          fi
+          # A candidate publishes its own section, never the stable one it leads to.
+          NOTES=$(awk "/^## \[${VERSION}\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md)
 
           # Previously a placeholder string, so a release with no section
-          # shipped to users with no notes and nothing failed.
-          if ! nonempty "$NOTES"; then
-            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section (nor '## [${CORE_VERSION}]'); refusing to release."
+          # shipped to users with no notes and nothing failed. Blanks are
+          # stripped first: a heading with an empty body yields newlines.
+          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section; refusing to release."
             exit 1
           fi
-          echo "Release notes taken from '## [${SOURCE}]'."
           {
             echo "notes<<RELEASE_NOTES_EOF"
             echo "$NOTES"
@@ -441,6 +366,7 @@ jobs:
     name: Publish release
     needs: build-and-release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

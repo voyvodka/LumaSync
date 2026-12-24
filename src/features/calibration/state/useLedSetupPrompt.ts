@@ -25,8 +25,8 @@ export interface LedSetupPromptInput {
  * the chip type and colour order the user had not set yet.
  *
  * Only a connect the user asked for counts. Watching `connected` flip also
- * caught the boot auto-reconnect, so a user without a layout was nudged on
- * every launch.
+ * caught the strip coming back at launch, so a user without a layout was
+ * nudged on every one.
  */
 export function useLedSetupPrompt({
   ready,
@@ -46,11 +46,9 @@ export function useLedSetupPrompt({
   useEffect(
     () =>
       connectionEvents.subscribe((event) => {
-        if (!event.connected) return;
         const prompt =
           latest.current.ready &&
           shouldPromptLedSetupOnConnection({
-            userInitiated: event.userInitiated === true,
             hasCalibration: latest.current.hasCalibration,
             alreadyPrompted: promptedRef.current,
           });

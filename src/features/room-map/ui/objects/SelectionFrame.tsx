@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -10,7 +10,7 @@ import { useSelectionLayer } from "./selectionLayer";
 
 /** A side or corner of the frame: which way its handle grows the piece, in the piece's own axes. */
 export type FrameHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
-export const FRAME_HANDLES: readonly FrameHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const FRAME_HANDLES: readonly FrameHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 /** −1, 0 or +1 along the piece's width (x) and depth (y) for a handle. */
 export function handleSigns(handle: FrameHandle): { sx: -1 | 0 | 1; sy: -1 | 0 | 1 } {
@@ -38,6 +38,34 @@ export function rotationToward(dx: number, dy: number, free: boolean): number {
   return (((Math.round(raw / step) * step) % 360) + 360) % 360;
 }
 
+const TARGET_PX = 32;
+/** A side this long on screen lets the front handle reach into the piece, clear of the knob. */
+const DEEP_PX = 64;
+/** A side shorter than this on screen cannot hold two 10 px marks apart with the piece showing between. */
+const APART_PX = 24;
+
+/** The handles a frame this size on screen has room for: a thin one keeps one at each end, for its length. */
+export function frameHandles(width: number, height: number): readonly FrameHandle[] {
+  if (Math.min(width, height) >= APART_PX) return FRAME_HANDLES;
+  return width >= height ? ["w", "e"] : ["n", "s"];
+}
+
+/**
+ * What the handles' targets depend on, from the frame's size on screen. Every target reaches out from
+ * the frame, so it takes 4 px of the piece; a middle one narrows on a side too short for it beside the
+ * corners, and has a thin piece's end to itself. With a knob above, the front handle cannot reach out
+ * under it: it goes 24 px into a deep piece and keeps its 24 px height on a shallow one.
+ */
+export function handleTargets(width: number, height: number, turns: boolean): Record<string, string> {
+  const along = (side: number) => `${side < APART_PX ? TARGET_PX : Math.min(TARGET_PX, side - 8)}px`;
+  const front = !turns ? null : height >= DEEP_PX ? { top: -8, height: TARGET_PX } : { top: -12, height: 24 };
+  return {
+    "--mid-x": along(width),
+    "--mid-y": along(height),
+    ...(front ? { "--front-top": `calc(50% + ${front.top}px)`, "--front-bottom": "auto", "--front-h": `${front.height}px` } : {}),
+  };
+}
+
 interface SelectionFrameProps {
   /** The piece's box on the plan, in object-layer pixels, before its rotation. */
   left: number;
@@ -54,17 +82,18 @@ interface SelectionFrameProps {
   /** The pointer's travel since the press, in screen pixels. */
   onResizeMove: (handle: FrameHandle, dx: number, dy: number, keepRatio: boolean) => void;
   onResizeEnd: () => void;
-  onRotateStart: () => void;
-  onRotateMove: (rotation: number) => void;
-  onRotateEnd: () => void;
+  /** Without all three the piece does not turn, and the frame has no knob. */
+  onRotateStart?: () => void;
+  onRotateMove?: (rotation: number) => void;
+  onRotateEnd?: () => void;
   /** Esc, a cancelled pointer or the frame going away mid-gesture: the piece goes back as it was. */
   onCancel: () => void;
 }
 
 /**
  * The selected piece's frame, drawn in the plan's top layer so a rug under a sofa keeps its handles:
- * eight handles that grow it from a side or a corner, and a knob at its front that turns it in 15°
- * steps (⇧ for any angle) and says which way it faces.
+ * handles that grow it from a side or a corner, and for a piece that turns a knob at its front that
+ * does so in 15° steps (⇧ for any angle) and says which way it faces.
  */
 export function SelectionFrame({
   left,
@@ -87,11 +116,14 @@ export function SelectionFrame({
   const layer = useSelectionLayer();
   const frameRef = useRef<HTMLDivElement | null>(null);
   const press = useRef<{ kind: "resize" | "rotate"; handle?: FrameHandle; x: number; y: number; moved: boolean } | null>(null);
+  // The handles a resize began with stay until it ends: one that made the piece thin took its own away.
+  const [held, setHeld] = useState<readonly FrameHandle[] | null>(null);
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
   const cancel = () => {
     if (!press.current) return;
     press.current = null;
+    setHeld(null);
     cancelRef.current();
   };
   useEscapeCancels(() => press.current !== null, cancel);
@@ -99,13 +131,15 @@ export function SelectionFrame({
   useEffect(() => () => cancel(), []);
   if (!layer) return null;
 
+  const handles = held ?? frameHandles(width * zoom, height * zoom);
   const begin = (event: ReactPointerEvent<HTMLElement>, kind: "resize" | "rotate", handle?: FrameHandle) => {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     press.current = { kind, handle, x: event.clientX, y: event.clientY, moved: false };
+    setHeld(handles);
     if (kind === "resize" && handle) onResizeStart(handle);
-    else onRotateStart();
+    else onRotateStart?.();
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const p = press.current;
@@ -119,15 +153,16 @@ export function SelectionFrame({
     }
     const rect = frameRef.current?.getBoundingClientRect();
     if (!rect) return;
-    onRotateMove(rotationToward(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2), event.shiftKey));
+    onRotateMove?.(rotationToward(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2), event.shiftKey));
   };
   const end = () => {
     const p = press.current;
     if (!p) return;
     press.current = null;
+    setHeld(null);
     if (!p.moved) return;
     if (p.kind === "resize") onResizeEnd();
-    else onRotateEnd();
+    else onRotateEnd?.();
   };
 
   const scale = 1 / zoom;
@@ -147,30 +182,35 @@ export function SelectionFrame({
           height,
           transform: `rotate(${rotation}deg)`,
           ["--frame-scale" as string]: scale,
+          ...handleTargets(width * zoom, height * zoom, onRotateMove !== undefined),
         }}
         data-testid="selection-frame"
       >
         {editable ? (
           <>
-            <span className={styles.stem} aria-hidden="true" />
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              className={styles.knob}
-              title={t("roomMap:frame.rotate")}
-              data-testid="frame-rotate"
-              onPointerDown={(event) => begin(event, "rotate")}
-              onPointerMove={move}
-              onPointerUp={end}
-              onPointerCancel={cancel}
-              onLostPointerCapture={end}
-            >
-              <svg viewBox="0 0 12 12" aria-hidden="true">
-                <path d="M6 2.5 9 6.5H3Z" fill="currentColor" />
-              </svg>
-            </button>
-            {FRAME_HANDLES.map((handle) => (
+            {onRotateMove ? (
+              <>
+                <span className={styles.stem} aria-hidden="true" />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className={styles.knob}
+                  title={t("roomMap:frame.rotate")}
+                  data-testid="frame-rotate"
+                  onPointerDown={(event) => begin(event, "rotate")}
+                  onPointerMove={move}
+                  onPointerUp={end}
+                  onPointerCancel={cancel}
+                  onLostPointerCapture={end}
+                >
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M6 2.5 9 6.5H3Z" fill="currentColor" />
+                  </svg>
+                </button>
+              </>
+            ) : null}
+            {handles.map((handle) => (
               <span
                 key={handle}
                 className={cx(styles.handle, styles[handle])}

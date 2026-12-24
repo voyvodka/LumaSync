@@ -46,12 +46,48 @@ function Harness({
   );
 }
 
+// The shell's content sits in a transformed box under the title bar, which becomes what `fixed` is
+// measured from: placed inside it, the scrim began half-way down the page's own top bar.
+it("is placed against the window, not the box it is asked from", async () => {
+  render(<Harness />);
+  await userEvent.click(screen.getByRole("button", { name: "open" }));
+  expect(screen.getByRole("dialog").parentElement).toBe(document.body);
+});
+
 async function openDialog() {
   await userEvent.click(screen.getByText("open"));
   return screen.getByRole("dialog", { name: "Discard changes?" });
 }
 
 describe("ConfirmDialog", () => {
+  it("gives focus back as it starts to leave, and is out of reach while it does", () => {
+    const at = (state: "closed" | "open" | "leaving") => (
+      <>
+        <button type="button">asked from</button>
+        {state === "closed" ? null : (
+          <ConfirmDialog
+            title="Discard changes?"
+            body="Your edits are lost."
+            confirmLabel="Discard"
+            cancelLabel="Keep editing"
+            onConfirm={() => {}}
+            onCancel={() => {}}
+            leaving={state === "leaving"}
+            testId="dialog"
+          />
+        )}
+      </>
+    );
+    const { rerender } = render(at("closed"));
+    screen.getByText("asked from").focus();
+    rerender(at("open"));
+    expect(screen.getByTestId("dialog")).toContainElement(document.activeElement as HTMLElement);
+
+    rerender(at("leaving"));
+    expect(screen.getByTestId("dialog")).toHaveAttribute("inert");
+    expect(screen.getByText("asked from")).toHaveFocus();
+  });
+
   it("is a named, described modal that takes focus", async () => {
     render(<Harness />);
     const dialog = await openDialog();

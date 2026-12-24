@@ -44,6 +44,9 @@ const page = (hue: UseHueOnboardingResult) => (
     persistError={false}
     zones={[]}
     onStopHue={async () => {}}
+    onRestartHue={async () => "OUTPUTS_APPLIED"}
+    lightingOff={false}
+    leftOutReason={null}
   />
 );
 

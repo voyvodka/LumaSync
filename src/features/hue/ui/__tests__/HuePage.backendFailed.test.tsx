@@ -8,15 +8,16 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  HUE_COMMANDS,
   HUE_RUNTIME_TRIGGER_SOURCE,
   type HueRuntimeActionHint,
   type HueRuntimeState,
   type HueRuntimeStatus,
 } from "@/shared/contracts/hue";
+import { LIGHTING_RUNTIME_COMMANDS } from "@/shared/contracts/lightingRuntime";
+import { restartHueOutput } from "@/features/mode/modeApi";
 import type { HueBridgeSummary, HuePairingCredentials } from "@/features/hue/hueOnboardingApi";
 import { runtimeStatusRetryDelayMs } from "@/features/hue/model/pollingCadence";
-import { __resetHueHealthStoreForTests } from "@/features/hue/state/hueHealthStore";
+import { __resetHueHealthStoreForTests, refreshHueHealth } from "@/features/hue/state/hueHealthStore";
 import {
   fakeHueHealthApi,
   publishHealth,
@@ -70,10 +71,9 @@ function backendIs(status: BackendStatus): HealthChange {
 
 /** A paired bridge with a validated area; only the runtime half is live. */
 function Harness() {
-  const runtime = useHueRuntimeStatus({ bridge, credentials, areaId: "area-1", onError: () => {} });
+  const runtime = useHueRuntimeStatus();
   const noop = async () => {};
   const hue: UseHueOnboardingResult = {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,
@@ -95,8 +95,6 @@ function Harness() {
     status: null,
     runtimeStatus: runtime.runtimeStatus,
     runtimeStatusReadFailure: runtime.runtimeStatusReadFailure,
-    runtimeTargets: runtime.runtimeTargets,
-    isRuntimeMutating: runtime.isRuntimeMutating,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -111,8 +109,7 @@ function Harness() {
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
-    startRuntime: runtime.startRuntime,
-    retryRuntimeTarget: runtime.retryRuntimeTarget,
+    refreshRuntimeStatus: refreshHueHealth,
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),
@@ -126,6 +123,9 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => (await restartHueOutput()).status.code}
+      lightingOff={false}
+      leftOutReason={null}
     />
   );
 }
@@ -163,10 +163,9 @@ describe("HuePage — a Failed stream the backend reported", () => {
     pairMock = vi.fn(async () => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     invokeMock.mockImplementation(async (command: string) => {
-      if (command === HUE_COMMANDS.RESTART_STREAM) {
-        if (!restartRecovers) return commandResult({ state: "Failed", code: "HUE_STREAM_START_ABORTED" });
-        setHealth(backendIs(RUNNING));
-        return commandResult(RUNNING);
+      if (command === LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT) {
+        if (restartRecovers) setHealth(backendIs(RUNNING));
+        return { status: { code: restartRecovers ? "OUTPUTS_APPLIED" : "OUTPUTS_REFUSED", message: "", details: null } };
       }
       return undefined;
     });
@@ -195,16 +194,7 @@ describe("HuePage — a Failed stream the backend reported", () => {
 
     fireEvent.click(screen.getByText("hue:page.startAgain"));
     await flush(0);
-    expect(invokeMock).toHaveBeenCalledWith(
-      HUE_COMMANDS.RESTART_STREAM,
-      expect.objectContaining({
-        request: expect.objectContaining({
-          bridgeIp: bridge.ip,
-          areaId: "area-1",
-          triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE,
-        }),
-      }),
-    );
+    expect(invokeMock).toHaveBeenCalledWith(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT, undefined);
     expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streaming");
     expect(shownByTestId("hue-stream-failed")).toBeNull();
   });

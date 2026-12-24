@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import type { ComponentPropsWithRef, PointerEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
@@ -19,16 +19,26 @@ interface SettingRowProps {
   testId?: string;
 }
 
+/** A value cut by its ellipsis says the whole of it on hover, as a cut notice does. */
+function titleWhenCut({ currentTarget: value }: PointerEvent<HTMLElement>) {
+  if (value.scrollWidth > value.clientWidth) value.title = value.textContent ?? "";
+  else value.removeAttribute("title");
+}
+
 /** One setting: its name, its control on the right, and whatever it has to say under it. */
 export function SettingRow({ label, hint, value, control, controlFills = false, children, testId }: SettingRowProps) {
   const { t } = useTranslation();
   return (
     <div className={styles.row} data-testid={testId}>
       <div className={styles.line}>
-        <span className={styles.name}>{label}</span>
-        {hint && <InfoTip label={t("common:hintFor", { label })}>{hint}</InfoTip>}
+        <span className={styles.label}>
+          <span className={styles.labelLine}>
+            <span className={styles.name}>{label}</span>
+            {hint && <InfoTip label={t("common:hintFor", { label })}>{hint}</InfoTip>}
+          </span>
+        </span>
         {value !== undefined && (
-          <span className={styles.value} data-selectable>
+          <span className={styles.value} data-selectable onPointerEnter={titleWhenCut}>
             {value}
           </span>
         )}

@@ -2,10 +2,10 @@
 //!
 //! Carved out of the original `hue_stream_lifecycle.rs`. This module owns:
 //!
-//! - The wire-visible request/response/status DTOs (`StartHueStreamRequest`,
-//!   `SetHueSolidColorRequest`, `HueRuntimeStatus`,
-//!   `HueRuntimeCommandResult`, `HueSolidColorSnapshot`, etc.) — every
-//!   `serde(rename_all = "camelCase")` shape is preserved exactly.
+//! - The start request (`StartHueStreamRequest`, built in Rust) and the
+//!   wire-visible status DTOs (`HueRuntimeStatus`, `HueRuntimeCommandResult`,
+//!   etc.) — every `serde(rename_all = "camelCase")` shape is preserved
+//!   exactly.
 //! - The runtime state machine enums (`HueRuntimeState`,
 //!   `HueRuntimeTriggerSource`, `HueRuntimeActionHint`).
 //! - `HueRuntimeOwner` (the locked-behind-`Mutex` runtime body),
@@ -14,7 +14,7 @@
 //! - `HueActiveStreamContext` (live DTLS/HTTP session params) and
 //!   `HueActiveOutputContext` (the lock-free snapshot used by the
 //!   ambilight worker).
-//! - `flush_pending_solid_color`, `status_with`, `make_result` —
+//! - `status_with`, `make_result` —
 //!   small in-memory helpers that mutate the owner.
 //!
 //! Field visibilities on `HueRuntimeOwner` and `HueActiveStreamContext`
@@ -107,13 +107,11 @@ pub struct HueRuntimeStatus {
 pub struct HueRuntimeCommandResult {
     pub active: bool,
     pub status: HueRuntimeStatus,
-    pub last_solid_color: Option<HueSolidColorSnapshot>,
 }
 
 /// Parameters needed to start (or restart) the Hue entertainment stream for
 /// a given bridge and area.
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct StartHueStreamRequest {
     pub bridge_ip: String,
     pub username: String,
@@ -154,26 +152,13 @@ pub struct HueChannelPlacementOverride {
     pub position_z: Option<f32>,
 }
 
-/// Requested solid color + optional brightness to push to every light in
-/// the active area.
-#[derive(Clone, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SetHueSolidColorRequest {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub brightness: Option<f32>,
-    pub trigger_source: Option<HueRuntimeTriggerSource>,
-}
-
-/// Snapshot of the last solid color sent to the Hue bridge.
-#[derive(Clone, Serialize, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct HueSolidColorSnapshot {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub brightness: f32,
+/// A Solid mode's colour as the lights get it, colour correction applied.
+#[derive(Clone, Debug)]
+pub(crate) struct HueSolidColor {
+    pub(crate) r: u8,
+    pub(crate) g: u8,
+    pub(crate) b: u8,
+    pub(crate) brightness: f32,
 }
 
 /// Evidence collected before a stream-lifecycle transition is allowed to
@@ -218,32 +203,26 @@ impl Default for HueRetryPolicy {
 // Runtime ownership types
 // ---------------------------------------------------------------------------
 
-/// Persists even when the stream is Idle so that solid-color commands keep
-/// working without requiring an active streaming session.
-pub(crate) struct HuePersistentSender {
-    /// Which area `channels` belongs to. Without it the cache could answer a
-    /// question about another area with these channels — see
-    /// `channels_to_info_via_owner`.
-    pub(crate) area_id: String,
-    pub(crate) channels: Vec<HueAreaChannel>,
-    /// Shares the same `Arc<SyncSender>` with `HueActiveStreamContext` while
-    /// the stream is running. When the stream stops, this is the sole owner
-    /// keeping the background thread alive.
-    pub(crate) sender: HueColorSender,
-}
-
 pub(crate) struct HueRuntimeOwner {
     pub(crate) state: HueRuntimeState,
     pub(crate) active_stream: Option<HueActiveStreamContext>,
-    /// Retained across stream stop/start cycles so that solid-color updates
-    /// succeed even when the runtime is temporarily Idle.
-    pub(crate) persistent_sender: Option<HuePersistentSender>,
+    /// The area of the last stream that was up; `stream_area` says whether it still counts.
+    pub(crate) last_stream_area: Option<String>,
     pub(crate) reconnect_attempt: u8,
     pub(crate) user_override_pending: bool,
-    /// True while the reconnect monitor is actively driving a restart
+    /// Stops asked for so far, never the one a restart opens with. A start
+    /// compares it across its readiness read to learn that one landed: the
+    /// flag above cannot say, since a start clears it and a restart sets it.
+    pub(crate) stops: u64,
+    /// Sessions brought up so far, reconnects of one not counted. Whoever is
+    /// still at work on an older one compares it (`overtaken`).
+    pub(crate) sessions: u64,
+    /// The session whose reconnect monitor is driving a restart
     /// (`internal_restart_stream`). Set under the runtime lock in the same
     /// atomic check-and-set the monitor uses to claim the restart, and
-    /// cleared once that restart resolves (success or give-up).
+    /// cleared once that restart resolves (success or give-up). A monitor a
+    /// newer session overtook holds its claim until its backoff ends; the
+    /// newer session's claims over it, and each clears only its own.
     ///
     /// This is the monitor's *only* double-trigger guard. It must NOT be
     /// conflated with `state == Reconnecting`: the status poll
@@ -252,28 +231,14 @@ pub(crate) struct HueRuntimeOwner {
     /// the UI, but does so WITHOUT launching a restart. If the monitor keyed
     /// its guard off `Reconnecting`, a status poll winning the race would
     /// dead-end the monitor and strand the runtime in `Reconnecting` with
-    /// `active_stream = None` forever. Keying off this flag lets the monitor
+    /// `active_stream = None` forever. Keying off this claim lets the monitor
     /// still perform the restart in that case.
     ///
     /// Two readers besides the claim: the dead-sender probe leaves a death a
     /// claimed reconnect has already counted alone, and a stop that overtakes
     /// a reconnect mid-build waits for it to clear before touching the lights.
-    pub(crate) reconnect_in_progress: bool,
+    pub(crate) reconnect_claim: Option<u64>,
     pub(crate) last_status: HueRuntimeStatus,
-    /// Most recent solid color the user asked for. Persists across reconnects
-    /// so the UI can restore it; set on every `set_hue_solid_color` call,
-    /// whether or not the color actually reached the bridge.
-    pub(crate) last_solid_color: Option<HueSolidColorSnapshot>,
-    /// Set whenever a solid-color request could NOT be delivered (no stream
-    /// context, no resolved lights, runtime idle/failed). Cleared the moment
-    /// the color is handed to a sender. Drives `flush_pending_solid_color`.
-    ///
-    /// Deliberately separate from `last_solid_color`: the previous
-    /// implementation gated the flush on `last_status.code`, which every
-    /// subsequent status write (e.g. `HUE_STREAM_RUNNING_DTLS` on start, or
-    /// `status_refresh_with_evidence` on each health poll) silently
-    /// invalidated — so a queued color was never flushed on the DTLS path.
-    pub(crate) pending_solid_color: Option<HueSolidColorSnapshot>,
     pub(crate) retry_policy: HueRetryPolicy,
     /// Instant when the current stream session started (for uptime calculation).
     pub(crate) stream_started_at: Option<Instant>,
@@ -302,13 +267,41 @@ pub(crate) struct HueRuntimeOwner {
 }
 
 impl HueRuntimeOwner {
+    /// The user stopped it, or it stopped itself: whoever is still bringing a
+    /// stream up, or waiting to bring one back, has been overtaken.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.user_override_pending || !self.state.is_active()
+    }
+
+    /// A monitor is already bringing this session's stream back.
+    pub(crate) fn is_reconnecting(&self) -> bool {
+        self.reconnect_claim == Some(self.sessions)
+    }
+
+    /// `has_ended`, or a newer session has begun since `session`: a stop
+    /// followed by a start leaves nothing else to see.
+    pub(crate) fn overtaken(&self, session: u64) -> bool {
+        self.has_ended() || self.sessions != session
+    }
+
     /// Every production write of `active_stream` goes through here, so the
     /// worker's slot never disagrees with the stream the runtime holds.
     pub(crate) fn set_active_stream(&mut self, stream: Option<HueActiveStreamContext>) {
         self.output_live
             .publish(stream.as_ref().map(HueActiveStreamContext::output_context));
+        if let Some(stream) = &stream {
+            self.last_stream_area = Some(stream.area_id.clone());
+        }
         self.active_stream = stream;
         super::health::wake();
+    }
+
+    /// The area this session streams to, between two streams of it too: a reconnect goes back to the
+    /// area it was started on, whatever has been saved since.
+    pub(crate) fn stream_area(&self) -> Option<&str> {
+        self.last_stream_area
+            .as_deref()
+            .filter(|_| self.active_stream.is_some() || self.state.is_active())
     }
 }
 
@@ -375,30 +368,81 @@ pub struct HueActiveOutputContext {
 /// Mirrors `HueRuntimeOwner::active_stream` and is written with it in
 /// `set_active_stream`. Its copy of the sender is one of the handles the
 /// sender waits out before it exits — see docs/architecture/hue.md.
+///
+/// It also holds the running Solid mode's colour, because no worker re-sends
+/// that: a stream published while one is held is sent it at once.
 #[derive(Debug)]
 pub struct HueOutputLive {
     generation: AtomicU64,
-    slot: Mutex<(u64, Option<HueActiveOutputContext>)>,
+    slot: Mutex<HueOutputSlot>,
 }
+
+#[derive(Debug, Default)]
+struct HueOutputSlot {
+    generation: u64,
+    context: Option<HueActiveOutputContext>,
+    solid: Option<HueSolidColor>,
+}
+
+impl HueOutputSlot {
+    fn send_solid(&self) -> Result<(), &'static str> {
+        let Some(context) = &self.context else {
+            return Err(HUE_OUTPUT_CONTEXT_MISSING);
+        };
+        if context.channels.is_empty() {
+            return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS");
+        }
+        if let Some(color) = &self.solid {
+            context
+                .color_sender
+                .try_send(color.r, color.g, color.b, color.brightness);
+        }
+        Ok(())
+    }
+}
+
+/// No stream is up to take the colour.
+pub(crate) const HUE_OUTPUT_CONTEXT_MISSING: &str = "HUE_OUTPUT_CONTEXT_MISSING";
 
 impl HueOutputLive {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             generation: AtomicU64::new(0),
-            slot: Mutex::new((0, None)),
+            slot: Mutex::default(),
         })
     }
 
     /// Production writes go through `HueRuntimeOwner::set_active_stream`.
     pub(crate) fn publish(&self, context: Option<HueActiveOutputContext>) {
         let replaced = {
-            let mut slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
-            let next = slot.0.wrapping_add(1);
-            slot.0 = next;
+            let mut slot = self.lock();
+            let next = slot.generation.wrapping_add(1);
+            slot.generation = next;
             self.generation.store(next, Ordering::Relaxed);
-            std::mem::replace(&mut slot.1, context)
+            let replaced = std::mem::replace(&mut slot.context, context);
+            // Under the lock, so a retune cannot land between the two.
+            let _ = slot.send_solid();
+            replaced
         };
         drop(replaced);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HueOutputSlot> {
+        self.slot.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// Sends the running Solid mode's colour to every channel and keeps it for
+    /// the streams that follow. An `Err` says why nothing took it now; it is
+    /// kept all the same. Never blocks.
+    pub(crate) fn hold_solid(&self, color: HueSolidColor) -> Result<(), &'static str> {
+        let mut slot = self.lock();
+        slot.solid = Some(color);
+        slot.send_solid()
+    }
+
+    /// The Solid mode ended, or Hue was stopped: the next stream starts clean.
+    pub(crate) fn release_solid(&self) {
+        self.lock().solid = None;
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -406,8 +450,8 @@ impl HueOutputLive {
     }
 
     pub(crate) fn snapshot(&self) -> (u64, Option<HueActiveOutputContext>) {
-        let slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
-        (slot.0, slot.1.clone())
+        let slot = self.lock();
+        (slot.generation, slot.context.clone())
     }
 
     pub(crate) fn current(&self) -> Option<HueActiveOutputContext> {
@@ -423,15 +467,33 @@ impl HueOutputLive {
     }
 }
 
+/// Held by the lighting runtime while a Solid mode drives Hue, and dropped
+/// before whatever runs next: no later stream is then sent its colour.
+pub(crate) struct HueSolidHold(Arc<HueOutputLive>);
+
+impl HueSolidHold {
+    pub(crate) fn over(live: &Arc<HueOutputLive>) -> Self {
+        Self(Arc::clone(live))
+    }
+}
+
+impl Drop for HueSolidHold {
+    fn drop(&mut self) {
+        self.0.release_solid();
+    }
+}
+
 impl Default for HueRuntimeOwner {
     fn default() -> Self {
         Self {
             state: HueRuntimeState::Idle,
             active_stream: None,
-            persistent_sender: None,
+            last_stream_area: None,
             reconnect_attempt: 0,
             user_override_pending: false,
-            reconnect_in_progress: false,
+            stops: 0,
+            sessions: 0,
+            reconnect_claim: None,
             last_status: status_with(
                 HueRuntimeState::Idle,
                 "HUE_STREAM_IDLE",
@@ -439,8 +501,6 @@ impl Default for HueRuntimeOwner {
                 None,
                 HueRuntimeTriggerSource::System,
             ),
-            last_solid_color: None,
-            pending_solid_color: None,
             retry_policy: HueRetryPolicy::default(),
             stream_started_at: None,
             session_reconnect_total: 0,
@@ -543,97 +603,16 @@ pub(crate) fn make_result(owner: &HueRuntimeOwner) -> HueRuntimeCommandResult {
     HueRuntimeCommandResult {
         active: owner.state.is_active(),
         status: owner.last_status.clone(),
-        last_solid_color: owner.last_solid_color.clone(),
     }
-}
-
-/// Record a solid-color request that could not be delivered so
-/// `flush_pending_solid_color` can replay it once the stream is usable.
-pub(crate) fn queue_solid_color(owner: &mut HueRuntimeOwner, color: HueSolidColorSnapshot) {
-    owner.last_solid_color = Some(color.clone());
-    owner.pending_solid_color = Some(color);
-}
-
-/// Record a solid-color request that WAS handed to a sender.
-pub(crate) fn commit_solid_color(owner: &mut HueRuntimeOwner, color: HueSolidColorSnapshot) {
-    owner.last_solid_color = Some(color);
-    owner.pending_solid_color = None;
-}
-
-/// If a solid color was queued while the stream context was not ready, attempt
-/// to flush it now.  Called whenever we hold the lock and the context may have
-/// just become available (stream start, stream restart, reconnect, or a
-/// periodic `get_hue_stream_status` poll).
-///
-/// Returns `true` when a queued color was handed to the sender.
-pub(crate) fn flush_pending_solid_color(owner: &mut HueRuntimeOwner) -> bool {
-    let Some(color) = owner.pending_solid_color.clone() else {
-        return false;
-    };
-    let Some(stream) = owner.active_stream.as_ref() else {
-        return false;
-    };
-    if stream.channels.is_empty() {
-        return false;
-    }
-    stream
-        .color_sender
-        .try_send(color.r, color.g, color.b, color.brightness);
-    owner.pending_solid_color = None;
-    owner.last_solid_color = Some(color);
-    // Never clobber a stream-lifecycle code: the frontend's `isHueStartCodeOk`
-    // keys off it, so overwriting would make a good start read as "not started".
-    if owner.last_status.code.starts_with("HUE_COLOR_") {
-        owner.last_status = status_with(
-            owner.state.clone(),
-            "HUE_COLOR_APPLIED",
-            "Queued solid color flushed after stream context became ready.",
-            None,
-            HueRuntimeTriggerSource::System,
-        );
-    }
-    true
 }
 
 // ---------------------------------------------------------------------------
-// Lock-free output context snapshot + apply helpers
+// Per-channel apply helper
 // ---------------------------------------------------------------------------
-
-/// Take a lock-free snapshot of the active stream's output context, if a
-/// stream is currently running.
-pub fn snapshot_hue_output_context(
-    runtime_state: &HueRuntimeStateStore,
-) -> Result<Option<HueActiveOutputContext>, String> {
-    let owner = acquire_hue_runtime(&runtime_state.runtime);
-
-    Ok(owner
-        .active_stream
-        .as_ref()
-        .map(|stream| HueActiveOutputContext {
-            channels: stream.channels.clone(),
-            color_sender: stream.color_sender.clone(),
-        }))
-}
-
-/// Broadcast one colour to every channel (solid-colour path).
-/// Always returns `Ok(())` immediately -- never blocks the caller.
-pub fn apply_hue_color_with_context(
-    context: &HueActiveOutputContext,
-    r: u8,
-    g: u8,
-    b: u8,
-    brightness: f32,
-) -> Result<(), String> {
-    if context.channels.is_empty() {
-        return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS".to_string());
-    }
-    context.color_sender.try_send(r, g, b, brightness);
-    Ok(())
-}
 
 /// Send individual colours per channel (ambilight path).
 /// `channel_colors` must be ordered the same as `context.channels`.
-/// Always returns `Ok(())` immediately -- never blocks the caller.
+/// `Err` when the context has no channels. Never blocks the caller.
 pub(crate) fn apply_hue_channels_with_context(
     context: &HueActiveOutputContext,
     channel_colors: Vec<HueRgb>,
@@ -649,11 +628,6 @@ pub(crate) fn apply_hue_channels_with_context(
     Ok(())
 }
 
-/// Lock-only fast-path lookup of channel info from the runtime owner. Returns
-/// `Some(info)` if the active stream or persistent sender already has channel
-/// data for the requested area; the caller falls back to `fetch_area_channels`
-/// only when this returns `None`. Centralised here so the Tauri command stays
-/// free of `runtime.lock()` boilerplate.
 /// Does a live stream of THIS process hold this bridge's area? Read by the
 /// readiness poll so the bridge's `active_streamer` for our own running stream
 /// is not reported as a foreign client holding the area.
@@ -676,25 +650,22 @@ pub(crate) fn streams_area(
         })
 }
 
+/// Lock-only fast-path lookup of channel info from the runtime owner. Returns
+/// `Some(info)` if the active stream already has channel data for the
+/// requested area; the caller falls back to `fetch_area_channels` only when
+/// this returns `None`. The area check is load-bearing: the frontend persists
+/// channel overrides keyed by the area id it asked for, so a wrong answer here
+/// survives restart.
 pub(crate) fn channels_to_info_via_owner(
     runtime_state: &HueRuntimeStateStore,
     area_id: &str,
 ) -> Option<Vec<super::frame::HueAreaChannelInfo>> {
     let owner = acquire_hue_runtime(&runtime_state.runtime);
-    if let Some(stream) = owner.active_stream.as_ref() {
-        if stream.area_id == area_id && !stream.channels.is_empty() {
-            return Some(super::frame::channels_to_info(&stream.channels));
-        }
-    }
-    // Also check persistent sender (covers app-startup solid-only mode). The
-    // area check is load-bearing: the frontend persists channel overrides keyed
-    // by the area id it asked for, so a wrong answer here survives restart.
-    if let Some(persistent) = owner.persistent_sender.as_ref() {
-        if persistent.area_id == area_id && !persistent.channels.is_empty() {
-            return Some(super::frame::channels_to_info(&persistent.channels));
-        }
-    }
-    None
+    owner
+        .active_stream
+        .as_ref()
+        .filter(|stream| stream.area_id == area_id && !stream.channels.is_empty())
+        .map(|stream| super::frame::channels_to_info(&stream.channels))
 }
 
 #[cfg(test)]
@@ -706,7 +677,38 @@ pub(crate) mod test_helpers {
 
     use super::super::frame::{HueAreaChannel, HueColorSender, HueColorUpdate, HueScreenRegion};
     use super::super::sender::{new_shutdown_signal, DeactivateToken};
-    use super::{HueActiveStreamContext, HueRuntimeGateEvidence};
+    use super::{HueActiveStreamContext, HueRuntimeGateEvidence, StartHueStreamRequest};
+    use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
+    use crate::commands::status::CommandStatus;
+
+    pub(crate) fn session_of(runtime: &std::sync::Mutex<super::HueRuntimeOwner>) -> u64 {
+        super::acquire_hue_runtime(runtime).sessions
+    }
+
+    pub(crate) fn stream_request(bridge_ip: &str, area_id: &str) -> StartHueStreamRequest {
+        StartHueStreamRequest {
+            bridge_ip: bridge_ip.to_string(),
+            username: "app-key".to_string(),
+            client_key: String::new(),
+            area_id: area_id.to_string(),
+            trigger_source: None,
+            channel_placements: None,
+        }
+    }
+
+    pub(crate) fn readiness(
+        code: &str,
+        ready: bool,
+        reasons: &[&str],
+    ) -> HueStreamReadinessResponse {
+        HueStreamReadinessResponse {
+            status: CommandStatus::new(code, "", None),
+            readiness: HueStreamReadiness {
+                ready,
+                reasons: reasons.iter().map(|reason| reason.to_string()).collect(),
+            },
+        }
+    }
 
     pub(crate) fn strict_gate_ready() -> HueRuntimeGateEvidence {
         HueRuntimeGateEvidence {
@@ -765,153 +767,12 @@ pub(crate) mod test_helpers {
         ctx.color_sender = color_sender;
         (ctx, rx)
     }
-
-    /// A persistent sender carrying one channel, tagged with `area_id`.
-    pub(crate) fn dummy_persistent_sender(area_id: &str) -> super::HuePersistentSender {
-        super::HuePersistentSender {
-            area_id: area_id.to_string(),
-            channels: vec![HueAreaChannel {
-                channel_id: 7,
-                light_ids: vec!["light-persistent".to_string()],
-                screen_region: HueScreenRegion::Center,
-                position_x: 0.0,
-                position_y: 0.0,
-                position_z: None,
-            }],
-            sender: HueColorSender::with_mailbox(1).0,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_helpers::{
-        dummy_active_stream_context, dummy_persistent_sender, observable_active_stream_context,
-    };
+    use super::test_helpers::dummy_active_stream_context;
     use super::*;
-
-    fn snapshot(r: u8) -> HueSolidColorSnapshot {
-        HueSolidColorSnapshot {
-            r,
-            g: 0,
-            b: 0,
-            brightness: 1.0,
-        }
-    }
-
-    #[test]
-    fn queue_records_pending_and_last_color() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(10));
-
-        assert_eq!(owner.pending_solid_color.as_ref().map(|c| c.r), Some(10));
-        assert_eq!(owner.last_solid_color.as_ref().map(|c| c.r), Some(10));
-    }
-
-    #[test]
-    fn commit_clears_pending() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(10));
-        commit_solid_color(&mut owner, snapshot(20));
-
-        assert!(owner.pending_solid_color.is_none());
-        assert_eq!(owner.last_solid_color.as_ref().map(|c| c.r), Some(20));
-    }
-
-    #[test]
-    fn flush_is_a_no_op_without_a_pending_color() {
-        let mut owner = HueRuntimeOwner::default();
-        let (ctx, rx) = observable_active_stream_context();
-        owner.active_stream = Some(ctx);
-
-        assert!(!flush_pending_solid_color(&mut owner));
-        assert!(rx.try_recv().is_err());
-    }
-
-    #[test]
-    fn flush_sends_the_queued_color_once_a_stream_exists() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(42));
-
-        // No stream yet -- nothing to flush into, color stays pending.
-        assert!(!flush_pending_solid_color(&mut owner));
-        assert!(owner.pending_solid_color.is_some());
-
-        let (ctx, rx) = observable_active_stream_context();
-        owner.active_stream = Some(ctx);
-        owner.state = HueRuntimeState::Running;
-
-        assert!(flush_pending_solid_color(&mut owner));
-        let update = rx.try_recv().expect("color reached the sender");
-        assert_eq!(update.rgb8()[0], (42, 0, 0));
-        assert!(owner.pending_solid_color.is_none());
-        assert_eq!(owner.last_solid_color.as_ref().map(|c| c.r), Some(42));
-
-        // Second flush must not re-send.
-        assert!(!flush_pending_solid_color(&mut owner));
-        assert!(rx.try_recv().is_err());
-    }
-
-    /// Regression: the flush used to be gated on
-    /// `last_status.code == "HUE_COLOR_QUEUED_PENDING_STREAM"`, which every
-    /// stream-lifecycle status write invalidated -- so a color queued during
-    /// startup was never delivered on the DTLS path.
-    #[test]
-    fn flush_survives_an_intervening_stream_lifecycle_status_write() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(7));
-        owner.last_status = status_with(
-            HueRuntimeState::Running,
-            "HUE_STREAM_RUNNING_DTLS",
-            "Hue entertainment stream active via DTLS.",
-            None,
-            HueRuntimeTriggerSource::System,
-        );
-
-        let (ctx, rx) = observable_active_stream_context();
-        owner.active_stream = Some(ctx);
-        owner.state = HueRuntimeState::Running;
-
-        assert!(flush_pending_solid_color(&mut owner));
-        assert_eq!(
-            rx.try_recv().expect("color reached the sender").rgb8()[0],
-            (7, 0, 0)
-        );
-        // The lifecycle code must survive: `isHueStartCodeOk` keys off it.
-        assert_eq!(owner.last_status.code, "HUE_STREAM_RUNNING_DTLS");
-    }
-
-    #[test]
-    fn flush_promotes_a_color_status_to_applied() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(3));
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_COLOR_APPLY_SKIPPED",
-            "skipped",
-            None,
-            HueRuntimeTriggerSource::ModeControl,
-        );
-
-        let (ctx, _rx) = observable_active_stream_context();
-        owner.active_stream = Some(ctx);
-
-        assert!(flush_pending_solid_color(&mut owner));
-        assert_eq!(owner.last_status.code, "HUE_COLOR_APPLIED");
-    }
-
-    #[test]
-    fn flush_skips_a_stream_with_no_channels() {
-        let mut owner = HueRuntimeOwner::default();
-        queue_solid_color(&mut owner, snapshot(5));
-        let (mut ctx, rx) = observable_active_stream_context();
-        ctx.channels.clear();
-        owner.active_stream = Some(ctx);
-
-        assert!(!flush_pending_solid_color(&mut owner));
-        assert!(owner.pending_solid_color.is_some());
-        assert!(rx.try_recv().is_err());
-    }
 
     /// A stray `{:?}` in a log line must not print either key.
     #[test]
@@ -943,7 +804,7 @@ mod tests {
     }
     // ---------------------------------------------------------------------
     // channels_to_info_via_owner — the cache answers an identity question, so
-    // every arm has to prove it matched the area it was asked about.
+    // it has to prove it matched the area it was asked about.
     // ---------------------------------------------------------------------
 
     fn store_with(owner: HueRuntimeOwner) -> HueRuntimeStateStore {
@@ -1054,39 +915,14 @@ mod tests {
     }
 
     #[test]
-    fn persistent_sender_answers_only_for_its_own_area() {
-        let store = store_with(HueRuntimeOwner {
-            persistent_sender: Some(dummy_persistent_sender("area-a")),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area-a").is_some());
-        assert!(channels_to_info_via_owner(&store, "area-b").is_none());
-    }
-
-    #[test]
-    fn a_second_area_is_never_served_the_streaming_one_channels() {
-        // Streaming area-a, the picker asks for area-b. The active-stream
-        // arm declines, and the persistent-sender arm used to answer anyway —
-        // whose channels the frontend then persists under area-b's id.
-        let store = store_with(HueRuntimeOwner {
-            active_stream: Some(dummy_active_stream_context()),
-            persistent_sender: Some(dummy_persistent_sender("area")),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area-b").is_none());
-    }
-
-    #[test]
     fn an_empty_channel_list_is_not_an_answer() {
-        let mut persistent = dummy_persistent_sender("area-a");
-        persistent.channels.clear();
+        let mut stream = dummy_active_stream_context();
+        stream.channels.clear();
         let store = store_with(HueRuntimeOwner {
-            persistent_sender: Some(persistent),
+            active_stream: Some(stream),
             ..Default::default()
         });
 
-        assert!(channels_to_info_via_owner(&store, "area-a").is_none());
+        assert!(channels_to_info_via_owner(&store, "area").is_none());
     }
 }

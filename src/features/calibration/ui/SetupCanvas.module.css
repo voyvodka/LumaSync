@@ -112,7 +112,7 @@
   :global(:root[data-reduced-motion]) .ripple,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
   :global(:root[data-reduced-motion]) .ripple { display: none; }
-  :global(:root[data-reduced-motion]) .ring { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.picture, .edge, .dot, .ring, .ringMark, .flipGlyph) { transition: none; }
 
   @media (forced-colors: active) {
     .flowLine, .head, .firstRing { stroke: Highlight; }

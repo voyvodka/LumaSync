@@ -1,6 +1,11 @@
 @layer components {
   .tone { align-self: flex-start; min-width: 176px; }
   .colour { display: flex; justify-content: center; }
+  /* The wheel spans the two lines beside it, which meet at its middle. */
+  .wheel { grid-row: span 2; }
+  .hexRow { align-self: end; }
+  .beside { align-self: start; }
+  .hexField { width: 120px; }
   /* Its height is animated: clipped while it changes, with room kept for the focus rings. */
   .body { margin: -12px; padding: 12px; overflow: hidden; }
   .toneBody { min-width: 0; }

@@ -6,6 +6,8 @@
     width: 32px;
     height: 32px;
     margin: -8px -6px;
+    /* In a sentence it sits on the words' middle; in a row the row centres it. */
+    vertical-align: middle;
     border-radius: 50%;
     color: var(--lm-ink-faint);
     transition: color var(--lm-dur-quick);

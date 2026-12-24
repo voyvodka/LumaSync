@@ -8,6 +8,10 @@ on:
   pull_request:
     branches:
       - main
+  # GitHub drops a cache nobody read for seven days, and only main's caches reach
+  # every PR. Before Dependabot's Monday run, so its PRs are the first to gain.
+  schedule:
+    - cron: '30 0 * * 1'
 
 # Pin the macOS deployment target at the workflow level so it is a real OS
 # environment variable inherited by every rustc/swiftc/ld invocation in every
@@ -20,24 +24,48 @@ on:
 env:
   MACOSX_DEPLOYMENT_TARGET: "12.3"
 
-# Cancel superseded runs when a branch is force-pushed or pushed multiple
-# times in quick succession. Saves ~15-20 minutes of duplicate Rust matrix
-# work per redundant push.
+# A new push to a PR cancels the run it replaces. A run on main is never
+# cancelled, nor replaced while it waits: each has a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # Everything that reads the same files on every system and needs no Rust build.
+  # The name is a status context meant for branch protection: keep it. See
+  # docs/architecture/build-and-release.md, "CI splits by what actually varies".
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Types, lint, contracts, translations and budgets
+        run: bun run check:frontend
+
+      - name: Run frontend tests
+        run: bun run test
+
   verify:
     name: Build and Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Windows needs ~30 min on a cold cache (vendored openssl + aws-lc-rs), and the
-    # cache save that follows was being cut off mid-write at the old 30. Raised
-    # again for the launch smoke test, which relinks the app under a second cfg.
-    timeout-minutes: 55
+    # The slowest cold run was 21 min (Windows, vendored openssl, cache save
+    # included). One slow apt mirror took Linux to 38, and that run was green.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -49,59 +77,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          bun-version: 1.5.0
-
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt, clippy
-
-      # rust-toolchain.toml pins the exact version cargo runs under; install it
-      # (with its rustfmt and clippy) up front rather than on first cargo call.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        if: runner.os == 'macOS'
-        run: |
-          # screencapturekit 8 pulls apple-metal 0.8.8, whose Swift bridge
-          # references Metal 4 sampler APIs guarded by `if #available(macOS
-          # 26.0, *)`. Swift still needs those symbols defined at COMPILE time,
-          # i.e. the macOS 26 SDK. The macos-15 runner ships Xcode 26.x but
-          # defaults to Xcode 16.4 (no macOS 26 SDK), so select the newest
-          # installed Xcode explicitly. The availability guard keeps the built
-          # binary runnable on older macOS.
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # v1.6: busted to force a cold rebuild of the upgraded Rust deps
-          # (screencapturekit 8 / keyring 4 / tauri 2.11.3) under Xcode 26.
-          prefix-key: v1.6-rust-cache
           shared-key: ${{ matrix.os }}
 
       - name: Install Linux deps for Tauri + xcap (X11 capture)
@@ -132,13 +113,10 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: TypeScript type check and shell contracts (Linux only)
+      # The other half of check:all; the `frontend` job runs check:frontend.
+      - name: Rust check (Linux only)
         if: runner.os == 'Linux'
-        run: bun run check:all
-
-      - name: Run frontend tests (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run test
+        run: bun run check:rust
 
       - name: Rust fmt check
         working-directory: src-tauri
@@ -155,19 +133,6 @@ jobs:
         # spurious failures when other tests' workers bleed into the count.
         run: cargo test --all-features -- --test-threads=1
 
-      - name: Verify macOS Swift runtime linkage (guard against #115 regression)
-        if: runner.os == 'macOS'
-        working-directory: src-tauri
-        # Build a native-arch binary and assert the link directives that
-        # prevent the 1.5.2 launch crash: (a) LC_BUILD_VERSION minos >= 12.0,
-        # and (b) no load command references @rpath/libswift_Concurrency. This
-        # is the cheap CI mirror of the release.yml guard — it catches a
-        # deployment-target regression on every push, before a tag is cut.
-        run: |
-          cargo build --bin lumasync
-          BIN="target/debug/lumasync"
-          bash ../scripts/verify/macos-swift-runtime.sh "$BIN"
-
       - name: Build app for the launch smoke test
         if: runner.os != 'Windows'
         # Not `cargo build`: that emits a dev-cfg binary to the same path which
@@ -182,8 +147,17 @@ jobs:
         # exposes only the CI window until React takes over.
         run: bun run tauri build --debug --no-bundle --config src-tauri/tauri.windows-smoke.conf.json
 
+      - name: Verify macOS Swift runtime linkage (guard against #115 regression)
+        if: runner.os == 'macOS'
+        # Assert, on the binary `tauri build` just linked, the link directives
+        # that prevent the 1.5.2 launch crash: (a) LC_BUILD_VERSION minos >= 12.0,
+        # and (b) no load command references @rpath/libswift_Concurrency. This
+        # is the cheap CI mirror of the release.yml guard — it catches a
+        # deployment-target regression on every push, before a tag is cut.
+        run: bash scripts/verify/macos-swift-runtime.sh src-tauri/target/debug/lumasync
+
       - name: Dev mock absent from the built frontend
-        # check:all proves the structure; this reads the dist/ the build above embedded. The
+        # check:frontend proves the structure; this reads the dist/ the build above embedded. The
         # frontend is the same on every OS, and the script builds paths POSIX-style.
         if: runner.os != 'Windows'
         run: node scripts/verify/mock-not-shipped.mjs --dist
@@ -276,18 +250,19 @@ jobs:
   # WDIO e2e + the UI audit probe, on the one OS the `embedded` WebDriver
   # provider works on at all (tauri-driver is Windows+Linux only, tauri-apps/
   # tauri#7068 — see docs/architecture/testing-and-verification.md). Not a
-  # required status check: branch protection pins the four `verify`/`Analyze`
-  # contexts by name, and this job must never collide with one of those names
+  # required status check: branch protection pins its contexts
+  # by name, and this job must never collide with one of those names
   # (renaming a job renames its context and can deadlock every PR — see
-  # ls-project-bugs, "branch protection deadlock"). Runs on a GitHub-hosted
-  # runner precisely so it never drives a machine someone is using — unlike a
+  # docs/architecture/build-and-release.md). Runs on a GitHub-hosted runner
+  # precisely so it never drives a machine someone is using — unlike a
   # maintainer's desktop, this window can never be occluded by other work, and
   # `shell-state.json` here is always the runner's own fresh file, never a
   # shared one (docs/architecture/testing-and-verification.md).
   e2e-macos:
     name: E2E (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 40
+    # 11 min on a cold cache.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -295,43 +270,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-
-      # Kept deliberately: vitest, wdio and the Tauri CLI still resolve through a
-      # Node shebang, so removing this breaks the run even though Bun installs.
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt, clippy
-
-      # rust-toolchain.toml pins the exact version cargo runs under; install it
-      # up front rather than on first cargo call.
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Select Xcode 26 (macOS 26 SDK for screencapturekit 8 / apple-metal)
-        run: |
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
-          echo "Selecting $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
-          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
 
       # Own shared-key, deliberately distinct from the `verify` job's
       # `macos-latest` key: `e2e:build` compiles with `--features e2e` (the
@@ -339,11 +279,9 @@ jobs:
       # plain debug build. Sharing a key would race two jobs writing the same
       # cache entry in one workflow run and buys nothing — the two builds
       # barely overlap in object files.
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          workspaces: src-tauri
-          prefix-key: v1.6-rust-cache
           shared-key: macos-latest-e2e
 
       - name: Install frontend dependencies

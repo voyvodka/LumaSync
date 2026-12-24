@@ -4,7 +4,7 @@ import type { SerialConnectionStatus } from "../deviceConnectionApi";
 import { applySuccessfulConnection } from "./connectionOutcomes";
 import type { ConnectionStore } from "./connectionStore";
 import { nextStatusForReadyState, toConnectionCard } from "./connectionStateHelpers";
-import type { DeviceConnectionControllerDeps, DeviceStatusCard } from "./connectionTypes";
+import type { DeviceConnectionControllerDeps } from "./connectionTypes";
 import { parseCommandError } from "@/shared/contracts/status";
 
 export interface ConnectionLifecycle {
@@ -13,25 +13,13 @@ export interface ConnectionLifecycle {
   connectSelectedPort(): Promise<boolean>;
 }
 
-const RECOVERY_CANCELLED_CARD: DeviceStatusCard = {
-  variant: "info",
-  code: "RECOVERY_CANCELLED_BY_USER",
-  message: "Auto-recovery was cancelled by manual selection.",
-  detailsKey: "device:status.hints.recoveryCancelled",
-};
-
 export function createConnectionLifecycle(
   store: ConnectionStore,
   deps: DeviceConnectionControllerDeps,
   connectionEventsBus: ConnectionEventBus | null,
-  callbacks: { cancelRecovery: (reasonCard?: DeviceStatusCard) => void; sync: () => Promise<void> },
+  sync: () => Promise<void>,
 ): ConnectionLifecycle {
   const selectPort = (portName: string | null) => {
-    const state = store.getState();
-    if (state.isReconnecting) {
-      callbacks.cancelRecovery(RECOVERY_CANCELLED_CARD);
-    }
-
     store.setState((prev) => ({
       ...prev,
       selectedPort: portName,
@@ -39,7 +27,6 @@ export function createConnectionLifecycle(
         prev.status === DEVICE_STATUS.CONNECTED && prev.connectedPort === portName
           ? DEVICE_STATUS.CONNECTED
           : nextStatusForReadyState(prev.ports),
-      statusCard: prev.statusCard?.code === "SELECTED_PORT_MISSING" ? null : prev.statusCard,
     }));
   };
 
@@ -49,22 +36,13 @@ export function createConnectionLifecycle(
       return false;
     }
 
-    if (state.isReconnecting) {
-      callbacks.cancelRecovery(RECOVERY_CANCELLED_CARD);
-    }
-
     const token = store.beginOperation(DEVICE_OPERATION.MANUAL_CONNECT);
     if (!token) {
       return false;
     }
 
     const targetPort = state.selectedPort;
-    // A connect that took over from auto-recovery says so while it runs:
-    // retries have stopped, and nothing resumes them if this attempt fails.
-    store.setState((prev) => ({
-      ...prev,
-      statusCard: prev.statusCard?.code === RECOVERY_CANCELLED_CARD.code ? prev.statusCard : null,
-    }));
+    store.setState((prev) => ({ ...prev, statusCard: null }));
 
     // Opening the port asserts DTR, which resets an AVR bootloader for
     // ~BOOTLOADER_SETTLE_DELAY_MS (device_connection.rs). This await must
@@ -101,15 +79,14 @@ export function createConnectionLifecycle(
     if (connection.connected && connection.portName) {
       const connectedPortName = connection.portName;
       store.finishOperation(token);
-      const held = await applySuccessfulConnection(store, deps, connectionEventsBus, callbacks.sync, {
+      const held = await applySuccessfulConnection(store, deps, connectionEventsBus, sync, {
         connectedPortName,
         statusCard: toConnectionCard(connection),
-        userInitiated: true,
       });
       if (held && deps.releaseOtherOutputs) {
         await deps.releaseOtherOutputs({ kind: "serial", portName: connectedPortName });
         // The strip let go of was the driven one until now; the registry names this one after it.
-        await callbacks.sync();
+        await sync();
       }
       return held;
     }

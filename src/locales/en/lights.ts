@@ -195,8 +195,6 @@ export default {
     outputs: "Outputs",
     addAria: "Add output",
     preview: "LED preview",
-    addHueZoneTooltip: "Add a new Hue zone",
-    addDisabledTooltip: "Pair a Hue Bridge to add zones",
     rows: {
       usbName: "USB",
       usbType: "strip",
@@ -206,7 +204,7 @@ export default {
       wledName: "WLED",
       wledSub: "{{count}} LEDs · <b>UDP</b>",
       wledSubSilent: "{{count}} LEDs · <b>not answering</b>",
-      hueName: "HUE",
+      hueName: "Hue",
       hueType: "lights",
       hueSubStreaming: "Bridge · <b>live · {{hz}} Hz</b>",
       hueSubIdle: "Bridge · <b>ready</b>",
@@ -236,7 +234,6 @@ export default {
     colorOrder: {
       currentAria: "Current colour order: {{order}}",
       identify: {
-        button: "Find order",
         title: "Find the colour order",
         step: "Step {{current}} of {{total}}",
         prompt: "What colour is the strip showing?",
@@ -261,6 +258,7 @@ export default {
           notSending: "The test only reached the preview, not a strip. Connect the strip and try again.",
           noCalibration: "Set up your LEDs in LED Setup first, then try again.",
           sceneActive: "An LED preview scene is playing. Stop it in the LED preview, then try again.",
+          ended: "The test ended before you finished. Nothing was changed.",
           startFailed: "The test could not start. Nothing was changed.",
           saveFailed: "The colour order could not be saved. Nothing was changed.",
           stopFailed: "The colour order was saved, but the test may still be running. Try again to finish.",
@@ -268,7 +266,6 @@ export default {
       },
     },
     firmwareProfile: {
-      title: "Firmware profile",
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
       brightnessDisabledTooltip: "Adalight profile: brightness is fixed in firmware",

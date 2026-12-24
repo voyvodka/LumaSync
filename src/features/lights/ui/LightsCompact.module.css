@@ -6,7 +6,8 @@
     height: 100%;
     min-height: 0;
     padding: 14px 12px 16px;
-    overflow-y: auto;
+    /* Never sideways: a stage passes in from 14 px, past the padding, and flashed a scrollbar. */
+    overflow: hidden auto;
     background: var(--lm-bg);
     color: var(--lm-ink);
   }

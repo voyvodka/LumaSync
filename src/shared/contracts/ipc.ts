@@ -64,8 +64,6 @@ import type {
   HueStreamReadinessResponse,
   HueValidateCredentialsResponse,
   HueVerifyBridgeIpResponse,
-  SetHueSolidColorRequest,
-  StartHueStreamRequest,
 } from "./hue";
 import type { HUE_HEALTH_COMMANDS, HueHealthSnapshot, HueHealthWatch } from "./hueHealth";
 import type {
@@ -93,14 +91,8 @@ import type {
   TwinSubscribeResult,
 } from "./preview";
 import type {
-  AssignChannelRequest,
-  CreateHueZoneRequest,
-  DeleteHueZoneRequest,
-  HUE_ZONE_COMMANDS,
   HueChannelPlacement,
-  HueZoneCommandResult,
   ROOM_MAP_COMMANDS,
-  UpdateHueZoneRequest,
 } from "./roomMap";
 import type {
   LaunchContext,
@@ -192,9 +184,6 @@ export interface CommandMap {
   >;
 
   // --- hue: runtime -------------------------------------------------------
-  start_hue_stream: Command<{ request: StartHueStreamRequest }, HueRuntimeCommandResult>;
-  restart_hue_stream: Command<{ request: StartHueStreamRequest }, HueRuntimeCommandResult>;
-  set_hue_solid_color: Command<{ request: SetHueSolidColorRequest }, HueRuntimeCommandResult>;
   get_hue_stream_status: NoArgs<HueRuntimeCommandResult>;
   /** Flat args — `save_load.rs` takes four positional params, not an envelope. */
   update_hue_channel_positions: Command<
@@ -210,10 +199,6 @@ export interface CommandMap {
   retry_hue_health: NoArgs<HueHealthSnapshot>;
 
   // --- hue: zone authoring (room map) -------------------------------------
-  create_hue_zone: Command<{ request: CreateHueZoneRequest }, HueZoneCommandResult>;
-  update_hue_zone: Command<{ request: UpdateHueZoneRequest }, HueZoneCommandResult>;
-  delete_hue_zone: Command<{ request: DeleteHueZoneRequest }, HueZoneCommandResult>;
-  assign_channel_to_hue_zone: Command<{ request: AssignChannelRequest }, HueZoneCommandResult>;
   /** Resolves to the destination path. */
   copy_background_image: Command<{ srcPath: string }, string>;
 
@@ -221,6 +206,7 @@ export interface CommandMap {
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
   release_hue_output: Command<{ triggerSource: ReleaseHueTrigger }, ApplyOutputsResult>;
+  restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
   // --- platform -----------------------------------------------------------
@@ -292,7 +278,6 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_COMMANDS>
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
-  | ValuesOf<typeof HUE_ZONE_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>

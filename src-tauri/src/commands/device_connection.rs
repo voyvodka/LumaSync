@@ -13,7 +13,10 @@ use super::device_handshake::{
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
-use super::local_outputs::{self, LocalOutputRegistry};
+use super::lighting_mode::outputs::ConnectedBy;
+use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
+use super::local_reconnect;
+use super::port_gate::{Attempted, PortGates};
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
@@ -312,7 +315,19 @@ impl PortRefusal {
             _ => "PORT_UNSUPPORTED",
         }
     }
+
+    fn details(&self) -> Option<String> {
+        match self {
+            PortRefusal::MacosTtySibling { call_out } => Some(format!("use {call_out:?}")),
+            PortRefusal::UnsupportedUsb { vid, pid } => {
+                Some(format!("VID={vid:04X}, PID={pid:04X}"))
+            }
+            PortRefusal::NotFound | PortRefusal::NotUsb => None,
+        }
+    }
 }
+
+const MACOS_TTY_REFUSED: &str = "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.";
 
 /// Admits `port_name` only when `listed_ports` shows it as supported. This is
 /// the one gate between a name — picked, persisted as `lastSuccessfulPort`, or
@@ -388,12 +403,14 @@ impl SerialPortIo for SystemSerialPortIo {
 #[derive(Clone)]
 pub struct SerialPortAccess {
     io: Arc<dyn SerialPortIo>,
+    gates: Arc<PortGates>,
 }
 
 impl Default for SerialPortAccess {
     fn default() -> Self {
         Self {
             io: Arc::new(SystemSerialPortIo),
+            gates: Arc::default(),
         }
     }
 }
@@ -401,7 +418,10 @@ impl Default for SerialPortAccess {
 impl SerialPortAccess {
     #[cfg(test)]
     pub fn from_io(io: Arc<dyn SerialPortIo>) -> Self {
-        Self { io }
+        Self {
+            io,
+            gates: Arc::default(),
+        }
     }
 
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
@@ -448,19 +468,58 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
     chip_type: Option<LedChipType>,
-    registry: tauri::State<'_, LocalOutputRegistry>,
-    port_access: tauri::State<'_, SerialPortAccess>,
 ) -> Result<SerialConnectionStatus, String> {
     let _ = chip_type;
-    let port_name_for_blocking = port_name.clone();
-    let io = port_access.io();
+    // Always Ok — every failure path returns a populated `SerialConnectionStatus`
+    // with `connected: false` and a coded `status.code`. The Result wrapper is
+    // mandated by Tauri's async command + tauri::State lifetime constraint.
+    Ok(connect_port(&app, &port_name, ConnectedBy::User).await)
+}
+
+/// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
+/// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
+/// recorded.
+pub(super) async fn connect_port<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+    by: ConnectedBy,
+) -> SerialConnectionStatus {
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    let mut opened = false;
+    let status = port_access
+        .gates
+        .connect(port_name, async {
+            opened = true;
+            attempt_connect(app, port_name, port_access.io(), by).await
+        })
+        .await;
+    if opened && status.connected {
+        super::lighting_mode::outputs::output_connected(
+            app,
+            &UsbOutputPlan::Serial(port_name.to_string()),
+            by,
+        );
+    }
+    status
+}
+
+async fn attempt_connect<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+    io: Arc<dyn SerialPortIo>,
+    by: ConnectedBy,
+) -> Attempted {
+    use tauri::Manager;
+    let registry = app.state::<LocalOutputRegistry>();
+    let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
         connect_serial_port_blocking(io.as_ref(), port_name_for_blocking)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
         status: failed_connect_status(
-            &port_name,
+            port_name,
             "CONNECT_FAILED",
             "Serial connect worker terminated unexpectedly.",
             Some(join_error.to_string()),
@@ -468,25 +527,29 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
         admitted: false,
     });
 
+    // The open and its settle take two seconds, in which the strip can be forgotten or moved.
+    if by == ConnectedBy::Itself && !local_reconnect::is_saved(app, port_name) {
+        return Attempted::Dropped(failed_connect_status(
+            port_name,
+            "DISCONNECTED",
+            "No saved strip is on the port any more.",
+            None,
+        ));
+    }
+
     let (status, snapshot) = match outcome {
         ConnectOutcome::Connected { status } => {
             let snapshot = registry.serial_connected(status.clone());
             (status, snapshot)
         }
         ConnectOutcome::Failed { status, admitted } => {
-            let admitted_port = admitted.then_some(port_name.as_str());
+            let admitted_port = admitted.then_some(port_name);
             let snapshot = registry.serial_failed(admitted_port, status.clone());
             (status, snapshot)
         }
     };
-    local_outputs::announce(&app, snapshot);
-    if status.connected {
-        super::lighting_mode::outputs::note_local_sink_connected(&app);
-    }
-    // Always Ok — every failure path returns a populated `SerialConnectionStatus`
-    // with `connected: false` and a coded `status.code`. The Result wrapper is
-    // mandated by Tauri's async command + tauri::State lifetime constraint.
-    Ok(status)
+    local_outputs::announce(app, snapshot);
+    Attempted::Answered(status)
 }
 
 /// Synchronous core of `connect_serial_port`, run on the blocking pool.
@@ -515,23 +578,18 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
     // Reject non-USB serial ports up-front — macOS phantom endpoints accept
     // open()/write() and go nowhere. See docs/architecture/device-output.md.
     if let Err(refusal) = admit_port(known_ports, &port_name) {
-        let (message, details) = match &refusal {
-            PortRefusal::NotFound => ("Selected serial port is not available.", None),
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Selected USB serial adapter is not in the supported allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
-            PortRefusal::NotUsb => (
-                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips).",
-                None,
-            ),
+        let message = match &refusal {
+            PortRefusal::NotFound => "Selected serial port is not available.",
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Selected USB serial adapter is not in the supported allowlist."
+            }
+            PortRefusal::NotUsb => {
+                "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips)."
+            }
         };
         return ConnectOutcome::Failed {
-            status: failed_connect_status(&port_name, refusal.code(), message, details),
+            status: failed_connect_status(&port_name, refusal.code(), message, refusal.details()),
             admitted: false,
         };
     }
@@ -561,7 +619,7 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
         Err(error) => ConnectOutcome::Failed {
             status: failed_connect_status(
                 &port_name,
-                connect_error_code(&error),
+                connect_error_code(io, &port_name, &error),
                 "Serial port connection attempt failed.",
                 Some(error.to_string()),
             ),
@@ -571,7 +629,8 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 }
 
 /// What connect reports about its probe. A silent or garbled device connects
-/// exactly as it did before the probe existed: no firmware, no details.
+/// exactly as it did before the probe existed: no firmware, no details. A port
+/// that failed under the probe connects too — it did open — with the reason.
 fn connect_firmware_outcome(
     port_name: &str,
     probe: &FirmwareProbe,
@@ -604,6 +663,12 @@ fn connect_firmware_outcome(
                  firmware; connected without firmware info"
             );
             (None, None)
+        }
+        FirmwareProbe::PortFailed(reason) => {
+            log::warn!(
+                "[connect_serial_port] {port_name} failed under the firmware probe: {reason}"
+            );
+            (None, Some(format!("firmware probe: {reason}")))
         }
     }
 }
@@ -641,21 +706,76 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
 ) -> HealthCheckResult {
-    tokio::task::spawn_blocking(move || {
-        use tauri::Manager;
-        let io = app.state::<SerialPortAccess>().io();
-        run_serial_health_check_blocking(io.as_ref(), port_name)
-    })
-    .await
-    .unwrap_or_else(|join_error| {
-        HealthCheckResult::failed(vec![HealthStepResult {
-            step: "HEALTH_CHECK_WORKER".to_string(),
-            pass: false,
-            code: "SERIAL_HEALTH_WORKER_PANIC".to_string(),
-            message: "Health check worker terminated unexpectedly.".to_string(),
-            details: Some(join_error.to_string()),
-        }])
-    })
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    let io = port_access.io();
+    let port = port_name.clone();
+    let handle = app.clone();
+    let result = port_access
+        .gates
+        .check(&port, async {
+            tokio::task::spawn_blocking(move || {
+                release_idle_writer(&handle, &port_name);
+                run_serial_health_check_blocking(io.as_ref(), port_name)
+            })
+            .await
+        })
+        .await
+        .unwrap_or_else(|join_error| {
+            HealthCheckResult::failed(vec![HealthStepResult {
+                step: "HEALTH_CHECK_WORKER".to_string(),
+                pass: false,
+                code: "SERIAL_HEALTH_WORKER_PANIC".to_string(),
+                message: "Health check worker terminated unexpectedly.".to_string(),
+                details: Some(join_error.to_string()),
+            }])
+        });
+    // Not waited for: the runtime lock can be held for as long as a mode takes to start.
+    tauri::async_runtime::spawn_blocking(move || hand_port_back(&app, &port));
+    result
+}
+
+/// A mode started while the check held the port was refused it and runs without the strip, which is
+/// still connected, so no connect follows to bring it in. The lighting is told as if one had.
+fn hand_port_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use super::lighting_mode::{snapshot::UsbHeldOutReason, LightingModeKind};
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    let connected = app
+        .state::<LocalOutputRegistry>()
+        .connected_serial_ports()
+        .iter()
+        .any(|port| port == port_name);
+    // `Deselected` is the user's word on a strip that came by itself, and stays.
+    let deselected =
+        lighting.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected);
+    if !connected
+        || deselected
+        || lighting.outputs.intent().kind == LightingModeKind::Off
+        || lighting.drives_serial(port_name)
+    {
+        return;
+    }
+    super::lighting_mode::outputs::output_connected(
+        app,
+        &UsbOutputPlan::Serial(port_name.to_string()),
+        ConnectedBy::User,
+    );
+}
+
+/// The lighting keeps a strip's writer after Off, so that the next mode does not reset the board, and
+/// the writer holds the port exclusively. A running mode's is left: its next frame would open the port
+/// again, under the check.
+fn release_idle_writer<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    if !lighting.drives_serial(port_name) {
+        lighting.forget_serial_session(port_name);
+    }
 }
 
 /// Synchronous core of `run_serial_health_check`, run on the blocking pool.
@@ -723,17 +843,13 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
         Err(refusal) => Some(refusal),
     };
     if let Some(refusal) = refusal {
-        let (message, details) = match refusal {
-            PortRefusal::MacosTtySibling { call_out } => (
-                "macOS /dev/tty.* serial paths wait on a carrier signal USB adapters never raise; use the /dev/cu.* path.",
-                Some(format!("use {call_out:?}")),
-            ),
-            PortRefusal::UnsupportedUsb { vid, pid } => (
-                "Port is visible but not in supported adapter allowlist.",
-                Some(format!("VID={vid:04X}, PID={pid:04X}")),
-            ),
+        let message = match &refusal {
+            PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
+            PortRefusal::UnsupportedUsb { .. } => {
+                "Port is visible but not in supported adapter allowlist."
+            }
             PortRefusal::NotUsb | PortRefusal::NotFound => {
-                ("Only supported USB serial adapters are eligible.", None)
+                "Only supported USB serial adapters are eligible."
             }
         };
         steps.push(HealthStepResult {
@@ -741,7 +857,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             pass: false,
             code: "PORT_UNSUPPORTED".to_string(),
             message: message.to_string(),
-            details,
+            details: refusal.details(),
         });
         return HealthCheckResult::failed(steps);
     }
@@ -765,7 +881,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             steps.push(HealthStepResult {
                 step: "CONNECT_AND_VERIFY".to_string(),
                 pass: false,
-                code: connect_error_code(&error).to_string(),
+                code: connect_error_code(io, &port_name, &error).to_string(),
                 message: "Could not open serial port for health check.".to_string(),
                 details: Some(error.to_string()),
             });
@@ -780,10 +896,11 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
     // the UI can explain it without blocking the user from using the port with
     // the Adalight profile.
     // -----------------------------------------------------------------------
-    let verdict = handshake_verdict(perform_handshake(
-        port_handle.as_mut(),
-        HANDSHAKE_ROUND_TRIP_TIMEOUT,
-    ));
+    let handshake = perform_handshake(port_handle.as_mut(), HANDSHAKE_ROUND_TRIP_TIMEOUT);
+    if let Err(error) = &handshake {
+        log::warn!("[health-check] no valid PONG from {port_name}: {error:?}");
+    }
+    let verdict = handshake_verdict(handshake);
     steps.push(verdict.step);
     let pass = steps.iter().all(|s| s.pass);
     let pong = verdict.pong;
@@ -881,7 +998,17 @@ fn is_macos_tty_path(name: &str) -> bool {
     }
 }
 
-fn connect_error_code(error: &serialport::Error) -> &'static str {
+/// serialport answers `NoDevice` both for a port that is gone and for one another program holds
+/// (Windows' "access denied", `EBUSY`, a failed `flock`); the listing tells them apart.
+fn connect_error_code(
+    io: &dyn SerialPortIo,
+    port_name: &str,
+    error: &serialport::Error,
+) -> &'static str {
+    let still_listed = || {
+        io.available_ports()
+            .map_or(true, |ports| ports.iter().any(|p| p.port_name == port_name))
+    };
     match error.kind() {
         // The macOS CH340 driver can wedge — after the app was killed mid-stream, or after rapid
         // open/close — and then refuses every open's termios setup with EINVAL until the cable is
@@ -889,6 +1016,7 @@ fn connect_error_code(error: &serialport::Error) -> &'static str {
         serialport::ErrorKind::Unknown if error.description == "Invalid argument" => {
             "CONNECT_REPLUG_REQUIRED"
         }
+        serialport::ErrorKind::NoDevice if still_listed() => "CONNECT_IO_ERROR",
         serialport::ErrorKind::NoDevice => "PORT_NOT_FOUND",
         serialport::ErrorKind::InvalidInput => "CONNECT_INVALID_INPUT",
         serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {
@@ -928,6 +1056,10 @@ fn handshake_error_ui_message(err: &HandshakeError) -> (String, String) {
         HandshakeError::UnknownPixelLayout => (
             "Handshake failed: firmware advertised an unknown pixel layout.".to_string(),
             "Upgrade firmware; this app knows RGB and RGBW pixels under LumaSync v1.".to_string(),
+        ),
+        HandshakeError::Io(reason) => (
+            "Handshake failed: the serial port reported an error.".to_string(),
+            reason.clone(),
         ),
     }
 }
@@ -985,13 +1117,16 @@ pub const SERIAL_WATCH_INTERVAL: Duration = Duration::from_millis(1_500);
 /// One listing that misses a port is not an unplug.
 const MISSES_BEFORE_LOST: u8 = 2;
 
-/// What one poll decided: the event to announce, the ports whose cached writers to drop, and the
-/// registry after any port it cleared.
+/// What one poll decided: the event to announce, the ports whose cached writers to drop, the
+/// connected ports that were missing for less than an unplug, and the registry after any port it
+/// cleared. `strip_lost` says one of those was connected.
 #[derive(Default)]
 pub struct SerialWatchOutcome {
     pub event: Option<SerialPortsChangedEvent>,
     pub forget: Vec<String>,
+    pub bounced: Vec<String>,
     pub registry: Option<local_outputs::LocalOutputsSnapshot>,
+    pub strip_lost: bool,
 }
 
 /// The watcher's memory between polls. Enumeration opens nothing on any platform, so a poll never
@@ -1001,9 +1136,16 @@ pub struct SerialWatch {
     /// Supported ports seen at the last poll; `None` before the first, which is a baseline.
     present: Option<BTreeSet<String>>,
     misses: BTreeMap<String, u8>,
+    listing_fails: bool,
 }
 
 impl SerialWatch {
+    /// Notes whether this poll's listing failed; true when the last one went the other way, so a
+    /// fault that lasts is logged once rather than on every poll.
+    pub(crate) fn listing_changed(&mut self, fails: bool) -> bool {
+        std::mem::replace(&mut self.listing_fails, fails) != fails
+    }
+
     /// One poll over a listing taken at `listed_at`. Every connected port is checked on every poll,
     /// so a connect that finished after its port vanished is still caught; a connect that finished
     /// after the listing is never cleared by it.
@@ -1027,9 +1169,13 @@ impl SerialWatch {
         let mut watched: BTreeSet<String> = present.clone();
         watched.extend(connected.clone());
         let mut lost = Vec::new();
+        let mut bounced = Vec::new();
         for name in &watched {
             if now.contains(name) {
-                self.misses.remove(name);
+                let missed = self.misses.remove(name).unwrap_or(0);
+                if (1..MISSES_BEFORE_LOST).contains(&missed) && connected.contains(name) {
+                    bounced.push(name.clone());
+                }
                 continue;
             }
             let count = self
@@ -1057,8 +1203,14 @@ impl SerialWatch {
             .cloned()
             .collect();
         let mut cleared = None;
+        let mut strip_lost = false;
         for port in &lost {
-            cleared = registry.serial_lost(port, listed_at).or(cleared);
+            if let Some(snapshot) = registry.serial_lost(port, listed_at) {
+                cleared = Some(snapshot);
+                strip_lost = true;
+            } else if let Some(snapshot) = registry.refused_port_left(port, listed_at) {
+                cleared = Some(snapshot);
+            }
         }
         // `>=`, not `lost`: a connect that finished after the listing skips the clear once, and the
         // port stays in `watched` while it is a connected one, so the next poll tries again.
@@ -1071,12 +1223,16 @@ impl SerialWatch {
         }) {
             if let Some(snapshot) = registry.serial_lost(&port, listed_at) {
                 cleared = Some(snapshot);
+                strip_lost = true;
                 forget.push(port);
             }
         }
 
         if appeared.is_empty() && lost.is_empty() && cleared.is_none() {
-            return SerialWatchOutcome::default();
+            return SerialWatchOutcome {
+                bounced,
+                ..SerialWatchOutcome::default()
+            };
         }
         SerialWatchOutcome {
             event: Some(SerialPortsChangedEvent {
@@ -1085,7 +1241,9 @@ impl SerialWatch {
                 lost,
             }),
             forget,
+            bounced,
             registry: cleared,
+            strip_lost,
         }
     }
 }
@@ -1098,8 +1256,8 @@ pub fn spawn_serial_watch<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         .spawn(move || {
             let mut watch = SerialWatch::default();
             loop {
-                std::thread::sleep(SERIAL_WATCH_INTERVAL);
                 serial_watch_tick(&app, &mut watch);
+                std::thread::sleep(SERIAL_WATCH_INTERVAL);
             }
         });
     if let Err(error) = spawned {
@@ -1113,9 +1271,23 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
 ) {
     use tauri::{Emitter, Manager};
     let listed_at = now_unix_ms();
-    let Ok(listing) = list_serial_ports_blocking(&app.state::<SerialPortAccess>()) else {
-        return;
+    let listing = list_serial_ports_blocking(&app.state::<SerialPortAccess>());
+    let changed = watch.listing_changed(listing.is_err());
+    let listing = match listing {
+        Ok(listing) => listing,
+        Err(reason) => {
+            if changed {
+                log::warn!("[serial-watch] unplugs go unnoticed until this ends: {reason}");
+            }
+            return;
+        }
     };
+    if changed {
+        log::info!("[serial-watch] the port listing works again");
+    }
+    if watch.present.is_none() {
+        local_reconnect::ports_listed(app, &listing.ports);
+    }
     let outcome = watch.poll(
         listing.ports,
         listed_at,
@@ -1131,6 +1303,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             event.appeared,
             event.lost
         );
+        local_reconnect::ports_appeared(app, &event.appeared);
         if let Err(error) = app.emit_to(
             crate::MAIN_WINDOW_LABEL,
             crate::events::DEVICE_SERIAL_PORTS_CHANGED_EVENT,
@@ -1139,27 +1312,47 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             log::warn!("[serial-watch] could not announce the change: {error}");
         }
     }
-    follow_lost_ports(app, &outcome.forget);
+    local_reconnect::ports_bounced(app, outcome.bounced);
+    follow_lost_ports(app, &outcome.forget, outcome.strip_lost);
 }
 
 /// Drops the lost ports' cached writers. When the running mode wrote to one of them and another
-/// output remains, it moves onto that one; with nothing left, the main window's unplug handling
-/// trims or ends the mode.
-pub(crate) fn follow_lost_ports<R: tauri::Runtime>(app: &tauri::AppHandle<R>, lost: &[String]) {
+/// output remains, it moves onto that one; with nothing left, `usb` leaves the session and the mode
+/// goes on without it or ends. `strip_lost` says a connected strip was on one of them.
+pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    lost: &[String],
+    strip_lost: bool,
+) {
+    use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, Gone};
     use tauri::Manager;
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
         return;
     };
-    let moves = lost.iter().any(|port| lighting.drives_serial(port))
-        && app.state::<LocalOutputRegistry>().driven().is_some();
+    let registry = app.state::<LocalOutputRegistry>();
+    let connected = registry.connected_serial_ports();
+    let left = registry.driven().is_some();
+    let moves = left && lost.iter().any(|port| lighting.drives_serial(port));
     for port in lost {
-        lighting.forget_serial_session(port);
+        // Connected again since the listing that missed it, the port is in use.
+        if connected.contains(port) {
+            lighting.forget_serial_session(port);
+        } else {
+            lighting.lose_serial_port(port);
+        }
     }
     if moves {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = super::lighting_mode::outputs::refresh_running_with(&app).await {
+            if let Err(error) = refresh_running_with(&app).await {
                 log::warn!("[serial-watch] the mode did not move onto what remains: {error}");
+            }
+        });
+    } else if strip_lost && !left {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = drop_local_output(&app, Gone::Unplugged).await {
+                log::warn!("[serial-watch] the lighting did not let go of the strip: {error}");
             }
         });
     }
@@ -1221,6 +1414,16 @@ mod tests {
         assert!(outcome.forget.is_empty());
     }
 
+    #[test]
+    fn a_listing_that_keeps_failing_is_noted_once_each_way() {
+        let mut watch = super::SerialWatch::default();
+        let noted: Vec<bool> = [false, true, true, true, false, false, true]
+            .into_iter()
+            .map(|fails| watch.listing_changed(fails))
+            .collect();
+        assert_eq!(noted, [false, true, false, false, true, false, true]);
+    }
+
     // One listing that misses a port is not an unplug.
     #[test]
     fn a_connected_port_is_lost_after_two_missed_polls_and_its_status_cleared() {
@@ -1249,6 +1452,30 @@ mod tests {
             back.event.expect("the return is announced").appeared,
             vec!["COM3".to_string()]
         );
+    }
+
+    // Not an unplug, but the cable may have been out: whoever writes only once has to write again.
+    #[test]
+    fn a_connected_port_back_after_one_missed_poll_has_bounced() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        connected_at(&state, "COM3", 5);
+        let both = || vec![supported("COM3"), supported("COM4")];
+        watch.poll(both(), 10, &state);
+        assert!(watch.poll(Vec::new(), 20, &state).bounced.is_empty());
+
+        let back = watch.poll(both(), 30, &state);
+        // The connected one alone: no strip runs on the other.
+        assert_eq!(back.bounced, vec!["COM3".to_string()]);
+        assert!(back.event.is_none());
+        assert!(back.forget.is_empty());
+        assert!(watch.poll(both(), 40, &state).bounced.is_empty());
+
+        // A whole unplug is a loss and a return, not a bounce.
+        for at in [50, 60, 70] {
+            assert!(watch.poll(Vec::new(), at, &state).bounced.is_empty());
+        }
+        assert!(watch.poll(both(), 80, &state).bounced.is_empty());
     }
 
     // A replug connect that landed after the listing was taken is not wiped by it.
@@ -1300,15 +1527,36 @@ mod tests {
         assert!(outcome.registry.is_none());
     }
 
+    // The lighting drops `usb` for a lost strip, and a port that was only refused lit nothing.
+    #[test]
+    fn a_refused_port_that_leaves_is_announced_and_is_no_lost_strip() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        state.serial_failed(
+            Some("COM3"),
+            super::failed_connect_status("COM3", "CONNECT_IO_ERROR", "busy", None),
+        );
+        let later = super::now_unix_ms() + 10;
+        watch.poll(vec![supported("COM3")], later, &state);
+        watch.poll(Vec::new(), later, &state);
+
+        let refused = watch.poll(Vec::new(), later, &state);
+        assert!(refused.registry.is_some());
+        assert!(!refused.strip_lost);
+
+        connected_at(&state, "COM3", later);
+        let connected = watch.poll(Vec::new(), later + 1, &state);
+        assert!(connected.strip_lost);
+    }
+
     #[test]
     fn a_port_the_system_refuses_asks_for_a_replug() {
-        let wedged = serialport::Error::new(serialport::ErrorKind::Unknown, "Invalid argument");
-        assert_eq!(
-            super::connect_error_code(&wedged),
-            "CONNECT_REPLUG_REQUIRED"
-        );
-        let other = serialport::Error::new(serialport::ErrorKind::Unknown, "Something else");
-        assert_eq!(super::connect_error_code(&other), "CONNECT_FAILED");
+        let code = |description| {
+            let error = serialport::Error::new(serialport::ErrorKind::Unknown, description);
+            super::connect_error_code(&OnePort { reply: Vec::new() }, PORT, &error)
+        };
+        assert_eq!(code("Invalid argument"), "CONNECT_REPLUG_REQUIRED");
+        assert_eq!(code("Something else"), "CONNECT_FAILED");
     }
 
     // ---------------------------------------------------------------------------
@@ -1632,6 +1880,111 @@ mod tests {
         assert_eq!(result.advertised_firmware_profile, None);
         assert_eq!(result.round_trip_ms, None);
         assert_eq!(result.firmware, None);
+    }
+
+    /// A board pulled out after its port opened: every read fails.
+    struct UnpluggedPort;
+
+    impl SerialRoundTrip for UnpluggedPort {
+        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn read_with_timeout(&mut self, _: &mut [u8], _: Duration) -> std::io::Result<usize> {
+            Err(std::io::Error::other("device not configured"))
+        }
+    }
+
+    impl SerialPortIo for UnpluggedPort {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            Ok(Box::new(UnpluggedPort))
+        }
+    }
+
+    /// A listed port whose open answers what serialport says of a port that is gone and of one
+    /// another program holds. `vanishes`: it leaves the listing as it is opened.
+    struct RefusedPort {
+        vanishes: bool,
+        opened: std::sync::atomic::AtomicBool,
+    }
+
+    impl RefusedPort {
+        fn new(vanishes: bool) -> Self {
+            Self {
+                vanishes,
+                opened: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+    }
+
+    impl SerialPortIo for RefusedPort {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            if self.vanishes && self.opened.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            self.opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(serialport::Error::new(
+                serialport::ErrorKind::NoDevice,
+                "Access is denied.",
+            ))
+        }
+    }
+
+    #[test]
+    fn a_port_another_program_holds_is_not_called_missing() {
+        for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
+            let outcome =
+                super::connect_serial_port_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let super::ConnectOutcome::Failed { status, admitted } = outcome else {
+                panic!("the open was refused");
+            };
+            assert!(admitted);
+            assert_eq!(status.status.code, code, "connect, vanishes={vanishes}");
+            let details = status.status.details.expect("the reason is carried");
+            assert!(details.contains("Access is denied."), "got {details}");
+
+            let check =
+                run_serial_health_check_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let step = check.steps.last().expect("a step");
+            assert_eq!(
+                (step.step.as_str(), step.code.as_str()),
+                ("CONNECT_AND_VERIFY", code),
+                "check, vanishes={vanishes}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_port_lost_during_the_check_says_so_instead_of_blaming_the_firmware() {
+        let result = run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string());
+        let step = handshake_step(&result);
+
+        assert!(!step.pass);
+        assert_eq!(step.code, "SERIAL_HEALTH_IO_ERROR");
+        let details = step.details.as_deref().expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
+        assert!(!details.contains("Adalight"), "got {details}");
+    }
+
+    #[test]
+    fn a_port_lost_during_the_connect_probe_still_connects_and_carries_the_reason() {
+        let outcome = super::connect_serial_port_blocking(&UnpluggedPort, PORT.to_string());
+        let super::ConnectOutcome::Connected { status } = outcome else {
+            panic!("the port opened, so the connect stands");
+        };
+
+        assert_eq!(status.status.code, "CONNECT_OK");
+        assert_eq!(status.firmware, None);
+        let details = status.status.details.expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
     }
 
     #[test]

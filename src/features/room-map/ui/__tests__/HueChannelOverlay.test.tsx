@@ -228,6 +228,17 @@ describe("HueChannelOverlay — a click is not a drag", () => {
     expect({ left: wrapper.style.left, top: wrapper.style.top }).toEqual(home);
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
   });
+
+  it("draws the light as stored after a drop the map answers with nothing", () => {
+    const { onChange, dot } = renderOne();
+    const wrapper = dot.parentElement!;
+    const home = wrapper.style.cssText;
+    fireEvent.pointerDown(dot, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(dot, { clientX: 160, clientY: 130, pointerId: 1 });
+    fireEvent.pointerUp(dot, { clientX: 160, clientY: 130, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(wrapper.style.cssText).toBe(home);
+  });
 });
 
 describe("HueChannelOverlay — W4-J #3 simultaneous zone visibility", () => {
@@ -325,6 +336,20 @@ describe("HueChannelOverlay — a zone-centre drag the zone does not outlive", (
       onHueZoneCenterChange={onHueZoneCenterChange}
     />
   );
+
+  it("draws the zone as stored after a drop the map answers with nothing", () => {
+    const onHueZoneCenterChange = vi.fn<(id: string, x: number, y: number, held?: boolean) => void>();
+    const { container } = render(overlay(ZONE, onHueZoneCenterChange));
+    const marker = container.querySelector(`[data-zone-center-id="${ZONE.id}"]`) as HTMLElement;
+    const box = container.querySelector(`[data-zone-bounds-id="${ZONE.id}"]`) as HTMLElement;
+    marker.setPointerCapture = () => {};
+    const before = [marker.style.cssText, box.style.cssText];
+    fireEvent.pointerDown(marker, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(marker, { clientX: 130, clientY: 110, pointerId: 1 });
+    fireEvent.pointerUp(marker, { clientX: 130, clientY: 110, pointerId: 1 });
+    expect(onHueZoneCenterChange).toHaveBeenCalledTimes(1);
+    expect([marker.style.cssText, box.style.cssText]).toEqual(before);
+  });
 
   it("lets go of Escape when the zone goes away mid-drag", () => {
     const { container, rerender } = render(overlay(ZONE));
@@ -559,6 +584,17 @@ describe("HueChannelOverlay — zone grips", () => {
     expect(onHueZoneResize).not.toHaveBeenCalled();
   });
 
+  it("draws the box and its lights as stored after a resize the map answers with nothing", () => {
+    const { onHueZoneResize, grip, box, light } = renderGrips();
+    const w = grip("w");
+    const before = [box.style.cssText, light.style.cssText];
+    fireEvent.pointerDown(w, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(w, { clientX: -80, clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(w, { pointerId: 1 });
+    expect(onHueZoneResize).toHaveBeenCalledTimes(1);
+    expect([box.style.cssText, light.style.cssText]).toEqual(before);
+  });
+
   it("lets go of Escape when the grips go away mid-drag", () => {
     const view = render(
       <HueChannelOverlay
@@ -704,5 +740,56 @@ describe("HueChannelOverlay — lit lights", () => {
       />,
     );
     expect(container.querySelector('[data-object-id="hue-0"]')).not.toHaveAttribute("data-lit");
+  });
+});
+
+describe("HueChannelOverlay — a stored map with a field missing", () => {
+  it("colours a zone that stores no colour by its place in the list, as the dock does", () => {
+    const { borderColor: _colour, ...bare } = { ...ZONE, id: "zone-2" };
+    const { container } = render(
+      <HueChannelOverlay
+        channels={[{ ...CHANNEL_IN_ZONE, zoneId: "zone-2" }]}
+        pxPerMeter={80}
+        roomWidthM={5}
+        roomDepthM={4}
+        roomHeightM={2.5}
+        selectedId={null}
+        onSelect={() => {}}
+        onChange={() => {}}
+        activeHueZone={bare}
+        allHueZones={[ZONE, bare]}
+      />,
+    );
+    const marker = container.querySelector<HTMLElement>('[data-zone-center-id="zone-2"]')!;
+    expect(marker.style.background).toBe("var(--lm-zone-2)");
+    const dot = container.querySelector<HTMLElement>('[data-zone-channel-id="zone-2"] [role="button"]')!;
+    expect(dot.style.boxShadow).toContain("var(--lm-zone-2)");
+  });
+
+  it("drags a bound light with no relative position by its own, and makes none up", () => {
+    const onChange = vi.fn<(updated: HueChannelPlacement) => void>();
+    const { zoneRelativePosition: _rel, ...bare } = { ...CHANNEL_IN_ZONE, z: 0.8 };
+    const { container } = render(
+      <HueChannelOverlay
+        channels={[bare]}
+        pxPerMeter={80}
+        roomWidthM={5}
+        roomDepthM={4}
+        roomHeightM={2.5}
+        selectedId={null}
+        onSelect={() => {}}
+        onChange={onChange}
+        allHueZones={[ZONE]}
+      />,
+    );
+    const dot = container.querySelector<HTMLDivElement>('[role="button"]')!;
+    fireEvent.pointerDown(dot, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(dot, { clientX: 108, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(dot, { clientX: 108, clientY: 100, pointerId: 1 });
+
+    const updated = onChange.mock.calls[0]![0];
+    expect(updated).not.toHaveProperty("zoneRelativePosition");
+    expect(updated).toMatchObject({ zoneId: "zone-1", z: 0.8 });
+    expect(updated.x).toBeCloseTo(0.14, 10);
   });
 });

@@ -777,12 +777,12 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
             <Ctl
               label="Boot-time port rejection"
-              keywords="PORT_UNSUPPORTED PORT_NOT_FOUND allowlist autoreconnect drop usb target toast"
+              keywords="PORT_UNSUPPORTED CONNECT_IO_ERROR busy allowlist autoreconnect drop usb target toast"
               reach="live"
               query={q}
             >
               <div style={{ display: "grid", gap: 4 }}>
-                {(["PORT_UNSUPPORTED", "PORT_NOT_FOUND"] as const).map((reason) => (
+                {(["PORT_UNSUPPORTED", "CONNECT_IO_ERROR"] as const).map((reason) => (
                   <button
                     key={reason}
                     type="button"
@@ -795,9 +795,8 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 ))}
               </div>
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
-                Only these two codes mean USB is structurally unavailable for the session, so only
-                these drop `usb` from the output targets. A generic connect failure — set it on the
-                port above — deliberately takes a different path.
+                Only these two codes take `usb` out of this session's outputs, and only at launch. A
+                generic connect failure — set it on the port above — leaves them as they are.
               </div>
             </Ctl>
 

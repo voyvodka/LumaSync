@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BUSY_MIN_MS } from "@/shared/lib/useHeldFlag";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
 import type { LedStrip } from "@/shared/contracts/strips";
 
-import type { WledRestoreOutcome } from "../../wledSinkRestore";
 import type { WledConnectDeps } from "../../state/useWledConnect";
 
 vi.mock("react-i18next", () => ({
@@ -37,7 +38,7 @@ const strip = {
 function wled(overrides: Partial<WledStripPageProps["wled"]> = {}): WledStripPageProps["wled"] {
   return {
     activeWledIp: null,
-    restoreOutcome: { kind: "idle" },
+    restore: null,
     markConnected: vi.fn<(device: WledDeviceInfo) => Promise<void>>(async () => {}),
     forget: vi.fn<(ip: string) => Promise<WledCommandStatus>>(async () => ok(WLED_STATUS.FORGET_OK)),
     ...overrides,
@@ -61,6 +62,18 @@ function renderPage(props: Partial<WledStripPageProps> = {}) {
 beforeEach(() => {
   markStripLit("strip-2", true);
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** A press holds its busy face for `BUSY_MIN_MS`, and the answer shows after it. The clock is
+ *  stepped past it: waiting it out left a loaded run too little of the query's own time. */
+async function pressAndSettle(testId: string) {
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByTestId(testId));
+  await act(() => vi.advanceTimersByTimeAsync(BUSY_MIN_MS));
+  vi.useRealTimers();
+}
 
 describe("WledStripPage", () => {
   it("a bound device reads Connected, with the LED count it reported", () => {
@@ -98,12 +111,7 @@ describe("WledStripPage", () => {
   });
 
   it("a launch reconnect that failed is said until the page tries again", () => {
-    const restoreOutcome: WledRestoreOutcome = {
-      kind: "failed",
-      sink: strip.transport.sink,
-      status: ok(WLED_STATUS.BRIDGE_UNREACHABLE),
-    };
-    renderPage({ wled: wled({ restoreOutcome }) });
+    renderPage({ wled: wled({ restore: { ip: IP, status: ok(WLED_STATUS.BRIDGE_UNREACHABLE) } }) });
     const note = screen.getByTestId("wled-connect-failed");
     expect(note).toHaveTextContent("device:page.wled.restore.failed");
     expect(note).toHaveTextContent("device:page.wled.status.bridgeUnreachable");
@@ -139,13 +147,26 @@ describe("WledStripPage", () => {
     renderPage({ wled: wled({ activeWledIp: IP }), checkBridge });
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.never");
-    fireEvent.click(screen.getByTestId("strip-health-run"));
+    await pressAndSettle("strip-health-run");
 
-    await waitFor(() => expect(checkBridge).toHaveBeenCalledWith({ ip: IP, ledCount: 120 }));
-    expect(await screen.findByTestId("strip-health-failed")).toHaveTextContent(
+    expect(checkBridge).toHaveBeenCalledWith({ ip: IP, ledCount: 120 });
+    expect(screen.getByTestId("strip-health-failed")).toHaveTextContent(
       "device:page.wled.status.realtimePortMismatch",
     );
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.problem");
+  });
+
+  it("a check that rejects says why, whatever shape the rejection has", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const checkBridge = vi.fn<NonNullable<WledStripPageProps["checkBridge"]>>(async () => Promise.reject({ message: "socket closed" }));
+    renderPage({ wled: wled({ activeWledIp: IP }), checkBridge });
+
+    await pressAndSettle("strip-health-run");
+    const note = screen.getByTestId("strip-health-failed");
+    fireEvent.click(within(note).getByRole("button", { name: "device:strip.codeTip" }));
+
+    expect(await screen.findByText("socket closed")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("a device not bound offers no check: the test needs the sink running", () => {

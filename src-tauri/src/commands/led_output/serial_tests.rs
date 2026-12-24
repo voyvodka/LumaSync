@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::encode::{apply_solid_payload, encode_led_packet, send_ambilight_frame};
 use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender};
 use super::test_support::{connected_state, FakePort, FakeSender};
 
@@ -20,30 +19,18 @@ fn bridge_uses_connected_port_and_returns_coded_write_error() {
     let success_bridge = LedOutputBridge::from_sender(success_sender.clone());
     let state = connected_state("COM9");
 
-    apply_solid_payload(&success_bridge, &state, 1, 2, 3, 1.0)
+    success_bridge
+        .send_packet(&state, &[1, 2, 3])
         .expect("successful write should not error");
     assert_eq!(success_sender.writes().len(), 1);
     assert_eq!(success_sender.writes()[0].0, "COM9");
 
     let failing_sender = Arc::new(FakeSender::failing("LED_OUTPUT_WRITE_FAILED"));
     let failing_bridge = LedOutputBridge::from_sender(failing_sender);
-    let error = apply_solid_payload(&failing_bridge, &state, 1, 2, 3, 1.0)
+    let error = failing_bridge
+        .send_packet(&state, &[1, 2, 3])
         .expect_err("write failure should bubble up");
     assert_eq!(error.code, "LED_OUTPUT_WRITE_FAILED");
-}
-
-#[test]
-fn ambilight_frame_uses_same_packet_rules_as_solid() {
-    let sender = Arc::new(FakeSender::successful());
-    let bridge = LedOutputBridge::from_sender(sender.clone());
-    let state = connected_state("COM7");
-
-    let frame = [[10, 20, 30], [5, 15, 25]];
-    send_ambilight_frame(&bridge, &state, &frame, 0.25).expect("frame send should succeed");
-
-    let writes = sender.writes();
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].1, encode_led_packet(0.25, &frame));
 }
 
 #[test]
@@ -427,7 +414,7 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
         paced > Duration::from_micros(44_000) && paced < Duration::from_micros(44_200),
         "got {paced:?}"
     );
-    assert!(super::serial::link_pacing(498) > crate::commands::led_calibration::wire_duration(498));
+    assert!(super::serial::link_pacing(498) > super::wire::wire_duration(498));
 }
 
 #[test]
@@ -643,17 +630,25 @@ fn callers_racing_for_one_port_open_it_once() {
 fn a_port_disconnected_while_opening_is_not_kept() {
     let opens = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&opens);
+    let (entered, opening_began) = std::sync::mpsc::channel();
+    let (let_open, may_open) = std::sync::mpsc::channel::<()>();
+    // Only the first open is held; the later ones find the channel closed.
+    let may_open = std::sync::Mutex::new(may_open);
     let sender = Arc::new(
         super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(150));
+            let _ = entered.send(());
+            let _ = may_open.lock().unwrap().recv();
             Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
         }),
     );
     let slow = Arc::clone(&sender);
     let opening = std::thread::spawn(move || slow.send("COM42", &[1]));
-    std::thread::sleep(Duration::from_millis(40));
+    opening_began
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the port is opening");
     sender.disconnect_session("COM42");
+    drop(let_open);
     let first = opening.join().expect("opening thread");
     assert_eq!(
         first.map_err(|e| e.code),
@@ -663,4 +658,31 @@ fn a_port_disconnected_while_opening_is_not_kept() {
         .send("COM42", &[2])
         .expect("the next send opens afresh");
     assert_eq!(opens.load(Ordering::SeqCst), 2);
+}
+
+/// A run that has not ended yet writes to the port on every frame. Opened that way, exclusively, the
+/// port was refused to the connect that brings the strip back.
+#[test]
+fn a_lost_port_is_not_opened_until_it_is_back() {
+    let opens = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&opens);
+    let sender = super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
+    });
+    sender.send("COM42", &[1]).expect("send");
+
+    sender.port_lost("COM42");
+    for _ in 0..2 {
+        let refused = sender.send("COM42", &[2]).map_err(|e| e.code);
+        assert_eq!(refused, Err("LED_OUTPUT_PORT_OPEN_FAILED"));
+    }
+    sender
+        .send("COM43", &[1])
+        .expect("another port is not held back");
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+
+    sender.port_back("COM42");
+    sender.send("COM42", &[3]).expect("open again");
+    assert_eq!(opens.load(Ordering::SeqCst), 3);
 }

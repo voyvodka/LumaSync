@@ -5,9 +5,7 @@ import {
   normalizeLedCalibrationConfig,
   type LedCalibrationConfig,
 } from "@/features/calibration/model/contracts";
-import { anyLocalConnected, connectedSerialPort } from "@/features/device/model/localOutputs";
 import { localOutputs } from "@/features/device/state/localOutputsStore";
-import type { LocalOutputFacts } from "@/features/device/state/useUsbTargetReconciler";
 import { toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
 import type { BootLightingInput } from "@/features/mode/state/useLightingModeOrchestrator";
 import {
@@ -34,7 +32,6 @@ export interface ShellBootstrapSink {
   setHasCompletedOnboarding: (completed: boolean) => void;
   setOnboardingBootFacts: (facts: OnboardingBootFacts) => void;
   setHueStartConfig: (config: HueStartConfig | null) => void;
-  armUsbConnected: (facts: LocalOutputFacts) => void;
   /**
    * The launch restore. Rust reads the saved mode and outputs itself, waits
    * out a held Hue area once, and leaves the saved choice alone whatever runs.
@@ -147,16 +144,12 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         });
 
         // H3 — the restore must NOT strip "usb" from the persisted targets; cold
-        // launch races auto-reconnect. See docs/architecture/ui-and-shell.md.
-        // Rust keeps it selected and runs without it while no strip is there;
-        // `armUsbConnected` below tracks the snapshot and must not follow suit.
-        // Armed from what the registry holds now, so a strip already connected at launch is not
-        // taken for one the user just paired. `refresh` never throws; unread, nothing is connected.
-        const outputs = await localOutputs.refresh();
-        sink.armUsbConnected({
-          serialConnected: connectedSerialPort(outputs) !== null,
-          localConnected: anyLocalConnected(outputs),
-        });
+        // launch races the strip's reconnect. See docs/architecture/ui-and-shell.md.
+        // Rust keeps it selected and runs without it while no strip is there.
+
+        // Before boot is called done: Rust can have a strip connected by now, and until the registry
+        // is read the shell would say no light is. `refresh` never throws.
+        await localOutputs.refresh();
 
         // Deliberately no `validateHueCredentials` here — setting `hueStartConfig`
         // re-arms the reachability poll, and doing both probed the bridge twice.
@@ -176,7 +169,6 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         // The LED preview surfaces are never auto-opened on boot — persisted
         // visibility is deliberately not acted on here.
 
-        // Mark bootstrap complete — the hot-plug reconciler may now run
         setBootstrapDone(true);
         markStartup("bootstrap done");
       } catch (err) {

@@ -2,13 +2,82 @@
 //! metadata parser — the read-only helpers `channels.rs` builds a stream
 //! from.
 
+use serde_json::json;
+
+use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{HueAreaChannel, HueScreenRegion};
 use super::super::state_store::HueChannelPlacementOverride;
+use super::super::test_bridge::{light_json, Reply, TestBridge};
+use super::super::transport::async_client_for_key;
 use super::channels::{
-    apply_channel_placements, parse_channel_position, parse_light_metadata, unique_light_ids,
+    apply_channel_placements, fetch_area_channels, fetch_lights_for_channels,
+    parse_channel_position, parse_light_metadata, resolve_to_light_ids, unique_light_ids,
     HueGamutType,
 };
 use super::test_support::bridge_channel;
+
+/// Two channels, one member each; the bridge fails the first member's read.
+fn bridge_failing_the_first_member() -> TestBridge {
+    let channel = |id: u8, service: &str| {
+        json!({
+            "channel_id": id,
+            "position": { "x": 0.0, "y": 0.8, "z": 0.0 },
+            "members": [{ "service": { "rid": service, "rtype": "entertainment" }, "index": 0 }]
+        })
+    };
+    let area = json!({ "data": [{ "channels": [channel(0, "ent-1"), channel(1, "ent-2")] }] });
+    TestBridge::start(
+        move |_, path, _| match path.trim_start_matches("/clip/v2/resource/") {
+            "entertainment_configuration/area-1" => Reply::json(200, area.clone()),
+            "entertainment/ent-2" => Reply::json(
+                200,
+                json!({ "data": [{ "owner": { "rid": "dev-2", "rtype": "device" } }] }),
+            ),
+            "device/dev-2" => Reply::json(
+                200,
+                json!({ "data": [{ "services": [{ "rid": "light-2", "rtype": "light" }] }] }),
+            ),
+            "device/plug" => Reply::json(200, json!({ "data": [{ "services": [] }] })),
+            _ => Reply::json(500, json!({})),
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_member_that_resolves_to_no_light_says_which_read_failed_and_why() {
+    let bridge = bridge_failing_the_first_member();
+    let client = async_client_for_key("app-key").unwrap();
+    let resolve = async |rtype: &str, rid: &str| {
+        resolve_to_light_ids(&client, &bridge.authority, "app-key", rtype, rid).await
+    };
+
+    let failed = resolve("entertainment", "ent-1").await.unwrap_err();
+    assert!(failed.contains("entertainment/ent-1"), "{failed}");
+    assert!(failed.contains("HUE_SERVER_ERROR: HTTP 500"), "{failed}");
+
+    let lightless = resolve("device", "plug").await.unwrap_err();
+    assert!(lightless.contains("device/plug"), "{lightless}");
+
+    assert_eq!(
+        resolve("entertainment", "ent-2").await.unwrap(),
+        ["light-2"]
+    );
+}
+
+#[tokio::test]
+async fn a_member_that_cannot_be_read_costs_only_its_own_channel_its_lights() {
+    let bridge = bridge_failing_the_first_member();
+
+    let channels = fetch_area_channels(&bridge.authority, "app-key", "area-1")
+        .await
+        .unwrap();
+
+    let lights: Vec<_> = channels
+        .iter()
+        .map(|channel| (channel.channel_id, channel.light_ids.clone()))
+        .collect();
+    assert_eq!(lights, [(0, vec![]), (1, vec!["light-2".to_string()])]);
+}
 
 #[test]
 fn placements_are_matched_by_bridge_id_not_by_list_position() {
@@ -160,37 +229,67 @@ fn from_clip_str_maps_canonical_gamut_letters() {
 }
 
 #[test]
-fn parse_light_metadata_extracts_archetype_and_gamut() {
-    let payload = serde_json::json!({
-        "data": [{
-            "id": "abc-123",
-            "metadata": { "archetype": "sultan_bulb", "name": "Sofa back" },
-            "color": { "gamut_type": "C" }
-        }]
+fn parse_light_metadata_extracts_the_gamut() {
+    let item = json!({
+        "id": "abc-123",
+        "metadata": { "archetype": "sultan_bulb", "name": "Sofa back" },
+        "color": { "gamut_type": "C" }
     });
-    let meta = parse_light_metadata("abc-123", &payload).expect("metadata parsed");
+    let meta = parse_light_metadata("abc-123", &item);
     assert_eq!(meta.light_id, "abc-123");
-    assert_eq!(meta.archetype.as_deref(), Some("sultan_bulb"));
     assert_eq!(meta.gamut_type, HueGamutType::C);
 }
 
 #[test]
 fn parse_light_metadata_falls_back_to_other_when_gamut_missing() {
-    let payload = serde_json::json!({
-        "data": [{
-            "id": "abc-123",
-            "metadata": { "archetype": "hue_go" }
-        }]
-    });
-    let meta = parse_light_metadata("abc-123", &payload).expect("metadata parsed");
+    let item = json!({ "id": "abc-123", "metadata": { "archetype": "hue_go" } });
+    let meta = parse_light_metadata("abc-123", &item);
     assert_eq!(meta.gamut_type, HueGamutType::Other);
-    assert_eq!(meta.archetype.as_deref(), Some("hue_go"));
 }
 
-#[test]
-fn parse_light_metadata_returns_none_on_empty_payload() {
-    let payload = serde_json::json!({ "data": [] });
-    assert!(parse_light_metadata("nope", &payload).is_none());
+/// An id is spliced into the path, where `..` would aim the keyed request at
+/// another resource.
+#[tokio::test]
+async fn an_id_that_is_not_a_resource_id_is_never_sent_to_the_bridge() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+    let ip = &bridge.authority;
+    let client = async_client_for_key("app-key").unwrap();
+
+    for bad in ["../light", "area-1?x=1", ""] {
+        let area = fetch_area_channels(ip, "app-key", bad).await;
+        assert!(matches!(area, Err(AreaListError::Other(_))), "{bad:?}");
+        let member = resolve_to_light_ids(&client, ip, "app-key", "device", bad).await;
+        assert!(member.is_err(), "{bad:?}");
+        let mut channel = bridge_channel(1);
+        channel.light_ids = vec![bad.to_string()];
+        let lights = fetch_lights_for_channels(ip, "app-key", &[channel]).await;
+        assert!(lights.metadata.is_empty(), "{bad:?}");
+    }
+
+    assert!(bridge.requests().is_empty(), "{:?}", bridge.requests());
+}
+
+/// A light the bridge answers for with no item is left out; the others keep
+/// their gamut and their state.
+#[tokio::test]
+async fn a_light_the_bridge_returns_nothing_for_is_left_out_alone() {
+    let lit = light_json(true, 40.0, None, (0.3, 0.3));
+    let bridge = TestBridge::start(move |_, path, _| {
+        let data = if path.ends_with("/light-1") {
+            json!([])
+        } else {
+            json!([lit])
+        };
+        Reply::json(200, json!({ "errors": [], "data": data }))
+    });
+    let channels = [bridge_channel(1), bridge_channel(2)];
+
+    let fetched = fetch_lights_for_channels(&bridge.authority, "app-key", &channels).await;
+
+    assert_eq!(fetched.metadata.len(), 1);
+    assert_eq!(fetched.metadata["light-2"].gamut_type, HueGamutType::C);
+    let restorable: Vec<_> = fetched.states.iter().map(|s| s.light_id.as_str()).collect();
+    assert_eq!(restorable, ["light-2"]);
 }
 
 #[test]

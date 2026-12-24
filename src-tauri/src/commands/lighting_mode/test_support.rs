@@ -19,8 +19,9 @@ use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
 };
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
+use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
@@ -90,6 +91,8 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
 #[derive(Default)]
 pub(crate) struct EventLog {
     seq: AtomicU64,
+    /// USB writes fail until this entry is in the log.
+    usb_fails_until: Mutex<Option<&'static str>>,
     entries: Mutex<Vec<(u64, String)>>,
     packets: Mutex<Vec<(u64, Vec<u8>)>>,
     /// Ports whose cached writer was dropped; kept apart from `entries`, which tests match exactly.
@@ -153,7 +156,8 @@ impl LedPacketSender for RecordingUsb {
             .failures
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
-        if failing {
+        let until = *self.log.usb_fails_until.lock().unwrap();
+        if failing || until.is_some_and(|entry| self.log.seq_of(entry).is_none()) {
             self.log.record("usb:write-failed");
             return Err(LedOutputError {
                 code: "LED_OUTPUT_WRITE_FAILED",
@@ -178,16 +182,89 @@ impl LedPacketSender for RecordingUsb {
     }
 }
 
-struct StillFrame;
+/// The same frame on every capture, at once unless `paced`.
+pub(super) struct StillFrame {
+    frame: CapturedFrame,
+    pace: Duration,
+}
+
+impl StillFrame {
+    pub(super) fn new(frame: CapturedFrame) -> Self {
+        Self {
+            frame,
+            pace: Duration::ZERO,
+        }
+    }
+
+    fn paced(mut self, pace: Duration) -> Self {
+        self.pace = pace;
+        self
+    }
+}
 
 impl AmbilightFrameSource for StillFrame {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        std::thread::sleep(Duration::from_millis(5));
-        Ok(Arc::new(CapturedFrame::new(
-            2,
-            2,
-            vec![[200, 40, 10], [10, 200, 40], [40, 10, 200], [90, 90, 90]],
-        )))
+        std::thread::sleep(self.pace);
+        Ok(Arc::new(self.frame.clone()))
+    }
+}
+
+fn rig_frame() -> CapturedFrame {
+    CapturedFrame::new(
+        2,
+        2,
+        vec![[200, 40, 10], [10, 200, 40], [40, 10, 200], [90, 90, 90]],
+    )
+}
+
+/// Hands out one frame — a worker never starts without its warm-up — then
+/// whatever `then` does on every call after it: an error, or a panic.
+pub(super) struct ServesOnce {
+    frame: Option<Arc<CapturedFrame>>,
+    then: fn() -> AmbilightCaptureError,
+}
+
+impl ServesOnce {
+    pub(super) fn new(frame: CapturedFrame, then: fn() -> AmbilightCaptureError) -> Self {
+        Self {
+            frame: Some(Arc::new(frame)),
+            then,
+        }
+    }
+}
+
+impl AmbilightFrameSource for ServesOnce {
+    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        self.frame.take().ok_or_else(self.then)
+    }
+}
+
+/// A push source, as ScreenCaptureKit and WGC are: the test publishes into its
+/// slot, or fails it, from outside the worker. Counts the worker's reads.
+pub(super) struct PushSource {
+    pub(super) slot: Arc<LatestFrame>,
+    pub(super) reads: Arc<AtomicUsize>,
+}
+
+impl PushSource {
+    pub(super) fn holding(first: CapturedFrame) -> Self {
+        let slot = LatestFrame::new();
+        slot.publish(first);
+        Self {
+            slot,
+            reads: Arc::default(),
+        }
+    }
+}
+
+impl AmbilightFrameSource for PushSource {
+    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.slot.latest()
+    }
+
+    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
+        Some(Arc::clone(&self.slot))
     }
 }
 
@@ -201,7 +278,7 @@ pub(crate) struct FakeHue {
     starts: Mutex<VecDeque<(&'static str, Option<&'static str>)>>,
     /// The area each start asked for, in order.
     start_areas: Mutex<Vec<String>>,
-    /// The area the live stream holds; `None` for one opened elsewhere.
+    /// The area the live or returning stream is on; `None` for one opened elsewhere.
     live_area: Mutex<Option<String>>,
     stops: Mutex<VecDeque<&'static str>>,
     probes: Mutex<VecDeque<HueAreaVerdict>>,
@@ -214,6 +291,8 @@ pub(crate) struct FakeHue {
     receivers: Mutex<Vec<HueFrameRx>>,
     /// What each stop was told to do to the lights, in order.
     stop_lights: Mutex<Vec<HueLightsAfterStop>>,
+    /// What the newest start was told to ask between its steps.
+    unwanted: Mutex<Option<GiveUp>>,
 }
 
 impl FakeHue {
@@ -235,7 +314,17 @@ impl FakeHue {
             probed: AtomicUsize::new(0),
             receivers: Mutex::default(),
             stop_lights: Mutex::default(),
+            unwanted: Mutex::default(),
         })
+    }
+
+    /// The newest start is told to stop short.
+    pub(crate) fn start_unwanted(&self) -> bool {
+        self.unwanted
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|unwanted| unwanted())
     }
 
     /// What each stop so far was told to do to the lights.
@@ -332,6 +421,39 @@ impl FakeHue {
             .is_some_and(|rx| rx.recv_timeout(wait).is_ok())
     }
 
+    /// Answers from the script, once the gate lets it through.
+    async fn bring_up(&self, request: StartHueStreamRequest) -> HueRuntimeCommandResult {
+        self.start_areas
+            .lock()
+            .unwrap()
+            .push(request.area_id.clone());
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let gate = self.gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.acquire().await.expect("gate open").forget();
+        }
+        let (code, details) = self
+            .starts
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(("HUE_STREAM_RUNNING_DTLS", None));
+        let (state, active) = match code {
+            "HUE_STREAM_RUNNING" | "HUE_STREAM_RUNNING_DTLS" => {
+                self.publish_stream();
+                self.live_area.lock().unwrap().replace(request.area_id);
+                (HueRuntimeState::Running, true)
+            }
+            "HUE_START_NOOP_ALREADY_ACTIVE" => (HueRuntimeState::Running, true),
+            "HUE_STREAM_STARTING" => (HueRuntimeState::Starting, true),
+            "TRANSIENT_RETRY_SCHEDULED" => (HueRuntimeState::Reconnecting, true),
+            "AUTH_INVALID_CREDENTIALS" => (HueRuntimeState::Failed, false),
+            _ => (HueRuntimeState::Idle, false),
+        };
+        self.active.store(active, Ordering::SeqCst);
+        Self::result(state, code, details, active)
+    }
+
     fn publish_stream(&self) {
         let (color_sender, rx) = HueColorSender::with_mailbox(1);
         self.receivers.lock().unwrap().push(rx);
@@ -363,44 +485,41 @@ impl FakeHue {
                 details.map(str::to_string),
                 HueRuntimeTriggerSource::System,
             ),
-            last_solid_color: None,
         }
     }
 }
 
 impl HueDriver for FakeHue {
-    fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+    fn start(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
+        self.unwanted.lock().unwrap().replace(unwanted);
         Box::pin(async move {
             self.log.record("hue:start");
-            self.start_areas
-                .lock()
-                .unwrap()
-                .push(request.area_id.clone());
-            self.entered.fetch_add(1, Ordering::SeqCst);
-            let gate = self.gate.lock().unwrap().clone();
-            if let Some(gate) = gate {
-                gate.acquire().await.expect("gate open").forget();
+            self.bring_up(request).await
+        })
+    }
+
+    /// The old stream is down before the bridge is asked, and its lights stay
+    /// owed a restore when the new one does not come up.
+    fn restart(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
+        self.unwanted.lock().unwrap().replace(unwanted);
+        Box::pin(async move {
+            self.log.record("hue:restart");
+            let lights_owed = self.runtime_active();
+            self.live.publish(None);
+            self.live_area.lock().unwrap().take();
+            let result = self.bring_up(request).await;
+            if lights_owed {
+                self.active.store(true, Ordering::SeqCst);
             }
-            let (code, details) = self
-                .starts
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(("HUE_STREAM_RUNNING_DTLS", None));
-            let (state, active) = match code {
-                "HUE_STREAM_RUNNING" | "HUE_STREAM_RUNNING_DTLS" => {
-                    self.publish_stream();
-                    self.live_area.lock().unwrap().replace(request.area_id);
-                    (HueRuntimeState::Running, true)
-                }
-                "HUE_START_NOOP_ALREADY_ACTIVE" => (HueRuntimeState::Running, true),
-                "HUE_STREAM_STARTING" => (HueRuntimeState::Starting, true),
-                "TRANSIENT_RETRY_SCHEDULED" => (HueRuntimeState::Reconnecting, true),
-                "AUTH_INVALID_CREDENTIALS" => (HueRuntimeState::Failed, false),
-                _ => (HueRuntimeState::Idle, false),
-            };
-            self.active.store(active, Ordering::SeqCst);
-            Self::result(state, code, details, active)
+            result
         })
     }
 
@@ -456,10 +575,8 @@ impl HueDriver for FakeHue {
         Arc::clone(&self.live)
     }
 
-    fn live_area_id(&self) -> Option<String> {
-        self.live
-            .current()
-            .and_then(|_| self.live_area.lock().unwrap().clone())
+    fn stream_area_id(&self) -> Option<String> {
+        self.live_area().filter(|_| self.runtime_active())
     }
 }
 
@@ -523,7 +640,10 @@ impl Rig {
             })),
             frame_source_factory: Arc::new(move |_request| match *failure.lock().unwrap() {
                 Some(reason) => Err(AmbilightCaptureError::InvalidFrame(reason)),
-                None => Ok(Box::new(StillFrame) as Box<dyn AmbilightFrameSource>),
+                None => Ok(
+                    Box::new(StillFrame::new(rig_frame()).paced(Duration::from_millis(5)))
+                        as Box<dyn AmbilightFrameSource>,
+                ),
             }),
             ..LightingRuntimeOwner::default()
         };
@@ -665,8 +785,23 @@ impl Rig {
         self.usb_failures.store(writes, Ordering::SeqCst);
     }
 
+    /// USB writes fail until `entry` is in the log. For a failure at a start while a worker still runs:
+    /// a counted one can be used up by that worker's next frame.
+    pub(crate) fn fail_usb_writes_until(&self, entry: &'static str) {
+        self.log.usb_fails_until.lock().unwrap().replace(entry);
+    }
+
     pub(crate) fn fail_capture(&self, reason: Option<&'static str>) {
         self.capture_failure.lock().unwrap().clone_from(&reason);
+    }
+
+    /// Every worker start from here on captures from what `open` hands out.
+    pub(super) fn capture_from(
+        &self,
+        open: impl Fn() -> Box<dyn AmbilightFrameSource> + Send + Sync + 'static,
+    ) {
+        self.state().lock_owner_recovered().frame_source_factory =
+            Arc::new(move |_request| Ok(open()));
     }
 
     pub(crate) fn running(&self) -> super::LightingModeConfig {

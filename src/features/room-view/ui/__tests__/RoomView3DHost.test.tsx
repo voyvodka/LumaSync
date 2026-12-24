@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -38,7 +38,8 @@ async function mounted() {
   windowState.presence = "visible";
   windowState.mounts = 0;
   const view = render(<RoomView3DHost {...PROPS} />);
-  await screen.findByTestId("room-view-3d-canvas");
+  // The canvas is in the document before its effect has handed over `onDrawn`.
+  await waitFor(() => expect(windowState.mounts).toBe(1));
   return view;
 }
 
@@ -60,7 +61,7 @@ describe("RoomView3DHost", () => {
     await mounted();
     expect(waitLine()).toHaveAttribute("data-shown");
 
-    act(() => windowState.drawn?.());
+    act(() => windowState.drawn!());
     expect(waitLine()).not.toHaveAttribute("data-shown");
   });
 

@@ -8,7 +8,6 @@ import type {
   HueCredentialStatus,
   HueIntensityPreset,
   HueOffBehavior,
-  HueOnboardingStep,
   HueRuntimeTarget,
 } from "./hue";
 import type { RoomMapConfig } from "./roomMap";
@@ -70,7 +69,7 @@ export interface TrayLabels {
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
-   * the same ones, and all three while a transaction runs.
+   * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
   showLedPreview: string;
@@ -297,10 +296,6 @@ export interface ShellState {
    */
   lastHueAreaId?: string;
   /**
-   * Last completed onboarding step for resume flow continuity.
-   */
-  hueOnboardingStep?: HueOnboardingStep;
-  /**
    * What was last written to the bridge, per entertainment area. Compared
    * against the local placements to say whether the bridge's copy is behind.
    *
@@ -455,6 +450,11 @@ export interface ShellState {
    * frontend's alone; absent ⇒ on. Additive, no schema bump.
    */
   roomMapSnapToObjects?: boolean;
+  /**
+   * "Don't show again" on the notice that a strip or WLED device came back while its output is off.
+   * The frontend's alone; absent ⇒ the notice shows. Additive, no schema bump.
+   */
+  hideStripOffNotice?: boolean;
   /**
    * Settings → General "Close button". `"quit"` makes the main window's close
    * quit the app through the normal shutdown; anything else hides to the tray.
@@ -654,6 +654,10 @@ export function resolveRoomMapSnapToObjects(stored: unknown): boolean {
   return stored !== false;
 }
 
+export function resolveHideStripOffNotice(stored: unknown): boolean {
+  return stored === true;
+}
+
 /** Whole percents, for the same JSON round trip `resolveUiZoom` keeps to. */
 export function resolveRoomAmbient(stored: unknown): number {
   return typeof stored === "number" && Number.isFinite(stored) ? Math.min(100, Math.max(0, Math.round(stored))) : ROOM_AMBIENT_DEFAULT;
@@ -718,7 +722,7 @@ export const UI_MODE_MIN_SIZES: Readonly<Record<UIMode, { width: number; height:
 
 /**
  * Canonical identifiers for every global keyboard shortcut the shell wires
- * up. Consumers (`useGlobalKeybinds`, `StatusBar`, `LightsSection`) import
+ * up. Consumers (`useGlobalKeybinds`, `ModeStrip`, `HelpRows`) import
  * from this registry instead of hardcoding `⌥1` / `Alt+1` strings, so a
  * badge rendered in the UI is always backed by a real keydown handler.
  *

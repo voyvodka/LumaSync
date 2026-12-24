@@ -1,8 +1,7 @@
 //! What a Hue start needs, read from the persisted state: the bridge, the area,
-//! the pairing evidence and the user's channel placements. Rust mirror of
-//! `toHueStartConfig`, `toChannelPlacements` (`src/features/hue/model/
-//! hueStartConfig.ts`) and `toRoomGeometry` (`room-map/model/roomGeometry.ts`).
-//! The two sides are held together by one JSON fixture both test suites read.
+//! the pairing evidence and the user's channel placements. Whether a pairing
+//! is on record is decided as `toHueStartConfig` (`src/features/hue/model/
+//! hueStartConfig.ts`) decides it for the windows.
 
 use serde::Deserialize;
 
@@ -11,7 +10,7 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    RoomDimensions, RoomGeometry, TvAnchorPlacement, ZoneRelativePosition,
+    RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement, ZoneRelativePosition,
 };
 
 /// `credentialStorageBackend` value that alone proves a pairing: the keys left
@@ -107,7 +106,7 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
     }
 }
 
-/// `toChannelPlacements`: the area's placements in world space, keyed by the
+/// The area's placements in world space, keyed by the
 /// bridge's channel id. A channel scoped to no area belongs to every area; one
 /// with no `channelId` is dropped rather than addressed by our ordinal; a
 /// height rides only when its origin is known. `None` when nothing is left.
@@ -139,7 +138,7 @@ pub fn to_channel_placements(
     (!placements.is_empty()).then_some(placements)
 }
 
-/// `toRoomGeometry`: present only while a TV anchor exists, which is the gate
+/// The ambilight worker's room input: present only while a TV anchor exists, which is the gate
 /// that keeps a room map with no TV on the legacy sampling path.
 pub fn to_room_geometry(
     room: Option<&RoomPlacementView>,
@@ -198,11 +197,17 @@ pub fn hue_start_request(
     })
 }
 
-/// The room geometry the ambilight worker samples by, from the persisted room
-/// map and area.
-pub fn room_geometry_from_state(state: &PersistedShellState) -> Option<RoomGeometry> {
+/// What the worker places Hue channels by, from the persisted room map and area:
+/// the room geometry, or in a room with no TV the placements alone. `None` when
+/// neither says anything, so a user without Hue carries nothing.
+pub fn room_sampling_from_state(state: &PersistedShellState) -> Option<RoomSampling> {
     let area = state.hue_start_view().area_id;
-    to_room_geometry(state.room_placement_view().as_ref(), area.as_deref())
+    let view = state.room_placement_view()?;
+    if let Some(geometry) = to_room_geometry(Some(&view), area.as_deref()) {
+        return Some(RoomSampling::WithScreen(geometry));
+    }
+    let area = non_empty(area.as_deref().map(str::trim))?;
+    to_channel_placements(Some(&view), area).map(RoomSampling::PlacementsOnly)
 }
 
 #[cfg(test)]
@@ -213,11 +218,7 @@ mod tests {
     use super::*;
     use crate::commands::shell_state::PersistedShellState;
 
-    /// Shared with `hueStartConfig.parity.test.ts`; both suites must pass it
-    /// unchanged. Edit it only together with both implementations.
-    const PARITY_FIXTURE: &str = include_str!(
-        "../../../../src/features/hue/model/__tests__/fixtures/channelPlacements.parity.json"
-    );
+    const PLACEMENT_CASES: &str = include_str!("fixtures/channel_placements.json");
 
     #[derive(Deserialize)]
     struct Fixture {
@@ -307,11 +308,11 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
-        serde_json::from_str(PARITY_FIXTURE).expect("the parity fixture parses")
+        serde_json::from_str(PLACEMENT_CASES).expect("the fixture parses")
     }
 
     #[test]
-    fn channel_placements_match_the_frontend_projection() {
+    fn channel_placements_match_the_fixture() {
         let fixture = fixture();
         assert!(fixture.placements.len() >= 8, "the fixture lost its cases");
         for case in fixture.placements {
@@ -329,11 +330,12 @@ mod tests {
     }
 
     #[test]
-    fn room_geometry_matches_the_frontend_projection() {
+    fn room_geometry_matches_the_fixture() {
         for case in fixture().room_geometry {
             let raw = serde_json::json!({ "shell-state": case.state }).to_string();
             let state = PersistedShellState::from_file_json(&raw).expect("state parses");
-            let actual = room_geometry_from_state(&state);
+            let area = state.hue_start_view().area_id;
+            let actual = to_room_geometry(state.room_placement_view().as_ref(), area.as_deref());
             match (&actual, &case.expected) {
                 (None, None) => {}
                 (Some(actual), Some(expected)) => {
@@ -352,6 +354,37 @@ mod tests {
                 ),
             }
         }
+    }
+
+    #[test]
+    fn a_room_without_a_tv_still_carries_its_placements() {
+        let state = |room: Value, area: &str| {
+            start_state(serde_json::json!({ "lastHueAreaId": area, "roomMap": room }))
+        };
+        let mut room = serde_json::json!({
+            "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+            "hueChannels": [{
+                "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1",
+                "x": 0.5, "y": 1, "z": 0.3, "zOrigin": "user"
+            }],
+            "zones": []
+        });
+
+        let bare = room_sampling_from_state(&state(room.clone(), "area-1")).expect("placed");
+        assert!(bare.geometry().is_none());
+        assert_eq!(bare.hue_placements().len(), 1);
+        assert_eq!(bare.hue_placements()[0].channel_id, 4);
+        assert_eq!(bare.hue_placements()[0].position_x, 0.5);
+        assert_eq!(
+            room_sampling_from_state(&state(room.clone(), "area-2")),
+            None,
+            "nothing placed in the area"
+        );
+
+        room["tvAnchor"] = serde_json::json!({ "x": 1, "y": 0, "width": 1.2, "height": 0.1 });
+        let seen = room_sampling_from_state(&state(room, "area-1")).expect("room-aware");
+        assert!(seen.geometry().is_some());
+        assert_eq!(seen.hue_placements(), bare.hue_placements());
     }
 
     fn start_state(json: Value) -> PersistedShellState {

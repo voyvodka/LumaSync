@@ -78,6 +78,7 @@
   @keyframes land { from { opacity: 0; transform: scale(0.3); } }
 
   :global(:root[data-reduced-motion]) .capsule,
+  :global(:root[data-reduced-motion]) .rest svg,
   :global(:root[data-reduced-motion]) .revert { transition: none; }
   :global(:root[data-reduced-motion]) .flash svg { animation: none; }
 }

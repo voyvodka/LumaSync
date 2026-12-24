@@ -7,7 +7,7 @@
  * sections through stores".
  */
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
@@ -21,6 +21,7 @@ import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
 import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
+import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
 import { useHueBridgeReachability } from "./features/hue/state/useHueBridgeReachability";
@@ -64,10 +65,9 @@ import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
-import { useActiveWledSink, useWledSinkRestore } from "./features/device/useWledSink";
-import { anyLocalConnected, connectedSerialPort, localSinkOf, sameDriven } from "./features/device/model/localOutputs";
+import { useActiveWledSink } from "./features/device/useWledSink";
+import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
-import { useUsbTargetReconciler, type LocalOutputFacts } from "./features/device/state/useUsbTargetReconciler";
 import {
   canEnableLedMode,
   MODE_GUARD_REASONS,
@@ -77,8 +77,9 @@ import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
   type LightingModeKind,
+  normalizeOutputTargets,
 } from "@/shared/contracts/mode";
-import type { HueStartConfig } from "./features/hue/model/hueStartConfig";
+import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
@@ -98,8 +99,11 @@ import {
   createNavigationStore,
   NavigationProvider,
   type NavigationState,
+  type NavigationStore,
 } from "./features/shell/navigationStore";
+import { prefersReducedMotion } from "./shared/lib/motion";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
+import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
   KEYBIND_ACTIONS,
   SECTION_IDS,
@@ -118,6 +122,18 @@ const selectOutputHealth = (health: RuntimeHealth) => ({
 const selectUpdateCheckFailedNotice = (snapshot: UpdaterSnapshot) => snapshot.checkFailedNotice;
 const selectUpdateModalShown = (snapshot: UpdaterSnapshot) =>
   snapshot.isModalOpen && isUpdateModalStatus(snapshot.state);
+
+/**
+ * Asks the open screen's leave guard before `move`. A held move resolves at once;
+ * it runs later, or never, on the user's answer.
+ */
+function leaveThen(navigation: NavigationStore, move: () => Promise<void>): Promise<void> {
+  let pending: Promise<void> = Promise.resolve();
+  navigation.requestLeave(() => {
+    pending = move();
+  });
+  return pending;
+}
 
 function Shell() {
   const { t } = useTranslation();
@@ -147,15 +163,7 @@ function Shell() {
   }, [navigation, currentMode]);
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
-  // Mirror of `hueStartConfig` so the connection-event subscriber (in a
-  // useEffect with `[]` deps) can read the latest paired-bridge state
-  // without re-subscribing on every state mutation.
-  const hueStartConfigRef = useRef<HueStartConfig | null>(null);
-  // The one mount that brings the strip back, at launch and on a replug; Devices' mount only follows.
-  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection({ ownsReconnects: true });
-  // Boot restore of the persisted WLED sink. Mounted here, not in the picker:
-  // the sink must be bound before a lighting mode starts.
-  useWledSinkRestore();
+  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
   // strip connected" and every non-Off mode stays disabled, while Rust is
@@ -164,14 +172,6 @@ function Shell() {
   // Which output Rust drives, as the registry names it. Memoised because the lighting store compares
   // by identity: a fresh object per render would re-render every section that reads it.
   const driven = useLocalOutputs((state) => state.snapshot?.driven ?? null, sameDriven);
-  const localFacts = useLocalOutputs(
-    ({ snapshot, lastLoss }) => ({
-      serialConnected: connectedSerialPort(snapshot) !== null,
-      localConnected: anyLocalConnected(snapshot),
-      lastLoss,
-    }),
-    shallowEqual,
-  );
   const wledReachable = useLocalOutputs(
     (state) => state.snapshot?.outputs.find((output) => output.kind === "wled")?.reachable !== false,
   );
@@ -242,10 +242,6 @@ function Shell() {
     streamFailed: hueStreamFailed,
   };
 
-  // The USB reconciler needs `bootstrapDone`, so it cannot be declared above
-  // the boot sequence; arming reaches it through a ref rather than moving the
-  // boot effect below every other effect.
-  const armUsbConnectedRef = useRef<((facts: LocalOutputFacts) => void) | null>(null);
   const { bootstrapDone, lightingRestored } = useShellBootstrap({
     t,
     setUIMode: setCurrentMode,
@@ -254,30 +250,15 @@ function Shell() {
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
-    armUsbConnected: (facts) => armUsbConnectedRef.current?.(facts),
     restoreLighting: mode.restoreAtBoot,
   });
 
-  const {
-    usbDisconnectNotice,
-    usbDisconnectLightingOffNotice,
-    usbUnsupportedNotice,
-    usbUnsupportedHueFallback,
-    armUsbConnected,
-  } =
-    useUsbTargetReconciler({
-      ...localFacts,
-      // It writes a selection from the one it reads, which the restore sets.
-      bootstrapDone: bootstrapDone && lightingRestored,
-      selectedOutputTargets,
-      lightingRunning: lightingMode.kind !== LIGHTING_MODE_KIND.OFF,
-      selectedOutputTargetsRef: mode.selectedOutputTargetsRef,
-      hueStartConfigRef,
-      onSelectTargets: handleOutputTargetsChange,
-      onDropUsbTarget: mode.dropUnpluggedUsbTarget,
-      onLastTargetUnplugged: mode.endLightingOnUsbUnplug,
-    });
-  armUsbConnectedRef.current = armUsbConnected;
+  // Both write a selection from the one they read, which the restore sets.
+  useUsbTargetAutoAdd({
+    ready: bootstrapDone && lightingRestored,
+    selectedOutputTargets,
+    onSelectTargets: handleOutputTargetsChange,
+  });
   useHueTargetAutoAdd({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
@@ -286,7 +267,6 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
-  useEffect(() => { hueStartConfigRef.current = hueStartConfig; }, [hueStartConfig]);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -312,25 +292,20 @@ function Shell() {
   }, [navigation, switchUIMode]);
 
   // Every way off the open screen asks its leave guard first — LED Setup holds
-  // an unsaved draft that would otherwise unmount without a word. A held move
-  // resolves at once; it runs later, or never, on the user's answer.
+  // an unsaved draft that would otherwise unmount without a word.
   const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory) => {
     // The update prompt owns the window; a move from anywhere waits until it closes.
     if (updateModalShownRef.current) return Promise.resolve();
     const current = navigation.get();
     // The same section with LED Setup open still leaves LED Setup, and its unsaved draft asks first.
     if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory);
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
-      pending = runSectionChange(sectionId, deviceCategory);
-    });
-    return pending;
+    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory));
   }, [navigation, runSectionChange]);
 
   // LED Setup is a step inside Devices: a strip's layout, opened over its page.
   const handleOpenLedSetup = useCallback((stripId: string | null) => {
     if (updateModalShownRef.current) return Promise.resolve();
-    const run = async () => {
+    return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
       await switchUIMode("full");
       try {
@@ -338,12 +313,7 @@ function Shell() {
       } catch (err) {
         console.error("[LumaSync] saveShellState(lastSection) failed:", err);
       }
-    };
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
-      pending = run();
     });
-    return pending;
   }, [navigation, switchUIMode]);
   openLedSetupRef.current = handleOpenLedSetup;
   const handleCloseLedSetup = useCallback(() => {
@@ -354,13 +324,11 @@ function Shell() {
   const guardedSwitchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
     if (updateModalShownRef.current) return Promise.resolve();
     if (nextMode !== "compact") return switchUIMode(nextMode);
-    let pending: Promise<void> = Promise.resolve();
-    navigation.requestLeave(() => {
+    return leaveThen(navigation, () => {
       // Compact has no LED Setup: leaving for it closes it, so full mode does not reopen it later.
       navigation.closeLedSetup();
-      pending = switchUIMode(nextMode);
+      return switchUIMode(nextMode);
     });
-    return pending;
   }, [navigation, switchUIMode]);
 
   // A connect the user made with no saved layout points at LED Setup; the user stays put.
@@ -389,6 +357,8 @@ function Shell() {
       modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED
         ? modeGuard.reason
         : null,
+    hueHeldOutReason: mode.hueHeldOutReason,
+    endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
     bootstrapDone,
@@ -401,6 +371,7 @@ function Shell() {
     },
     changeOutputTargets: handleOutputTargetsChange,
     stopHueOutput: mode.stopHueOutput,
+    restartHueOutput: mode.restartHueOutput,
     saveCalibration: (config: LedCalibrationConfig) => {
       setSavedCalibration(config);
     },
@@ -469,19 +440,20 @@ function Shell() {
   // `KEYBIND_REGISTRY`. The hook is disabled during a UI-mode fade: firing
   // ⌥1/⌥2/⌥3 mid-transition is what produced the "ghost mode flash". A mode
   // shortcut is off wherever its button is; the gate matches the mode strips.
+  // Never Off: a choice can wait many seconds on a Hue bridge, and Off is what
+  // ends it.
   const isModeKindDisabled = (kind: LightingModeKind) =>
-    kind === LIGHTING_MODE_KIND.OFF
-      ? isModeTransitioning
-      : isModeTransitioning ||
-        availability !== "ready" ||
-        modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
-  // The tray's mode group greys what these buttons grey.
+    kind !== LIGHTING_MODE_KIND.OFF &&
+    (isModeTransitioning ||
+      availability !== "ready" ||
+      modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED);
+  // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({
     onPreviewOpenFailed: reportPreviewOpenFailure,
     status: { mode: lightingMode.kind, outputs: trayOutputs },
     lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
   });
-  useTrayFailureNotification(mode.lastOutcome);
+  useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
   const ambilightDisabled = isModeKindDisabled(LIGHTING_MODE_KIND.AMBILIGHT);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
   const keybindHandlers: KeybindHandlers = {
@@ -499,10 +471,9 @@ function Shell() {
     mode.clearCapturePermissionNotice,
   );
 
-  // Read at click time, so the memoised notices below need not change identity
-  // every render just because a handler closure did.
-  const noticeHandlersRef = useRef<ShellNoticeHandlers | null>(null);
-  noticeHandlersRef.current = {
+  // Stable, so the memoised notices below need not change identity every render
+  // just because a handler closure did.
+  const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
     openDevices: (category) => void handleSectionChange(SECTION_IDS.DEVICES, category),
     openLedSetup: () => void handleOpenLedSetup(null),
@@ -513,25 +484,14 @@ function Shell() {
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
-  };
-  const noticeHandlers = useMemo<ShellNoticeHandlers>(
-    () => ({
-      openCaptureSettings: () => noticeHandlersRef.current?.openCaptureSettings(),
-      openDevices: (category) => noticeHandlersRef.current?.openDevices(category),
-      openLedSetup: () => noticeHandlersRef.current?.openLedSetup(),
-      openLights: () => noticeHandlersRef.current?.openLights(),
-      retryHueProbe: () => noticeHandlersRef.current?.retryHueProbe?.(),
-      retryHueStop: () => noticeHandlersRef.current?.retryHueStop(),
-      completeOnboarding: () => noticeHandlersRef.current?.completeOnboarding(),
-      turnOnAmbilight: () => noticeHandlersRef.current?.turnOnAmbilight(),
-      retryUpdateCheck: () => noticeHandlersRef.current?.retryUpdateCheck(),
-    }),
-    [],
-  );
+    turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
+    hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
+  });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
   const localTargetConfigured = localSink !== null;
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
+  const stripOffHidden = usePreference("hideStripOffNotice");
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -556,10 +516,9 @@ function Shell() {
           hueNotStarted: mode.hueNotStartedNotice,
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
-          usbDisconnected: usbDisconnectNotice,
-          usbDisconnectedLightingOff: usbDisconnectLightingOffNotice,
-          usbUnsupported: usbUnsupportedNotice,
-          usbUnsupportedHueFallback,
+          usbHeldOut: mode.usbHeldOutNotice,
+          stripOff: mode.stripOffNotice && !stripOffHidden,
+          hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
@@ -595,10 +554,10 @@ function Shell() {
       mode.hueNotStartedNotice,
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
-      usbDisconnectNotice,
-      usbDisconnectLightingOffNotice,
-      usbUnsupportedNotice,
-      usbUnsupportedHueFallback,
+      mode.usbHeldOutNotice,
+      mode.stripOffNotice,
+      stripOffHidden,
+      selectedOutputTargets,
       hueColorNotice,
       onboarding.step,
       onboarding.pending,
@@ -645,6 +604,8 @@ function Shell() {
     t,
   );
   const statusBarHeight = statusBarHeightPx(currentMode);
+  // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
+  const stillModeSwitch = prefersReducedMotion();
 
   return (
     <NavigationProvider store={navigation} actions={navigationActions}>
@@ -699,15 +660,15 @@ function Shell() {
               // reads as a breathe rather than as content vanishing.
               // `scale(1)` stays at rest: it is the containing block the content's
               // fixed-position menus and dialogs are placed against.
-              transform: isContentVisible ? "scale(1)" : "scale(0.985)",
+              transform: isContentVisible || stillModeSwitch ? "scale(1)" : "scale(0.985)",
               // The filter and the layer hint only while the content is leaving or
               // arriving: held at rest they made a native resize (the zoom) redraw a
               // window-sized filtered layer on every frame, and the edges lagged.
-              filter: isContentVisible ? "none" : "blur(6px)",
+              filter: isContentVisible || stillModeSwitch ? "none" : "blur(6px)",
               transformOrigin: "center center",
               willChange: isContentVisible ? "auto" : "opacity, transform, filter",
               transitionProperty: "opacity, transform, filter",
-              transitionDuration: `${UI_MODE_FADE_DURATION_MS}ms`,
+              transitionDuration: stillModeSwitch ? "0ms" : `${UI_MODE_FADE_DURATION_MS}ms`,
               transitionTimingFunction: UI_MODE_FADE_TIMING,
             }}
           >

@@ -25,6 +25,7 @@ export function DockPicker<T extends string>({
   disabled = false,
   width,
   buttonMark = true,
+  listWidth = "fit",
   className,
   testId,
 }: {
@@ -38,6 +39,8 @@ export function DockPicker<T extends string>({
   width?: number;
   /** Off where the button has no room for the option's mark; the list still shows it. */
   buttonMark?: boolean;
+  /** For options longer than the button, which would wrap at its width. */
+  listWidth?: number | "fit";
   className?: string;
   testId?: string;
 }) {
@@ -75,7 +78,7 @@ export function DockPicker<T extends string>({
         side="above"
         id={listId}
         label={label}
-        width="fit"
+        width={listWidth}
         items={options}
         itemKey={(option) => option.value}
         selectedIndex={options.findIndex((option) => option.value === value)}

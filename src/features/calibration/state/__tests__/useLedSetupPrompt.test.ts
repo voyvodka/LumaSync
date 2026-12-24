@@ -17,12 +17,7 @@ function mount(initial: LedSetupPromptInput) {
 
 /** What `connectSelectedPort` announces when the user's Connect lands. */
 function userConnects(port = PORT) {
-  act(() => bus.emit({ portName: port, connected: true, userInitiated: true }));
-}
-
-/** What the boot auto-reconnect and recovery announce. */
-function appReconnects(port = PORT) {
-  act(() => bus.emit({ portName: port, connected: true }));
+  act(() => bus.emit({ portName: port }));
 }
 
 beforeEach(() => {
@@ -42,12 +37,10 @@ describe("useLedSetupPrompt", () => {
     expect(hook.result.current).toBe(PORT);
   });
 
-  // It used to key on `connected` flipping, which the boot auto-reconnect does
-  // on every launch.
-  it("stays quiet when the app reconnected on its own", () => {
+  // It used to key on `connected` flipping, which a launch reconnect does every time.
+  it("stays quiet when the strip came back on its own", () => {
     const hook = mount(IDLE);
 
-    appReconnects();
     hook.rerender(CONNECTED);
     expect(hook.result.current).toBeNull();
 

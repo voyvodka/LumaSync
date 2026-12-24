@@ -1,7 +1,8 @@
 //! The local outputs — USB serial strips and the bound WLED device — as one registry of hardware
 //! facts. It replaces a status that every connect attempt overwrote and a sink slot that a failed
-//! serial attempt emptied. Several can be connected at once; until the worker drives several, the
-//! earliest connected of them is the one the "usb" channel drives. See
+//! serial attempt emptied. Several can be connected at once. The mode's strip is the saved primary
+//! when it is connected, else the earliest connected, and Ambilight also drives the saved serial
+//! strips that may run beside it (`lighting_mode/strip_set.rs`). See
 //! docs/architecture/device-output.md.
 
 use std::collections::BTreeMap;
@@ -67,15 +68,40 @@ pub struct LocalOutputsSnapshot {
     pub revision: u64,
     pub outputs: Vec<LocalOutputStatus>,
     pub driven: Option<DrivenOutputRef>,
+    /// The saved WLED device the launch is binding, or could not. `None` once a device is bound, and
+    /// with none saved.
+    pub wled_restore: Option<WledRestoreStatus>,
 }
 
-/// What the "usb" channel drives: the earliest connected of the local outputs. A connect never moves
-/// it — a strip lighting a running mode keeps lighting it when another is connected — only a leave
-/// does.
+/// `WledRestoreStatus` in `src/shared/contracts/device.ts`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WledRestoreStatus {
+    pub ip: String,
+    /// `None` while the launch is still trying; then what the last try was refused with.
+    pub status: Option<CommandStatus>,
+}
+
+/// One output of the "usb" channel — serial and WLED are alternate transports for the same logical
+/// LED-strip output, not separate targets (see docs/architecture/device-output.md).
 #[derive(Clone, Debug, PartialEq)]
-pub enum DrivenLocal {
+pub enum UsbOutputPlan {
     Serial(String),
     Wled(WledSinkConfig),
+}
+
+impl SerialOutputStatus {
+    fn unplugged(&mut self) {
+        let lost = failed_connect_status(
+            &self.port_name,
+            "PORT_NOT_FOUND",
+            "The serial port went away.",
+            Some("unplugged".to_string()),
+        );
+        self.connected = false;
+        self.status = lost.status;
+        self.updated_at_unix_ms = lost.updated_at_unix_ms;
+    }
 }
 
 /// What `serial_disconnected` replaced.
@@ -96,6 +122,9 @@ struct Inner {
     wled_reachable: bool,
     /// Moves with every bind, so a probe of an earlier binding cannot mark the current one.
     wled_generation: u64,
+    /// The launch's restore, until it is over. Under this lock with the binding itself, so a forget
+    /// that lands while the device is being asked keeps it from being bound.
+    wled_restore: Option<WledRestoreStatus>,
 }
 
 pub struct LocalOutputRegistry {
@@ -114,6 +143,7 @@ impl Default for LocalOutputRegistry {
                 wled_connected_at: 0,
                 wled_reachable: true,
                 wled_generation: 0,
+                wled_restore: None,
             }),
         }
     }
@@ -146,11 +176,12 @@ impl Inner {
                 .into_iter()
                 .next()
                 .map(|driven| match driven {
-                    DrivenLocal::Serial(port_name) => DrivenOutputRef::Serial { port_name },
-                    DrivenLocal::Wled(config) => DrivenOutputRef::Wled {
+                    UsbOutputPlan::Serial(port_name) => DrivenOutputRef::Serial { port_name },
+                    UsbOutputPlan::Wled(config) => DrivenOutputRef::Wled {
                         ip: config.ip.to_string(),
                     },
                 }),
+            wled_restore: self.wled_restore.clone(),
         }
     }
 
@@ -179,7 +210,7 @@ impl Inner {
 
 /// Every connected local output, earliest connected first. The sort is stable, so outputs stamped
 /// alike keep the order they are listed in — serial ports by name, then the WLED device.
-fn connected_in(inner: &Inner) -> Vec<DrivenLocal> {
+fn connected_in(inner: &Inner) -> Vec<UsbOutputPlan> {
     let serial = inner
         .serial
         .values()
@@ -190,14 +221,35 @@ fn connected_in(inner: &Inner) -> Vec<DrivenLocal> {
                 .get(&entry.port_name)
                 .copied()
                 .unwrap_or(u64::MAX);
-            (at, DrivenLocal::Serial(entry.port_name.clone()))
+            (at, UsbOutputPlan::Serial(entry.port_name.clone()))
         });
     let wled = inner
         .wled
-        .map(|config| (inner.wled_connected_at, DrivenLocal::Wled(config)));
-    let mut outputs: Vec<(u64, DrivenLocal)> = serial.chain(wled).collect();
+        .map(|config| (inner.wled_connected_at, UsbOutputPlan::Wled(config)));
+    let mut outputs: Vec<(u64, UsbOutputPlan)> = serial.chain(wled).collect();
     outputs.sort_by_key(|(at, _)| *at);
     outputs.into_iter().map(|(_, output)| output).collect()
+}
+
+fn bind_wled(inner: &mut Inner, config: WledSinkConfig) -> LocalOutputsSnapshot {
+    if inner.wled.is_none_or(|bound| bound.ip != config.ip) {
+        inner.wled_connected_at = inner.stamp();
+    }
+    inner.wled = Some(config);
+    inner.wled_restore = None;
+    // Answering until the probe says otherwise: both callers read `/json/info` just before
+    // binding — the add row's discover and the launch's probe.
+    inner.wled_reachable = true;
+    inner.wled_generation += 1;
+    inner.changed()
+}
+
+fn restore_wanted(inner: &Inner, ip: &str) -> bool {
+    inner.wled.is_none()
+        && inner
+            .wled_restore
+            .as_ref()
+            .is_some_and(|restore| restore.status.is_none() && restore.ip == ip)
 }
 
 impl LocalOutputRegistry {
@@ -262,16 +314,57 @@ impl LocalOutputRegistry {
     /// A WLED device bound to the "usb" channel. Connected strips stay connected; the same device bound
     /// again keeps its place in the connect order, a different one takes a new place.
     pub fn wled_bound(&self, config: WledSinkConfig) -> LocalOutputsSnapshot {
+        bind_wled(&mut self.lock(), config)
+    }
+
+    /// The launch starts bringing the saved device at `ip` back. `None` when one is bound already.
+    pub fn wled_restore_started(&self, ip: &str) -> Option<LocalOutputsSnapshot> {
         let mut inner = self.lock();
-        if inner.wled.is_none_or(|bound| bound.ip != config.ip) {
-            inner.wled_connected_at = inner.stamp();
+        if inner.wled.is_some() {
+            return None;
         }
-        inner.wled = Some(config);
-        // Answering until the probe says otherwise: both callers read `/json/info` just before
-        // binding — the add row's discover and the boot restore's probe.
-        inner.wled_reachable = true;
-        inner.wled_generation += 1;
-        inner.changed()
+        inner.wled_restore = Some(WledRestoreStatus {
+            ip: ip.to_string(),
+            status: None,
+        });
+        Some(inner.changed())
+    }
+
+    /// The launch still wants the device at `ip`: nothing was bound, and it was not forgotten.
+    pub fn wled_restore_wanted(&self, ip: &str) -> bool {
+        restore_wanted(&self.lock(), ip)
+    }
+
+    /// The launch gave up on the device at `ip`.
+    pub fn wled_restore_failed(
+        &self,
+        ip: &str,
+        status: CommandStatus,
+    ) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        if !restore_wanted(&inner, ip) {
+            return None;
+        }
+        inner.wled_restore = Some(WledRestoreStatus {
+            ip: ip.to_string(),
+            status: Some(status),
+        });
+        Some(inner.changed())
+    }
+
+    /// The launch binds the saved device, `ip` as it was saved. `None` when it is not wanted any more.
+    pub fn wled_restored(&self, ip: &str, config: WledSinkConfig) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        restore_wanted(&inner, ip).then(|| bind_wled(&mut inner, config))
+    }
+
+    /// The device at `ip` is not to be brought back: it was forgotten, or is no strip's any more.
+    pub fn wled_restore_dropped(&self, ip: &str) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        inner
+            .wled_restore
+            .take_if(|restore| restore.ip.trim() == ip.trim())?;
+        Some(inner.changed())
     }
 
     /// Binds `config` again in the place it had, for a forget the lighting refused. `None` when
@@ -340,19 +433,28 @@ impl LocalOutputRegistry {
         let mut changed = false;
         if let Some(entry) = inner.serial.get_mut(port) {
             if entry.connected && entry.updated_at_unix_ms < listed_at {
-                let lost = failed_connect_status(
-                    port,
-                    "PORT_NOT_FOUND",
-                    "The serial port went away.",
-                    Some("unplugged".to_string()),
-                );
-                entry.connected = false;
-                entry.status = lost.status;
-                entry.updated_at_unix_ms = lost.updated_at_unix_ms;
+                entry.unplugged();
                 changed = true;
             }
         }
         changed.then(|| inner.changed())
+    }
+
+    /// The watcher found `port` gone, and what its entry says is that an open of it was refused. That is
+    /// over with the port: the strip is unplugged now, and comes back by itself. No strip was lost by
+    /// it, so nothing follows for the lighting.
+    pub fn refused_port_left(&self, port: &str, listed_at: u128) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        let entry = inner.serial.get_mut(port)?;
+        let refused = !matches!(
+            entry.status.code.as_str(),
+            "DISCONNECTED" | "PORT_NOT_FOUND"
+        );
+        if entry.connected || !refused || entry.updated_at_unix_ms >= listed_at {
+            return None;
+        }
+        entry.unplugged();
+        Some(inner.changed())
     }
 
     /// The user let go of `port`. `None` when it is not the connected one; otherwise the snapshot
@@ -400,19 +502,21 @@ impl LocalOutputRegistry {
         inner.changed();
     }
 
-    /// What the "usb" channel drives: the earliest connected output.
-    pub fn driven(&self) -> Option<DrivenLocal> {
+    /// What the "usb" channel drives: the earliest connected of the local outputs. A connect never
+    /// moves it — a strip lighting a running mode keeps lighting it when another is connected — only
+    /// a leave does.
+    pub fn driven(&self) -> Option<UsbOutputPlan> {
         self.connected_outputs().into_iter().next()
     }
 
     /// Every connected output, earliest connected first.
-    pub fn connected_outputs(&self) -> Vec<DrivenLocal> {
+    pub fn connected_outputs(&self) -> Vec<UsbOutputPlan> {
         connected_in(&self.lock())
     }
 
     /// `connected_outputs` for a mode apply, which refuses on a poisoned lock rather than plan an
     /// output from facts a panicking writer may have left half-written.
-    pub fn connected_outputs_checked(&self) -> Result<Vec<DrivenLocal>, String> {
+    pub fn connected_outputs_checked(&self) -> Result<Vec<UsbOutputPlan>, String> {
         self.inner
             .lock()
             .map(|inner| connected_in(&inner))
@@ -561,7 +665,7 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
     };
     announce(app, snapshot);
 
-    if let Err(error) = let_go(app, &Left::Serial(port.to_string())).await {
+    if let Err(error) = let_go(app, &UsbOutputPlan::Serial(port.to_string())).await {
         log::warn!("[serial-disconnect] the lighting did not let go of {port}: {error}");
         if let Some(snapshot) = registry.restore_serial(previous) {
             announce(app, snapshot);
@@ -582,12 +686,6 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
     )
 }
 
-/// A local output that stopped being connected, for `let_go`.
-pub(crate) enum Left {
-    Serial(String),
-    Wled(WledSinkConfig),
-}
-
 /// Runs after `left` stopped being connected in the registry. A mode writing to it moves onto what
 /// remains — the earliest connected output — or, with nothing left, drops `usb` as an unplug does
 /// (session only; a mode it ran alone ends as Off does). Then a strip it lit is painted black — a
@@ -595,21 +693,22 @@ pub(crate) enum Left {
 /// off. `Err` when the lighting still writes to `left`.
 pub(crate) async fn let_go<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    left: &Left,
+    left: &UsbOutputPlan,
 ) -> Result<(), String> {
     use super::lighting_mode::outputs::{
-        apply_outputs_with, power_off_left_wled, refresh_running_with, ApplyOutputsRequest,
-        LightingOrigin,
+        drop_local_output, no_output_left, power_off_left_wled, refresh_running_with, Gone,
     };
-    use super::lighting_mode::snapshot::OutputTarget;
     use super::lighting_mode::LightingRuntimeState;
     use tauri::Manager;
 
     let registry = app.state::<LocalOutputRegistry>();
+    if registry.driven().is_none() {
+        no_output_left(app);
+    }
     let lighting = app.state::<LightingRuntimeState>();
     let drives = |lighting: &LightingRuntimeState| match left {
-        Left::Serial(port) => lighting.drives_serial(port),
-        Left::Wled(config) => lighting.drives_wled(config.ip),
+        UsbOutputPlan::Serial(port) => lighting.drives_serial(port),
+        UsbOutputPlan::Wled(config) => lighting.drives_wled(config.ip),
     };
     let drove = drives(&lighting);
     let before = lighting.snapshot.read();
@@ -618,18 +717,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
         let moved = if registry.driven().is_some() {
             refresh_running_with(app).await.map(|_| ())
         } else {
-            let rest = before
-                .selected_targets
-                .iter()
-                .filter(|target| **target != OutputTarget::Usb)
-                .map(|target| target.as_str().to_string())
-                .collect();
-            let request = ApplyOutputsRequest {
-                mode: None,
-                targets: Some(rest),
-                origin: LightingOrigin::UsbUnplug,
-            };
-            apply_outputs_with(app, request).await.map(|_| ())
+            drop_local_output(app, Gone::Released).await.map(|_| ())
         };
         moved?;
         // A refusal can answer `Ok` too: what counts is whether the output is still written to.
@@ -642,9 +730,9 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     // is waited out): off the async runtime, as every other blank is.
     let ended = before.mode.clone();
     match left {
-        Left::Serial(port) => {
+        UsbOutputPlan::Serial(port) => {
             // Moving onto another strip already painted it black through its session. With nothing
-            // left, no apply reached `set_active_port`, so the runtime still names this port: that
+            // left, no apply reached `release_others`, so the runtime still names this port: that
             // stale record is what tells the blank below to run.
             let blank = drove && lighting.holds_port(port);
             let port = port.clone();
@@ -670,7 +758,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
                 log::warn!("[let-go] releasing the port did not run: {error}");
             }
         }
-        Left::Wled(config) => {
+        UsbOutputPlan::Wled(config) => {
             if drove {
                 let config = *config;
                 let handle = app.clone();

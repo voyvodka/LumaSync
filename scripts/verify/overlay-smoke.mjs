@@ -27,7 +27,7 @@ const READY_TIMEOUT_MS =
 const OVERLAY_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 250;
 // Long enough for WebView2 to reach first paint and for the 2500 ms re-sweep
-// tail in calibration.rs to have run.
+// tail in overlay_window.rs to have run.
 const PAINT_SETTLE_MS = 3_000;
 const BASELINE_SETTLE_MS = 1_500;
 

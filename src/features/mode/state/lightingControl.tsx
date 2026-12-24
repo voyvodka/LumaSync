@@ -3,6 +3,8 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { LocalSink } from "@/features/device/localSink";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
+import type { HueLeftOutReason } from "@/shared/contracts/lighting";
+import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
@@ -22,6 +24,10 @@ export interface LightingControlState {
   /** This window's own choices in flight; see `useLightingModeOrchestrator`. */
   isModeTransitioning: boolean;
   modeLockReason: ModeGuardReason | null;
+  /** Why the running mode goes on without Hue; `null` while Hue is in it, was not asked for, or Off. */
+  hueHeldOutReason: HueLeftOutReason | null;
+  /** Every test pattern run up to and including this one has ended; see `useEndedTestRun`. */
+  endedTestRun: number;
   calibration: LedCalibrationConfig | undefined;
   /** The bound local output — serial strip or WLED panel — or `null` for none. */
   localSink: LocalSink | null;
@@ -39,6 +45,8 @@ export interface LightingControlActions {
   changeOutputTargets: (targets: HueRuntimeTarget[]) => void;
   /** The Devices Hue card's stop, routed through the mode orchestrator. */
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** The Devices Hue page's Start again and Reconnect; `null` when the request itself failed. */
+  restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   saveCalibration: (config: LedCalibrationConfig) => void;
 }
 
@@ -82,12 +90,23 @@ export function useLightingControlState<S>(
 const NO_STORE: Store<LightingControlState | null> = { get: () => null, set: () => {}, subscribe: () => () => {} };
 const runningMode = (state: LightingControlState | null) => state?.lightingMode ?? null;
 
-/** `null` outside the provider, where the other hooks throw. */
-export function useRunningLightingMode(): LightingModeConfig | null {
+/** For a leaf that also renders outside the provider, where the other hooks throw: the state is `null` there. */
+export function useOptionalLightingState<S>(selector: (state: LightingControlState | null) => S): S {
   const control = useContext(LightingControlContext);
   // Read-only here, so the wider type is safe: nothing below calls `set`.
   const store = (control?.store as Store<LightingControlState | null> | undefined) ?? NO_STORE;
-  return useStoreSelector(store, runningMode);
+  return useStoreSelector(store, selector);
+}
+
+const endedTestRun = (state: LightingControlState | null) => state?.endedTestRun ?? 0;
+
+/** The newest test pattern run Rust has ended. A surface whose own `runId` it reaches lights nothing any more. */
+export function useEndedTestRun(): number {
+  return useOptionalLightingState(endedTestRun);
+}
+
+export function useRunningLightingMode(): LightingModeConfig | null {
+  return useOptionalLightingState(runningMode);
 }
 
 /** The whole state as it is now, for a one-off read (a copy at a press); subscribes to nothing. */

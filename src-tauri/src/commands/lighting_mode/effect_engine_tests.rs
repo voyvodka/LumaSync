@@ -16,9 +16,11 @@ use super::effects::{
     PaletteTest as Palette, CATALOGUE, CATALOGUE_JSON,
 };
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
+use crate::commands::hue::state_store::HueChannelPlacementOverride;
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
+use crate::models::room_map::RoomSampling;
 
 fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
     HueAreaChannel {
@@ -119,6 +121,43 @@ fn a_wave_gives_two_hue_lamps_two_vivid_colours() {
         }
         assert_ne!(frame[0], frame[1], "the two lamps show one colour");
     }
+}
+
+/// A light the map moved is drawn where it stands now, with no TV to place it by.
+#[test]
+fn a_room_without_a_tv_draws_its_lights_where_the_map_puts_them() {
+    let started = [
+        hue_channel(0, -0.8, 0.9, None),
+        hue_channel(1, 0.8, 0.9, None),
+    ];
+    let moved = [
+        hue_channel(0, 0.95, -0.6, Some(0.7)),
+        hue_channel(1, 0.8, 0.9, None),
+    ];
+    let room = RoomSampling::PlacementsOnly(vec![HueChannelPlacementOverride {
+        channel_id: 0,
+        position_x: 0.95,
+        position_y: -0.6,
+        position_z: Some(0.7),
+    }]);
+    let (seq, counts) = strip(0);
+    let now = Instant::now();
+    let drawn = |channels: &[HueAreaChannel], room: Option<&RoomSampling>| {
+        let (mut stage, _, _) = stage(effect(EffectId::Wave));
+        stage.draw(now, &seq, &counts, Some(channels), room);
+        stage
+            .draw(
+                now + Duration::from_millis(700),
+                &seq,
+                &counts,
+                Some(channels),
+                room,
+            )
+            .hue
+            .to_vec()
+    };
+    assert_eq!(drawn(&started, Some(&room)), drawn(&moved, None));
+    assert_ne!(drawn(&started, Some(&room)), drawn(&started, None));
 }
 
 #[test]

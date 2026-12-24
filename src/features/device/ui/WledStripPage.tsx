@@ -2,21 +2,20 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip, StripTransport } from "@/shared/contracts/strips";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
-import { Menu } from "@/shared/ui/Menu/Menu";
-import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
+import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
-import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
-import { useStripUnlit, type FlashOutcome } from "../state/stripFlash";
+import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
 import { StripFlash } from "./StripFlash";
+import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripColorRow } from "./StripColorRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
@@ -29,7 +28,7 @@ export interface WledStripPageProps {
   isActive: boolean;
   strip: LedStrip & { transport: WledTransport };
   name: string;
-  wled: Pick<ActiveWledSink, "activeWledIp" | "restoreOutcome" | "markConnected" | "forget">;
+  wled: Pick<ActiveWledSink, "activeWledIp" | "restore" | "markConnected" | "forget">;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
@@ -62,8 +61,8 @@ export function WledStripPage({
   const { ip, ledCount } = strip.transport.sink;
   const connector = useWledConnect(connectDeps);
   const unlit = useStripUnlit(strip.id);
-  const restore = wled.restoreOutcome;
-  const restoring = restore.kind === "restoring" && restore.sink.ip === ip;
+  const restore = wled.restore?.ip === ip ? wled.restore : null;
+  const restoring = restore !== null && restore.status === null;
   const bound = wled.activeWledIp === ip;
   const connecting = useHeldFlag(connector.connecting === ip || restoring);
   const state = wledStripState({ connecting, bound, unlit });
@@ -73,8 +72,8 @@ export function WledStripPage({
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
   const [forgetFailed, setForgetFailed] = useState<WledCommandStatus | null>(null);
   // A failed launch reconnect is said once, until this page tries again.
-  const restoreFailed = restore.kind === "failed" && restore.sink.ip === ip && !bound && failure === null;
-  const shownFailure = useHeldValue(failure ?? (restoreFailed && restore.kind === "failed" ? restore.status : null), connecting);
+  const restoreFailure = !bound && failure === null ? (restore?.status ?? null) : null;
+  const shownFailure = useHeldValue(failure ?? restoreFailure, connecting);
 
   const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
   const [checkRunning, setChecking] = useState(false);
@@ -86,12 +85,21 @@ export function WledStripPage({
       setCheck({ status: (await checkBridge(device)).status, at: Date.now() });
     } catch (error) {
       console.error("[LumaSync] checking the WLED device failed:", error);
-      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: String(error), details: null }, at: Date.now() });
+      const reason = parseCommandError(error).message;
+      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: reason, details: reason }, at: Date.now() });
     } finally {
       setChecking(false);
     }
   };
-  const checkPassed = check?.status.code === WLED_STATUS.TEST_LIVE_CONFIRMED;
+  const healthResult: HealthResult | null =
+    check === null
+      ? null
+      : check.status.code === WLED_STATUS.TEST_LIVE_CONFIRMED
+        ? { passedAt: check.at }
+        : {
+            problem: t("device:strip.health.problem"),
+            note: <WledCodedNote status={check.status} testId="strip-health-failed" />,
+          };
 
   // The last failure stays up through the retry and is replaced by its answer, so the note does not blink.
   const connect = async () => {
@@ -146,30 +154,23 @@ export function WledStripPage({
       <StripName stripId={strip.id} name={name} renamed={strip.name !== undefined} headingId={headingId} />
       <div className={pageStyles.rows}>
         <Reveal open>
-          <SettingRow
+          <DeviceStateRow
             label={t("device:strip.row.device")}
             hint={t("device:strip.wledProtocol", { protocol: strip.transport.sink.protocol.toUpperCase(), port: strip.transport.sink.port })}
             value={ip}
             testId="strip-controller"
-            controlFills
-            control={
-              <PageSwap id={state} way="fade" className={pageStyles.swap}>
-                <StateWord tone={view.tone} live={false}>
-                  {t(view.word)}
-                </StateWord>
-                {action}
-                <Menu label={t("device:strip.action.more", { name })} items={menuItems} testId="strip-more" />
-              </PageSwap>
-            }
+            stateKey={state}
+            word={t(view.word)}
+            tone={view.tone}
+            stateTestId="strip-state"
+            actions={action}
+            menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
-            <span className="sr-only" role="status" aria-live="polite" data-testid="strip-state">
-              {t(view.word)}
-            </span>
             <Reveal open={shownFailure !== null}>
               {shownFailure ? (
                 <WledCodedNote
                   status={shownFailure}
-                  prefix={restoreFailed ? t("device:page.wled.restore.failed", { ip }) : undefined}
+                  prefix={restoreFailure ? t("device:page.wled.restore.failed", { ip }) : undefined}
                   testId="wled-connect-failed"
                 />
               ) : null}
@@ -177,7 +178,7 @@ export function WledStripPage({
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
-                  {t(flashProblem === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed")}
+                  {t(FLASH_PROBLEM_KEYS[flashProblem])}
                 </RowNote>
               ) : null}
             </Reveal>
@@ -191,7 +192,7 @@ export function WledStripPage({
             <Reveal open={state === "unlit"}>
               <UnlitHelp />
             </Reveal>
-          </SettingRow>
+          </DeviceStateRow>
         </Reveal>
 
         <Reveal open>
@@ -216,47 +217,13 @@ export function WledStripPage({
         </Reveal>
 
         <Reveal open>
-          <SettingRow
-            label={t("device:strip.row.health")}
+          <StripHealthRow
             hint={t("device:strip.hint.wledHealth")}
-            value={
-              <span data-testid="strip-health-value">
-                {check === null
-                  ? t("device:strip.health.never")
-                  : checkPassed
-                    ? t("device:strip.health.passed", {
-                        time: new Date(check.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                      })
-                    : t("device:strip.health.problem")}
-              </span>
-            }
-            testId="strip-health"
-            control={
-              // Nothing to check until the device is bound: the row keeps its last result, not a button.
-              !bound ? null : (
-              <RowButton
-                disabled={checking}
-                aria-busy={checking || undefined}
-                onClick={() => void runCheck()}
-                data-testid="strip-health-run"
-              >
-                <StateSwap
-                  fit
-                  state={checking ? "busy" : check === null ? "idle" : "again"}
-                  faces={{
-                    idle: t("device:strip.action.check"),
-                    again: t("device:strip.action.checkAgain"),
-                    busy: t("device:strip.action.checking"),
-                  }}
-                />
-              </RowButton>
-              )
-            }
-          >
-            <Reveal open={check !== null && !checkPassed && !checking}>
-              {check && !checkPassed ? <WledCodedNote status={check.status} testId="strip-health-failed" /> : null}
-            </Reveal>
-          </SettingRow>
+            result={healthResult}
+            checking={checking}
+            canCheck={bound}
+            onCheck={() => void runCheck()}
+          />
         </Reveal>
       </div>
     </section>

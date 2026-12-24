@@ -9,18 +9,18 @@
 //!   `register_auth_invalid` — the fault transitions to `Reconnecting` /
 //!   `Failed`.
 //! - `start_with_evidence` — the strict-gate state transition consumed by
-//!   `start_hue_stream` and `restart_hue_stream`.
+//!   `start_hue_stream_on` and `restart_hue_stream_on`.
 //! - `status_refresh_with_evidence` — the periodic poll path used by
 //!   `get_hue_stream_status`.
-//! - `stop_with_timeout` — the synchronous cleanup that drops both
-//!   `active_stream` and `persistent_sender` so the background mpsc
-//!   channel can close.
+//! - `mark_stopped` — the synchronous cleanup that drops
+//!   `active_stream` so the sender's frame mailbox can close.
 
 use std::time::Instant;
 
 use super::state_store::{
     make_result, status_with, HueRetryPolicy, HueRuntimeActionHint, HueRuntimeCommandResult,
-    HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeTriggerSource,
+    HueRuntimeGateEvidence, HueRuntimeOwner, HueRuntimeState, HueRuntimeStatus,
+    HueRuntimeTriggerSource,
 };
 
 pub(crate) fn next_backoff_ms(policy: &HueRetryPolicy, attempt_index: u8) -> u64 {
@@ -30,12 +30,29 @@ pub(crate) fn next_backoff_ms(policy: &HueRetryPolicy, attempt_index: u8) -> u64
     raw.min(policy.cap_backoff_ms)
 }
 
+/// The one way into `Failed`, with the error recorded for telemetry.
+///
 /// `Failed` is a stopped stream (docs/architecture/hue.md): dropping the
-/// runtime's handles and publishing `None` to the worker's slot is what ends
+/// runtime's handle and publishing `None` to the worker's slot is what ends
 /// the sender, which deactivates the area itself on the way out.
-fn let_go_of_the_stream(owner: &mut HueRuntimeOwner) {
+fn fail(
+    owner: &mut HueRuntimeOwner,
+    status: HueRuntimeStatus,
+    hint: HueRuntimeActionHint,
+) -> HueRuntimeCommandResult {
+    owner.state = status.state.clone();
     owner.set_active_stream(None);
-    owner.persistent_sender = None;
+    owner.last_status = status;
+    owner.last_status.action_hint = Some(hint);
+    owner.last_status.remaining_attempts = Some(0);
+    record_error(owner);
+    make_result(owner)
+}
+
+/// Telemetry shows the last fault, which outlives the status that named it.
+fn record_error(owner: &mut HueRuntimeOwner) {
+    owner.last_error_code = Some(owner.last_status.code.clone());
+    owner.last_error_at = Some(Instant::now());
 }
 
 pub(crate) fn register_transient_fault(
@@ -55,25 +72,23 @@ pub(crate) fn register_transient_fault(
         return make_result(owner);
     }
 
-    owner.state = HueRuntimeState::Reconnecting;
     let next_attempt_index = owner.reconnect_attempt.saturating_add(1);
     if next_attempt_index >= owner.retry_policy.max_attempts {
         owner.reconnect_attempt = owner.retry_policy.max_attempts;
-        owner.state = HueRuntimeState::Failed;
-        let_go_of_the_stream(owner);
-        owner.last_status = status_with(
-            HueRuntimeState::Failed,
-            "TRANSIENT_RETRY_EXHAUSTED",
-            "Transient retry budget exhausted. Hue runtime moved to failed state.",
-            Some(details.to_string()),
-            trigger_source,
+        return fail(
+            owner,
+            status_with(
+                HueRuntimeState::Failed,
+                "TRANSIENT_RETRY_EXHAUSTED",
+                "Transient retry budget exhausted. Hue runtime moved to failed state.",
+                Some(details.to_string()),
+                trigger_source,
+            ),
+            HueRuntimeActionHint::Retry,
         );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-        owner.last_status.remaining_attempts = Some(0);
-        owner.last_status.next_attempt_ms = None;
-        return make_result(owner);
     }
 
+    owner.state = HueRuntimeState::Reconnecting;
     owner.reconnect_attempt = next_attempt_index;
     owner.last_status = status_with(
         HueRuntimeState::Reconnecting,
@@ -93,9 +108,7 @@ pub(crate) fn register_transient_fault(
         &owner.retry_policy,
         owner.reconnect_attempt,
     ));
-    // Record error for telemetry.
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
+    record_error(owner);
     make_result(owner)
 }
 
@@ -108,21 +121,18 @@ pub(crate) fn register_area_taken_over(
     if owner.user_override_pending {
         return make_result(owner);
     }
-    owner.state = HueRuntimeState::Failed;
     owner.reconnect_attempt = owner.retry_policy.max_attempts;
-    owner.last_status = status_with(
-        HueRuntimeState::Failed,
-        "HUE_AREA_TAKEN_OVER",
-        "Another app started streaming to the entertainment area.",
-        Some(details.to_string()),
-        HueRuntimeTriggerSource::System,
-    );
-    owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-    owner.last_status.remaining_attempts = Some(0);
-    owner.last_status.next_attempt_ms = None;
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
-    make_result(owner)
+    fail(
+        owner,
+        status_with(
+            HueRuntimeState::Failed,
+            "HUE_AREA_TAKEN_OVER",
+            "Another app started streaming to the entertainment area.",
+            Some(details.to_string()),
+            HueRuntimeTriggerSource::System,
+        ),
+        HueRuntimeActionHint::Retry,
+    )
 }
 
 pub(crate) fn register_auth_invalid(
@@ -130,22 +140,17 @@ pub(crate) fn register_auth_invalid(
     details: &str,
     trigger_source: HueRuntimeTriggerSource,
 ) -> HueRuntimeCommandResult {
-    owner.state = HueRuntimeState::Failed;
-    let_go_of_the_stream(owner);
-    owner.last_status = status_with(
-        HueRuntimeState::Failed,
-        "AUTH_INVALID_CREDENTIALS",
-        "Hue credentials are invalid and require repair.",
-        Some(details.to_string()),
-        trigger_source,
-    );
-    owner.last_status.action_hint = Some(HueRuntimeActionHint::Repair);
-    owner.last_status.remaining_attempts = Some(0);
-    owner.last_status.next_attempt_ms = None;
-    // Record error for telemetry.
-    owner.last_error_code = Some(owner.last_status.code.clone());
-    owner.last_error_at = Some(Instant::now());
-    make_result(owner)
+    fail(
+        owner,
+        status_with(
+            HueRuntimeState::Failed,
+            "AUTH_INVALID_CREDENTIALS",
+            "Hue credentials are invalid and require repair.",
+            Some(details.to_string()),
+            trigger_source,
+        ),
+        HueRuntimeActionHint::Repair,
+    )
 }
 
 pub(crate) fn start_with_evidence(
@@ -175,17 +180,11 @@ pub(crate) fn start_with_evidence(
     }
 
     if evidence.auth_invalid_evidence {
-        owner.state = HueRuntimeState::Failed;
-        owner.set_active_stream(None);
-        owner.last_status = status_with(
-            HueRuntimeState::Failed,
-            "AUTH_INVALID_CREDENTIALS",
-            "Hue credentials are invalid. Re-pair is required before starting stream.",
-            Some("Bridge returned explicit auth-invalid evidence.".to_string()),
+        return register_auth_invalid(
+            owner,
+            "Bridge returned explicit auth-invalid evidence.",
             trigger_source,
         );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Repair);
-        return make_result(owner);
     }
 
     let strict_gate_ok = evidence.bridge_configured
@@ -195,49 +194,10 @@ pub(crate) fn start_with_evidence(
         && evidence.ready;
 
     if !strict_gate_ok {
-        let mut missing = Vec::new();
-        if !evidence.bridge_configured {
-            missing.push("bridge");
-        }
-        if !evidence.credentials_valid {
-            missing.push("credentials");
-        }
-        if !evidence.area_selected {
-            missing.push("area");
-        }
-        if !evidence.readiness_current {
-            missing.push("readiness");
-        }
-        if evidence.readiness_current && !evidence.ready {
-            missing.push("ready");
-        }
-
-        // The blocker tokens are a wire contract (documented on
-        // `CONFIG_NOT_READY_GATE_BLOCKED` in hue.ts): the frontend tells a
-        // busy area from an unreachable bridge by them. Keep them verbatim.
-        let mut details = format!("Missing prerequisites: {}", missing.join(", "));
-        if !evidence.readiness_blockers.is_empty() {
-            details.push_str("; readiness: ");
-            details.push_str(&evidence.readiness_blockers.join(", "));
-        }
-
-        owner.state = HueRuntimeState::Idle;
-        owner.set_active_stream(None);
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "CONFIG_NOT_READY_GATE_BLOCKED",
-            "Hue stream start blocked by strict backend readiness gate.",
-            Some(details),
-            trigger_source,
-        );
-        owner.last_status.action_hint = Some(if !evidence.area_selected {
-            HueRuntimeActionHint::AdjustArea
-        } else {
-            HueRuntimeActionHint::Revalidate
-        });
-        return make_result(owner);
+        return block_start(owner, evidence, trigger_source);
     }
 
+    owner.sessions = owner.sessions.wrapping_add(1);
     owner.reconnect_attempt = 0;
     owner.state = HueRuntimeState::Starting;
     owner.last_status = status_with(
@@ -259,12 +219,61 @@ pub(crate) fn start_with_evidence(
     make_result(owner)
 }
 
+/// The strict gate's refusal: `Idle`, with what was missing in `details`.
+pub(crate) fn block_start(
+    owner: &mut HueRuntimeOwner,
+    evidence: &HueRuntimeGateEvidence,
+    trigger_source: HueRuntimeTriggerSource,
+) -> HueRuntimeCommandResult {
+    let mut missing = Vec::new();
+    if !evidence.bridge_configured {
+        missing.push("bridge");
+    }
+    if !evidence.credentials_valid {
+        missing.push("credentials");
+    }
+    if !evidence.area_selected {
+        missing.push("area");
+    }
+    if !evidence.readiness_current {
+        missing.push("readiness");
+    }
+    if evidence.readiness_current && !evidence.ready {
+        missing.push("ready");
+    }
+
+    // The blocker tokens are a wire contract (documented on
+    // `CONFIG_NOT_READY_GATE_BLOCKED` in hue.ts): the frontend tells a
+    // busy area from an unreachable bridge by them. Keep them verbatim.
+    let mut details = format!("Missing prerequisites: {}", missing.join(", "));
+    if !evidence.readiness_blockers.is_empty() {
+        details.push_str("; readiness: ");
+        details.push_str(&evidence.readiness_blockers.join(", "));
+    }
+
+    owner.state = HueRuntimeState::Idle;
+    owner.set_active_stream(None);
+    owner.last_status = status_with(
+        HueRuntimeState::Idle,
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Hue stream start blocked by strict backend readiness gate.",
+        Some(details),
+        trigger_source,
+    );
+    owner.last_status.action_hint = Some(if !evidence.area_selected {
+        HueRuntimeActionHint::AdjustArea
+    } else {
+        HueRuntimeActionHint::Revalidate
+    });
+    make_result(owner)
+}
+
 pub(crate) fn status_refresh_with_evidence(
     owner: &mut HueRuntimeOwner,
     evidence: &HueRuntimeGateEvidence,
     details: Option<String>,
 ) -> HueRuntimeCommandResult {
-    if owner.user_override_pending || !owner.state.is_active() {
+    if owner.has_ended() {
         return make_result(owner);
     }
 
@@ -313,9 +322,8 @@ pub(crate) fn status_refresh_with_evidence(
     make_result(owner)
 }
 
-pub(crate) fn stop_with_timeout(
+pub(crate) fn mark_stopped(
     owner: &mut HueRuntimeOwner,
-    timed_out: bool,
     trigger_source: HueRuntimeTriggerSource,
 ) -> HueRuntimeCommandResult {
     owner.user_override_pending = true;
@@ -328,35 +336,20 @@ pub(crate) fn stop_with_timeout(
         trigger_source.clone(),
     );
 
-    // Dropping active_stream (and thus the sender Arc) closes the mpsc channel,
+    // Dropping active_stream (and thus the sender Arc) closes the frame mailbox,
     // which causes the background thread to exit. DTLS deactivation is performed
     // by the caller AFTER releasing the lock to avoid blocking the mutex on HTTP I/O.
 
     owner.reconnect_attempt = 0;
     owner.set_active_stream(None);
-    // Drop persistent_sender so the background thread's mpsc channel closes
-    // immediately (Arc refcount falls to zero). Without this, wait_for_shutdown
-    // always times out because the thread's recv loop never sees Disconnected.
-    owner.persistent_sender = None;
     owner.state = HueRuntimeState::Idle;
-    if timed_out {
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_STOP_TIMEOUT_PARTIAL",
-            "Hue runtime reached stop timeout; partial-stop cleanup reported.",
-            Some("retry stop to ensure bridge state restore".to_string()),
-            trigger_source,
-        );
-        owner.last_status.action_hint = Some(HueRuntimeActionHint::Retry);
-    } else {
-        owner.last_status = status_with(
-            HueRuntimeState::Idle,
-            "HUE_STREAM_STOPPED",
-            "Hue runtime stopped and state restored to non-stream mode.",
-            None,
-            trigger_source,
-        );
-    }
+    owner.last_status = status_with(
+        HueRuntimeState::Idle,
+        "HUE_STREAM_STOPPED",
+        "Hue runtime stopped and state restored to non-stream mode.",
+        None,
+        trigger_source,
+    );
     make_result(owner)
 }
 
@@ -368,7 +361,6 @@ mod tests {
         dummy_active_stream_context, observable_active_stream_context,
         strict_gate_missing_readiness, strict_gate_ready,
     };
-    use super::super::state_store::HuePersistentSender;
 
     #[test]
     fn start_fails_with_config_not_ready_when_strict_gate_is_missing() {
@@ -673,11 +665,6 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
         let (context, rx) = observable_active_stream_context();
-        owner.persistent_sender = Some(HuePersistentSender {
-            area_id: context.area_id.clone(),
-            channels: context.channels.clone(),
-            sender: context.color_sender.clone(),
-        });
         owner.set_active_stream(Some(context));
         (owner, rx)
     }
@@ -688,10 +675,6 @@ mod tests {
     ) {
         assert_eq!(owner.state, HueRuntimeState::Failed);
         assert!(owner.active_stream.is_none(), "the stream context survived");
-        assert!(
-            owner.persistent_sender.is_none(),
-            "the persistent sender survived"
-        );
         assert!(
             owner.output_live.current().is_none(),
             "the worker's slot still holds the sender"
@@ -714,6 +697,11 @@ mod tests {
         }
 
         assert_eq!(owner.last_status.code, "TRANSIENT_RETRY_EXHAUSTED");
+        assert_eq!(
+            owner.last_error_code.as_deref(),
+            Some("TRANSIENT_RETRY_EXHAUSTED"),
+            "telemetry went on naming the retry before it"
+        );
         assert_stream_let_go(&owner, &rx);
     }
 
@@ -743,7 +731,6 @@ mod tests {
 
         assert_eq!(owner.state, HueRuntimeState::Reconnecting);
         assert!(owner.active_stream.is_some());
-        assert!(owner.persistent_sender.is_some());
         assert!(owner.output_live.current().is_some());
     }
 
@@ -757,7 +744,7 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
         owner.active_stream = Some(dummy_active_stream_context());
-        let _ = stop_with_timeout(&mut owner, false, HueRuntimeTriggerSource::DeviceSurface);
+        let _ = mark_stopped(&mut owner, HueRuntimeTriggerSource::DeviceSurface);
 
         let mut transient_fault_gate = strict_gate_ready();
         transient_fault_gate.readiness_current = false;
@@ -771,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_runs_deterministic_cleanup_and_timeout_reports_partial_stop() {
+    fn stop_runs_deterministic_cleanup() {
         let mut owner = HueRuntimeOwner::default();
         let _ = start_with_evidence(
             &mut owner,
@@ -779,14 +766,10 @@ mod tests {
             HueRuntimeTriggerSource::ModeControl,
         );
 
-        let timeout = stop_with_timeout(&mut owner, true, HueRuntimeTriggerSource::DeviceSurface);
+        let stopped = mark_stopped(&mut owner, HueRuntimeTriggerSource::DeviceSurface);
 
-        assert_eq!(timeout.status.code, "HUE_STOP_TIMEOUT_PARTIAL");
-        assert_eq!(timeout.status.state, HueRuntimeState::Idle);
-        assert_eq!(
-            timeout.status.action_hint,
-            Some(HueRuntimeActionHint::Retry)
-        );
-        assert!(!timeout.active);
+        assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
+        assert_eq!(stopped.status.state, HueRuntimeState::Idle);
+        assert!(!stopped.active);
     }
 }

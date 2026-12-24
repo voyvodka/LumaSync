@@ -71,6 +71,29 @@ describe("SolidStage — Colour and White", () => {
   });
 });
 
+describe("SolidStage — the hex field beside the wheel", () => {
+  it("sends the colour typed, and the wheel's recent colours hold it", () => {
+    vi.useFakeTimers();
+    window.localStorage.clear();
+    const onCommit = vi.fn<(draft: { r: number; g: number; b: number }) => void>();
+    render(<SolidStage solid={{ r: 255, g: 0, b: 0, brightness: 1 }} onCommit={onCommit} />);
+    const field = screen.getByLabelText("common:ui.colorPicker.hexLabel");
+    expect(field).toHaveValue("FF0000");
+
+    fireEvent.change(field, { target: { value: "1a2b3c" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    vi.runAllTimers();
+    expect(onCommit).toHaveBeenLastCalledWith(expect.objectContaining({ r: 0x1a, g: 0x2b, b: 0x3c }));
+    expect(screen.getByTitle("#1A2B3C")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("is there for a colour only", () => {
+    render(<SolidStage solid={{ r: 255, g: 206, b: 166, brightness: 1, kelvin: 4000 }} onCommit={() => {}} />);
+    expect(screen.queryByLabelText("common:ui.colorPicker.hexLabel")).toBeNull();
+  });
+});
+
 describe("SolidStage — switching between Colour and White", () => {
   it("fades the new control in, and nothing arrives when the stage opens", () => {
     render(<SolidStage solid={{ r: 255, g: 0, b: 0, brightness: 1 }} onCommit={() => {}} />);

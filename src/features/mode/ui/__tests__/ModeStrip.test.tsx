@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
+import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
 
 import { ModeStrip } from "../ModeStrip";
 
@@ -67,6 +67,53 @@ describe("ModeStrip", () => {
     expect(radios[0]).toHaveAttribute("tabindex", "0");
   });
 
+  describe("the popup's sliding mark", () => {
+    const strip = (value: LightingModeKind | null, ready = true) => (
+      <ModeStrip variant="popup" value={value} ready={ready} onSelect={() => {}} />
+    );
+    const markIn = (container: HTMLElement) => container.querySelector<HTMLElement>("[class*=popupMark]")!;
+    const placed = (container: HTMLElement) => waitFor(() => expect(markIn(container)).toHaveAttribute("data-placed"));
+
+    it("stands on the chosen mode at once, and travels only for a choice made after", async () => {
+      const view = render(strip(LIGHTING_MODE_KIND.SOLID));
+      const mark = markIn(view.container);
+      expect(mark.style.getPropertyValue("--i")).toBe("2");
+      expect(mark).not.toHaveAttribute("data-placed");
+      await placed(view.container);
+
+      view.rerender(strip(LIGHTING_MODE_KIND.OFF));
+      // The same element: a new one would appear rather than slide.
+      expect(markIn(view.container)).toBe(mark);
+      expect(mark.style.getPropertyValue("--i")).toBe("0");
+    });
+
+    it("fades where it stood while a scene plays, and comes back in the new place without a trip", async () => {
+      const view = render(strip(LIGHTING_MODE_KIND.SOLID));
+      await placed(view.container);
+      const mark = markIn(view.container);
+
+      view.rerender(strip(null));
+      expect(mark).toHaveAttribute("data-none");
+      expect(mark.style.getPropertyValue("--i")).toBe("2");
+
+      view.rerender(strip(LIGHTING_MODE_KIND.AMBILIGHT));
+      const back = markIn(view.container);
+      expect(back).not.toBe(mark);
+      expect(back).toHaveAttribute("data-back");
+      expect(back.style.getPropertyValue("--i")).toBe("1");
+    });
+
+    it("moves for nothing until its value is known", async () => {
+      const view = render(strip(LIGHTING_MODE_KIND.OFF, false));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      view.rerender(strip(LIGHTING_MODE_KIND.EFFECT, true));
+      expect(markIn(view.container)).not.toHaveAttribute("data-placed");
+      await placed(view.container);
+      view.rerender(strip(LIGHTING_MODE_KIND.EFFECT, false));
+      expect(markIn(view.container)).not.toHaveAttribute("data-placed");
+    });
+  });
+
   it("skips the modes that have no output to go to", async () => {
     const onSelect = vi.fn();
     render(
@@ -105,6 +152,21 @@ describe("ModeStrip", () => {
     view.rerender(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.OFF} onSelect={onSelect} />);
     await userEvent.click(screen.getByTestId("mode-button-ambilight"));
     expect(onSelect).toHaveBeenCalledWith(LIGHTING_MODE_KIND.AMBILIGHT);
+  });
+
+  // A Hue start can wait many seconds on the bridge, with the strip lit all the while.
+  it("lets Off through while a choice is in flight, and nothing that turns a light on", async () => {
+    const onSelect = vi.fn<(kind: string) => void>();
+    const view = render(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.AMBILIGHT} busy onSelect={onSelect} />);
+    await userEvent.click(screen.getByTestId("mode-button-solid"));
+    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("mode-button-off"));
+    expect(onSelect.mock.calls).toEqual([[LIGHTING_MODE_KIND.OFF]]);
+
+    // While off the same button turns the last mode back on.
+    view.rerender(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.OFF} busy onSelect={onSelect} />);
+    await userEvent.click(screen.getByTestId("mode-button-off"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
   it("says ⌥1 only where the power button turns the lights off", () => {

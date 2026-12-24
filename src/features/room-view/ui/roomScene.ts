@@ -66,7 +66,7 @@ import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "
 import { beamGeometry, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
-import { buildBeams } from "./scene/beams";
+import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import { type LedTape, ledTape, TAPE_DEPTH as STRIP_DEPTH, TAPE_WIDTH as STRIP_WIDTH } from "./scene/ledTape";
 
@@ -133,8 +133,6 @@ export interface RoomSceneOptions {
   coldKey?: number;
   /** Each Hue channel's fixture by channel index; one not listed draws as a bulb. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
-  /** The room is being edited: each one-sided Hue light shows which way it throws (`scene/beams.ts`). */
-  beams?: boolean;
 }
 
 /** A piece's top as something stands on it, in the scene frame. */
@@ -179,8 +177,12 @@ export interface RoomScene {
   /** A zone carried or resized, as its whole box on the plan rectangle; null sets it down. */
   holdZone(zoneId: string, rect: ZoneRect | null, centerZ?: number): boolean;
   /** A light's dock fields while dragged: its box where they put its stored point, as a carried light
-   *  shows it; null hides it. The lamp moves when the room is built again. */
-  holdLight(objectId: string, at: ScenePoint | null): boolean;
+   *  shows it, and its throw turned to `facing` (degrees) when one is held; null hides the box and
+   *  puts the throw back. The lamp moves when the room is built again. */
+  holdLight(objectId: string, at: ScenePoint | null, facing?: number): boolean;
+  /** Draws which way each one-sided Hue light throws (`scene/beams.ts`), at View's strength for 0
+   *  and Edit's for 1; none until asked. */
+  setThrows(editing: number): void;
   /** Turns what faces the camera (the selection's ring, a zone's name) to it; call before each draw. */
   faceCamera(cameraQuaternion: Quaternion, camera?: Camera): void;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
@@ -303,7 +305,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       centre: fixture.glow.at,
       // A downlight's lens is a centimetre thick: as thin, it was hard to click.
       half: [rx, Math.max(ry, 0.04), rz],
-      angle: 0,
+      angle: facing,
+      aims: ONE_SIDED.has(family),
       rises: true,
       stored: point,
     });
@@ -526,8 +529,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   const surface = poolTexture(128);
   const glow = buildGlow(lamps, planes, H, surface, standing);
-  const throws = options.beams ? buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H }) : null;
-  if (throws) scene.add(throws.group);
+  let throws: Beams | null = null;
+  let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0];
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -554,7 +557,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const pick = pickables.find((p) => p.id === hueChannelObjectId(channel.channelIndex));
     if (!channel.zoneId || !channel.zoneRelativePosition || !pick?.stored) return [];
     const { centre, stored } = pick;
-    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half: pick.half, offset: { x: centre.x - stored.x, y: centre.y - stored.y, z: centre.z - stored.z } }];
+    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half: pick.half, angle: pick.angle, offset: { x: centre.x - stored.x, y: centre.y - stored.y, z: centre.z - stored.z } }];
   });
   const zoneBoxes = buildZoneBoxes(config.zones, dims, { lights: zoneLights, outline: corners });
   scene.add(zoneBoxes.group);
@@ -602,7 +605,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     lights.fill.intensity = unlit.fill;
     real?.paint(lampColour, level, palette);
     glow?.paint(lampColour, level, palette);
-    throws?.paint(lampColour, level, palette);
+    painted = [lampColour, level, palette, painted[3]];
+    throws?.paint(...painted);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
     screen?.paint(lampColour, strip, palette);
     spill?.color.set(lampColour ?? STRIP_GLOW).multiplyScalar(strip * BACKLIGHT_GAIN);
@@ -618,8 +622,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     select: mark.select,
     markZones: zoneBoxes.mark,
     holdZone: zoneBoxes.hold,
-    holdLight(objectId, at) {
+    holdLight(objectId, at, facing) {
       const item = at && pickables.find((p) => p.id === objectId && p.kind === "light");
+      // A facing stays stored when the model changes to one that shines all round.
+      const turned = item?.aims && facing !== undefined ? (facing * Math.PI) / 180 : undefined;
+      const by = item && turned !== undefined ? turned - item.angle : 0;
+      const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
+      throws?.turn(index, item?.stored ?? { x: 0, y: 0, z: 0 }, by);
       if (!at || !item) {
         if (!heldLight.visible) return false;
         heldLight.visible = false;
@@ -629,8 +638,17 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       const from = item.stored ?? item.centre;
       heldLight.scale.set(hx * 2, Math.max(hy * 2, 0.05), hz * 2);
       heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
+      heldLight.rotation.y = 0 - (turned ?? item.angle);
       heldLight.visible = true;
       return true;
+    },
+    setThrows(editing) {
+      if (!throws) {
+        throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
+        if (throws) scene.add(throws.group);
+      }
+      painted[3] = editing;
+      throws?.paint(...painted);
     },
     faceCamera(q, camera) {
       mark.orient(q);

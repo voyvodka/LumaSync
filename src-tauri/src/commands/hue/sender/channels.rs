@@ -5,14 +5,13 @@
 use std::collections::HashMap;
 
 use log::warn;
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use super::super::super::hue_http::{classify_hue_response, HueHttpFault};
 use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
 use super::super::state_store::HueChannelPlacementOverride;
-use super::super::transport::{async_client_for_key, read_body, send_error_text};
+use super::super::transport::{async_client_for_key, clip_url, read_body, send_clip};
 
 // ---------------------------------------------------------------------------
 // Channel resolution from the bridge
@@ -27,22 +26,9 @@ pub(crate) async fn fetch_area_channels(
     area_id: &str,
 ) -> Result<Vec<HueAreaChannel>, AreaListError> {
     let client = async_client_for_key(username).map_err(AreaListError::Other)?;
-    let endpoint =
-        format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration/{area_id}");
-    // `error_for_status` bypassed the 403 classifier, so an expired key
-    // surfaced as "this area has no channels" instead of a re-pair prompt.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
-        .await
-        .map_err(|error| AreaListError::Unreachable(send_error_text(&error)))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| match fault {
-            HueHttpFault::AuthInvalid => AreaListError::AuthInvalid,
-            other => AreaListError::Other(other.to_string()),
-        })?;
+    let endpoint = clip_url(bridge_ip, "entertainment_configuration", area_id)
+        .map_err(AreaListError::Other)?;
+    let response = send_clip(client.get(endpoint), username).await?;
     let payload = read_body(response).await.map_err(AreaListError::Other)?;
 
     let parsed: Value =
@@ -95,8 +81,17 @@ pub(crate) async fn fetch_area_channels(
             let Some(rid) = service.get("rid").and_then(|value| value.as_str()) else {
                 continue;
             };
-            for light_id in resolve_to_light_ids(&client, bridge_ip, username, rtype, rid).await {
-                push_unique(&mut light_ids, &light_id);
+            match resolve_to_light_ids(&client, bridge_ip, username, rtype, rid).await {
+                Ok(resolved) => {
+                    for light_id in resolved {
+                        push_unique(&mut light_ids, &light_id);
+                    }
+                }
+                // Without a light id: no gamut clip, no restore on stop, no
+                // HTTP-fallback writes.
+                Err(reason) => warn!(
+                    "Hue channel {channel_id}: member {rtype}/{rid} resolved to no light: {reason}"
+                ),
             }
         }
 
@@ -126,55 +121,44 @@ async fn fetch_resource(
     rtype: &str,
     rid: &str,
 ) -> Result<Value, String> {
-    let endpoint = format!("https://{bridge_ip}/clip/v2/resource/{rtype}/{rid}");
-    // Same classifier bypass the `fetch_area_channels` GET had: bare
-    // `error_for_status` collapses a Hue 403 into a generic status error,
-    // so an expired application key can never promote to AuthInvalid.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
+    let endpoint = clip_url(bridge_ip, rtype, rid)?;
+    let response = send_clip(client.get(endpoint), username)
         .await
-        .map_err(|error| send_error_text(&error))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| fault.to_string())?;
+        .map_err(|failure| failure.to_string())?;
     let payload = read_body(response).await?;
     serde_json::from_str::<Value>(&payload).map_err(|error| error.to_string())
 }
 
-async fn resolve_to_light_ids(
+/// The lights behind one channel member; never an empty `Ok`.
+pub(super) async fn resolve_to_light_ids(
     client: &reqwest::Client,
     bridge_ip: &str,
     username: &str,
     seed_rtype: &str,
     seed_rid: &str,
-) -> Vec<String> {
-    let mut resolved = Vec::new();
+) -> Result<Vec<String>, String> {
     if seed_rtype == "light" {
-        resolved.push(seed_rid.to_string());
-        return resolved;
+        return Ok(vec![seed_rid.to_string()]);
     }
     let mut current_rtype = seed_rtype.to_string();
     let mut current_rid = seed_rid.to_string();
     for _ in 0..4 {
-        let Ok(resource) =
-            fetch_resource(client, bridge_ip, username, &current_rtype, &current_rid).await
-        else {
-            return resolved;
-        };
+        let resource = fetch_resource(client, bridge_ip, username, &current_rtype, &current_rid)
+            .await
+            .map_err(|reason| format!("{current_rtype}/{current_rid}: {reason}"))?;
         let Some(item) = resource
             .get("data")
             .and_then(|value| value.as_array())
             .and_then(|items| items.first())
         else {
-            return resolved;
+            return Err(format!("{current_rtype}/{current_rid}: no data returned"));
         };
         let svc_array = item
             .get("light_services")
             .or_else(|| item.get("services"))
             .and_then(|value| value.as_array());
         if let Some(light_services) = svc_array {
+            let mut resolved = Vec::new();
             for light in light_services {
                 let rid = light.get("rid").and_then(|value| value.as_str());
                 let rtype = light.get("rtype").and_then(|value| value.as_str());
@@ -185,26 +169,25 @@ async fn resolve_to_light_ids(
                 }
             }
             if !resolved.is_empty() {
-                return resolved;
+                return Ok(resolved);
             }
         }
-        let Some(owner) = item.get("owner") else {
-            return resolved;
-        };
-        let Some(next_rtype) = owner.get("rtype").and_then(|value| value.as_str()) else {
-            return resolved;
-        };
-        let Some(next_rid) = owner.get("rid").and_then(|value| value.as_str()) else {
-            return resolved;
+        let owner = item.get("owner");
+        let owner_field = |key: &str| owner.and_then(|o| o.get(key)).and_then(|v| v.as_str());
+        let (Some(next_rtype), Some(next_rid)) = (owner_field("rtype"), owner_field("rid")) else {
+            return Err(format!(
+                "{current_rtype}/{current_rid}: neither a light service nor an owner"
+            ));
         };
         if next_rtype == "light" {
-            push_unique(&mut resolved, next_rid);
-            return resolved;
+            return Ok(vec![next_rid.to_string()]);
         }
         current_rtype = next_rtype.to_string();
         current_rid = next_rid.to_string();
     }
-    resolved
+    Err(format!(
+        "no light within four links; stopped at {current_rtype}/{current_rid}"
+    ))
 }
 
 /// A bridge channel's `position` as `(x, y, z)`. A missing `x`/`y` reads as
@@ -248,14 +231,12 @@ pub(crate) fn apply_channel_placements(
 }
 
 // ---------------------------------------------------------------------------
-// Per-light archetype + gamut metadata
+// Per-light gamut metadata
 // ---------------------------------------------------------------------------
 //
 // CLIP v2 `/resource/light/{id}` exposes a `color.gamut_type` field
 // (`"A"`, `"B"`, `"C"`, or `"other"`) that we need before applying the
-// per-bulb gamut triangle clip. The archetype string (e.g.
-// `"hue_go"`, `"sultan_bulb"`) is carried for future bulb-specific
-// dimming curves; nothing reads it yet.
+// per-bulb gamut triangle clip.
 //
 // The fetch helper is `async` (uses the same `reqwest::Client` pool as
 // `fetch_area_channels`) and must run **outside** the streaming hot
@@ -295,44 +276,23 @@ impl HueGamutType {
 #[derive(Clone, Debug)]
 pub struct HueLightMetadata {
     pub light_id: String,
-    /// Bulb archetype (e.g. `"sultan_bulb"`, `"hue_go"`) reported by CLIP v2.
-    ///
-    /// Parsed and carried, read by nobody in production. The frame builder
-    /// takes `gamut_type` and not this; the telemetry surface it was meant for
-    /// was never built. Kept because bulb-specific dimming curves need it and
-    /// re-deriving it means another CLIP round trip, but do not read the old
-    /// note as a statement that something consumes it — nothing does.
-    #[allow(dead_code)]
-    pub archetype: Option<String>,
     /// Gamut triangle this bulb supports — read by the frame builder hot
     /// path for per-bulb CIE xy clipping.
     pub gamut_type: HueGamutType,
 }
 
-/// Parse a single CLIP v2 `/resource/light/{id}` response payload and
-/// extract the archetype + gamut type. Public so the unit tests in
-/// `sender::channels_tests` can exercise the parser without a live bridge.
-pub fn parse_light_metadata(light_id: &str, payload: &Value) -> Option<HueLightMetadata> {
-    let item = payload
-        .get("data")
-        .and_then(|v| v.as_array())
-        .and_then(|items| items.first())?;
-    let archetype = item
-        .get("metadata")
-        .and_then(|m| m.get("archetype"))
-        .and_then(|a| a.as_str())
-        .map(|s| s.to_string());
+/// The gamut of one CLIP v2 light item (`data[0]` of `/resource/light/{id}`).
+pub(super) fn parse_light_metadata(light_id: &str, item: &Value) -> HueLightMetadata {
     let gamut_type = item
         .get("color")
         .and_then(|c| c.get("gamut_type"))
         .and_then(|g| g.as_str())
         .map(HueGamutType::from_clip_str)
         .unwrap_or(HueGamutType::Other);
-    Some(HueLightMetadata {
+    HueLightMetadata {
         light_id: light_id.to_string(),
-        archetype,
         gamut_type,
-    })
+    }
 }
 
 /// Fetch `/clip/v2/resource/light/{light_id}` and return its `data[0]` item,
@@ -347,26 +307,10 @@ async fn fetch_light_item_with_client(
     username: &str,
     light_id: &str,
 ) -> Result<Value, String> {
-    // SECURITY: Validate light_id to prevent path traversal
-    if !light_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
-        return Err(format!("Invalid light_id format: {light_id}"));
-    }
-
-    let endpoint = format!("https://{bridge_ip}/clip/v2/resource/light/{light_id}");
-    // Classified, not `error_for_status`-ed, so an expired key is named as such
-    // rather than surfacing as a bare 403. Fail-soft contract is unchanged.
-    let response = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
+    let endpoint = clip_url(bridge_ip, "light", light_id)?;
+    let response = send_clip(client.get(endpoint), username)
         .await
-        .map_err(|error| send_error_text(&error))?;
-    let response = classify_hue_response(response)
-        .await
-        .map_err(|fault| fault.to_string())?;
+        .map_err(|failure| failure.to_string())?;
     let body = read_body(response).await?;
     let mut value: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
     value
@@ -461,9 +405,8 @@ pub(crate) async fn fetch_lights_for_channels(
                         state,
                     });
                 }
-                if let Some(meta) = parse_light_metadata(&light_id, &json!({ "data": [item] })) {
-                    out.metadata.insert(meta.light_id.clone(), meta);
-                }
+                let meta = parse_light_metadata(&light_id, &item);
+                out.metadata.insert(meta.light_id.clone(), meta);
             }
             Err(err) => {
                 warn!("light metadata fetch failed for `{light_id}`: {err}; falling back to HueGamutType::Other");

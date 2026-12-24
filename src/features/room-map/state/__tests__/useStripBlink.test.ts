@@ -35,7 +35,7 @@ const strip = (id: string, port: string, top: number): LedStrip => ({
 
 const deps = (previewOnly = false, active = true) => {
   const start = vi.fn<FlashDeps["start"]>(async () => ({ active, previewOnly, status: { code: "LED_TEST_PATTERN_STARTED" } }) as never);
-  return { start, stop: vi.fn<FlashDeps["stop"]>(async () => ({}) as never), wait: async () => {} };
+  return { start, stop: vi.fn<FlashDeps["stop"]>(async () => ({ status: { code: "LED_TEST_PATTERN_STOPPED" } }) as never), wait: async () => {} };
 };
 
 beforeEach(() => {

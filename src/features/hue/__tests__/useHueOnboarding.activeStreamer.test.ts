@@ -13,11 +13,6 @@ const checkReadinessMock = vi.fn<typeof hueOnboardingApiModule.checkHueStreamRea
 
 vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHueHealthApi);
 
-vi.mock("@/features/mode/modeApi", () => ({
-  restartHue: vi.fn<typeof modeApiModule.restartHue>(),
-  startHue: vi.fn<typeof modeApiModule.startHue>(),
-}));
-
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: () => shellLoadMock(),
@@ -46,7 +41,6 @@ vi.mock("../hueOnboardingApi", () => ({
 }));
 
 import { useHueOnboarding } from "../useHueOnboarding";
-import type * as modeApiModule from "@/features/mode/modeApi";
 import type * as hueOnboardingApiModule from "../hueOnboardingApi";
 
 function areaHealth(blocked: boolean, areaId = "area-1"): HueAreaHealth {

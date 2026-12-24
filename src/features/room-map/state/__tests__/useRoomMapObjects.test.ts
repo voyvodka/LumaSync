@@ -54,6 +54,37 @@ function arrowEvent(key: string, repeat = false) {
   return { key, shiftKey: false, repeat, preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>;
 }
 
+describe("useRoomMapObjects — what a press just added", () => {
+  /** Every value `addedId` had, one per render. */
+  function renderAdded(config: RoomMapConfig) {
+    const seen: (string | null)[] = [];
+    const hook = renderHook(() => {
+      const objects = useRoomMapObjects({ config, hueAreaId: null, apply: () => {}, selectedId: null, select: () => {} });
+      seen.push(objects.addedId);
+      return objects;
+    });
+    return { ...hook, seen };
+  }
+
+  it("names it for one commit only, so nothing that draws it later finds it", () => {
+    const { result, seen } = renderAdded(gappedConfig());
+    act(() => result.current.handleAddFurniture("sofa"));
+    expect(seen.filter((id) => id !== null)).toEqual([expect.stringMatching(/^furniture-/)]);
+    expect(result.current.addedId).toBeNull();
+
+    act(() => result.current.handleAddTv());
+    act(() => result.current.handleAddUsb());
+    expect(seen.filter((id) => id !== null).slice(1)).toEqual([TV_ANCHOR_OBJECT_ID, expect.stringMatching(/^usb-/)]);
+  });
+
+  it("does not name a dropped card: it was on the floor under the pointer already", () => {
+    const { result, seen } = renderAdded(gappedConfig());
+    act(() => result.current.handleAddFurniture("sofa", { x: 1, y: 1 }));
+    act(() => result.current.handleAddTv({ x: 1, y: 0 }));
+    expect(seen.every((id) => id === null)).toBe(true);
+  });
+});
+
 describe("useRoomMapObjects — isLocked resolves Hue channels by identity", () => {
   it("reports the lock state of the channel with the matching channelIndex", () => {
     const { result } = renderObjects(gappedConfig());

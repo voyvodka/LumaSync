@@ -59,7 +59,7 @@ export function fakeRegistry(initial: { connected?: string } = {}): FakeRegistry
         : first === "wled" && wled
           ? ({ kind: "wled", ip: wled.ip } as const)
           : ({ kind: "serial", portName: first.slice(7) } as const);
-    return { revision, outputs, driven };
+    return { revision, outputs, driven, wledRestore: null };
   };
 
   const changed = () => {

@@ -106,7 +106,8 @@ export function useGlobalKeybinds(
 
         event.preventDefault();
         event.stopPropagation();
-        handler();
+        // A held key is one press: Off is taken while its last one is still on its way.
+        if (!event.repeat) handler();
         return;
       }
     };

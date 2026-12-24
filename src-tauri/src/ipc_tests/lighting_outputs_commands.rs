@@ -32,6 +32,7 @@ fn app() -> App<MockRuntime> {
         crate::commands::lighting_mode::outputs::apply_outputs,
         crate::commands::lighting_mode::tuning::retune_lighting,
         crate::commands::lighting_mode::outputs::release_hue_output,
+        crate::commands::lighting_mode::outputs::restart_hue_output,
         crate::commands::lighting_mode::outputs::get_lighting_runtime
     ]);
     app.manage(HueDriverHandle(FakeHue::new(Arc::new(EventLog::default()))));
@@ -146,6 +147,17 @@ fn releasing_hue_with_the_mode_off_answers_applied() {
     .expect("release resolves");
 
     assert_eq!(status_code(&result), "OUTPUTS_APPLIED");
+}
+
+#[test]
+fn restarting_hue_while_off_says_nothing_runs() {
+    let app = app();
+    let webview = main_webview(&app);
+
+    let result = invoke(&webview, "restart_hue_output", json!({})).expect("restart resolves");
+
+    assert_eq!(status_code(&result), "OUTPUTS_NOTHING_RUNNING");
+    assert_camel_case_keys(&result);
 }
 
 /// Sync commands run on the main thread: a status read that waited on the

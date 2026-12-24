@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useMemo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ vi.mock("react-i18next", () => ({
 const THREE: Partial<ShellNoticeInput> = {
   startFailure: { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" },
   hueLeftOut: HUE_LEFT_OUT_REASON.BUSY,
-  usbDisconnected: true,
+  usbHeldOut: "unplugged",
 };
 
 interface HarnessProps {
@@ -87,6 +87,39 @@ describe("ShellNoticeSlot", () => {
     expect(screen.getByTestId("usb-disconnect-notice")).toBeInTheDocument();
   });
 
+  it("folds the rest away on a second press, out of reach at once", async () => {
+    render(<Harness input={THREE} variant="compact" />);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+
+    expect(screen.getByTestId("usb-disconnect-notice").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("capture-start-failed-notice").closest("[inert]")).toBeNull();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it("brings in the notice that takes another's place, not the first one", () => {
+    const view = render(<Harness input={THREE} variant="compact" />);
+    expect(screen.getByTestId("capture-start-failed-notice")).not.toHaveAttribute("data-replaced");
+    view.rerender(<Harness input={{ ...THREE, startFailure: null }} variant="compact" />);
+    expect(rows()[0]).toHaveAttribute("data-replaced", "true");
+  });
+
+  // Its actions move under the sentence when it expands and mount again on the line when it collapses,
+  // which played the entrance once more for a notice that had been there all along.
+  it("comes in once: expanding and collapsing it later does not bring its action in again", async () => {
+    const twoActions: Partial<ShellNoticeInput> = { stripOff: true };
+    const view = render(<Harness input={{ ...twoActions, startFailure: THREE.startFailure }} variant="compact" />);
+    view.rerender(<Harness input={twoActions} variant="compact" />);
+    const row = rows()[0]!;
+    expect(row).toHaveAttribute("data-replaced", "true");
+    fireEvent.animationEnd(row.querySelector("[data-notice-message]")!);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(row.querySelectorAll("button:not([data-testid^='notice-'])")).toHaveLength(2);
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(rows()[0]).toBe(row);
+    expect(row).not.toHaveAttribute("data-replaced");
+  });
+
   it("puts the slot in flow at the top of the compact body, never over it", () => {
     render(<Harness input={THREE} variant="compact" />);
     const slot = screen.getByTestId("shell-notice-slot");
@@ -113,7 +146,7 @@ describe("ShellNoticeSlot", () => {
 
     expect(rows()).toHaveLength(3);
     for (const card of rows()) {
-      expect(card.parentElement).toBe(slot);
+      expect(card.closest("section")).toBe(slot);
       expect(card.getAttribute("style")).toBeNull();
     }
   });
@@ -140,6 +173,17 @@ describe("ShellNoticeSlot", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the second action of a lone sentence that fits within reach in compact", async () => {
+    render(<Harness input={{ stripOff: true }} variant="compact" />);
+    expect(screen.queryByTestId("strip-off-hide")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+
+    // Pressed, it goes at once, though the pointer that pressed it still holds the strip.
+    await userEvent.click(screen.getByTestId("strip-off-hide"));
+    await waitFor(() => expect(screen.queryByTestId("strip-off-notice")).toBeNull());
+  });
+
   // Compact cuts the sentence with an ellipsis; the rest must still be
   // reachable — by hover, and without a pointer.
   it("offers a cut sentence as a tooltip and behind its own toggle", async () => {
@@ -158,6 +202,21 @@ describe("ShellNoticeSlot", () => {
     // Wrapped, the line no longer overflows; the toggle stays to fold it back.
     expect(screen.getByTestId("notice-toggle")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("notice-toggle")).toHaveAttribute("aria-label", "shell:notices.showLess");
+  });
+
+  // The strip mounts its line a render after the notice: measured before that, a notice that arrived
+  // on an open window was never found to be cut.
+  it("finds a cut sentence in a notice that arrives later", async () => {
+    stubCutLines();
+    const { rerender } = render(<Harness input={{}} variant="compact" />);
+    expect(rows()).toHaveLength(0);
+
+    rerender(<Harness input={{ availability: "none" }} variant="compact" />);
+
+    const message = await screen.findByText("shell:notices.messages.outputNone");
+    expect(message).toHaveAttribute("title", "shell:notices.messages.outputNone");
+    await userEvent.click(screen.getByTestId("notice-toggle"));
+    expect(screen.getByTestId("output-none-notice")).toHaveAttribute("data-wrapped");
   });
 
   it("offers no toggle, and no tooltip, for a lone sentence that fits", () => {
@@ -187,7 +246,7 @@ describe("ShellNoticeSlot", () => {
   });
 
   it("offers a 32 px dismiss on events and none on conditions", async () => {
-    const { rerender } = render(<Harness input={{ usbDisconnected: true }} variant="compact" />);
+    const { rerender } = render(<Harness input={{ usbHeldOut: "unplugged" }} variant="compact" />);
     expect(screen.getByTestId("notice-dismiss")).toHaveAttribute("aria-label", "shell:notices.dismiss");
     await userEvent.click(screen.getByTestId("notice-dismiss"));
     await closed();

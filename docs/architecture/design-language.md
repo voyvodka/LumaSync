@@ -29,8 +29,7 @@ accent back is a design decision, not a refactor.
 
 **Zone colours are data, not chrome.** `--lm-zone-1..6` identify room-map zones and object types
 (`room-map/model/zoneColor.ts`); USB strips map to `--lm-zone-6`, a cyan, and `UsbStripObject`
-draws `bg-cyan-500`. Those are not a legacy palette to migrate. `--lm-cyan` is declared and
-referenced nowhere; it is not a focus or accent colour.
+draws `bg-cyan-500`. Those are not a legacy palette to migrate.
 
 **What is left of the old palette is small, and it only shrinks.** Slate is gone. Raw Tailwind
 `zinc-*` and palette colours survive in the room-map canvas objects and overlays (`room-map/ui/`). A file touched for another reason moves to the tokens in the
@@ -125,8 +124,8 @@ controls), not for the room itself.
 **Motion is small, light and answers a change.** The maintainer's taste, stated plainly: tiny,
 sweet micro-animations, never big ones and never a loop on a button. Each one shows what just
 changed and is gone in about a quarter of a second. The patterns are components — reach for them
-before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `Popover`, `PickerList`,
-`Menu` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
+before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `StageSwap`, `TickWord`,
+`Popover`, `PickerList`, `Menu` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
 `AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use):
 
 - **State swap:** both states stay mounted in a fixed-size box and crossfade with a few pixels of
@@ -142,7 +141,11 @@ before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `Popov
   arrow spinning the new way).
 - **Land, don't slide:** a mark that moves reappears where it now is with a small scale-in and a
   one-shot ripple, rather than travelling across the stage.
-- **Tick:** a number that changes nudges in by ~3 px.
+- **Tick:** a number that changes nudges in by ~3 px, and a word that says how something is comes in the
+  same way (`TickWord`); a number moving inside the same sentence only updates.
+- **A pane that gives way to another passes on** (`StageSwap`): the old one leaves as a still copy, so
+  nothing in it runs twice. A scroller around one says `overflow: hidden auto`, or the few pixels of
+  travel flash a sideways scrollbar.
 - **A slider holds the user's value until the value given back catches up.** A drag commits faster
   than the lights answer (retunes are coalesced), so what comes back meanwhile is behind the pointer;
   taken as it came, it pulled the thumb back and shook the readout. `RangeRow` keeps the user's
@@ -171,7 +174,8 @@ before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `Popov
   once has no exit; keep it mounted for its exit (`Popover`'s closing state) or leave it mounted and
   transition it both ways. A row that leaves a list (a port unplugged, a bridge paired) is the same
   case: `RevealList` and the rail keep it where it stood, closing, until it has gone
-  (`Reveal/useLeavingItems.ts`); mapped straight from the array it vanished in one frame.
+  (`Reveal/useLeavingItems.ts`); mapped straight from the array it vanished in one frame. What a
+  popover says leaves with it too: content cleared as it closes shrank it to an empty strip.
 - A persistent state is a static cue (a soft halo, a filled dot), not a pulse. Timing comes from the
   motion tokens in `tokens.css` (`--lm-ease-out`, `--lm-ease-leave`, `--lm-ease-land`,
   `--lm-dur-quick/base/slow`, `--lm-dur-follow`), not raw values; direction goes in class names, not
@@ -205,8 +209,10 @@ CSS Module), never `@media (prefers-reduced-motion)`: Settings → Appearance "R
 on, and a media query only answers the OS. `applyReducedMotion` (`shared/lib/motion.ts`) keeps the attribute
 on the Settings choice or the OS request in every window, set from the boot read before the first render;
 `prefersReducedMotion()` reads it for motion driven from JavaScript, and `motion-reduce:` is redefined on it in
-`styles.css`. `stylesheetSanity.test.ts` fails on a media-query guard; nothing checks that a guard is present,
-and forced colours can only be verified by hand on Windows.
+`styles.css`. `stylesheetSanity.test.ts` fails on a media-query guard and on a transition or animation in a
+stylesheet with no guard; motion driven from JavaScript is not checked, and forced colours can only be
+verified by hand on Windows. A component that drops the old content on `animationend` asks
+`prefersReducedMotion()` first, since no animation then ends.
 
 **A modal dialog is `role="dialog"` + `aria-modal="true"` + `aria-labelledby`, with
 `useDialogFocus`** (`src/shared/lib/`) trapping focus, closing on Escape through `onClose`, and

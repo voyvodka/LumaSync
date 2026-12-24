@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LedChipType, SerialConnectionStatus } from "@/shared/contracts/device";
+import type { LedChipType } from "@/shared/contracts/device";
 import { shellStore } from "../persistence/shellStore";
 import { listenSerialPortsChanged } from "./deviceEventsApi";
 import { persistSerialPort } from "./outputChannelPersistence";
@@ -19,33 +19,12 @@ import { primaryStripOf, savedSerialPort } from "@/features/strips/model/stripSe
 
 export interface UseDeviceConnectionResult extends DeviceConnectionControllerState {
   isConnected: boolean;
-  refreshPorts: () => Promise<void>;
   selectPort: (portName: string | null) => void;
   connectSelectedPort: () => Promise<boolean>;
   runHealthCheck: () => Promise<void>;
 }
 
-export interface UseDeviceConnectionOptions {
-  /**
-   * This mount owns the saved strip's reconnects: once at launch, and when the serial watcher sees it
-   * plugged back in. One mount only (App) — two reconnecting at once race for the port.
-   */
-  ownsReconnects?: boolean;
-}
-
-// Two mounts asking for one port at once share the attempt: a second open of a port the first is
-// opening fails on the OS lock, and Rust would record that failure against a strip that is fine.
-const connecting = new Map<string, Promise<SerialConnectionStatus>>();
-
-function connectOnce(portName: string, chipType: LedChipType | undefined): Promise<SerialConnectionStatus> {
-  const running = connecting.get(portName);
-  if (running !== undefined) return running;
-  const attempt = connectSerialPort(portName, chipType).finally(() => connecting.delete(portName));
-  connecting.set(portName, attempt);
-  return attempt;
-}
-
-export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnectionOptions = {}): UseDeviceConnectionResult {
+export function useDeviceConnection(): UseDeviceConnectionResult {
   // `null` until the store answers. The controller waits for it: built before, it was torn down and
   // built again once the port arrived, and every mount scanned the ports and read the registry twice.
   const [initialStore, setInitialStore] = useState<{ lastSuccessfulPort: string | undefined } | null>(null);
@@ -62,7 +41,7 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
         }
       } catch (err) {
         // Persistence load failure shouldn't block the controller from
-        // initialising; we just lose the auto-reconnect hint for this
+        // initialising; we just lose which port to preselect for this
         // session. Silent-catch ban: log the error explicitly.
         console.error("[LumaSync] shellStore.load() in useDeviceConnection failed:", err);
         if (!cancelled) {
@@ -108,7 +87,7 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
           );
           chipType = undefined;
         }
-        return connectOnce(portName, chipType);
+        return connectSerialPort(portName, chipType);
       },
       localOutputs,
       runSerialHealthCheck,
@@ -116,15 +95,10 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
         await persistSerialPort((update) => shellStore.update(update), portName);
       },
       initialLastSuccessfulPort,
-      // Bug 10A — the launch brings the saved strip back without a re-pair. One mount does it:
-      // the Devices page's used to try the same port at the same moment.
-      autoReconnectOnInit: ownsReconnects,
       connectionEvents: defaultConnectionEvents,
       firmwareProfileEvents: defaultFirmwareProfileEvents,
       listenSerialPortsChanged,
-      reconnectOnReplug: ownsReconnects,
       releaseOtherOutputs: releaseOthersInApp,
-      readSavedSerialPort: async () => savedSerialPort(await shellStore.load()),
     });
     controllerRef.current = controller;
     setState(controller.getState());
@@ -139,11 +113,8 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
       controller.dispose();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [initialStore, initialLastSuccessfulPort, ownsReconnects]);
+  }, [initialStore, initialLastSuccessfulPort]);
 
-  const refreshPorts = useCallback(async () => {
-    await controllerRef.current?.refreshPorts();
-  }, []);
   const selectPort = useCallback((portName: string | null) => {
     controllerRef.current?.selectPort(portName);
   }, []);
@@ -158,7 +129,6 @@ export function useDeviceConnection({ ownsReconnects = false }: UseDeviceConnect
   return {
     ...state,
     isConnected: Boolean(state.connectedPort),
-    refreshPorts,
     selectPort,
     connectSelectedPort,
     runHealthCheck,

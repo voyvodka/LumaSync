@@ -191,7 +191,11 @@ const checkedPairs = nullabilityPairs.filter(
   (p) => !(p.structName in NULLABILITY_EXCLUDED_PAIRS)
 );
 // Pinned so the harvest cannot narrow silently; the change that moves it says why.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 95;
+// 95 → 94: `HueSolidColorSnapshot` left with `lastSolidColor`.
+// 94 → 87: the zone commands left with their four requests, their result and `HueZone`, and
+// `HueChannelPlacement` is only ever read.
+// 87 → 88: `WledRestoreStatus`, the launch's bind of the saved WLED device.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 88;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

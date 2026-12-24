@@ -1,54 +1,29 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import type {
-  HueChannelPlacement,
-  HueZone,
-  HueZoneCommandResult,
-  RoomMapConfig,
-} from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
+
+import { HUE_AREA_CHANNEL_LIMIT } from "../../model/hueZoneRules";
+import type { RoomMapPatch } from "../roomMapReducer";
 import { useRoomMapHueZones } from "../useRoomMapHueZones";
-import { useRoomMapState } from "../useRoomMapState";
-import type * as roomMapApiModule from "../../roomMapApi";
+import { useRoomMapState, type ApplyOptions } from "../useRoomMapState";
 
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
+// The real rules and the real reducer; only the file behind them is a double.
 
-const mockCreate = vi.fn<typeof roomMapApiModule.createHueZone>();
-const mockUpdate = vi.fn<typeof roomMapApiModule.updateHueZone>();
-const mockDelete = vi.fn<typeof roomMapApiModule.deleteHueZone>();
-const mockAssign = vi.fn<typeof roomMapApiModule.assignChannelToHueZone>();
-
-vi.mock("../../roomMapApi", () => ({
-  createHueZone: (...args: Parameters<typeof mockCreate>) => mockCreate(...args),
-  updateHueZone: (...args: Parameters<typeof mockUpdate>) => mockUpdate(...args),
-  deleteHueZone: (...args: Parameters<typeof mockDelete>) => mockDelete(...args),
-  assignChannelToHueZone: (...args: Parameters<typeof mockAssign>) => mockAssign(...args),
-}));
-
-const SHELL = vi.hoisted(() => ({
-  lastHueAreaId: "area-1",
-  lastHueBridge: "192.168.1.2",
-  credentialStorageBackend: "keychain",
-}));
-const mockShellLoad = vi.hoisted(() => vi.fn());
+const HUE_AREA = "area-1";
+const stored = vi.hoisted(() => ({ roomMap: null as unknown }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
-    load: () => mockShellLoad(),
-    save: () => Promise.resolve(),
+    load: () => Promise.resolve({ roomMap: stored.roomMap }),
+    update: () => Promise.resolve({}),
   },
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const ZONE_A: HueZone = {
   id: "zone-a",
@@ -67,68 +42,41 @@ const ZONE_A: HueZone = {
 
 const CHANNEL_0: HueChannelPlacement = { channelIndex: 0, x: 0, y: 0, z: 0 };
 
-function applied(zones: HueZone[], channels: HueChannelPlacement[] = []): HueZoneCommandResult {
-  return { status: { code: "HUE_ZONE_UPDATED", message: "ok", details: null }, zones, channels };
-}
+const FULL: HueZone = {
+  ...ZONE_A,
+  id: "zone-full",
+  channelIndices: Array.from({ length: HUE_AREA_CHANNEL_LIMIT }, (_, i) => i + 20),
+};
 
-function refused(
-  code: HueZoneCommandResult["status"]["code"],
-  zones: HueZone[],
-  channels: HueChannelPlacement[] = [],
-): HueZoneCommandResult {
-  return { status: { code, message: "refused", details: null }, zones, channels };
-}
-
-function renderZones(config: Partial<RoomMapConfig> = {}) {
-  const apply = vi.fn();
-  const adopt = vi.fn();
-  const hook = renderHook(() =>
-    useRoomMapHueZones({
-      config: { ...DEFAULT_ROOM_MAP, zones: [ZONE_A], hueChannels: [CHANNEL_0], ...config },
-      apply,
-      adopt,
-      activeHueZoneId: null,
-      selectHueZone: vi.fn(),
-      hueAreaId: SHELL.lastHueAreaId,
-    }),
-  );
-  return { ...hook, apply, adopt };
-}
-
-/** The hook wired to the real reducer, for what only shows up in its state. */
-function renderZonesWithStore(stored: Partial<RoomMapConfig>) {
-  mockShellLoad.mockResolvedValue({
-    ...SHELL,
-    roomMap: { ...DEFAULT_ROOM_MAP, ...stored },
-  });
-  return renderHook(() => {
+async function renderZones(config: Partial<RoomMapConfig> = {}) {
+  stored.roomMap = { ...DEFAULT_ROOM_MAP, zones: [ZONE_A], hueChannels: [CHANNEL_0], ...config };
+  const applied = vi.fn<(patch: RoomMapPatch, options?: ApplyOptions) => void>();
+  const { result } = renderHook(() => {
     const store = useRoomMapState();
     const zones = useRoomMapHueZones({
       config: store.config,
-      apply: store.apply,
-      adopt: store.adopt,
+      apply: (patch, options) => {
+        applied(patch, options);
+        store.apply(patch, options);
+      },
       activeHueZoneId: store.activeHueZoneId,
       selectHueZone: store.selectHueZone,
-      hueAreaId: SHELL.lastHueAreaId,
+      hueAreaId: HUE_AREA,
     });
     return { store, zones };
   });
+  await waitFor(() => expect(result.current.store.loading).toBe(false));
+  const zoneNamed = (id: string) => result.current.store.config.zones.find((z) => z.id === id)!;
+  return { result, applied, zoneNamed };
 }
 
 beforeEach(() => {
-  for (const m of [mockCreate, mockUpdate, mockDelete, mockAssign]) m.mockReset();
-  mockShellLoad.mockReset();
-  mockShellLoad.mockResolvedValue(SHELL);
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
-// ---------------------------------------------------------------------------
-// The pre-image contract
-// ---------------------------------------------------------------------------
-
 describe("useRoomMapHueZones — a light let out of its zone", () => {
   // The zone moved since the light joined it: its absolute pair is where the light stood back then.
-  const moved = { ...ZONE_A, centerX: 0.5, centerY: -0.5 };
+  const moved = { ...ZONE_A, centerX: 0.5, centerY: -0.5, channelIndices: [0] };
   const bound: HueChannelPlacement = {
     ...CHANNEL_0,
     entertainmentAreaId: "area-1",
@@ -138,301 +86,236 @@ describe("useRoomMapHueZones — a light let out of its zone", () => {
     zoneRelativePosition: { x: 1, y: 0, z: 0 },
   };
 
-  it("stays where the zone had it when the zone is deleted, or it is taken out", () => {
-    mockDelete.mockResolvedValue(applied([], []));
-    mockAssign.mockResolvedValue(applied([moved], []));
-    for (const run of [
-      (r: ReturnType<typeof renderZones>["result"]) => r.current.handleDeleteHueZone("zone-a"),
-      (r: ReturnType<typeof renderZones>["result"]) => r.current.handleAssignChannelToZone(0, null),
-    ]) {
-      const { result, apply } = renderZones({ zones: [{ ...moved, channelIndices: [0] }], hueChannels: [bound] });
-      act(() => run(result));
-      const light = apply.mock.calls[0][0].hueChannels[0];
-      expect(light.zoneId).toBeUndefined();
-      expect(light.x).toBeCloseTo(0.8);
-      expect(light.y).toBeCloseTo(-0.5);
-      cleanup();
-    }
+  it.each(["the zone is deleted", "it is taken out"])("stays where the zone had it when %s", async (how) => {
+    const { result } = await renderZones({ zones: [moved], hueChannels: [bound] });
+
+    await act(async () => {
+      if (how === "it is taken out") result.current.zones.handleAssignChannelToZone(0, null);
+      else result.current.zones.handleDeleteHueZone("zone-a");
+    });
+
+    const light = result.current.store.config.hueChannels[0]!;
+    expect(light.zoneId).toBeUndefined();
+    expect(light.x).toBeCloseTo(0.8);
+    expect(light.y).toBeCloseTo(-0.5);
   });
 });
 
 describe("useRoomMapHueZones — a zone centre stepped by key", () => {
-  it("is one gesture for the run, and a drag's drop is its own step", () => {
-    mockUpdate.mockResolvedValue(applied([ZONE_A]));
-    const { result, apply } = renderZones();
-    act(() => result.current.handleHueZoneCenterChange("zone-a", 0.1, 0, true));
-    act(() => result.current.handleHueZoneCenterChange("zone-a", 0.2, 0, true));
-    act(() => result.current.handleHueZoneCenterChange("zone-a", 0.4, 0));
-    const [first, second, dropped] = apply.mock.calls.map((call) => call[1]);
+  it("is one gesture for the run, and a drag's drop is its own step", async () => {
+    const { result, applied } = await renderZones();
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.1, 0, true));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.2, 0, true));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", 0.4, 0));
+    const [first, second, dropped] = applied.mock.calls.map((call) => call[1]);
     expect(first?.gesture).toBeTruthy();
     expect(second?.gesture).toBe(first?.gesture);
     expect(dropped).toBeUndefined();
   });
 });
 
-describe("useRoomMapHueZones — pre-mutation payloads", () => {
-  it("sends the untouched zone list on update, not the optimistic one", async () => {
-    mockUpdate.mockResolvedValue(applied([ZONE_A]));
-    const { result } = renderZones();
+describe("useRoomMapHueZones — a light joining a zone", () => {
+  it("from a card, joins it where it stands, without moving to the centre", async () => {
+    const { result, zoneNamed } = await renderZones({ hueChannels: [{ ...CHANNEL_0, x: 0.15, y: -0.1875, z: 0.3 }] });
 
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 0.4 }));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
 
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
-    const payload = mockUpdate.mock.calls[0][0];
-    // The draft travels in `zone`; `existingZones` must still hold the old value,
-    // or a refusal echoes back the state it just refused.
-    expect(payload.zone.scaleX).toBe(0.4);
-    expect(payload.existingZones).toEqual([ZONE_A]);
+    expect(result.current.store.config.hueChannels[0]!.zoneRelativePosition).toEqual({ x: 0.5, y: -0.5, z: 0.5 });
+    expect(zoneNamed("zone-a").channelIndices).toEqual([0]);
   });
 
-  it("sends the untouched lists on assign, which is what re-arms the channel cap", async () => {
-    mockAssign.mockResolvedValue(applied([ZONE_A], [CHANNEL_0]));
-    const { result } = renderZones();
+  it("dropped in, joins it where it was put down, and keeps what the drop changed", async () => {
+    const { result } = await renderZones();
+    const channel = { ...CHANNEL_0, zOrigin: "user" as const };
 
-    act(() => result.current.handleAssignChannelToZone(0, "zone-a"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a", { channel, at: { x: 0.5, y: -0.25, z: 0.1 } }));
 
-    await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(1));
-    const payload = mockAssign.mock.calls[0][0];
-    // With the optimistic list the backend saw the channel already present,
-    // so `already_in_zone` was always true and the cap check never ran.
-    expect(payload.existingZones?.[0]?.channelIndices).toEqual([]);
-    expect(payload.channels?.[0]?.zoneId).toBeUndefined();
-  });
-});
-
-describe("useRoomMapHueZones — a light joining a zone from a card", () => {
-  it("joins it where it stands, without moving it to the centre", async () => {
-    mockAssign.mockResolvedValue(applied([ZONE_A], [CHANNEL_0]));
-    const { result, apply } = renderZones({ hueChannels: [{ ...CHANNEL_0, x: 0.15, y: -0.1875, z: 0.3 }] });
-
-    act(() => result.current.handleAssignChannelToZone(0, "zone-a"));
-
-    expect(apply.mock.calls[0][0].hueChannels[0].zoneRelativePosition).toEqual({ x: 0.5, y: -0.5, z: 0.5 });
-    await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(1));
-    expect(mockAssign.mock.calls[0][0].zoneRelativePosition).toEqual({ x: 0.5, y: -0.5, z: 0.5 });
-  });
-});
-
-describe("useRoomMapHueZones — a light dropped into a zone", () => {
-  it("joins it where it was put down, sending that spot, and keeps what the drop changed", async () => {
-    mockAssign.mockResolvedValue(applied([ZONE_A], [CHANNEL_0]));
-    const { result, apply } = renderZones();
-    const dropped = { ...CHANNEL_0, zOrigin: "user" as const };
-
-    act(() => result.current.handleAssignChannelToZone(0, "zone-a", { channel: dropped, at: { x: 0.5, y: -0.25, z: 0.1 } }));
-
-    const written = apply.mock.calls[0][0];
-    expect(written.hueChannels[0]).toMatchObject({ zoneId: "zone-a", zOrigin: "user", zoneRelativePosition: { x: 0.5, y: -0.25, z: 0.1 } });
-    await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(1));
-    expect(mockAssign.mock.calls[0][0].zoneRelativePosition).toEqual({ x: 0.5, y: -0.25, z: 0.1 });
+    expect(result.current.store.config.hueChannels[0]).toMatchObject({
+      zoneId: "zone-a",
+      zOrigin: "user",
+      zoneRelativePosition: { x: 0.5, y: -0.25, z: 0.1 },
+    });
   });
 });
 
 // Channel 0 of another area is a different light; the index alone matched it.
 describe("useRoomMapHueZones — assignment stays inside the viewed area", () => {
-  it("binds the viewed area's channel and leaves the other area's channel and zones alone", async () => {
-    mockAssign.mockResolvedValue(applied([ZONE_A]));
+  const ownChannel: HueChannelPlacement = { ...CHANNEL_0, entertainmentAreaId: "area-1" };
+
+  it("leaves the same index in another area bound", async () => {
     const otherZone: HueZone = { ...ZONE_A, id: "zone-b", entertainmentAreaId: "area-2", channelIndices: [0] };
     const otherChannel: HueChannelPlacement = {
-      channelIndex: 0,
+      ...CHANNEL_0,
       x: 0.9,
-      y: 0.9,
-      z: 0,
       entertainmentAreaId: "area-2",
       zoneId: "zone-b",
       zoneRelativePosition: { x: 0.5, y: 0.5, z: 0 },
     };
-    const ownChannel: HueChannelPlacement = { ...CHANNEL_0, entertainmentAreaId: "area-1" };
-    const { result, apply } = renderZones({
+    const { result, zoneNamed } = await renderZones({
       zones: [otherZone, ZONE_A],
       hueChannels: [otherChannel, ownChannel],
     });
 
-    act(() => result.current.handleAssignChannelToZone(0, "zone-a"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-a"));
 
-    const written = apply.mock.calls[0][0];
-    expect(written.hueChannels[0]).toEqual(otherChannel);
-    expect(written.hueChannels[1]).toMatchObject({ entertainmentAreaId: "area-1", zoneId: "zone-a" });
-    expect(written.zones[0].channelIndices).toEqual([0]);
-    expect(written.zones[1].channelIndices).toEqual([0]);
+    const { hueChannels } = result.current.store.config;
+    expect(hueChannels[0]).toEqual(otherChannel);
+    expect(hueChannels[1]).toMatchObject({ entertainmentAreaId: "area-1", zoneId: "zone-a" });
+    expect(zoneNamed("zone-b").channelIndices).toEqual([0]);
+    expect(zoneNamed("zone-a").channelIndices).toEqual([0]);
   });
 
-  // The light would name the zone while the zone's list, synced per area, never took the light.
-  it("refuses to put the viewed area's light in another area's zone", () => {
+  // It was ignored without a word.
+  it("says why the viewed area's light cannot join another area's zone", async () => {
     const otherZone: HueZone = { ...ZONE_A, id: "zone-b", entertainmentAreaId: "area-2" };
-    const ownChannel: HueChannelPlacement = { ...CHANNEL_0, entertainmentAreaId: "area-1" };
-    const { result, apply } = renderZones({ zones: [ZONE_A, otherZone], hueChannels: [ownChannel] });
+    const { result } = await renderZones({ zones: [ZONE_A, otherZone], hueChannels: [ownChannel] });
 
-    act(() => result.current.handleAssignChannelToZone(0, "zone-b"));
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-b"));
 
-    expect(apply).not.toHaveBeenCalled();
-    expect(mockAssign).not.toHaveBeenCalled();
+    expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_CHANNEL_NOT_IN_AREA");
+    expect(result.current.store.config.hueChannels).toEqual([ownChannel]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Refusals
-// ---------------------------------------------------------------------------
+describe("useRoomMapHueZones — a refused edit", () => {
+  it("leaves the map, the selection and undo untouched", async () => {
+    const { result, applied } = await renderZones({ zones: [ZONE_A, FULL] });
+    await act(async () => result.current.zones.handleRenameHueZone("zone-a", "Desk"));
+    await act(async () => result.current.store.selectHueZone("zone-a"));
+    applied.mockClear();
+    const before = result.current.store.config;
 
-describe("useRoomMapHueZones — a refusal is a resolved promise", () => {
-  it("restores the backend pre-image and records the code when an update is refused", async () => {
-    mockUpdate.mockResolvedValue(refused("HUE_ZONE_OVERSIZED", [ZONE_A]));
-    const { result, apply, adopt } = renderZones();
+    await act(async () => result.current.zones.handleAssignChannelToZone(0, "zone-full"));
 
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
+    expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_LIMIT_REACHED");
+    expect(applied).not.toHaveBeenCalled();
+    expect(result.current.store.config).toBe(before);
+    expect(result.current.store.activeHueZoneId).toBe("zone-a");
 
-    await waitFor(() => expect(result.current.hueZoneRejection).toBe("HUE_ZONE_OVERSIZED"));
-    // The optimistic edit is the user's; the reconciliation is not.
-    expect(apply).toHaveBeenCalledTimes(1);
-    // Made a cube on the way, capped at the ceiling's 2.5 m.
-    expect(apply.mock.calls[0][0].zones[0]).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
-    expect(adopt).toHaveBeenCalledTimes(1);
-    expect(adopt.mock.calls[0][0]).toEqual({ zones: [ZONE_A] });
-  });
-
-  it("leaves state alone and reports nothing when the mutation is applied", async () => {
-    mockUpdate.mockResolvedValue(applied([{ ...ZONE_A, scaleX: 0.4 }]));
-    const { result, apply, adopt } = renderZones();
-
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 0.4 }));
-
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
-    expect(result.current.hueZoneRejection).toBeNull();
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(adopt).not.toHaveBeenCalled();
-  });
-
-  it("restores channels too when an assign is refused", async () => {
-    mockAssign.mockResolvedValue(refused("HUE_ZONE_LIMIT_REACHED", [ZONE_A], [CHANNEL_0]));
-    const { result, adopt } = renderZones();
-
-    act(() => result.current.handleAssignChannelToZone(0, "zone-a"));
-
-    await waitFor(() => expect(result.current.hueZoneRejection).toBe("HUE_ZONE_LIMIT_REACHED"));
-    expect(adopt.mock.calls[0][0]).toEqual({ zones: [ZONE_A], hueChannels: [CHANNEL_0] });
-  });
-
-  it("does not write back the empty channel list a zone-only command returns", async () => {
-    mockUpdate.mockResolvedValue(refused("HUE_ZONE_OVERSIZED", [ZONE_A], []));
-    const { result, adopt } = renderZones();
-
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
-
-    await waitFor(() => expect(adopt).toHaveBeenCalledTimes(1));
-    // `update_hue_zone` always returns `channels: []`; writing that back would
-    // erase every placement on the map.
-    expect(adopt.mock.calls[0][0]).not.toHaveProperty("hueChannels");
-  });
-
-  it("drops the selection when the zone that was just created is refused", async () => {
-    mockCreate.mockResolvedValue(refused("HUE_ZONE_OVERSIZED", []));
-    const { result } = renderZonesWithStore({});
-
-    await waitFor(() => expect(result.current.store.loading).toBe(false));
-    act(() => result.current.zones.handleAddHueZone());
-    expect(result.current.store.activeHueZoneId).not.toBeNull();
-
-    await waitFor(() => expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_OVERSIZED"));
-    expect(result.current.store.activeHueZoneId).toBeNull();
-  });
-
-  // As an undo step the reconciliation handed Cmd+Z the very state the backend
-  // refused; undo now goes back past the edit instead.
-  it("keeps a refusal out of undo history", async () => {
-    mockUpdate.mockResolvedValue(refused("HUE_ZONE_OVERSIZED", [ZONE_A]));
-    const { result } = renderZonesWithStore({ zones: [ZONE_A] });
-    await waitFor(() => expect(result.current.store.loading).toBe(false));
-
-    act(() => result.current.zones.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
-    await waitFor(() => expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_OVERSIZED"));
-    expect(result.current.store.config.zones).toEqual([ZONE_A]);
-
-    // Undo saves, and the save settles after the call returns.
+    // One undo goes back past the rename, not to a state the refusal left.
     await act(async () => result.current.store.undo());
-    expect(result.current.store.config.zones).toEqual([ZONE_A]);
+    expect(result.current.store.config.zones[0]!.name).toBe("Sofa");
     expect(result.current.store.canUndo).toBe(false);
   });
 
-  it("clears the rejection on dismiss", async () => {
-    mockUpdate.mockResolvedValue(refused("HUE_ZONE_NOT_FOUND", [ZONE_A]));
-    const { result } = renderZones();
+  it("is said until dismissed", async () => {
+    const { result } = await renderZones();
+    await act(async () => result.current.zones.handleDeleteHueZone("gone"));
+    expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_NOT_FOUND");
 
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
-    await waitFor(() => expect(result.current.hueZoneRejection).toBe("HUE_ZONE_NOT_FOUND"));
-
-    act(() => result.current.dismissHueZoneRejection());
-    expect(result.current.hueZoneRejection).toBeNull();
+    await act(async () => result.current.zones.dismissHueZoneRejection());
+    expect(result.current.zones.hueZoneRejection).toBeNull();
   });
 
-  it("still reports a transport rejection without touching config", async () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    mockUpdate.mockRejectedValue(new Error("ipc down"));
-    const { result, apply, adopt } = renderZones();
+  // The map changed under the edit between the press and the write.
+  it("is said, and writes nothing, when only the state it lands on refuses it", async () => {
+    const { result } = await renderZones();
+    await act(async () => {
+      result.current.store.apply({ zones: [] });
+      result.current.zones.handleRenameHueZone("zone-a", "Desk");
+    });
+    expect(result.current.store.config.zones).toEqual([]);
+    expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_NOT_FOUND");
+  });
+});
 
-    act(() => result.current.handleHueZoneUpdate("zone-a", { scaleX: 0.4 }));
+describe("useRoomMapHueZones — two edits in one tick", () => {
+  // Each wrote the list it had been rendered with, so the second dropped the first.
+  it("both land", async () => {
+    const { result, zoneNamed } = await renderZones();
+    await act(async () => {
+      result.current.zones.handleRenameHueZone("zone-a", "Desk");
+      result.current.zones.handleAssignChannelToZone(0, "zone-a");
+      result.current.zones.handleAddHueZone();
+    });
+    expect(zoneNamed("zone-a")).toMatchObject({ name: "Desk", channelIndices: [0] });
+    expect(result.current.store.config.zones).toHaveLength(2);
+  });
 
-    await waitFor(() => expect(err).toHaveBeenCalled());
-    expect(result.current.hueZoneRejection).toBeNull();
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(adopt).not.toHaveBeenCalled();
+  it("lands on an edit made elsewhere in the same tick", async () => {
+    const { result, zoneNamed } = await renderZones();
+    await act(async () => {
+      result.current.store.apply((c) => ({ zones: c.zones.map((z) => ({ ...z, borderColor: "#fff" })) }));
+      result.current.zones.handleRenameHueZone("zone-a", "Desk");
+    });
+    expect(zoneNamed("zone-a")).toMatchObject({ name: "Desk", borderColor: "#fff" });
+  });
+
+  it("refuses the second when the first took the last place", async () => {
+    const almost = { ...FULL, channelIndices: FULL.channelIndices.slice(1) };
+    const { result, zoneNamed } = await renderZones({
+      zones: [almost],
+      hueChannels: [CHANNEL_0, { ...CHANNEL_0, channelIndex: 1 }],
+    });
+    await act(async () => {
+      result.current.zones.handleAssignChannelToZone(0, "zone-full");
+      result.current.zones.handleAssignChannelToZone(1, "zone-full");
+    });
+    expect(zoneNamed("zone-full").channelIndices).toHaveLength(HUE_AREA_CHANNEL_LIMIT);
+    expect(result.current.store.config.hueChannels[1]!.zoneId).toBeUndefined();
+    expect(result.current.zones.hueZoneRejection).toBe("HUE_ZONE_LIMIT_REACHED");
   });
 });
 
 describe("useRoomMapHueZones — drawn and resized zones", () => {
-  it("makes a drawn zone a cube where it was drawn, at mid-height", async () => {
-    mockCreate.mockResolvedValue(applied([]));
-    const { result, apply } = renderZones();
+  const added = (config: RoomMapConfig) => config.zones[config.zones.length - 1]!;
 
-    act(() => result.current.handleAddHueZone({ centerX: 0.4, centerY: -0.2, edge: 1.5 }));
+  it("makes a drawn zone a cube where it was drawn, at mid-height, and selects it", async () => {
+    const { result } = await renderZones();
 
-    const zone = mockCreate.mock.calls[0]![0].zone;
+    await act(async () => result.current.zones.handleAddHueZone({ centerX: 0.4, centerY: -0.2, edge: 1.5 }));
+
+    const zone = added(result.current.store.config);
     expect(zone).toMatchObject({ centerX: 0.4, centerY: -0.2, centerZ: 0, scaleX: 0.3, scaleY: 0.375, scaleZ: 0.6 });
-    expect(apply).toHaveBeenCalledWith({ zones: [ZONE_A, zone] });
+    expect(result.current.store.config.zones).toHaveLength(2);
+    // The plan runs more than once; the id must not.
+    expect(result.current.store.activeHueZoneId).toBe(zone.id);
+    expect(result.current.zones.activeHueZone).toEqual(zone);
   });
 
   it("adds half the tallest cube at the room's middle by default, and keeps a drawn one inside the room", async () => {
-    mockCreate.mockResolvedValue(applied([]));
-    const { result } = renderZones();
+    const { result } = await renderZones();
 
-    act(() => result.current.handleAddHueZone());
-    act(() => result.current.handleAddHueZone({ centerX: 0.9, centerY: 0, edge: 1.5 }));
-
+    await act(async () => result.current.zones.handleAddHueZone());
     // 1.25 m, half the room's height.
-    expect(mockCreate.mock.calls[0]![0].zone).toMatchObject({ centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 });
-    expect(mockCreate.mock.calls[1]![0].zone.centerX).toBeCloseTo(0.7);
+    expect(added(result.current.store.config)).toMatchObject({ centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 });
+
+    await act(async () => result.current.zones.handleAddHueZone({ centerX: 0.9, centerY: 0, edge: 1.5 }));
+    expect(added(result.current.store.config).centerX).toBeCloseTo(0.7);
+  });
+
+  it("makes a size past the ceiling the largest cube the room holds", async () => {
+    const { result, zoneNamed } = await renderZones();
+    await act(async () => result.current.zones.handleHueZoneUpdate("zone-a", { scaleX: 2 }));
+    expect(zoneNamed("zone-a")).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
+    expect(result.current.zones.hueZoneRejection).toBeNull();
   });
 
   it("moves a zone up and down, its cube kept under the ceiling", async () => {
-    mockUpdate.mockResolvedValue(applied([ZONE_A]));
-    const { result } = renderZonesWithStore({ zones: [ZONE_A] });
-    await waitFor(() => expect(result.current.store.loading).toBe(false));
+    const { result, zoneNamed } = await renderZones();
 
-    act(() => result.current.zones.handleHueZoneCenterChange("zone-a", ZONE_A.centerX, ZONE_A.centerY, false, 2));
+    await act(async () => result.current.zones.handleHueZoneCenterChange("zone-a", ZONE_A.centerX, ZONE_A.centerY, false, 2));
 
-    const zone = result.current.store.config.zones[0]!;
+    const zone = zoneNamed("zone-a");
     expect(zone.centerZ).toBeCloseTo(1 - zone.scaleZ);
   });
 
   it("resizes from the bottom, its top coming down to it", async () => {
-    mockUpdate.mockResolvedValue(applied([ZONE_A]));
-    const { result } = renderZonesWithStore({ zones: [{ ...ZONE_A, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 }] });
-    await waitFor(() => expect(result.current.store.loading).toBe(false));
+    const { result, zoneNamed } = await renderZones({ zones: [{ ...ZONE_A, scaleX: 0.25, scaleY: 0.3125, scaleZ: 0.5 }] });
 
     // From 1.25 m to 0.75 m, its bottom kept at -0.5.
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0, centerY: 0, edge: 0.75 }));
-    expect(result.current.store.config.zones[0]!.centerZ).toBeCloseTo(-0.2);
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0, centerY: 0, edge: 0.75 }));
+    expect(zoneNamed("zone-a").centerZ).toBeCloseTo(-0.2);
   });
 
   it("writes each resize as its own undo step", async () => {
-    mockUpdate.mockResolvedValue(applied([ZONE_A]));
-    const { result } = renderZonesWithStore({ zones: [ZONE_A] });
-    await waitFor(() => expect(result.current.store.loading).toBe(false));
+    const { result, zoneNamed } = await renderZones();
 
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.1, centerY: 0, edge: 2 }));
-    act(() => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.2, centerY: 0, edge: 2.5 }));
-    expect(result.current.store.config.zones[0]).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.1, centerY: 0, edge: 2 }));
+    await act(async () => result.current.zones.handleHueZoneResize("zone-a", { centerX: 0.2, centerY: 0, edge: 2.5 }));
+    expect(zoneNamed("zone-a")).toMatchObject({ scaleX: 0.5, scaleY: 0.625, scaleZ: 1 });
 
     await act(async () => result.current.store.undo());
-    expect(result.current.store.config.zones[0]!.scaleX).toBe(0.4);
+    expect(zoneNamed("zone-a").scaleX).toBe(0.4);
   });
 });

@@ -47,9 +47,7 @@ export const DEVICE_STATUS = {
   CONNECTING: "connecting",
   CONNECTED: "connected",
   DISCONNECTED: "disconnected",
-  RECONNECTING: "reconnecting",
   HEALTH_CHECKING: "health_checking",
-  MANUAL_REQUIRED: "manual_required",
   ERROR: "error",
 } as const;
 
@@ -102,6 +100,7 @@ export const SERIAL_CONNECT_STATUS = {
   /** Typically a udev/dialout permission gap on Linux, not a user denial. */
   PERMISSION_DENIED: "CONNECT_PERMISSION_DENIED",
   TIMEOUT: "CONNECT_TIMEOUT",
+  /** The port is listed and did not open, most often because another program holds it. */
   IO_ERROR: "CONNECT_IO_ERROR",
   /** The OS refuses the port's setup until the cable is re-plugged (macOS CH340 driver, after a
    * force-quit mid-stream or rapid open/close). Never retried: that re-triggers it. */
@@ -145,7 +144,6 @@ export type SerialCommandStatus = CommandStatusOf<SerialCommandStatusCode>;
 /** In-flight device operation kind, used to gate concurrent UI actions. */
 export const DEVICE_OPERATION = {
   IDLE: "idle",
-  RECOVERY: "recovery",
   MANUAL_CONNECT: "manual_connect",
   HEALTH_CHECK: "health_check",
 } as const;
@@ -357,6 +355,8 @@ export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
  * - `SERIAL_HEALTH_HANDSHAKE_TIMEOUT` — no reply within the handshake
  *   window; usually a wrong baud rate or a port that is not a LumaSync
  *   controller at all.
+ * - `SERIAL_HEALTH_IO_ERROR` — the port failed during the handshake, as when the
+ *   strip is pulled out; `details` carries the port's own error.
  * - `SERIAL_HEALTH_VERSION_MISMATCH` — a warning, not a failure: the
  *   HANDSHAKE step passes with this code when the PONG's version is outside
  *   the host's window (`MIN_FW_VERSION`..`MAX_FW_MAJOR`, `device_handshake.rs`).
@@ -373,6 +373,7 @@ export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
 export const SERIAL_HEALTH_CODES = {
   OK: "SERIAL_HEALTH_OK",
   HANDSHAKE_TIMEOUT: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
+  IO_ERROR: "SERIAL_HEALTH_IO_ERROR",
   VERSION_MISMATCH: "SERIAL_HEALTH_VERSION_MISMATCH",
   FIRMWARE_MISMATCH: "SERIAL_HEALTH_FIRMWARE_MISMATCH",
   PROTOCOL_ERROR: "SERIAL_HEALTH_PROTOCOL_ERROR",
@@ -479,6 +480,17 @@ export interface LocalOutputsSnapshot {
   /** The output the "usb" channel drives, `null` when none. Rust's rule, named here so no reader
    * repeats it. */
   driven: DrivenOutputRef | null;
+  /** The saved WLED device the launch is binding, or could not. `null` once a device is bound, and
+   *  with none saved. */
+  wledRestore: WledRestoreStatus | null;
+}
+
+/** Rust binds the saved WLED device at launch (`local_reconnect.rs`), and keeps asking a silent one
+ * for half a minute. */
+export interface WledRestoreStatus {
+  ip: string;
+  /** `null` while it is still trying; then what the last try was refused with. */
+  status: WledCommandStatus | null;
 }
 
 /** Which output {@link LocalOutputsSnapshot.driven} names. */
@@ -516,7 +528,8 @@ export interface HealthStepResult {
 /**
  * `run_serial_health_check`. The three handshake fields are `null` unless the
  * HANDSHAKE step completed with `SERIAL_HEALTH_OK` — not run yet,
- * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy
+ * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_IO_ERROR`,
+ * `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy
  * firmware with no profile byte all leave them `null`.
  */
 export interface HealthCheckResult {
@@ -564,14 +577,6 @@ export const WLED_PROTOCOL = {
 } as const;
 
 export type WledProtocol = (typeof WLED_PROTOCOL)[keyof typeof WLED_PROTOCOL];
-
-/** Coerce a persisted protocol to a value the union still admits. `"warls"`
- * predates its removal; it maps to `drgb`, the same realtime UDP transport on
- * the same port. Anything else falls back to the DDP default. */
-export function normalizeWledProtocol(value: unknown): WledProtocol {
-  if (value === WLED_PROTOCOL.DRGB || value === "warls") return WLED_PROTOCOL.DRGB;
-  return WLED_PROTOCOL.DDP;
-}
 
 /**
  * Persisted configuration for a WLED UDP sink.

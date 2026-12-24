@@ -7,6 +7,7 @@ import { getStartupEnabled, setStartup } from "@/features/tray/trayController";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
 import { Toggle, togglePillClass } from "@/shared/ui/Toggle/Toggle";
 import { cx } from "@/shared/lib/cx";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote, rowStyles, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
 type StartupError = "read" | "write";
@@ -98,11 +99,13 @@ export function LaunchAtLoginRow() {
         )
       }
     >
-      {error !== null && (
-        <RowNote tone="error" testId="startup-error">
-          {error === "read" ? t("settings:startupTray.readError") : t("settings:startupTray.writeError")}
-        </RowNote>
-      )}
+      <Reveal open={error !== null}>
+        {error !== null ? (
+          <RowNote tone="error" testId="startup-error">
+            {error === "read" ? t("settings:startupTray.readError") : t("settings:startupTray.writeError")}
+          </RowNote>
+        ) : null}
+      </Reveal>
     </SettingRow>
   );
 }

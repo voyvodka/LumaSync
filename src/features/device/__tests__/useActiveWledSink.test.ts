@@ -5,9 +5,14 @@ import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
 
 const loadMock = vi.fn<typeof shellStoreType.load>();
+const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: () => loadMock(),
+    onSaved: (listener: (saved: Record<string, unknown>) => void) => {
+      savedListeners.add(listener);
+      return () => savedListeners.delete(listener);
+    },
     save: vi.fn<typeof shellStoreType.save>(),
     update: vi.fn<typeof shellStoreType.update>().mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.update>>),
   },
@@ -15,23 +20,17 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 import { createLocalOutputs } from "../state/localOutputsStore";
 import { useActiveWledSink } from "../useWledSink";
-import { createWledSinkEventBus } from "../wledSinkEvents";
-import type { WledRestoreOutcome } from "../wledSinkRestore";
 
 function registry(snapshot: LocalOutputsSnapshot) {
   const read = vi.fn<() => Promise<LocalOutputsSnapshot>>(async () => snapshot);
   return { read, outputs: createLocalOutputs({ read, listen: async () => () => {} }) };
 }
 
-const RESTORED: WledRestoreOutcome = {
-  kind: "restored",
-  sink: { ip: "192.168.1.42", port: 4048, ledCount: 60, protocol: "ddp" },
-};
-
 const wledBound: LocalOutputsSnapshot = {
   revision: 1,
   outputs: [{ kind: "wled", ip: "192.168.1.42", ledCount: 60, connected: true, reachable: true }],
   driven: { kind: "wled", ip: "192.168.1.42" },
+wledRestore: null,
 };
 
 describe("useActiveWledSink", () => {
@@ -60,7 +59,7 @@ describe("useActiveWledSink", () => {
     await waitFor(() => expect(result.current.activeWledIp).toBe("192.168.1.42"));
 
     act(() => {
-      outputs.ingest({ revision: 2, outputs: [], driven: null });
+      outputs.ingest({ revision: 2, outputs: [], driven: null, wledRestore: null });
     });
     expect(result.current.activeWledIp).toBeNull();
   });
@@ -83,29 +82,79 @@ describe("useActiveWledSink", () => {
     expect(updateShellState.mock.invocationCallOrder[0]).toBeLessThan(releaseOthers.mock.invocationCallOrder[0]!);
   });
 
-  // The launch's restore binds the same device; counting it would add `usb` on every launch.
-  it("reports the user's connect as a choice, and the launch's restore not", async () => {
+  // Rust's launch binds the same device; counting it would add `usb` on every launch.
+  it("reports the user's connect as a choice, and the launch's bind not", async () => {
     loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
-    const { outputs } = registry(wledBound);
-    const bus = createWledSinkEventBus();
+    const { outputs } = registry({ revision: 0, outputs: [], driven: null, wledRestore: { ip: "192.168.1.42", status: null } });
     const onUserConnected = vi.fn<() => void>();
     const { result } = renderHook(() =>
       useActiveWledSink({
         localOutputs: outputs,
-        wledSinkEvents: bus,
         releaseOthers: async () => {},
         updateShellState: async () => ({}) as Awaited<ReturnType<typeof shellStoreType.update>>,
         onUserConnected,
       }),
     );
 
-    act(() => bus.publish(RESTORED));
-    await waitFor(() => expect(result.current.restoreOutcome.kind).toBe("restored"));
+    await waitFor(() => expect(result.current.restore).toEqual({ ip: "192.168.1.42", status: null }));
+
+    act(() => void outputs.ingest(wledBound));
+    expect(result.current.activeWledIp).toBe("192.168.1.42");
+    expect(result.current.restore).toBeNull();
     expect(onUserConnected).not.toHaveBeenCalled();
 
     await act(async () => {
       await result.current.markConnected({ ip: "192.168.1.42", mac: null, ledCount: 60, name: null, version: null });
     });
     expect(onUserConnected).toHaveBeenCalledTimes(1);
+  });
+
+  // Rust drops the device on a forget and heals its LED count at launch; App shows what is saved.
+  it("follows a saved device that another writer changes", async () => {
+    loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
+    const { outputs } = registry(wledBound);
+    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.savedSink).toBeNull();
+    const sink = { ip: "192.168.1.42", port: 4048, ledCount: 60, protocol: "ddp" };
+
+    act(() => {
+      for (const listener of savedListeners) {
+        listener({ ledStrips: [{ id: "s1", enabled: true, hardware: {}, transport: { kind: "wled", sink } }] });
+      }
+    });
+
+    expect(result.current.savedSink).toEqual(sink);
+  });
+
+  // The listener hears only the keys a save wrote; most saves say nothing about the strips.
+  it("keeps the saved device through a save that is not about the strips", async () => {
+    const sink = { ip: "192.168.1.42", port: 4048, ledCount: 60, protocol: "ddp" as const };
+    loadMock.mockResolvedValue({
+      ledStrips: [{ id: "s1", enabled: true, hardware: {}, transport: { kind: "wled", sink } }],
+    } as Awaited<ReturnType<typeof shellStoreType.load>>);
+    const { outputs } = registry({ revision: 1, outputs: [], driven: null, wledRestore: null });
+    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
+    await waitFor(() => expect(result.current.savedSink).toEqual(sink));
+
+    act(() => {
+      for (const listener of savedListeners) listener({ lastSection: "devices" });
+    });
+
+    expect(result.current.savedSink).toEqual(sink);
+  });
+
+  it("follows a file not yet migrated, whose device Rust writes under its old key", async () => {
+    loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
+    const { outputs } = registry(wledBound);
+    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const sink = { ip: "192.168.1.42", port: 4048, ledCount: 48, protocol: "ddp" };
+
+    act(() => {
+      for (const listener of savedListeners) listener({ lastWledSink: sink });
+    });
+
+    expect(result.current.savedSink).toEqual(sink);
   });
 });

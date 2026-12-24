@@ -14,7 +14,7 @@ import { StripFlash } from "../StripFlash";
 function deps() {
   return {
     start: vi.fn<FlashDeps["start"]>(async () => ({ active: true, previewOnly: false }) as never),
-    stop: vi.fn<FlashDeps["stop"]>(async () => ({}) as never),
+    stop: vi.fn<FlashDeps["stop"]>(async () => ({ status: { code: "LED_TEST_PATTERN_STOPPED" } }) as never),
     wait: async () => {},
   } satisfies FlashDeps;
 }

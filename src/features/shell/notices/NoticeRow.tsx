@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconChevronDown, IconClose } from "@/shared/ui/icons";
@@ -20,12 +20,16 @@ interface NoticeRowProps {
   /** Expanded, the sentence wraps; otherwise it stays on one line and ends in an ellipsis. */
   wrapped: boolean;
   showSecondary: boolean;
+  /** It took another notice's place on the line, and comes in so the change is seen. */
+  replaced?: boolean;
   /**
    * A named dismiss (`dismissLabel`) may be spelled out as text. Full mode
    * only: at 320 px even the expanded strip squeezed the sentence into a
    * column one word wide, so compact keeps the × with the name as its label.
    */
   labelDismiss?: boolean;
+  /** Compact: an expanded notice with two actions puts them under its sentence, for the same width. */
+  stackActions?: boolean;
   onDismiss: (entry: QueuedNotice) => void;
   toggle?: NoticeRowToggle;
   messageRef?: Ref<HTMLParagraphElement>;
@@ -33,13 +37,24 @@ interface NoticeRowProps {
   overflowing?: boolean;
 }
 
-function ActionLink({ action, secondary = false }: { action: NoticeAction; secondary?: boolean }) {
+function ActionLink({
+  action,
+  secondary = false,
+  onAnswered,
+}: {
+  action: NoticeAction;
+  secondary?: boolean;
+  onAnswered: () => void;
+}) {
   return (
     <button
       type="button"
       className={secondary ? `${styles.action} ${styles.secondary}` : styles.action}
       data-secondary={secondary || undefined}
-      onClick={action.onClick}
+      onClick={() => {
+        action.onClick();
+        if (action.dismisses) onAnswered();
+      }}
       disabled={action.pending}
       aria-busy={action.pending || undefined}
       data-testid={action.testId}
@@ -59,7 +74,9 @@ export function NoticeRow({
   entry,
   wrapped,
   showSecondary,
+  replaced = false,
   labelDismiss = false,
+  stackActions = false,
   onDismiss,
   toggle,
   messageRef,
@@ -67,6 +84,8 @@ export function NoticeRow({
 }: NoticeRowProps) {
   const { t } = useTranslation();
   const { notice } = entry;
+  // Read as the row mounts and dropped once played: an action mounted again, as the row collapses, would play it anew.
+  const [arriving, setArriving] = useState(replaced);
   const toggleLabel = toggle
     ? toggle.expanded
       ? t("shell:notices.showLess")
@@ -75,12 +94,25 @@ export function NoticeRow({
         : t("shell:notices.showDetails")
     : "";
 
+  const secondary = showSecondary ? notice.secondaryAction : undefined;
+  const stacked = stackActions && wrapped && secondary !== undefined;
+  const actions = (
+    <>
+      {notice.action && <ActionLink action={notice.action} onAnswered={() => onDismiss(entry)} />}
+      {secondary && <ActionLink action={secondary} secondary onAnswered={() => onDismiss(entry)} />}
+    </>
+  );
+
   return (
     <div
-      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped].filter(Boolean).join(" ")}
+      className={[styles.notice, styles[notice.severity], wrapped && styles.wrapped, stacked && styles.stacked]
+        .filter(Boolean)
+        .join(" ")}
       data-testid={notice.testId}
       data-notice-id={notice.id}
       data-wrapped={wrapped || undefined}
+      data-replaced={arriving || undefined}
+      onAnimationEnd={arriving ? () => setArriving(false) : undefined}
       data-kind={notice.kind}
       {...notice.data}
     >
@@ -95,8 +127,7 @@ export function NoticeRow({
         {notice.step && <span className={styles.step}>{notice.step}</span>}
         {notice.message}
       </p>
-      {notice.action && <ActionLink action={notice.action} />}
-      {showSecondary && notice.secondaryAction && <ActionLink action={notice.secondaryAction} secondary />}
+      {!stacked && actions}
       {notice.dismissible &&
         (notice.dismissLabel && labelDismiss ? (
           <button
@@ -137,6 +168,7 @@ export function NoticeRow({
           )}
         </button>
       )}
+      {stacked && <div className={styles.actions}>{actions}</div>}
     </div>
   );
 }

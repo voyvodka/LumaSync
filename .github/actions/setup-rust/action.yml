@@ -1,0 +1,52 @@
+name: Set up Rust
+description: The pinned Rust toolchain, the newest Xcode on macOS and the Rust build cache. Needs a checkout first.
+
+inputs:
+  shared-key:
+    description: Which Rust build cache the job reads and writes.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # rust-toolchain.toml pins the version and its components. rust-cache keys on
+    # every toolchain rustup lists, so the image's own floating `stable` has to
+    # go: with it, each upstream Rust release made every build cache unreachable.
+    - name: Install the pinned Rust toolchain, and only that
+      shell: bash
+      run: |
+        rustup toolchain install
+        pinned=$(rustup show active-toolchain | awk '{print $1}')
+        rustup default "$pinned"
+        for toolchain in $(rustup toolchain list --quiet | tr -d '\r'); do
+          [ "$toolchain" = "$pinned" ] || rustup toolchain uninstall "$toolchain"
+        done
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
+
+    # screencapturekit pulls apple-metal, whose Swift bridge needs the macOS 26
+    # SDK at compile time; its `#available` guard keeps the binary runnable on
+    # older macOS. The runner's default Xcode need not be the newest installed.
+    - name: Select Xcode 26 (macOS 26 SDK)
+      if: runner.os == 'macOS'
+      # Not `shell: bash`, which adds pipefail: an empty first `ls` would then
+      # end the script before the fallback.
+      shell: bash -e {0}
+      run: |
+        latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+        if [ -z "$latest" ]; then latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
+        echo "Selecting $latest"
+        sudo xcode-select -s "$latest/Contents/Developer"
+        xcodebuild -version
+        echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
+
+    - name: Rust cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: src-tauri
+        # Bump the number to force a cold rebuild.
+        prefix-key: v1.6-rust-cache
+        shared-key: ${{ inputs.shared-key }}
+        # Nothing can restore a tag's cache, and next to nothing a Dependabot PR's; each set
+        # is gigabytes that push main's caches out of the repository's 10 GB.
+        save-if: ${{ !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.user.login != 'dependabot[bot]' }}

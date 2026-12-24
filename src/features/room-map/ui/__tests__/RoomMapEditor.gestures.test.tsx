@@ -31,7 +31,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock("@/features/device/state/localOutputsStore", () => ({
   // Not read yet: the strips' chips read "unknown".
-  useLocalOutputs: <S,>(select: (state: { snapshot: null; lastLoss: null }) => S) => select({ snapshot: null, lastLoss: null }),
+  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
 const store = vi.hoisted(() => ({
@@ -157,6 +157,80 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
     await flush();
     const saves = roomMapSaves();
     expect(saves[saves.length - 1]?.furniture[0]?.x).toBe(3);
+  });
+});
+
+describe("RoomMapEditor — a piece the user adds comes in", () => {
+  const landing = () => document.querySelectorAll('[class*="landing"]');
+  const pieces = () => document.querySelectorAll("[data-furniture-id]");
+  const duplicate = async (root: HTMLElement) => {
+    fireEvent.keyDown(root, { key: "d", code: "KeyD", ctrlKey: true });
+    await flush();
+  };
+
+  it("draws a stored room at once", async () => {
+    stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0.2, width: 1.2, height: 0.1 } });
+    await renderEditor();
+    expect(pieces()).toHaveLength(1);
+    expect(landing()).toHaveLength(0);
+  });
+
+  it("scales the drawing of a duplicate alone, its box in place and carried from the first frame", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await duplicate(root);
+
+    expect(pieces()).toHaveLength(2);
+    expect(landing()).toHaveLength(1);
+    const added = landing()[0]!.closest<HTMLElement>("[data-furniture-id]")!;
+    expect(added.dataset.furnitureId).not.toBe("sofa");
+    expect(added.className).not.toMatch(/landing/);
+    expect(added.style.transform).toBe("rotate(0deg)");
+
+    fireEvent.pointerDown(added, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(added, { clientX: 180, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(added, { clientX: 180, clientY: 100, pointerId: 1 });
+    await flush();
+    const saves = roomMapSaves();
+    expect(saves[saves.length - 1]!.furniture[1]!.x).toBeCloseTo(saves[saves.length - 2]!.furniture[1]!.x + 1, 10);
+  });
+
+  it("plays once: not again when its drawing has landed, nor when undo or redo draws it", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await duplicate(root);
+    fireEvent.animationEnd(landing()[0]!);
+    expect(landing()).toHaveLength(0);
+
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(pieces()).toHaveLength(1);
+    fireEvent.keyDown(root, { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    await flush();
+    expect(pieces()).toHaveLength(2);
+    expect(landing()).toHaveLength(0);
+  });
+});
+
+describe("a TV and a strip the user adds", () => {
+  const landing = () => document.querySelectorAll('[class*="landing"]');
+
+  it("scale their drawing, not what takes the pointer", () => {
+    const shared = { pxPerMeter: 100, selected: true, added: true, onSelect: () => {}, onChange: () => {} };
+    const tv = render(<TvAnchorObject {...shared} placement={{ x: 1, y: 0.2, width: 1.2, height: 0.1 }} gridStepPx={50} snapEnabled={false} />);
+    expect(landing()).toHaveLength(1);
+    expect(tv.container.querySelector('[data-object-id="tv"]')!.className).not.toMatch(/landing/);
+    tv.unmount();
+
+    render(<UsbStripObject {...shared} placement={{ stripId: "s", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }} />);
+    expect(landing()).toHaveLength(1);
+    expect(landing()[0]!.querySelectorAll("line")).toHaveLength(0);
   });
 });
 
@@ -495,5 +569,104 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     await wait(700);
     saves = roomMapSaves();
     expect(saves[saves.length - 1]!.usbStrips[0]).toMatchObject({ ledCount: 120, endX: 1.5, endY: 1.5 });
+  });
+});
+
+describe("RoomMapEditor — the frame's knob at a wall", () => {
+  it("keeps the turned piece inside the room, at its own size", async () => {
+    stored({ furniture: [{ ...SOFA, y: 0, width: 2, height: 0.9 }] });
+    await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    const knob = screen.getByTestId("frame-rotate");
+    fireEvent.pointerDown(knob, { button: 0, clientX: 0, clientY: 0, pointerId: 2 });
+    fireEvent.pointerMove(knob, { clientX: 100, clientY: 0, pointerId: 2 });
+    fireEvent.pointerUp(knob, { clientX: 100, clientY: 0, pointerId: 2 });
+    await flush();
+
+    const saves = roomMapSaves();
+    const saved = saves[saves.length - 1]!.furniture[0]!;
+    expect(saved).toMatchObject({ rotation: 90, width: 2, height: 0.9 });
+    // Turned a quarter, half its length reaches up from its middle.
+    expect(saved.y + saved.height / 2).toBeCloseTo(1, 3);
+  });
+});
+
+// The map keeps less than was dragged, or nothing: what is drawn has to be the map again.
+describe("RoomMapEditor — a gesture let go that changes nothing", () => {
+  const { widthMeters, depthMeters } = DEFAULT_ROOM_MAP.dimensions;
+  const drawn = (el: HTMLElement) => ({ left: el.style.left, top: el.style.top, width: el.style.width, height: el.style.height, transform: el.style.transform });
+  const press = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 100, clientY: 100, pointerId: 1 });
+  };
+  const drag = (el: Element, dx: number, dy: number) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 2 });
+    fireEvent.pointerMove(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
+    fireEvent.pointerUp(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
+  };
+
+  it("draws a piece as wide as the room at its stored size after a pull past the wall", async () => {
+    stored({ furniture: [{ ...SOFA, x: 0, width: widthMeters }] });
+    await renderEditor();
+    const sofa = canvasSofa();
+    press(sofa);
+    await flush();
+    const before = drawn(sofa);
+    drag(screen.getByTestId("frame-handle-e"), 120, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(drawn(sofa)).toEqual(before);
+    expect(screen.getByTestId("selection-frame").style.width).toBe(before.width);
+  });
+
+  it("draws a TV as wide as the room at its stored size after a pull past the wall", async () => {
+    stored({ tvAnchor: { x: 0, y: 0, width: widthMeters, height: 0.1 } });
+    await renderEditor();
+    const tv = document.querySelector('[data-object-id="tv"]') as HTMLElement;
+    press(tv);
+    await flush();
+    const before = drawn(tv);
+    drag(screen.getByTestId("frame-handle-e"), 120, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(drawn(tv)).toEqual(before);
+  });
+
+  it("draws the screen's own strip behind it again after a drag off it", async () => {
+    const strip = { stripId: "s1", startX: 1, startY: 0.2, endX: 2.2, endY: 0.2, ledCount: 60 };
+    stored({ tvAnchor: { x: 1, y: 0.1, width: 1.2, height: 0.1, backlightStripId: "s1" }, usbStrips: [strip] });
+    await renderEditor();
+    const line = () => document.querySelector('[data-object-id="usb-s1"] line')!;
+    const points = () => document.querySelector('[data-object-id="usb-s1"] polyline')!.getAttribute("points");
+    // The first drop seats it; from there a drag has nothing left to change.
+    drag(line(), 0, 40);
+    await flush();
+    const seated = points();
+    const saves = roomMapSaves().length;
+    drag(line(), 0, 80);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(saves);
+    expect(points()).toBe(seated);
+  });
+
+  it("puts a light back where it was when the zone it is dropped in has no room for it", async () => {
+    const area = "area-b";
+    const zone = { id: "z", name: "Full", entertainmentAreaId: area, centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.5, scaleY: (0.5 * widthMeters) / depthMeters, scaleZ: 1, channelIndices: Array.from({ length: 10 }, (_, i) => i) };
+    const loose = { channelIndex: 10, x: -0.95, y: 0, z: 0, entertainmentAreaId: area, label: "Loose" };
+    stored({ furniture: [SOFA], zones: [zone], hueChannels: [loose] }, { lastHueAreaId: area, roomMapShowHueZones: true });
+    await renderEditor();
+    await flush();
+    const dot = screen.getByRole("button", { name: "Loose" });
+    const wrapper = dot.parentElement!;
+    const before = drawn(wrapper);
+    // From a fortieth of the width in to its middle, at 80 px a metre.
+    drag(dot, 0.475 * widthMeters * 80, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(screen.getAllByText("roomMap:hueZones.rejected.limitReached").length).toBeGreaterThan(0);
+    expect(drawn(wrapper)).toEqual(before);
   });
 });

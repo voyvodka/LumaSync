@@ -22,7 +22,7 @@ use super::windows::{
     build_scene, next_scene_label, raise_over_scene, reuse_on_display, scene_window_number,
 };
 use crate::commands::ambilight_capture;
-use crate::commands::calibration::list_displays;
+use crate::commands::displays::list_displays;
 use crate::commands::lighting_mode::latency::LatencyResult;
 use crate::commands::lighting_mode::preview_scene::{
     set_scene_black_borders, set_scene_brightness, start_scene_queued, stop_scene_queued,
@@ -82,10 +82,6 @@ async fn except_from_exclusion(window: Option<u32>) {
     .await;
 }
 
-/// The scene window goes and the session says no scene plays, at once: a
-/// scene started right after finds no window to reuse and builds its own. The
-/// lights are the caller's — restored by a stop, or already the user's after a
-/// mode change. Blocks on the capture filter.
 /// Hidden for the next scene rather than destroyed, as the twin is kept: a
 /// destroyed webview window is never freed.
 fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState, label: String) {
@@ -100,6 +96,10 @@ fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState
     }
 }
 
+/// The scene window goes and the session says no scene plays, at once: a
+/// scene started right after finds no window to reuse and builds its own. The
+/// lights are the caller's — restored by a stop, or already the user's after a
+/// mode change. Blocks on the capture filter.
 fn take_down_scene_blocking<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
     let state = app.state::<PreviewSessionState>();
     let (label, session) = state.clear_scene();
@@ -262,6 +262,11 @@ pub async fn start_preview_scene<R: Runtime>(
             "No strip, WLED panel or Hue stream to light.",
             None,
         ),
+        SceneLighting::NobodyThere => (
+            PREVIEW_SCENE_START_FAILED,
+            "The scene does not start while the lights are off for a user who is away.",
+            Some("away".to_string()),
+        ),
         SceneLighting::Failed(status) => scene_start_failure(status),
     };
     let session = take_down_scene(&app).await;
@@ -319,7 +324,7 @@ pub async fn set_preview_scene_brightness<R: Runtime>(
         // The popup holds a dragged value only while the drag lasts; after it,
         // the session's is the one it shows.
         emit_session(&app);
-        super::feed::refresh(&app);
+        super::feed::refresh_awaited(&app).await?;
     }
     Ok(match updated {
         Some(session) => answer(session, PREVIEW_SCENE_UPDATED, "Scene brightness changed."),
@@ -356,7 +361,7 @@ pub async fn set_preview_scene_black_borders<R: Runtime>(
     };
     if updated.is_some() {
         emit_session(&app);
-        super::feed::refresh(&app);
+        super::feed::refresh_awaited(&app).await?;
     }
     Ok(match updated {
         Some(session) => answer(session, PREVIEW_SCENE_UPDATED, "Scene black bars changed."),

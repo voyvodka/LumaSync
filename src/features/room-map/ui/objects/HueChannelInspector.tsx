@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FIXTURE_ORDER, type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
@@ -10,27 +9,34 @@ import {
   resolveHueFixture,
 } from "@/shared/contracts/roomMap";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
+import { clamp } from "@/shared/lib/math";
 import { StateWord } from "@/shared/ui/StateWord/StateWord";
 
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
-import { hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, setHueChannelWorldZ } from "../../model/hueChannelPosition";
+import { hueToMetres, hueToPlanMetres, metresToHue, moveHueChannelToWorld, planMetresToHue, setHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { SITTING_METRES } from "../../model/lightSeat";
 import { getZoneColor } from "../../model/zoneColor";
+import { useHeldEdit } from "../../state/useHeldEdit";
 import { DecimalField } from "../DecimalField";
 import { DockPicker } from "../dock/DockPicker";
 import { DockSlider } from "../dock/DockSlider";
-import { Actions, Disc, FieldRow, InspectorRows, Mark, Meta, NameField, Note, RowLink, Status } from "../dock/InspectorParts";
+import { Actions, Disc, FieldRow, InspectorRows, LinkSlot, Mark, Meta, NameField, Note, RowLink, Status, TipSlot } from "../dock/InspectorParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { GlyphHeight, GlyphRotation } from "./fieldGlyphs";
 import type { UsbStripConnectionStatus } from "./UsbStripInspector";
 
 const UNASSIGNED = "unassigned";
 const AUTO = "auto";
+const HEIGHT_WIDTH = 176;
+const MODEL_WIDTH = 124;
+/** Holds "Otomatik · Tavan lambası" on one line. */
+const MODEL_LIST_WIDTH = 220;
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
-const metresToHue = (metres: number, roomHeight: number) => Math.min(Math.max((metres / roomHeight) * 2 - 1, -1), 1);
+const heightToHue = (metres: number, roomHeight: number) => clamp(metresToHue(metres, roomHeight), -1, 1);
 /** On the top, give or take a Play bar's middle above it. */
-const standsOn = (height: number, top: number) => height >= top - 0.02 && height - top <= 0.15;
+const standsOn = (height: number, top: number) => height >= top - 0.02 && height - top <= SITTING_METRES;
 
 function heightBandKey(
   worldZ: number,
@@ -112,9 +118,29 @@ export function HueChannelInspector({
   const { t } = useTranslation();
   const locked = !!channel.locked;
 
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   // A drag across a field rebuilt the 3D room each step, as the zone card's did: it is held instead.
-  const [dragged, setDragged] = useState<{ x: number; y: number; z: number } | null>(null);
-  const at = dragged ?? { x: world.x, y: world.y, z: worldZ };
+  const drag = useHeldEdit<{ x: number; y: number; z: number }>({
+    stored: channel,
+    preview: (next) => {
+      if (!next) return onPreview?.(null) ?? false;
+      const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
+      return onPreview?.(next.z === worldZ ? moved : setHueChannelWorldZ(moved, zones, next.z)) ?? false;
+    },
+    same: (held) => same(held.x, world.x) && same(held.y, world.y) && same(held.z, worldZ),
+    commit: (held) => {
+      if (!same(held.x, world.x) || !same(held.y, world.y)) onMove(held.x, held.y);
+      if (!same(held.z, worldZ)) onHeightChange(held.z);
+    },
+  });
+  // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
+  const turn = useHeldEdit<{ facing: number | undefined }>({
+    stored: channel,
+    preview: (next) => onPreview?.(next && { ...channel, facing: next.facing }) ?? false,
+    same: (held) => held.facing === resolveHueFacing(channel),
+    commit: (held) => onUpdate?.(held),
+  });
+  const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
   const minZ = heightRange?.min ?? -1;
   const maxZ = heightRange?.max ?? 1;
   const limitingZone = heightRange?.zone && (minZ > -1 || maxZ < 1) ? heightRange.zone : null;
@@ -124,41 +150,30 @@ export function HueChannelInspector({
   const heightMetres = (z: number) => hueToMetres(z, roomHeightMeters).toFixed(2);
   // Metres on the plan, as every other object's position reads; the cube's [-1, 1] stays inside.
   const plan = hueToPlanMetres(at, roomWidthMeters, roomDepthMeters);
-  const hold = (next: { x: number; y: number; z: number }) => {
-    const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
-    if (!onPreview?.(next.z === worldZ ? moved : setHueChannelWorldZ(moved, zones, next.z))) return false;
-    setDragged(next);
-    return true;
-  };
   const moveTo = (x: number, y: number, held = false) => {
     const next = planMetresToHue(x, y, roomWidthMeters, roomDepthMeters);
-    if (!held || !hold({ ...at, x: next.x, y: next.y })) onMove(next.x, next.y);
+    if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) onMove(next.x, next.y);
+  };
+  const turnTo = (facing: number | undefined, held = false) => {
+    if (!held || !turn.hold({ facing })) onUpdate?.({ facing });
   };
   const raiseTo = (z: number) => {
-    if (!hold({ ...at, z })) onHeightChange(z);
-  };
-  // Saved on release, and held until the room is built with it, as a zone is.
-  const letGo = () => {
-    if (!dragged) return;
-    setDragged(null);
-    const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-    if (same(dragged.x, world.x) && same(dragged.y, world.y) && same(dragged.z, worldZ)) return void onPreview?.(null);
-    if (!same(dragged.x, world.x) || !same(dragged.y, world.y)) onMove(dragged.x, dragged.y);
-    if (!same(dragged.z, worldZ)) onHeightChange(dragged.z);
+    if (!drag.hold({ ...at, z })) onHeightChange(z);
   };
 
   const fixture = resolveHueFixture(channel);
   const drawnAs = fixture ?? bridgeFixture ?? "bulb";
+  const oneSided = ONE_SIDED.has(drawnAs);
   const shownMetres = hueToMetres(shownZ, roomHeightMeters);
   /** Where `family` hangs in the cube, or null when it stands, is hung already, or its zone stops short. */
   const hangZ = (family: LampFamily): number | null => {
     const metres = hangHeight(family, roomHeightMeters);
     if (metres === null || isHung(family, shownMetres, roomHeightMeters)) return null;
-    const z = metresToHue(metres, roomHeightMeters);
+    const z = heightToHue(metres, roomHeightMeters);
     return z <= maxZ + 0.005 ? Math.max(minZ, z) : null;
   };
-  // A bulb on a piece is a lamp's: offering the ceiling too would contradict "Stand on".
-  const hangTo = drawnAs === "bulb" && seat ? null : hangZ(drawnAs);
+  // A light on a piece is a lamp's: offering the ceiling too would contradict "Stand on".
+  const hangTo = seat && !HANGING_FIXTURES.has(drawnAs) ? null : hangZ(drawnAs);
   const pickFixture = (next: LampFamily | typeof AUTO) => {
     const picked = next === AUTO ? undefined : next;
     const family = picked ?? bridgeFixture ?? "bulb";
@@ -234,7 +249,7 @@ export function HueChannelInspector({
               unit="m"
               disabled={locked}
               onCommit={(x, held) => moveTo(x, plan.y, held)}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
             <DecimalField
               label={t("roomMap:inspector.yLabel")}
@@ -245,19 +260,20 @@ export function HueChannelInspector({
               unit="m"
               disabled={locked}
               onCommit={(y, held) => moveTo(plan.x, y, held)}
-              onScrubEnd={letGo}
+              onScrubEnd={drag.release}
             />
           </FieldRow>
           <DockSlider
             label={t("roomMap:inspector.hueHeightAriaLabel")}
             prefix={<GlyphHeight />}
+            width={HEIGHT_WIDTH}
             min={minZ}
             max={maxZ}
             step={0.01}
             value={shownZ}
             disabled={locked || maxZ <= minZ}
             onChange={raiseTo}
-            onCommit={letGo}
+            onCommit={drag.release}
             // The raw -1..1 is meaningless read aloud; this is the whole reason the
             // control moved off the Devices strip, so do not drop it.
             ariaValueText={t("roomMap:inspector.hueHeightValueText", {
@@ -266,22 +282,31 @@ export function HueChannelInspector({
             })}
             readout={t("roomMap:inspector.hueHeightReadout", { metres: heightMetres(shownZ) })}
           />
-          {hangTo !== null && !locked && (
-            <RowLink onClick={() => onHeightChange(hangTo)}>{t("roomMap:inspector.hueHang")}</RowLink>
-          )}
-          {seat && !HANGING_FIXTURES.has(drawnAs) && !standsOn(shownMetres, seat.top) && !locked && (
-            <RowLink onClick={() => onHeightChange(metresToHue(seat.top, roomHeightMeters))}>
-              {t("roomMap:inspector.hueSeatOn", {
-                name: furnitureName(seat.item, t),
-              })}
-            </RowLink>
-          )}
+          <TipSlot>
+            {limitingZone && (
+              <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueHeightLabel") })}>
+                {t("roomMap:inspector.hueHeightZoneLimit", { name: limitingZone.name, min: heightMetres(minZ), max: heightMetres(maxZ) })}
+              </InfoTip>
+            )}
+          </TipSlot>
+          {/* Held while empty: a link that came with a new height shrank the slider under the thumb. */}
+          <LinkSlot>
+            {hangTo !== null && !locked && <RowLink onClick={() => onHeightChange(hangTo)}>{t("roomMap:inspector.hueHang")}</RowLink>}
+            {seat && !HANGING_FIXTURES.has(drawnAs) && !standsOn(shownMetres, seat.top) && !locked && (
+              <RowLink onClick={() => onHeightChange(heightToHue(seat.top, roomHeightMeters))}>
+                {t("roomMap:inspector.hueSeatOn", {
+                  name: furnitureName(seat.item, t),
+                })}
+              </RowLink>
+            )}
+          </LinkSlot>
           {modelChoices && onUpdate && (
-            <FieldRow>
+            <>
               <DockPicker<LampFamily | typeof AUTO>
                 label={t("roomMap:inspector.modelLabel")}
                 value={fixture ?? AUTO}
-                width={176}
+                width={MODEL_WIDTH}
+                listWidth={MODEL_LIST_WIDTH}
                 disabled={locked}
                 options={[
                   {
@@ -294,39 +319,35 @@ export function HueChannelInspector({
                 ]}
                 onChange={pickFixture}
               />
-              <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.modelLabel") })}>{t("roomMap:inspector.hueModelInfo")}</InfoTip>
-              {ONE_SIDED.has(drawnAs) && (
-                <>
-                  <DecimalField
-                    optional
-                    label={t("roomMap:inspector.hueFacingLabel")}
-                    prefix={<GlyphRotation />}
-                    value={resolveHueFacing(channel)}
-                    placeholder={String(autoFacing)}
-                    decimals={0}
-                    step={15}
-                    min={0}
-                    max={359}
-                    normalize={wrapDegrees}
-                    unit="°"
-                    disabled={locked}
-                    onCommit={(facing) => onUpdate({ facing })}
-                  />
-                  <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueFacingLabel") })}>
-                    {t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing })}
-                  </InfoTip>
-                </>
-              )}
-            </FieldRow>
-          )}
-          {limitingZone && (
-            <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueHeightLabel") })}>
-              {t("roomMap:inspector.hueHeightZoneLimit", {
-                name: limitingZone.name,
-                min: heightMetres(minZ),
-                max: heightMetres(maxZ),
-              })}
-            </InfoTip>
+              {/* One ⓘ for both: a second beside the facing ran off the card at 800 px. */}
+              <TipSlot>
+                <InfoTip label={t("common:hintFor", { label: t("roomMap:inspector.hueModelFacingLabel") })}>
+                  <span className="block">{t("roomMap:inspector.hueModelInfo")}</span>
+                  <span className="mt-1.5 block">
+                    {oneSided ? t("roomMap:inspector.hueFacingInfo", { degrees: autoFacing }) : t("roomMap:inspector.hueFacingNone")}
+                  </span>
+                </InfoTip>
+              </TipSlot>
+              {/* Always in its place, so the row reads the same from one light to the next. */}
+              <FieldRow>
+                <DecimalField
+                  optional
+                  label={t("roomMap:inspector.hueFacingLabel")}
+                  prefix={<GlyphRotation />}
+                  value={oneSided ? (turn.held ? turn.held.facing : resolveHueFacing(channel)) : undefined}
+                  placeholder={oneSided ? String(autoFacing) : "–"}
+                  decimals={0}
+                  step={15}
+                  min={0}
+                  max={359}
+                  normalize={wrapDegrees}
+                  unit="°"
+                  disabled={locked || !oneSided}
+                  onCommit={turnTo}
+                  onScrubEnd={turn.release}
+                />
+              </FieldRow>
+            </>
           )}
         </>
       }

@@ -4,7 +4,6 @@ import {
   HUE_CREDENTIAL_BACKENDS,
   HUE_CREDENTIAL_STATUS,
   HUE_FORGET_STATUS,
-  HUE_ONBOARDING_STEP,
   HUE_RUNTIME_STATUS,
   HUE_STATUS,
   type HueForgetStatus,
@@ -26,7 +25,6 @@ import {
   resolveManualIpError,
   sameBridgeId,
 } from "../model/bridgeIdentity";
-import { deriveStep, toPersistedStep, toStepFromPersisted } from "../model/onboardingStep";
 import {
   HUE_ONBOARDING_TRANSPORT_CODES as CODE,
   HUE_PAIRING_PENDING_LINK_BUTTON,
@@ -37,7 +35,6 @@ import {
   type HueAreaReadiness,
   type HueAreaRow,
   type HueOnboardingState,
-  type HueStep,
 } from "../model/onboardingTypes";
 import {
   HUE_PAIRING_POLL_INTERVAL_MS,
@@ -93,8 +90,22 @@ function logSaveFailure(what: string): (error: unknown) => void {
   };
 }
 
-async function persistResumeState(step: HueStep): Promise<void> {
-  await shellStore.save({ hueOnboardingStep: toPersistedStep(step) });
+type AreaListResponse = Awaited<ReturnType<typeof listHueEntertainmentAreas>>;
+
+/** `null` when the bridge answered. A failure comes back with the same empty list as a bridge with
+ *  no areas; applying it drops the saved area and turns Start off. */
+function areaListFailure(response: AreaListResponse) {
+  const { code } = response.status;
+  if (code === HUE_STATUS.AREA_LIST_OK || code === HUE_STATUS.AREA_LIST_EMPTY) return null;
+  return (prev: HueOnboardingState): HueOnboardingState => ({
+    ...prev,
+    isLoadingAreas: false,
+    credentialState:
+      code === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
+        ? HUE_CREDENTIAL_STATUS.NEEDS_REPAIR
+        : prev.credentialState,
+    status: response.status,
+  });
 }
 
 /** One-shot cleanup for pre-keychain installs; deliberately not a store
@@ -174,17 +185,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   }, [selectedBridge, selectedArea, state.credentials, state.credentialState, isReadinessStale, state.isValidatingCredential]);
 
   const patchState = useCallback((updater: (prev: HueOnboardingState) => HueOnboardingState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      const step = deriveStep(next);
-      if (next.step !== step) {
-        void persistResumeState(step);
-      }
-      return {
-        ...next,
-        step,
-      };
-    });
+    setState(updater);
   }, []);
 
   const publishStatus = useCallback(
@@ -200,7 +201,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       response: Awaited<ReturnType<typeof checkHueStreamReadiness>>,
       options?: {
         publishStatus?: boolean;
-        persistReadyStep?: boolean;
         /** When the bridge answered; defaults to now. */
         checkedAt?: number;
       },
@@ -240,14 +240,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
           status: options?.publishStatus === false ? prev.status : response.status,
         };
       });
-
-      if (response.readiness.ready && options?.persistReadyStep !== false) {
-        void shellStore
-          .save({
-            hueOnboardingStep: HUE_ONBOARDING_STEP.READY,
-          })
-          .catch(logSaveFailure("the ready step"));
-      }
     },
     [patchState],
   );
@@ -272,48 +264,32 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
     try {
       const response = await listHueEntertainmentAreas(bridge.ip, credentials.username);
-      // A failure comes back with the same empty list as a bridge with no
-      // areas. Reconciling it would delete the saved area and turn Start off,
-      // so only a real answer moves the selection.
-      const answered =
-        response.status.code === HUE_STATUS.AREA_LIST_OK || response.status.code === HUE_STATUS.AREA_LIST_EMPTY;
-      if (!answered) {
-        patchState((prev) => ({
-          ...prev,
-          isLoadingAreas: false,
-          credentialState:
-            response.status.code === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
-              ? HUE_CREDENTIAL_STATUS.NEEDS_REPAIR
-              : prev.credentialState,
-          status: response.status,
-        }));
+      const failed = areaListFailure(response);
+      if (failed) {
+        patchState(failed);
         return;
       }
       const normalizedGroups = normalizeAreas(response.areas, readinessById);
 
-      patchState((prev) => {
-        const flattened = flattenAreaGroups(normalizedGroups);
-        const hasStored = prev.selectedAreaId && flattened.some((area) => area.id === prev.selectedAreaId);
-        const nextSelectedAreaId = hasStored ? prev.selectedAreaId : flattened[0]?.id ?? null;
+      const flattened = flattenAreaGroups(normalizedGroups);
+      const stored = stateRef.current.selectedAreaId;
+      const nextSelectedAreaId =
+        stored && flattened.some((area) => area.id === stored) ? stored : (flattened[0]?.id ?? null);
 
-        // Emit only once the write has landed: the subscriber re-reads the
-        // store, so firing early hands it the value this call replaced.
-        void shellStore
-          .save({
-            lastHueAreaId: nextSelectedAreaId ?? undefined,
-            hueOnboardingStep: HUE_ONBOARDING_STEP.AREA_SELECT,
-          })
-          .then(() => hueCredentialEvents.emit({ reason: "area-selected" }))
-          .catch(logSaveFailure("the listed area"));
+      patchState((prev) => ({
+        ...prev,
+        areaGroups: normalizedGroups,
+        selectedAreaId: nextSelectedAreaId,
+        isLoadingAreas: false,
+        status: response.status,
+      }));
 
-        return {
-          ...prev,
-          areaGroups: normalizedGroups,
-          selectedAreaId: nextSelectedAreaId,
-          isLoadingAreas: false,
-          status: response.status,
-        };
-      });
+      // Emit only once the write has landed: the subscriber re-reads the
+      // store, so firing early hands it the value this call replaced.
+      void shellStore
+        .save({ lastHueAreaId: nextSelectedAreaId ?? undefined })
+        .then(() => hueCredentialEvents.emit({ reason: "area-selected" }))
+        .catch(logSaveFailure("the listed area"));
     } catch (error) {
       patchState((prev) => ({
         ...prev,
@@ -376,6 +352,12 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       const areas = await listHueEntertainmentAreas(bridge.ip, credentials.username);
       if (isCancelled()) {
+        return;
+      }
+
+      const failed = areaListFailure(areas);
+      if (failed) {
+        patchState(failed);
         return;
       }
 
@@ -755,7 +737,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
               ? HUE_CREDENTIAL_BACKENDS.KEYCHAIN
               : HUE_CREDENTIAL_BACKENDS.PLAINTEXT_LEGACY,
             hueCredentialStatus: HUE_CREDENTIAL_STATUS.VALID,
-            hueOnboardingStep: HUE_ONBOARDING_STEP.PAIR,
           });
           hueCredentialEvents.emit({ reason: "paired" });
           await refreshAreasWith(response.credentials, bridge);
@@ -789,10 +770,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       }));
 
       void shellStore
-        .save({
-          lastHueAreaId: areaId ?? undefined,
-          hueOnboardingStep: areaId ? HUE_ONBOARDING_STEP.AREA_SELECT : HUE_ONBOARDING_STEP.PAIR,
-        })
+        .save({ lastHueAreaId: areaId ?? undefined })
         .then(() => hueCredentialEvents.emit({ reason: "area-selected" }))
         .catch(logSaveFailure("the selected area"));
     },
@@ -818,7 +796,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       applyReadinessResult(state.selectedAreaId, response, {
         publishStatus: true,
-        persistReadyStep: true,
       });
 
       patchState((prev) => ({
@@ -846,7 +823,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     ) => {
       applyReadinessResult(areaId, response, {
         publishStatus: false,
-        persistReadyStep: false,
         checkedAt,
       });
     },
@@ -884,7 +860,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       patchState((prev) => ({
         ...prev,
-        step: toStepFromPersisted(storedState.hueOnboardingStep),
         bridges: savedBridge ? dedupeBridges([savedBridge, ...prev.bridges]) : prev.bridges,
         selectedBridgeId: savedBridge?.id ?? prev.selectedBridgeId,
         selectedAreaId: storedState.lastHueAreaId ?? prev.selectedAreaId,

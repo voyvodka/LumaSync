@@ -15,7 +15,7 @@ vi.mock("../windowGeometry", () => ({
   restoreWindowState: () => Promise.resolve(),
   schedulePersistWindowState: () => {},
 }));
-vi.mock("../windowShellState", () => ({
+vi.mock("@/features/persistence/windowShellState", () => ({
   loadShellState: () => Promise.resolve(stored.state),
   saveShellState: (patch: Partial<ShellState>) => saveMock(patch),
 }));

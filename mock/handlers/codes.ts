@@ -81,14 +81,6 @@ export const OFFERED_CODES = {
     "CHAN_WB_SCHEMA_REJECTED",
     "AUTH_INVALID_RE_PAIR_REQUIRED",
   ],
-  start_hue_stream: [
-    "HUE_STREAM_RUNNING_DTLS",
-    "HUE_START_NOOP_ALREADY_ACTIVE",
-    "TRANSIENT_RETRY_SCHEDULED",
-    "TRANSIENT_RETRY_EXHAUSTED",
-    "AUTH_INVALID_CREDENTIALS",
-    "CONFIG_NOT_READY_GATE_BLOCKED",
-  ],
 } satisfies { [K in CommandName]?: InjectableCode<K>[] };
 
 export type InjectableCommand = keyof typeof OFFERED_CODES;

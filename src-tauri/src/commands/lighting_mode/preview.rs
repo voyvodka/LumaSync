@@ -7,7 +7,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
-use super::latency::LatencySink;
 use super::runtime::LightingRuntimeState;
 use crate::commands::preview::SceneKind;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
@@ -15,19 +14,17 @@ use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
 /// LED preview runtime state carried alongside the lighting worker.
 #[derive(Default)]
 pub(super) struct PreviewRuntime {
-    /// Synthetic test-pattern request consumed by the frame-source factory on
-    /// the next ambilight (re)start. `Some` ⇒ build a `SyntheticFrameSource`.
-    pub(super) pending_test_pattern: Option<TestPatternConfig>,
     /// The synthetic pattern currently driving the worker (status reporting).
     pub(super) active_test_pattern: Option<TestPatternConfig>,
-    /// The session's `twin_open` flag. Cloned into each worker so a twin
-    /// opened *after* the worker starts turns the feed on without a restart.
-    pub(super) preview_gate: Option<Arc<AtomicBool>>,
     /// The mode a running test pattern interrupted, for its stop to restore.
     /// Written and cleared under the runtime lock: a user's mode change drops
     /// it in the same critical section that replaces the test, so a stop that
     /// races it cannot revive the pre-test mode over the user's choice.
     pub(super) test_prior: Option<LightingModeConfig>,
+    /// The newest test run, counted from 1. A change to a running test keeps its number, so the
+    /// window that started it can tell its own test's end from any other
+    /// (`LightingRuntimeSnapshot::ended_test_run`).
+    pub(super) test_run: u64,
     /// Animation phase (f32 bits) shared with the running `SyntheticFrameSource`.
     /// Carried across the rebuilds that a calibration or geometry change still
     /// forces, so the animation never restarts from zero.
@@ -45,11 +42,20 @@ pub(super) struct PreviewRuntime {
     /// rebuilds the worker rather than retuning it, so the history skip it was
     /// started with matches what it captures.
     pub(super) scene_worker: bool,
-    /// Where the latency scene's measurement goes; `Some` only while it plays.
-    pub(super) latency_sink: Option<LatencySink>,
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,
+}
+
+impl PreviewRuntime {
+    /// The newest test run that is over.
+    pub(super) fn ended_test_run(&self) -> u64 {
+        if self.active_test_pattern.is_some() {
+            self.test_run.saturating_sub(1)
+        } else {
+            self.test_run
+        }
+    }
 }
 
 /// Per-worker twin-feed gate: whether the worker builds a twin frame this tick.
@@ -130,7 +136,11 @@ impl LightingRuntimeState {
                 still: owner.worker.is_none().then(|| owner.active_mode.clone()),
                 drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
                     && targets.iter().any(|t| t == "hue"),
-                room_geometry: owner.active_mode.room_geometry.clone(),
+                room_geometry: owner
+                    .active_mode
+                    .room_geometry
+                    .as_ref()
+                    .and_then(|room| room.geometry().cloned()),
             }
         };
         // A Solid retune reaches the outputs and the store, never the running

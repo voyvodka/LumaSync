@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  resolveHueOffBehavior,
-  type HueChannelPlacementOverride,
-  type HueOffBehavior,
-  type HueRuntimeTriggerSource,
-} from "@/shared/contracts/hue";
-import { DEFAULT_ROOM_MAP, hueChannelsForArea, mergeHueChannels } from "@/shared/contracts/roomMap";
-import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { HueRuntimeTriggerSource } from "@/shared/contracts/hue";
 import { shellStore } from "@/features/persistence/shellStore";
+import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
+import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
-import { HuePage } from "@/features/hue/ui/HuePage";
-import { useTransientFlag } from "@/shared/lib/useTransientFlag";
+import { HuePage, type HuePageProps } from "@/features/hue/ui/HuePage";
+import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
+import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { LedStrip } from "@/shared/contracts/strips";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
 import {
@@ -67,6 +64,8 @@ export interface DevicesPageProps {
   onLedSetupStripGone?: () => void;
   /** Forwarded to the Hue page; see `HuePageProps.onStopHue`. */
   onStopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** Forwarded to the Hue page; see `HuePageProps.onRestartHue`. */
+  onRestartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** Opens a category from outside, e.g. a notice's "Devices" action for Hue. */
   categoryRequest?: DeviceCategoryRequest | null;
   /** The category on view, and `null` on unmount; the shell's notices defer to it. */
@@ -74,6 +73,17 @@ export interface DevicesPageProps {
   /** A bridge is paired and Hue is streaming: the bridge row's dot. */
   hueActive?: boolean;
   onWledConnected?: () => void;
+}
+
+const selectLightingOff = (state: LightingControlState | null) => state?.lightingMode.kind === LIGHTING_MODE_KIND.OFF;
+const selectHueLeftOut = (state: LightingControlState | null) => state?.hueHeldOutReason ?? null;
+
+/** The Hue page beside the running mode, read here so a mode change re-renders this page and not the rail
+ *  or an open LED Setup. */
+function LitHuePage(props: Omit<HuePageProps, "lightingOff" | "leftOutReason">) {
+  const lightingOff = useOptionalLightingState(selectLightingOff);
+  const leftOutReason = useOptionalLightingState(selectHueLeftOut);
+  return <HuePage {...props} lightingOff={lightingOff} leftOutReason={leftOutReason} />;
 }
 
 export function DevicesPage({
@@ -84,6 +94,7 @@ export function DevicesPage({
   onLedSetupStripGone,
   capturedDisplay = null,
   onStopHueOutput,
+  onRestartHueOutput,
   categoryRequest = null,
   onVisibleCategoryChange,
   hueActive = false,
@@ -102,36 +113,8 @@ export function DevicesPage({
   const wled = useActiveWledSink({ onUserConnected: onWledConnected });
   const { activeWledIp } = wled;
 
-  // -------------------------------------------------------------------------
-  // Channel placement persistence
-  // -------------------------------------------------------------------------
-
-  const [channelPlacements, setChannelPlacements] = useState<HueChannelPlacement[]>([]);
-  const [syncedPositions, setSyncedPositions] = useState<HueChannelPlacementOverride[] | undefined>();
-  const [hueZones, setHueZones] = useState<HueZone[]>([]);
-  const [hueOffBehavior, setHueOffBehavior] = useState<HueOffBehavior | null>(null);
-  const hueChannelPersistError = useTransientFlag();
-
-  // Load placements from shellStore on mount and when selectedAreaId changes
-  useEffect(() => {
-    let cancelled = false;
-    shellStore
-      .load()
-      .then((state) => {
-        if (cancelled) return;
-        const stored = state.roomMap?.hueChannels ?? [];
-        setChannelPlacements(selectedAreaId ? hueChannelsForArea(stored, selectedAreaId) : stored);
-        setSyncedPositions(
-          selectedAreaId ? state.hueBridgeSyncedPositions?.[selectedAreaId] : undefined,
-        );
-        setHueZones(state.roomMap?.zones ?? []);
-        setHueOffBehavior(resolveHueOffBehavior(state.hueOffBehavior));
-      })
-      .catch((error: unknown) => {
-        console.error("[LumaSync] Devices: loading room-map placements failed:", error);
-      });
-    return () => { cancelled = true; };
-  }, [selectedAreaId]);
+  const huePlacements = useHuePlacements(selectedAreaId);
+  const [hueOffBehavior, chooseHueOffBehavior] = useHueOffBehavior();
 
   // -------------------------------------------------------------------------
   // The rail: one row per device
@@ -231,61 +214,6 @@ export function DevicesPage({
     const main = mainScrollRef.current;
     if (main) main.scrollTop = 0;
   }, [activeId]);
-  const handlePositionChange = useCallback(async (updated: HueChannelPlacement[]) => {
-    // Stamped here rather than in the panel: the panel is handed one area's
-    // channels and has no reason to know which, but the merge cannot tell two
-    // areas' channel 0 apart without it.
-    const scoped = selectedAreaId
-      ? updated.map((p) => ({ ...p, entertainmentAreaId: selectedAreaId }))
-      : updated;
-    setChannelPlacements(scoped);
-    try {
-      // Through `update`, not load-then-save: a save replaces the whole
-      // `roomMap` key, so a USB strip or LED count written between the read
-      // and the save would be reverted.
-      await shellStore.update((current) => {
-        const roomMap: RoomMapConfig = {
-          ...(current.roomMap ?? DEFAULT_ROOM_MAP),
-          hueChannels: mergeHueChannels(current.roomMap?.hueChannels ?? [], scoped),
-        };
-        return { roomMap };
-      });
-      hueChannelPersistError.clear();
-    } catch (e) {
-      console.error("[LumaSync] handlePositionChange failed", e);
-      hueChannelPersistError.raise();
-    }
-  }, [hueChannelPersistError, selectedAreaId]);
-
-  /** Rust reads it from the saved state when an Off runs; saving is all it takes. */
-  const handleHueOffBehaviorChange = useCallback((next: HueOffBehavior) => {
-    setHueOffBehavior(next);
-    void shellStore.save({ hueOffBehavior: next }).catch((error: unknown) => {
-      console.error("[LumaSync] saving hueOffBehavior failed:", error);
-    });
-  }, []);
-
-  /** Recorded per area: two areas' arrangements are pushed independently, and a
-   *  single snapshot would report one of them wrong. */
-  const handleSyncedPositionsChange = useCallback(
-    async (snapshot: HueChannelPlacementOverride[]) => {
-      if (!selectedAreaId) return;
-      const areaId = selectedAreaId;
-      setSyncedPositions(snapshot);
-      try {
-        await shellStore.update((current) => ({
-          hueBridgeSyncedPositions: {
-            ...(current.hueBridgeSyncedPositions ?? {}),
-            [areaId]: snapshot,
-          },
-        }));
-      } catch (e) {
-        console.error("[LumaSync] handleSyncedPositionsChange failed", e);
-      }
-    },
-    [selectedAreaId],
-  );
-
   if (arriving !== null && entries !== null) {
     const landed = entries.find(
       (entry) =>
@@ -444,20 +372,16 @@ export function DevicesPage({
           return null;
         })}
 
-        <HuePage
+        <LitHuePage
           isActive={showsHue}
           hue={hue}
           foundBridge={activeEntry?.kind === "bridge" ? activeEntry.bridge : null}
-          channelPlacements={channelPlacements}
-          onPositionChange={handlePositionChange}
-          syncedPositions={syncedPositions}
-          onSyncedPositionsChange={handleSyncedPositionsChange}
+          {...huePlacements}
           onNavigateToRoomMap={onNavigateToRoomMap}
-          persistError={hueChannelPersistError.active}
-          zones={hueZones}
           onStopHue={onStopHueOutput}
+          onRestartHue={onRestartHueOutput}
           offBehavior={hueOffBehavior}
-          onOffBehaviorChange={handleHueOffBehaviorChange}
+          onOffBehaviorChange={chooseHueOffBehavior}
         />
       </div>
     </div>

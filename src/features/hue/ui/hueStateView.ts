@@ -2,7 +2,11 @@ import type { TFunction } from "i18next";
 
 import type { MenuConfirm } from "@/shared/ui/Menu/Menu";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { hueStreamFailureReasonKey, type HueBridgeCardState } from "@/features/hue/model/hueBridgeCardState";
+import {
+  hueLeftOutReasonKey,
+  hueStreamFailureReasonKey,
+  type HueBridgeCardState,
+} from "@/features/hue/model/hueBridgeCardState";
 import type { HueRuntimeStatusCardModel } from "@/features/hue/model/hueRuntimeStatusCard";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import {
@@ -10,6 +14,7 @@ import {
   HUE_RUNTIME_TRIGGER_SOURCE,
   type HueRuntimeTriggerSource,
 } from "@/shared/contracts/hue";
+import type { HueLeftOutReason } from "@/shared/contracts/lighting";
 
 import type { HueAreaChoice } from "./useHueAreaChoice";
 
@@ -23,10 +28,15 @@ export interface HueContext {
   gates: {
     areasDisabled: boolean;
     readinessDisabled: boolean;
-    startDisabled: boolean;
   };
   /** Not `stopHue`: a running mode that names Hue has to let go of it first. */
   onStopHue: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** A fresh stream, with Hue in the running mode. */
+  restart: () => void;
+  isRestarting: boolean;
+  /** No mode runs, so a restart has nothing to join. */
+  lightingOff: boolean;
+  leftOutReason: HueLeftOutReason | null;
   areaChoice: HueAreaChoice;
   /** Forgets the bridge; `forgetConfirm` is the question asked first, when there is a pairing to lose. */
   forget: () => void;
@@ -40,6 +50,8 @@ export interface HueActionSpec {
   busyLabel?: string;
   onClick: () => void;
   disabled?: boolean;
+  /** Said under the bridge row while the page's primary action is off. */
+  reason?: string;
   busy?: boolean;
   /** Lets something go: behind "…" it warms to red on hover or focus. */
   danger?: boolean;
@@ -79,10 +91,20 @@ export interface HueStateView {
 
 // ── Actions ─────────────────────────────────────────────────────────────
 
-const retryTarget = ({ hue }: HueContext) => hue.runtimeTargets[0]?.target ?? "hue";
 const stopFromPage = ({ onStopHue }: HueContext) => {
   void onStopHue(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE);
 };
+
+// Restart, not start: it re-reads readiness itself, so a stale check cannot block the way back.
+const restartAction =
+  (label: TranslationKey) =>
+  ({ t, restart, isRestarting, lightingOff }: HueContext): HueActionSpec => ({
+    label: t(label),
+    onClick: restart,
+    disabled: lightingOff,
+    reason: lightingOff ? t("hue:page.lightingOff") : undefined,
+    busy: isRestarting,
+  });
 
 // Forget asks first and then clears everything the app keeps about the bridge.
 const forgetAction =
@@ -129,35 +151,14 @@ export const HUE_ACTIONS = {
     disabled: gates.readinessDisabled,
     busy: hue.isCheckingReadiness,
   }),
-  restartStream: ({ t, hue, gates }) => ({
-    label: t("hue:page.reconnectNow"),
-    onClick: () => {
-      void hue.startRuntime();
-    },
-    disabled: gates.startDisabled,
-    busy: hue.isRuntimeMutating,
-  }),
-  reconnectNow: (ctx) => ({
-    label: ctx.t("hue:page.reconnectNow"),
-    onClick: () => {
-      void ctx.hue.retryRuntimeTarget(retryTarget(ctx));
-    },
-    busy: ctx.hue.isRuntimeMutating,
-  }),
-  // Restart, not start: it re-reads readiness itself, so a stale check cannot block the way back.
-  startAgain: (ctx) => ({
-    label: ctx.t("hue:page.startAgain"),
-    onClick: () => {
-      void ctx.hue.retryRuntimeTarget(retryTarget(ctx));
-    },
-    busy: ctx.hue.isRuntimeMutating,
-  }),
+  reconnectNow: restartAction("hue:page.reconnectNow"),
+  startAgain: restartAction("hue:page.startAgain"),
   stopRetrying: (ctx) => ({
     label: ctx.t("hue:page.stopRetrying"),
     onClick: () => {
       stopFromPage(ctx);
     },
-    busy: ctx.hue.isRuntimeMutating,
+    busy: ctx.isRestarting,
   }),
   // The shell's stop-failed notice runs the same stop under the same label.
   stopHue: (ctx) => ({
@@ -165,7 +166,7 @@ export const HUE_ACTIONS = {
     onClick: () => {
       stopFromPage(ctx);
     },
-    busy: ctx.hue.isRuntimeMutating,
+    busy: ctx.isRestarting,
   }),
   pairBridge: ({ t, hue }) => ({
     label: t("hue:page.pair"),
@@ -253,7 +254,7 @@ export const HUE_STATE_VIEW = {
     note: null,
     primary: null,
     secondary: [],
-    more: ["stopHue", "restartStream", "forget"],
+    more: ["stopHue", "reconnectNow", "forget"],
     area: "change",
   },
   idle: {
@@ -346,7 +347,26 @@ export const HUE_STATE_VIEW = {
   gateCleared: {
     word: "hue:state.idle",
     tone: "ready",
-    note: note("hue:runtime.checklist.canStartNow", "hue-gate-cleared", ({ hue }) => hue.runtimeStatus?.code),
+    // "It can now" is not true while Off; the button's own reason says what is missing.
+    note: (ctx) =>
+      note(
+        ctx.lightingOff ? "hue:runtime.checklist.didNotStart" : "hue:runtime.checklist.canStartNow",
+        "hue-gate-cleared",
+        ({ hue }) => hue.runtimeStatus?.code,
+      )(ctx),
+    primary: "startAgain",
+    secondary: [],
+    more: ["validate", "forget"],
+    area: "change",
+  },
+  // The mode runs on without Hue: a start was refused, and the bridge is Ready again.
+  leftOut: {
+    word: "hue:state.idle",
+    tone: "ready",
+    note: ({ t, leftOutReason }) => {
+      const reason = hueLeftOutReasonKey(leftOutReason);
+      return reason === null ? null : { lines: [t(reason)], testId: "hue-left-out" };
+    },
     primary: "startAgain",
     secondary: [],
     more: ["validate", "forget"],

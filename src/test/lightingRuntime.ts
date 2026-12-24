@@ -17,8 +17,10 @@ export function runtimeSnapshot(overrides: Partial<LightingRuntimeSnapshot> = {}
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
+    usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    endedTestRun: 0,
     ...overrides,
   };
 }

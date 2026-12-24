@@ -8,9 +8,20 @@
     gap: 8px;
     min-height: 32px;
   }
-  .name { font-size: 13px; color: var(--lm-ink); }
+  /* On a page of rows with values the name has a column (`SettingPage`'s `.rows`), so the values
+     start on one line. The empty line under it gives the column its width rather than `min-width`:
+     a longer name can take more, and a row with no room left can still give some of it back. */
+  .label { min-width: 0; }
+  .label::after { content: ""; display: block; width: var(--row-label, 0); height: 0; }
+  .labelLine { display: flex; align-items: center; gap: 8px; }
+  /* Centred, 13 px type sits half a pixel above the 12.5 px of the value and the controls, which
+     the screen rounds to a whole one; the padding and the odd line height put the row's words on
+     one baseline to the fraction, so no interface size rounds them apart. */
+  .name { padding-top: 1px; font-size: 13px; line-height: 19.75px; color: var(--lm-ink); }
+  /* Cut before the name's column gives way, but never to less than an address. */
   .value {
-    min-width: 0;
+    flex-shrink: 1000;
+    min-width: 90px;
     overflow: hidden;
     font-size: 12.5px;
     color: var(--lm-ink-dim);
@@ -23,7 +34,8 @@
     gap: 8px;
     margin-left: auto;
   }
-  .fills { flex: 1; min-width: 0; }
+  /* Takes the rest and never less than what is in it: a long value is cut before the state is. */
+  .fills { flex: 1 0 auto; }
 
   .action {
     display: inline-flex;
@@ -58,18 +70,6 @@
   /* Holds a control's place while its value is unknown, so it appears without sliding or pushing. */
   .placeholder { visibility: hidden; }
 
-  .select {
-    height: 32px;
-    padding: 0 28px 0 10px;
-    border: 1px solid var(--lm-line-2);
-    border-radius: 8px;
-    background: var(--lm-panel);
-    font-size: 12.5px;
-    color: var(--lm-ink);
-  }
-  .select:hover { border-color: var(--lm-ink-faint); }
-  .select:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
-
   /* Mounted empty so a result is announced when it lands; takes no room until then. */
   .note {
     margin: 4px 0 0;
@@ -80,8 +80,7 @@
   .error { color: var(--lm-red); }
 
   @media (forced-colors: active) {
-    .action,
-    .select { border-color: ButtonText; }
+    .action { border-color: ButtonText; }
   }
 
   :global(:root[data-reduced-motion]) .action { transition: none; }

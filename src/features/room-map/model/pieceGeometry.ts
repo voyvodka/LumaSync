@@ -1,5 +1,7 @@
 import { stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import type { SnapResult } from "./snapGeometry";
+
 // A piece on the plan as its box: `x`/`y` the unrotated top-left, `w` across and `h` deep, turned `r`
 // degrees about its centre, all in room metres.
 export interface PieceBox {
@@ -35,7 +37,8 @@ export function snapToStep(value: number, step: number): number {
 /**
  * The box after a handle with signs `sx`/`sy` travelled (`dx`, `dy`) metres on the plan: it grows
  * along the handle's own axes and the opposite side or corner stays where it was. ⇧ keeps the
- * proportions from a corner; sizes land on `step` when it is set.
+ * proportions from a corner; sizes land on `step` when it is set. A side the handle does not move
+ * stays as it is, under `min` too: a TV 8 cm deep keeps its depth when its length changes.
  */
 export function resizeFromHandle(
   start: PieceBox,
@@ -57,8 +60,8 @@ export function resizeFromHandle(
     w = start.w * k;
     h = start.h * k;
   }
-  w = Math.max(options.min, snapToStep(w, options.step));
-  h = Math.max(options.min, snapToStep(h, options.step));
+  if (signs.sx !== 0) w = Math.max(options.min, snapToStep(w, options.step));
+  if (signs.sy !== 0) h = Math.max(options.min, snapToStep(h, options.step));
   // The fixed point: the side or corner opposite the handle, in the plan's frame.
   const ax = (-signs.sx * start.w) / 2;
   const ay = (-signs.sy * start.h) / 2;
@@ -71,6 +74,28 @@ export function resizeFromHandle(
   const cx = anchorX - (bx * cos - by * sin);
   const cy = anchorY - (bx * sin + by * cos);
   return { ...start, x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+/**
+ * Where a dragged piece is, and lands: inside the room, on the guide it meets, else on a grid line
+ * within `reach` metres. `free` (⌥) keeps it off both; a `gridStep` of 0 is no grid.
+ */
+export function dragTargetOf(
+  moved: PieceBox,
+  room: RoomBox | undefined,
+  options: { meet: (at: PieceBox) => SnapResult | null; gridStep: number; reach: number; free: boolean },
+): PieceBox {
+  const inside = (box: PieceBox) => (room ? clampInsideRoom(box, room) : box);
+  const raw = inside(moved);
+  const snap = options.meet(raw);
+  if (options.free) return raw;
+  // A grid line catches only as close as a guide does; snapping to every step jumped half a metre.
+  const soft = (value: number) => {
+    const onLine = snapToStep(value, options.gridStep);
+    return Math.abs(onLine - value) <= options.reach ? onLine : value;
+  };
+  // Per axis: a guide wins where it caught, a nearby grid line holds the other.
+  return inside({ ...raw, x: snap?.snapX ?? soft(raw.x), y: snap?.snapY ?? soft(raw.y) });
 }
 
 /** A piece carried in the 3D room and put down with its middle at (`centreX`, `centreY`) on the
@@ -100,6 +125,28 @@ export function roomBoxOf(config: { dimensions: { widthMeters: number; depthMete
 }
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
+
+/** A placed piece slid inside the room and never resized: a turn or a move passes through angles
+ *  where a long piece does not fit, and cutting it there kept it short for good. */
+export function slidInside<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
+  piece: T,
+  room: RoomBox,
+): T {
+  const box = clampInsideRoom({ x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 }, room);
+  const x = mm(box.x);
+  const y = mm(box.y);
+  return x === piece.x && y === piece.y ? piece : { ...piece, x, y };
+}
+
+/** An edited piece kept inside: cut to the room only when its size is what changed. */
+export function keepEditedInside<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
+  before: T,
+  after: T,
+  room: RoomBox,
+): T {
+  const resized = before.width !== after.width || before.height !== after.height;
+  return resized ? keepPlacedInside(after, room) : slidInside(after, room);
+}
 
 /**
  * A placed rectangle (furniture, the TV) kept inside the room whatever put it there — a typed X of

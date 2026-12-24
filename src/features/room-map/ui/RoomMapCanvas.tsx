@@ -5,6 +5,7 @@ import { SelectionLayerContext } from "./objects/selectionLayer";
 import { type RoomMapConfig, type ImageLayer, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { gridStepMetres } from "../model/gridStep";
 import { imageLayerObjectId } from "../model/objectId";
 import { CLICK_SLOP_PX } from "../model/snapGeometry";
 import { pastSlop, useEscapeCancels } from "./objects/dragIntent";
@@ -194,21 +195,12 @@ const ImageLayerView = memo(function ImageLayerView({
     if (!canDrag || !(e.ctrlKey || notch)) return;
     e.stopPropagation();
     const factor = e.deltaY > 0 ? 0.95 : 1.05;
-    if (aspectLocked) {
-      // Proportional — multiply both by same factor to preserve ratio
-      const nsx = Math.max(0.05, localSx * factor);
-      const nsy = Math.max(0.05, localSy * factor);
-      setLocalSx(nsx);
-      setLocalSy(nsy);
-      onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
-    } else {
-      const nsx = Math.max(0.05, localSx * factor);
-      const nsy = Math.max(0.05, localSy * factor);
-      setLocalSx(nsx);
-      setLocalSy(nsy);
-      onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
-    }
-  }, [layer.id, layer.scale, localOx, localOy, localSx, localSy, onTransformChange, canDrag, aspectLocked]);
+    const nsx = Math.max(0.05, localSx * factor);
+    const nsy = Math.max(0.05, localSy * factor);
+    setLocalSx(nsx);
+    setLocalSy(nsy);
+    onTransformChange?.(layer.id, localOx, localOy, layer.scale, nsx, nsy, true);
+  }, [layer.id, layer.scale, localOx, localOy, localSx, localSy, onTransformChange, canDrag]);
 
   if (!blobUrl) return null;
 
@@ -258,10 +250,8 @@ const ImageLayerView = memo(function ImageLayerView({
         onPointerCancel={cancelGesture}
         onWheel={handleWheel}
       />
-      {/* Resize corner handles — same style as Furniture/TV ResizeHandle.
-          The outer div is a 32x32 transparent hit zone (a11y tap-target);
-          the inner span renders the visible 8x8 handle centered on the
-          parent corner. */}
+      {/* The image's corner handles: a 32x32 transparent hit zone around an 8x8 mark centred
+          on the corner. */}
       {selected && canDrag && naturalSize && cornerKeys.map((key) => (
         <div
           key={key}
@@ -383,8 +373,7 @@ export function RoomMapCanvas({
   // A url(#…) reference cannot take the characters React puts in an id.
   const cutPatternId = `room-cut-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 
-  // Grid interval: 0.5m if room width < 4m, else 1.0m
-  const gridInterval = widthMeters < 4 ? 0.5 : 1.0;
+  const gridInterval = gridStepMetres(widthMeters);
 
   // A pan moves the object layer's transform directly and commits the offset
   // once, on release: committing per move re-rendered the editor and every
@@ -620,8 +609,8 @@ export function RoomMapCanvas({
   // Grey, not red — red read as an error on a line that is always there.
   // The Hue cube's +y is the canvas top, so the top wall is always where the screen is.
   const frontWall = outline.find((a, i) => a.y === 0 && outline[(i + 1) % outline.length]!.y === 0);
-  const frontLeft = frontWall
-    ? Math.min(frontWall.x, outline[(outline.indexOf(frontWall) + 1) % outline.length]!.x)
+  const frontRight = frontWall
+    ? Math.max(frontWall.x, outline[(outline.indexOf(frontWall) + 1) % outline.length]!.x)
     : null;
   const wallLines = outline.map((a, i) => {
     const b = outline[(i + 1) % outline.length]!;
@@ -715,16 +704,17 @@ export function RoomMapCanvas({
           {wallLines}
         </svg>
 
-        {frontLeft !== null && (
+        {/* At the wall's right end: a strip's status pill stands over its start, which is mostly the left one. */}
+        {frontRight !== null && (
           <span
             aria-hidden="true"
             className="pointer-events-none absolute whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.08em] text-ink-faint"
             style={{
-              left: frontLeft * pxPerMeter,
+              left: frontRight * pxPerMeter,
               top: 0,
               zIndex: 12,
-              transform: `translateY(calc(-100% - 6px / ${zoom})) scale(${1 / zoom})`,
-              transformOrigin: "0 100%",
+              transform: `translate(-100%, calc(-100% - 6px / ${zoom})) scale(${1 / zoom})`,
+              transformOrigin: "100% 100%",
             }}
             data-testid="room-front-wall"
           >

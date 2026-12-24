@@ -1,6 +1,6 @@
 // Compact/full switches through the real App, TitleBar and Devices page, with the Hue
 // channel map mounted against a paired, idle bridge. Only the Tauri boundary is
-// faked: IPC, the window handle, and the store behind `windowLifecycle`.
+// faked: IPC, the window handle, and the store behind `shellStore`.
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -56,19 +56,28 @@ vi.mock("../features/updater/useAutoUpdater", () => ({
 let shellState: Partial<ShellState> = {};
 const resizeToModeMock = vi.fn();
 
+// The store under `shellStore`; `windowLifecycle` re-exports it to App, so both mocks share it.
+function fakeShellStore() {
+  return {
+    loadShellState: () => Promise.resolve(structuredClone(shellState)),
+    saveShellState: (patch: Partial<ShellState>) => {
+      shellState = { ...shellState, ...structuredClone(patch) };
+      return Promise.resolve();
+    },
+    updateShellState: (update: (current: ShellState) => Partial<ShellState> | null) => {
+      const patch = update(structuredClone(shellState) as ShellState);
+      if (patch !== null) shellState = { ...shellState, ...structuredClone(patch) };
+      return Promise.resolve(structuredClone(shellState));
+    },
+    onShellStateSaved: () => () => {},
+  };
+}
+
+vi.mock("../features/persistence/windowShellState", () => fakeShellStore());
+
 vi.mock("../features/shell/windowLifecycle", () => ({
-  loadShellState: () => Promise.resolve(structuredClone(shellState)),
-  saveShellState: (patch: Partial<ShellState>) => {
-    shellState = { ...shellState, ...structuredClone(patch) };
-    return Promise.resolve();
-  },
-  updateShellState: (update: (current: ShellState) => Partial<ShellState> | null) => {
-    const patch = update(structuredClone(shellState) as ShellState);
-    if (patch !== null) shellState = { ...shellState, ...structuredClone(patch) };
-    return Promise.resolve(structuredClone(shellState));
-  },
+  ...fakeShellStore(),
   initWindowLifecycle: () => Promise.resolve(),
-  onShellStateSaved: () => () => {},
   resizeToMode: (...args: unknown[]) => resizeToModeMock(...args),
 }));
 
@@ -77,16 +86,14 @@ vi.mock("../features/device/useDeviceConnection", () => ({
     isConnected: false,
     connectedPort: null,
     ports: [],
-    refreshPorts: async () => {},
   }),
 }));
 
 vi.mock("../features/device/useWledSink", () => ({
-  useWledSinkRestore: () => undefined,
   useActiveWledSink: () => ({
     activeWledIp: null,
     savedSink: null,
-    restoreOutcome: { kind: "idle" },
+    restore: null,
     ready: true,
     markConnected: async () => undefined,
   }),
@@ -160,7 +167,7 @@ beforeEach(() => {
     const hue = hueIpc(command);
     if (hue !== undefined) return Promise.resolve(hue);
     if (command === "list_displays") return Promise.resolve([]);
-    if (command === "get_local_outputs") return Promise.resolve({ revision: 1, outputs: [], driven: null });
+    if (command === "get_local_outputs") return Promise.resolve({ revision: 1, outputs: [], driven: null, wledRestore: null });
     return Promise.resolve({ connected: false, status: ok("OK"), ports: [] });
   });
 });

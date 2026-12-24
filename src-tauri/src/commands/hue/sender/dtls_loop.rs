@@ -147,6 +147,34 @@ impl DtlsSendLoop<'_> {
     }
 }
 
+/// Everything a sender for one area needs, owned: the handshake thread can
+/// outlive the caller that gave up on it. No `Debug`, because it carries the
+/// application key and the DTLS pre-shared key.
+#[derive(Clone)]
+pub(super) struct HueSenderTarget {
+    pub(super) client: Arc<BlockingClient>,
+    pub(super) bridge_ip: String,
+    pub(super) username: String,
+    pub(super) client_key: String,
+    pub(super) area_id: String,
+    pub(super) channels: Vec<HueAreaChannel>,
+    pub(super) light_metadata: Arc<HashMap<String, HueLightMetadata>>,
+    pub(super) packet_counter: Arc<AtomicU32>,
+    pub(super) deactivate_token: Arc<DeactivateToken>,
+}
+
+impl HueSenderTarget {
+    pub(super) fn deactivate(&self) -> Result<(), String> {
+        deactivate_with_token(
+            &self.deactivate_token,
+            &self.client,
+            &self.bridge_ip,
+            &self.username,
+            &self.area_id,
+        )
+    }
+}
+
 /// Spawns a background thread that:
 /// 1. Activates the entertainment configuration via HTTPS
 /// 2. Connects via DTLS 1.2 PSK to bridge:2100
@@ -156,41 +184,37 @@ impl DtlsSendLoop<'_> {
 ///
 /// Returns the color sender handle, a shutdown signal that fires when the
 /// thread exits, and the DTLS cipher name used during the handshake.
-#[allow(clippy::too_many_arguments)] // client + bridge ip + username + client_key + area_id + channels + light_metadata + packet_counter + deactivate_token + abandoned is the minimal DTLS sender contract; collapsing into a struct would cost ergonomic clarity at the call site in builder.rs
-pub(crate) fn spawn_hue_dtls_sender(
-    client: Arc<BlockingClient>,
-    bridge_ip: String,
-    username: String,
-    client_key: String,
-    area_id: String,
-    channels: Vec<HueAreaChannel>,
-    light_metadata: Arc<HashMap<String, HueLightMetadata>>,
-    packet_counter: Arc<std::sync::atomic::AtomicU32>,
-    deactivate_token: Arc<DeactivateToken>,
-    abandoned: Arc<AtomicBool>,
+pub(super) fn spawn_hue_dtls_sender(
+    target: HueSenderTarget,
+    abandoned: &AtomicBool,
 ) -> Result<(HueColorSender, ShutdownSignal, Option<String>), String> {
-    let (color_sender, rx) = HueColorSender::with_mailbox(channels.len());
+    let (color_sender, rx) = HueColorSender::with_mailbox(target.channels.len());
 
     // Activate entertainment mode via HTTPS before starting DTLS.
-    activate_entertainment_config(&client, &bridge_ip, &username, &area_id)?;
+    activate_entertainment_config(
+        &target.client,
+        &target.bridge_ip,
+        &target.username,
+        &target.area_id,
+    )?;
 
     // Establish DTLS connection. On failure the area is already activated and
     // the sender thread that owns cleanup never spawns, so roll the activation
     // back here or the bridge keeps `active_streamer` until it is restarted.
-    let mut dtls_stream = match connect_dtls(&bridge_ip, &username, &client_key) {
-        Ok(stream) => stream,
-        Err(err) => {
-            if let Err(cleanup_err) =
-                deactivate_with_token(&deactivate_token, &client, &bridge_ip, &username, &area_id)
-            {
-                warn!(
-                    "DTLS bring-up failed and the rollback deactivate also failed \
-                     ({cleanup_err}) — bridge may hold active_streamer for area {area_id}"
-                );
+    let mut dtls_stream =
+        match connect_dtls(&target.bridge_ip, &target.username, &target.client_key) {
+            Ok(stream) => stream,
+            Err(err) => {
+                if let Err(cleanup_err) = target.deactivate() {
+                    warn!(
+                        "DTLS bring-up failed and the rollback deactivate also failed \
+                     ({cleanup_err}) — bridge may hold active_streamer for area {}",
+                        target.area_id
+                    );
+                }
+                return Err(err);
             }
-            return Err(err);
-        }
-    };
+        };
 
     // A handshake landing after the caller's 8 s deadline has no owner: nothing
     // would ever stop the sender it spawns, and that sender's cleanup would PUT
@@ -214,14 +238,14 @@ pub(crate) fn spawn_hue_dtls_sender(
     let shutdown_inner = Arc::clone(&shutdown);
 
     thread::spawn(move || {
-        // Per-light metadata cache (gamut_type / archetype). Read by the
+        // Per-light metadata cache (gamut_type). Read by the
         // frame builder on every send for per-bulb gamut clipping.
         DtlsSendLoop {
-            area_id: &area_id,
-            channels: &channels,
-            light_metadata: &light_metadata,
-            packet_counter: &packet_counter,
-            deactivate_token: &deactivate_token,
+            area_id: &target.area_id,
+            channels: &target.channels,
+            light_metadata: &target.light_metadata,
+            packet_counter: &target.packet_counter,
+            deactivate_token: &target.deactivate_token,
             min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
             keepalive: HUE_DTLS_KEEPALIVE,
         }
@@ -257,7 +281,7 @@ pub(crate) fn spawn_hue_dtls_sender(
         // Cleanup: deactivate entertainment mode via dedupe-aware token. Whoever
         // wins the token (sender thread / foreground stop / reconnect monitor)
         // performs the single PUT; later callers no-op. See `DeactivateToken`.
-        let _ = deactivate_with_token(&deactivate_token, &client, &bridge_ip, &username, &area_id);
+        let _ = target.deactivate();
 
         // Drop the DTLS stream explicitly so the underlying UDP socket
         // releases before we signal shutdown — every observer of

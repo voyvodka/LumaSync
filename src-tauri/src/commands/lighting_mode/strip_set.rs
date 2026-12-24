@@ -13,9 +13,8 @@ use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
 };
-use crate::commands::local_outputs::{DrivenLocal, LocalOutputRegistry};
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::{decode_strip, PersistedShellState};
-use crate::commands::wled_sink::WledSinkConfig;
 use crate::models::led_strips::{LedStrip, StripTransport};
 
 /// One strip as the ambilight worker drives it: the output it writes, and what it needs to sample
@@ -38,7 +37,7 @@ pub(super) struct StripSpec {
 /// driven all the same, as it always was.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DrivenStrip {
-    pub output: DrivenLocal,
+    pub output: UsbOutputPlan,
     pub strip_id: Option<String>,
     /// The saved strip's own setup; `None` for a port no saved strip names.
     pub saved: Option<SavedSetup>,
@@ -68,6 +67,13 @@ impl SavedSetup {
             chip: decoded.chip_type.unwrap_or_default(),
             color_order: decoded.color_order.unwrap_or_default(),
         }
+    }
+
+    /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.
+    fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
+        self.layout
+            .as_ref()
+            .filter(|layout| layout.total_leds > 1 && layout.validate().is_ok())
     }
 }
 
@@ -117,8 +123,14 @@ pub(crate) struct StripSet {
 }
 
 impl StripSet {
+    /// The set as if these outputs, which would not start, were not connected.
+    pub fn without(mut self, failed: &[UsbOutputPlan]) -> Self {
+        self.driven.retain(|strip| !failed.contains(&strip.output));
+        self
+    }
+
     /// What the "usb" channel drives: the output of the strip the mode is for (`payload_index`).
-    pub fn primary(&self) -> Option<&DrivenLocal> {
+    pub fn primary(&self) -> Option<&UsbOutputPlan> {
         self.payload_index().map(|index| &self.driven[index].output)
     }
 
@@ -140,6 +152,17 @@ impl StripSet {
             .or(Some(0))
     }
 
+    /// The setup of the strip that takes the mode while the saved primary is away, when it has a
+    /// layout of its own to run with. `None` for the primary itself, whose setup every reader with
+    /// no strip named already gets.
+    pub fn stand_in(&self) -> Option<&SavedSetup> {
+        let strip = &self.driven[self.payload_index()?];
+        strip
+            .saved
+            .as_ref()
+            .filter(|setup| strip.strip_id != self.primary_saved && setup.usable_layout().is_some())
+    }
+
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
     /// layout comes from the mode, enabled or not — and each other strip must be saved, enabled,
     /// laid out with more than one LED and the same kind of output as the payload's, checked in
@@ -148,7 +171,7 @@ impl StripSet {
         let Some(payload) = self.payload_index() else {
             return FanOut::default();
         };
-        let payload_is_serial = matches!(self.driven[payload].output, DrivenLocal::Serial(_));
+        let payload_is_serial = matches!(self.driven[payload].output, UsbOutputPlan::Serial(_));
         let mut fan = FanOut {
             payload: Some(payload),
             ..FanOut::default()
@@ -163,16 +186,14 @@ impl StripSet {
             };
             let reason = if !setup.enabled {
                 Some(LeftOutReason::Disabled)
-            } else if let Some(layout) = &setup.layout {
-                if layout.total_leds <= 1 || layout.validate().is_err() {
-                    Some(LeftOutReason::InvalidLayout)
-                } else if matches!(strip.output, DrivenLocal::Serial(_)) != payload_is_serial {
-                    Some(LeftOutReason::OtherTransport)
-                } else {
-                    None
-                }
-            } else {
+            } else if setup.layout.is_none() {
                 Some(LeftOutReason::NoLayout)
+            } else if setup.usable_layout().is_none() {
+                Some(LeftOutReason::InvalidLayout)
+            } else if matches!(strip.output, UsbOutputPlan::Serial(_)) != payload_is_serial {
+                Some(LeftOutReason::OtherTransport)
+            } else {
+                None
             };
             match reason {
                 Some(reason) => fan.left_out.push(LeftOutStrip {
@@ -185,46 +206,6 @@ impl StripSet {
         fan
     }
 
-    /// The set a run with `plan` drives: this one when its primary is that plan, else the plan on
-    /// its own with no saved strip behind it — what a caller that names the output itself (a stop,
-    /// a test calling the transition directly) has always meant. Empty with no plan.
-    pub fn for_plan(&self, plan: Option<&UsbOutputPlan>) -> StripSet {
-        let Some(plan) = plan else {
-            return StripSet::default();
-        };
-        let same = match (self.primary(), plan) {
-            (Some(DrivenLocal::Serial(port)), UsbOutputPlan::Serial(planned)) => port == planned,
-            (Some(DrivenLocal::Wled(config)), UsbOutputPlan::Wled(planned)) => config == planned,
-            _ => false,
-        };
-        if same {
-            return self.clone();
-        }
-        let output = match plan {
-            UsbOutputPlan::Serial(port) => DrivenLocal::Serial(port.clone()),
-            UsbOutputPlan::Wled(config) => DrivenLocal::Wled(*config),
-        };
-        StripSet {
-            driven: vec![DrivenStrip {
-                output,
-                strip_id: None,
-                saved: None,
-                correction: ColorCorrectionConfig::default(),
-            }],
-            left_out: Vec::new(),
-            primary_saved: None,
-        }
-    }
-
-    /// `apply_mode_change`'s three channel arguments.
-    pub fn plan_args(&self) -> (bool, Option<&str>, Option<WledSinkConfig>) {
-        match self.primary() {
-            Some(DrivenLocal::Serial(port)) => (true, Some(port.as_str()), None),
-            Some(DrivenLocal::Wled(config)) => (false, None, Some(*config)),
-            None => (false, None, None),
-        }
-    }
-
     /// One line for the log: each driven output with its strip, then each strip left out and why.
     pub fn summary(&self) -> String {
         let driven: Vec<String> = self
@@ -232,8 +213,8 @@ impl StripSet {
             .iter()
             .map(|strip| {
                 let output = match &strip.output {
-                    DrivenLocal::Serial(port) => format!("serial:{port}"),
-                    DrivenLocal::Wled(config) => format!("wled:{}", config.ip),
+                    UsbOutputPlan::Serial(port) => format!("serial:{port}"),
+                    UsbOutputPlan::Wled(config) => format!("wled:{}", config.ip),
                 };
                 format!(
                     "{output}->{}",
@@ -287,12 +268,12 @@ fn wled_ip(sink: &Value) -> Option<Ipv4Addr> {
     sink.get("ip")?.as_str()?.parse().ok()
 }
 
-fn same_transport(transport: &StripTransport, output: &DrivenLocal) -> bool {
+fn same_transport(transport: &StripTransport, output: &UsbOutputPlan) -> bool {
     match (transport, output) {
-        (StripTransport::Serial { port_name }, DrivenLocal::Serial(port)) => port_name == port,
+        (StripTransport::Serial { port_name }, UsbOutputPlan::Serial(port)) => port_name == port,
         // By address alone, as binding the same device again keeps its place (`wled_bound`),
         // whatever port or LED count the saved sink carries.
-        (StripTransport::Wled { sink }, DrivenLocal::Wled(config)) => {
+        (StripTransport::Wled { sink }, UsbOutputPlan::Wled(config)) => {
             wled_ip(sink) == Some(config.ip)
         }
         _ => false,
@@ -302,7 +283,7 @@ fn same_transport(transport: &StripTransport, output: &DrivenLocal) -> bool {
 /// `connected` in connect order (`LocalOutputRegistry::connected_outputs`), `saved` in the order
 /// the file holds them. Every connected output is driven; a saved strip that matches none is left
 /// out. Whether a strip is enabled or has a layout decides only `fan_out`.
-pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<DrivenLocal>) -> StripSet {
+pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) -> StripSet {
     let mut matched: Vec<Option<&LedStrip>> = vec![None; connected.len()];
     let mut left_out = Vec::new();
     for strip in saved {

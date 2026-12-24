@@ -38,12 +38,6 @@ export function parseHex(value: string): Rgb | null {
   };
 }
 
-/** Canonical `#rrggbb` for a parseable hex string, `null` otherwise. */
-export function normalizeHex(value: string): string | null {
-  const rgb = parseHex(value);
-  return rgb ? rgbToHex(rgb) : null;
-}
-
 /**
  * A colour temperature as the white it shows, at full scale — `kelvin_to_rgb_multipliers` ×255 in
  * `led_output/correction.rs`, which Solid's White tab resolves through. Both are pinned by

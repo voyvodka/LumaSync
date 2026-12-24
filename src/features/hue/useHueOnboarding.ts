@@ -3,14 +3,13 @@ import { useCallback, useEffect, useRef } from "react";
 import { HUE_RUNTIME_STATES } from "@/shared/contracts/hue";
 
 import type { UseHueOnboardingResult } from "./model/onboardingTypes";
-import { deriveRuntimeTargets } from "./model/runtimeTargets";
+import { refreshHueHealth } from "./state/hueHealthStore";
 import { useHueAreaChannels } from "./state/useHueAreaChannels";
 import { useHueAreaReadiness } from "./state/useHueAreaReadiness";
 import { useHueLightNames } from "./state/useHueLightNames";
 import { useHueOnboardingCore } from "./state/useHueOnboardingCore";
 import { useHueRuntimeStatus } from "./state/useHueRuntimeStatus";
 
-export { deriveRuntimeTargets };
 export type {
   HueAreaGroup,
   HueAreaReadiness,
@@ -31,12 +30,7 @@ export function useHueOnboarding(): UseHueOnboardingResult {
 
   const names = useHueLightNames(core.selectedBridge, state.credentials, channels.areaChannels);
 
-  const runtime = useHueRuntimeStatus({
-    bridge: core.selectedBridge,
-    credentials: state.credentials,
-    areaId: state.selectedAreaId,
-    onError: core.publishStatus,
-  });
+  const runtime = useHueRuntimeStatus();
 
   // The channel list read while lighting was on is our own placements; once the
   // runtime is idle again, read the bridge's. See docs/architecture/hue.md.
@@ -71,7 +65,6 @@ export function useHueOnboarding(): UseHueOnboardingResult {
   });
 
   return {
-    step: state.step,
     bridges: state.bridges,
     selectedBridgeId: state.selectedBridgeId,
     selectedBridge: core.selectedBridge,
@@ -93,8 +86,6 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     status: state.status,
     runtimeStatus: runtime.runtimeStatus,
     runtimeStatusReadFailure: runtime.runtimeStatusReadFailure,
-    runtimeTargets: runtime.runtimeTargets,
-    isRuntimeMutating: runtime.isRuntimeMutating,
     areaChannels: channels.areaChannels,
     isLoadingChannels: channels.isLoadingChannels,
     channelsStatus: channels.channelsStatus,
@@ -110,8 +101,7 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     refreshAreas: core.refreshAreas,
     selectArea: core.selectArea,
     revalidateArea,
-    startRuntime: runtime.startRuntime,
-    retryRuntimeTarget: runtime.retryRuntimeTarget,
+    refreshRuntimeStatus: refreshHueHealth,
     lightNames: names.lightNames,
     identifyLights: names.identifyLights,
   };

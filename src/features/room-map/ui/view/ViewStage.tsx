@@ -1,8 +1,7 @@
-import { type KeyboardEvent, useCallback, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
-import type { CameraCommand } from "@/features/room-view/ui/RoomView3D";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
 
@@ -11,6 +10,7 @@ import { driveDecorWithHue } from "../../model/decorLight";
 import { hueChannelObjectId, parseObjectId } from "../../model/objectId";
 import type { RoomAwareStatus } from "../../model/roomAware";
 import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
+import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
 import { useRoomMood } from "../../state/useRoomMood";
@@ -48,7 +48,7 @@ export function ViewStage({
 }: ViewStageProps) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [cameraCommand, setCameraCommand] = useState<CameraCommand | undefined>(undefined);
+  const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
   const identify = useHueIdentify(hueBridgeIp);
@@ -181,9 +181,9 @@ export function ViewStage({
         daylight
         lights
         view={{
-          onZoomIn: () => setCameraCommand((c) => ({ kind: "in", seq: (c?.seq ?? 0) + 1 })),
-          onZoomOut: () => setCameraCommand((c) => ({ kind: "out", seq: (c?.seq ?? 0) + 1 })),
-          onReset: () => setCameraCommand((c) => ({ kind: "reset", seq: (c?.seq ?? 0) + 1 })),
+          onZoomIn: () => sendCamera("in"),
+          onZoomOut: () => sendCamera("out"),
+          onReset: () => sendCamera("reset"),
         }}
       />
     </div>

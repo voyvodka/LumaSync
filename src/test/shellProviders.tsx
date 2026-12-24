@@ -35,6 +35,8 @@ export const DEFAULT_LIGHTING_STATE: LightingControlState = {
   outputTargets: ["usb"],
   isModeTransitioning: false,
   modeLockReason: null,
+  hueHeldOutReason: null,
+  endedTestRun: 0,
   calibration: undefined,
   localSink: null,
   bootstrapDone: true,
@@ -93,6 +95,7 @@ export function renderWithShellStores(
     changeMode: vi.fn(),
     changeOutputTargets: vi.fn(),
     stopHueOutput: vi.fn(async () => {}),
+    restartHueOutput: vi.fn<LightingControlActions["restartHueOutput"]>(async () => "OUTPUTS_APPLIED"),
     saveCalibration: vi.fn(),
     ...options.lightingActions,
   };

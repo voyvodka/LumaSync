@@ -63,13 +63,8 @@ function patchHardware(strip: LedStrip, patch: Partial<StripHardware>): LedStrip
   return { ...strip, hardware };
 }
 
-/** Sets the given hardware fields on the target strip; `undefined` clears one. */
-export function withStripHardware(state: ShellState, patch: Partial<StripHardware>): StripsPatch {
-  const { strips } = editTarget(state, (strip) => patchHardware(strip, patch));
-  return { ledStrips: strips };
-}
-
-/** The same, on strip `stripId`; `null` when no strip has that id, as a rename. */
+/** Sets the given hardware fields on strip `stripId`; `undefined` clears one. `null` when no strip
+ *  has that id, as a rename. */
 export function withHardwareOf(state: ShellState, stripId: string, patch: Partial<StripHardware>): StripsPatch | null {
   const strips = [...stripsOf(state)];
   const index = strips.findIndex((strip) => strip.id === stripId);
@@ -128,16 +123,6 @@ export function withSerialTransport(state: ShellState, portName: string): Strips
 
 export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): StripsPatch {
   return withTransport(state, { kind: "wled", sink });
-}
-
-/** The saved WLED device, refreshed in place (the device reported a new LED count). */
-export function withWledSink(state: ShellState, sink: WledUdpSinkConfig): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const index = strips.findIndex((strip) => strip.transport?.kind === "wled");
-  if (index === -1) return null;
-  const strip = strips[index]!;
-  strips[index] = { ...strip, transport: { ...strip.transport!, kind: "wled", sink } };
-  return { ledStrips: strips };
 }
 
 /**

@@ -21,7 +21,9 @@ import type * as previewApiModule from "../../previewApi";
 import type * as modeApiModule from "@/features/mode/modeApi";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, vars?: { value?: number }) => (key === "common:percent" ? `${vars?.value}%` : key),
+  }),
 }));
 
 const closePreview = vi.fn<typeof previewApiModule.closePreview>();
@@ -640,6 +642,25 @@ describe("ControlPopupApp scenes", () => {
 
     await waitFor(() => expect(setPreviewSceneBrightness).toHaveBeenCalledWith(0.25));
     expect(retuneLighting).not.toHaveBeenCalled();
+  });
+
+  it("lands the stop mark on a scene that starts, not on one already playing as the popup opens", async () => {
+    getPreviewSession.mockResolvedValue(SPIRAL);
+    render(<ControlPopupApp />);
+    await waitForScene();
+    const spiral = screen.getByTestId("popup-scene-spiral");
+    const sunset = screen.getByTestId("popup-scene-sunset");
+    expect(spiral).not.toHaveAttribute("data-landed");
+
+    act(() => sessionHandler?.({ ...SPIRAL, scene: "sunset" }));
+    expect(sunset).toHaveAttribute("data-landed");
+    expect(spiral).not.toHaveAttribute("data-landed");
+
+    // Closed and put away; the next session comes up with its scene already on.
+    act(() => sessionHandler?.({ state: "closed" }));
+    act(() => sessionHandler?.(SPIRAL));
+    expect(spiral).toHaveAttribute("aria-pressed", "true");
+    expect(spiral).not.toHaveAttribute("data-landed");
   });
 
   it("says why a scene did not start", async () => {

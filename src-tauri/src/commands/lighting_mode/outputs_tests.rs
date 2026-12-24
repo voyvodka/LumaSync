@@ -15,20 +15,24 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::hue_driver::HueAreaVerdict;
 use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
 use super::outputs::{
-    apply_outputs_with, listen_hue_health, note_hue_reachable, note_local_sink_connected,
-    note_settings_saved, refresh_running_with, release_hue_with, wait_for_area_release,
-    ApplyOutputsRequest, ApplyOutputsResult, CancelToken, LightingOrigin, ReleaseWait,
-    BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
+    apply_outputs_with, drop_local_output, listen_hue_health, note_hue_reachable,
+    note_settings_saved, output_connected, refresh_running_with, release_hue_with,
+    restart_hue_with, wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken,
+    ConnectedBy, Gone, LightingOrigin, ReleaseWait, StripsCheckProbe, BOOT_HUE_RETRY_POLL,
+    BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
-use super::snapshot::{BootHueRetryState, HueLeftOutReason, LightingPhase, OutputTarget};
+use super::snapshot::{
+    BootHueRetryState, HueLeftOutReason, LightingPhase, OutputTarget, UsbHeldOutReason,
+    LIGHTING_RUNTIME_CHANGED_EVENT,
+};
 use super::strip_set::StripSet;
-use super::test_support::{Rig, RigSetup};
+use super::test_support::{Rig, RigSetup, Watchdog};
 use super::transition::{set_lighting_mode_blocking, stop_lighting};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::{
@@ -43,7 +47,7 @@ use crate::commands::hue::state_store::{
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
-use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
@@ -113,8 +117,28 @@ fn spawn_apply(
     spawn(async move { apply_outputs_with(&handle, request).await })
 }
 
+/// The strip every rig connects.
+fn strip() -> UsbOutputPlan {
+    UsbOutputPlan::Serial(super::TEST_PORT.to_string())
+}
+
+/// The watcher's half of a cable pulled, once the registry holds no other output.
+fn unplug(rig: &Rig) -> Option<ApplyOutputsResult> {
+    rig.set_serial_connected(false);
+    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).expect("the drop resolves")
+}
+
 fn release(rig: &Rig, trigger: HueRuntimeTriggerSource) -> ApplyOutputsResult {
     block_on(release_hue_with(&rig.handle(), trigger)).expect("release resolves")
+}
+
+fn restart_hue(rig: &Rig) -> ApplyOutputsResult {
+    block_on(restart_hue_with(&rig.handle())).expect("restart resolves")
+}
+
+fn spawn_restart_hue(rig: &Rig) -> JoinHandle<Result<ApplyOutputsResult, String>> {
+    let handle = rig.handle();
+    spawn(async move { restart_hue_with(&handle).await })
 }
 
 fn retune(rig: &Rig, tuning: LightingTuning) -> String {
@@ -262,7 +286,7 @@ fn an_unplug_drops_usb_the_same_way_without_saving() {
     running(&rig, solid(1), &[Usb, Hue]);
     let written_before = rig.written_keys().len();
 
-    let result = apply(&rig, request(LightingOrigin::UsbUnplug, None, Some(&[Hue])));
+    let result = unplug(&rig).expect("the mode follows");
 
     assert_eq!(result.status.code, "OUTPUTS_APPLIED");
     assert_eq!(events(&rig), vec!["mode:solid:hue"]);
@@ -282,7 +306,7 @@ fn unplugging_the_only_target_ends_the_mode_and_keeps_the_selection() {
     running(&rig, ambilight(1.0), &[Usb]);
     let written_before = rig.written_keys().len();
 
-    let result = apply(&rig, request(LightingOrigin::UsbUnplug, None, Some(&[])));
+    let result = unplug(&rig).expect("the mode follows");
 
     assert_eq!(result.status.code, "OUTPUTS_APPLIED");
     assert!(result.outcome.mode_ended);
@@ -290,6 +314,206 @@ fn unplugging_the_only_target_ends_the_mode_and_keeps_the_selection() {
     assert_eq!(result.snapshot.selected_targets, vec![Usb]);
     assert!(!rig.worker_running());
     assert_eq!(rig.written_keys().len(), written_before);
+}
+
+// ---------------------------------------------------------------------------
+// The strip goes and comes back: the session, what is saved, what is said
+// ---------------------------------------------------------------------------
+
+fn usb_held_out(rig: &Rig) -> Option<UsbHeldOutReason> {
+    rig.state().snapshot.read().usb_held_out_reason
+}
+
+fn plug_in(rig: &Rig) {
+    rig.set_serial_connected(true);
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
+}
+
+#[test]
+fn an_unplug_ends_the_mode_and_says_so() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(1.0), &[Usb]);
+
+    unplug(&rig);
+
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(
+        usb_held_out(&rig),
+        Some(UsbHeldOutReason::UnpluggedLightsOff)
+    );
+    assert!(
+        packets_after(&rig, "mode:off:").is_empty(),
+        "a black frame would open the port again"
+    );
+
+    // Back: the lights stay as the unplug left them, and there is nothing more to say.
+    plug_in(&rig);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(usb_held_out(&rig), None);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+#[test]
+fn an_unplug_beside_hue_says_the_others_carry_on() {
+    let rig = running_on_both();
+
+    unplug(&rig);
+    assert_eq!(usb_held_out(&rig), Some(UsbHeldOutReason::Unplugged));
+
+    plug_in(&rig);
+    wait_until("the strip never came back into the mode", || {
+        rig.state().snapshot.read().active_targets == vec![Usb, Hue]
+    });
+    assert_eq!(usb_held_out(&rig), None);
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+}
+
+/// Nothing ran, so nothing is told; the selection still follows the cable, both ways.
+#[test]
+fn an_unplug_while_off_says_nothing() {
+    for (targets, rest) in [(vec![Usb], vec![Usb]), (vec![Usb, Hue], vec![Hue])] {
+        let rig = Rig::new(RigSetup::default());
+        running(&rig, solid(1), &targets);
+        apply(&rig, user(Some(off()), None));
+
+        unplug(&rig);
+        let shown = rig.state().snapshot.read();
+        assert_eq!(shown.usb_held_out_reason, None);
+        assert_eq!(shown.selected_targets, rest);
+
+        // No transaction follows with the mode Off, and Outputs must not go on showing USB off.
+        plug_in(&rig);
+        assert_eq!(rig.state().snapshot.read().selected_targets, targets);
+    }
+}
+
+/// The strip came back before the unplug had its turn at the lights.
+#[test]
+fn a_replug_before_the_unplug_runs_keeps_the_mode() {
+    for targets in [vec![Usb], vec![Usb, Hue]] {
+        let rig = Rig::new(RigSetup::default());
+        running(&rig, solid(1), &targets);
+        let state = rig.state();
+        let turn = block_on(state.transitions.lock());
+        rig.set_serial_connected(false);
+        state.lose_serial_port(super::TEST_PORT);
+        let handle = rig.handle();
+        let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
+        wait_until("the unplug was recorded", || {
+            !state.outputs.intent().targets.contains(&Usb)
+        });
+
+        plug_in(&rig);
+        drop(turn);
+        block_on(unplug).unwrap().unwrap();
+
+        wait_until("the strip left the mode", || {
+            let shown = state.snapshot.read();
+            shown.active_targets == targets && shown.selected_targets == targets
+        });
+        assert_eq!(rig.running().kind, LightingModeKind::Solid);
+        assert_eq!(usb_held_out(&rig), None);
+        // The controller started again without a frame, and Solid sends none by itself.
+        wait_until("the strip got its colour again", || {
+            !rig.log.packets().is_empty()
+        });
+    }
+}
+
+/// The unplug's transaction is past planning when the strip returns: the mode runs without it, and
+/// takes it in after.
+#[test]
+fn a_replug_while_the_unplug_runs_brings_the_strip_back() {
+    let rig = running_on_both();
+    let state = rig.state();
+    let held = state.runtime.lock().unwrap();
+    rig.set_serial_connected(false);
+    let handle = rig.handle();
+    let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
+    wait_until("the unplug has its turn", || {
+        state.snapshot.read().phase == LightingPhase::Applying
+    });
+    plug_in(&rig);
+    drop(held);
+    block_on(unplug).unwrap().unwrap();
+
+    wait_until("the strip never came back into the mode", || {
+        state.snapshot.read().active_targets == vec![Usb, Hue]
+    });
+}
+
+/// It used to switch itself back on, and save that.
+#[test]
+fn a_deselected_strip_reconnects_dark() {
+    let rig = running_on_both();
+    apply(&rig, user(None, Some(&[Hue])));
+    rig.set_serial_connected(false);
+    assert!(unplug(&rig).is_none(), "nothing the user has on went away");
+    rig.log.clear();
+
+    plug_in(&rig);
+
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(mode_events(&rig).is_empty(), "{:?}", events(&rig));
+    assert_eq!(rig.state().snapshot.read().selected_targets, vec![Hue]);
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["hue"])));
+}
+
+/// A window builds its list from the session's selection, which an outage changes: only what the
+/// request changes against that is the user's.
+#[test]
+fn a_choice_made_while_the_strip_is_missing_keeps_it_saved() {
+    let rig = running_on_both();
+    unplug(&rig);
+    // Hue is all the session has, so a window that sends it back changes nothing.
+    apply(&rig, user(None, Some(&[Hue])));
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+    plug_in(&rig);
+    wait_until("the strip was taken for one turned off", || {
+        rig.state().snapshot.read().active_targets == vec![Usb, Hue]
+    });
+}
+
+/// Hue the session took up by itself is not saved by a choice about the strip.
+#[test]
+fn a_choice_about_the_strip_does_not_save_a_hue_the_session_took_up() {
+    let rig = running_on_both();
+    rig.seed(json!({ "lastOutputTargets": ["usb"] }));
+    unplug(&rig);
+
+    // What the user's Connect sends: the session's selection, and the strip.
+    rig.set_serial_connected(true);
+    apply(&rig, user(None, Some(&[Usb, Hue])));
+
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
+    assert_eq!(
+        rig.state().snapshot.read().active_targets,
+        vec![Usb, Hue],
+        "the session goes on as it is"
+    );
+
+    // Turning Hue on or off is about Hue, and saved.
+    apply(&rig, user(None, Some(&[Usb])));
+    apply(&rig, user(None, Some(&[Usb, Hue])));
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+}
+
+/// A strip that would not start drops from the session like one unplugged, and its next connect is
+/// what brings it back.
+#[test]
+fn a_strip_a_choice_found_missing_joins_when_it_connects() {
+    let rig = Rig::new(RigSetup {
+        serial_connected: false,
+        ..RigSetup::default()
+    });
+    let chosen = apply(&rig, user(Some(solid(1)), Some(&[Usb, Hue])));
+    assert_eq!(chosen.outcome.dropped_targets, vec![Usb]);
+
+    plug_in(&rig);
+
+    wait_until("the strip never joined", || {
+        rig.state().snapshot.read().active_targets == vec![Usb, Hue]
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -515,13 +739,6 @@ fn every_other_way_hue_output_ends_puts_the_lights_back() {
         }),
         restored,
         "every output deselected is not pressing Off"
-    );
-    assert_eq!(
-        ended_by(&|rig| {
-            apply(rig, request(LightingOrigin::UsbUnplug, None, Some(&[])));
-        }),
-        restored,
-        "a strip unplugged"
     );
 }
 
@@ -1342,6 +1559,298 @@ fn adding_hue_the_backend_runs_joins_the_mode() {
 }
 
 // ---------------------------------------------------------------------------
+// Hue restarted from its page (Start again, Reconnect)
+// ---------------------------------------------------------------------------
+
+fn running_on_both() -> Rig {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    rig
+}
+
+fn hue_events(rig: &Rig) -> Vec<String> {
+    events(rig)
+        .into_iter()
+        .filter(|e| e.starts_with("hue:"))
+        .collect()
+}
+
+/// It used to open a stream no mode fed.
+#[test]
+fn a_hue_restart_while_off_opens_nothing() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "lastOutputTargets": ["usb"] }),
+        ..RigSetup::default()
+    });
+    let unasked = restart_hue(&rig);
+    running(&rig, ambilight(1.0), &[Usb]);
+    apply(&rig, user(Some(off()), None));
+    rig.log.clear();
+    let written = rig.written_keys().len();
+
+    let refused = restart_hue(&rig);
+
+    for result in [&unasked, &refused] {
+        assert_eq!(result.status.code, "OUTPUTS_NOTHING_RUNNING");
+    }
+    assert!(events(&rig).is_empty(), "{:?}", events(&rig));
+    assert_eq!(rig.written_keys().len(), written);
+    assert_eq!(rig.state().snapshot.read().selected_targets, vec![Usb]);
+}
+
+/// The refusal takes no ticket, so a choice under way still runs.
+#[test]
+fn a_hue_restart_refused_while_off_supersedes_nothing() {
+    // Let in, it would wait behind the Off this test holds.
+    let _watchdog = Watchdog::arm(
+        "a_hue_restart_refused_while_off_supersedes_nothing",
+        Duration::from_secs(20),
+    );
+    let rig = running_on_both();
+    let gate = rig.hue.hold_stops();
+    let stop = spawn_apply(&rig, user(Some(off()), None));
+    wait_until("the Off reached Hue", || rig.hue.stops_entered() == 1);
+
+    let restart = restart_hue(&rig);
+    gate.add_permits(1);
+
+    assert_eq!(restart.status.code, "OUTPUTS_NOTHING_RUNNING");
+    assert_eq!(
+        block_on(stop).unwrap().unwrap().status.code,
+        "OUTPUTS_APPLIED"
+    );
+}
+
+/// The mode the restart was admitted beside ended before its turn.
+#[test]
+fn a_hue_restart_behind_a_start_that_failed_opens_nothing() {
+    let rig = Rig::new(RigSetup::default());
+    rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+    let state = rig.state();
+    let held = state.runtime.lock().unwrap();
+    let start = spawn_apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
+    wait_until("the start has its turn", || {
+        state.snapshot.read().phase == LightingPhase::Applying
+    });
+    let restart = spawn_restart_hue(&rig);
+    wait_until("the restart was admitted", || {
+        state.outputs.intent().targets.contains(&Hue)
+    });
+    drop(held);
+
+    let start = block_on(start).unwrap().unwrap();
+    let restart = block_on(restart).unwrap().unwrap();
+
+    assert_eq!(start.status.code, "OUTPUTS_START_FAILED");
+    assert_eq!(restart.status.code, "OUTPUTS_NOTHING_RUNNING");
+    assert_eq!(restart.snapshot.phase, LightingPhase::Idle);
+    assert!(hue_events(&rig).is_empty(), "{:?}", events(&rig));
+}
+
+#[test]
+fn a_hue_restart_adds_hue_to_the_running_mode() {
+    let rig = running_on_usb();
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(
+        events(&rig),
+        vec!["hue:restart", "mode:ambilight:usb,hue"],
+        "the stream is up before the worker that drives it"
+    );
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+    assert!(rig.hue.received_frame(Duration::from_secs(2)));
+
+    // The transaction owns that stream, so taking Hue out again stops it.
+    apply(&rig, user(None, Some(&[Usb])));
+    assert!(has(&rig, "hue:stop:system"), "{:?}", events(&rig));
+}
+
+#[test]
+fn a_hue_restart_cycles_the_stream_and_leaves_the_strip_alone() {
+    let rig = running_on_both();
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(events(&rig), vec!["hue:restart"]);
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+    assert!(
+        rig.hue.received_frame(Duration::from_secs(2)),
+        "the worker follows the new stream"
+    );
+    assert!(!rig.written_keys()[2..].contains(&"lastOutputTargets".to_string()));
+}
+
+/// Reconnect while the runtime retries: a plain start answers "already active".
+#[test]
+fn a_hue_restart_answers_a_stream_that_is_reconnecting() {
+    let rig = running_on_both();
+    rig.hue.stream_drops();
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(events(&rig), vec!["hue:restart"]);
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+}
+
+#[test]
+fn an_off_behind_a_hue_restart_leaves_no_stream() {
+    let rig = running_on_both();
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart_hue(&rig);
+    let entered = rig.hue.starts_entered();
+    wait_until("the restart reached Hue", || {
+        rig.hue.starts_entered() > entered || has(&rig, "hue:restart")
+    });
+    let stop = spawn_apply(&rig, user(Some(off()), None));
+    wait_until("the Off was recorded", || {
+        rig.state().outputs.intent().kind == LightingModeKind::Off
+    });
+    gate.add_permits(1);
+
+    let restart = block_on(restart).unwrap().unwrap();
+    let stop = block_on(stop).unwrap().unwrap();
+
+    assert_eq!(restart.status.code, "OUTPUTS_SUPERSEDED");
+    assert_eq!(stop.status.code, "OUTPUTS_APPLIED");
+    assert!(!rig.hue.streaming());
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(hue_stops(&rig), vec![HueLightsAfterStop::TurnOff]);
+}
+
+#[test]
+fn a_quit_during_a_hue_restart_starts_nothing() {
+    let rig = running_on_usb();
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart_hue(&rig);
+    wait_until("the restart reached Hue", || has(&rig, "hue:restart"));
+
+    rig.state().mark_closing();
+    gate.add_permits(1);
+    let result = block_on(restart).unwrap().unwrap();
+
+    assert_eq!(result.status.code, "OUTPUTS_SHUTTING_DOWN");
+    assert!(mode_events(&rig).is_empty(), "{:?}", events(&rig));
+}
+
+#[test]
+fn a_hue_restart_runs_and_saves_the_choice_it_overtook() {
+    let rig = running_on_both();
+    let state = rig.state();
+    let turn = block_on(state.transitions.lock());
+    let choice = spawn_apply(&rig, user(Some(solid(9)), None));
+    wait_until("the choice was recorded", || {
+        state.outputs.intent().kind == LightingModeKind::Solid
+    });
+    let restart = spawn_restart_hue(&rig);
+    std::thread::sleep(Duration::from_millis(50));
+    drop(turn);
+
+    let choice = block_on(choice).unwrap().unwrap();
+    let restart = block_on(restart).unwrap().unwrap();
+
+    assert_eq!(choice.status.code, "OUTPUTS_SUPERSEDED");
+    assert_eq!(restart.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(events(&rig), vec!["hue:restart", "mode:solid:usb,hue"]);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("solid"));
+}
+
+#[test]
+fn a_refused_hue_restart_names_the_reason_and_keeps_usb() {
+    let rig = running_on_both();
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, HUE_STREAM_NOT_READY_ACTIVE_STREAMER",
+    );
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED_PARTIAL");
+    assert_eq!(result.outcome.hue_left_out, Some(HueLeftOutReason::InUse));
+    assert_eq!(result.outcome.hue_not_started, None);
+    assert_eq!(result.snapshot.active_targets, vec![Usb]);
+    assert_eq!(
+        result.snapshot.hue_held_out_reason,
+        Some(HueLeftOutReason::InUse)
+    );
+    assert_eq!(
+        hue_stops(&rig),
+        vec![HueLightsAfterStop::Restore],
+        "the lights the old stream held go back"
+    );
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+}
+
+/// Ending it would leave Off, where the button that retries is disabled.
+#[test]
+fn a_refused_hue_restart_on_hue_alone_keeps_the_mode() {
+    let rig = running_on_hue();
+    rig.hue.script_starts(&["AUTH_INVALID_CREDENTIALS"]);
+
+    let refused = restart_hue(&rig);
+
+    assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(
+        refused.outcome.hue_not_started,
+        Some(HueLeftOutReason::Auth)
+    );
+    assert!(!refused.outcome.mode_ended);
+    assert_eq!(refused.snapshot.mode.kind, LightingModeKind::Ambilight);
+    assert!(rig.worker_running());
+
+    let again = restart_hue(&rig);
+    assert_eq!(again.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(again.snapshot.active_targets, vec![Hue]);
+    assert_eq!(events(&rig), vec!["hue:restart", "hue:restart"]);
+}
+
+/// The session's selection lacks the strip the cable took; the saved one
+/// must not.
+#[test]
+fn a_hue_restart_saves_hue_without_losing_usb() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(9), &[Usb, Hue]);
+    // Hue joined for this session only, as a launch rejoin does.
+    rig.seed(json!({ "lastOutputTargets": ["usb"] }));
+    unplug(&rig);
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+}
+
+/// A strip still selected but not there is not what the press was about.
+#[test]
+fn a_hue_restart_raises_no_missing_strip() {
+    let rig = running_on_both();
+    rig.set_serial_connected(false);
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert!(result.outcome.dropped_targets.is_empty());
+    assert_eq!(result.snapshot.active_targets, vec![Hue]);
+    assert_eq!(result.snapshot.selected_targets, vec![Usb, Hue]);
+}
+
+#[test]
+fn a_hue_restart_opens_the_saved_area() {
+    let rig = running_on_both();
+    rig.seed(json!({ "lastHueAreaId": "area-2" }));
+
+    restart_hue(&rig);
+
+    assert_eq!(hue_events(&rig), vec!["hue:restart"]);
+    assert_eq!(rig.hue.live_area().as_deref(), Some("area-2"));
+}
+
+// ---------------------------------------------------------------------------
 // USB added to a running Hue mode
 // ---------------------------------------------------------------------------
 
@@ -1454,9 +1963,55 @@ fn an_effect_carries_the_room_map_to_hue() {
     let placements = running
         .room_geometry
         .expect("the room map reached the effect")
-        .hue_placements;
+        .hue_placements()
+        .to_vec();
     assert_eq!(placements.len(), 1);
     assert_eq!(placements[0].channel_id, 4);
+}
+
+/// A light dragged in a room with no TV: the saved placements reach the running worker, which is not restarted for them.
+#[test]
+fn a_room_without_a_tv_moves_the_running_modes_lights() {
+    let room = |x: f32| {
+        json!({ "roomMap": {
+            "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+            "hueChannels": [{
+                "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1",
+                "x": x, "y": 1, "z": 0.3
+            }],
+            "zones": []
+        } })
+    };
+    let effect = LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        effect: Some(super::config::DEFAULT_EFFECT),
+        ..LightingModeConfig::default()
+    };
+    for mode in [ambilight(1.0), effect] {
+        let rig = Rig::new(RigSetup {
+            state: room(0.5),
+            ..RigSetup::default()
+        });
+        apply(&rig, user(Some(mode), Some(&[Hue])));
+        let cell = || {
+            let state = rig.state();
+            let owner = state.runtime.lock().unwrap();
+            Arc::clone(owner.room_geometry_live.as_ref().expect("a worker runs"))
+        };
+        let before = cell();
+        let placed_at = |cell: &super::live::RoomGeometryLive| {
+            cell.snapshot().1.expect("placed").hue_placements()[0].position_x
+        };
+        assert_eq!(placed_at(&before), 0.5);
+
+        rig.seed(room(-0.25));
+        block_on(refresh_running_with(&rig.handle()))
+            .unwrap()
+            .expect("a mode runs");
+
+        assert!(Arc::ptr_eq(&before, &cell()), "the worker was restarted");
+        assert_eq!(placed_at(&before), -0.25);
+    }
 }
 
 #[test]
@@ -1512,6 +2067,35 @@ fn adding_usb_when_the_apply_errors_keeps_hue_running() {
     assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
     assert_eq!(result.snapshot.active_targets, vec![Hue]);
     assert!(!events(&rig).iter().any(|e| e.starts_with("hue:stop")));
+}
+
+/// The strip's failed start tears the mode down before the retry without it:
+/// a retry that breaks leaves nothing running, not the mode from before.
+#[test]
+fn a_retry_that_breaks_after_the_teardown_reports_the_mode_ended() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Hue]);
+    rig.fail_usb_writes(2);
+    let app = rig.handle();
+    rig.app
+        .listen(LIGHTING_RUNTIME_CHANGED_EVENT, move |event| {
+            let snapshot: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            if snapshot["mode"]["kind"] == json!("off") {
+                app.state::<LocalOutputRegistry>().poison_for_tests();
+            }
+        });
+
+    let result = apply(&rig, user(None, Some(&[Usb, Hue])));
+
+    assert!(result
+        .status
+        .details
+        .as_deref()
+        .is_some_and(|d| d.starts_with("LIGHTING_CONNECTION_STATE_LOCK_FAILED")));
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(result.outcome.mode_ended);
+    assert!(result.snapshot.active_targets.is_empty());
+    assert!(has(&rig, "hue:stop:system"), "{:?}", events(&rig));
 }
 
 /// "shows Off and releases Hue when the re-apply tore the running mode down"
@@ -1631,6 +2215,42 @@ fn the_lease_gives_back_only_what_it_opened() {
 }
 
 #[test]
+fn a_lease_stop_that_does_not_confirm_keeps_hue_listed() {
+    let rig = Rig::new(RigSetup::default());
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+
+    let result = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED_PARTIAL");
+    assert_eq!(result.outcome.stop_failed, vec![Hue]);
+    assert_eq!(result.snapshot.active_targets, vec![Hue]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["hue"])
+    );
+}
+
+#[test]
+fn a_confirmed_lease_stop_clears_an_earlier_unconfirmed_one() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Usb, Hue]);
+    rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    let removed = apply(&rig, user(None, Some(&[Usb])));
+    assert_eq!(removed.snapshot.active_targets, vec![Usb, Hue]);
+
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+    let released = apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+
+    assert_eq!(released.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(released.snapshot.active_targets, vec![Usb]);
+    assert_eq!(
+        rig.published().last().unwrap()["activeTargets"],
+        json!(["usb"])
+    );
+}
+
+#[test]
 fn a_mode_started_during_a_lease_adopts_its_stream() {
     let rig = Rig::new(RigSetup::default());
     apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
@@ -1703,13 +2323,18 @@ fn an_unplug_behind_a_queued_start_still_drops_usb() {
     wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
     let second = spawn_apply(&rig, user(Some(solid(9)), None));
     std::thread::sleep(Duration::from_millis(20));
-    let unplug = spawn_apply(&rig, request(LightingOrigin::UsbUnplug, None, Some(&[Hue])));
+    rig.set_serial_connected(false);
+    let handle = rig.handle();
+    let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
     std::thread::sleep(Duration::from_millis(20));
     gate.add_permits(1);
 
     let first = block_on(first).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
-    let unplug = block_on(unplug).unwrap().unwrap();
+    let unplug = block_on(unplug)
+        .unwrap()
+        .unwrap()
+        .expect("the mode follows");
 
     assert_eq!(first.status.code, "OUTPUTS_SUPERSEDED");
     assert_eq!(second.status.code, "OUTPUTS_SUPERSEDED");
@@ -1893,6 +2518,35 @@ fn a_drag_while_the_transaction_stops_hue_lands_on_the_new_worker() {
     block_on(removal).unwrap().unwrap();
 
     assert_eq!(rig.state().tuning.accepting_brightness(), Some(0.3));
+}
+
+/// The strips are compared off the transaction's thread, after it has found the payload current. A
+/// colour let go of right then was answered "applies when it lands" and counted as applied.
+#[test]
+fn a_drag_while_the_transaction_compares_the_strips_lands() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Usb, Hue]);
+    let handle = rig.handle();
+    let answer: Arc<Mutex<Option<String>>> = Arc::default();
+    let told = Arc::clone(&answer);
+    rig.app.manage(StripsCheckProbe(Box::new(move || {
+        let sent = block_on(retune_lighting(handle.clone(), solid_tuning(200))).unwrap();
+        told.lock().unwrap().replace(sent.status.code);
+    })));
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(answer.lock().unwrap().as_deref(), Some("RETUNE_DEFERRED"));
+    assert!(
+        mode_events(&rig).is_empty(),
+        "the mode itself is not applied again"
+    );
+    assert_eq!(
+        rig.log.packets().len(),
+        1,
+        "the strip gets the colour once the restart commits"
+    );
 }
 
 #[test]
@@ -2506,7 +3160,7 @@ fn restoring(targets: serde_json::Value) -> Rig {
 
 fn strip_connects(rig: &Rig) {
     rig.set_serial_connected(true);
-    note_local_sink_connected(&rig.handle());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
 }
 
 /// Auto-reconnect is still settling the strip when the restore runs; the
@@ -2701,7 +3355,7 @@ fn two_binds_before_the_join_runs_apply_once() {
     let state = rig.state();
     let turn = block_on(state.transitions.lock());
     strip_connects(&rig);
-    note_local_sink_connected(&rig.handle());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     std::thread::sleep(Duration::from_millis(50));
 
     drop(turn);
@@ -3136,7 +3790,7 @@ fn a_restore_with_both_outputs_late_gets_both_back_in_either_order() {
     assert_eq!(restore.snapshot.mode.kind, LightingModeKind::Off);
 
     rig.set_serial_connected(true);
-    note_local_sink_connected(&rig.handle());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     wait_until("the strip never resumed", || {
         let snapshot = rig.state().snapshot.read();
         snapshot.active_targets == vec![Usb] && snapshot.phase == LightingPhase::Idle
@@ -3164,7 +3818,7 @@ fn a_restore_with_both_outputs_late_gets_both_back_in_either_order() {
     });
 
     rig.set_serial_connected(true);
-    note_local_sink_connected(&rig.handle());
+    output_connected(&rig.handle(), &strip(), ConnectedBy::User);
     wait_until("the strip never joined Hue", || {
         let snapshot = rig.state().snapshot.read();
         snapshot.active_targets == vec![Usb, Hue] && snapshot.phase == LightingPhase::Idle
@@ -3382,7 +4036,10 @@ mod bridge_wait {
                 assert!(passes < 40, "the restore never resumed");
                 monitor.run_once().await;
                 tokio::time::advance(Duration::from_secs(5)).await;
-                std::thread::sleep(Duration::from_millis(20));
+                if bridge.probes() == 4 {
+                    // Answered. The resume runs on another thread, and one more pass would probe again.
+                    wait_until("the restore never resumed", || resumed_on_hue(&rig));
+                }
                 passes += 1;
             }
             // Two more silent probes, then the one that answered.

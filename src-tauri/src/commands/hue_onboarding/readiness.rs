@@ -11,9 +11,9 @@ use super::super::hue::area_cache::{read_area_snapshot, HueReadFreshness};
 use super::super::hue::credential_store::effective_hue_app_key;
 use super::super::hue::state_store::{streams_area, HueRuntimeStateStore};
 use super::super::hue::transport::{
-    async_client_for_key, is_valid_bridge_addr, read_body, send_error_text,
+    async_client_for_key, is_valid_bridge_addr, read_body, send_clip, send_error_text, ClipFailure,
 };
-use super::super::hue_http::{classify_hue_response, HueHttpFault};
+use super::super::hue_http::HueHttpFault;
 use super::super::status::CommandStatus;
 use super::NO_APP_KEY_DETAILS;
 
@@ -175,10 +175,9 @@ pub(crate) enum ActiveStreamerView {
     Ours,
 }
 
-/// Frontend-facing readiness poll. Runs off the shared area-snapshot cache:
-/// the Devices-tab loop and the App health reconciler (via
-/// `get_hue_stream_status`) ask the same question seconds apart, and only one
-/// of them needs to reach the bridge.
+/// Frontend-facing readiness check. Runs off the shared area-snapshot cache:
+/// the health monitor asks the same question seconds apart, and only one of
+/// them needs to reach the bridge.
 ///
 /// The `Result` is structural (a `State` argument requires it); every path is `Ok`.
 #[tauri::command]
@@ -313,7 +312,7 @@ pub(super) fn evaluate_area_readiness(
     } else if ready {
         info!("Hue stream readiness gate passed for area {area_id}");
     } else if only_active_streamer {
-        // Another client holds the area; the frontend re-asks every 3 s until
+        // Another client holds the area; the health monitor re-asks every 3 s until
         // it lets go, so this stays at debug.
         debug!("Hue stream readiness gate blocked by an active streamer for area {area_id}");
     } else {
@@ -341,10 +340,10 @@ pub(super) fn evaluate_area_readiness(
 
 /// Cache-aware front door to `fetch_hue_entertainment_areas`.
 ///
-/// `check_hue_stream_readiness` and `get_hue_stream_status`'s internal
-/// readiness chain both land here from independent frontend polling loops;
-/// routing them through `hue::area_cache` collapses the overlapping polls
-/// into one bridge round-trip. Callers that gate a mutation pass `Force`.
+/// The health monitor's live-stream and area checks, a user's revalidate and
+/// the launch restore's busy-area wait all land here, sometimes within a
+/// second of each other; `hue::area_cache` collapses the overlap into one
+/// bridge round-trip. Callers that gate a mutation pass `Force`.
 async fn load_hue_entertainment_areas(
     bridge_ip: &str,
     username: &str,
@@ -379,20 +378,7 @@ async fn fetch_entertainment_payload(
     username: &str,
 ) -> Result<String, AreaListError> {
     let endpoint = format!("https://{bridge_ip}/clip/v2/resource/entertainment_configuration");
-    let raw = client
-        .get(endpoint)
-        .header("hue-application-key", username)
-        .send()
-        .await
-        .map_err(|e| AreaListError::Unreachable(send_error_text(&e)))?;
-
-    let response = classify_hue_response(raw)
-        .await
-        .map_err(|fault| match fault {
-            HueHttpFault::AuthInvalid => AreaListError::AuthInvalid,
-            other => AreaListError::Other(other.to_string()),
-        })?;
-
+    let response = send_clip(client.get(endpoint), username).await?;
     read_body(response).await.map_err(AreaListError::Other)
 }
 
@@ -412,6 +398,16 @@ pub(crate) enum AreaListError {
     /// reason to keep showing what we already knew.
     Unreachable(String),
     Other(String),
+}
+
+impl From<ClipFailure> for AreaListError {
+    fn from(failure: ClipFailure) -> Self {
+        match failure {
+            ClipFailure::Send(error) => Self::Unreachable(send_error_text(&error)),
+            ClipFailure::Refused(HueHttpFault::AuthInvalid) => Self::AuthInvalid,
+            ClipFailure::Refused(fault) => Self::Other(fault.to_string()),
+        }
+    }
 }
 
 /// Parse a CLIP v2 `entertainment_configuration` payload into

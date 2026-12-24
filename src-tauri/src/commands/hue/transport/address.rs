@@ -1,5 +1,4 @@
-//! The bridge-address guard. Dependency-free so the onboarding integration
-//! harness (`tests/hue_onboarding_tdd.rs`) mounts the real check, not a stub.
+//! The bridge-address guard.
 
 use std::net::Ipv4Addr;
 use std::str::FromStr;

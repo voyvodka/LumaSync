@@ -10,7 +10,7 @@ use super::noise::seed_of;
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::{led_to_screen_pos, LedSequenceItem, StripShape};
 use crate::commands::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::{RoomGeometry, RoomSampling};
 
 /// Without a room map the screen sits on the TV wall at mid height, this wide
 /// and this tall in the cube: an effect then crosses the strip as it would a
@@ -107,12 +107,12 @@ pub(crate) fn strip_emitters(
 /// A light with no height is at the screen's.
 pub(crate) fn hue_emitters(
     channels: &[HueAreaChannel],
-    geometry: Option<&RoomGeometry>,
+    room: Option<&RoomSampling>,
     screen: &Screen,
 ) -> Vec<Emitter> {
     let mut placed = channels.to_vec();
-    if let Some(g) = geometry {
-        crate::commands::hue::sender::apply_channel_placements(&mut placed, &g.hue_placements);
+    if let Some(room) = room {
+        crate::commands::hue::sender::apply_channel_placements(&mut placed, room.hue_placements());
     }
     // A channel is a lamp of its own unless another channel drives the same light (a gradient
     // light's segments share it).

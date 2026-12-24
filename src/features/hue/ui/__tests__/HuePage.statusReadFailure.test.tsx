@@ -44,10 +44,9 @@ const reject = () => fakeHueHealthApi.watchHueHealth.mockRejectedValueOnce(new E
 
 /** A paired bridge with a validated area; only the runtime half is live. */
 function Harness() {
-  const runtime = useHueRuntimeStatus({ bridge, credentials, areaId: "area-1", onError: () => {} });
+  const runtime = useHueRuntimeStatus();
   const noop = async () => {};
   const hue: UseHueOnboardingResult = {
-    step: "ready",
     bridges: [bridge],
     selectedBridgeId: bridge.id,
     selectedBridge: bridge,
@@ -69,8 +68,6 @@ function Harness() {
     status: null,
     runtimeStatus: runtime.runtimeStatus,
     runtimeStatusReadFailure: runtime.runtimeStatusReadFailure,
-    runtimeTargets: runtime.runtimeTargets,
-    isRuntimeMutating: runtime.isRuntimeMutating,
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
@@ -85,8 +82,7 @@ function Harness() {
     refreshAreas: noop,
     selectArea: () => {},
     revalidateArea: noop,
-    startRuntime: runtime.startRuntime,
-    retryRuntimeTarget: runtime.retryRuntimeTarget,
+    refreshRuntimeStatus: async () => {},
     forgetBridge: async () => null,
     lightNames: {},
     identifyLights: async () => ({ code: "HUE_IDENTIFY_OK" as const, message: "", details: null }),
@@ -100,6 +96,9 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
+      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      lightingOff={false}
+      leftOutReason={null}
     />
   );
 }

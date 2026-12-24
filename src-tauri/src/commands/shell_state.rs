@@ -50,6 +50,17 @@ pub fn ui_zoom_factor(value: Option<&Value>) -> f64 {
     }
 }
 
+/// `WledUdpSinkConfig` in `src/shared/contracts/device.ts`, as far as a file from any version holds
+/// it. `protocol` is what `connect_wled_sink` takes, a retired name included.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWledSink {
+    pub ip: String,
+    pub port: Option<u16>,
+    pub led_count: Option<u16>,
+    pub protocol: Option<String>,
+}
+
 /// A copy of the persisted object, read through the accessors below so each
 /// key Rust depends on is spelled in exactly one place.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -223,13 +234,19 @@ impl PersistedShellState {
 
     /// The WLED device a launch binds again, whether or not its strip is the
     /// primary one.
+    pub fn saved_wled_sink(&self) -> Option<SavedWledSink> {
+        read_value(&self.saved_wled()?, "lastWledSink")
+    }
+
     pub fn saved_wled_ip(&self) -> Option<String> {
+        read_value(self.saved_wled()?.get("ip")?, "lastWledSink.ip")
+    }
+
+    fn saved_wled(&self) -> Option<Value> {
         self.strips()
             .into_iter()
             .find_map(|strip| match strip.transport {
-                Some(StripTransport::Wled { sink }) => {
-                    read_value(sink.get("ip")?, "lastWledSink.ip")
-                }
+                Some(StripTransport::Wled { sink }) => Some(sink),
                 _ => None,
             })
     }
@@ -891,7 +908,11 @@ fn window_wrote<R: Runtime>(
     let strip_keys = if changed.set.contains_key("ledStrips")
         || changed.remove.iter().any(|key| key == "ledStrips")
     {
-        led_strips::primary_strip_changes(transition.before, transition.after)
+        let mut keys = led_strips::primary_strip_changes(transition.before, transition.after);
+        if led_strips::other_strips_changed(transition.before, transition.after) {
+            keys.push(led_strips::OTHER_STRIPS_CHANGED);
+        }
+        keys
     } else {
         Vec::new()
     };
@@ -910,13 +931,28 @@ fn window_wrote<R: Runtime>(
     }
 }
 
+/// A window's write on a blocking thread: it syncs up to two files. Awaited, so
+/// a window that sends its next write on the answer keeps its order.
+async fn write_off_the_workers<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    write: impl FnOnce(&AppHandle<R>, &ShellStateStore) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || write(&app, &app.state::<ShellStateStore>()))
+        .await
+        .unwrap_or_else(|error| {
+            Err(format!(
+                "{SHELL_STATE_WRITE_FAILED}: the write died: {error}"
+            ))
+        })
+}
+
 #[tauri::command]
 pub async fn patch_shell_state<R: Runtime>(
     app: AppHandle<R>,
-    store: State<'_, ShellStateStore>,
     patch: ShellStatePatchRequest,
 ) -> Result<ShellStateWriteResult, String> {
-    let revision = patch_as_window(&app, &store, patch)?;
+    let revision =
+        write_off_the_workers(app, move |app, store| patch_as_window(app, store, patch)).await?;
     Ok(ShellStateWriteResult {
         applied: true,
         revision,
@@ -940,15 +976,17 @@ pub(crate) fn patch_as_window<R: Runtime>(
 #[tauri::command]
 pub async fn replace_shell_state<R: Runtime>(
     app: AppHandle<R>,
-    store: State<'_, ShellStateStore>,
     request: ShellStateReplaceRequest,
 ) -> Result<ShellStateWriteResult, String> {
-    store.replace(
-        request.state,
-        request.expected_revision,
-        request.writer_id,
-        |changed, transition| window_wrote(&app, changed, transition),
-    )
+    write_off_the_workers(app, move |app, store| {
+        store.replace(
+            request.state,
+            request.expected_revision,
+            request.writer_id,
+            |changed, transition| window_wrote(app, changed, transition),
+        )
+    })
+    .await
 }
 
 #[cfg(test)]

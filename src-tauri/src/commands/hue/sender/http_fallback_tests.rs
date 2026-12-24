@@ -7,12 +7,89 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::super::bridge_identity::tests::self_signed;
 use super::super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueScreenRegion};
+use super::super::test_bridge::{Reply, TestBridge};
+use super::super::transport::blocking_client_for_key;
 use super::http_fallback::{
-    flatten_light_slots, run_http_fallback_loop, LightPutOutcome, LightPutSink, LightState,
-    RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
+    flatten_light_slots, run_http_fallback_loop, BridgeLightSink, LightPutOutcome, LightPutSink,
+    LightState, RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
 };
 use crate::commands::led_output::EncoderPlan;
+
+fn put_one_light(bridge: &TestBridge) -> LightPutOutcome {
+    put_light(bridge, "light-1")
+}
+
+fn put_light(bridge: &TestBridge, light_id: &str) -> LightPutOutcome {
+    BridgeLightSink {
+        client: blocking_client_for_key("app-key").unwrap(),
+        bridge_ip: bridge.authority.clone(),
+        username: "app-key".to_string(),
+    }
+    .put_light(light_id, 0.3, 0.3, 50.0)
+}
+
+#[test]
+fn a_light_id_that_is_not_a_resource_id_is_never_written_to() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+
+    let outcome = put_light(&bridge, "../device/dev-1");
+
+    assert!(matches!(outcome, LightPutOutcome::Failed(_)), "{outcome:?}");
+    assert!(bridge.requests().is_empty());
+}
+
+/// reqwest's own `Display` stops at "error sending request", which reads as
+/// an offline bridge.
+#[test]
+fn a_put_refused_over_the_certificate_says_so() {
+    let impostor = TestBridge::presenting(&self_signed("not-a-bridge"), &[], |_, _, _| Reply::ok());
+
+    let LightPutOutcome::Failed(reason) = put_one_light(&impostor) else {
+        panic!("a refused certificate is a failed PUT");
+    };
+
+    assert!(reason.contains("HUE_BRIDGE_IDENTITY_MISMATCH"), "{reason}");
+    assert!(impostor.requests().is_empty());
+}
+
+/// The network dropped for a moment: the bridge never saw the request.
+#[test]
+fn a_put_nobody_answered_is_not_a_refusal() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+    let gone = bridge.authority.clone();
+    drop(bridge);
+    let sink = BridgeLightSink {
+        client: blocking_client_for_key("app-key").unwrap(),
+        bridge_ip: gone,
+        username: "app-key".to_string(),
+    };
+
+    let outcome = sink.put_light("light-1", 0.3, 0.3, 50.0);
+
+    assert!(
+        matches!(outcome, LightPutOutcome::Unanswered(_)),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn a_bridge_put_is_ok_throttled_or_failed_by_its_status() {
+    let answering = |status| {
+        put_one_light(&TestBridge::start(move |_, _, _| {
+            Reply::json(status, serde_json::json!({}))
+        }))
+    };
+
+    assert_eq!(answering(200), LightPutOutcome::Ok);
+    assert_eq!(answering(429), LightPutOutcome::Throttled(None));
+    assert_eq!(answering(503), LightPutOutcome::Throttled(None));
+    assert_eq!(
+        answering(404),
+        LightPutOutcome::Failed("rejected: HUE_NOT_FOUND".to_string())
+    );
+}
 
 /// The fallback's `color.xy` is the chromaticity of the linear colour it was
 /// handed. Reference: skin tone (224, 172, 105) → `(v/255)^2.2` =
@@ -290,6 +367,81 @@ fn pacer_does_not_burst_to_catch_up_after_an_overrunning_request() {
             "catch-up burst detected: {gap:?} between consecutive requests"
         );
     }
+}
+
+/// Answers its first PUTs from `script`, then `Ok`.
+struct ScriptedSink {
+    script: Mutex<std::collections::VecDeque<LightPutOutcome>>,
+    put: Mutex<Vec<String>>,
+}
+
+impl LightPutSink for ScriptedSink {
+    fn put_light(&self, light_id: &str, _x: f64, _y: f64, _dimming: f64) -> LightPutOutcome {
+        self.put.lock().unwrap().push(light_id.to_string());
+        let next = self.script.lock().unwrap().pop_front();
+        next.unwrap_or(LightPutOutcome::Ok)
+    }
+}
+
+/// Solid sends its colour once, and nothing repeats it.
+fn one_colour_over(script: Vec<LightPutOutcome>, puts: usize) -> Vec<String> {
+    let slots = flatten_light_slots(&[channel_with_lights(0, &["a"])]);
+    let sink = ScriptedSink {
+        script: Mutex::new(script.into()),
+        put: Mutex::default(),
+    };
+    let (tx, rx) = HueColorSender::with_mailbox(1);
+    tx.try_send(200, 10, 40, 1.0);
+    thread::scope(|scope| {
+        let sink = &sink;
+        scope.spawn(move || {
+            let deadline = Instant::now() + LOAD_TEST_DEADLINE;
+            while sink.put.lock().unwrap().len() < puts && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(2));
+            }
+            drop(tx);
+        });
+        run_http_fallback_loop(sink, &slots, &rx, &mut RequestPacer::new(100));
+    });
+    sink.put.into_inner().unwrap()
+}
+
+/// The lamp used to keep its old colour under a card that said Streaming.
+#[test]
+fn a_colour_lost_to_a_network_drop_is_sent_again() {
+    let lost = || LightPutOutcome::Unanswered("no route".to_string());
+    assert_eq!(one_colour_over(vec![lost(), lost()], 3), ["a", "a", "a"]);
+}
+
+/// Widened while nobody answers, and back at its own pace with the first answer: the wait was for
+/// the network, not for a bridge that asked for room.
+#[test]
+fn pacer_returns_to_its_pace_once_the_bridge_answers_again() {
+    let mut pacer = RequestPacer::new(10);
+    let floor = pacer.floor;
+
+    for _ in 0..10 {
+        pacer.on_unanswered();
+    }
+    assert_eq!(
+        pacer.interval,
+        Duration::from_millis(HUE_HTTP_FALLBACK_MAX_INTERVAL_MS)
+    );
+    pacer.on_success();
+    assert_eq!(pacer.interval, floor);
+}
+
+/// The network came back to a bridge that asks for a pause. Its next answer went back to the pace from
+/// before the silence, over the one just asked for.
+#[test]
+fn a_throttle_after_a_silence_is_kept() {
+    let mut pacer = RequestPacer::new(10);
+    pacer.on_unanswered();
+    pacer.on_throttle(Some(2_000));
+    assert_eq!(pacer.interval, Duration::from_millis(2_000));
+
+    pacer.on_success();
+    assert_eq!(pacer.interval, Duration::from_millis(1_800));
 }
 
 #[test]

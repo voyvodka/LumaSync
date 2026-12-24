@@ -7,7 +7,7 @@ import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 
 type Patch = Partial<RoomMapConfig>;
@@ -57,6 +57,22 @@ function tvMovedTo(config: RoomMapConfig, x: number, y: number): Patch {
   return usbStrips ? { tvAnchor, usbStrips } : { tvAnchor };
 }
 
+/** Closer than this, one piece hides the other; a stored centimetre and a clamped millimetre differ. */
+const SAME_SPOT_M = 0.05;
+const near = (a: number, b: number) => Math.abs(a - b) < SAME_SPOT_M;
+
+/** A copy a step down and right of its original, or up and left where a corner leaves no room for
+ *  that; further out while another piece already stands there. */
+function besideOriginal<T>(at: (step: number) => T, offset: number, taken: (copy: T) => boolean): T {
+  for (let reach = 1; reach <= 8; reach++) {
+    for (const step of [reach * offset, -reach * offset]) {
+      const copy = at(step);
+      if (!taken(copy)) return copy;
+    }
+  }
+  return at(offset);
+}
+
 const worldStep = ({ x, y, coarse }: NudgeDirection) => {
   const metres = coarse ? 1.0 : 0.1;
   return { dx: x * metres, dy: y * metres };
@@ -96,23 +112,28 @@ export const ROOM_OBJECT_KINDS = {
     duplicate: (config, ref, offset) => {
       const src = config.furniture.find((f) => f.id === ref.furnitureId);
       if (!src) return null;
-      const dup = { ...src, id: crypto.randomUUID(), x: src.x + offset, y: src.y + offset };
+      const id = crypto.randomUUID();
+      const dup = besideOriginal(
+        (step) => slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
+        offset,
+        (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
+      );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
     moveTo: (config, ref, x, y) => ({
-      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? keepPlacedInside({ ...f, x, y }, roomBoxOf(config)) : f)),
+      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? slidInside({ ...f, x, y }, roomBoxOf(config)) : f)),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
         furniture: cfg.furniture.map((f) =>
-          f.id === ref.furnitureId ? keepPlacedInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)) : f,
+          f.id === ref.furnitureId ? slidInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)) : f,
         ),
       };
     },
     rotateBy: (config, ref, degrees) => ({
       furniture: config.furniture.map((f) =>
-        f.id === ref.furnitureId ? { ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 } : f,
+        f.id === ref.furnitureId ? slidInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
       ),
     }),
     rename: (config, ref, label) => ({
@@ -137,8 +158,16 @@ export const ROOM_OBJECT_KINDS = {
       const src = config.usbStrips.find((s) => s.stripId === ref.stripId);
       if (!src) return null;
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
-      const { portName: _port, ...drawn } = translateStrip(src, offset, offset);
-      const dup = { ...drawn, stripId: crypto.randomUUID() };
+      const { portName: _port, ...drawn } = src;
+      const stripId = crypto.randomUUID();
+      const dup = besideOriginal(
+        (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
+        offset,
+        (copy) =>
+          config.usbStrips.some(
+            (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
+          ),
+      );
       return { patch: { usbStrips: [...config.usbStrips, dup] }, objectId: usbStripObjectId(dup.stripId) };
     },
     // A strip moves by its start point; the end keeps the same offset from it.

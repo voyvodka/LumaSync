@@ -311,6 +311,11 @@ fn classify_status(status: u16, body: &str, origin: &ResponseOrigin) -> HueHttpF
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use super::*;
 
     /// JSON-path tests: no content type and no bridge origin, so only the
@@ -420,30 +425,98 @@ pub(crate) mod tests {
         ));
     }
 
-    /// Local stand-in for the bridge: answers each connection with the next
-    /// raw HTTP response, built once the port is known.
-    fn serve(replies: impl FnOnce(u16) -> Vec<String>) -> (u16, std::thread::JoinHandle<()>) {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let replies = replies(port);
-        let handle = std::thread::spawn(move || {
-            for reply in replies {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
-                        break;
-                    }
-                }
-                stream.write_all(reply.as_bytes()).unwrap();
-            }
-        });
-        (port, handle)
+    /// One request a [`PlainBridge`] answered.
+    #[derive(Debug)]
+    pub(crate) struct PlainRequest {
+        pub(crate) method: String,
+        pub(crate) body: String,
     }
 
-    fn raw(status: &str, content_type: &str, extra: &str, body: &str) -> String {
+    /// Plain-HTTP stand-in for the bridge, for code that takes its endpoint and
+    /// client from the caller. Everything that builds its own `https://` URL
+    /// goes through `hue::test_bridge::TestBridge` instead.
+    pub(crate) struct PlainBridge {
+        port: u16,
+        stop: Arc<AtomicBool>,
+        handle: std::thread::JoinHandle<Vec<PlainRequest>>,
+    }
+
+    impl PlainBridge {
+        /// Answers one request per connection with the queued [`raw_reply`]s,
+        /// in order, built once the port is known; anything past the queue
+        /// gets a 500.
+        pub(crate) fn start(replies: impl FnOnce(u16) -> Vec<String>) -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut replies = replies(port).into_iter();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                let mut seen = Vec::new();
+                while !stopped.load(Ordering::SeqCst) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    seen.push(read_request(&stream));
+                    let reply = replies.next().unwrap_or_else(|| {
+                        raw_reply(
+                            "500 X",
+                            "application/json",
+                            "",
+                            r#"{"errors":[{"description":"unexpected"}]}"#,
+                        )
+                    });
+                    stream.write_all(reply.as_bytes()).unwrap();
+                }
+                seen
+            });
+            Self { port, stop, handle }
+        }
+
+        pub(crate) fn url(&self, path: &str) -> String {
+            format!("http://127.0.0.1:{}{path}", self.port)
+        }
+
+        /// Stop answering and hand over what was asked, in order.
+        pub(crate) fn finish(self) -> Vec<PlainRequest> {
+            self.stop.store(true, Ordering::SeqCst);
+            self.handle.join().unwrap()
+        }
+    }
+
+    fn read_request(stream: &std::net::TcpStream) -> PlainRequest {
+        let mut reader = BufReader::new(stream);
+        let mut request_line = String::new();
+        reader.read_line(&mut request_line).unwrap();
+        let mut content_length = 0usize;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("content-length") {
+                    content_length = value.trim().parse().unwrap();
+                }
+            }
+        }
+        let mut body = vec![0; content_length];
+        reader.read_exact(&mut body).unwrap();
+        PlainRequest {
+            method: request_line
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+            body: String::from_utf8(body).unwrap(),
+        }
+    }
+
+    pub(crate) fn raw_reply(status: &str, content_type: &str, extra: &str, body: &str) -> String {
         format!(
             "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -454,30 +527,32 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_async_classifier_reads_the_bridges_html_403_off_the_wire() {
-        let (port, server) =
-            serve(|_| vec![raw("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]);
+        let bridge = PlainBridge::start(|_| {
+            vec![raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]
+        });
         let response = reqwest::Client::new()
-            .get(format!("http://127.0.0.1:{port}{V2_PATH}"))
+            .get(bridge.url(V2_PATH))
             .header("hue-application-key", "bogus")
             .send()
             .await
             .unwrap();
         let fault = classify_hue_response(response).await.unwrap_err();
-        server.join().unwrap();
+        assert_eq!(bridge.finish().len(), 1);
         assert!(matches!(fault, HueHttpFault::AuthInvalid), "{fault:?}");
     }
 
     #[test]
     fn the_blocking_classifier_reads_the_bridges_html_403_off_the_wire() {
-        let (port, server) =
-            serve(|_| vec![raw("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]);
+        let bridge = PlainBridge::start(|_| {
+            vec![raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]
+        });
         let response = reqwest::blocking::Client::new()
-            .put(format!("http://127.0.0.1:{port}{V2_PATH}/area-1"))
+            .put(bridge.url(&format!("{V2_PATH}/area-1")))
             .header("hue-application-key", "bogus")
             .send()
             .unwrap();
         let fault = classify_hue_response_blocking(response).unwrap_err();
-        server.join().unwrap();
+        assert_eq!(bridge.finish().len(), 1);
         assert!(matches!(fault, HueHttpFault::AuthInvalid), "{fault:?}");
     }
 
@@ -485,24 +560,24 @@ pub(crate) mod tests {
     /// that copies the bridge's page — is not the bridge refusing our key.
     #[tokio::test]
     async fn a_redirect_off_the_bridge_address_never_promotes() {
-        let (port, server) = serve(|port| {
+        let bridge = PlainBridge::start(|port| {
             vec![
-                raw(
+                raw_reply(
                     "302 Found",
                     "text/html",
                     &format!("Location: http://localhost:{port}/login\r\n"),
                     "",
                 ),
-                raw("403 Forbidden", "text/html", "", BRIDGE_403_PAGE),
+                raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE),
             ]
         });
         let response = reqwest::Client::new()
-            .get(format!("http://127.0.0.1:{port}{V2_PATH}"))
+            .get(bridge.url(V2_PATH))
             .send()
             .await
             .unwrap();
         let fault = classify_hue_response(response).await.unwrap_err();
-        server.join().unwrap();
+        assert_eq!(bridge.finish().len(), 2, "the redirect was followed");
         assert!(
             matches!(fault, HueHttpFault::Transient { status: 403, .. }),
             "{fault:?}"
@@ -550,10 +625,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_unpressed_link_button_is_not_unauthorized() {
+        let body = r#"[{"error":{"type":101,"description":"link button not pressed"}}]"#;
+        assert!(!is_hue_unauthorized_body(body));
+    }
+
+    #[test]
     fn non_hue_body_is_not_unauthorized() {
         assert!(!is_hue_unauthorized_body("<html>403 Forbidden</html>"));
         assert!(!is_hue_unauthorized_body(""));
         assert!(!is_hue_unauthorized_body("{\"unrelated\":true}"));
+        assert!(!is_hue_unauthorized_body("[]"));
+        assert!(!is_hue_unauthorized_body("[{\"success\":{}}]"));
+    }
+
+    /// The fault's text rides `status.details` and the log, so only a refused
+    /// key may carry the re-pair token.
+    #[test]
+    fn only_a_refused_key_renders_the_re_pair_token() {
+        assert_eq!(
+            HueHttpFault::AuthInvalid.to_string(),
+            "AUTH_INVALID_RE_PAIR_REQUIRED"
+        );
+        assert_eq!(classify(404, "").to_string(), "HUE_NOT_FOUND");
+        let transient = classify(
+            403,
+            r#"[{"error":{"type":7,"description":"invalid value"}}]"#,
+        )
+        .to_string();
+        assert!(transient.starts_with("HUE_TRANSIENT"), "{transient}");
+        assert!(
+            !transient.contains("AUTH_INVALID_RE_PAIR_REQUIRED"),
+            "{transient}"
+        );
     }
 
     #[test]

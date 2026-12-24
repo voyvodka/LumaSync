@@ -50,8 +50,3 @@ export function zoneSceneBox(zone: HueZone, dims: RoomDimensions): { centre: Sce
   const [z, h] = span(zone.centerZ, zone.scaleZ, dims.heightMeters);
   return { centre: roomToScene(x + w / 2, y + d / 2, z + h / 2, dims), size: { x: w, y: h, z: d } };
 }
-
-/** The screen's centre, from the anchor's top-left footprint corner and its mount height. */
-export function tvScreenCentre(tv: TvAnchorPlacement, dims: RoomDimensions): ScenePoint {
-  return roomToScene(tv.x + tv.width / 2, tv.y + tv.height / 2, tvMountHeight(tv, dims), dims);
-}

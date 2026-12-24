@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
@@ -20,12 +21,19 @@ interface PopupScenePickerProps {
   playing: SceneKind | null;
   /** A start or stop is in flight: a press is ignored until it lands, but nothing dims. */
   busy: boolean;
+  /** False while the session is still being read, or closed with the window put away. */
+  ready?: boolean;
   onPick: (kind: SceneKind) => void;
 }
 
 /** The test scenes, first in the popup. A press plays one; the playing one's press stops it. */
-export function PopupScenePicker({ playing, busy, onPick }: PopupScenePickerProps) {
+export function PopupScenePicker({ playing, busy, ready = true, onPick }: PopupScenePickerProps) {
   const { t } = useTranslation();
+  // A scene that starts lands its stop mark; one already playing when the popup shows does not.
+  const [seen, setSeen] = useState({ playing, ready, landed: false });
+  if (playing !== seen.playing || ready !== seen.ready) {
+    setSeen({ playing, ready, landed: playing === seen.playing ? seen.landed : ready && seen.ready });
+  }
   return (
     <div className={styles.grid} role="group" aria-label={t("preview:scenes.label")}>
       {SCENE_KINDS.map((kind) => {
@@ -37,6 +45,7 @@ export function PopupScenePicker({ playing, busy, onPick }: PopupScenePickerProp
             type="button"
             className={styles.tile}
             aria-pressed={isPlaying}
+            data-landed={(isPlaying && seen.landed) || undefined}
             title={isPlaying ? t("preview:scenes.stop", { name }) : undefined}
             onClick={() => {
               if (!busy) onPick(kind);

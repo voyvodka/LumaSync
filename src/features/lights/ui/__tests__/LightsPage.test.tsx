@@ -15,13 +15,11 @@ import { __resetRuntimeHealthForTests } from "@/features/telemetry/runtimeHealth
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 import { LightsPage } from "../LightsPage";
 import { hueUnavailableSubKey } from "../OutputsRail";
-import type * as roomMapApiModule from "@/features/room-map/roomMapApi";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 
-const { shellStateRef, saveMock, createHueZoneMock, telemetryMock, healthListeners } = vi.hoisted(() => ({
+const { shellStateRef, saveMock, telemetryMock, healthListeners } = vi.hoisted(() => ({
   shellStateRef: { current: {} as Partial<ShellState> },
   saveMock: vi.fn(),
-  createHueZoneMock: vi.fn<typeof roomMapApiModule.createHueZone>(),
   telemetryMock: vi.fn(),
   healthListeners: [] as Array<(health: RuntimeHealth) => void>,
 }));
@@ -61,13 +59,6 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-vi.mock("@/features/room-map/roomMapApi", () => ({
-  createHueZone: (...args: Parameters<typeof createHueZoneMock>) => {
-    createHueZoneMock(...args);
-    return Promise.resolve({ status: { code: "HUE_ZONE_CREATED", message: "", details: null }, zones: [], channels: [] });
-  },
-}));
-
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, opts?: Record<string, unknown>) => {
@@ -92,8 +83,6 @@ vi.mock("react-i18next", () => ({
         "lights:dock.rows.hueType": "ENTERTAINMENT",
         "lights:dock.rows.hueSubIdle": "Bridge · standby",
         "lights:dock.addAria": "Add Hue zone",
-        "lights:dock.addHueZoneTooltip": "Add a Hue zone",
-        "lights:dock.addDisabledTooltip": "Finish Hue setup first",
         "roomMap:hueZones.defaultName": "Zone {{N}}",
         "lights:scenes.suggested.movie": "Movie",
         "lights:scenes.suggested.game": "Game",
@@ -207,7 +196,7 @@ describe("LightsPage", () => {
     expect(screen.queryByText("Bridge · standby")).not.toBeInTheDocument();
   });
 
-  it("names the page for a screen reader and widens only an Effect stage", () => {
+  it("names the page for a screen reader", () => {
     type Props = ComponentProps<typeof LightsPage>;
     const page = (mode: LightingModeConfig) => (
       <LightsPage
@@ -222,12 +211,8 @@ describe("LightsPage", () => {
         onOutputTargetsChange={vi.fn<Props["onOutputTargetsChange"]>()}
       />
     );
-    const { rerender } = render(page({ kind: "off" }));
+    render(page({ kind: "off" }));
     expect(screen.getByRole("heading", { level: 1, name: "settings:nav.sections.lights" })).toBeInTheDocument();
-    expect(screen.getByTestId("off-stage").closest("[data-wide]")).toBeNull();
-
-    rerender(page({ kind: "effect" }));
-    expect(screen.getByTestId("effect-controls").closest("[data-wide]")).not.toBeNull();
   });
 
   // Rust keeps each mode's last settings; a payload from the page would be taken as a new choice.
@@ -533,7 +518,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const { view } = renderWithSink(null);
     await act(async () => {});
     expect(view.container.querySelector("[data-profile]")).toBeNull();
-    expect(screen.queryByText("lights:led.firmwareProfile.title")).toBeNull();
+    expect(screen.queryByText("lights:led.firmwareProfile.lumasyncV1Label")).toBeNull();
   });
 });
 
@@ -674,7 +659,6 @@ describe("LightsPage — output availability gate", () => {
 describe("LightsPage — add output", () => {
   beforeEach(() => {
     saveMock.mockClear();
-    createHueZoneMock.mockClear();
     shellStateRef.current = { lastHueAreaId: "area-1", roomMap: { ...DEFAULT_ROOM_MAP } };
   });
 
@@ -701,7 +685,6 @@ describe("LightsPage — add output", () => {
 
     expect(onAddOutput).toHaveBeenCalledOnce();
     expect(saveMock).not.toHaveBeenCalled();
-    expect(createHueZoneMock).not.toHaveBeenCalled();
   });
 });
 

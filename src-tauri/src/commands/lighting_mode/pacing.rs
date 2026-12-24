@@ -7,10 +7,10 @@ use log::{info, warn};
 
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
-use crate::commands::led_calibration::{
+use crate::commands::led_output::{
     derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps,
+    FirmwareProfile, LedChipType, WirePixelLayout,
 };
-use crate::commands::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
 use crate::commands::runtime_quality::{RuntimeQualityConfig, RuntimeQualityController};
 
 pub(super) struct AmbilightWorkerQualityState {

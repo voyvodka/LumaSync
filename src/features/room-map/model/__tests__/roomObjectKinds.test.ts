@@ -127,3 +127,80 @@ describe("removing the bound backlight strip", () => {
     expect(ROOM_OBJECT_KINDS.usb.remove!(config, { kind: "usb", stripId: "b" }).tvAnchor).toBeUndefined();
   });
 });
+
+describe("against a wall", () => {
+  const room = { ...config, dimensions: { ...config.dimensions, widthMeters: 4, depthMeters: 3 } };
+
+  it("slides a duplicated piece along the wall it stands against", () => {
+    const atWall: RoomMapConfig = { ...room, furniture: [{ ...config.furniture[0]!, x: 3, y: 1, rotation: 0 }] };
+    const ref = parseObjectId(furnitureObjectId("f1")) as RoomObjectRef<"furniture">;
+    const copy = ROOM_OBJECT_KINDS.furniture.duplicate(atWall, ref, 0.3)!.patch.furniture![1]!;
+    expect(copy).toMatchObject({ x: 3, y: 1.3 });
+  });
+
+  it("steps a piece duplicated in a corner back into the room, off its original", () => {
+    const atWall: RoomMapConfig = { ...room, furniture: [{ ...config.furniture[0]!, x: 3, y: 2, rotation: 0 }] };
+    const ref = parseObjectId(furnitureObjectId("f1")) as RoomObjectRef<"furniture">;
+    const copy = ROOM_OBJECT_KINDS.furniture.duplicate(atWall, ref, 0.3)!.patch.furniture![1]!;
+    expect(copy).toMatchObject({ x: 2.7, y: 1.7, width: 1, height: 1 });
+  });
+
+  it("keeps a turned piece's corners inside the room", () => {
+    const atWall: RoomMapConfig = { ...room, furniture: [{ ...config.furniture[0]!, x: 0, y: 0, rotation: 0 }] };
+    const ref = parseObjectId(furnitureObjectId("f1")) as RoomObjectRef<"furniture">;
+    const turned = ROOM_OBJECT_KINDS.furniture.rotateBy(atWall, ref, 45).furniture![0]!;
+    // Half of what a 1 m square covers turned 45°, less the half it covers square.
+    expect(turned.x).toBeCloseTo(Math.SQRT1_2 - 0.5, 2);
+    expect(turned.y).toBeCloseTo(Math.SQRT1_2 - 0.5, 2);
+  });
+
+  it("steps a strip duplicated in a corner back into the room, off its original", () => {
+    const atWall: RoomMapConfig = {
+      ...room,
+      usbStrips: [{ stripId: "s1", startX: 2, startY: 3, endX: 4, endY: 3, ledCount: 60 }],
+    };
+    const copy = ROOM_OBJECT_KINDS.usb.duplicate!(atWall, { kind: "usb", stripId: "s1" }, 0.3)!.patch.usbStrips![1]!;
+    expect(copy.startX).toBeCloseTo(1.7);
+    expect(copy.endX).toBeCloseTo(3.7);
+    expect(copy.startY).toBeCloseTo(2.7);
+    expect(copy.endY).toBeCloseTo(2.7);
+  });
+});
+
+describe("a copy made where a corner leaves no room", () => {
+  const room: RoomMapConfig = { ...config, dimensions: { ...config.dimensions, widthMeters: 4, depthMeters: 3 } };
+  const spread = (pieces: RoomMapConfig["furniture"]) =>
+    pieces.every((a, i) => pieces.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05));
+  const copyTwice = (start: RoomMapConfig) => {
+    const first = ROOM_OBJECT_KINDS.furniture.duplicate!(start, { kind: "furniture", furnitureId: "f1" }, 0.2)!;
+    const after = { ...start, ...first.patch };
+    const id = after.furniture[after.furniture.length - 1]!.id;
+    return { ...after, ...ROOM_OBJECT_KINDS.furniture.duplicate!(after, { kind: "furniture", furnitureId: id }, 0.2)!.patch };
+  };
+
+  it("does not land the second copy back on the original", () => {
+    const corner = { ...room, furniture: [{ ...config.furniture[0]!, x: 3, y: 2, width: 1, height: 1, rotation: 0 }] };
+    expect(spread(copyTwice(corner).furniture)).toBe(true);
+  });
+
+  it("does not hide the original under a copy a few millimetres off it", () => {
+    const corner = { ...room, furniture: [{ ...config.furniture[0]!, x: 2.79, y: 1.79, width: 1, height: 1, rotation: 45 }] };
+    expect(spread(copyTwice(corner).furniture)).toBe(true);
+  });
+});
+
+describe("turning a piece longer than the room is deep", () => {
+  const room: RoomMapConfig = {
+    ...config,
+    dimensions: { ...config.dimensions, widthMeters: 5, depthMeters: 2.4 },
+    furniture: [{ ...config.furniture[0]!, x: 1, y: 0.5, width: 3, height: 0.9, rotation: 0 }],
+  };
+  const ref = { kind: "furniture", furnitureId: "f1" } as const;
+
+  it("keeps its size through a quarter turn, and through the move after it", () => {
+    let turned = room;
+    for (let i = 0; i < 6; i++) turned = { ...turned, ...ROOM_OBJECT_KINDS.furniture.rotateBy!(turned, ref, 15) };
+    expect(turned.furniture[0]).toMatchObject({ rotation: 90, width: 3, height: 0.9 });
+    expect(ROOM_OBJECT_KINDS.furniture.nudge!(turned, ref, { x: 1, y: 0, coarse: false }).furniture?.[0]).toMatchObject({ width: 3 });
+  });
+});

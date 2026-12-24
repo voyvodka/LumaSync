@@ -1,17 +1,20 @@
-import { memo, useRef, useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { usbStripObjectId } from "../../model/objectId";
 import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
-import { markDragging, stillAClick, useEscapeCancels } from "./dragIntent";
+import { useLanding } from "./useLanding";
+import { usePointerDrag } from "./usePointerDrag";
 import type { UsbStripConnectionStatus } from "./UsbStripInspector";
 
 interface UsbStripObjectProps {
   placement: UsbStripPlacement;
   pxPerMeter: number;
   selected: boolean;
+  /** Just added by a press: its drawing comes in with a small scale. */
+  added?: boolean;
   zoom?: number;
   panMode?: boolean;
   /**
@@ -43,6 +46,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   placement,
   pxPerMeter,
   selected,
+  added = false,
   zoom = 1,
   panMode = false,
   connectionStatus = "unknown",
@@ -52,28 +56,16 @@ export const UsbStripObject = memo(function UsbStripObject({
   onChange,
 }: UsbStripObjectProps) {
   const { t } = useTranslation();
+  const landing = useLanding(added);
 
-  // The strip as drawn while a drag is under way; it is the placement at rest.
-  const [local, setLocal] = useState(placement);
+  // Held only during a drag, as `FurnitureObject` does: the screen's own strip is put back behind it.
+  const [held, setHeld] = useState<UsbStripPlacement | null>(null);
+  const local = held ?? placement;
   const [axisSnap, setAxisSnap] = useState<{ axis: "h" | "v"; point: number } | null>(null);
-
-  const prevPlacement = useRef(placement);
-  if (prevPlacement.current !== placement) {
-    prevPlacement.current = placement;
-    setLocal(placement);
-  }
 
   const corners = resolveStripCorners(local);
   const points: RoomCorner[] = [{ x: local.startX, y: local.startY }, ...corners, { x: local.endX, y: local.endY }];
   const last = points.length - 1;
-
-  const dragRef = useRef<{
-    active: boolean;
-    handle: HandleType | null;
-    startClientX: number;
-    startClientY: number;
-    from: UsbStripPlacement;
-  }>({ active: false, handle: null, startClientX: 0, startClientY: 0, from: placement });
 
   const withPoint = (strip: UsbStripPlacement, index: number, p: RoomCorner): UsbStripPlacement => {
     if (index === 0) return { ...strip, startX: p.x, startY: p.y };
@@ -90,6 +82,55 @@ export const UsbStripObject = memo(function UsbStripObject({
     return { p, snap: null };
   };
 
+  const clampPoint = (x: number, y: number) =>
+    room ? { x: clamp(x, 0, room.width), y: clamp(y, 0, room.depth) } : { x, y };
+
+  const drag = usePointerDrag<{ handle: HandleType; from: UsbStripPlacement }>({
+    move: (travel, { handle, from }) => {
+      const effectivePpm = pxPerMeter * zoom;
+      const dx = travel.dx / effectivePpm;
+      const dy = travel.dy / effectivePpm;
+
+      if (handle === "line") {
+        const moved = translateStrip(from, dx, dy);
+        setHeld(room ? keepStripInside(moved, room) : moved);
+        setAxisSnap(null);
+        return;
+      }
+      const was = [{ x: from.startX, y: from.startY }, ...resolveStripCorners(from), { x: from.endX, y: from.endY }];
+      const origin = was[handle]!;
+      const neighbours = [was[handle - 1], was[handle + 1]].filter((n): n is RoomCorner => n !== undefined);
+      const snapped = snapPoint(clampPoint(origin.x + dx, origin.y + dy), neighbours);
+      setHeld(withPoint(from, handle, snapped.p));
+      setAxisSnap(snapped.snap ? { axis: snapped.snap, point: handle } : null);
+    },
+    drop: () => {
+      setAxisSnap(null);
+      setHeld(null);
+      const movedCorners = !sameCorners(corners, resolveStripCorners(placement));
+      if (
+        movedCorners ||
+        local.startX !== placement.startX ||
+        local.startY !== placement.startY ||
+        local.endX !== placement.endX ||
+        local.endY !== placement.endY
+      ) {
+        onChange({
+          ...placement,
+          startX: local.startX,
+          startY: local.startY,
+          endX: local.endX,
+          endY: local.endY,
+          ...(movedCorners ? { corners } : {}),
+        });
+      }
+    },
+    cancel: () => {
+      setAxisSnap(null);
+      setHeld(null);
+    },
+  });
+
   const handlePointerDown = (
     e: React.PointerEvent<HTMLDivElement | SVGLineElement>,
     handle: HandleType,
@@ -98,69 +139,7 @@ export const UsbStripObject = memo(function UsbStripObject({
     e.stopPropagation();
     onSelect(placement.stripId);
     if (placement.locked) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { active: true, handle, startClientX: e.clientX, startClientY: e.clientY, from: local };
-    grabbedRef.current = e.currentTarget;
-  };
-  const grabbedRef = useRef<Element | null>(null);
-  const clampPoint = (x: number, y: number) =>
-    room ? { x: clamp(x, 0, room.width), y: clamp(y, 0, room.depth) } : { x, y };
-
-  const cancelDrag = () => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    markDragging(grabbedRef.current, false);
-    setAxisSnap(null);
-    setLocal(placement);
-  };
-  useEscapeCancels(() => dragRef.current.active, cancelDrag);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement | SVGLineElement>) => {
-    const drag = dragRef.current;
-    if (!drag.active || drag.handle === null) return;
-    if (stillAClick(grabbedRef.current, drag.startClientX, drag.startClientY, e.clientX, e.clientY)) return;
-    markDragging(grabbedRef.current, true);
-    const effectivePpm = pxPerMeter * zoom;
-    const dx = (e.clientX - drag.startClientX) / effectivePpm;
-    const dy = (e.clientY - drag.startClientY) / effectivePpm;
-
-    if (drag.handle === "line") {
-      const moved = translateStrip(drag.from, dx, dy);
-      setLocal(room ? keepStripInside(moved, room) : moved);
-      setAxisSnap(null);
-      return;
-    }
-    const index = drag.handle;
-    const from = [{ x: drag.from.startX, y: drag.from.startY }, ...resolveStripCorners(drag.from), { x: drag.from.endX, y: drag.from.endY }];
-    const origin = from[index]!;
-    const neighbours = [from[index - 1], from[index + 1]].filter((n): n is RoomCorner => n !== undefined);
-    const snapped = snapPoint(clampPoint(origin.x + dx, origin.y + dy), neighbours);
-    setLocal(withPoint(drag.from, index, snapped.p));
-    setAxisSnap(snapped.snap ? { axis: snapped.snap, point: index } : null);
-  };
-
-  const handlePointerUp = () => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    markDragging(grabbedRef.current, false);
-    setAxisSnap(null);
-    const movedCorners = !sameCorners(corners, resolveStripCorners(placement));
-    if (
-      movedCorners ||
-      local.startX !== placement.startX ||
-      local.startY !== placement.startY ||
-      local.endX !== placement.endX ||
-      local.endY !== placement.endY
-    ) {
-      onChange({
-        ...placement,
-        startX: local.startX,
-        startY: local.startY,
-        endX: local.endX,
-        endY: local.endY,
-        ...(movedCorners ? { corners } : {}),
-      });
-    }
+    drag.start(e, { handle, from: local });
   };
 
   /** A double-click on the line bends it there; one on a corner straightens it out again. */
@@ -211,10 +190,7 @@ export const UsbStripObject = memo(function UsbStripObject({
             strokeWidth="14"
             style={{ cursor: selected ? "grab" : "pointer", pointerEvents: "visibleStroke" }}
             onPointerDown={(e) => handlePointerDown(e, "line")}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={cancelDrag}
-            onLostPointerCapture={cancelDrag}
+            {...drag.bind}
             onClick={(e) => {
               e.stopPropagation();
               // A pointer's press already picked it; picking again would undo a ⇧-pick.
@@ -224,21 +200,23 @@ export const UsbStripObject = memo(function UsbStripObject({
           />
         ))}
         {/* Visible dashed line */}
-        <polyline
-          points={polyline}
-          fill="none"
-          strokeLinejoin="round"
-          stroke={selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4"}
-          strokeWidth={selected ? 2.5 : 2}
-          strokeDasharray="4 4"
-          style={{ pointerEvents: "none" }}
-        />
-        <polygon
-          points="0,-6 5,0 -5,0"
-          fill="#06b6d4"
-          transform={`translate(${ex}, ${ey}) rotate(${angle + 90})`}
-          style={{ pointerEvents: "none" }}
-        />
+        <g {...landing}>
+          <polyline
+            points={polyline}
+            fill="none"
+            strokeLinejoin="round"
+            stroke={selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4"}
+            strokeWidth={selected ? 2.5 : 2}
+            strokeDasharray="4 4"
+            style={{ pointerEvents: "none" }}
+          />
+          <polygon
+            points="0,-6 5,0 -5,0"
+            fill="#06b6d4"
+            transform={`translate(${ex}, ${ey}) rotate(${angle + 90})`}
+            style={{ pointerEvents: "none" }}
+          />
+        </g>
         {/* Axis snap guide line — shown while dragging endpoint near horizontal/vertical */}
         {axisSnap?.axis === "h" && (
           <>
@@ -315,10 +293,7 @@ export const UsbStripObject = memo(function UsbStripObject({
           touchAction: "none",
         }}
         onPointerDown={(e) => handlePointerDown(e, 0)}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-          onPointerCancel={cancelDrag}
-        onLostPointerCapture={cancelDrag}
+        {...drag.bind}
       />
 
       {/* End handle */}
@@ -337,10 +312,7 @@ export const UsbStripObject = memo(function UsbStripObject({
           touchAction: "none",
         }}
         onPointerDown={(e) => handlePointerDown(e, last)}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-          onPointerCancel={cancelDrag}
-        onLostPointerCapture={cancelDrag}
+        {...drag.bind}
       />
 
       {/* Corner handles, where the strip turns; shown once it is picked */}
@@ -352,10 +324,7 @@ export const UsbStripObject = memo(function UsbStripObject({
             className="absolute rounded-sm cursor-grab active:cursor-grabbing bg-white ring-2 ring-zinc-950"
             style={{ width: 10, height: 10, left: p.x - 5, top: p.y - 5, zIndex: 20, touchAction: "none" }}
             onPointerDown={(e) => handlePointerDown(e, i + 1)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={cancelDrag}
-            onLostPointerCapture={cancelDrag}
+            {...drag.bind}
             onDoubleClick={(e) => handleCornerDoubleClick(e, i)}
           />
         ))}

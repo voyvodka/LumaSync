@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
 import { HUE_IDENTIFY_STATUS } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
@@ -169,7 +170,7 @@ export function RoomViewDock({
           connection: stripNow?.status,
           canIdentify: stripNow?.status === "connected",
           identifying: blink.busyId === light.id,
-          identifyFailure: stripFailure === null ? null : t(stripFailure === "notSent" ? "device:strip.flash.notSent" : "device:strip.flash.failed"),
+          identifyFailure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
           identifyUnavailable: !strip ? t("roomMap:view.blinkNoBacklight") : t("roomMap:view.blinkOffline"),
           onIdentify: () => void blink.blink(light.id, stripNow?.port ?? null),
         };

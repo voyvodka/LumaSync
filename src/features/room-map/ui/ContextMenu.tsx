@@ -14,6 +14,8 @@ interface ContextMenuProps {
   y: number;
   actions: ContextMenuAction[];
   onClose: () => void;
+  /** Closed: it plays its exit out of reach, focus already back where it was. */
+  leaving?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ interface ContextMenuProps {
  *    Home and End move between items, Tab or Escape closes, and focus goes
  *    back to where it was when the menu closes.
  */
-export function ContextMenu({ x, y, actions, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, actions, onClose, leaving = false }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
@@ -59,22 +61,25 @@ export function ContextMenu({ x, y, actions, onClose }: ContextMenuProps) {
   // cannot take focus.
   const placed = pos !== null;
   useEffect(() => {
-    if (placed) ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  }, [placed]);
+    if (placed && !leaving) ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+  }, [placed, leaving]);
 
   useEffect(() => {
+    if (leaving) return;
+    const menu = ref.current;
     const returnTo = document.activeElement;
     return () => {
       // Only when focus is still ours to give: an action that opened a dialog
       // has already moved it.
       const now = document.activeElement;
-      if (returnTo instanceof HTMLElement && returnTo.isConnected && (now === null || now === document.body)) {
+      if (returnTo instanceof HTMLElement && returnTo.isConnected && (now === null || now === document.body || menu?.contains(now))) {
         returnTo.focus();
       }
     };
-  }, []);
+  }, [leaving]);
 
   useEffect(() => {
+    if (leaving) return;
     const handleClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         onClose();
@@ -89,7 +94,7 @@ export function ContextMenu({ x, y, actions, onClose }: ContextMenuProps) {
       document.removeEventListener("mousedown", handleClick);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [onClose]);
+  }, [onClose, leaving]);
 
   // A Hue channel has no action of its own; right-clicking one drew an empty
   // frame with nothing to focus.
@@ -128,6 +133,8 @@ export function ContextMenu({ x, y, actions, onClose }: ContextMenuProps) {
       onKeyDown={handleMenuKeyDown}
       className="lm-context-menu"
       data-placed={pos ? "" : undefined}
+      data-leaving={leaving ? "" : undefined}
+      inert={leaving}
       style={{
         // First-pass render is invisible at the raw cursor coords so
         // the layout effect can measure without a flash. Second pass

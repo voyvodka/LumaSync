@@ -7,14 +7,7 @@ import {
   type LightingSmoothingPreset,
 } from "./lighting";
 import type { CommandStatusOf } from "./status";
-import {
-  type CHANNEL_WRITEBACK_STATUS,
-  HUE_ZONE_COMMANDS as ROOM_MAP_HUE_ZONE_COMMANDS,
-  HUE_ZONE_STATUS_CODES as ROOM_MAP_HUE_ZONE_STATUS_CODES,
-  type HueZone as RoomMapHueZone,
-  type HueZoneCommandId as RoomMapHueZoneCommandId,
-  type HueZoneStatusCode as RoomMapHueZoneStatusCode,
-} from "./roomMap";
+import type { CHANNEL_WRITEBACK_STATUS } from "./roomMap";
 
 /** On every command carrying a `username`, `""` means "resolve from the OS
  * keychain" (same idiom as `clientKey`) and a non-empty value is the legacy
@@ -26,9 +19,6 @@ export const HUE_COMMANDS = {
   VALIDATE_CREDENTIALS: "validate_hue_credentials",
   LIST_ENTERTAINMENT_AREAS: "list_hue_entertainment_areas",
   CHECK_STREAM_READINESS: "check_hue_stream_readiness",
-  START_STREAM: "start_hue_stream",
-  RESTART_STREAM: "restart_hue_stream",
-  SET_SOLID_COLOR: "set_hue_solid_color",
   GET_STREAM_STATUS: "get_hue_stream_status",
   GET_AREA_CHANNELS: "get_hue_area_channels",
   UPDATE_CHANNEL_POSITIONS: "update_hue_channel_positions",
@@ -43,41 +33,6 @@ export const HUE_COMMANDS = {
 } as const;
 
 export type HueCommandId = (typeof HUE_COMMANDS)[keyof typeof HUE_COMMANDS];
-
-// ---------------------------------------------------------------------------
-// Hue zone authoring — canonical surface lives in `roomMap.ts`
-// ---------------------------------------------------------------------------
-
-/**
- * Re-export of the canonical Hue zone command map from `roomMap.ts`.
- *
- * A short-lived generic `ZONE_COMMANDS` map was rolled back to this
- * Hue-only `HUE_ZONE_COMMANDS` when zones became Hue-only.
- * The map is owned by `roomMap.ts` (zones are persisted on
- * `RoomMapConfig`); the alias here keeps existing imports
- * (`LightsSection`, `RoomMapEditor`) working without source churn.
- */
-export const HUE_ZONE_COMMANDS = ROOM_MAP_HUE_ZONE_COMMANDS;
-
-/** Re-export of the canonical Hue zone command id type. */
-export type HueZoneCommandId = RoomMapHueZoneCommandId;
-
-/**
- * Re-export of the canonical `HueZone` interface (single source of truth
- * in `roomMap.ts`). Hue-only — no longer a
- * discriminated-union projection.
- */
-export type HueZone = RoomMapHueZone;
-
-/**
- * Re-export of the eight Hue zone authoring status codes. Surfaced here
- * so consumers that already import from `hue.ts` keep a single import
- * surface for Hue runtime + Hue zone authoring.
- */
-export const HUE_ZONE_STATUS_CODES = ROOM_MAP_HUE_ZONE_STATUS_CODES;
-
-/** Re-export of the canonical Hue zone status code union. */
-export type HueZoneStatusCode = RoomMapHueZoneStatusCode;
 
 export const HUE_STATUS = {
   DISCOVERY_OK: "HUE_DISCOVERY_OK",
@@ -181,17 +136,6 @@ export const HUE_CREDENTIAL_STATUS = {
 export type HueCredentialStatus =
   (typeof HUE_CREDENTIAL_STATUS)[keyof typeof HUE_CREDENTIAL_STATUS];
 
-/** Steps of the Hue onboarding wizard, in order. */
-export const HUE_ONBOARDING_STEP = {
-  DISCOVER: "discover",
-  PAIR: "pair",
-  AREA_SELECT: "area_select",
-  READY: "ready",
-} as const;
-
-export type HueOnboardingStep =
-  (typeof HUE_ONBOARDING_STEP)[keyof typeof HUE_ONBOARDING_STEP];
-
 /** Status of the two Hue commands that answer in `HUE_STATUS` terms —
  * `pair_hue_bridge` and `migrate_hue_credentials`. Never throws. */
 export type HueCommandStatus = CommandStatusOf<HueStatusCode>;
@@ -253,7 +197,7 @@ export const HUE_RUNTIME_STATUS = {
    */
   AUTH_INVALID_RE_PAIR_REQUIRED: "AUTH_INVALID_RE_PAIR_REQUIRED",
   /**
-   * The start gate refused. On `start_hue_stream` / `restart_hue_stream`,
+   * The start gate refused. On the transaction's Hue start and restart,
    * `details` ends with `"; readiness: <readiness code>[, <sentinel>]"` when
    * readiness said no. Match tokens, never the prose around them:
    * `HUE_READINESS_REASON.ACTIVE_STREAMER` ⇒ another session holds the area
@@ -265,7 +209,7 @@ export const HUE_RUNTIME_STATUS = {
   STOP_TIMEOUT_PARTIAL: "HUE_STOP_TIMEOUT_PARTIAL",
   CHANNEL_POSITIONS_UPDATED: "HUE_CHANNEL_POSITIONS_UPDATED",
   CHANNEL_POSITIONS_FAILED: "HUE_CHANNEL_POSITIONS_FAILED",
-  /** `start_hue_stream` on an already-running stream: idempotent no-op, not an error. */
+  /** A start on an already-running stream: idempotent no-op, not an error. */
   START_NOOP_ALREADY_ACTIVE: "HUE_START_NOOP_ALREADY_ACTIVE",
   /** The store's initial value, before any start has been attempted. */
   STREAM_IDLE: "HUE_STREAM_IDLE",
@@ -284,15 +228,13 @@ export type HueRuntimeStatusCode =
 /** Exactly what `state_store.rs::status_with` puts on `HueRuntimeStatus.code`.
  * The three excluded members do have producers, but on *other* status shapes:
  * the two `CHANNEL_POSITIONS_*` on the writeback status, `AUTH_INVALID_RE_PAIR_REQUIRED`
- * on the onboarding one. Solid-colour codes share this shape via `set_hue_solid_color`. */
-export type HueRuntimeWireStatusCode =
-  | Exclude<
-      HueRuntimeStatusCode,
-      | typeof HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
-      | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED
-      | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_FAILED
-    >
-  | HueSolidColorStatusCode;
+ * on the onboarding one. */
+export type HueRuntimeWireStatusCode = Exclude<
+  HueRuntimeStatusCode,
+  | typeof HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
+  | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED
+  | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_FAILED
+>;
 
 /**
  * Sentinel inside `HueStreamReadiness.reasons`, which otherwise holds English
@@ -304,19 +246,10 @@ export const HUE_READINESS_REASON = {
 
 export type HueReadinessReason =
   (typeof HUE_READINESS_REASON)[keyof typeof HUE_READINESS_REASON];
-/**
- * `set_hue_solid_color` codes. Only `APPLIED` reached a sender; the rest are
- * queued for replay by `flush_pending_solid_color` and must be surfaced.
- */
-export const HUE_SOLID_COLOR_STATUS = {
-  APPLIED: "HUE_COLOR_APPLIED",
-  QUEUED_PENDING_STREAM: "HUE_COLOR_QUEUED_PENDING_STREAM",
-  APPLY_SKIPPED: "HUE_COLOR_APPLY_SKIPPED",
-  APPLY_SKIPPED_NO_LIGHTS: "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
+/** Why a Solid colour reached no light: the `details` of `SOLID_MODE_HUE_OUTPUT_SKIPPED`. */
+export const HUE_SOLID_SKIP_REASON = {
+  NO_LIGHTS: "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
 } as const;
-
-export type HueSolidColorStatusCode =
-  (typeof HUE_SOLID_COLOR_STATUS)[keyof typeof HUE_SOLID_COLOR_STATUS];
 
 /** `get_hue_area_channels` codes. Its own family, not a reuse of
  * `HUE_AREA_LIST_*` — that one answers "which areas exist", and a shared code
@@ -406,17 +339,6 @@ export type HueChannelWritebackStatusCode =
   | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED;
 
 export type HueChannelWritebackStatus = CommandStatusOf<HueChannelWritebackStatusCode>;
-
-/**
- * True when the bridge did NOT receive the colour — the picker swatch and the
- * bulbs disagree, so the caller must surface a notice.
- */
-export function isHueSolidColorUnapplied(code: string): boolean {
-  return (
-    code === HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED ||
-    code === HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS
-  );
-}
 
 /** `forget_hue_bridge` codes. */
 export const HUE_FORGET_STATUS = {
@@ -657,19 +579,6 @@ export const HUE_INTENSITY_PRESET_COEFFICIENTS: Readonly<
 /** Which output surface a runtime telemetry row describes. */
 export type HueRuntimeTarget = "hue" | "usb";
 
-/** Frontend-derived from the runtime status — no Rust producer. `TCode` widens
- * for the caller that also holds a minted code. */
-export interface HueRuntimeTargetTelemetryRow<TCode extends string = HueRuntimeWireStatusCode> {
-  target: HueRuntimeTarget;
-  state: HueRuntimeState;
-  code: TCode;
-  message: string;
-  details?: string | null;
-  remainingAttempts?: number | null;
-  nextAttemptMs?: number | null;
-  actionHint?: HueRuntimeActionHint | null;
-}
-
 export interface HueRuntimeStatus extends CommandStatusOf<HueRuntimeWireStatusCode> {
   state: HueRuntimeState;
   triggerSource: HueRuntimeTriggerSource;
@@ -816,38 +725,8 @@ export interface HueStreamReadinessResponse {
 // Runtime command responses — mirrors of `hue/state_store.rs`
 // ---------------------------------------------------------------------------
 
-/** Last solid colour applied (or pending) on the Hue lights. */
-export interface HueSolidColorSnapshot {
-  r: number;
-  g: number;
-  b: number;
-  brightness: number;
-}
-
-/** `start_hue_stream`, `restart_hue_stream`, `set_hue_solid_color` and
- * `get_hue_stream_status`. */
+/** `get_hue_stream_status`, and `HueHealthSnapshot.stream`. */
 export interface HueRuntimeCommandResult {
   active: boolean;
   status: HueRuntimeStatus;
-  lastSolidColor: HueSolidColorSnapshot | null;
-}
-
-/** The `request` of `start_hue_stream` / `restart_hue_stream`. */
-export interface StartHueStreamRequest {
-  bridgeIp: string;
-  username: string;
-  clientKey: string;
-  areaId: string;
-  triggerSource: HueRuntimeTriggerSource;
-  /** The user's own placements for the area, addressed by the bridge's channel id. */
-  channelPlacements?: HueChannelPlacementOverride[];
-}
-
-/** The `request` of `set_hue_solid_color`. */
-export interface SetHueSolidColorRequest {
-  r: number;
-  g: number;
-  b: number;
-  brightness?: number;
-  triggerSource: HueRuntimeTriggerSource;
 }

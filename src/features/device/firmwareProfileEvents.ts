@@ -1,43 +1,21 @@
-// Broadcasts what the firmware last said about itself — on a connect's PING
-// or a health check. Separate from connectionEvents.ts, whose every emit
-// drives a re-poll neither has any reason to trigger.
+// Broadcasts what a health check found the firmware to be. What a connect's
+// PING was answered is in the registry's entry for the port.
 import type { FirmwarePixelLayout, FirmwareProfile } from "@/shared/contracts/device";
+import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
 
 export interface FirmwareProfileEvent {
+  /** The port that was checked; every strip's page hears the event. */
+  readonly portName: string;
   // Mirrors HealthCheckResult.advertisedFirmwareProfile's absence semantics verbatim.
   readonly advertisedFirmwareProfile: FirmwareProfile | undefined;
   // Same absence rule: undefined is unknown firmware, never "RGB".
   readonly advertisedPixelLayout: FirmwarePixelLayout | undefined;
 }
 
-export type FirmwareProfileEventListener = (event: FirmwareProfileEvent) => void;
-
-export interface FirmwareProfileEventBus {
-  emit(event: FirmwareProfileEvent): void;
-  subscribe(listener: FirmwareProfileEventListener): () => void;
-}
+export type FirmwareProfileEventBus = EventBus<FirmwareProfileEvent>;
 
 export function createFirmwareProfileEventBus(): FirmwareProfileEventBus {
-  const listeners = new Set<FirmwareProfileEventListener>();
-
-  return {
-    emit(event) {
-      const snapshot = Array.from(listeners);
-      for (const listener of snapshot) {
-        try {
-          listener(event);
-        } catch (err) {
-          console.error("[LumaSync] firmwareProfileEvents listener threw:", err);
-        }
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
+  return createEventBus("firmwareProfileEvents");
 }
 
 /** Default process-wide bus — same lifetime contract as `connectionEvents`. */

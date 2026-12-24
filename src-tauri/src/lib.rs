@@ -11,9 +11,9 @@ use tauri::{
 mod commands {
     pub mod ambilight_capture;
     pub mod ambilight_scene;
-    pub mod calibration;
     pub mod device_connection;
     pub mod device_handshake;
+    pub mod displays;
     pub mod hue;
     pub mod hue_http;
     pub mod hue_intensity;
@@ -24,9 +24,12 @@ mod commands {
     pub mod led_sink;
     pub mod lighting_mode;
     pub mod local_outputs;
+    pub mod local_reconnect;
     pub mod main_thread;
     pub mod notifications;
+    pub mod overlay_window;
     pub mod platform;
+    mod port_gate;
     pub mod preview;
     pub mod room_affinity;
     pub mod room_map;
@@ -73,17 +76,11 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
-use commands::calibration::{
-    close_display_overlay, list_displays, open_display_overlay, update_display_overlay_preview,
-    OverlayState,
-};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
-use commands::hue::commands::{
-    get_hue_area_channels, get_hue_stream_status, restart_hue_stream, set_hue_solid_color,
-    simulate_hue_fault, start_hue_stream,
-};
+use commands::displays::list_displays;
+use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
 use commands::hue::lights::{get_hue_light_names, identify_hue_lights};
@@ -94,8 +91,8 @@ use commands::hue_onboarding::{
 };
 use commands::launch::{get_launch_context, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, run_tray_lighting, tray_mode_items,
-    TrayLighting, TrayModeItem,
+    apply_outputs, get_lighting_runtime, is_tray_choice, release_hue_output, rerun_tray_lighting,
+    restart_hue_output, run_tray_lighting, tray_mode_items, TrayLighting, TrayModeItem,
 };
 use commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
 use commands::lighting_mode::tuning::retune_lighting;
@@ -104,7 +101,11 @@ use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
 };
 use commands::local_outputs::{disconnect_serial_port, get_local_outputs, LocalOutputRegistry};
+use commands::local_reconnect::LocalReconnect;
 use commands::notifications::{request_notification_permission, show_notification};
+use commands::overlay_window::{
+    close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
+};
 use commands::platform::open_log_dir;
 use commands::preview::feed::subscribe_twin_frames;
 use commands::preview::scene::{
@@ -114,9 +115,6 @@ use commands::preview::scene::{
 use commands::preview::session::{
     close_preview, get_preview_session, open_preview, set_preview_popup_hidden,
     set_preview_twin_hidden, PreviewSessionState,
-};
-use commands::room_map::hue_zone::{
-    assign_channel_to_hue_zone, create_hue_zone, delete_hue_zone, update_hue_zone,
 };
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
@@ -210,20 +208,20 @@ impl<R: Runtime> TrayState<R> {
 
 /// A click toggles a check item natively, before the choice has run, so the
 /// group is redrawn from what runs at once; the transaction's own publishes
-/// move the check. The mode already running is no choice, as its button in
-/// the main window is none.
+/// move the check.
 fn choose_tray_mode<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
-    let mut running = None;
+    let mut choice = true;
     if let Some(tray) = app.try_state::<TrayState<R>>() {
         tray.update_modes(app, true, |view| {
-            running = Some(view.running);
+            choice = is_tray_choice(item, view.running, view.transitioning);
             true
         });
     }
-    if running == Some(item.kind()) {
-        return;
+    if choice {
+        run_tray_lighting(app, item);
+    } else {
+        rerun_tray_lighting(app, item);
     }
-    run_tray_lighting(app, item);
 }
 
 /// Every snapshot publish lands here. A test app manages no tray.
@@ -306,8 +304,9 @@ pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
         Err(error) => log::warn!("[tray] closing the preview failed: {error}"),
     }
 
-    if let Some(overlay_state) = app.try_state::<commands::calibration::OverlayState>() {
-        if let Err(error) = commands::calibration::close_any_display_overlay(app, &overlay_state) {
+    if let Some(overlay_state) = app.try_state::<commands::overlay_window::OverlayState>() {
+        if let Err(error) = commands::overlay_window::close_any_display_overlay(app, &overlay_state)
+        {
             log::warn!("[tray] closing the calibration overlay failed: {error}");
         }
     }
@@ -744,7 +743,10 @@ pub fn run() {
             // Before the monitor starts, so its first publish is heard.
             commands::lighting_mode::outputs::listen_hue_health(app.handle());
             commands::hue::health::install(app.handle());
-            // After the `manage` calls: its first poll reads the serial state and the lighting runtime.
+            // After the `manage` calls: its first poll reads the serial state and the lighting runtime,
+            // and brings the saved strips back.
+            app.manage(LocalReconnect::default());
+            commands::local_reconnect::restore_wled(app.handle());
             commands::device_connection::spawn_serial_watch(app.handle().clone());
             // After the `manage` calls: it reads the local output registry.
             commands::wled_discovery::spawn_wled_probe(app.handle().clone());
@@ -772,7 +774,7 @@ pub fn run() {
             // square in the menu bar. We instead embed a dedicated
             // pre-built monochrome silhouette of the slash glyph at 44x44
             // (Retina-friendly; AppKit downscales to 22pt on non-Retina)
-            // and set `icon_as_template(true)` so AppKit treats the
+            // and hand it over with `icon_templated` so AppKit treats the
             // alpha as a mask and auto-tints for light/dark menu bar.
             //
             // The asset is `include_bytes!`'d at compile time so the
@@ -797,12 +799,11 @@ pub fn run() {
                     // `Image::new` without dragging in a PNG decoder at runtime.
                     const TRAY_ICON_RGBA: &[u8] = include_bytes!("../icons/tray-icon@2x.rgba");
                     const TRAY_ICON_DIM: u32 = 44;
-                    base.icon(tauri::image::Image::new(
+                    base.icon_templated(tauri::image::Image::new(
                         TRAY_ICON_RGBA,
                         TRAY_ICON_DIM,
                         TRAY_ICON_DIM,
                     ))
-                    .icon_as_template(true)
                 }
 
                 #[cfg(not(target_os = "macos"))]
@@ -939,9 +940,6 @@ pub fn run() {
             migrate_hue_credentials,
             list_hue_entertainment_areas,
             check_hue_stream_readiness,
-            start_hue_stream,
-            restart_hue_stream,
-            set_hue_solid_color,
             get_hue_stream_status,
             get_hue_area_channels,
             get_runtime_telemetry,
@@ -957,10 +955,6 @@ pub fn run() {
             update_display_overlay_preview,
             copy_background_image,
             update_hue_channel_positions,
-            create_hue_zone,
-            update_hue_zone,
-            delete_hue_zone,
-            assign_channel_to_hue_zone,
             simulate_hue_fault, // debug: real fault injection, release: returns error stub
             discover_wled_devices,
             browse_wled_devices,
@@ -987,6 +981,7 @@ pub fn run() {
             apply_outputs,
             retune_lighting,
             release_hue_output,
+            restart_hue_output,
             get_lighting_runtime,
             get_hue_health,
             watch_hue_health,

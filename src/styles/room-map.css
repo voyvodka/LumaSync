@@ -100,6 +100,13 @@
   background: var(--lm-amber);
   flex-shrink: 0;
 }
+/* In the room's top bar it stands in a row of 32 px capsules, so it is one of them. */
+.lm-room-aware.is-popover .lm-room-aware-pill {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
 /* Paused: a hollow dot and faint ink, so it never reads as the live state. */
 .lm-room-aware.is-paused .lm-room-aware-pill {
   color: var(--lm-ink-faint);

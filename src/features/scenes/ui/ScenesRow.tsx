@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useArrivals } from "@/shared/lib/useArrivals";
@@ -32,11 +32,11 @@ interface ScenesRowProps {
 export function ScenesRow({ scenes, disabled = false, onPick, trailing, placeholder }: ScenesRowProps) {
   const { t } = useTranslation();
   // A pick lands with a small scale-in; the one already chosen when the page opens does not.
-  const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setPlaced(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  const [picked, setPicked] = useState<string | null>(null);
+  const pick = (id: string) => {
+    setPicked(id);
+    onPick(id);
+  };
   const ids = scenes.map((scene) => scene.id);
   // A chip just saved or added grows in.
   const { arrived, settled } = useArrivals(ids);
@@ -48,7 +48,7 @@ export function ScenesRow({ scenes, disabled = false, onPick, trailing, placehol
   const { itemProps } = useRadioGroup({
     values: ids,
     value: activeId ?? null,
-    onChange: onPick,
+    onChange: pick,
     isDisabled: (id) => disabled || scenes.find((scene) => scene.id === id)?.unavailable === true,
   });
   // Names too: a renamed chip changes width, and the edges' fades are measured afresh.
@@ -67,7 +67,6 @@ export function ScenesRow({ scenes, disabled = false, onPick, trailing, placehol
           className={styles.list}
           role="radiogroup"
           aria-label={t("lights:scenes.title")}
-          data-placed={placed || undefined}
           data-more={more}
         >
           {scenes.map((scene) => (
@@ -80,6 +79,7 @@ export function ScenesRow({ scenes, disabled = false, onPick, trailing, placehol
               disabled={disabled || scene.unavailable}
               title={scene.unavailable ? t("lights:scenes.unavailable") : scene.name}
               data-arrived={arrived.has(scene.id) || undefined}
+              data-picked={picked === scene.id || undefined}
               data-flip-id={scene.id}
               onAnimationEnd={(event) => {
                 if (event.target === event.currentTarget) settled(scene.id);

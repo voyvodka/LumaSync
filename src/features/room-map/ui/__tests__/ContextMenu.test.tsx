@@ -75,6 +75,29 @@ describe("ContextMenu", () => {
     expect(document.activeElement).toBe(root);
   });
 
+  it("settles out of reach with focus already back, and comes back live if opened again", () => {
+    const onClose = vi.fn<() => void>();
+    const menuAt = (leaving: boolean) => (
+      <div data-testid="root" tabIndex={0}>
+        <ContextMenu x={10} y={10} actions={ACTIONS} onClose={onClose} leaving={leaving} />
+      </div>
+    );
+    const { rerender } = render(<div data-testid="root" tabIndex={0} />);
+    screen.getByTestId("root").focus();
+    rerender(menuAt(false));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+
+    rerender(menuAt(true));
+    expect(document.querySelector("[role=menu]")).toHaveAttribute("inert");
+    expect(document.activeElement).toBe(screen.getByTestId("root"));
+    // A press elsewhere is no longer the menu's to close on.
+    fireEvent.mouseDown(document.body);
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(menuAt(false));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+  });
+
   it("closes on Tab instead of walking out of the menu", () => {
     const root = openFromRoot();
 

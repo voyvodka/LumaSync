@@ -12,7 +12,7 @@
 //!   acquire_hue_runtime, status_with / make_result helpers
 //! - `retry` — bounded-retry policy, register_transient_fault /
 //!   register_auth_invalid, start_with_evidence /
-//!   status_refresh_with_evidence / stop_with_timeout
+//!   status_refresh_with_evidence / mark_stopped
 //! - `reconnect` — StartAbortGuard, store_active_stream_context,
 //!   spawn_reconnect_monitor + internal_restart_stream
 //! - `commands` — the six `#[tauri::command]` entry points
@@ -36,10 +36,6 @@
 //! - `credential_store` — OS-keychain abstraction (macOS Keychain /
 //!   Windows CredMan / Linux Secret Service), also used to migrate Hue
 //!   credentials off the plaintext shellStore fields.
-//!
-//! The previous `zone` submodule moved to
-//! `commands::room_map::hue_zone` — zones are Hue-only, see
-//! docs/architecture/hue.md.
 
 pub mod area_cache;
 pub mod bridge_identity;
