@@ -86,12 +86,13 @@ impl WorkerLoop {
 
     /// Hue: the sender streams at its own 50 ms floor and eases between
     /// the targets it finds, so the worker only keeps the newest one
-    /// on hand — on every new frame and at least every half tick.
+    /// on hand — on every new frame and at least every half tick while
+    /// anything moves.
     pub(super) fn push_hue(&mut self, step: &OutputStep, twin_subscribed: bool) {
         let new_frame = step.capture_ms.is_some();
         let due = self
             .schedule
-            .take_hue_turn(step.now, new_frame || step.retuned);
+            .take_hue_turn(step.now, step.turn, new_frame || step.retuned);
         let context = self.hue_output.as_ref().and_then(|f| f.context.as_ref());
         let (true, Some(context), Some(colors)) = (due, context, self.pipeline.hue_colors()) else {
             return;

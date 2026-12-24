@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use log::{info, warn};
 
 use super::output_profile::OutputLimits;
+use super::schedule::Turn;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
@@ -64,6 +65,8 @@ pub(super) struct StripPace {
     /// ahead of it would only wait for the wire.
     fresh_gap: Option<Duration>,
     sent_at: Option<Instant>,
+    /// How often the colours it came to rest on still go out at its beat.
+    finals_left: u32,
     /// This output step's send time, for its gate's cost on a new frame.
     pub(super) send_ms: f32,
     pub(super) sent: u32,
@@ -81,7 +84,7 @@ impl StripPace {
             limits: OutputLimits {
                 interval,
                 min_gap: Duration::from_millis(config.closest_ms),
-                // A still picture goes out at the beat of a moving one.
+                // Not what counts at rest: `OutputSchedule` refreshes every output in one step.
                 refresh: interval,
                 delay: Duration::ZERO,
             },
@@ -91,6 +94,7 @@ impl StripPace {
                 shows_in.max(Duration::from_millis(config.closest_ms))
             }),
             sent_at: None,
+            finals_left: FINAL_SENDS,
             gate: AmbilightWorkerQualityState::new(config),
             link: budget.map(SerialSendBudget::link),
             send_ms: 0.0,
@@ -134,6 +138,29 @@ impl StripPace {
         true
     }
 
+    /// What this strip is sent has changed, or is about to.
+    pub(super) fn stir(&mut self) {
+        self.finals_left = FINAL_SENDS;
+    }
+
+    /// It has been sent the colours it rests on often enough. Only while nothing moves does it wait
+    /// for the refresh then.
+    pub(super) fn is_quiet(&self) -> bool {
+        self.finals_left == 0
+    }
+
+    /// `take_turn` on a step of the running loop, where a strip at rest is served with all others.
+    pub(super) fn serve(&mut self, now: Instant, turn: Turn) -> bool {
+        if turn.rests && self.is_quiet() && !turn.refreshes {
+            return false;
+        }
+        let due = self.take_turn(now);
+        if due && turn.rests {
+            self.finals_left = self.finals_left.saturating_sub(1);
+        }
+        due
+    }
+
     pub(super) fn note_cost(&mut self, capture_ms: f32, send_ms: f32) {
         self.gate.observe_capture_and_send_cost(capture_ms, send_ms);
     }
@@ -142,6 +169,10 @@ impl StripPace {
         self.gate.observed_cost_ms()
     }
 }
+
+/// WLED is spoken to over UDP, and one lost packet must not leave a strip beside the colour it rests
+/// on.
+const FINAL_SENDS: u32 = 3;
 
 /// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
 /// one by one.

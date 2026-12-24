@@ -20,7 +20,7 @@ use super::frame_pipeline::{AmbilightFramePipeline, FrameSettings};
 use super::latency::{frame_level, LatencyMeter, LatencyResult, LatencySink};
 use super::live::AmbilightLiveSettings;
 use super::pacing::StripPace;
-use super::schedule::OutputSchedule;
+use super::schedule::{OutputSchedule, Turn};
 use super::AMBILIGHT_CAPTURE_ATTEMPTS;
 use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame, Seen};
 use crate::commands::hue::frame::HueMotion;
@@ -64,6 +64,12 @@ pub(super) trait WorkerTime: Send + Sync {
     /// Until `until`, or until the slot holds a frame that is news to `Seen` (`true`) or was poked
     /// since (`false`).
     fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool;
+
+    /// A script's word on whether the lights have arrived, in place of the pipeline's.
+    #[cfg(test)]
+    fn lights_have_arrived(&self) -> Option<bool> {
+        None
+    }
 }
 
 struct RealTime;
@@ -136,6 +142,7 @@ pub(super) fn is_logged_failure(count: u32) -> bool {
 /// What the outputs are given on one output step.
 struct OutputStep {
     now: Instant,
+    turn: Turn,
     /// The capture and analysis cost of the frame this step brings, or `None` between frames.
     capture_ms: Option<f32>,
     /// The frame on hand was analysed again for changed settings.
@@ -186,6 +193,8 @@ struct WorkerLoop {
     /// 0 is never a frame's seq, so the first frame on hand — the warm-up
     /// one, if nothing newer came — is analysed.
     seen_seq: u64,
+    /// The slot's pokes that the outputs have been stirred for.
+    heard_pokes: u64,
     last_frame: Option<Arc<CapturedFrame>>,
     analyzed_with: Option<FrameSettings>,
     /// A still screen sends no new frame, so a change to what the analysis
@@ -246,6 +255,7 @@ impl WorkerLoop {
             flip_on: None,
             source_watch,
             seen_seq: 0,
+            heard_pokes: 0,
             last_frame: None,
             analyzed_with: None,
             reanalyze: false,
@@ -268,6 +278,10 @@ impl WorkerLoop {
                 .map_or(0, |slot| self.time.listen(slot));
             if self.cancelled() {
                 break;
+            }
+            if pokes != self.heard_pokes {
+                self.heard_pokes = pokes;
+                self.stir();
             }
             self.follow_hue_stream();
             self.watch_source(self.time.now());
@@ -296,6 +310,22 @@ impl WorkerLoop {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    /// Something that is sent has changed, whatever the lights do.
+    fn stir(&mut self) {
+        self.schedule
+            .stir(self.outputs.iter_mut().map(|output| &mut output.pace));
+    }
+
+    /// Nothing moves until a new frame or a poke. A source that draws is never at rest: its next
+    /// frame is another one.
+    fn at_rest(&self) -> bool {
+        #[cfg(test)]
+        if let Some(arrived) = self.time.lights_have_arrived() {
+            return arrived;
+        }
+        !self.pacing.synthetic && self.pipeline.at_rest()
+    }
+
     fn paces(&self) -> impl Iterator<Item = &StripPace> {
         self.outputs.iter().map(|output| &output.pace)
     }
@@ -321,7 +351,7 @@ impl WorkerLoop {
         let now = self.time.now();
         match &self.frame_signal {
             Some(signal) => {
-                let longest = if self.pipeline.at_rest() {
+                let longest = if self.at_rest() {
                     MAX_WAIT_AT_REST
                 } else {
                     MAX_WAIT
@@ -451,8 +481,13 @@ impl WorkerLoop {
     fn step_outputs(&mut self, now: Instant, capture_ms: Option<f32>, retuned: bool) {
         self.follow_correction();
         self.pipeline.advance((self.pacing.clock)());
+        let rests = self.at_rest();
+        if capture_ms.is_some() || retuned || !rests {
+            self.stir();
+        }
         let step = OutputStep {
             now,
+            turn: self.schedule.begin(now, rests),
             capture_ms,
             retuned,
             brightness: self.live_settings.read_brightness(),
@@ -473,7 +508,7 @@ impl WorkerLoop {
         }
         self.flush_telemetry();
         // With no twin subscribed this is skipped whole.
-        if twin_subscribed && self.schedule.take_twin_turn(self.time.now()) {
+        if twin_subscribed && self.schedule.take_twin_turn(self.time.now(), step.turn) {
             self.feed_twin(&step);
         }
     }
@@ -502,7 +537,7 @@ impl WorkerLoop {
         let mut done_last = None;
         for (index, output) in self.outputs.iter_mut().enumerate() {
             output.pace.send_ms = 0.0;
-            if !output.pace.take_turn(send_started) {
+            if !output.pace.serve(send_started, step.turn) {
                 continue;
             }
             // By now its writer has started the packet with the flip, and says when that began

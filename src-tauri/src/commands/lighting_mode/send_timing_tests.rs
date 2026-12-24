@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::io::Write;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -31,14 +31,16 @@ use crate::commands::hue::state_store::{HueActiveOutputContext, HueOutputLive};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
-    link_pacing, wire_duration, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
-    LedPacketSender, StripWire, LED_FRAME_HEADER_BYTES,
+    link_pacing, wire_duration, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    LedOutputBridge, LedOutputError, LedPacketSender, StripWire, LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
     SharedRuntimeTelemetry, TelemetryQueueHealth,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+
+mod rest;
 
 /// How long each run lasts on its own clock.
 const RUN: Duration = Duration::from_secs(60);
@@ -55,6 +57,9 @@ const STALL: Duration = Duration::from_millis(500);
 const STALL_AT: Duration = Duration::from_secs(20);
 
 const LOSS_AT: Duration = Duration::from_secs(20);
+
+/// Longer than any smoothing here takes to a step of the wire.
+const ARRIVES_IN: Duration = Duration::from_secs(3);
 
 fn ms(value: f64) -> Duration {
     Duration::from_secs_f64(value / 1000.0)
@@ -77,6 +82,8 @@ impl Noise {
 #[derive(Clone, Copy, Debug)]
 enum Picture {
     Still,
+    /// One, and another so many milliseconds in.
+    Twice(f64),
     Every(f64),
     /// Every so many milliseconds for half the run, and then no more. All dark but the last.
     Stops(f64),
@@ -104,6 +111,8 @@ impl Picture {
             arrivals.push_back(ms(at));
             at += match self {
                 Self::Still => break,
+                Self::Twice(second) if at < second => second - at,
+                Self::Twice(_) => break,
                 Self::Every(gap) | Self::Stops(gap) | Self::Cuts(gap) => gap,
                 Self::Film => [50.0, 33.3][arrivals.len() % 2],
                 Self::Jittery(gap) => gap + noise.next() * 10.0 - 5.0,
@@ -125,6 +134,49 @@ impl Picture {
                 let shade = (index * 37 % 200) as u8 + 20;
                 [shade, 90, 255 - shade]
             }
+        }
+    }
+}
+
+/// What a user or a stream changes while the worker runs.
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    Brightness,
+    Correction,
+    Saturation,
+    ColourOrder,
+    HueStops,
+    PreviewOpens,
+}
+
+/// Where the worker is when the change comes.
+#[derive(Clone, Copy, Debug)]
+enum Finds {
+    Waiting,
+    /// Between its look at what has changed and the wait that follows.
+    OnItsWayToTheWait,
+}
+
+/// Every way into the running worker that a `Change` takes.
+struct Levers {
+    settings: Arc<AmbilightLiveSettings>,
+    hue: Arc<HueOutputLive>,
+    preview: Arc<TwinGate>,
+}
+
+impl Levers {
+    fn pull(&self, change: Change) {
+        let smoothing = self.settings.read_smoothing_alpha();
+        match change {
+            Change::Brightness => self.settings.update(0.4, false, smoothing, 1.0, None),
+            Change::Saturation => self.settings.update(1.0, false, smoothing, 2.0, None),
+            Change::Correction => self.settings.correction().publish(ColorCorrectionConfig {
+                gamma_r: 1.0,
+                ..Default::default()
+            }),
+            Change::ColourOrder => self.settings.store_color_order(LedColorOrder::Grb),
+            Change::HueStops => self.hue.publish(None),
+            Change::PreviewOpens => self.preview.set(true),
         }
     }
 }
@@ -159,6 +211,13 @@ struct Script {
     pulls: usize,
     stall_at: Option<Duration>,
     loss_at: Option<Duration>,
+    change: Option<(Duration, Change, Finds)>,
+    changed_at: Duration,
+    /// The last sender handle to the Hue stream was let go of.
+    hue_left_at: Option<Duration>,
+    /// Since when nothing the lights show has changed; they arrive `ARRIVES_IN` later. `None` where
+    /// they never do, and every output keeps its beat.
+    still_since: Option<Duration>,
     ends: Duration,
     finished: Option<Sender<()>>,
 }
@@ -169,6 +228,7 @@ struct TestTime {
     hue_updates: Mutex<Receiver<HueColorUpdate>>,
     /// What the first strip is, where it is a WLED device: every send is one datagram.
     device: Option<UdpSocket>,
+    levers: Levers,
     script: Mutex<Script>,
     /// A run held in its last wait goes on once this says so.
     released: Option<Mutex<Receiver<()>>>,
@@ -205,9 +265,27 @@ impl TestTime {
             });
         }
         script.attempts = attempts;
-        let updates = self.hue_updates.lock().unwrap().try_iter().count();
         let now = script.now;
-        script.hue.extend(std::iter::repeat_n(now, updates));
+        let targets = self.hue_updates.lock().unwrap();
+        loop {
+            match targets.try_recv() {
+                Ok(_) => script.hue.push(now),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    script.hue_left_at.get_or_insert(now);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn change_if_due(&self, script: &mut Script) {
+        let now = script.now;
+        if let Some((_, change, _)) = script.change.take_if(|(at, ..)| *at <= now) {
+            script.changed_at = now;
+            script.still_since = script.still_since.map(|_| now);
+            self.levers.pull(change);
+        }
     }
 }
 
@@ -216,6 +294,23 @@ impl WorkerTime for TestTime {
         let mut script = self.lock();
         script.now += READ;
         self.started + script.now
+    }
+
+    fn listen(&self, slot: &LatestFrame) -> u64 {
+        let pokes = slot.pokes();
+        let mut script = self.lock();
+        if matches!(script.change, Some((.., Finds::OnItsWayToTheWait))) {
+            self.change_if_due(&mut script);
+        }
+        pokes
+    }
+
+    fn lights_have_arrived(&self) -> Option<bool> {
+        let script = self.lock();
+        let arrived = script
+            .still_since
+            .is_some_and(|since| script.now >= since + ARRIVES_IN);
+        Some(arrived)
     }
 
     fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
@@ -236,7 +331,19 @@ impl WorkerTime for TestTime {
             std::thread::yield_now();
             return false;
         }
+        // What came before the wait ends it at once.
+        if let Some((slot, seen)) = frames {
+            if slot.wait_beyond(seen, Duration::ZERO) {
+                return true;
+            }
+            if slot.pokes() != seen.pokes {
+                return false;
+            }
+        }
         let mut wake = until.saturating_duration_since(self.started);
+        if let Some((at, _, Finds::Waiting)) = script.change {
+            wake = wake.min(at);
+        }
         if frames.is_some_and(|(_, seen)| seen.seq.is_some()) {
             wake = script.arrivals.front().map_or(wake, |next| wake.min(*next));
         }
@@ -252,6 +359,7 @@ impl WorkerTime for TestTime {
         let now = script.now;
         while let Some(arrival) = script.arrivals.pop_front_if(|at| *at <= now) {
             script.unsent_since.get_or_insert(arrival);
+            script.still_since = script.still_since.map(|_| now);
             let shade = script.picture.shade(arrival, script.arrivals.len());
             self.slot
                 .publish(picture_frame(shade, self.started + arrival));
@@ -260,6 +368,9 @@ impl WorkerTime for TestTime {
             self.slot
                 .fail(AmbilightCaptureError::InvalidFrame(reasons::DEVICE_LOST));
             assert!(self.slot.hold(picture_frame([0; 3], self.started + now)));
+        }
+        if matches!(script.change, Some((.., Finds::Waiting))) {
+            self.change_if_due(&mut script);
         }
         drop(script);
         frames.is_some_and(|(slot, seen)| slot.wait_beyond(seen, Duration::ZERO))
@@ -346,6 +457,12 @@ enum Strip {
     Usb(u16),
 }
 
+impl Strip {
+    fn is_none(self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Source {
     /// The system brings frames.
@@ -371,6 +488,9 @@ struct Case {
     stalls: bool,
     /// The capture stops at `LOSS_AT`, with one dark frame held in its place from then on.
     loses_capture: bool,
+    /// The lights arrive at what a still screen shows, and the outputs then rest.
+    rests: bool,
+    change: Option<(Duration, Change, Finds)>,
 }
 
 impl Case {
@@ -386,6 +506,8 @@ impl Case {
             beside: None,
             stalls: false,
             loses_capture: false,
+            rests: false,
+            change: None,
         }
     }
 
@@ -413,6 +535,8 @@ struct Ran {
     latency: Option<LatencyResult>,
     telemetry: RuntimeTelemetrySnapshot,
     health: RuntimeHealth,
+    changed_at: Duration,
+    hue_left_at: Option<Duration>,
 }
 
 fn budget_of(leds: u16) -> SerialSendBudget {
@@ -487,7 +611,24 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         second
     });
     let strips: Vec<StripSpec> = [spec].into_iter().chain(beside).collect();
+    let settings = AmbilightLiveSettings::new(
+        1.0,
+        false,
+        case.smoothing.map_or(1.0, |preset| preset.coefficient()),
+        1.0,
+    );
+    let hue = HueOutputLive::holding(HueActiveOutputContext {
+        channels: vec![lamp()],
+        color_sender,
+    });
+    let preview = Arc::new(TwinGate::default());
+    preview.set(case.preview);
     let time = Arc::new(TestTime {
+        levers: Levers {
+            settings: Arc::clone(&settings),
+            hue: Arc::clone(&hue),
+            preview: Arc::clone(&preview),
+        },
         started: Instant::now(),
         slot: Arc::clone(&source.slot),
         hue_updates: Mutex::new(hue_updates),
@@ -516,6 +657,10 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             pulls: 0,
             stall_at: case.stalls.then_some(STALL_AT),
             loss_at: case.loses_capture.then_some(LOSS_AT),
+            change: case.change,
+            changed_at: Duration::ZERO,
+            hue_left_at: None,
+            still_since: case.rests.then_some(Duration::ZERO),
             ends,
             finished: Some(finished),
         }),
@@ -527,25 +672,15 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
     let worker = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(TestPorts(Arc::clone(&time)))),
         strips,
-        AmbilightLiveSettings::new(
-            1.0,
-            false,
-            case.smoothing.map_or(1.0, |preset| preset.coefficient()),
-            1.0,
-        ),
+        settings,
         if case.source == Source::Pushed {
             Box::new(source)
         } else {
             Box::new(Pulled(Arc::clone(&time)))
         },
         Arc::clone(&telemetry),
-        case.hue.then(|| {
-            HueOutputLive::holding(HueActiveOutputContext {
-                channels: vec![lamp()],
-                color_sender,
-            })
-        }),
-        case.preview.then(|| {
+        case.hue.then_some(hue),
+        Some({
             Arc::new(move |_: &[[u8; 3]], _: &[[u8; 3]]| {
                 let mut script = twin.lock();
                 let now = script.now;
@@ -554,11 +689,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
                 }
             }) as super::preview::TwinFrameSink
         }),
-        build_preview_emit_context(case.preview.then(|| {
-            let gate = TwinGate::default();
-            gate.set(true);
-            Arc::new(gate)
-        })),
+        build_preview_emit_context(Some(preview)),
         RoomGeometryLive::new(None),
         WorkerPacing {
             clock: Arc::new(move || clock.now()),
@@ -587,7 +718,11 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
 }
 
 fn run(case: Case) -> Ran {
-    let running = start(case, RUN, false);
+    run_for(case, RUN)
+}
+
+fn run_for(case: Case, lasts: Duration) -> Ran {
+    let running = start(case, lasts, false);
     running.ended.recv().expect("the run ends");
     let telemetry = read_runtime_telemetry(&running.telemetry).expect("telemetry");
     let health = read_runtime_health(&running.telemetry).expect("health");
@@ -595,7 +730,7 @@ fn run(case: Case) -> Ran {
 
     let mut script = running.time.lock();
     assert!(
-        script.longest_wait <= Duration::from_millis(50),
+        script.longest_wait <= Duration::from_millis(if case.rests { 500 } else { 50 }),
         "a wait of {:?}: a stop is seen only after it",
         script.longest_wait
     );
@@ -610,6 +745,8 @@ fn run(case: Case) -> Ran {
         looks: running.looks.load(Ordering::SeqCst),
         telemetry,
         health,
+        changed_at: script.changed_at,
+        hue_left_at: script.hue_left_at,
     }
 }
 
@@ -816,75 +953,6 @@ fn the_preview_gets_its_frames_whatever_it_runs_beside() {
     }
 }
 
-/// What a screen that stands still costs a second: how often the worker wakes, and what each output
-/// is sent.
-#[derive(Debug)]
-struct StillCost {
-    wakes: f64,
-    strip: f64,
-    hue: f64,
-}
-
-const STILL_WLED: StillCost = StillCost {
-    wakes: 62.6,
-    strip: 62.5,
-    hue: 0.0,
-};
-const STILL_USB_164: StillCost = StillCost {
-    wakes: 22.3,
-    strip: 22.3,
-    hue: 0.0,
-};
-const STILL_HUE: StillCost = StillCost {
-    wakes: 40.1,
-    strip: 0.0,
-    hue: 40.1,
-};
-const STILL_BOTH: StillCost = StillCost {
-    wakes: 100.0,
-    strip: 62.5,
-    hue: 40.1,
-};
-
-/// The one picture of such a run has come and gone by then.
-const STILL_FROM: Duration = Duration::from_secs(5);
-
-#[test]
-fn a_still_screen_costs_no_more_than_its_budget() {
-    for (strip, hue, budget) in [
-        (Strip::Wled, false, STILL_WLED),
-        (Strip::Usb(164), false, STILL_USB_164),
-        (Strip::None, true, STILL_HUE),
-        (Strip::Wled, true, STILL_BOTH),
-    ] {
-        let ran = run(Case {
-            hue,
-            ..Case::new(strip, Picture::Still, 1.0)
-        });
-        let sent: Vec<Duration> = ran.strip.iter().map(|sent| sent.at).collect();
-        let a_second = |times: &[Duration]| {
-            let still = &times[times.partition_point(|at| *at < STILL_FROM)..];
-            match still {
-                // To a tenth: the first and the last are not equally late.
-                [first, .., last] => {
-                    let rate = (still.len() - 1) as f64 / (*last - *first).as_secs_f64();
-                    (rate * 10.0).round() / 10.0
-                }
-                _ => 0.0,
-            }
-        };
-        let cost = StillCost {
-            wakes: a_second(&ran.wakes),
-            strip: a_second(&sent),
-            hue: a_second(&ran.hue),
-        };
-        assert!(
-            cost.wakes <= budget.wakes && cost.strip <= budget.strip && cost.hue <= budget.hue,
-            "{strip:?}, Hue {hue}: {cost:.1?} against {budget:?}"
-        );
-    }
-}
-
 /// A new picture goes ahead of the beat, but never sooner than the strip can take it.
 #[test]
 fn a_new_picture_reaches_a_wled_strip_within_ten_milliseconds() {
@@ -1078,7 +1146,7 @@ fn the_delay_a_strip_reports_ends_with_its_last_byte() {
     ] {
         let ran = run(Case {
             smoothing: None,
-            ..Case::new(strip, Picture::Cuts(33.3), 1.0)
+            ..Case::new(strip, Picture::Cuts(50.0), 1.0)
         });
         let latency = ran.latency.expect("flips were measured");
         assert!(
@@ -1086,7 +1154,8 @@ fn the_delay_a_strip_reports_ends_with_its_last_byte() {
             "{latency:?}"
         );
         for delay in latency.samples_ms.iter().copied().map(f64::from) {
-            // A flip waits for the strip's turn, a wake may be a millisecond late.
+            // Frames this far apart are read as they come; a flip then waits for the strip's turn, and
+            // a wake may be a millisecond late.
             assert!(
                 (wire..wire + interval + 1.5).contains(&delay),
                 "{strip:?}: a flip took {delay:.1} ms"

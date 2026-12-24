@@ -27,8 +27,8 @@ captured frame. Now the frame and the output steps are separate:
 - **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
   target every 25 ms, the preview's twin every 16 ms while it is open — and
   right after each new frame: the smoothers move by the time that passed, and each output that is
-  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps the strip refreshed (WLED drops out of realtime mode
-  without packets) without re-analysing anything.
+  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps
+  the strip refreshed without re-analysing anything.
 - **A change to what the analysis reads re-analyses the frame on hand** — saturation, the smoothing
   ceiling, border detection, a room-map move, a Hue stream swapped under the worker. A still screen
   brings no new frame, so without this a slider dragged over a paused film would do nothing; the old
@@ -86,7 +86,21 @@ target or a new analysis comes sooner. A worker that fetches its frames (X11, an
 it looks at its settings before every fetch.
 
 The pipeline answers two questions for the loop: `next_due`, when something it holds back is due, and
-`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests.
+`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests; the rules
+below are held to by a script that says so in its place (`WorkerTime::lights_have_arrived`).
+
+**A still screen is sent twice a second.** Once every light has arrived, each strip gets those colours
+three times at its beat (`FINAL_SENDS`: WLED listens on UDP, and a lost last packet must not leave it
+beside them), Hue's sender and the preview once, and then everything goes out again every 500 ms in one
+step (`REST_REFRESH`), so that five outputs wake the worker no more often than one. Not less: WLED leaves
+its live mode without packets, and the original Adalight sketch turns its strip off after 15 seconds.
+The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
+beside it, and send at every beat; it is 2 and 2, over ten still minutes on the test clock
+(`a_still_screen_costs_no_more_than_its_budget`). A new frame, a frame analysed again and every poke put
+all outputs back on their beat (`WorkerLoop::stir`), without asking what changed, so a setting that moves
+no light but what is sent, as the brightness does, shows within one beat. A change that forgot to poke is
+half a second late and never lost. A source that draws is never at rest, and one that is fetched (X11)
+brings a new frame at every fetch, so its outputs keep their beat.
 
 **A strip is sent on its beat whether or not a frame is about to come.** A repeat of the smoothed colours
 holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that
