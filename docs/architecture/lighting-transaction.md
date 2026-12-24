@@ -185,9 +185,12 @@ no other origin publishes one. Every later publish carries it along unchanged.
 Solid and Effect are check items; the check follows the snapshot's running mode, redrawn on every publish
 (`sync_tray_modes` in `lib.rs`, newest revision wins). A click toggles a check item natively before
 the choice has run, so the group is redrawn at once from what runs; clicking the running mode sends
-nothing, as its button in the window does nothing. The items are greyed while a transaction runs,
+nothing, as its button in the window does nothing. The lit modes are greyed while a transaction runs,
 and each one the main window's own mode button has disabled — no layout for a bound strip, no
-output, a choice in flight — which the window pushes as `TrayLabels.lockedModes` with the labels.
+output, a choice in flight — which the window pushes as `TrayLabels.lockedModes` with the labels. Off
+is never greyed: a Hue start or restart keeps a transaction going for as long as the bridge takes, and
+Off is what ends it. For the same reason a click on Off counts while Off is still what runs, if a
+transaction is bringing something up (`is_tray_choice`).
 With no window loaded nothing is locked and the transaction's gates answer instead. The draws are
 posted to the main thread rather than waited on: a menu call from another thread blocks until the
 main thread runs it, and the quit can hold the main thread while a transaction still publishes.

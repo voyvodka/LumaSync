@@ -248,7 +248,8 @@ pub struct TrayModeItem {
 
 /// The mode group for what runs. `locked` is what the main window's own mode
 /// buttons have disabled (`TrayLabels.lockedModes`); a transaction in flight
-/// greys all three, as a choice in flight does there.
+/// greys every lit mode, as a choice in flight does there. Never Off: a Hue
+/// start or restart can wait many seconds on the bridge, and Off is what ends it.
 pub fn tray_mode_items(
     running: LightingModeKind,
     transitioning: bool,
@@ -257,8 +258,14 @@ pub fn tray_mode_items(
     TrayLighting::ALL.map(|item| TrayModeItem {
         item,
         checked: item.kind() == running,
-        enabled: !transitioning && !locked.contains(&item.kind()),
+        enabled: item == TrayLighting::Off || (!transitioning && !locked.contains(&item.kind())),
     })
+}
+
+/// A click on `item` asks for something. The mode that runs is no choice, but Off is one while a
+/// transaction runs: what it brings up does not show yet.
+pub fn is_tray_choice(item: TrayLighting, running: LightingModeKind, transitioning: bool) -> bool {
+    item.kind() != running || (item == TrayLighting::Off && transitioning)
 }
 
 /// The request a tray item sends. The payloads are left out on purpose: the
