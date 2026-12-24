@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 
 use super::super::reduce::{NativePicture, Reducer};
-use super::super::CapturedFrame;
+use super::super::{reasons, CapturedFrame};
 
 /// The picture read back is the smallest halving of the screen whose longer edge has this many
 /// pixels.
@@ -55,12 +55,15 @@ pub(super) enum Call {
 pub(super) struct Fault {
     #[cfg(test)]
     pub(super) at: Option<Call>,
+    /// The device is gone, and every call with it.
+    #[cfg(test)]
+    pub(super) lost: bool,
 }
 
 impl Fault {
     fn hits(self, _call: Call) -> bool {
         #[cfg(test)]
-        return self.at == Some(_call);
+        return self.lost || self.at == Some(_call);
         #[cfg(not(test))]
         false
     }
@@ -70,6 +73,14 @@ impl Fault {
             return Err(windows::Win32::Foundation::E_FAIL.into());
         }
         Ok(())
+    }
+
+    /// What of it meets a picture that is copied whole.
+    fn without_the_shrink(self) -> Self {
+        #[cfg(test)]
+        return Self { at: None, ..self };
+        #[cfg(not(test))]
+        self
     }
 }
 
@@ -172,7 +183,7 @@ impl Card {
         desc: &D3D11_TEXTURE2D_DESC,
         captured_at: Instant,
     ) -> std::result::Result<Arc<CapturedFrame>, &'static str> {
-        if self.makes_levels(desc) {
+        if self.makes_levels(desc)? {
             self.copy_to_kept(texture);
             return self.read_kept(captured_at);
         }
@@ -183,7 +194,7 @@ impl Card {
             height: desc.Height,
             format: read_as_light(desc.Format),
         };
-        self.reduced(&source, Fault::default(), captured_at)?
+        self.reduced(&source, self.fault.without_the_shrink(), captured_at)?
     }
 
     /// Leaves `texture` on the card for `read_kept`.
@@ -191,10 +202,10 @@ impl Card {
         &mut self,
         texture: &ID3D11Texture2D,
         desc: &D3D11_TEXTURE2D_DESC,
-    ) -> Result<()> {
-        if !self.makes_levels(desc) && !self.kept.as_ref().is_some_and(|kept| kept.fits(desc)) {
+    ) -> std::result::Result<(), &'static str> {
+        if !self.makes_levels(desc)? && !self.kept.as_ref().is_some_and(|kept| kept.fits(desc)) {
             self.kept = Some(Kept {
-                texture: texture_for(&self.device, desc, 1)?,
+                texture: texture_for(&self.device, desc, 1).map_err(|_| self.failure())?,
                 width: desc.Width,
                 height: desc.Height,
                 format: read_as_light(desc.Format),
@@ -221,10 +232,10 @@ impl Card {
                     self.kept = Some(kept);
                     return frame;
                 }
-                Err(_) => self.fall_back("the small picture could not be read"),
+                Err(_) => self.fall_back("the small picture could not be read")?,
             }
         }
-        let frame = self.reduced(&kept.whole(), Fault::default(), captured_at);
+        let frame = self.reduced(&kept.whole(), self.fault.without_the_shrink(), captured_at);
         self.kept = Some(kept);
         frame?
     }
@@ -249,7 +260,26 @@ impl Card {
             .read(device, context, source, fault, |picture| {
                 reducer.reduce(picture, captured_at)
             })
-            .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")
+            .map_err(|_| self.failure())
+    }
+
+    /// Why a call failed that every card answers.
+    fn failure(&self) -> &'static str {
+        if self.is_lost() {
+            reasons::DEVICE_LOST
+        } else {
+            "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"
+        }
+    }
+
+    /// Whether the device is gone, after a driver update or a reset: every call fails then.
+    fn is_lost(&self) -> bool {
+        #[cfg(test)]
+        if self.fault.lost {
+            return true;
+        }
+        // SAFETY: a call without conditions, on a device that is alive.
+        unsafe { self.device.GetDeviceRemovedReason() }.is_err()
     }
 
     fn copy_to_kept(&self, texture: &ID3D11Texture2D) {
@@ -264,13 +294,16 @@ impl Card {
 
     /// Whether frames like `desc` are made small on the card, with the texture for it made and
     /// tried.
-    fn makes_levels(&mut self, desc: &D3D11_TEXTURE2D_DESC) -> bool {
+    fn makes_levels(
+        &mut self,
+        desc: &D3D11_TEXTURE2D_DESC,
+    ) -> std::result::Result<bool, &'static str> {
         let read = level_for(desc.Width, desc.Height);
         if !self.shrinks || read == 0 || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM {
-            return false;
+            return Ok(false);
         }
         if self.kept.as_ref().is_some_and(|kept| kept.fits(desc)) {
-            return true;
+            return Ok(true);
         }
         self.kept = None;
         match self.levels_of(desc, read) {
@@ -283,20 +316,19 @@ impl Card {
                     desc.Height >> read,
                 );
                 self.kept = Some(kept);
-                true
+                return Ok(true);
             }
-            Ok(None) => {
-                self.fall_back("it does not average in light");
-                false
-            }
-            Err(error) => {
-                self.fall_back(&error.to_string());
-                false
-            }
+            Ok(None) => self.fall_back("it does not average in light")?,
+            Err(error) => self.fall_back(&error.to_string())?,
         }
+        Ok(false)
     }
 
-    fn fall_back(&mut self, why: &str) {
+    /// Fails where the device is gone, which says nothing about what its card can do.
+    fn fall_back(&mut self, why: &str) -> std::result::Result<(), &'static str> {
+        if self.is_lost() {
+            return Err(reasons::DEVICE_LOST);
+        }
         self.shrinks = false;
         #[cfg(test)]
         {
@@ -306,6 +338,7 @@ impl Card {
             "[ambilight-capture/windows] the graphics card cannot make the picture small ({why}); \
              it is copied whole for the rest of this capture"
         );
+        Ok(())
     }
 
     /// `None` if the card's average of a known picture is not the light of it.

@@ -149,7 +149,9 @@ does nothing, or averages codes, would only make wrong colours. So a checkerboar
 of each new texture and read back small: half the light of white is code 188. The first frame itself
 would be no test, because a black one looks the same either way. If that or any call fails, also in the
 middle of a capture, the frame is copied out whole and made small by the processor as on X11, for the
-rest of that capture, with one line in the log. No frame is lost by it.
+rest of that capture, with one line in the log. No frame is lost by it. A graphics device that is gone,
+after a driver update or a reset, fails every call as well and says nothing about its card: the capture
+ends with `AMBILIGHT_CAPTURE_DEVICE_LOST` instead, which is worth opening again.
 
 **The last frame of a burst is read though it came too early.** Windows before 11 24H2 brings a frame at
 every refresh whatever it was asked for. Only one in each gap is copied to memory; the others are copied

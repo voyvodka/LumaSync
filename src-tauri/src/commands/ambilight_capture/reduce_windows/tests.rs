@@ -8,7 +8,9 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SA
 
 use super::super::reduce::{NativePicture, Reducer};
 use super::super::slot::Seen;
-use super::super::{detect_black_borders, CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD};
+use super::super::{
+    detect_black_borders, reasons, CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD,
+};
 use super::card::{Call, Fault};
 use super::*;
 
@@ -135,6 +137,10 @@ fn pixels((width, height): (u32, u32), paint: impl Fn(u32, u32) -> [u8; 3]) -> V
 fn read(card: &mut Card, frame: &Texture) -> Arc<CapturedFrame> {
     card.read(&frame.texture, &frame.desc, Instant::now())
         .expect("the card answers")
+}
+
+fn failing(at: Option<Call>) -> Fault {
+    Fault { at, lost: false }
 }
 
 fn flat(shade: u8) -> impl Fn(u32, u32) -> [u8; 3] {
@@ -284,7 +290,7 @@ fn a_call_the_driver_refuses_ends_the_shrink_once_and_loses_no_frame() {
         Call::Map,
     ] {
         let mut card = device.card();
-        card.fault = Fault { at: Some(call) };
+        card.fault = failing(Some(call));
         for _ in 0..3 {
             let small = read(&mut card, &frame);
             assert_eq!((small.width, small.height), (640, 360), "{call:?}");
@@ -306,12 +312,45 @@ fn a_driver_that_fails_while_it_runs_loses_no_frame() {
     let mut card = device.card();
     let frame = device.frame((1920, 1080), flat(33));
     assert_eq!(read(&mut card, &frame).width, 480);
-    card.fault = Fault {
-        at: Some(Call::Map),
-    };
+    card.fault = failing(Some(Call::Map));
     let small = read(&mut card, &frame);
     assert_eq!((small.width, small.pixels_rgb[0]), (640, [33, 20, 200]));
     assert_eq!(card.fallbacks, 1);
+}
+
+/// A driver update takes the device from under a healthy card. That is no reason to call the card
+/// unable, and the capture ends as one that is worth opening again.
+#[test]
+fn a_device_that_goes_is_reported_as_gone_and_not_as_a_card_that_cannot_shrink() {
+    let device = Device::software();
+    let lost = Fault {
+        at: None,
+        lost: true,
+    };
+    for screen in [(1920, 1080), (500, 300)] {
+        let frame = device.frame(screen, flat(33));
+        for frames_before in [0, 1] {
+            let mut card = device.card();
+            for _ in 0..frames_before {
+                read(&mut card, &frame);
+                card.keep(&frame.texture, &frame.desc).expect("kept");
+            }
+            card.fault = lost;
+            if frames_before > 0 {
+                assert_eq!(
+                    card.read_kept(Instant::now()),
+                    Err(reasons::DEVICE_LOST),
+                    "{screen:?}, the frame that waits"
+                );
+            }
+            assert_eq!(
+                card.read(&frame.texture, &frame.desc, Instant::now()),
+                Err(reasons::DEVICE_LOST),
+                "{screen:?} after {frames_before}"
+            );
+            assert_eq!(card.fallbacks, 0, "{screen:?} after {frames_before}");
+        }
+    }
 }
 
 #[test]
@@ -378,7 +417,7 @@ fn the_last_frame_of_a_burst_always_arrives() {
             let slot = LatestFrame::new();
             let mut reducer = FrameReducer::new(slot.begin_session(), GAP);
             let mut card = device.card();
-            card.fault = Fault { at: fault };
+            card.fault = failing(fault);
             reducer.shared.lock().card = Some(card);
             let start = Instant::now();
             let taken = |n: usize| start + Duration::from_nanos(6_944_444) * n as u32;
@@ -471,9 +510,7 @@ fn report_cost_of_a_frame() {
     for screen in &SCREENS[..5] {
         let frame = device.frame(*screen, |x, y| [x as u8, y as u8, 7]);
         let (mut on_card, mut whole) = (device.card(), device.card());
-        whole.fault = Fault {
-            at: Some(Call::MakeLevels),
-        };
+        whole.fault = failing(Some(Call::MakeLevels));
         let mut times = [Vec::new(), Vec::new()];
         for _ in 0..300 {
             for (card, times) in [&mut on_card, &mut whole].into_iter().zip(&mut times) {
