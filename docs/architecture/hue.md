@@ -786,8 +786,8 @@ room maps it to a fixture — a Play bar, a floor or table lamp, a pendant, a li
 `room-view/model/lampFamily.ts`, where a word it does not know draws as a bulb, and reads it only
 while the room is open (`useHueLampFamilies`).
 
-- **Identify toggles the light where it can.** The device's own identify (`identify: {action:
-  "identify"}` on `device`) is one breathe cycle, and on a light already at full brightness it read as
+- **With nothing streaming, the bridge toggles the light where it can.** The device's own identify
+  (`identify: {action: "identify"}` on `device`) is one breathe cycle, and on a light already at full brightness it read as
   nothing happening — the maintainer pressed it and saw only the button. A light whose `signaling`
   lists `on_off` (read from the same bulk light list, so no extra request) gets
   `{"signaling":{"signal":"on_off","duration":HUE_IDENTIFY_SIGNAL_MS}}` on `/clip/v2/resource/light/{id}`
@@ -799,10 +799,48 @@ while the room is open (`useHueLampFamilies`).
 - **Paced to the light budget** by one process-wide `RequestPacer` at
   `HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC`, held across a whole press so two presses queue rather
   than burst; a 429 widens it and is retried once.
-- **Refused while a stream owns the lights** (`HUE_IDENTIFY_BLOCKED_STREAMING`): a runtime
-  `Starting`, `Running` or `Reconnecting`, or an active stream context — checked before the read
-  and again before every write. The button is disabled while the card reads Running, described by
-  the channel map's streaming note, which says so.
+- **While our stream runs, its sender blinks the light** (`commands/hue/pulse.rs`). A press used to be
+  refused for as long as Hue ran. The request goes into the frame mailbox and the DTLS loop lays the
+  pulse over each packet, after the easing and before the encoder. So the mode keeps the frame,
+  whichever it is, the easing never learns of the pulse, and what is left when it ends is the picture
+  of that moment: no colour is saved and put back. Drawing it in the producers was rejected, since
+  Solid has none that runs; so was stopping the stream for the bridge's own identify, which takes the
+  whole area down and lets the bridge put its own state on every lamp.
+  - *Shape.* Three raised-cosine pulses in `HUE_IDENTIFY_SIGNAL_MS`, 0.75 a second, well under the
+    three flashes a second photosensitivity guidance allows. A light dips to a tenth of its picture; one
+    too dark for a dip to show, by luminance and not by its largest component, rises to white at the
+    user's brightness held between 0.05 and 0.25 linear, so a light under a 5 % brightness may rise
+    above it. The way and the height are fixed at the start of each pulse, where it weighs nothing, for
+    all of a light's channels at once: a slider moved mid-pulse would make the lamp jump, and a gradient
+    light's segments would pull against each other.
+  - *Pacing.* A pulse makes packets due at every tick and leaves the 50 ms floor as it is. A waiting
+    request cuts the mailbox wait short, and the loop takes it on every pass: read only when no frame
+    waits, it would never be seen under Ambilight. The end is decided when a packet is about to go out,
+    so the last one is always the plain picture; under a Solid colour it is what the lamp keeps until
+    the keep-alive.
+  - *Presses.* One pulse at a time in a sender. A newer request, the newest only, starts where the
+    running pulse ends, so no run of presses pulses a light faster.
+  - *Ending.* The request holds no sender handle, so a stop, a quit, a restart or an area move closes the
+    mailbox and the pulse goes with it, and the light restore writes the pre-stream snapshot as always. A
+    reconnect does not bring it back. A mode change that keeps Hue pulses on over the new picture.
+  - *Answer.* `HUE_IDENTIFY_OK` once a packet with the pulse is written, `HUE_IDENTIFY_FAILED` when none
+    was within two seconds or the stream ended first. A wait that ends as the first packet is written ends
+    the pulse with it: that packet weighs nothing, so no lamp blinks under "did not blink". A loop that has returned marks its mailbox unread,
+    because its thread still has a deactivate PUT to send, up to five seconds in which the runtime holds
+    the stream. A pulse cut short after its OK is not reported.
+  - *Lights.* A channel is what the protocol addresses, so a light on several channels blinks on all of
+    them and lights sharing one blink together. If only some of the lights are in the stream the answer is
+    `HUE_IDENTIFY_PARTIAL`.
+  - *What does not show it.* The LED preview and the 3D room draw the colours the worker made, before the
+    sender, so their lamps stay as they are. The packet rate in the telemetry rises to about 20 a second
+    on a still Solid colour while a pulse runs; that is real.
+- **Refused where no frame of ours carries the light** (`HUE_IDENTIFY_BLOCKED_STREAMING`): a stream
+  starting or being brought back, a light outside the streamed area (a CLIP write beside a running stream
+  has not been measured), and the HTTP fallback, which writes each light at the shared request budget and
+  has no frame to lay a pulse over. It is decided by the stream the runtime holds and not by `Running`,
+  which the status poll takes away from a live stream. The button stays enabled and the refusal says what
+  to do. A stream that comes up while a press is still on its way to the bridge blinks the lights that
+  press had not reached.
 
 ## Hue state vocabulary
 

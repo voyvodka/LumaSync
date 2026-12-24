@@ -28,7 +28,7 @@ export const HUE_COMMANDS = {
   FORGET_BRIDGE: "forget_hue_bridge",
   /** One read of the bridge's lights; the caller caches it, nothing polls. */
   GET_LIGHT_NAMES: "get_hue_light_names",
-  /** One blink per light, through its owning device; refused while streaming. */
+  /** Blinks lights: through the running stream while one carries them, else through the bridge. */
   IDENTIFY_LIGHTS: "identify_hue_lights",
 } as const;
 
@@ -381,15 +381,17 @@ export interface HueLightNamesResponse {
   lights: HueLightName[];
 }
 
-/** `identify_hue_lights` codes; a refused key borrows the runtime's re-pair code. */
-/** How long an identified light toggles on and off (`HUE_IDENTIFY_SIGNAL_MS` in `hue/lights.rs`);
+/** How long an identified light blinks (`HUE_IDENTIFY_SIGNAL_MS` in `hue/lights.rs`);
  *  the button says it is blinking for as long, rather than for the instant the request takes. */
 export const HUE_IDENTIFY_SIGNAL_MS = 4000;
 
+/** `identify_hue_lights` codes; a refused key borrows the runtime's re-pair code. */
 export const HUE_IDENTIFY_STATUS = {
+  /** The blink has begun, or the bridge took it. */
   OK: "HUE_IDENTIFY_OK",
   PARTIAL: "HUE_IDENTIFY_PARTIAL",
-  /** A stream owns the lights; nothing was sent. */
+  /** A stream owns the lights and cannot blink any of these: it is still starting or reconnecting,
+   *  does not carry them, or runs over the HTTP fallback. Nothing was sent. */
   BLOCKED_STREAMING: "HUE_IDENTIFY_BLOCKED_STREAMING",
   FAILED: "HUE_IDENTIFY_FAILED",
 } as const;
