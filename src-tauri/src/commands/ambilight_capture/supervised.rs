@@ -175,6 +175,11 @@ pub trait CaptureSession: Send {
         None
     }
 
+    /// Asked once a second: its display was changed so that it is to be captured in another way.
+    fn is_outdated(&mut self) -> bool {
+        false
+    }
+
     /// The size of the display it shows, where a change of it can leave the capture without its next
     /// frame.
     fn display_size(&self) -> Option<(u32, u32)> {
@@ -893,9 +898,13 @@ impl Shared {
 
     /// Once a second, for what no callback tells.
     fn look(self: &Arc<Self>) {
-        let (ended, size) = match self.capture().as_mut() {
-            Some(OpenedCapture::Pushed(session)) => (session.ended(), session.display_size()),
-            _ => (None, None),
+        let (ended, size, outdated) = match self.capture().as_mut() {
+            Some(OpenedCapture::Pushed(session)) => (
+                session.ended(),
+                session.display_size(),
+                session.is_outdated(),
+            ),
+            _ => (None, None, false),
         };
         let mut care = self.care();
         if care.closed {
@@ -910,6 +919,12 @@ impl Shared {
         if let Some(error) = ended.or_else(|| self.frames.failure()) {
             self.lost(&mut care, error);
             return;
+        }
+        // The way another display is taken: the picture is held, and nothing went wrong.
+        if outdated && care.followed.take().is_some() {
+            info!(
+                "[capture-recovery] the display changed the way it is captured; opening it again"
+            );
         }
         if care.followed != Some(self.plan.target.revision()) {
             if !self.watch.is_away() {
@@ -1964,6 +1979,55 @@ mod tests {
         wait_until("the silent one was kept", || bench.opens() == 2);
         wait_until("no picture", || level(&mut source) == Ok(200));
         assert_eq!(bench.watch.stopped(), None, "nothing went wrong");
+    }
+
+    /// HDR was switched on or off under a running capture.
+    #[test]
+    fn one_that_no_longer_fits_its_display_is_opened_again_without_a_word() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        source.tick();
+        assert_eq!(bench.opens(), 1);
+
+        bench.platform.outdate();
+        bench.watch.leave();
+        source.tick();
+        bench.time.advance(secs(1.0));
+        source.tick();
+        assert_eq!(bench.opens(), 1, "nobody is there");
+        let opens = bench.platform.hold_opens();
+        bench.watch.come_back();
+        source.tick();
+        opens.entered.recv().expect("opened again");
+        // The last picture stays, and no failure is behind it.
+        assert_eq!(level(&mut source), Ok(200));
+        assert_eq!(source.shared.failure(), None);
+        assert_eq!(source.state(), SourceState::Live);
+        assert_eq!(bench.platform.running(), 0, "the old one is closed first");
+        opens.go_on.send(()).expect("held");
+        wait_until("no picture", || source.shared.care().outage.is_none());
+
+        for _ in 0..5 {
+            source.tick();
+            bench.time.advance(secs(1.0));
+        }
+        assert_eq!(bench.opens(), 2, "once for one change");
+        assert_eq!(bench.watch.stopped(), None, "nothing went wrong");
+    }
+
+    /// The user can switch it more often than captures may stop by themselves.
+    #[test]
+    fn switching_back_and_forth_is_no_capture_that_keeps_stopping() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        for turn in 2..12 {
+            bench.platform.outdate();
+            source.tick();
+            wait_until("not opened again", || bench.opens() == turn);
+            wait_until("no picture", || source.shared.care().outage.is_none());
+            bench.time.advance(secs(1.0));
+        }
+        assert_eq!(recovery(&bench), None);
     }
 
     #[test]

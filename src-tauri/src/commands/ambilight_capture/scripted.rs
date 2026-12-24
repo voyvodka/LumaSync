@@ -34,6 +34,8 @@ struct Script {
     can_ask: bool,
     /// What the open capture answers when it is asked whether it is over.
     ended: Option<&'static str>,
+    /// The open capture no longer fits its display. The next one does.
+    outdated: bool,
     display_size: Option<(u32, u32)>,
     time: Option<Arc<ManualTime>>,
     unplugged: Vec<NativeDisplay>,
@@ -165,6 +167,10 @@ impl ScriptedCapture {
         self.lock().ended = reason;
     }
 
+    pub(crate) fn outdate(&self) {
+        self.lock().outdated = true;
+    }
+
     pub(crate) fn resize_display(&self, size: (u32, u32)) {
         self.lock().display_size = Some(size);
     }
@@ -220,6 +226,10 @@ impl ScriptedSession {
 impl CaptureSession for ScriptedSession {
     fn ended(&mut self) -> Option<AmbilightCaptureError> {
         self.script().ended.map(AmbilightCaptureError::InvalidFrame)
+    }
+
+    fn is_outdated(&mut self) -> bool {
+        self.script().outdated
     }
 
     fn display_size(&self) -> Option<(u32, u32)> {
@@ -279,6 +289,7 @@ impl OpenCapture for ScriptedCapture {
                     frames.publish(first());
                 }
                 script.ended = None;
+                script.outdated = false;
                 script.newest = Some(frames);
                 OpenedCapture::Pushed(Box::new(ScriptedSession(
                     Arc::clone(&self.running),
