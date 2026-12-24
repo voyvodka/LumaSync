@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
+use tokio::sync::Notify;
 use tokio::time::{advance, Instant};
 
 use super::health::{
@@ -34,6 +35,8 @@ struct Calls {
 struct FakeBackend {
     target: Mutex<Option<HueHealthTarget>>,
     validate_code: Mutex<&'static str>,
+    /// The next probe waits for this before it answers.
+    held_probe: Mutex<Option<Arc<Notify>>>,
     readiness: Mutex<(&'static str, Vec<String>)>,
     /// `Some` while a stream runs on that bridge and area.
     live: Mutex<Option<(String, String)>>,
@@ -45,6 +48,7 @@ impl FakeBackend {
         Arc::new(Self {
             target: Mutex::new(Some(target())),
             validate_code: Mutex::new("HUE_CREDENTIAL_VALID"),
+            held_probe: Mutex::new(None),
             readiness: Mutex::new(("HUE_STREAM_READY", Vec::new())),
             live: Mutex::new(None),
             calls: Mutex::new(Calls::default()),
@@ -124,6 +128,10 @@ impl HealthBackend for FakeBackend {
     ) -> HealthFuture<'_, HueValidateCredentialsResponse> {
         Box::pin(async move {
             self.calls.lock().unwrap().validate += 1;
+            let held = self.held_probe.lock().unwrap().take();
+            if let Some(answer) = held {
+                answer.notified().await;
+            }
             let code = *self.validate_code.lock().unwrap();
             HueValidateCredentialsResponse {
                 status: CommandStatus::new(code, "validate", None),
@@ -414,6 +422,101 @@ async fn an_unreachable_bridge_gives_up_after_four_failures_and_90_seconds() {
     let snapshot = monitor.snapshot();
     assert!(!snapshot.bridge.gave_up);
     assert_eq!(snapshot.bridge.verdict, Some(HueBridgeVerdict::Reachable));
+}
+
+/// Runs one pass whose probe is still out while `meanwhile` happens.
+async fn pass_overtaken_by(
+    monitor: &HueHealthMonitor,
+    backend: &FakeBackend,
+    meanwhile: impl FnOnce(),
+) -> Option<Instant> {
+    let answer = Arc::new(Notify::new());
+    *backend.held_probe.lock().unwrap() = Some(answer.clone());
+    let probes = backend.calls().validate;
+    let (next, ()) = tokio::join!(monitor.run_once(), async {
+        assert_eq!(backend.calls().validate, probes + 1, "the probe is out");
+        meanwhile();
+        answer.notify_one();
+    });
+    next
+}
+
+/// Retry reached the bridge while an older probe was still waiting for it: that
+/// probe's silence is older news, and the retry's own probe is still owed.
+#[tokio::test(start_paused = true)]
+async fn a_probe_overtaken_by_a_retry_does_not_announce_its_silence() {
+    let backend = FakeBackend::configured();
+    let (monitor, recorder) = monitor(&backend);
+    monitor.watch("main", VISIBLE);
+    monitor.run_once().await;
+
+    backend.answer_validate("HUE_CREDENTIAL_CHECK_FAILED");
+    advance(BRIDGE_PROBE_INTERVAL).await;
+    let next = pass_overtaken_by(&monitor, &backend, || monitor.retry()).await;
+
+    assert_eq!(next, Some(Instant::now()), "the retry's probe is due now");
+    assert!(monitor.snapshot().bridge.probing, "and not answered yet");
+    backend.answer_validate("HUE_CREDENTIAL_VALID");
+    assert_eq!(
+        monitor.run_once().await,
+        Some(Instant::now() + BRIDGE_PROBE_INTERVAL)
+    );
+    let bridge = monitor.snapshot().bridge;
+    assert_eq!(bridge.verdict, Some(HueBridgeVerdict::Reachable));
+    assert!(!bridge.probing);
+    assert!(recorder
+        .published()
+        .iter()
+        .all(|snapshot| snapshot.bridge.verdict != Some(HueBridgeVerdict::Unreachable)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_that_reaches_the_bridge_answers_the_retry_that_overtook_it() {
+    let backend = FakeBackend::configured();
+    let (monitor, _) = monitor(&backend);
+    monitor.watch("main", VISIBLE);
+
+    let next = pass_overtaken_by(&monitor, &backend, || monitor.retry()).await;
+
+    assert_eq!(next, Some(Instant::now() + BRIDGE_PROBE_INTERVAL));
+    assert_eq!(
+        monitor.snapshot().bridge.verdict,
+        Some(HueBridgeVerdict::Reachable)
+    );
+}
+
+/// Another bridge was paired while the silent one was being asked: whatever the
+/// old one answers, it is not about the bridge that is saved now.
+#[tokio::test(start_paused = true)]
+async fn a_probe_overtaken_by_a_new_pairing_says_nothing_about_it() {
+    for code in ["HUE_CREDENTIAL_CHECK_FAILED", "HUE_CREDENTIAL_INVALID"] {
+        let backend = FakeBackend::configured();
+        backend.answer_validate("HUE_CREDENTIAL_CHECK_FAILED");
+        let (monitor, recorder) = monitor(&backend);
+        monitor.watch("main", VISIBLE);
+        monitor.run_once().await;
+        backend.answer_validate(code);
+        advance(BRIDGE_PROBE_INTERVAL).await;
+        let before = recorder.published().len();
+
+        pass_overtaken_by(&monitor, &backend, || {
+            *backend.target.lock().unwrap() = Some(HueHealthTarget {
+                bridge_ip: "192.168.1.30".to_string(),
+                ..target()
+            });
+            monitor.note_config_changed();
+        })
+        .await;
+        backend.answer_validate("HUE_CREDENTIAL_VALID");
+        monitor.run_once().await;
+
+        let answered: Vec<_> = recorder.published()[before..]
+            .iter()
+            .filter(|snapshot| !snapshot.bridge.probing)
+            .map(|snapshot| snapshot.bridge.verdict)
+            .collect();
+        assert_eq!(answered, [Some(HueBridgeVerdict::Reachable)], "{code}");
+    }
 }
 
 #[test]

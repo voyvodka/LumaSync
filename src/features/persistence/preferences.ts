@@ -89,7 +89,17 @@ const store = createStore<Preferences>(defaults());
 let hydrated = false;
 /** A choice made before the persisted value arrived wins over it, per key. */
 const chosenBeforeLoad = new Set<PreferenceKey>();
+/** What is on disk, as far as this window has heard: where a failed save goes back to. */
+const stored: Partial<Preferences> = {};
+/** The last choice made per key, so a save that fails late does not undo a newer one. */
+const lastChoice = new Map<PreferenceKey, symbol>();
 let stopFollowingSaves: (() => void) | null = null;
+
+function noteStored(state: Partial<ShellState>, skip: (key: PreferenceKey) => boolean): void {
+  for (const key of KEYS) {
+    if (!skip(key) && hasOwn(state, key)) (stored as Record<PreferenceKey, unknown>)[key] = resolve(key, state[key]);
+  }
+}
 
 function merge(state: Partial<ShellState>, skip: ReadonlySet<PreferenceKey>): void {
   const next = { ...store.get() };
@@ -114,9 +124,17 @@ export function hydratePreferences(loaded?: Partial<ShellState>): void {
   hydrated = true;
 
   // Another window's write, or this one's own echo; a removed key arrives as its own `undefined`.
-  stopFollowingSaves = shellStore.onSaved((saved) => merge(saved, new Set()));
+  stopFollowingSaves = shellStore.onSaved((saved) => {
+    noteStored(saved, () => false);
+    merge(saved, new Set());
+  });
 
-  const apply = (state: Partial<ShellState>) => merge({ ...defaults(), ...state }, chosenBeforeLoad);
+  const apply = (state: Partial<ShellState>) => {
+    const complete = { ...defaults(), ...state };
+    // A save heard before the read answered is the newer of the two.
+    noteStored(complete, (key) => key in stored);
+    merge(complete, chosenBeforeLoad);
+  };
   if (loaded) {
     apply(loaded);
     return;
@@ -161,14 +179,20 @@ export async function setPreference<K extends PreferenceKey>(
   value: PreferenceValue<K>,
   { revertOnFailure = READ_BY_RUST.has(key) }: { revertOnFailure?: boolean } = {},
 ): Promise<void> {
-  const previous = getPreference(key);
+  const choice = Symbol(key);
+  lastChoice.set(key, choice);
   chosenBeforeLoad.add(key);
   store.set({ ...store.get(), [key]: value });
   try {
-    await shellStore.save({ [key]: value } as Partial<ShellState>);
+    const saved = { [key]: value } as Partial<ShellState>;
+    await shellStore.save(saved);
+    noteStored(saved, () => false);
   } catch (err) {
     console.error(`[LumaSync] shellStore.save(${key}) failed:`, err);
-    if (revertOnFailure) store.set({ ...store.get(), [key]: previous });
+    if (!revertOnFailure || lastChoice.get(key) !== choice) return;
+    // The read may still be out; the value it brings is then the one to show.
+    chosenBeforeLoad.delete(key);
+    store.set({ ...store.get(), [key]: stored[key] ?? resolve(key, undefined) });
   }
 }
 
@@ -181,6 +205,7 @@ export function previewPreference<K extends PreferenceKey>(key: K, value: Prefer
 export function __setPreferenceForTests<K extends PreferenceKey>(key: K, value: PreferenceValue<K>): void {
   hydrated = true;
   chosenBeforeLoad.add(key);
+  (stored as Record<PreferenceKey, unknown>)[key] = value;
   store.set({ ...store.get(), [key]: value });
 }
 
@@ -190,5 +215,7 @@ export function __resetPreferencesForTests(): void {
   stopFollowingSaves = null;
   hydrated = false;
   chosenBeforeLoad.clear();
+  lastChoice.clear();
+  for (const key of KEYS) delete stored[key];
   store.set(defaults());
 }

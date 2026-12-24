@@ -344,7 +344,8 @@ export type HueChannelWritebackStatus = CommandStatusOf<HueChannelWritebackStatu
 export const HUE_FORGET_STATUS = {
   OK: "HUE_FORGET_OK",
   /** Forgotten, but the stream's stop did not confirm, the output selection
-   * was not saved, or the keychain refused the delete — `details` says which. */
+   * was not saved, the keychain refused the delete, or the key stayed there because the saved id is
+   * not a full bridge id and does not say whose it is — `details` says which. */
   PARTIAL: "HUE_FORGET_PARTIAL",
   /** Nothing was cleared: the saved bridge is another one, the lighting could
    * not let go of Hue, or the saved state could not be written. */

@@ -1,17 +1,15 @@
 /**
  * Shell Store
  *
- * Persistence layer for shell state.
- *
- * This module provides the public API for reading and writing persisted shell
- * state (window geometry, last visited section, startup preference, and the
- * one-time tray hint flag). It delegates to `windowShellState`, which holds this
- * window's write queue and reaches the Rust-owned file through `shellStateApi`.
+ * The public API for reading and writing `ShellState`: everything the app keeps between launches
+ * (settings, strips, rooms, scenes, the Hue pairing, window geometry). It delegates to
+ * `windowShellState`, which holds this window's write queue and reaches the Rust-owned file
+ * through `shellStateApi`.
  *
  * Usage:
  *   import { shellStore } from './shellStore';
  *   const state = await shellStore.load();
- *   await shellStore.save({ lastSection: 'startup-tray' });
+ *   await shellStore.save({ lastSection: 'lights' });
  */
 
 import {
@@ -64,13 +62,6 @@ export const shellStore = {
   /** Fires after every successful save, in any window — see {@link onShellStateSaved}. */
   onSaved(listener: ShellStateSavedListener): () => void {
     return onShellStateSaved(listener);
-  },
-
-  /**
-   * Reset shell state to defaults (useful for testing or factory reset).
-   */
-  async reset(): Promise<void> {
-    return saveShellState(DEFAULT_SHELL_STATE);
   },
 };
 

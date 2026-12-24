@@ -6,6 +6,7 @@ import type { UseHueOnboardingResult } from "./model/onboardingTypes";
 import { refreshHueHealth } from "./state/hueHealthStore";
 import { useHueAreaChannels } from "./state/useHueAreaChannels";
 import { useHueAreaReadiness } from "./state/useHueAreaReadiness";
+import { useHueBridgeVerdict } from "./state/useHueBridgeVerdict";
 import { useHueLightNames } from "./state/useHueLightNames";
 import { useHueOnboardingCore } from "./state/useHueOnboardingCore";
 import { useHueRuntimeStatus } from "./state/useHueRuntimeStatus";
@@ -63,6 +64,7 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     isLoadingAreas: state.isLoadingAreas,
     onResult: core.applyBackgroundReadiness,
   });
+  useHueBridgeVerdict(core.applyBridgeVerdict);
 
   return {
     bridges: state.bridges,
