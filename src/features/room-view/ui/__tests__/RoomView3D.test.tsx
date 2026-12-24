@@ -574,7 +574,10 @@ describe("RoomView3D", () => {
         queue = queue.filter((entry) => entry.id !== gone);
       });
     });
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete document.documentElement.dataset.reducedMotion;
+    });
 
     /** Draws until nothing asks for a frame, each `frameMs` after the last. */
     const drain = (most = 400) => {
@@ -649,6 +652,33 @@ describe("RoomView3D", () => {
       unmount();
       render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
       expect(gl.renderers[gl.renderers.length - 1]!.shadowMap.enabled).toBe(false);
+    });
+
+    // Nothing is drawn after the last move of a turn without damping, so nobody looked again once the hand let go;
+    // and the right button's hold did not count as one, so the room was swapped under it.
+    it.each([
+      ["a turn, with reduced motion", 0, true],
+      ["a turn held still first", 0, false],
+      ["a right-drag held still first", 2, false],
+    ])("swaps once the hand lets go, not before: %s", async (_, button, reduced) => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      if (reduced) document.documentElement.dataset.reducedMotion = "";
+      await open();
+      const orbit = gl.orbits[0] as unknown as { addEventListener: { mock: { calls: unknown[][] } } };
+      const fire = (type: string) => {
+        for (const [name, handler] of orbit.addEventListener.mock.calls) if (name === type) (handler as () => void)();
+      };
+      const canvas = gl.renderers[0]!.domElement;
+      const pointer = (type: string) => canvas.dispatchEvent(new PointerEvent(type, { clientX: 5, clientY: 5, button, pointerId: 1, bubbles: true }));
+      frameMs = 100;
+      pointer("pointerdown");
+      fire("start");
+      move(60);
+      expect(gl.renderers).toHaveLength(1);
+      pointer("pointerup");
+      fire("end");
+      drain();
+      expect(gl.renderers).toHaveLength(2);
     });
 
     it("keeps the full room where a turn runs at thirty frames a second or better", async () => {

@@ -298,6 +298,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const watch = lean ? null : createFrameWatch();
     let slow = false;
     let drewAt = 0;
+    // At rest, with nothing in the hand and the camera not lent to a light it has to come back from.
+    const lighten = () => {
+      if (slow && !closed && !away && frame === 0 && !press && !handling && !carry && !zoneDrag && !home) handlers.slow();
+    };
     // The frame after a drawn one, drawn or not, says how long that one took on the screen, which the
     // time spent here does not: without a GPU the drawing is done elsewhere.
     const timeFrame = (at: number) =>
@@ -306,8 +310,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         if (watch?.frame(now - at)) slow = true;
         if (frame !== 0 || drewAt === now) return;
         watch?.rest();
-        // At rest, with nothing in the hand and the camera not lent to a light it has to come back from.
-        if (slow && !press && !carry && !zoneDrag && !home) handlers.slow();
+        lighten();
       });
     const draw = (now: number) => {
       frame = 0;
@@ -467,6 +470,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     });
     orbit.addEventListener("end", () => {
       handling = false;
+      // Letting go of a turn already at rest draws nothing, so no frame would ask again.
+      if (slow) requestAnimationFrame(lighten);
     });
     /** Slides the view up by as much as `objectId` stands under the dock, and no further than its head. */
     const clearOfDock = (objectId: string) => {

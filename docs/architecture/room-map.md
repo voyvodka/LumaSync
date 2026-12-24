@@ -581,10 +581,12 @@ the haze the glow lent the room. What decides is the time between frames while s
 (`frameWatch.ts`), because without a GPU the drawing happens in another process and the time spent here
 says nothing: 18 of the last 24 frames over 40 ms. A steady 30 frames a second, which a battery saver
 caps a display at, stays full, and one long build or another program's busy second does not count
-enough. Then it is lean for as long as the app runs, and never judged back: the lighter room is fast by
+enough. A frame counts however long it took: a limit of half a second, meant for a window put away,
+left the slowest computers on the full room for good. Then it is lean for as long as the app runs, and never judged back: the lighter room is fast by
 being lighter, and the two would swap for ever. Smoothed edges are fixed when a context is made, so the
 swap opens a new view over the old one, which stays up until the new one has drawn; it waits for the
-room to be at rest, nothing held, and the camera not lent to a light. Nothing is stored, so each start
+room to be at rest, nothing held, and the camera not lent to a light, and asks again when a hand lets
+go, since a turn that had already stopped draws nothing more. Nothing is stored, so each start
 finds out again. Measured on 2026-12-24 in headless Chrome on a Ryzen 5 5600 and an RTX 4060 Ti, dev build,
 1200 × 860, a 300 px turn, median / 95th percentile in ms; "no GPU" is `--disable-gpu`, which draws in
 software, and "slow CPU" is DevTools' 6× throttle on the GPU machine:
