@@ -15,6 +15,7 @@ like it proves more than it does.
 | `verify:shell-contracts` | every PR | every status code crossing IPC is *declared* — a drift guard, not a coverage score |
 | `verify:design-tokens` | every PR | every bare `var(--lm-*)` names a token that exists — see below |
 | `launch-smoke` / `overlay-smoke` | CI | the debug binary starts; on Windows, the overlay paints and passes clicks through |
+| The bench (`src-tauri/src/bench/`) | by hand, and the `Load report` job, **not required** | what the lights cost on one machine, and whether a change made them dearer — see below |
 | WDIO e2e (`e2e/`) | CI, `e2e-macos` job, **not required** | what a real layout engine and a real window decide |
 
 The last row used to read "nobody — by hand only", because `ci.yml` never invoked `wdio` and
@@ -90,6 +91,53 @@ audit didn't need, seed a minimal `shell-state.json` in a step before the suite 
 `~/Library/Application Support/com.lumasync.app/shell-state.json` on macOS, keyed by
 `SHELL_STORE_KEY` from `src/shared/contracts/shell.ts`) and say so in that spec's own comment, the
 way `shell.e2e.ts` documents why it reads rather than sets the starting UI mode.
+
+## The bench
+
+**What must hold everywhere is counted or run on a clock of its own; the bench only measures.**
+Allocations, sends and the age of a frame are exact on any machine, so they are ordinary tests
+(`capture-and-pipeline.md`, "Measuring the frame budget"). Time on a wall clock says something about
+one quiet machine, so it is a report and never a check.
+
+```bash
+node scripts/perf/bench.mjs                              # this checkout
+node scripts/perf/bench.mjs --base ../another-checkout   # two builds in turn, about ten minutes
+cd src-tauri && cargo test --release --lib -- --ignored --nocapture --test-threads=1 bench_
+```
+
+- **`steps`** runs the production loop on a clock that jumps from wake to wake and times what lies
+  between two waits: a frame's step for 164 and 300 LEDs over six drawn clips, the output step between
+  frames, Hue's, an effect's. It also times the shrink at five screen sizes, and on Linux the X11 grab.
+  The clips come from a seed (`clips.rs`), so no film and no desktop is kept in the repository.
+- **`sends`** runs it on the machine's clock, with the real serial writer over a port as slow as a wire,
+  the real WLED output to a socket on this machine and the real Hue loop without its DTLS. The picture
+  turns from dark to light, and each output notes the first packet that shows it. On USB that is the
+  packet's last byte, so 164 LEDs carry their 43 ms of wire.
+- **`live`** measures from a pixel that changes: it flashes a square in the corner of the display and
+  captures it. Windows only, and only when named (`--only live`), because somebody may be looking at
+  that screen. It is an ignored test and not a hook of the running app, so it measures release code
+  without a window, a tray or anybody's settings.
+
+**A number counts only from a quiet machine, and the bench decides whether it was one.** A fixed piece
+of work, the yardstick, runs between the measured ones. When its 95th percentile is more than a fifth
+above its median, or other processes took more than a tenth of the processors, the report ends in
+`NOISY` and gives no verdict. The second rule is there because a machine that is evenly busy slows
+every run alike, which the yardstick cannot see. macOS does not say how busy it is through a file, so
+there the yardstick decides alone.
+
+**Two builds are measured in turn, never one after the other.** One round of each, twenty times, and
+the difference is the median over the pairs: what slows the machine for a minute slows both. The
+script ends with 1 only when a row takes more than `--limit` times as long (1.25 by default) and the
+machine was quiet. Measuring one kind of wait after the other, while a build ran, once gave 16 ms
+against 29 for two waits that are the same.
+
+The `Load report` job (`perf.yml`) does this on the three systems: for a pull request with the label
+`perf` against its base, and every Monday for `main` against the week before. It turns red only at
+twice the time on a quiet runner, uploads the numbers, and is no required check: a shared runner is
+noise, and people learn to press "again".
+
+The bench is a child of `lighting_mode`, mounted from `src/bench/`, because the types it drives are
+private to it. A second program would see none of them, and would make a plain `cargo run` ambiguous.
 
 ## The act() warning ratchet
 
