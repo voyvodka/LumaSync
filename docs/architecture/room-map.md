@@ -660,7 +660,9 @@ the guess. It is read from the room the gesture began in, so a screen dragged ou
 where it was and no undo step. A template or another room put in place brings strips of its own, and none
 of them is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
 lit and picked it as the screen's. A strip connected now goes straight behind a screen that has none. An id
-naming no strip reads as absent, and deleting the strip clears it. Like `screenKind`, the field is the
+naming no strip reads as absent, and deleting the strip clears it. The strip's own card says the same from
+its side, under "More": "Not behind the screen" writes `null`, "Put behind the screen" names one near a
+screen that has none. Like `screenKind`, the field is the
 editor's alone — Rust stores it in the file it owns and never reads it — so its card offers
 it with nothing below changing.
 
@@ -838,6 +840,14 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   its rim. It is never dimmer than half and grey-white while nothing is lit, and comes in over 120 ms. A strip
   with no shape is marked by the screen's own frame. The saved strips are read with the map
   (`useSavedStrips`), or the room was built twice as it opened.
+- **On the plan the strip behind the screen is a thin tape on the panel's back** (`BacklightBand.tsx`,
+  `model/planBacklight.ts`), with the LEDs of its top edge — else its bottom, else its sides — in the running
+  mode's colours (`stripStops`; a film's are a fixed row matched by eye to `lmPicture`). All four edges fall on
+  one line from above, so its shape is on its card and in 3D. The width is in screen pixels, since the real one is
+  under a pixel, and LEDs under 3 px apart are one line. It has no end handles and no port pill, which
+  lay over the screen; carried off, it becomes the ordinary line again. Its card shows the shape, LED Setup's
+  count and the port, with LED Setup as its button. It has no field for the count: that would edit the
+  placement's copy, which nothing about this strip reads.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
   two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the
   desk; the kind's first is stored as nothing, so a room that names none is drawn as it always was. One

@@ -52,7 +52,7 @@ import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } fro
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
-import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
+import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
 import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
@@ -632,10 +632,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     if (daylight <= DUSK_AT) outside.lerpColors(SKY_OUTSIDE.night, SKY_OUTSIDE.dusk, daylight / DUSK_AT);
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
-    // Only Ambilight holds the lamps far under the strips: the picture is then the film they follow.
-    const film = strip > 0 ? Math.min(Math.max((1 - level / strip) * 1.25, 0), 1) : 0;
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette, film, glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
+    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
     stripMaterials.forEach((material, i) =>
       material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip),
     );

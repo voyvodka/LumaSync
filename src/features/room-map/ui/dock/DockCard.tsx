@@ -11,6 +11,7 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
@@ -81,6 +82,8 @@ export interface CardActions {
   onDeleteHueZone: (zoneId: string) => void;
   onAssignChannelToZone: (channelIndex: number, zoneId: string | null) => void;
   onManageUsb?: () => void;
+  /** Opens LED Setup on a saved strip, by its own id. */
+  onOpenLedSetup?: (stripId: string) => void;
 }
 
 /** What the cards read the room from. */
@@ -98,6 +101,8 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
   hueBridgeStatus: UsbStripConnectionStatus;
+  /** The saved strips: a placement draws the one on its port. */
+  savedStrips: readonly LedStrip[];
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
