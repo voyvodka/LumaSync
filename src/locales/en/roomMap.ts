@@ -18,6 +18,8 @@ export default {
     deleteAllHue: "Hue lights stay: they belong to the bridge",
     close: "Close",
     selected: "{{type}}: {{name}}",
+    locked: "Locked",
+    unlocked: "Unlocked",
   },
   library: {
     label: "Library",

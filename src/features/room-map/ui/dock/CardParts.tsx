@@ -266,6 +266,8 @@ export function MainButton({ main }: { main: Main }) {
           onPick={(index) => {
             const picked = list.options[index];
             setOpen(false);
+            // Back out of the list before it goes, and with it the option that has the focus.
+            ref.current?.focus();
             if (picked) list.onPick(picked.value);
           }}
         />
@@ -308,6 +310,7 @@ export function MoreButton({ card, extra, stopToo }: { card: Card; extra: readon
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        data-dock-more=""
         data-testid="dock-more"
         onClick={() => setOpen((was) => !was)}
       >

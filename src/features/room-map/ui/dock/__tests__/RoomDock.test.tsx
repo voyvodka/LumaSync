@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,11 +20,14 @@ vi.mock("react-i18next", () => ({
 
 const strip = (stripId: string, ledCount: number): UsbStripPlacement => ({ stripId, startX: 1, startY: 0.2, endX: 3, endY: 0.2, ledCount });
 
+const LAMP = { channelIndex: 0, channelId: 0, x: 0, y: 0, z: 0, label: "Shelf lamp" };
+
 const config: RoomMapConfig = {
   ...DEFAULT_ROOM_MAP,
   furniture: [{ id: "sofa", type: "sofa", x: 1, y: 2, width: 2, height: 0.9, label: "Couch" }],
   usbStrips: [strip("a", 60), strip("b", 144)],
   tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 },
+  structures: [{ id: "lamp", kind: "light", x: 1, y: 1, fixture: "pendant" }],
 };
 
 const spies = {
@@ -51,15 +54,22 @@ function Harness({
   followSpot?: FollowSpot | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initial);
+  const [map, setMap] = useState(config);
   if (onSelectRef) onSelectRef.current = setSelectedId;
   const actions = {
     ...cardActions(),
     // As the editor does: a copy comes selected, a deleted object leaves nothing selected.
     onDuplicate: () => setSelectedId("usb-b"),
     onDelete: () => setSelectedId(null),
+    onToggleLock: () => setMap((m) => ({ ...m, furniture: m.furniture.map((f) => ({ ...f, locked: !f.locked })) })),
+    // The Hue light takes the house light's place, as it does in the editor.
+    onDriveDecorWithHue: () => {
+      setMap((m) => ({ ...m, structures: [], hueChannels: [LAMP] }));
+      setSelectedId("hue-0");
+    },
   };
   const props: RoomDockProps = {
-    ...cardSource({ config, actions, modelChoices: false }),
+    ...cardSource({ config: map, channels: [LAMP], actions, modelChoices: false }),
     selectedId,
     activeHueZoneId: initialZone,
     group,
@@ -219,6 +229,59 @@ describe("RoomDock", () => {
     act(() => dup.focus());
     fireEvent.click(dup, { detail: 0 });
     expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a button that goes with its own press", () => {
+    const press = (button: HTMLElement, detail: number) => {
+      act(() => button.focus());
+      fireEvent.click(button, { detail });
+    };
+    const lock = () => screen.getByRole("button", { name: "roomMap:objectPanel.lock" });
+    const unlock = () => screen.getByRole("button", { name: "roomMap:objectPanel.unlock" });
+    const said = () => screen.getByRole("status").textContent;
+
+    it("hands the keys to More when it was pressed by keyboard, and says what became of the piece", () => {
+      render(<Harness initial="furniture-sofa" />);
+      openMore();
+      press(lock(), 0);
+      expect(screen.getByTestId("dock-more")).toHaveFocus();
+      expect(said()).toBe("roomMap:dock.locked");
+      press(unlock(), 0);
+      expect(screen.getByTestId("dock-more")).toHaveFocus();
+      expect(said()).toBe("roomMap:dock.unlocked");
+      expect(spies.onFocusEditor).not.toHaveBeenCalled();
+    });
+
+    it("hands them to the editor when it was pressed by pointer", () => {
+      render(<Harness initial="furniture-sofa" />);
+      openMore();
+      press(lock(), 1);
+      // The sheet it was in is still open, and Escape in the editor would let go of the piece under it.
+      expect(screen.getByTestId("dock-more")).toHaveFocus();
+      expect(spies.onFocusEditor).not.toHaveBeenCalled();
+      press(unlock(), 1);
+      expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves focus on a button that stays", () => {
+      render(<Harness initial="furniture-sofa" />);
+      const rotate = screen.getByRole("button", { name: "roomMap:contextMenu.rotate" });
+      press(rotate, 0);
+      act(() => screen.getByTestId("dock-objects").focus());
+      expect(screen.getByTestId("dock-objects")).toHaveFocus();
+      expect(spies.onFocusEditor).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])("hands them back after a keyboard pick of the Hue light in a house light's place (reduced motion: %s)", async (reduced) => {
+      if (reduced) document.documentElement.setAttribute("data-reduced-motion", "");
+      render(<Harness initial="decor-lamp" />);
+      press(screen.getByRole("button", { name: "roomMap:inspector.decorDriveLabel" }), 0);
+      const option = screen.getByRole("option");
+      expect(option).toHaveFocus();
+      fireEvent.click(option, { detail: 0 });
+      await waitFor(() => expect(spies.onFocusEditor).toHaveBeenCalledTimes(1));
+      document.documentElement.removeAttribute("data-reduced-motion");
+    });
   });
 
   it("lands focus at once on a pick of what is already selected", () => {

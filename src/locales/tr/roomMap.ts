@@ -21,6 +21,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     deleteAllHue: "Hue ışıkları kalır: onlar Hue Bridge'in",
     close: "Kapat",
     selected: "{{type}}: {{name}}",
+    locked: "Kilitlendi",
+    unlocked: "Kilidi açıldı",
   },
   library: {
     label: "Kütüphane",

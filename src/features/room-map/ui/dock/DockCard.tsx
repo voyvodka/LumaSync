@@ -103,6 +103,25 @@ export function cardKey(target: CardTarget): string {
   }
 }
 
+export function cardLocked(target: CardTarget): boolean {
+  switch (target.kind) {
+    case "tv":
+      return target.tv.locked ?? false;
+    case "furniture":
+      return target.item.locked ?? false;
+    case "usb":
+      return target.strip.locked ?? false;
+    case "hueChannel":
+      return target.channel.locked ?? false;
+    case "image":
+      return target.layer.locked ?? false;
+    case "decor":
+      return target.light.locked ?? false;
+    case "hueZone":
+      return false;
+  }
+}
+
 /** The selection's card, handed to `children` to lay out. */
 export function DockCard({ target, group, source, children }: { target: CardTarget; group: GroupSelection | null; source: CardSource; children: CardRender }): ReactNode {
   if (group) return <GroupCard group={group}>{children}</GroupCard>;
