@@ -502,6 +502,9 @@ restores the mode from the saved settings — and does nothing while Off.
   (`waive_hue_gate` on that apply's `ApplyRequest`). The Hue gate used to refuse the
   whole re-apply, so the strip beside a reconnecting stream ignored colour correction, colour order
   and display changes; the worker follows the live slot, so Hue picks the change up when it is back.
+  A choice of mode or outputs keeps it the same way: its start answers `HUE_START_NOOP_ALREADY_ACTIVE`
+  while the runtime reconnects, and that answer waives the gate. It used to leave Hue out as
+  unreachable and stop the stream, which cancelled the reconnect under way.
 
 **A test pattern is not the mode.** A test runs as an Ambilight worker over a synthetic source, but
 starting one publishes nothing: every window keeps showing the mode it interrupted, and the test's

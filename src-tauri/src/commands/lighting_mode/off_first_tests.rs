@@ -515,3 +515,32 @@ fn a_lock_after_off_brings_nothing_back() {
     assert!(prepare_away(&rig.handle(), AwayEdge::Leave).is_none());
     assert!(prepare_away(&rig.handle(), AwayEdge::Return).is_none());
 }
+
+// ---------------------------------------------------------------------------
+// A choice while the Hue stream reconnects
+// ---------------------------------------------------------------------------
+
+/// The start answers "already active" while the monitor brings the stream back. The choice then found
+/// no stream to run on, left Hue out as unreachable and stopped the reconnect.
+#[test]
+fn a_choice_during_a_hue_reconnect_keeps_hue() {
+    for outputs in [&[Usb, Hue][..], &[Hue]] {
+        let rig = running(ambilight(), outputs);
+        rig.hue.stream_drops();
+        rig.hue.script_starts(&["HUE_START_NOOP_ALREADY_ACTIVE"]);
+
+        let chosen = answer(send(&rig, user(Some(solid(90)), None)));
+
+        assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+        assert_eq!(chosen.outcome.hue_left_out, None);
+        assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
+        assert_eq!(rig.running().kind, LightingModeKind::Solid);
+        assert_eq!(chosen.snapshot.selected_targets, outputs);
+
+        rig.hue.stream_up();
+        assert!(
+            rig.hue.received_frame(Duration::from_secs(2)),
+            "the stream that comes back is handed the colour"
+        );
+    }
+}

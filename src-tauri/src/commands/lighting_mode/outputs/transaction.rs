@@ -297,6 +297,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         ok
     }
 
+    fn hue_was_already_active(&self) -> bool {
+        self.outcome.hue_start_code.as_deref() == Some("HUE_START_NOOP_ALREADY_ACTIVE")
+    }
+
     /// The saved area, when the live stream holds another one. A stream
     /// opened elsewhere names no area here and is left where it is.
     fn hue_area_moved(&self) -> Option<StartHueStreamRequest> {
@@ -531,7 +535,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
         // answers "already active", and the gate would then stop the stream.
-        let waive_hue_gate = self.kind == TxKind::SinkJoin && hue_ran_before;
+        let mut waive_hue_gate = self.kind == TxKind::SinkJoin && hue_ran_before;
 
         self.state.tuning.close(Some(intent.kind)).await;
 
@@ -562,6 +566,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     if self.state.is_closing() {
                         return Ok(Ending::ShuttingDown);
                     }
+                    // Between sessions the runtime is active with no stream to show for it. The
+                    // gate would refuse the mode, and leaving Hue out would stop the reconnect.
+                    waive_hue_gate |= hue_ok && self.hue_was_already_active();
                 }
             }
             if self.superseded() {
