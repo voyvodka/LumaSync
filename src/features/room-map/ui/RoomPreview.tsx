@@ -1,8 +1,9 @@
-import { classifyFurniture, furnitureColours } from "@/features/room-view/model/furnitureModel";
-import { type RoomMapConfig, stripPoints } from "@/shared/contracts/roomMap";
+import { autoScreenKind, classifyFurniture, furnitureColours } from "@/features/room-view/model/furnitureModel";
+import { resolveScreenAspect, resolveScreenKind, type RoomMapConfig, stripPoints } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 
 import { FurnitureGlyph } from "./objects/FurnitureGlyph";
+import { ScreenGlyph } from "./objects/ScreenGlyph";
 import styles from "./RoomPreview.module.css";
 
 /** A whole room from above at a glance — the outline, the screen, the strips and every piece drawn
@@ -42,7 +43,11 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
             .join(" ")}
         />
       ))}
-      {tv && <line className={styles.screen} x1={tv.x} y1={tv.y + tv.height / 2} x2={tv.x + tv.width} y2={tv.y + tv.height / 2} />}
+      {tv && (
+        <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
+          <ScreenGlyph width={tv.width} depth={tv.height} kind={resolveScreenKind(tv.screenKind) ?? autoScreenKind(config)} aspect={resolveScreenAspect(tv.screenAspect)} />
+        </svg>
+      )}
     </svg>
   );
 }

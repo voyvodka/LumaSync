@@ -3,7 +3,7 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { hueFacings } from "../model/hueFacing";
@@ -967,6 +967,7 @@ export function RoomMapEditor({
             {config.tvAnchor && (
               <TvAnchorObject
                 placement={config.tvAnchor}
+                autoKind={autoScreenKind(config)}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
                 added={addedId === TV_ANCHOR_OBJECT_ID}
