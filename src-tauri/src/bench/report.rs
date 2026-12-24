@@ -35,6 +35,7 @@ pub(super) enum Unit {
     Micros,
     Millis,
     PerSecond,
+    #[cfg(target_os = "windows")]
     Megabytes,
 }
 
@@ -44,6 +45,7 @@ impl Unit {
             Self::Micros => "us",
             Self::Millis => "ms",
             Self::PerSecond => "/s",
+            #[cfg(target_os = "windows")]
             Self::Megabytes => "MB",
         }
     }

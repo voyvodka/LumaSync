@@ -129,6 +129,9 @@ pub(crate) fn rest_unless_shown<R: Runtime>(window: &WebviewWindow<R>) {
     let (app, label) = (window.app_handle().clone(), window.label().to_string());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(after).await;
+        if !app.state::<PageRest>().still_hidden(&label, turn) {
+            return;
+        }
         if let Some(window) = app.get_webview_window(&label) {
             rest_now(&window, turn);
         }
