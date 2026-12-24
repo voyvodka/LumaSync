@@ -30,9 +30,12 @@ const config: RoomMapConfig = {
   structures: [{ id: "lamp", kind: "light", x: 1, y: 1, fixture: "pendant" }],
 };
 
+// Read ahead, as reaching for a button does: on a loaded machine the first read outran the wait for the panel.
+beforeAll(() => Promise.all([import("../RoomPanel"), import("../ObjectsPopover"), import("../LibraryPopover")]));
+
 const spies = {
   onFocusEditor: vi.fn<() => void>(),
-  onReset: vi.fn<() => void>(),
+  onCopy: vi.fn<() => void>(),
   onAddFurniture: vi.fn<(type: string) => void>(),
   onAddImage: vi.fn<() => void>(),
   onPreview: vi.fn<(template: RoomMapConfig | null) => void>(),
@@ -83,6 +86,8 @@ function Harness({
         spies.onAddFurniture(type);
         setSelectedId("furniture-sofa");
       },
+      onAddPieces: vi.fn<RoomDockProps["add"]["onAddPieces"]>(),
+      onAddPicture: vi.fn<RoomDockProps["add"]["onAddPicture"]>(),
       onAddTv: vi.fn<() => void>(),
       onSelectTv: vi.fn<() => void>(),
       onAddStrip: vi.fn<() => void>(),
@@ -103,13 +108,14 @@ function Harness({
       showHueZones: true,
       onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
       surfaces: { value: undefined, onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
+      onCopy: spies.onCopy,
+      copyFull: false,
     },
-    onReset: spies.onReset,
     onSelect: setSelectedId,
     onSelectZone: vi.fn<(zoneId: string) => void>(),
     onPopSelection: () => setSelectedId(null),
     onFocusEditor: spies.onFocusEditor,
-    templates: { onPreview: spies.onPreview, onApply: spies.onApply },
+    templates: { onPreview: spies.onPreview, onApply: spies.onApply, full: false },
   };
   return <RoomDock {...props} />;
 }
@@ -172,12 +178,12 @@ describe("RoomDock", () => {
     expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
   });
 
-  it("picks from the objects list and closes it", () => {
+  it("picks from the objects list and closes it", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
-    const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: "roomMap:objectPanel.ledLabel {\"count\":\"144\"}" }), { detail: 0 });
-    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
+    expect(field("roomMap:inspector.heightLabel")).toHaveFocus();
     expect(screen.getByRole("button", { name: "roomMap:dock.objects" })).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -197,15 +203,14 @@ describe("RoomDock", () => {
     expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" })).toBeInTheDocument();
   });
 
-  it("asks before resetting the map, the question taking the room panel's place", async () => {
+  it("copies the room from its panel, which closes, and hands the keys to the room that opens", async () => {
     render(<Harness />);
     const room = screen.getByRole("button", { name: "roomMap:dock.room" });
     fireEvent.click(room);
-    fireEvent.click(await screen.findByRole("button", { name: "roomMap:settings.resetMap" }));
+    fireEvent.click(await screen.findByTestId("room-panel-copy"));
+    expect(spies.onCopy).toHaveBeenCalledTimes(1);
     expect(room).toHaveAttribute("aria-expanded", "false");
-    expect(spies.onReset).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("room-reset-confirm-yes"));
-    expect(spies.onReset).toHaveBeenCalledTimes(1);
+    expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
   });
 
   it("adds an image from the room panel, which closes for it", async () => {
@@ -288,12 +293,23 @@ describe("RoomDock", () => {
     });
   });
 
-  it("lands focus at once on a pick of what is already selected", () => {
+  it("lands focus at once on a pick of what is already selected", async () => {
     render(<Harness initial="usb-a" />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
-    const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: 'roomMap:objectPanel.ledLabel {"count":"60"}' }), { detail: 0 });
-    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
+    expect(field("roomMap:inspector.heightLabel")).toHaveFocus();
+  });
+
+  it("lands a keyboard pick on a card that is still being fetched, once it comes", async () => {
+    const map: { current: (edit: (map: RoomMapConfig) => RoomMapConfig) => void } = { current: () => {} };
+    render(<Harness onMapRef={map} />);
+    act(() => map.current((m) => ({ ...m, imageLayers: [{ id: "plan", path: "/plan.png", label: "Floor plan", offsetX: 0, offsetY: 0, scale: 1 }] })));
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
+    fireEvent.click(list.getByRole("button", { name: "Floor plan" }), { detail: 0 });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveFocus());
+    expect(spies.onFocusEditor).not.toHaveBeenCalled();
   });
 
   it("shows no card for a zone of another area, whose lights are not these", () => {
@@ -436,7 +452,6 @@ describe("RoomDock", () => {
       fireEvent.click(screen.getByTestId("template-fullroom"));
       expect(spies.onApply).toHaveBeenCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 5.5 }) }));
       expect(spies.onFocusEditor).toHaveBeenCalled();
-      expect(screen.getByText('roomMap:templates.applied {"name":"roomMap:templates.fullroom.name"}')).toBeInTheDocument();
     });
 
     it("shows the room again when Escape or a press outside closes it", async () => {

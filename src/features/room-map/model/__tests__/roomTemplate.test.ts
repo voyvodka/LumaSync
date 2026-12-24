@@ -12,7 +12,10 @@ import {
 } from "@/shared/contracts/roomMap";
 
 import { resolveHueChannelWorld } from "../hueChannelPosition";
-import { applyRoomTemplate, isRoomMapEmpty } from "../roomTemplate";
+import { newStripPlace } from "../newStripPlace";
+import { resizeRoom } from "../roomResize";
+import { applyRoomTemplate, isRoomMapEmpty, isRoomWorkedOn } from "../roomTemplate";
+import { ROOM_TEMPLATES } from "../roomTemplates";
 import { isCubeZone, zoneEdge } from "../zoneCube";
 
 const PORT = "/dev/cu.usbserial-1420";
@@ -41,11 +44,67 @@ describe("isRoomMapEmpty", () => {
     expect(isRoomMapEmpty(map({ hueChannels: [channel] }))).toBe(true);
   });
 
+  it.each<[string, Partial<UsbStripPlacement>]>([
+    ["with corners", { corners: [{ x: 4, y: 2 }] }],
+    ["at a height", { mountHeightMeters: 1.2 }],
+    ["locked", { locked: true }],
+    ["put down by hand near a screen", { ledsPerMeter: null }],
+    ["dragged to a wall", { startX: 0.1, startY: 3.9, endX: 3.1, endY: 3.9 }],
+    ["made longer", { endX: 4.5 }],
+  ])("does not once the connected strip is %s, which a template would undo", (_how, placed) => {
+    expect(isRoomMapEmpty(map({ usbStrips: [strip({ portName: PORT, ...placed })] }))).toBe(false);
+  });
+
+  it("still does with two connected, each where its connect left it", () => {
+    const first = { stripId: "usb-a", ledCount: 60, portName: PORT, ...newStripPlace(map()) };
+    const second = { stripId: "usb-b", ledCount: 60, portName: "COM9", ...newStripPlace(map({ usbStrips: [first] })) };
+    expect(second.startY).not.toBe(first.startY);
+    expect(isRoomMapEmpty(map({ usbStrips: [first, second] }))).toBe(true);
+  });
+
+  // An older build laid every one on the first line, and one left alone stays on the line it was given.
+  it.each<[string, Partial<UsbStripPlacement>[]]>([
+    ["two an older build laid on one line", [{}, {}]],
+    ["the second, left alone once the first was removed", [{ startY: 1.3, endY: 1.3 }]],
+    ["the third, with the first still there", [{}, { startY: 1.6, endY: 1.6 }]],
+  ])("still does with %s", (_what, places) => {
+    const strips = places.map((place, i) => strip({ stripId: `usb-${i}`, portName: `COM${i + 3}`, ...place }));
+    const connected = map({ usbStrips: strips });
+    expect(isRoomMapEmpty(connected)).toBe(true);
+    const sized = map(resizeRoom(connected, { widthMeters: 3.2, depthMeters: 4.4, heightMeters: 2.5 }, 100));
+    expect(isRoomWorkedOn(sized, undefined, [])).toBe(false);
+  });
+
+  it.each<[string, Partial<UsbStripPlacement>]>([
+    ["between two of those lines", { startY: 1.45, endY: 1.45 }],
+    ["on one of them but shorter", { startY: 1.3, endY: 1.3, endX: 3 }],
+    ["before the first", { startY: 0.7, endY: 0.7 }],
+    // Six and nine presses of an arrow key in an older build, which marked nothing.
+    ["on the third line, alone", { startY: 1.6, endY: 1.6 }],
+    ["on the fourth, alone", { startY: 1.9, endY: 1.9 }],
+  ])("does not with one %s", (_where, place) => {
+    expect(isRoomMapEmpty(map({ usbStrips: [strip({ portName: PORT, ...place })] }))).toBe(false);
+  });
+
   it("does not when the user drew a strip, placed a TV or furniture", () => {
     expect(isRoomMapEmpty(map({ usbStrips: [strip()] }))).toBe(false);
     expect(isRoomMapEmpty(map({ tvAnchor: TV_TEMPLATE.tvAnchor }))).toBe(false);
     expect(isRoomMapEmpty(map({ furniture: TV_TEMPLATE.furniture }))).toBe(false);
     expect(isRoomMapEmpty(map({ structures: [{ id: "c", kind: "column", x: 1, y: 1, width: 0.3, depth: 0.3 }] }))).toBe(false);
+  });
+
+  // The picker has no way back to the room, and every card in it lays out its own size and no images.
+  it("does not when the user laid a floor plan under it, or gave the room a size", () => {
+    expect(isRoomMapEmpty(map({ imageLayers: [{ id: "i", path: "/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }] }))).toBe(false);
+    for (const side of ["widthMeters", "depthMeters", "heightMeters"] as const) {
+      expect(isRoomMapEmpty(map({ dimensions: { ...DEFAULT_ROOM_MAP.dimensions, [side]: 3.3 } }))).toBe(false);
+    }
+  });
+
+  it("still offers them for what a template keeps: a Hue zone and the room's finish", () => {
+    const zone = { id: "z", name: "Sofa", entertainmentAreaId: "a", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [] };
+    expect(isRoomMapEmpty(map({ zones: [zone], surfaces: { walls: "sage" } }))).toBe(true);
+    expect(isRoomMapEmpty(applyRoomTemplate(map({ furniture: TV_TEMPLATE.furniture, dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 3 } }), DEFAULT_ROOM_MAP))).toBe(true);
   });
 
   it("lays out the template's structures, and clears the room's own when it has none", () => {
@@ -121,6 +180,13 @@ describe("applyRoomTemplate", () => {
     expect(applyRoomTemplate(map({ usbStrips: [connected] }), TV_TEMPLATE).usbStrips[0]?.ledsPerMeter).toBe(60);
   });
 
+  // `null` is the user's word on the place it had, and the template gives it another.
+  it("leaves the word on its old place behind, unless it keeps that place", () => {
+    const held = strip({ stripId: "usb-conn", portName: PORT, ledsPerMeter: null });
+    expect(applyRoomTemplate(map({ usbStrips: [held] }), TV_TEMPLATE).usbStrips[0]).not.toHaveProperty("ledsPerMeter");
+    expect(applyRoomTemplate(map({ usbStrips: [held] }), DEFAULT_ROOM_MAP).usbStrips).toEqual([held]);
+  });
+
   it("keeps a second controller's strip beside it", () => {
     const first = strip({ stripId: "usb-1", portName: PORT });
     const second = strip({ stripId: "usb-2", portName: "/dev/cu.usbserial-9" });
@@ -151,6 +217,14 @@ describe("applyRoomTemplate", () => {
     expect(applyRoomTemplate(map({ usbStrips: [connected] }), DEFAULT_ROOM_MAP).usbStrips).toEqual([connected]);
   });
 
+  it("lays the strip anew under the empty template when only a template had placed it, and no strip the user moved", () => {
+    const laid = { ...applyRoomTemplate(map({ usbStrips: [strip({ portName: PORT })] }), TV_TEMPLATE), laidOut: { template: "tv55" } };
+    const [own] = applyRoomTemplate(laid, DEFAULT_ROOM_MAP).usbStrips;
+    expect(own).toEqual(strip({ portName: PORT }));
+    const edited = { ...laid, laidOut: { template: "tv55", edited: true as const } };
+    expect(applyRoomTemplate(edited, DEFAULT_ROOM_MAP).usbStrips).toEqual(laid.usbStrips);
+  });
+
   it("is the template as-is when nothing is connected", () => {
     expect(applyRoomTemplate(map(), TV_TEMPLATE).usbStrips).toEqual(TV_TEMPLATE.usbStrips);
   });
@@ -160,5 +234,48 @@ describe("applyRoomTemplate", () => {
     const channel = { channelIndex: 0, x: 1, y: 1, z: 0 } as HueChannelPlacement;
     const next = applyRoomTemplate(map({ hueChannels: [channel] }), TV_TEMPLATE);
     expect(next.hueChannels).toEqual([channel]);
+  });
+});
+
+describe("isRoomWorkedOn", () => {
+  const BED = { id: "b", type: "bed" as const, x: 0, y: 0, width: 1.6, height: 2 };
+  const BLANK = map({ laidOut: { template: "empty" }, usbStrips: [strip({ portName: PORT })] });
+  const sized = (config: RoomMapConfig, widthMeters: number, depthMeters: number) => ({ ...config, ...resizeRoom(config, { widthMeters, depthMeters, heightMeters: 2.5 }, 100) });
+  const laid = (patch: Partial<RoomMapConfig> = {}) => map({ furniture: [BED], laidOut: { template: "bedroom" }, ...patch });
+
+  it.each<[string, RoomMapConfig, string | undefined, boolean]>([
+    ["the untouched first map", map(), undefined, false],
+    ["one that holds only its size, a connected strip and the bridge's lights", map({ dimensions: { widthMeters: 7, depthMeters: 3, heightMeters: 2.5 }, usbStrips: [strip({ portName: PORT })], hueChannels: [{ channelIndex: 0, x: 1, y: 1, z: 0 }] }), undefined, false],
+    ["a blank room with a light moved in it", map({ laidOut: { template: "empty", edited: true } }), undefined, false],
+    ["a blank room with a light moved in it, sized after its strip was connected", { ...sized(BLANK, 3.2, 4.4), laidOut: { template: "empty", edited: true } }, undefined, false],
+    ["a blank room with its strip put along the walls", { ...BLANK, usbStrips: [strip({ portName: PORT, corners: [{ x: 4, y: 2 }] })], laidOut: { template: "empty", edited: true } }, undefined, true],
+    ["a blank room just made, whose strip came along raised and is in no other room", { ...BLANK, usbStrips: [strip({ portName: PORT, mountHeightMeters: 1 })] }, undefined, true],
+    ["a template as it came", laid(), undefined, false],
+    ["a template changed", laid({ laidOut: { template: "bedroom", edited: true } }), undefined, true],
+    ["a furnished room from before the mark", map({ furniture: [BED] }), undefined, true],
+    ["a mark that cannot be read", laid({ laidOut: { edited: true } as unknown as RoomMapConfig["laidOut"] }), undefined, true],
+    ["an untouched room the user named", laid(), "Salon", true],
+    ["a blank room the user named", map(), "Salon", true],
+  ])("reads %s", (_what, config, name, worked) => {
+    expect(isRoomWorkedOn(config, name, [])).toBe(worked);
+  });
+
+  it("reads a blank room by whether another holds its strip on that port, at that height, bent and placed the same", () => {
+    const mine = strip({ portName: PORT, mountHeightMeters: 1, corners: [{ x: 4, y: 3 }] });
+    const blank = { ...BLANK, usbStrips: [mine] };
+    const beside = (patch: Partial<UsbStripPlacement>) => isRoomWorkedOn(blank, undefined, [map(), map({ usbStrips: [{ ...mine, stripId: "theirs", ...patch }] })]);
+    expect(beside({})).toBe(false);
+    for (const patch of [{ portName: "COM9" }, { mountHeightMeters: 2 }, { corners: [{ x: 4, y: 2 }] }, { corners: undefined }, { startX: 1.2 }]) {
+      expect(beside(patch)).toBe(true);
+    }
+  });
+
+  it("reads every template as untouched, laid over a furnished room with lights and a strip", () => {
+    const current = map({ furniture: [BED], usbStrips: [strip({ portName: PORT })], hueChannels: [{ channelIndex: 0, x: 1, y: 1, z: 0 }] });
+    for (const template of ROOM_TEMPLATES) {
+      const next = applyRoomTemplate(current, template.config());
+      expect(next.laidOut).toEqual({ template: template.id });
+      expect(isRoomWorkedOn(next, undefined, [])).toBe(false);
+    }
   });
 });

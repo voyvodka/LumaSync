@@ -2,20 +2,24 @@ import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, use
 import { useTranslation } from "react-i18next";
 
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
-import { type FurnitureType, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
+import { type FurnitureType, type RoomMapConfig, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
+import { EXTRAS, type Extra, type NewPiece } from "../../model/furnitureKinds";
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
-import { FURNITURE_TILES } from "../../model/paletteTiles";
+import { FURNITURE_TILES, type FurnitureTile, furnitureTile } from "../../model/paletteTiles";
+import { placeComputer, placePicture, placeSpeakers } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
+import type { NewPicture } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
+import { PictureGlyph } from "../objects/PictureGlyph";
 import { ScreenGlyph } from "../objects/ScreenGlyph";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
 import styles from "./LibraryPopover.module.css";
@@ -35,6 +39,9 @@ export interface LibraryPopoverProps {
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
+  config: RoomMapConfig;
+  onAddPicture: (picture: NewPicture, event: MouseEvent<HTMLButtonElement>) => void;
+  onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
@@ -59,7 +66,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, screen, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -85,22 +92,35 @@ export function LibraryPopover({ open, onClose, anchorRef, id, screen, onAddFurn
     drag: screen === null ? { kind: "tv" } : undefined,
     onClick: screen === null ? onAddTv : onSelectTv,
   };
+  const furnitureCard = ({ type, piece, model }: FurnitureTile, variant?: Extra): Card => {
+    const name = furnitureName(piece, t);
+    // To the centimetre where a tenth would say little of the piece.
+    const places = variant ? 2 : 1;
+    return {
+      id: variant ?? type,
+      name,
+      label: t("roomMap:palette.add", { name }),
+      title: t("roomMap:palette.size", { name, width: piece.width.toFixed(places), depth: piece.height.toFixed(places) }),
+      glyph: <FurnitureGlyph model={model} colours={furnitureColours(piece, model)} width={piece.width} depth={piece.height} fit />,
+      // Speakers are placed as a pair, which a drag of one is not.
+      drag: variant === "speaker" ? undefined : { kind: "furniture", type, ...(variant ? { variant } : {}) },
+      onClick: (event) => (variant ? onAddPieces(variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)], event) : onAddFurniture(type, event)),
+    };
+  };
   const cards: Card[] =
     shown === LIBRARY_TABS.FURNITURE
       ? [
           tv,
-          ...FURNITURE_TILES.map((tile): Card => {
-            const name = furnitureName({ type: tile.type }, t);
-            return {
-              id: tile.type,
-              name,
-              label: t("roomMap:palette.add", { name }),
-              title: t("roomMap:palette.size", { name, width: tile.piece.width.toFixed(1), depth: tile.piece.height.toFixed(1) }),
-              glyph: <FurnitureGlyph model={tile.model} colours={furnitureColours(tile.piece, tile.model)} width={tile.piece.width} depth={tile.piece.height} fit />,
-              drag: { kind: "furniture", type: tile.type },
-              onClick: (event) => onAddFurniture(tile.type, event),
-            };
-          }),
+          ...FURNITURE_TILES.filter((tile) => tile.type !== "other").map((tile) => furnitureCard(tile)),
+          ...EXTRAS.map((variant) => furnitureCard(furnitureTile("other", variant), variant)),
+          {
+            id: "picture",
+            name: t("roomMap:wallItem.picture"),
+            label: t("roomMap:palette.add", { name: t("roomMap:wallItem.picture") }),
+            glyph: <PictureGlyph />,
+            onClick: (event) => onAddPicture(placePicture(config), event),
+          },
+          furnitureCard(furnitureTile("other")),
         ]
       : [
           {

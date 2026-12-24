@@ -167,6 +167,7 @@ jobs:
             runner: ubuntu-24.04
             container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
             # Never CI's `ubuntu-24.04`: C objects compiled there want glibc 2.38.
+            # Nothing saves this one, so the Linux build is always cold.
             cache: ubuntu-22.04-container
           - name: Windows
             runner: windows-latest
@@ -182,7 +183,7 @@ jobs:
       # first half is what GitHub's own images bring along, the second what the
       # Tauri bundle and xcap (X11 capture) link against. xvfb and dbus-x11 are
       # for the AppImage smoke test: the app needs a display to open its window
-      # and a session bus for the tray.
+      # and a session bus for the tray. libarchive-tools unpacks the .rpm for a check.
       - name: Install Linux build tools and libraries
         if: runner.os == 'Linux'
         shell: bash
@@ -217,6 +218,7 @@ jobs:
             libpipewire-0.3-dev \
             libdbus-1-dev \
             libgbm-dev \
+            libarchive-tools \
             xvfb \
             dbus-x11
           # No toolchain here: setup-rust installs the pinned one, and only that.
@@ -283,7 +285,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo install --locked cargo-audit
+          cargo install --locked cargo-audit@0.23.0
           cargo audit
 
       # `--no-sign`: the bundler makes every update payload but does not ask for
@@ -314,6 +316,59 @@ jobs:
           node scripts/verify/glibc-floor.mjs --max 2.35
           src-tauri/target/release/lumasync
           src-tauri/target/release/bundle/appimage/LumaSync.AppDir
+
+      # Here and not in `publish`: only the system the AppImage was built on knows
+      # which package, at which version, each library came from.
+      - name: List the libraries inside the AppImage
+        if: runner.os == 'Linux'
+        run: >-
+          node scripts/release/appimage-libraries.mjs
+          --appdir src-tauri/target/release/bundle/appimage/LumaSync.AppDir
+          --version ${{ needs.gates.outputs.version }}
+          --out "src-tauri/target/release/bundle/appimage/LumaSync_${{ needs.gates.outputs.version }}_amd64.AppImage-libraries.txt"
+
+      # Unpacked, not installed. The three steps read the finished installers, because a
+      # file the build made and a package left out looks the same until someone opens it.
+      - name: Verify the notices in the .deb, .rpm and AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="$PWD/src-tauri/target/release/bundle"
+          OUT="$(mktemp -d)"
+          mkdir "$OUT/deb" "$OUT/rpm" "$OUT/appimage"
+          dpkg-deb --extract "$BUNDLE"/deb/*.deb "$OUT/deb"
+          bsdtar -xf "$BUNDLE"/rpm/*.rpm -C "$OUT/rpm"
+          chmod +x "$BUNDLE"/appimage/*.AppImage
+          (cd "$OUT/appimage" && "$BUNDLE"/appimage/*.AppImage --appimage-extract >/dev/null)
+          node scripts/verify/installed-notices.mjs "$OUT/deb" "$OUT/rpm" "$OUT/appimage"
+
+      - name: Verify the notices in the .dmg and the update archive
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          BUNDLE=src-tauri/target/universal-apple-darwin/release/bundle
+          APP="$(mktemp -d)"
+          MNT="$(mktemp -d)"
+          tar -xzf "$BUNDLE"/macos/LumaSync.app.tar.gz -C "$APP"
+          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
+          hdiutil attach "$BUNDLE"/dmg/*.dmg -mountpoint "$MNT" -nobrowse -readonly -quiet
+          node scripts/verify/installed-notices.mjs "$APP" "$MNT"
+
+      - name: Verify the notices in the .msi and the setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = Resolve-Path "src-tauri/target/release/bundle"
+          $out = Join-Path $env:RUNNER_TEMP "installers"
+          $msi = (Get-ChildItem "$bundle/msi/*.msi").FullName
+          # /a unpacks the files and installs nothing.
+          $run = Start-Process msiexec -ArgumentList "/a", "`"$msi`"", "/qn", "TARGETDIR=`"$out\msi`"" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "msiexec could not unpack the .msi ($($run.ExitCode))" }
+          7z x -y "-o$out\nsis" (Get-ChildItem "$bundle/nsis/*-setup.exe").FullName
+          if ($LASTEXITCODE -ne 0) { throw "7z could not unpack the setup" }
+          node scripts/verify/installed-notices.mjs "$out\msi" "$out\nsis"
+          exit $LASTEXITCODE
 
       # --hard-kill: the SIGINT shutdown hook is debug-only (ci.yml covers it).
       - name: Launch smoke test on the mounted .dmg
@@ -533,6 +588,12 @@ jobs:
           node scripts/release/make-update-feed.mjs --dir out --tag "$TAG"
           --repo "$GITHUB_REPOSITORY" --notes notes.md --out latest.json
 
+      # The feed keeps the bare notes: the update prompt shows its text as a list of changes.
+      - name: Add the source of this version to the notes
+        run: >-
+          node scripts/release/release-body.mjs --notes notes.md --repo "$GITHUB_REPOSITORY"
+          --tag "$TAG" --sha "$GITHUB_SHA" --out release.md
+
       # A draft is excluded from `/releases/latest/download/latest.json`, so no
       # installed copy sees a half-filled release. A re-run fills the same draft.
       - name: Fill the draft release
@@ -542,7 +603,7 @@ jobs:
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --prerelease="$PRERELEASE" --title "LumaSync $TAG" --notes-file notes.md
+              --prerelease="$PRERELEASE" --title "LumaSync $TAG" --notes-file release.md
           fi
           if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != true ]; then
             echo "::error::$TAG is already published; its files are not replaced."
@@ -557,6 +618,13 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -O latest.json --clobber
           node scripts/verify/updater-signatures.mjs --feed latest.json --repo "$GITHUB_REPOSITORY" --expect-version "${TAG#v}"
+
+      # Read back as well: a draft from an earlier run keeps its text, and it can be edited by hand.
+      - name: Verify the release says where its source is
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > published.md
+          node scripts/release/release-body.mjs --check published.md --repo "$GITHUB_REPOSITORY" --tag "$TAG" --sha "$GITHUB_SHA"
 
       # The anchor is a prerelease so it stays out of /releases/latest, and
       # stable tags refresh it too — see docs/architecture/build-and-release.md.

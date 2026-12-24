@@ -215,9 +215,9 @@ describe("open settings from compact", () => {
     render(<App />);
     expect(await screen.findByTestId("compact-layout", {}, { timeout: 3000 })).toBeTruthy();
 
-    const { code, modifier } = getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS);
+    const { key, modifier } = getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS);
     fireEvent.keyDown(document, {
-      code,
+      key,
       metaKey: modifier === "meta",
       ctrlKey: modifier === "ctrl",
       altKey: modifier === "alt",

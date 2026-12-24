@@ -61,19 +61,19 @@ describe("FurnitureCard — model", () => {
   it("keeps a pick and clears it on Auto", () => {
     const first = show();
     choose("roomMap:inspector.modelLabel", "roomMap:furniture.variant.desk");
-    expect(first.onUpdateFurniture).toHaveBeenLastCalledWith("t", { variant: "desk" });
+    expect(first.onUpdateFurniture).toHaveBeenLastCalledWith("t", { variant: "desk" }, undefined);
 
     cleanup();
     const second = show({ ...table, variant: "desk" });
     choose("roomMap:inspector.modelLabel", 'roomMap:inspector.modelAuto {"model":"roomMap:furniture.variant.coffee"}');
-    expect(second.onUpdateFurniture).toHaveBeenLastCalledWith("t", { variant: undefined });
+    expect(second.onUpdateFurniture).toHaveBeenLastCalledWith("t", { variant: undefined }, undefined);
   });
 
   it("clears a variant the new type does not take when the type changes", () => {
     const { onUpdateFurniture } = show({ ...table, variant: "desk", tone: "walnut" });
     openMore();
     choose("roomMap:inspector.furnitureTypeLabel", "roomMap:furniture.type.storage");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { type: "storage", variant: undefined, tone: "walnut", topMeters: undefined });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { type: "storage", variant: undefined, tone: "walnut", topMeters: undefined }, undefined);
   });
 });
 
@@ -83,15 +83,15 @@ describe("FurnitureCard — colour and size", () => {
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.toneLabel: / }));
     expect(screen.queryByRole("radio", { name: "roomMap:furniture.tone.slate" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:furniture.tone.walnut" }));
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: "walnut" });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: "walnut" }, undefined);
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:inspector.toneDefault" }));
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: undefined });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: undefined }, undefined);
   });
 
   it("labels the footprint's second side Depth, and offers the piece's height empty by default", () => {
     const { onUpdateFurniture } = show();
     type(field("roomMap:inspector.depthLabel"), "0.7");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { height: 0.7 });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { height: 0.7 }, false);
     openMore();
     const height = field("roomMap:inspector.heightLabel");
     expect(height.value).toBe("");
@@ -105,17 +105,17 @@ describe("FurnitureCard — position and rotation", () => {
     openMore();
     expect(field("roomMap:inspector.xLabel").value).toBe("1.00");
     type(field("roomMap:inspector.xLabel"), "2.4");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { x: 2.4 });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { x: 2.4 }, false);
     type(field("roomMap:inspector.yLabel"), "0,5");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { y: 0.5 });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { y: 0.5 }, false);
   });
 
   it("wraps a rotation typed past a full turn or below zero", () => {
     const { onUpdateFurniture } = show({ ...table, rotation: 350 });
     type(field("roomMap:inspector.furnitureRotationLabel"), "-90");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { rotation: 270 });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { rotation: 270 }, false);
     type(field("roomMap:inspector.furnitureRotationLabel"), "370");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { rotation: 10 });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { rotation: 10 }, false);
   });
 
   it("holds every number, the name and the delete while the piece is locked", () => {
@@ -164,5 +164,24 @@ describe("FurnitureCard — name and actions", () => {
     expect(actions.onDuplicate).toHaveBeenCalledWith("furniture-t");
     expect(actions.onDelete).toHaveBeenCalledWith("furniture-t");
     expect(actions.onToggleLock).toHaveBeenCalledWith("furniture-t");
+  });
+});
+
+describe("FurnitureCard — a computer or a speaker", () => {
+  const speaker: FurniturePlacement = { id: "x", type: "other", variant: "speaker", x: 2, y: 1, width: 0.17, height: 0.2 };
+
+  it("names the piece by what it is, and says so under a name of its own", () => {
+    show(speaker);
+    expect(screen.getByDisplayValue("roomMap:furniture.variant.speaker")).toBeTruthy();
+    cleanup();
+    show({ ...speaker, label: "Left" });
+    expect(screen.getAllByText("roomMap:furniture.variant.speaker").length).toBeGreaterThan(0);
+  });
+
+  // Of one type with the box, and nothing like it in size: a speaker kept 60 cm wide.
+  it("takes the size of what it becomes, about the same middle, and gives up its height", () => {
+    const { onUpdateFurniture } = show({ ...speaker, variant: undefined, x: 1, y: 1, width: 0.6, height: 0.6, topMeters: 0.7 });
+    choose("roomMap:inspector.modelLabel", "roomMap:furniture.variant.speaker");
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("x", { variant: "speaker", width: 0.17, height: 0.2, x: 1.215, y: 1.2, topMeters: undefined, rotation: 180 }, undefined);
   });
 });

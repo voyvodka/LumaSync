@@ -1,10 +1,12 @@
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { usbStripObjectId } from "../../model/objectId";
+import type { PlanBacklight } from "../../model/planBacklight";
 import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
+import { BacklightBand } from "./BacklightBand";
 import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
 import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
@@ -29,6 +31,11 @@ interface UsbStripObjectProps {
   room?: RoomBox;
   /** Whether a double-click may bend it: the TV's backlight is drawn at the screen and stays straight. */
   bendable?: boolean;
+  /** The screen it is behind, once its layout is known: drawn there as its tape, and along its own run
+   *  only while it is dragged off. */
+  behind?: PlanBacklight | null;
+  /** The running mode's colours along that tape. */
+  stops?: readonly number[];
   onSelect: (id: string) => void;
   onChange: (updated: UsbStripPlacement) => void;
 }
@@ -38,6 +45,8 @@ type HandleType = "line" | number;
 
 /** Snap threshold in metres — if difference is within this, snap to axis */
 const AXIS_SNAP_M = 0.15;
+
+const NO_STOPS: readonly number[] = [];
 
 const sameCorners = (a: readonly RoomCorner[], b: readonly RoomCorner[]) =>
   a.length === b.length && a.every((c, i) => c.x === b[i]!.x && c.y === b[i]!.y);
@@ -52,6 +61,8 @@ export const UsbStripObject = memo(function UsbStripObject({
   connectionStatus = "unknown",
   room,
   bendable = true,
+  behind = null,
+  stops = NO_STOPS,
   onSelect,
   onChange,
 }: UsbStripObjectProps) {
@@ -132,14 +143,15 @@ export const UsbStripObject = memo(function UsbStripObject({
   });
 
   const handlePointerDown = (
-    e: React.PointerEvent<HTMLDivElement | SVGLineElement>,
+    e: React.PointerEvent<HTMLDivElement | SVGLineElement | SVGPathElement>,
     handle: HandleType,
+    from: UsbStripPlacement = local,
   ) => {
     if (panMode) return;
-    e.stopPropagation();
+    if (e.button === 0) e.stopPropagation();
     onSelect(placement.stripId);
     if (placement.locked) return;
-    drag.start(e, { handle, from: local });
+    drag.start(e, { handle, from });
   };
 
   /** A double-click on the line bends it there; one on a corner straightens it out again. */
@@ -170,8 +182,36 @@ export const UsbStripObject = memo(function UsbStripObject({
 
   const canBend = bendable && !placement.locked && corners.length < MAX_STRIP_CORNERS;
 
+  // Carried from where it is drawn, which is not where it is stored while nobody has moved it there. It
+  // stays while it is carried off, faint: the press holds on to it.
+  const seated = () => {
+    const centre = stripCentre(placement);
+    return behind ? translateStrip(placement, behind.x - centre.x, behind.y - centre.y) : placement;
+  };
+  const band = behind && (
+    <BacklightBand
+      key="band"
+      objectId={usbStripObjectId(placement.stripId)}
+      band={behind}
+      stops={stops}
+      pxPerMeter={pxPerMeter}
+      zoom={zoom}
+      selected={selected}
+      locked={placement.locked === true}
+      left={held !== null}
+      onPointerDown={(e) => handlePointerDown(e, "line", seated())}
+      {...drag.bind}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.detail === 0) onSelect(placement.stripId);
+      }}
+    />
+  );
+  if (band && !held) return <>{band}</>;
+
   return (
     <>
+      {band}
       {/* SVG line + arrow + invisible wide hit area for line drag */}
       <svg
         data-object-id={usbStripObjectId(placement.stripId)}

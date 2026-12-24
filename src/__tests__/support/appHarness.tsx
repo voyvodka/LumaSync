@@ -123,12 +123,11 @@ export const mockTrayApi = {
   updateTrayLabels: () => Promise.resolve(),
 };
 
-// useAutoUpdater wires `@tauri-apps/plugin-updater`'s `check()` to the
-// global invoke mock; without an explicit stub the auto-updater check
-// resolves to `{ connected: false }` (the default invokeMock value),
-// which `useAutoUpdater` interprets as "update available" and renders
-// the UpdateModal mid-test. The modal is not under test in most of these
-// files — stub the hook to a state each test sets, re-rendered on demand.
+// useAutoUpdater asks Rust's `check_for_update` through the global invoke
+// mock, whose default answer (`{ connected: false }`) is no update response:
+// every launch would raise the failed-check notice. The updater is not under
+// test in most of these files — stub the hook to a state each test sets,
+// re-rendered on demand.
 export const mockAutoUpdater = {
   useAutoUpdater: () => {
     const [, rerender] = useReducer((n: number) => n + 1, 0);

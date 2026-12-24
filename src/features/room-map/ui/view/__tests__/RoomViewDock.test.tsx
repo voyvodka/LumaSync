@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import type { ViewLight } from "../../../model/viewLights";
 import type { HueIdentify } from "../../../state/useHueIdentify";
@@ -37,8 +37,6 @@ const LIGHTS: ViewLight[] = [
   light({ id: "tv", kind: "tv", name: "TV" }),
 ];
 const STRIPS: UsbStripPlacement[] = [{ stripId: "s1", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 60, portName: "COM3" }];
-// Its middle is the strip's: the strip is its backlight.
-const TV: TvAnchorPlacement = { x: 0, y: -0.05, width: 1, height: 0.1 };
 
 const stripBlink = (over: Partial<StripBlink> = {}): StripBlink => ({
   busyId: null,
@@ -64,7 +62,7 @@ function Harness({
   canIdentify = true,
   blink = stripBlink(),
   strip = "connected",
-  tv = TV,
+  backlight = STRIPS[0]!,
   level = 0.8,
 }: {
   initial?: string | null;
@@ -75,7 +73,7 @@ function Harness({
   canIdentify?: boolean;
   blink?: StripBlink;
   strip?: UsbStripConnectionStatus;
-  tv?: TvAnchorPlacement | null;
+  backlight?: UsbStripPlacement | null;
   level?: number | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initial);
@@ -86,7 +84,7 @@ function Harness({
       hue={null}
       selected={LIGHTS.find((l) => l.id === selectedId) ?? null}
       strips={STRIPS}
-      tv={tv}
+      backlight={backlight}
       stripStatus={() => ({ status: strip, port: "COM3" })}
       hueBridgeStatus="connected"
       identify={hueIdentify}
@@ -233,7 +231,7 @@ describe("RoomViewDock", () => {
     expect(offline.getAttribute("title")).toBe("roomMap:view.blinkOffline");
     fireEvent.click(offline);
     unmount();
-    render(<Harness initial="tv" tv={{ ...TV, x: 3 }} blink={blink} />);
+    render(<Harness initial="tv" backlight={null} blink={blink} />);
     expect(liveButton("dock-blink").getAttribute("title")).toBe("roomMap:view.blinkNoBacklight");
     fireEvent.click(liveButton("dock-blink"));
     expect(blink.blink).not.toHaveBeenCalled();
@@ -275,7 +273,7 @@ describe("RoomViewDock — a house light", () => {
         hue={null}
         selected={selected}
         strips={STRIPS}
-        tv={TV}
+        backlight={STRIPS[0]!}
         stripStatus={() => ({ status: "connected", port: "COM3" })}
         hueBridgeStatus="connected"
         identify={identify()}

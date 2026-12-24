@@ -5,28 +5,30 @@ import type { TFunction } from "i18next";
 
 import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
-import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
 import { decorLightNames } from "../../model/decorLight";
+import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
+import { type NewPicture, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
-import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard } from "./DockCard";
+import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
-import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
 import type { RoomSettings } from "./RoomPanel";
 
-// Its own chunk, fetched when its button is reached: the room map's chunk has no room for its fields.
+// Each its own chunk, fetched when its button is reached: the room map's has no room for them.
+const loadObjects = () => import("./ObjectsPopover");
+const ObjectsPopover = lazy(() => loadObjects().then((m) => ({ default: m.ObjectsPopover })));
 const loadRoomPanel = () => import("./RoomPanel");
 const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
 // Only a light or the screen picked in 3D has one.
@@ -37,12 +39,16 @@ export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
   onPreview: (template: RoomMapConfig | null) => void;
   onApply: (template: RoomMapConfig) => void;
+  /** A pick would open one more room, and there is no space for it. */
+  full: boolean;
 }
 
 export interface DockAdd {
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
+  onAddPieces: (pieces: readonly NewPiece[]) => void;
+  onAddPicture: (picture: NewPicture) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
@@ -63,7 +69,6 @@ export interface RoomDockProps extends CardSource {
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
   hue: PaletteHueArea | null;
   room: RoomSettings;
-  onReset: () => void;
   templates?: DockTemplates;
   onSelect: (objectId: string) => void;
   onSelectZone: (zoneId: string) => void;
@@ -97,13 +102,17 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
+    // Named by what it is, unless the user named it.
+    case "window":
+    case "picture":
+      return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":
       return say(t("roomMap:inspector.typeHueZone"), target.zone.name);
   }
 }
 
 /** What hangs or is hung at a height of its own, raised and lowered where it is. */
-const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv"]);
+const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv", "picture"]);
 
 /**
  * The editor's one panel, floating over the room's foot at a height that never changes: a rail
@@ -119,13 +128,18 @@ export function RoomDock(props: RoomDockProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const objectsRef = useRef<HTMLButtonElement | null>(null);
   const roomRef = useRef<HTMLButtonElement | null>(null);
+  const hasStructures = (config.structures?.length ?? 0) > 0;
+  const hasHue = config.hueChannels.length > 0 || zones.length > 0;
+  useEffect(() => {
+    // A pick asks again, and says so if it fails.
+    if (hasHue) fetchHueCards().catch(() => {});
+    if (hasStructures) fetchHouseCards().catch(() => {});
+  }, [hasHue, hasStructures]);
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
   const [roomWanted, setRoomWanted] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  // An applied template is said once, even when the selection it clears says "" in the same commit.
-  const announcing = useRef<string | null>(null);
   const pending = useRef<Pending | null>(null);
   // The button last pressed on the page or in what it opened, until focus is seen to after it.
   const pressed = useRef<{ button: Element; toMore: boolean } | null>(null);
@@ -171,7 +185,14 @@ export function RoomDock(props: RoomDockProps) {
       return;
     }
     const live = onPage("[data-dock-first], button, input");
-    (live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0])?.focus();
+    const first = live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0];
+    late.current = first ? null : asked;
+    first?.focus();
+  };
+  // A card still being fetched has no field yet: it takes the focus as it comes.
+  const late = useRef<Pending | null>(null);
+  const landLate = () => {
+    if (late.current) land(late.current);
   };
 
   /** Runs a selection the dock asked for and says where focus goes once its card is up. A pick
@@ -210,6 +231,7 @@ export function RoomDock(props: RoomDockProps) {
     const asked = pending.current;
     pending.current = null;
     pressed.current = null;
+    late.current = null;
     if (asked !== null) {
       land(asked);
     } else {
@@ -217,7 +239,7 @@ export function RoomDock(props: RoomDockProps) {
       // back to the editor rather than to nowhere.
       if (focusInDock.current && focusLost()) onFocusEditor();
     }
-    setAnnouncement(announcing.current ?? (asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t)));
+    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t));
   }, [key]);
 
   // Unlock, Lock, "Straighten" or the stick's stop goes with its own press, on a card that stays. Each
@@ -284,14 +306,17 @@ export function RoomDock(props: RoomDockProps) {
               open={objectsOpen}
               controls={objectsOpen ? objectsId : undefined}
               testId="dock-objects"
-              onClick={() => setObjectsOpen((open) => !open)}
+              onReach={() => void loadObjects()}
+              onClick={() => {
+                setObjectsWanted(true);
+                setObjectsOpen((open) => !open);
+              }}
             />
             <RailButton
               ref={roomRef}
               label={t("roomMap:dock.room")}
               icon={<IconRoom />}
               open={roomOpen}
-              lit={confirmReset}
               controls={roomOpen ? roomId : undefined}
               testId="dock-room"
               onReach={() => void loadRoomPanel()}
@@ -308,37 +333,41 @@ export function RoomDock(props: RoomDockProps) {
               {announcement}
             </span>
 
-            <ObjectsPopover
-              open={objectsOpen}
-              onClose={() => setObjectsOpen(false)}
-              anchorRef={objectsRef}
-              id={objectsId}
-              config={config}
-              zones={zones}
-              selectedId={selectedId}
-              activeHueZoneId={activeHueZoneId}
-              onSelect={(objectId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelect(objectId);
-                  },
-                  // The object shows over any zone, so dropping the zone changes nothing on screen either.
-                  objectId === selectedId,
-                )
-              }
-              onSelectZone={(zoneId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelectZone(zoneId);
-                  },
-                  zoneId === activeHueZoneId && selectedId === null,
-                )
-              }
-            />
+            {objectsWanted && (
+              <Suspense fallback={null}>
+                <ObjectsPopover
+                  open={objectsOpen}
+                  onClose={() => setObjectsOpen(false)}
+                  anchorRef={objectsRef}
+                  id={objectsId}
+                  config={config}
+                  zones={zones}
+                  selectedId={selectedId}
+                  activeHueZoneId={activeHueZoneId}
+                  onSelect={(objectId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelect(objectId);
+                      },
+                      // The object shows over any zone, so dropping the zone changes nothing on screen either.
+                      objectId === selectedId,
+                    )
+                  }
+                  onSelectZone={(zoneId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelectZone(zoneId);
+                      },
+                      zoneId === activeHueZoneId && selectedId === null,
+                    )
+                  }
+                />
+              </Suspense>
+            )}
             {roomWanted && (
               <Suspense fallback={null}>
                 <RoomPanel
@@ -346,10 +375,13 @@ export function RoomDock(props: RoomDockProps) {
                   onClose={() => setRoomOpen(false)}
                   anchorRef={roomRef}
                   id={roomId}
-                  settings={props.room}
-                  onReset={() => {
-                    setRoomOpen(false);
-                    setConfirmReset(true);
+                  settings={{
+                    ...props.room,
+                    onCopy: () => {
+                      props.room.onCopy();
+                      // The panel goes with the press; the keys are the new room's.
+                      onFocusEditor();
+                    },
                   }}
                   onTemplates={
                     props.templates &&
@@ -369,22 +401,6 @@ export function RoomDock(props: RoomDockProps) {
                 />
               </Suspense>
             )}
-            <ConfirmPopover
-              open={confirmReset}
-              anchorRef={roomRef}
-              label={t("roomMap:settings.resetMap")}
-              text={t("roomMap:settings.resetMapHint")}
-              confirmLabel={t("roomMap:settings.resetConfirm")}
-              cancelLabel={t("roomMap:settings.resetCancel")}
-              danger
-              testId="room-reset-confirm"
-              confirmTestId="room-reset-confirm-yes"
-              onConfirm={() => {
-                setConfirmReset(false);
-                props.onReset();
-              }}
-              onCancel={() => setConfirmReset(false)}
-            />
             {props.templates && templatesWanted && (
               <Suspense fallback={null}>
                 <TemplatesPopover
@@ -393,15 +409,10 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={templatesAnchor}
                   id={templatesId}
                   onPreview={props.templates.onPreview}
-                  onApply={(template, name) => {
+                  full={props.templates.full}
+                  onApply={(template) => {
                     setTemplatesOpen(false);
                     props.templates?.onApply(template);
-                    const said = t("roomMap:templates.applied", { name });
-                    announcing.current = said;
-                    setAnnouncement(said);
-                    setTimeout(() => {
-                      if (announcing.current === said) announcing.current = null;
-                    }, 0);
                     onFocusEditor();
                   }}
                 />
@@ -413,6 +424,9 @@ export function RoomDock(props: RoomDockProps) {
         {target.kind === "empty" ? (
           <DockPalette
             screen={add.screen}
+            config={config}
+            onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
+            onAddPicture={(picture, event) => fromDock(event, () => add.onAddPicture(picture))}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
@@ -430,6 +444,7 @@ export function RoomDock(props: RoomDockProps) {
               <>
                 <CardBar card={card} onClose={close} />
                 <Beside card={card} />
+                <Arrival onArrive={landLate} />
               </>
             )}
           </DockCard>
@@ -439,12 +454,17 @@ export function RoomDock(props: RoomDockProps) {
   );
 }
 
+function Arrival({ onArrive }: { onArrive: () => void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the card's arrival is the trigger
+  useLayoutEffect(onArrive, []);
+  return null;
+}
+
 function RailButton({
   ref,
   label,
   icon,
   open,
-  lit = open,
   controls,
   testId,
   onReach,
@@ -454,8 +474,6 @@ function RailButton({
   label: string;
   icon: ReactNode;
   open: boolean;
-  /** Marked while something it opened still asks. */
-  lit?: boolean;
   controls?: string;
   testId: string;
   /** Pointed at or focused, before any press. */
@@ -466,7 +484,7 @@ function RailButton({
     <button
       ref={ref}
       type="button"
-      className={cx(styles.railButton, (open || lit) && styles.railOpen)}
+      className={cx(styles.railButton, open && styles.railOpen)}
       aria-label={label}
       title={label}
       aria-expanded={open}

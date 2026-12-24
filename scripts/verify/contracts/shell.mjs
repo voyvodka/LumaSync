@@ -280,7 +280,7 @@ check(
 // Several writers share these keys; a save replaces the whole key and reverts what another writer
 // stored between its read and its write. `shellStore.update` re-reads under the store's revision.
 // Syntactic: a save handed a variable rather than an object literal is not seen.
-const SHARED_KEYS = /\b(roomMap|roomLayouts|hueBridgeSyncedPositions)\b/;
+const SHARED_KEYS = /\b(roomMap|roomLayouts|hueBridgeSyncedPositions|ledStrips)\b/;
 function saveCallArguments(text) {
   const args = [];
   for (const m of text.matchAll(/\b(?:shellStore\.save|saveShellState)\s*\(/g)) {
@@ -302,8 +302,8 @@ const wholeKeySavers = walkSourceFiles(resolve(ROOT, "src"), /\.tsx?$/)
   .map((file) => relative(ROOT, file));
 check(
   wholeKeySavers.length === 0,
-  "roomMap and hueBridgeSyncedPositions are written only through shellStore.update",
-  `a whole-key save of roomMap or hueBridgeSyncedPositions in: ${wholeKeySavers.join(", ")}`
+  "roomMap, roomLayouts, hueBridgeSyncedPositions and ledStrips are written only through shellStore.update",
+  `a whole-key save of roomMap, roomLayouts, hueBridgeSyncedPositions or ledStrips in: ${wholeKeySavers.join(", ")}`
 );
 
 for (const field of REQUIRED_V16_STATE_FIELDS) {

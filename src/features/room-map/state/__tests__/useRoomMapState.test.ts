@@ -5,6 +5,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
+import { applyRoomTemplate } from "../../model/roomTemplate";
 import { isCubeZone } from "../../model/zoneCube";
 import { GESTURE_COALESCE_MS } from "../roomMapReducer";
 import { useRoomMapState } from "../useRoomMapState";
@@ -74,6 +75,17 @@ describe("useRoomMapState — load", () => {
     expect(mockSave).not.toHaveBeenCalled();
   });
 
+  // The builds that stored one background copied it under its own name.
+  it.each([
+    ["C:\\Users\\Deniz\\AppData\\Roaming\\com.lumasync.app\\room-map-backgrounds\\Ground floor.png"],
+    ["/Users/deniz/Library/Application Support/com.lumasync.app/room-map-backgrounds/Ground floor.png"],
+  ])("names the layer made of an old single background after its file: %s", async (backgroundImagePath) => {
+    mockLoad.mockResolvedValue({ roomMap: { ...makePersistedConfig(), backgroundImagePath } } as ShellState);
+    const { result } = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.config.imageLayers).toEqual([expect.objectContaining({ path: backgroundImagePath, label: "Ground floor" })]);
+  });
+
   it("logs and reports a failed load, and reads the map again on a reload", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     mockLoad.mockRejectedValueOnce(new Error("store unavailable"));
@@ -90,6 +102,26 @@ describe("useRoomMapState — load", () => {
     act(() => result.current.reload());
     await waitFor(() => expect(result.current.config.dimensions.widthMeters).toBe(7));
     expect(result.current.loadFailed).toBe(false);
+  });
+
+  // The bridge names its lights whether or not the map could be read: the empty stand-in went to the
+  // file with them, over the user's room.
+  it("writes nothing over a room it could not read, and saves again once it has", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockLoad.mockRejectedValueOnce(new Error("store unavailable"));
+    const { result, unmount } = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(result.current.loadFailed).toBe(true));
+    const lights = [{ channelIndex: 1, x: 0, y: 0, z: 0 }];
+    act(() => result.current.adopt({ hueChannels: lights }));
+    await act(async () => {});
+    mockLoad.mockResolvedValueOnce({ roomMap: { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 7, depthMeters: 4, heightMeters: 2.6 } } });
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.config.dimensions.widthMeters).toBe(7));
+    expect(roomMapSaves()).toHaveLength(0);
+    act(() => result.current.adopt({ hueChannels: lights }));
+    await waitFor(() => expect(roomMapSaves()).toHaveLength(1));
+    unmount();
+    consoleError.mockRestore();
   });
 });
 
@@ -150,12 +182,12 @@ describe("useRoomMapState — saving", () => {
     );
   });
 
-  it("reset restores DEFAULT_ROOM_MAP, dropping the TV rather than merging over it", async () => {
+  it("replace puts another map in its place, dropping the TV rather than merging over it", async () => {
     mockLoad.mockResolvedValue({ roomMap: makePersistedConfig() } as ShellState);
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.reset());
+    act(() => result.current.replace(DEFAULT_ROOM_MAP));
 
     expect(result.current.config).toEqual(DEFAULT_ROOM_MAP);
     await waitFor(() =>
@@ -187,7 +219,7 @@ describe("useRoomMapState — saving", () => {
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.reset());
+    act(() => result.current.replace(DEFAULT_ROOM_MAP));
     await waitFor(() => expect(result.current.error).toContain("disk full"));
 
     act(() => result.current.retrySave());
@@ -283,9 +315,7 @@ describe("useRoomMapState — a gesture is one undo step and one save", () => {
   });
 });
 
-describe("useRoomMapState — reset", () => {
-  // Reset used to write DEFAULT_ROOM_MAP over everything, taking the bridge's
-  // channels and zones and the strips Devices had linked to a port with it.
+describe("useRoomMapState — a blank room in this one's place", () => {
   it("clears what the user placed and keeps what the bridge and Devices own", async () => {
     const persisted: RoomMapConfig = {
       ...makePersistedConfig(),
@@ -314,7 +344,7 @@ describe("useRoomMapState — reset", () => {
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await act(async () => result.current.reset());
+    await act(async () => result.current.replace(applyRoomTemplate(result.current.config, DEFAULT_ROOM_MAP)));
 
     const config = result.current.config;
     expect(config.tvAnchor).toBeUndefined();

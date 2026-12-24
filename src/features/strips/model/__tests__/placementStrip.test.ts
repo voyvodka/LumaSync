@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
+
+import { placementLayout, placementStrip } from "../placementStrip";
+
+const LAYOUT = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 } satisfies LedCalibrationConfig;
+const saved = (id: string, portName: string, layout: unknown = LAYOUT) => ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }) as LedStrip;
+const placed = (stripId: string, portName?: string): UsbStripPlacement => ({ stripId, startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 12, ...(portName ? { portName } : {}) });
+
+describe("placementStrip", () => {
+  const strips = [saved("a", "COM3"), saved("b", "COM4")];
+
+  // The ids can be equal and name two different strips: a connect moves a strip to another port.
+  it("finds the strip a placement draws by its port, not its id", () => {
+    expect(placementStrip(placed("a", "COM4"), strips)?.id).toBe("b");
+    expect(placementStrip(placed("a"), strips)).toBeUndefined();
+    expect(placementStrip(placed("a", "COM9"), strips)).toBeUndefined();
+  });
+});
+
+describe("placementLayout", () => {
+  const own = placed("a", "COM3");
+
+  it("is LED Setup's for the strip on the port, and none before there is one", () => {
+    expect(placementLayout(own, [own], [saved("a", "COM3")])).toMatchObject({ counts: LAYOUT.counts, startAnchor: "top-start", direction: "cw" });
+    expect(placementLayout(own, [own], [saved("a", "COM3", null)])).toBeUndefined();
+    expect(placementLayout(own, [own], [])).toBeUndefined();
+  });
+
+  it("says nothing of two placements on one port: which part is where is not known", () => {
+    expect(placementLayout(own, [own, placed("b", "COM3")], [saved("a", "COM3")])).toBeUndefined();
+    expect(placementLayout(own, [own, placed("b", "COM4")], [saved("a", "COM3")])).toBeDefined();
+  });
+
+  it("reads a layout with no LEDs, or with more than a strip can hold, as none", () => {
+    expect(placementLayout(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 0, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
+    expect(placementLayout(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 1e6, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
+    expect(placementLayout(own, [own], [saved("a", "COM3", "broken")])).toBeUndefined();
+  });
+});

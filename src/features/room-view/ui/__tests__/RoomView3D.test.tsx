@@ -4,16 +4,17 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
-import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
+import { type Camera, InstancedMesh, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { landCarried } from "@/features/room-map/model/carryLanding";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
-import { hueChannelObjectId } from "@/features/room-map/model/objectId";
+import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
 import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
@@ -113,6 +114,12 @@ vi.mock("../scene/bloom", () => ({
     dispose: () => {},
   }),
 }));
+
+const accents = vi.hoisted(() => ({ read: 0 }));
+vi.mock("../scene/accents", async (importOriginal) => {
+  accents.read++;
+  return importOriginal<typeof import("../scene/accents")>();
+});
 
 const keys = vi.hoisted(() => ({ mac: false }));
 vi.mock("@/features/room-map/ui/keyCaps", () => ({
@@ -523,6 +530,47 @@ describe("RoomView3D", () => {
       __closeParkedRoomViewForTests();
       await rest();
       expect(builds.count).toBe(0);
+    });
+  });
+
+  describe("the models few rooms have", () => {
+    const tv = { x: 1, y: 0.05, width: 1.2, height: 0.08 };
+    const plain: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: tv };
+    const framed: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: { ...tv, screenStyle: "frame" } };
+    const settle = () =>
+      act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+
+    // First in the file to ask for them, or a module already read would hide a stray `import()`.
+    it("are never read for a room without one", async () => {
+      const { rerender } = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      rerender(<RoomView3D config={{ ...plain, tvAnchor: { ...tv, width: 1.4 } }} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(accents.read).toBe(0);
+    });
+
+    it("are read before a room with one is first built, and the old room stays up while an edit waits for them", async () => {
+      builds.count = 0;
+      const { unmount } = render(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(0);
+      await settle();
+      expect(accents.read).toBe(1);
+      expect(builds.count).toBe(1);
+      expect(builds.last).toBe(framed);
+      unmount();
+      __closeParkedRoomViewForTests();
+
+      builds.count = 0;
+      const second = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(builds.count).toBe(1);
+      second.rerender(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.last).toBe(plain);
+      await settle();
+      expect(builds.last).toBe(framed);
     });
   });
 
@@ -1040,6 +1088,91 @@ describe("RoomView3D", () => {
     });
   });
 
+  describe("the strip behind the screen", () => {
+    const config = {
+      ...DEFAULT_ROOM_MAP,
+      tvAnchor: { x: 1.5, y: 0, width: 1.4, height: 0.1 },
+      usbStrips: [{ stripId: "s", portName: "COM3", startX: 1.5, startY: 0.05, endX: 2.9, endY: 0.05, ledCount: 12 }],
+    };
+    const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal" as const, visualPreset: "subtle" as const, startAnchor: "top-start" as const, direction: "cw" as const, totalLeds: 12 };
+    const saved = (): LedStrip[] => [{ id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }];
+    const view = (selectedId: string | null, strips: readonly LedStrip[]) => <RoomView3D config={config} strips={strips} label="Room" selectedId={selectedId} onFail={() => {}} />;
+    const pass = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    /** How far the strip shows through the screen; null while it does not. */
+    const through = () => {
+      let share: number | null = null;
+      builds.scene!.traverseVisible((o) => {
+        if (o instanceof InstancedMesh && o.userData.overlay) share = (o.material as Material).opacity;
+        else if (o instanceof Mesh && o.userData.overlay && (o.material as Material).customProgramCacheKey().startsWith("lm-led")) share = (o.material as Material).opacity;
+      });
+      return share;
+    };
+    beforeEach(() => void sized());
+    afterEach(() => void delete document.documentElement.dataset.reducedMotion);
+
+    it("comes through the screen in a moment once it is selected, and then draws nothing more", async () => {
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      expect(through()).toBeNull();
+      rerender(view("usb-s", strips));
+      expect(through()).toBe(0);
+      await pass(60);
+      expect(through()).toBeGreaterThan(0);
+      expect(through()).toBeLessThan(1);
+      await pass(1500);
+      expect(through()).toBe(1);
+      const { render: draw } = gl.renderers[gl.renderers.length - 1]!;
+      const drawn = draw.mock.calls.length;
+      await pass(3000);
+      expect(draw.mock.calls.length).toBe(drawn);
+      rerender(view(null, strips));
+      expect(through()).toBeNull();
+      unmount();
+    });
+
+    // Adopted, the view is told its selection twice, and the second ended the fade before its first step.
+    it("comes through a room kept from before too, picked while another face was on", async () => {
+      const strips = saved();
+      const first = render(view(null, strips));
+      await pass(1500);
+      const count = builds.count;
+      first.unmount();
+      const { unmount } = render(view("usb-s", strips));
+      await pass(500);
+      expect(builds.count).toBe(count);
+      expect(through()).toBe(1);
+      unmount();
+    });
+
+    it("is there at once under reduced motion", async () => {
+      document.documentElement.dataset.reducedMotion = "";
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      rerender(view("usb-s", strips));
+      expect(through()).toBe(1);
+      unmount();
+    });
+
+    it("is built again when LED Setup saves another layout, and not for the same strips", async () => {
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      const count = builds.count;
+      rerender(view(null, strips));
+      await pass(500);
+      expect(builds.count).toBe(count);
+      rerender(view(null, saved()));
+      await pass(500);
+      expect(builds.count).toBe(count + 1);
+      unmount();
+    });
+  });
+
   it("frames the next light from the room's view after a click, and forgets it only when the room is turned", async () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
@@ -1501,6 +1634,16 @@ describe("RoomView3D", () => {
       expect(onMovePiece.mock.calls[0]![1]).toBeLessThan(2.24);
     });
 
+    it("turns the carried piece by 15° with R and by 90° with ⇧R, as they turn a piece at rest", async () => {
+      const { onMovePiece, at, press } = await open();
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "R", shiftKey: true }));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(105);
+    });
+
     /** What the merged meshes hold, a lifted piece's points folded away. */
     const drawnPoints = () => {
       const points: number[] = [];
@@ -1723,6 +1866,64 @@ describe("RoomView3D", () => {
       for (const up of [40, 400, 2000]) canvas.dispatchEvent(new PointerEvent("pointermove", { ...at(1.6, 1.3), clientX, clientY: clientY - up, shiftKey: true }));
       expect(ghost.position.y).toBeLessThanOrEqual(2.5);
       expect(ghost.position.y).toBeGreaterThan(2);
+    });
+
+    it("holds a carried speaker at the height it will stand at, on the desk and off it again", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 3, y: 2.5, width: 0.17, height: 0.2 };
+      const room: RoomMapConfig = { ...config, hueChannels: [], furniture: [desk, speaker] };
+      render(<RoomView3D config={room} label="Room" selectedId={furnitureObjectId("sp")} onPick={() => {}} onMovePiece={() => true} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const scene = builds.scene!;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const lines = scene.getObjectsByProperty("type", "LineSegments").length;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 0, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true, altKey: true };
+      };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", at(3.085, 2.6)));
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(1.6, 1.3)));
+      const ghost = scene.getObjectsByProperty("type", "LineSegments")[lines]!;
+      const held = () => scene.children[scene.children.length - 1]!.children[0]!.position.y;
+      expect(ghost.position.y).toBeCloseTo(0.755 + 0.135);
+      expect(held()).toBeCloseTo(0.755);
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(3, 2.5)));
+      expect(ghost.position.y).toBeCloseTo(0.135);
+      expect(held()).toBeCloseTo(0);
+    });
+
+    it("slides a carried picture along the walls and turns it onto the next one", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number, turn: number) => boolean>(() => true);
+      const structures = [{ id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="picture-p" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      act(() => {
+        canvas.dispatchEvent(new PointerEvent("pointerdown", at(2, 0.014)));
+        canvas.dispatchEvent(new PointerEvent("pointermove", at(0.3, 2)));
+        canvas.dispatchEvent(new PointerEvent("pointerup", at(0.3, 2)));
+      });
+      const [id, x, z, turn] = moved.mock.calls[0]!;
+      expect(id).toBe("picture-p");
+      expect(x).toBeCloseTo(-2.75, 1);
+      expect(z).toBeCloseTo(2 - 1.75, 1);
+      // From facing down the plan to facing right.
+      expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
     });
   });
 });

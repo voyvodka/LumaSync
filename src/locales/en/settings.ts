@@ -57,13 +57,13 @@ export default {
   },
   about: {
     tagline: "Screen-synced ambient lighting",
-    local: "Your screen is processed on this computer and never uploaded. LumaSync goes online only for updates and to find a Hue Bridge.",
+    local: "Your screen is processed on this computer and never uploaded. LumaSync goes online only for updates and to find a Hue Bridge. It is not made or approved by Signify, the maker of Philips Hue.",
     copyVersion: "Copy version",
     copied: "Copied",
     site: "Website",
     source: "Source",
     notes: "Release notes",
-    license: "MIT licence",
+    license: "GPL-3.0 licence",
   },
   nav: {
     switchToCompact: "Compact window",

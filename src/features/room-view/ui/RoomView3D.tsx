@@ -4,6 +4,8 @@ import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
+import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
+import { picturesUpTo } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
@@ -37,13 +39,15 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
+import { needsAccents } from "../model/accentNeed";
 import { pressStartsCarry } from "../model/carryIntent";
-import { lightPickHalf, pickObject } from "../model/picking";
-import type { FurnitureModel } from "../model/furnitureModel";
+import { lightPickHalf, type PickKind, pickObject } from "../model/picking";
+import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
 import { pieceNudge } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../model/roomSpace";
 import { planMorph } from "../model/templateMorph";
@@ -54,6 +58,7 @@ import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
 import { buildRoomScene, disposeScene, type RoomScene } from "./roomScene";
+import type * as Accents from "./scene/accents";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { finishMaterial } from "./scene/finishes";
 import { furnitureParts } from "./scene/furniture";
@@ -77,6 +82,25 @@ const LEAN: typeof FULL = { bloom: false, shadows: false, lambert: true, sharpes
 // Decided once, by how long frames took while something moved, and kept while the app runs: judged
 // again on the lighter drawing, the two would swap back and forth.
 let lean = false;
+
+/** What a height stick stands beside. */
+const STICKS: ReadonlySet<PickKind> = new Set<PickKind>(["light", "tv", "picture"]);
+
+/** The models few rooms have, once a room has asked for them; null where they could not be fetched. */
+let accents: typeof Accents | null | undefined;
+let fetching: Promise<void> | null = null;
+const fetchAccents = () => {
+  fetching ??= import("./scene/accents").then(
+    (module) => {
+      accents = module;
+    },
+    (error: unknown) => {
+      accents = null;
+      console.warn("[LumaSync] room 3D: some models could not be read, the room is drawn without them", error);
+    },
+  );
+  return fetching;
+};
 
 /** How long a lost context may take to come back, as it does after a sleep, before the view gives up. */
 const LOST_WAIT_MS = 1500;
@@ -110,9 +134,15 @@ export interface RoomDropTarget {
   azimuth(): number;
 }
 
+/** What the room is drawn by beside its map. */
+interface DrawnBy {
+  lampFamilies: ReadonlyMap<number, LampFamily>;
+  strips: readonly LedStrip[];
+}
+
 interface RoomView extends RoomDropTarget {
   /** `morph`: the room becomes this one piece by piece, as a template does, instead of at once. */
-  show(config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morph?: boolean): void;
+  show(config: RoomMapConfig, by: DrawnBy, morph?: boolean): void;
   select(objectId: string | null): void;
   zones(marks: ZoneMarks | null): void;
   /** Called once the room that answers a landing has been handed over: one that changed nothing puts
@@ -168,6 +198,8 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A selected strip coming through the screen. */
+const THROUGH_MS = 120;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const DOLLY_MS = 760;
 const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
@@ -346,7 +378,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     /** Where a light or the screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
       if (objectId === null || carry || !room || !builtConfig) return null;
-      const item = room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv"));
+      const item = room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind));
       const stage = { width: host.clientWidth, height: host.clientHeight };
       return item ? standingSpot(item, camera, stage, builtConfig.dimensions.heightMeters, nudged?.id === objectId ? nudged : undefined) : null;
     };
@@ -386,6 +418,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
     let stopThrowEase = () => {};
+    let stopThrough = () => {};
     const easeThrows = () => {
       stopThrowEase();
       const from = editing;
@@ -496,7 +529,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     const focusOn = (objectId: string | null, previous: string | null) => {
       if (!room || objectId === previous) return;
-      const item = objectId ? room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv")) : undefined;
+      const item = objectId ? room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind)) : undefined;
       if (!item) {
         // A piece picked to be carried leaves the camera where it is, unless the dock hides it; only a
         // cleared pick goes back.
@@ -624,10 +657,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!c.lifted) return;
       c.lifted.moveTo(c.ghost.position.x, c.ghost.position.z);
       c.lifted.turnTo((c.turn * Math.PI) / 180);
-      if (c.rises) c.lifted.reshape(1, 1, 0, c.rise + c.seat);
+      if (c.rises || c.kind === "furniture") c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
-    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧ the other way);
+    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
     // the TV and the lights keep the axes they have.
     const turnCarry = (by: number, free: boolean) => {
       if (!carry || carry.kind !== "furniture") return;
@@ -659,7 +692,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         event.preventDefault();
         event.stopPropagation();
         if (turns) {
-          turnCarry(event.shiftKey ? -15 : 15, event.altKey);
+          turnCarry(event.shiftKey ? 90 : 15, event.altKey);
           return;
         }
         // Put down where it was picked up: nothing is written.
@@ -892,7 +925,24 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (result.snapY !== null && c.kind !== "tv") c.ghost.position.z += result.snapY - dragged.y;
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
+    // A picture stays on a wall, the nearest to where the pointer has it.
+    const hang = (c: NonNullable<typeof carry>) => {
+      const cfg = builtConfig;
+      const { x, z } = c.ghost.position;
+      const on = cfg && anchorWallItem({ x: x + cfg.dimensions.widthMeters / 2, y: z + cfg.dimensions.depthMeters / 2, width: c.foot.w }, cfg);
+      if (!cfg || !on) return;
+      const angle = wallFacing(on);
+      const off = on.at + (on.inward * c.foot.d) / 2;
+      c.ghost.position.x = (on.alongX ? on.centre : off) - cfg.dimensions.widthMeters / 2;
+      c.ghost.position.z = (on.alongX ? off : on.centre) - cfg.dimensions.depthMeters / 2;
+      c.ghost.rotation.y = -angle;
+      c.turn = ((angle - c.angle) * 180) / Math.PI;
+    };
     const placeCarry = (c: NonNullable<typeof carry>, free: boolean) => {
+      if (c.kind === "picture") {
+        hang(c);
+        return;
+      }
       c.snapped = snapCarry(c, free);
       showCarry(c);
     };
@@ -906,6 +956,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const seatCarry = (c: NonNullable<typeof carry>): number | null => {
       const cfg = builtConfig;
       const ref = parseObjectId(c.id);
+      if (cfg && ref?.kind === "furniture") standCarried(cfg, c, ref.furnitureId);
       const channel = cfg && ref?.kind === "hue" ? cfg.hueChannels.find((ch) => ch.channelIndex === ref.channelIndex) : undefined;
       if (!cfg || !channel || c.storedY === null) return null;
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
@@ -921,6 +972,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       const landing = height + c.rise;
       return under && landing - under.top <= SITTING_METRES && landing >= under.top - 0.01 ? landing : null;
     };
+    // A speaker or a computer is held at the height it would be put down at.
+    const standCarried = (cfg: RoomMapConfig, c: NonNullable<typeof carry>, id: string) => {
+      const item = cfg.furniture.find((f) => f.id === id);
+      const { widthMeters: w, depthMeters: d } = cfg.dimensions;
+      const over = item && { ...item, x: c.ghost.position.x + (w - item.width) / 2, y: c.ghost.position.z + (d - item.height) / 2 };
+      const model = over && classifyFurniture({ ...cfg, furniture: cfg.furniture.map((f) => (f === item ? over : f)) }).get(id);
+      if (!model || !("base" in model)) return;
+      c.seat = model.base + c.halfY - c.fromY;
+      standAt(c);
+    };
     const standAt = (c: NonNullable<typeof carry>) => {
       const y = c.fromY + c.rise + c.seat;
       c.ghost.position.y = Math.max(y, 0.025);
@@ -935,7 +996,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       // Measured from where the ghost stands, seat included, so a light lifted off a desk still stops at the ceiling.
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
-      const ceiling = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
       // A ceiling light's lit part is built at the ceiling, whatever its height says.
       const y = Math.min(Math.max(onUpright.y - c.grip, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
       c.rise = y - base;
@@ -947,8 +1009,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const lift = (c: NonNullable<typeof carry>) => {
       c.tried = true;
       if (!room) return;
-      // A locked screen is not put down with its desk, so it does not leave with it either.
-      c.lifted = room.lift(c.id, !builtConfig?.tvAnchor?.locked);
+      c.lifted = room.lift(c.id);
       // The mark stays where the piece was built; the frame marks it while it is carried.
       if (c.lifted) room.select(null);
     };
@@ -1066,7 +1127,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     observer.observe(host);
 
     let shownConfig: RoomMapConfig | null = null;
-    let shownFamilies: ReadonlyMap<number, LampFamily> | null = null;
+    let shownBy: DrawnBy | null = null;
     let builtConfig: RoomMapConfig | null = null;
     let builtAt = 0;
     // A piece slid in place while the room it was built in waits to be built again.
@@ -1105,21 +1166,28 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // Off `show`'s own guard, so a failed deferred build is reported as an immediate one is.
     const buildShown = () => {
       try {
-        if (shownConfig && shownFamilies) build(shownConfig, shownFamilies);
+        if (shownConfig && shownBy) build(shownConfig, shownBy);
       } catch (error) {
         handlers.fail(error);
       }
     };
-    const show = (config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morphing = false) => {
+    const show = (config: RoomMapConfig, by: DrawnBy, morphing = false) => {
       if (closed) return;
       // Adopted across a face switch, or an applied preview's copy: rebuilding would cut its morph short.
-      if (shownConfig && sameRoom(config, shownConfig) && lampFamilies === shownFamilies) return;
+      const sameBy = by.lampFamilies === shownBy?.lampFamilies && by.strips === shownBy.strips;
+      if (shownConfig && sameRoom(config, shownConfig) && sameBy) return;
       undoLanding = null;
-      const sameFamilies = lampFamilies === shownFamilies;
       shownConfig = config;
-      shownFamilies = lampFamilies;
+      shownBy = by;
       if (morphing) morphNext = true;
-      if (room && builtConfig && sameFamilies && !carry && !morphNext) {
+      if (accents === undefined && needsAccents(config)) {
+        // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
+        void fetchAccents().then(() => {
+          if (!closed && shownConfig !== builtConfig) buildShown();
+        });
+        return;
+      }
+      if (room && builtConfig && sameBy && !carry && !morphNext) {
         const nudge = pieceNudge(builtConfig, config);
         // A gliding piece is already lifted out; lifting it again would copy its emptied spans.
         if (nudge) endMorph();
@@ -1139,9 +1207,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           return;
         }
       }
-      build(config, lampFamilies);
+      build(config, by);
     };
-    const build = (config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>) => {
+    const build = (config: RoomMapConfig, by: DrawnBy) => {
       if (settle !== null) clearTimeout(settle);
       settle = null;
       const slid = nudged;
@@ -1173,7 +1241,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         replaced.push(room.scene);
       }
       lent = false;
-      room = buildRoomScene(config, { shadows, lambert, lampFamilies });
+      room = buildRoomScene(config, { shadows, lambert, ...by, accents: accents ?? undefined });
       room.setThrows(editing);
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
@@ -1287,12 +1355,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (stopSettle) clearDrop();
       const { piece, model } = ghost;
       const dims = shownConfig.dimensions;
-      const key = `${model ? piece.type : "screen"}:${piece.width}:${piece.height}`;
+      if (model && "base" in model && accents === undefined) void fetchAccents();
+      const key = `${model?.kind ?? "screen"}:${accents ? 1 : 0}:${piece.width}:${piece.height}`;
       if (dropGhost?.key !== key || dropGhost.group.parent !== room.scene) {
         clearDrop();
         const tall = piece.width * 0.5625;
         const parts = model
-          ? furnitureParts({ ...piece, x: 0, y: 0 }, model)
+          ? furnitureParts({ ...piece, x: 0, y: 0 }, model, accents ?? undefined)
           : [block(piece.width, tall, 0.04, 0, dims.heightMeters * 0.4 - tall / 2, 0, PALETTE.bezel, 0.005)];
         const group = new Group();
         const mesh = mergeParts(parts, dropMaterial);
@@ -1446,6 +1515,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const mine = nudged && nudged.id === objectId ? nudged : null;
         room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0);
         if (room?.select(objectId) || nudged) request();
+        // Told the same again, as an adopted view is, it goes on coming in.
+        if (objectId !== previous) stopThrough();
+        if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
+          stopThrough = play(THROUGH_MS, (t) => {
+            room?.showThrough(t);
+            request();
+          });
+        }
         if (ready) focusOn(objectId, previous);
       },
       zones(marks) {
@@ -1458,9 +1535,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         undo?.();
         if (undo) request();
       },
-      show(config, lampFamilies, morphing) {
+      show(config, by, morphing) {
         try {
-          show(config, lampFamilies, morphing);
+          show(config, by, morphing);
         } catch (error) {
           handlers.fail(error);
         }
@@ -1504,6 +1581,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
 }
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_STRIPS: readonly LedStrip[] = [];
 
 /** `raised`: ⇧ took the piece up or down by `rise` metres, its centre then `centreY` high. */
 export type MovePiece = (
@@ -1590,6 +1668,8 @@ export function parkedViewReady(): boolean {
 
 export function __closeParkedRoomViewForTests(): void {
   lean = false;
+  accents = undefined;
+  fetching = null;
   if (!parked) return;
   clearTimeout(parked.timer);
   parked.view.close();
@@ -1614,6 +1694,8 @@ export interface RoomView3DProps {
   config: RoomMapConfig;
   /** Each Hue channel's fixture, by channel index; absent ones draw as bulbs. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** The saved strips: LED Setup's layout gives the one behind the screen its shape. */
+  strips?: readonly LedStrip[];
   label: string;
   /** The room map's selection, marked in the room. */
   selectedId?: string | null;
@@ -1653,7 +1735,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -1742,7 +1824,7 @@ export default function RoomView3D(props: RoomView3DProps) {
       dress(view);
       const next = latest.current;
       view.setInsets(next.bottomInset ?? 0, next.topInset ?? 0);
-      view.show(next.config, next.lampFamilies ?? NO_FAMILIES);
+      view.show(next.config, { lampFamilies: next.lampFamilies ?? NO_FAMILIES, strips: next.strips ?? NO_STRIPS });
       if (next.dropRef) next.dropRef.current = view;
     };
     return () => {
@@ -1767,8 +1849,8 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     const morphing = morphKey !== shownMorph.current;
     shownMorph.current = morphKey;
-    viewRef.current?.show(config, lampFamilies, morphing);
-  }, [config, lampFamilies, morphKey]);
+    viewRef.current?.show(config, { lampFamilies, strips }, morphing);
+  }, [config, lampFamilies, strips, morphKey]);
 
   // After `show`: the map may clamp a landing back to where the piece stood, or refuse it, and then no
   // new room comes to draw it there.

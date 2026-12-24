@@ -125,6 +125,24 @@ export function paletteColour(palette: readonly number[] | undefined, i: number)
   return palette && palette.length > 0 ? palette[i % palette.length] : undefined;
 }
 
+/** How far the screen's picture is a film's, 0 to 1. Only Ambilight holds the lamps far under the
+ *  strips: the picture is then the film they follow. */
+export function filmShare({ level, strip }: Pick<MoodLevels, "level" | "strip">): number {
+  return strip > 0 ? Math.min(Math.max((1 - level / strip) * 1.25, 0), 1) : 0;
+}
+
+/** A likeness of the top of the film the 3D room draws (`lmPicture` in `scene/screen.ts`), left to right,
+ *  for a drawing that has no shader; the two are matched by eye. */
+const FILM_ROW = [0x7c6cf5, 0x8f74f2, 0xb07fe8, 0xe79ac0, 0xffb98a, 0xf09fb8, 0xa98af0];
+const UNLIT_ROW = [0x4b4b53];
+
+/** The colours of the strip behind the screen along its top, left to right. */
+export function stripStops(mood: Pick<RoomMood, "level" | "strip" | "lamp" | "palette">): readonly number[] {
+  if (mood.strip <= 0) return UNLIT_ROW;
+  if (mood.palette && mood.palette.length > 0) return mood.palette;
+  return filmShare(mood) > 0.5 ? FILM_ROW : [mood.lamp];
+}
+
 export function hexCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, "0")}`;
 }

@@ -312,7 +312,7 @@ describe("DevicesPage — Hue page states", () => {
     await waitFor(() => {
       expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.pairingLinkButton");
     });
-    const live = screen.getByText("hue:pair.linkButtonHint").closest("[aria-live]");
+    const live = screen.getByText("hue:pair.linkButtonHint hue:pair.safetyNote").closest("[aria-live]");
     expect(live).toHaveAttribute("aria-live", "polite");
     expect(screen.queryByText("hue:state.authError")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "hue:page.cancel" })).toBeInTheDocument();

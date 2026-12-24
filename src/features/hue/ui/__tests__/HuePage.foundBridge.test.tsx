@@ -37,6 +37,46 @@ describe("HuePage — a found bridge", () => {
     expect(pair).toHaveBeenCalledExactlyOnceWith("bridge-2");
   });
 
+  // The Hue developer terms ask for both in writing before the lights are used.
+  it("says whose app this is and what fast light can do, before pairing and while it waits for the button", () => {
+    const { unmount } = renderPage(hueState({ ...noBridge, bridges: [office] }), { foundBridge: office });
+    expect(screen.getByTestId("hue-pair-prompt")).toHaveTextContent("hue:pair.safetyNote");
+    unmount();
+
+    const waiting = {
+      selectedBridgeId: office.id,
+      selectedBridge: office,
+      credentials: null,
+      credentialState: "unknown" as const,
+    };
+    const { unmount: unmountUnpaired } = renderPage(hueState({ bridges: [office], ...waiting }));
+    expect(screen.getByTestId("hue-pair-prompt")).toHaveTextContent("hue:pair.safetyNote");
+    unmountUnpaired();
+
+    renderPage(
+      hueState({
+        bridges: [office],
+        ...waiting,
+        isPairing: true,
+        status: { code: "HUE_PAIRING_PENDING_LINK_BUTTON", message: "", details: null },
+      }),
+    );
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.pairingLinkButton");
+    expect(screen.getByTestId("hue-bridge-row")).toHaveTextContent("hue:pair.safetyNote");
+  });
+
+  it("says it once above the list when several bridges can be paired from there", () => {
+    const { unmount } = renderPage(hueState({ ...noBridge, bridges: [bridge, office] }));
+    expect(screen.getAllByTestId("hue-found-bridge")).toHaveLength(2);
+    expect(screen.getAllByText("hue:pair.safetyNote")).toHaveLength(1);
+    const note = screen.getByText("hue:pair.safetyNote");
+    expect(note.compareDocumentPosition(screen.getAllByTestId("hue-found-bridge")[0]!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    unmount();
+
+    renderPage(hueState(noBridge));
+    expect(screen.queryByText("hue:pair.safetyNote")).toBeNull();
+  });
+
   it("says which paired bridge it would replace", () => {
     renderPage(hueState({ bridges: [bridge, office] }), { foundBridge: office });
     expect(screen.getByTestId("hue-pair-prompt")).toHaveTextContent("hue:page.replaces:Test Bridge");

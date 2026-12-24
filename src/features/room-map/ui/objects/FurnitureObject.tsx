@@ -130,7 +130,8 @@ export const FurnitureObject = memo(function FurnitureObject({
     const start = gestureStart.current;
     const ppm = pxPerMeter * zoom;
     const next = resizeFromHandle(start, handleSigns(handle), dx / ppm, dy / ppm, {
-      min: minSizeM,
+      // A speaker is smaller than the least a piece is drawn out to, and stays what it was.
+      min: Math.min(minSizeM, start.w, start.h),
       step: RESIZE_STEP_M,
       keepRatio,
     });

@@ -1,0 +1,58 @@
+@layer components {
+  .slot {
+    position: absolute;
+    bottom: var(--room-notice-bottom);
+    left: 50%;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(972px, calc(100% - 24px));
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .slot > * { pointer-events: auto; }
+
+  .reveal { max-width: 100%; }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 4px;
+    padding: 2px 4px 2px 14px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 18px;
+    background: var(--lm-panel);
+    color: var(--lm-ink);
+    font: 400 12.5px/1.35 var(--lm-sans);
+  }
+  .line:not(:has(button)) { padding-right: 14px; }
+  .text {
+    min-width: 0;
+    padding: 7px 0;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .press {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--lm-amber);
+    font: 600 12.5px/1 var(--lm-sans);
+    cursor: pointer;
+  }
+  .press:hover { background: var(--lm-panel-2); }
+  .press:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
+
+  @media (forced-colors: active) {
+    .line { border-color: CanvasText; background: Canvas; color: CanvasText; }
+    .press { color: LinkText; }
+    .press:focus-visible { outline: 2px solid Highlight; }
+  }
+}

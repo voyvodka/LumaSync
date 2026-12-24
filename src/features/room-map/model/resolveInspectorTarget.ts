@@ -4,9 +4,11 @@ import type {
   HueZone,
   ImageLayer,
   LightStructure,
+  PictureStructure,
   RoomMapConfig,
   TvAnchorPlacement,
   UsbStripPlacement,
+  WindowStructure,
 } from "@/shared/contracts/roomMap";
 import { parseObjectId } from "./objectId";
 import { roomObjectAdapter } from "./roomObjectKinds";
@@ -32,6 +34,8 @@ export type InspectorTarget =
   | { kind: "hueChannel"; channel: HueChannelPlacement }
   | { kind: "image"; layer: ImageLayer }
   | { kind: "decor"; light: LightStructure }
+  | { kind: "window"; item: WindowStructure }
+  | { kind: "picture"; item: PictureStructure }
   | { kind: "empty" };
 
 export function resolveInspectorTarget(

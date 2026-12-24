@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { type RoomCorner, resolveRoomFootprint } from "@/shared/contracts/roomMap";
@@ -16,9 +16,10 @@ const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.
 const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
   const onMove = vi.fn<(corners: RoomCorner[], gesture: string) => void>();
   const onNotch = vi.fn<(corners: RoomCorner[]) => void>();
-  const onResizeStart = vi.fn<(side: FootprintSide) => void>();
+  const onDragStart = vi.fn<() => void>();
   const onResize = vi.fn<(side: FootprintSide, delta: number, gesture: string) => void>();
   const onShapeChange = vi.fn<(shape: FootprintShape, gesture?: string) => void>();
+  const onPress = vi.fn<(at: RoomCorner) => void>();
   render(
     <FootprintWalls
       corners={corners}
@@ -29,12 +30,13 @@ const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
       panMode={panMode}
       onMove={onMove}
       onNotch={onNotch}
-      onResizeStart={onResizeStart}
+      onDragStart={onDragStart}
       onResize={onResize}
       onShapeChange={onShapeChange}
+      onPress={onPress}
     />,
   );
-  return { onMove, onNotch, onResizeStart, onResize, onShapeChange };
+  return { onMove, onNotch, onDragStart, onResize, onShapeChange, onPress };
 };
 
 describe("FootprintWalls", () => {
@@ -63,14 +65,28 @@ describe("FootprintWalls", () => {
 
   // The room's size was a number field only; its walls did not move.
   it("pulls an outer wall out by the drag in metres, as one gesture", () => {
-    const { onResize, onResizeStart } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+    const { onResize, onDragStart } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
     const left = screen.getByTestId("room-wall-left");
     fireEvent.pointerDown(left, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(left, { clientX: 200, clientY: 100, pointerId: 1 });
     fireEvent.pointerUp(left, { pointerId: 1 });
-    expect(onResizeStart).toHaveBeenCalledWith("left");
+    expect(onDragStart).toHaveBeenCalledTimes(1);
     // 100 px left at zoom 2 and 100 px/m is half a metre outward.
     expect(onResize).toHaveBeenCalledWith("left", 0.5, expect.stringMatching(/^room-wall:/));
+  });
+
+  // Back from 3D the plan's first drag was numbered as its last one was, and joined that undo step.
+  it("names a drag apart from any before the walls were put away and drawn again", () => {
+    const drag = () => {
+      const { onResize } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+      const left = screen.getByTestId("room-wall-left");
+      fireEvent.pointerDown(left, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(left, { clientX: 200, clientY: 100, pointerId: 1 });
+      fireEvent.pointerUp(left, { pointerId: 1 });
+      cleanup();
+      return onResize.mock.calls[0]![2];
+    };
+    expect(drag()).not.toBe(drag());
   });
 
   it("slides a cut by its grip, and the × puts the rectangle back", () => {
@@ -122,5 +138,22 @@ describe("FootprintWalls", () => {
     fireEvent.doubleClick(bottom, { clientX: 200, clientY: 10 });
     expect(onNotch).toHaveBeenCalledTimes(1);
     expect(onNotch.mock.calls[0]![0]).toContainEqual({ x: 0.7, y: 3.6 });
+  });
+
+  // A window's glass is on the wall's own line: the wall keeps the drag, and tells of a press that was none.
+  it("says where a wall was pressed and let go, and not where it was dragged", () => {
+    const { onPress, onResize } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+    const left = screen.getByTestId("room-wall-left");
+    vi.spyOn(left, "getBoundingClientRect").mockReturnValue(new DOMRect(94, 100, 12, 800));
+    fireEvent.pointerDown(left, { button: 0, clientX: 100, clientY: 500, pointerId: 1 });
+    fireEvent.pointerUp(left, { clientX: 101, clientY: 500, pointerId: 1 });
+    fireEvent.click(left, { clientX: 101, clientY: 500 });
+    expect(onPress).toHaveBeenCalledWith({ x: 0, y: 2 });
+    fireEvent.pointerDown(left, { button: 0, clientX: 100, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(left, { clientX: 60, clientY: 500, pointerId: 1 });
+    fireEvent.pointerUp(left, { clientX: 60, clientY: 500, pointerId: 1 });
+    fireEvent.click(left, { clientX: 60, clientY: 500 });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalled();
   });
 });

@@ -1,6 +1,8 @@
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { shellStore } from "@/features/persistence/shellStore";
+import { heldInPlace } from "@/features/room-map/model/backlight";
 import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
+import { newStripPlace } from "@/features/room-map/model/newStripPlace";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { primaryStripOf } from "@/features/strips/model/stripSelectors";
 
@@ -44,22 +46,13 @@ export function withStripForPort(
     return {
       roomMap: {
         ...roomMap,
-        usbStrips: strips.map((strip) => (strip === placement ? { ...strip, portName } : strip)),
+        usbStrips: strips.map((strip) => (strip === placement ? { ...heldInPlace(strip, roomMap.tvAnchor), portName } : strip)),
       },
       changed: true,
     };
   }
 
-  const widthMeters = roomMap.dimensions?.widthMeters ?? DEFAULT_ROOM_MAP.dimensions.widthMeters;
-  const strip: UsbStripPlacement = {
-    stripId: newStripId(),
-    startX: 1,
-    startY: 1,
-    endX: Math.max(2, widthMeters - 1),
-    endY: 1,
-    ledCount,
-    portName,
-  };
+  const strip: UsbStripPlacement = { stripId: newStripId(), ...newStripPlace(roomMap), ledCount, portName };
   return { roomMap: { ...roomMap, usbStrips: [...strips, strip] }, changed: true };
 }
 

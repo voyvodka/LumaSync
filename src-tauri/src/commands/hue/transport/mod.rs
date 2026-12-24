@@ -1,6 +1,6 @@
 //! The one HTTP layer every bridge call goes through: the address guard, the
 //! shared clients (certificate checked by `bridge_identity`, redirects never
-//! followed), and a size cap on what a bridge may answer with.
+//! followed, no system proxy), and a size cap on what a bridge may answer with.
 //!
 //! A client is chosen by what it may send. One built for an application key the
 //! keychain says belongs to bridge X only completes a handshake with X, so the
@@ -105,6 +105,7 @@ pub(crate) fn build_async_client(
         .tls_backend_preconfigured(tls_config(trust, pins)?)
         .tls_info(true)
         .https_only(true)
+        .no_proxy()
         .redirect(Policy::none())
         .timeout(timeout)
         .build()
@@ -122,6 +123,7 @@ fn build_blocking_client(
         .tls_backend_preconfigured(tls_config(trust, pins)?)
         .tls_info(true)
         .https_only(true)
+        .no_proxy()
         .redirect(Policy::none())
         .timeout(timeout)
         .build()
@@ -189,6 +191,7 @@ pub(crate) fn blocking_client_for_key(app_key: &str) -> Result<Arc<BlockingClien
 /// fallback for firmware whose TLS we cannot reach. It never carries a key.
 pub(crate) fn plain_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .no_proxy()
         .redirect(Policy::none())
         .timeout(default_timeout())
         .build()
@@ -354,7 +357,7 @@ mod tests {
     use super::super::credential_store::tests::InMemoryStore;
     use super::super::credential_store::KEY_HUE_BRIDGE_ID;
     use super::super::pin_store::{MemoryPinStore, PinRecord};
-    use super::super::test_bridge::{Reply, TestBridge};
+    use super::super::test_bridge::{DeadProxy, Reply, TestBridge};
     use super::*;
 
     #[test]
@@ -555,6 +558,47 @@ mod tests {
             identity_rejection(&error),
             Some(IdentityRejection::CertificateChanged { .. })
         ));
+    }
+
+    /// A bridge is on the local network, where the system proxy has no business
+    /// and often no route.
+    #[test]
+    fn a_system_proxy_is_never_between_the_app_and_a_bridge() {
+        let _proxy = DeadProxy::set();
+        let store = Arc::new(MemoryPinStore::default());
+        let bridge = TestBridge::presenting(&self_signed(BRIDGE_A), &[], answering_ok());
+
+        let blocking =
+            build_blocking_client(&BridgeTrust::any(), store.clone(), Duration::from_secs(5))
+                .unwrap()
+                .get(url(&bridge))
+                .send();
+        assert!(blocking.is_ok(), "blocking: {:?}", blocking.err());
+
+        tauri::async_runtime::block_on(async {
+            let https = client(BridgeTrust::any(), &store)
+                .get(url(&bridge))
+                .send()
+                .await;
+            assert!(https.is_ok(), "async: {:?}", https.err());
+
+            let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = device.local_addr().unwrap();
+            std::thread::spawn(move || {
+                let (mut stream, _) = device.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            });
+            let http = plain_http_client()
+                .unwrap()
+                .get(format!("http://{address}/api/config"))
+                .send()
+                .await;
+            assert!(http.is_ok(), "plain HTTP: {:?}", http.err());
+        });
     }
 
     /// Older firmware may stop at TLS 1.2, where the handshake signature goes

@@ -22,7 +22,7 @@ export interface PlanDropGhostHandle {
   show(ghost: PlanGhost | null): void;
 }
 
-const sameCard = (a: LibraryCard | null, b: LibraryCard) => a !== null && a.kind === b.kind && (a.kind === "tv" || (b.kind === "furniture" && a.type === b.type));
+const sameCard = (a: LibraryCard | null, b: LibraryCard) => a !== null && a.kind === b.kind && (a.kind === "tv" || (b.kind === "furniture" && a.type === b.type && a.variant === b.variant));
 
 /** Moves by style alone: a render per pointer move is what the plan's own drags avoid. */
 export function PlanDropGhost({ ref }: { ref: Ref<PlanDropGhostHandle> }) {
@@ -47,7 +47,7 @@ export function PlanDropGhost({ ref }: { ref: Ref<PlanDropGhostHandle> }) {
     }),
     [],
   );
-  const tile = card?.kind === "furniture" ? furnitureTile(card.type) : null;
+  const tile = card?.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
   return (
     <div ref={box} className={styles.ghost} hidden={card === null} aria-hidden="true" data-testid="plan-drop-ghost">
       {tile ? (

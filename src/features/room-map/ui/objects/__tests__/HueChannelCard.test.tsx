@@ -1,12 +1,12 @@
 // The height is stored in Hue's [-1, 1] and shown in metres; both the slider and the typed number
 // are metres, and `aria-valuetext` names where in the room that is.
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { Blink } from "../../view/hueBlink";
-import type { CardSource } from "../../dock/DockCard";
+import { type CardSource, fetchHueCards } from "../../dock/DockCard";
 import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
@@ -59,6 +59,8 @@ const drag = (input: HTMLInputElement, by: number, release = true) => {
   return box;
 };
 const held = () => ({ ...cardActions(), onPreviewHueChannel: vi.fn<(index: number, next: HueChannelPlacement | null) => boolean>(() => true) });
+
+beforeAll(async () => void (await fetchHueCards()));
 
 describe("HueChannelCard — height", () => {
   it("is announced in metres with the part of the room it is in, never as the stored value", () => {
@@ -213,7 +215,7 @@ describe("HueChannelCard — position", () => {
     const { actions } = show({ x: 0.5, y: 0.5 });
     openMore();
     type(field("roomMap:inspector.xLabel"), "1.25");
-    expect(actions.onMoveObject.mock.lastCall).toEqual(["hue-0", expect.closeTo(-0.5, 6), expect.closeTo(0.5, 6)]);
+    expect(actions.onMoveObject.mock.lastCall).toEqual(["hue-0", expect.closeTo(-0.5, 6), expect.closeTo(0.5, 6), false]);
     type(field("roomMap:inspector.yLabel"), "4");
     expect(actions.onMoveObject.mock.lastCall![2]).toBeCloseTo(-1, 6);
   });
@@ -268,7 +270,7 @@ describe("HueChannelCard — model and facing", () => {
     expect(facing()!.value).toBe("");
     expect(Number(facing()!.placeholder)).toBeGreaterThanOrEqual(0);
     type(facing()!, "90");
-    expect(actions.onUpdateHueChannel).toHaveBeenCalledWith(0, { facing: 90 });
+    expect(actions.onUpdateHueChannel).toHaveBeenCalledWith(0, { facing: 90 }, undefined, false);
   });
 
   it("says a light that lights all round has no facing, unless its model is one-sided", () => {

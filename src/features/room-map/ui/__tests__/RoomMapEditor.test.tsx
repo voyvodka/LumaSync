@@ -3,15 +3,17 @@
  */
 import type React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 
-import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import { isCubeZone, zoneEdge } from "../../model/zoneCube";
+import type { RoomMapPatch } from "../../state/roomMapReducer";
+import type { RoomChange } from "../../state/useRoomMapState";
 
 import { __resetEditStage } from "../RoomMapEditor";
-import { __openOnPlanForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
 
 // The editor on the surface that owns its map; the 3D face and its switch are RoomMapSurface's tests.
 const RoomMapEditor = (props: RoomMapSurfaceProps) => {
@@ -53,14 +55,28 @@ vi.mock("@/features/device/state/localOutputsStore", () => ({
   useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
+// Read already, as the map itself is here.
+vi.mock("../../state/useSavedStrips", () => {
+  const strips: never[] = [];
+  return { useSavedStrips: () => strips };
+});
+
 // Mutable so a test can start the editor in its loading state and flip it.
 const persistState = vi.hoisted(() => ({
   loading: false,
+  roomSeq: 0,
   configOverride: {} as Record<string, unknown>,
+  config: null as RoomMapConfig | null,
   apply: vi.fn(),
   undo: vi.fn(),
   replace: vi.fn<(config: unknown) => void>(),
 }));
+
+/** What an apply writes over the saved map, updater or plain partial alike. */
+function written(index = persistState.apply.mock.calls.length - 1): Partial<RoomMapConfig> {
+  const patch = persistState.apply.mock.calls[index]![0] as RoomMapPatch;
+  return typeof patch === "function" ? patch(persistState.config!, persistState.config!) : patch;
+}
 
 const TEMPLATE = vi.hoisted(() => ({
   dimensions: { widthMeters: 12, depthMeters: 8, heightMeters: 2.6 },
@@ -82,27 +98,38 @@ vi.mock("../../state/useRoomMapState", async () => {
       // stub re-renders the editor with the TV selected.
       const [selectedId, select] = useState<string | null>(null);
       const [activeHueZoneId, selectHueZone] = useState<string | null>(null);
+      const config = {
+        dimensions: { widthMeters: 5, depthMeters: 4 },
+        furniture: [],
+        // tvAnchor non-null so isEmpty = false → main canvas div renders
+        tvAnchor: { x: 0, y: 0, widthMeters: 1, depthMeters: 0.1, label: "TV" },
+        usbStrips: [],
+        hueChannels: [],
+        hueZones: [],
+        // zones needed by hueZones = config.zones references
+        zones: [],
+        backgroundImagePath: null,
+        imageLayers: [],
+        ...persistState.configOverride,
+      };
+      persistState.config = config as unknown as RoomMapConfig;
       return {
-        config: {
-          dimensions: { widthMeters: 5, depthMeters: 4 },
-          furniture: [],
-          // tvAnchor non-null so isEmpty = false → main canvas div renders
-          tvAnchor: { x: 0, y: 0, widthMeters: 1, depthMeters: 0.1, label: "TV" },
-          usbStrips: [],
-          hueChannels: [],
-          hueZones: [],
-          // zones needed by hueZones = config.zones references
-          zones: [],
-          backgroundImagePath: null,
-          imageLayers: [],
-          ...persistState.configOverride,
+        config,
+        roomId: "room-1",
+        roomSeq: persistState.roomSeq,
+        layouts: null,
+        // Nothing is written: a pick only learns whether it takes the room's place.
+        changeRoom: async (change: RoomChange) => {
+          change({ activeId: "room-1", rooms: [{ id: "room-1" }] }, persistState.config!, []);
+          return "refused" as const;
         },
+        editLayouts: () => Promise.resolve(true),
+        roomBusy: false,
         selectedId,
         activeHueZoneId,
         apply: persistState.apply,
         adopt: vi.fn(),
         replace: persistState.replace,
-        reset: vi.fn(),
         undo: persistState.undo,
         redo: vi.fn(),
         select,
@@ -252,6 +279,7 @@ const room3d = vi.hoisted(() => ({
   fail: null as ((error: unknown) => void) | null,
   camera: undefined as { kind: string } | undefined,
   config: null as Record<string, unknown> | null,
+  morphKey: undefined as number | undefined,
   zones: null as { active: string | null; others: readonly string[] } | null | undefined,
   hover: null as ((objectId: string | null, x: number, y: number) => void) | null,
 }));
@@ -264,7 +292,9 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand,
     zones,
     onHover,
+    morphKey,
   }: {
+    morphKey?: number;
     onHover?: (objectId: string | null, x: number, y: number) => void;
     zones?: { active: string | null; others: readonly string[] } | null;
     config: Record<string, unknown>;
@@ -273,6 +303,7 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand?: { kind: string };
   }) => {
     room3d.config = config;
+    room3d.morphKey = morphKey;
     room3d.pick = onPick ?? null;
     room3d.camera = cameraCommand;
     room3d.fail = onFail;
@@ -281,6 +312,11 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     return <div data-testid="room-view-3d" />;
   },
 }));
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 // ---------------------------------------------------------------------------
 // Fit-to-view wiring
@@ -636,8 +672,7 @@ describe("RoomMapEditor — resizing the room", () => {
     });
 
     // 5 x 4 -> 7 x 6 shifts metre objects by half the growth, (1, 1).
-    const calls = persistState.apply.mock.calls;
-    const patch = calls[calls.length - 1]?.[0] as Record<string, unknown>;
+    const patch = written();
     expect(patch.dimensions).toMatchObject({ widthMeters: 7, depthMeters: 6 });
     expect(patch.furniture).toEqual([expect.objectContaining({ x: 2, y: 3 })]);
     // Channels are fractions of the room and follow it with no write; adding
@@ -659,8 +694,7 @@ describe("RoomMapEditor — resizing the room", () => {
       view.getByTestId("grow-room").click();
     });
 
-    const calls = persistState.apply.mock.calls;
-    const patch = calls[calls.length - 1]?.[0] as { zones: HueZone[]; hueChannels: HueChannelPlacement[] };
+    const patch = written() as { zones: HueZone[]; hueChannels: HueChannelPlacement[] };
     const grown = { widthMeters: 7, depthMeters: 6, heightMeters: 2.5 };
     expect(isCubeZone(patch.zones[0]!, grown)).toBe(true);
     expect(zoneEdge(patch.zones[0]!, grown)).toBeCloseTo(2);
@@ -690,10 +724,8 @@ describe("RoomMapEditor — an edit keeps what a newer build stored", () => {
 
     act(() => getByTestId("widen-first").click());
 
-    expect(persistState.apply).toHaveBeenLastCalledWith(
-      { furniture: [{ ...stored, width: 3 }] },
-      { gesture: "furniture:f:width" },
-    );
+    expect(written()).toEqual({ furniture: [{ ...stored, width: 3 }] });
+    expect(persistState.apply.mock.lastCall![1]).toEqual({ gesture: "furniture:f:width" });
   });
 });
 
@@ -902,6 +934,41 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     persistState.configOverride = {};
   });
 
+  it("drops the template on show and fits the plan as another room opens", async () => {
+    const view = await openEdit();
+    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => view.getByTestId("preview-template").click());
+    const stage = view.getByTestId("room-map-stage");
+    expect(stage).toHaveAttribute("data-previewing");
+    persistState.roomSeq = 1;
+    persistState.configOverride = { dimensions: { widthMeters: 9, depthMeters: 7 } };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(stage).not.toHaveAttribute("data-previewing");
+    const canvas = view.getByTestId("room-map-canvas");
+    const pan = [canvas.dataset.panX, canvas.dataset.panY];
+    // Already fitted: the fit key finds nothing to move.
+    await act(async () => fireEvent.keyDown(view.container.querySelector(".lm-room-editor")!, { key: "0", code: "Digit0", ctrlKey: true }));
+    expect(Number(canvas.dataset.panX)).toBeCloseTo(Number(pan[0]), 0);
+    persistState.roomSeq = 0;
+    persistState.configOverride = {};
+  });
+
+  it("morphs the 3D room as another one opens, and not for an edit", async () => {
+    const view = await openEdit();
+    const before = room3d.morphKey;
+    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).toBe(before);
+    persistState.roomSeq = 1;
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).not.toBe(before);
+    persistState.roomSeq = 0;
+    persistState.configOverride = {};
+  });
+
   it("keeps a group selection through a preview", async () => {
     persistState.configOverride = {
       furniture: [
@@ -928,10 +995,10 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     const view = await openEdit();
     await act(async () => view.getByTestId("preview-template").click());
     await act(async () => view.getByTestId("grow-room").click());
-    const patch = persistState.apply.mock.calls[0]![0] as { dimensions: { widthMeters: number }; furniture: Array<{ id: string; x: number }> };
-    expect(patch.furniture.map((f) => f.id)).toEqual(["mine"]);
+    const patch = written(0);
+    expect(patch.furniture!.map((f) => f.id)).toEqual(["mine"]);
     // The saved room is 5 m wide: a metre more each side of its middle.
-    expect(patch.furniture[0]!.x).toBeCloseTo(2);
+    expect(patch.furniture![0]!.x).toBeCloseTo(2);
     persistState.configOverride = {};
   });
 
@@ -941,8 +1008,8 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     const view = await openEdit();
     await act(async () => view.getByTestId("preview-template").click());
     await act(async () => view.getByTestId("widen-first").click());
-    const patch = persistState.apply.mock.calls[0]![0] as { furniture: Array<{ id: string; width: number }> };
-    expect(patch.furniture.map((f) => [f.id, f.width])).toEqual([["mine", 3]]);
+    const patch = written(0);
+    expect(patch.furniture!.map((f) => [f.id, f.width])).toEqual([["mine", 3]]);
     persistState.configOverride = {};
   });
 
@@ -963,6 +1030,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("applies the very room it previewed", async () => {
     persistState.replace.mockClear();
     persistState.configOverride = {
+      laidOut: { template: "tv55" },
       usbStrips: [{ stripId: "strip-1", portName: "/dev/cu.usb", ledCount: 60, startX: 0, startY: 0, endX: 1, endY: 0 }],
     };
     const view = await openEdit();
@@ -977,7 +1045,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("shows a template the drawer rests on without saving it, and lays it out as one step when applied", async () => {
     persistState.apply.mockClear();
     persistState.replace.mockClear();
-    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    persistState.configOverride = { laidOut: { template: "tv55" }, furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
     const view = await openEdit();
     const stage = view.getByTestId("room-map-stage");
     await act(async () => stageRadio(view, "roomMap:stage.plan").click());

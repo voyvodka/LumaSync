@@ -3,48 +3,48 @@
 // wall takes its colours from the edge of the picture beside it, as the strip behind a screen does.
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
-import { BACKLIGHT_REACH_M, backlightBinding } from "@/features/room-map/model/backlight";
+import { backlightOf } from "@/features/room-map/model/backlight";
+import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
+import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
-  resolveFurnitureTop,
   resolveScreenAspect,
-  resolveScreenKind,
-  screenHeightPerWidth,
+  resolveStripDensity,
   SCREEN_KINDS,
-  stripCentre,
   stripPoints,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { type FurnitureModel, monitorOnDesk, placedSurfaceTop, screenBend } from "../../model/furnitureModel";
-import { roomToScene, type ScenePoint, tvMountHeight } from "../../model/roomSpace";
+import { type FurnitureModel, screenBend } from "../../model/furnitureModel";
 import { paletteColour } from "../../model/roomMood";
+import { roomToScene, type ScenePoint } from "../../model/roomSpace";
+import { screenHold } from "../../model/screenHold";
+import { KIT } from "./accentKit";
+import type * as Accents from "./accents";
 import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
+import { type RimTape, rimTape } from "./rimTape";
 
-/** A screen this close to the TV wall hangs on it; further out it stands in the room. */
-const WALL_REACH = 0.4;
-const TV_UNIT_HEIGHT = 0.46;
-const TV_UNIT_DEPTH = 0.42;
-/** A monitor's panel stands this far in from its desk's back. */
-const MONITOR_SETBACK = 0.14;
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
 const SCREEN_PICTURE = 0.85;
+/** What the glow takes of a strip drawn as one line. */
+const LINE_GLOW = 0.3;
+const UNLIT_LED = 0.024;
 /** Past this from the wall, a strip behind the screen lights no wall that could be told from the room's light. */
 const SPILL_WALL_MAX = 1.6;
-/** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
-const FEET_MAX = 0.12;
 
 export interface ScreenLayout {
   centre: ScenePoint;
   width: number;
   height: number;
   /** The strip's light on the wall behind, when one lights the screen: where the screen's middle falls
-   *  on it, how far off it stands and the strip's run across the screen, 0 its left edge and 1 its right. */
-  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number } | null;
+   *  on it, how far off it stands, the strip's run across the screen, 0 its left edge and 1 its right,
+   *  and how much of each edge its tape runs along (top, right, bottom, left), 0 to 1: all of it until
+   *  its layout is known. */
+  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number; edges: readonly [number, number, number, number] } | null;
 }
 
 export interface ScreenBuild {
@@ -53,8 +53,8 @@ export interface ScreenBuild {
   /** The panel's face, drawn unlit so it reads as a screen, not a slab. */
   panel: Mesh<BufferGeometry, MeshBasicMaterial>;
   /** The light it throws: the strip's on the wall, held to the wall's `width` and `top`, and the
-   *  picture's own on what the screen stands on. */
-  spill(wall: { width: number; top: number }): Mesh<BufferGeometry, MeshBasicMaterial>;
+   *  picture's own on what the screen stands on. With `hung`, what hangs on the wall stands before it. */
+  spill(wall: { width: number; top: number; hung?: boolean }): Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>;
   /** Shows the running mode in the lamps' colours, and the dark glass while none runs. `film` is how
    *  far the picture is a film's, which Ambilight takes the lights from, 0 to 1; `room` is the light
    *  the glass has to reflect. */
@@ -63,6 +63,8 @@ export interface ScreenBuild {
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
   /** The desk a monitor stands on, which carries it when it is carried. */
   deskId: string | null;
+  /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
+  rim: RimTape | null;
 }
 
 // `p` runs over the screen from its lower left, 0 to 1. Still pictures all three: nothing here takes
@@ -73,9 +75,10 @@ uniform vec4 lmShow;
 uniform vec3 lmRoom;
 uniform vec2 lmSize;
 uniform vec4 lmStrip;
+uniform vec4 lmEdges;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
-  // strip throws the colour whole.
+  // strip throws the colour whole, and none of the water's ripples: they broke its line into bars.
   float fold = p.y + 0.34 * p.x + 0.11 * sin(p.x * 4.2 + 0.6);
   vec3 folds = smoothstep(vec3(0.36, 0.68, 1.0), vec3(0.372, 0.692, 1.012), vec3(fold));
   vec3 card = lmTone[0] * (0.13 + 0.17 * folds.x + 0.24 * folds.y + 0.3 * folds.z - 0.09 * fract((fold - 0.04) / 0.32));
@@ -94,7 +97,7 @@ vec3 lmPicture(vec2 p, float rim) {
   float near = 0.27 + 0.08 * sin(q.x * 4.3 + 2.6) + 0.015 * sin(q.x * 31.0);
   sky = mix(sky, mix(vec3(0.3, 0.1, 0.24), lmTone[0] * 0.2, q.x < 0.66 ? 0.66 - q.x : q.x - 0.66), smoothstep(0.006, -0.006, q.y - far));
   sky = mix(sky, vec3(0.03, 0.02, 0.06), smoothstep(0.006, -0.006, q.y - near));
-  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0));
+  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0) * (1.0 - rim));
   return mix(mix(plain, waves, lmShow.z), sky, lmShow.y);
 }
 `;
@@ -132,7 +135,17 @@ const SPILL = /* glsl */ `
   float away = length((lmAt - clamp(lmAt, vec2(run.x, 0.0), vec2(run.y, 1.0))) * lmSize);
   float reach = wall ? 0.12 + 0.7 * lmStrip.z : 0.12;
   float close = clamp(1.0 - away / vColor.r, 0.0, 1.0);
-  diffuseColor = vec4(lmLight * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
+  // Of what four whole edges would give here, the part the tape on them does: exactly all of it round a
+  // whole strip, and no ridge where a run ends. Squared distances, top, right, bottom and left, each run
+  // in the middle of its edge.
+  vec2 at = (lmAt - 0.5) * lmSize;
+  vec2 past = max(abs(at) - 0.5 * lmSize, 0.0);
+  vec4 edge = vec4(at.y, at.x, -at.y, -at.x) - 0.5 * lmSize.yxyx;
+  vec4 give = 1.0 / (edge * edge + past.xyxy * past.xyxy + reach * reach);
+  vec4 end = max(abs(at).xyxy - 0.5 * lmSize.xyxy * lmEdges, 0.0);
+  vec4 given = step(0.001, lmEdges) / (edge * edge + end * end + reach * reach);
+  float share = wall ? dot(given, vec4(1.0)) / dot(give, vec4(1.0)) : 1.0;
+  diffuseColor = vec4(lmLight * share * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
 }
 `;
 
@@ -151,36 +164,56 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
   return material;
 }
 
+// An LED is drawn lit however dark the picture beside it: read as it is, half of them looked broken.
+const LED = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.85 / max(max(light.r, light.g), max(light.b, 0.001)));
+  diffuseColor.rgb = mix(vec3(lmLed.y), light * lmLed.x, lmStrip.w);
+}
+`;
+
+// Seen through the screen it is never dimmer than half, and grey-white while nothing lights it. Part
+// white: the picture beside it has its colours, and blue on blue did not read as picked.
+const LED_THROUGH = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001)));
+  light = mix(light, vec3(1.0), 0.5) * max(lmStrip.w, 0.5);
+  diffuseColor.rgb = mix(vec3(0.7), light, smoothstep(0.0, 0.12, lmStrip.w));
+}
+`;
+
+function ledMaterial(uniforms: Record<string, { value: unknown }>, through = false): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ toneMapped: false, transparent: through, depthTest: !through, depthWrite: !through });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nvarying vec2 lmAt;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", through ? LED_THROUGH : LED);
+  };
+  material.customProgramCacheKey = () => `lm-led-${through}`;
+  return material;
+}
+
 /** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
 const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
 
-export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): ScreenBuild | null {
+/** `layoutOf` is LED Setup's layout of a strip on the map, where it has one. */
+export function buildScreen(
+  config: RoomMapConfig,
+  models: ReadonlyMap<string, FurnitureModel>,
+  accents?: typeof Accents,
+  layoutOf: (strip: UsbStripPlacement) => LedCalibrationConfig | undefined = () => undefined,
+): ScreenBuild | null {
   const tv = config.tvAnchor;
-  if (!tv) return null;
-  const dims = config.dimensions;
-  const width = tv.width;
-  const height = width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect));
-  const onDesk = monitorOnDesk(config, models);
-  // The user's pick wins; absent, a desk under the screen makes it a monitor.
-  const kind = resolveScreenKind(tv.screenKind) ?? (onDesk ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV);
+  const hold = screenHold(config, models, !accents);
+  if (!tv || !hold) return null;
+  const { kind, width, height, mount, unit, support, gap, toWall, by } = hold;
   const monitor = kind === SCREEN_KINDS.MONITOR;
-  let mount = tvMountHeight(tv, dims);
-  let planY = tv.y + tv.height / 2;
-  if (onDesk) {
-    const { desk, resting, lowest } = onDesk;
-    // The room's 40% default sank a wide monitor into the desk and floated a small one on a pole:
-    // with no height of its own it stands on the desk, and a set height never goes through the top.
-    mount = tv.mountHeightMeters == null ? resting : Math.max(mount, lowest);
-    // On the top, near its back, where a desk's monitor stands; a turned desk keeps the plan's spot.
-    if ((desk.rotation ?? 0) % 180 === 0 && desk.height > MONITOR_SETBACK * 2) {
-      planY = Math.min(Math.max(planY, desk.y + MONITOR_SETBACK), desk.y + desk.height - MONITOR_SETBACK);
-    }
-  }
-  const centre = roomToScene(tv.x + tv.width / 2, planY, mount, dims);
+  const centre = roomToScene(hold.x, hold.y, mount, config.dimensions);
   const bottom = mount - height / 2;
-  const wallZ = -dims.depthMeters / 2;
-  const toWall = centre.z - wallZ;
-  const onWall = toWall <= WALL_REACH;
   const footprints: ScreenBuild["footprints"] = [];
   const parts: Part[] = [];
   const put = (list: readonly Part[], z = centre.z) => {
@@ -189,29 +222,16 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       parts.push(part);
     }
   };
-
-  // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
-  const sx = tv.x + tv.width / 2;
-  const sy = tv.y + tv.height / 2;
-  const under = config.furniture.reduce((top, f) => {
-    const model = models.get(f.id);
-    if (!model || sx < f.x || sx > f.x + f.width || sy < f.y - 0.3 || sy > f.y + f.height) return top;
-    return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
-  }, 0);
-  let support = onDesk?.top ?? under;
   let supportDepth = 0.32;
-  if (!monitor && under === 0 && bottom >= TV_UNIT_HEIGHT + 0.02) {
-    const unitW = Math.min(Math.max(width * 1.15, 0.9), dims.widthMeters - 0.1);
-    const unitZ = onWall ? wallZ + TV_UNIT_DEPTH / 2 + 0.02 : centre.z + TV_UNIT_DEPTH / 2 - 0.16;
+  if (unit) {
+    const unitZ = centre.z - hold.y + unit.y + unit.depth / 2;
     // The unit the room's furniture has, turned to face the room.
-    const unit = furnitureParts({ id: "tv-unit", type: "storage", x: 0, y: 0, width: unitW, height: TV_UNIT_DEPTH } satisfies FurniturePlacement, { kind: "tvUnit" });
-    for (const part of unit) part.geometry.rotateY(Math.PI);
-    put(unit, unitZ);
-    support = TV_UNIT_HEIGHT;
-    supportDepth = unitZ + TV_UNIT_DEPTH / 2 - centre.z;
-    footprints.push({ x: centre.x, z: unitZ, hw: unitW / 2, hd: TV_UNIT_DEPTH / 2, shade: 0.4 });
+    const built = furnitureParts({ id: "tv-unit", type: "storage", x: 0, y: 0, width: unit.width, height: unit.depth } satisfies FurniturePlacement, { kind: "tvUnit" });
+    for (const part of built) part.geometry.rotateY(Math.PI);
+    put(built, unitZ);
+    supportDepth = unit.y + unit.depth - hold.y;
+    footprints.push({ x: centre.x, z: unitZ, hw: unit.width / 2, hd: unit.depth / 2, shade: 0.4 });
   }
-  const gap = bottom - support;
 
   // A thin panel in a frame a few millimetres proud of its glass, its electronics in a case behind.
   const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width);
@@ -241,14 +261,14 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   // The standby light in the chin: red on a TV, white on a monitor.
   put([block(0.012, 0.0025, 0.003, monitor ? width / 2 - 0.035 : 0, bottom + chin * 0.35, depth / 2 + bend(monitor ? width / 2 - 0.035 : 0, curve), monitor ? 0xd8dde6 : 0xb3362c, 0)]);
 
-  // Hung lower than the top of what is under it, the screen has nothing to stand on: feet or a stand
-  // came out of the glass.
-  const sunk = gap < -0.005;
-  if (onWall && (sunk || gap > (monitor ? 0.35 : FEET_MAX))) {
+  const styled = accents?.screenStyle(KIT, hold, rear, curve);
+  if (styled) put(styled.parts);
+  if (by === "plate" && support === 0) footprints.push({ x: centre.x, z: centre.z + 0.03, hw: Math.min(0.23, width * 0.21), hd: 0.12, shade: 0.3 });
+  if (by === "wall") {
     // A plate on the wall and an arm from it to the case, however far off the screen was set.
     const reach = toWall + rear;
     put([block(0.3, 0.2, 0.014, 0, mount - 0.1, -toWall + 0.007, PALETTE.metal, 0.004), block(reach > 0.12 ? 0.07 : 0.2, 0.09, Math.max(reach, 0.01), 0, mount - 0.045, rear - reach / 2 + 0.004, PALETTE.metal, 0.004)]);
-  } else if (!sunk && (monitor || gap > 0.3)) {
+  } else if (by === "column") {
     // One stand in the middle: a column up the back to a hinge, on a plate or, under a wide one, a splayed foot.
     const columnZ = rear - 0.022;
     const metal = monitor ? PALETTE.steel : PALETTE.metal;
@@ -272,7 +292,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       put([block(0.026, 0.034, 0.0195, 0, support + 0.045, columnZ, PALETTE.bezel, 0.008)]);
     }
     if (support === 0) footprints.push({ x: centre.x, z: centre.z + columnZ + 0.06, hw: plate / 2, hd: 0.12, shade: 0.3 });
-  } else if (!sunk) {
+  } else if (by === "feet") {
     // Two wide feet, each a bent blade from under the panel to in front of it and behind.
     const behind = Math.min(0.1, toWall - 0.012);
     for (const side of [-1, 1]) {
@@ -302,6 +322,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   const tones = [0, 1, 2, 3].map(() => new Color());
   const show = new Vector4(0, 0, 0, 1);
   const strip = new Vector4(0, 1, 0, 0);
+  const edges = new Vector4(1, 1, 1, 1);
   const roomLight = new Color(0x8088a0);
   const uniforms = {
     lmTone: { value: tones },
@@ -309,6 +330,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     lmRoom: { value: roomLight },
     lmSize: { value: new Vector2(glassW, glassH) },
     lmStrip: { value: strip },
+    lmEdges: { value: edges },
   };
   const panel = new Mesh<BufferGeometry, MeshBasicMaterial>(glass, pictureMaterial(uniforms, false));
   panel.layers.enable(BLOOM_LAYER);
@@ -328,20 +350,42 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     if (room) roomLight.copy(room);
   };
 
-  const lit = stripsBehind(config);
+  const lit = backlightOf(config)?.strip;
+  const layout = lit && layoutOf(lit);
+  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
+  const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
-    lit.length > 0 && toWall <= SPILL_WALL_MAX
+    lit && toWall <= SPILL_WALL_MAX
       ? {
           x: centre.x,
           y: midY,
           z: wallZ + 0.012,
           gap: Math.max(toWall + rear, 0.01),
-          // As far as the strip runs, and never less than a hand of it.
-          ...stripRun(lit, tv.x, width),
+          // Round the whole screen by its layout; without one as far as the strip runs, and never less than a hand of it.
+          ...(shape ? { from: 0, to: 1, edges: tapedEdges(shape, width, height) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
         }
       : null;
-  if (backlight) strip.set(backlight.from, backlight.to, backlight.gap, 1);
+  if (backlight) {
+    strip.set(backlight.from, backlight.to, backlight.gap, 1);
+    edges.set(...backlight.edges);
+  }
 
+  // Lit, and unlit. The glow takes less of one line, which is many times the light of the LEDs it stands
+  // for and hung round the screen like a neon tube, and nothing of an unlit LED.
+  const led = new Vector2();
+  const lmLed = {
+    get value() {
+      return glowPass.on ? led.set(rim?.detailed() ? 1 : LINE_GLOW, 0) : led.set(1, UNLIT_LED);
+    },
+  };
+  const rim: RimTape | null = shape
+    ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
+    : null;
+  for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
+
+  // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
+  const rail = styled?.rail ?? 0;
+  const pastRail = (v: number, half: number) => (Math.abs(v) > half ? v - Math.sign(v) * Math.min(rail, Math.abs(v) - half) : v);
   const spill: ScreenBuild["spill"] = (wall) => {
     /** A sheet `x0`…`x1` across and `y0`…`y1` in the picture's own metres, laid on the wall or the desk. */
     const sheet = (x0: number, x1: number, y0: number, y1: number, fade: number, onWallNow: boolean, place: (y: number) => readonly [number, number]) => {
@@ -354,7 +398,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         const y = y0 + (y1 - y0) * uv.getY(i);
         const [up, out] = place(y);
         position.setXYZ(i, centre.x + x, up, out);
-        uv.setXY(i, x / glassW + 0.5, y / glassH + 0.5);
+        uv.setXY(i, pastRail(x, glassW / 2) / glassW + 0.5, pastRail(y, glassH / 2) / glassH + 0.5);
         colour[i * 4] = fade;
         colour[i * 4 + 3] = onWallNow ? 1 : 0;
       }
@@ -379,38 +423,44 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         ),
       );
     }
-    const mesh = new Mesh(joined(sheets), pictureMaterial(uniforms, true));
+    const own = sheets[0]!.index!.count;
+    const material = pictureMaterial(uniforms, true);
+    const mesh = new Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>(joined(sheets), material);
+    if (wall.hung && backlight) {
+      // Drawn as if centimetres nearer, the wall's sheet washed over a picture's frame. It clears the wall as it is.
+      const onWall = pictureMaterial(uniforms, true);
+      onWall.polygonOffset = false;
+      mesh.material = [material, onWall];
+      mesh.geometry.addGroup(0, own, 0);
+      mesh.geometry.addGroup(own, mesh.geometry.index!.count - own, 1);
+    }
     // Drawn black in the glow pass, level with a strip on the same wall, it cut that strip's halo.
     mesh.userData[OVERLAY] = true;
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: onDesk?.desk.id ?? null };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
 
-/** The strips that light the screen from behind: the one bound to it, else those near it. */
-function stripsBehind(config: RoomMapConfig): UsbStripPlacement[] {
-  const tv = config.tvAnchor;
-  const binding = backlightBinding(config);
-  if (!tv || binding === "none") return [];
-  if (binding !== "near") return [binding.strip];
-  const sx = tv.x + tv.width / 2;
-  const sy = tv.y + tv.height / 2;
-  return config.usbStrips.filter((strip) => {
-    const { x, y } = stripCentre(strip);
-    const xs = stripPoints(strip).map((p) => p.x);
-    const overlaps = Math.max(...xs) >= tv.x && Math.min(...xs) <= tv.x + tv.width;
-    return Math.hypot(x - sx, y - sy) <= BACKLIGHT_REACH_M || (overlaps && Math.abs(y - sy) <= BACKLIGHT_REACH_M);
-  });
+const EDGES = ["top", "right", "bottom", "left"] as const satisfies readonly LedSegmentKey[];
+
+/** How much of each edge the tape runs along; the stand's gap counts as run, as it is not told on the wall. */
+function tapedEdges({ runs }: StripShape, width: number, height: number): [number, number, number, number] {
+  return EDGES.map((edge, i) => {
+    const ends = runs.filter((run) => run.edge === edge).flatMap(({ x0, y0, x1, y1 }) => (i % 2 === 0 ? [x0, x1] : [y0, y1]));
+    if (ends.length === 0) return 0;
+    const share = (Math.max(...ends) - Math.min(...ends)) / ((i % 2 === 0 ? width : height) - 2 * TAPE_INSET_M);
+    return share > 0.999 ? 1 : share;
+  }) as [number, number, number, number];
 }
 
-/** How far across the screen those strips run, 0 its left edge and 1 its right; one within a tenth of
+/** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */
-function stripRun(strips: readonly UsbStripPlacement[], left: number, width: number): { from: number; to: number } {
-  const xs = strips.flatMap((strip) => stripPoints(strip).map((p) => (p.x - left) / width));
+function stripRun(strip: UsbStripPlacement, left: number, width: number): { from: number; to: number } {
+  const xs = stripPoints(strip).map((p) => (p.x - left) / width);
   const [from, to] = [Math.min(...xs), Math.max(...xs)];
   return { from: Math.abs(from) < 0.1 ? 0 : Math.min(Math.max(from, -0.4), 0.85), to: Math.abs(to - 1) < 0.1 ? 1 : Math.max(Math.min(to, 1.4), 0.15) };
 }

@@ -1,8 +1,9 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LightStructure, RoomStructure } from "@/shared/contracts/roomMap";
 
+import { fetchHouseCards } from "../../dock/DockCard";
 import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
@@ -20,6 +21,8 @@ const show = (light: LightStructure = pendant, over: Parameters<typeof renderCar
   renderCard({ kind: "decor", light }, { config: { ...ROOM, structures: [light] as RoomStructure[] }, channels: [free], ...over });
 const slider = () => screen.getByRole("slider");
 const stop = (title: string) => screen.getByRole("button", { name: title });
+
+beforeAll(async () => void (await fetchHouseCards()));
 
 describe("DecorLightCard", () => {
   it("offers a Hue light in the lamp's place as what to do next, and hands the pick on", () => {
@@ -113,6 +116,6 @@ describe("DecorLightCard", () => {
     const { actions } = show();
     openMore();
     type(field("roomMap:inspector.xLabel"), "2.5");
-    expect(actions.onMoveObject).toHaveBeenCalledWith("decor-dining", 2.5, 3);
+    expect(actions.onMoveObject).toHaveBeenCalledWith("decor-dining", 2.5, 3, false);
   });
 });

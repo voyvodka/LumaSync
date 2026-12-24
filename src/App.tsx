@@ -105,6 +105,7 @@ import {
   type NavigationStore,
 } from "./features/shell/navigationStore";
 import { prefersReducedMotion } from "./shared/lib/motion";
+import { isModalOpen, useModalOpen } from "./shared/lib/modalOpen";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
 import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
@@ -144,9 +145,7 @@ function Shell() {
   const updaterStatus = useUpdaterState(selectUpdaterStatus);
   const updateCheckFailedNotice = useUpdaterState(selectUpdateCheckFailedNotice);
   const updateModalShown = useUpdaterState(selectUpdateModalShown);
-  // Read by the navigation handlers, which are memoised and must not go stale.
-  const updateModalShownRef = useRef(updateModalShown);
-  updateModalShownRef.current = updateModalShown;
+  const modalOpen = useModalOpen();
   const { checkForUpdates, checkForUpdatesInBackground } = useUpdaterActions();
   const {
     currentMode,
@@ -298,8 +297,8 @@ function Shell() {
   // Every way off the open screen asks its leave guard first — LED Setup holds
   // an unsaved draft that would otherwise unmount without a word.
   const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory) => {
-    // The update prompt owns the window; a move from anywhere waits until it closes.
-    if (updateModalShownRef.current) return Promise.resolve();
+    // A modal dialog owns the window; a move from anywhere waits until it closes.
+    if (isModalOpen()) return Promise.resolve();
     const current = navigation.get();
     // The same section with LED Setup open still leaves LED Setup, and its unsaved draft asks first.
     if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory);
@@ -308,7 +307,7 @@ function Shell() {
 
   // LED Setup is a step inside Devices: a strip's layout, opened over its page.
   const handleOpenLedSetup = useCallback((stripId: string | null) => {
-    if (updateModalShownRef.current) return Promise.resolve();
+    if (isModalOpen()) return Promise.resolve();
     return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
       await switchUIMode("full");
@@ -326,7 +325,7 @@ function Shell() {
 
   // Compact never shows the full-only screens, so going there is a leave too.
   const guardedSwitchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
-    if (updateModalShownRef.current) return Promise.resolve();
+    if (isModalOpen()) return Promise.resolve();
     if (nextMode !== "compact") return switchUIMode(nextMode);
     return leaveThen(navigation, () => {
       // Compact has no LED Setup: leaving for it closes it, so full mode does not reopen it later.
@@ -468,9 +467,8 @@ function Shell() {
     [KEYBIND_ACTIONS.OPEN_SETTINGS]: () => void handleSectionChange(SECTION_IDS.SYSTEM),
     ...modeKeybindHandlers(lightingControlActions.changeMode, isModeKindDisabled),
   };
-  // The update prompt owns the keyboard: ⌥1–3 used to change the mode behind it.
-  useGlobalKeybinds(keybindHandlers, { disabled: !isContentVisible || updateModalShown });
-  useUiZoom({ disabled: !isContentVisible || updateModalShown, onZoom: applyUiZoom });
+  useGlobalKeybinds(keybindHandlers, { disabled: !isContentVisible });
+  useUiZoom({ disabled: !isContentVisible, onZoom: applyUiZoom });
 
   useCapturePermissionRecheck(
     mode.startFailedNotice?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION,
@@ -636,7 +634,7 @@ function Shell() {
           onSwitchUIMode={guardedSwitchUIMode}
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}
-          navLocked={updateModalShown}
+          navLocked={modalOpen}
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and

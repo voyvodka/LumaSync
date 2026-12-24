@@ -197,6 +197,9 @@ export function adoptOlderBuildWrites(state: ShellState): ShellState {
   // It stores a new pairing in the clear, for the bridge it names. The marker says the keychain has
   // the pair, which would leave the old one in use and the new one in the file for good.
   if (next.hueAppKey && next.hueClientKey) delete next.credentialStorageBackend;
+  // It can furnish a room and knows nothing of this mark, so any save there counts as work on it; the
+  // template stays, since it names the room.
+  if (next.roomMap?.laidOut) next.roomMap = { ...next.roomMap, laidOut: { ...next.roomMap.laidOut, edited: true } };
   console.info("[LumaSync] migration: took over what an older build saved in this file");
   return { ...next, schemaVersion: state.schemaVersion };
 }

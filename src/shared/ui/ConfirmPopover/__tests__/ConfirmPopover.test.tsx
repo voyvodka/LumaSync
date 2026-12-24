@@ -40,6 +40,12 @@ describe("ConfirmPopover", () => {
     expect(screen.getByTestId("confirm")).toHaveFocus();
   });
 
+  // Focus lands on the button, so the warning is heard only as what describes the dialog.
+  it("is described by its text", () => {
+    setup({ title: "Forget it?" });
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Its layout goes too.");
+  });
+
   // A stray Enter must keep what a dangerous confirm would let go.
   it("a dangerous question starts on Cancel", () => {
     setup({ danger: true });

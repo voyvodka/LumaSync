@@ -74,9 +74,18 @@ export function shiftedContents(
   }
   const structures = moveStructures(from.structures, { x: dxM, y: dyM }, from, to);
   if (structures && structures.length > 0) patch.structures = structures as typeof from.structures;
-  const cubed = cubeZones({ zones: from.zones, hueChannels: from.hueChannels, dimensions: to.dimensions }, from.dimensions);
-  if (cubed.zones !== from.zones) Object.assign(patch, { zones: cubed.zones, hueChannels: cubed.hueChannels });
+  if (from.zones.length > 0) {
+    // Unchanged ones too: a drag that comes back merges this over the map its last step left.
+    const { zones, hueChannels } = cubeZones({ zones: from.zones, hueChannels: from.hueChannels, dimensions: to.dimensions }, from.dimensions);
+    Object.assign(patch, { zones, hueChannels });
+  }
   return patch;
+}
+
+/** The patch for another outline in the same box; what hangs on its walls goes with them. */
+export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
+  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, { ...from, footprint });
+  return { footprint, ...(structures?.length ? { structures: structures as typeof from.structures } : {}) };
 }
 
 /** The patch for the room's size typed in the dock: everything keeps its place from the room's middle. */

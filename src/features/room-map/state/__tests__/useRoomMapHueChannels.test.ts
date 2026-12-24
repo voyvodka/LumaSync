@@ -48,6 +48,7 @@ function config(overrides: Partial<RoomMapConfig> = {}): RoomMapConfig {
 
 function args(overrides: Record<string, unknown> = {}) {
   return {
+    roomId: "room-1",
     config: config(),
     adopt: vi.fn(),
     hueAreaId: "area-1",
@@ -202,6 +203,23 @@ describe("useRoomMapHueChannels", () => {
     // The previous area's answer says nothing about this one, so it must not be
     // read as the live list — nor seeded under the new area's id.
     expect(result.current.liveChannelIds).toBeNull();
+  });
+
+  it("seeds another room as it opens, from the answer it already has", async () => {
+    const a = args();
+    const { result, rerender } = renderHook(
+      (props: Parameters<typeof useRoomMapHueChannels>[0]) => useRoomMapHueChannels(props),
+      { initialProps: a },
+    );
+    await waitFor(() => expect(result.current.liveChannelIds?.size).toBe(3));
+    a.adopt.mockClear();
+    getAreaChannelsMock.mockClear();
+
+    rerender({ ...a, roomId: "b", config: { ...config(), hueChannels: [] } });
+
+    expect(a.adopt).toHaveBeenCalledTimes(1);
+    expect(a.adopt.mock.calls[0]![0].hueChannels).toHaveLength(3);
+    expect(getAreaChannelsMock).not.toHaveBeenCalled();
   });
 
   it("does not touch the bridge when none is configured", async () => {

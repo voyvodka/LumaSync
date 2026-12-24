@@ -1,6 +1,8 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import { seatBacklight } from "../model/backlight";
+import { DEFAULT_ROOM_MAP, isSameHueChannel, resolveLaidOut } from "@/shared/contracts/roomMap";
+import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
+import { placedByHand, seatBacklight } from "../model/backlight";
+import { detachHueChannel } from "../model/hueChannelPosition";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -29,7 +31,13 @@ export interface RoomMapGesture {
 }
 
 export interface RoomMapState {
+  /** The room `config` is. */
+  roomId: string;
   config: RoomMapConfig;
+  /** Bumped each time another room opens in place of this one. */
+  roomSeq: number;
+  /** The room left by the last `open` with edits its write did not carry, which still have to reach it. */
+  left: { roomId: string; config: RoomMapConfig } | null;
   past: RoomMapConfig[];
   future: RoomMapConfig[];
   selection: RoomMapSelection;
@@ -37,17 +45,24 @@ export interface RoomMapState {
   gesture: RoomMapGesture | null;
   /** Bumped by every change that has to reach disk. */
   saveSeq: number;
+  /** Bumped by the user's own changes alone: an edit, an undo, a redo. */
+  editSeq: number;
   /** The last change belongs to an open gesture: save once it goes quiet. */
   saveDeferred: boolean;
 }
 
 export type RoomMapAction =
-  | { type: "hydrate"; config: RoomMapConfig }
+  | { type: "hydrate"; roomId: string; config: RoomMapConfig }
+  /** Another room takes this one's place; `written` is this one as the switch wrote it. */
+  | { type: "open"; roomId: string; config: RoomMapConfig; written: RoomMapConfig }
   | {
       type: "apply";
       patch: RoomMapPatch;
       /** Replace the whole config instead of merging top-level keys. */
       replace?: boolean;
+      /** The room's size or finish alone: one laid out from a template is still as it was. Anything
+       *  else marks it as worked on without being told to. */
+      keepsLaidOut?: boolean;
       gesture?: RoomMapGesture & {
         /** An auto-repeat of the same key: joins the open gesture however long
          *  the OS waited before repeating. */
@@ -64,12 +79,16 @@ export type RoomMapAction =
 
 export function initialRoomMapState(): RoomMapState {
   return {
+    roomId: FIRST_ROOM_ID,
     config: DEFAULT_ROOM_MAP,
+    roomSeq: 0,
+    left: null,
     past: [],
     future: [],
     selection: { objectId: null, hueZoneId: null },
     gesture: null,
     saveSeq: 0,
+    editSeq: 0,
     saveDeferred: false,
   };
 }
@@ -108,45 +127,108 @@ function joinsOpenGesture(
   return next.continued === true || next.at - open.at <= GESTURE_COALESCE_MS;
 }
 
-function changesNothing(from: RoomMapConfig, to: RoomMapConfig): boolean {
+/** Whether two rooms are the same to look at. Where the room came from is no part of that, or a drag
+ *  given up would leave an undo step behind. */
+export function changesNothing(from: RoomMapConfig, to: RoomMapConfig): boolean {
   const keys = new Set([...Object.keys(from), ...Object.keys(to)]) as Set<keyof RoomMapConfig>;
+  keys.delete("laidOut");
   for (const key of keys) {
     if (from[key] !== to[key] && JSON.stringify(from[key]) !== JSON.stringify(to[key])) return false;
   }
   return true;
 }
 
+function withLaidOut(config: RoomMapConfig, laidOut: RoomMapConfig["laidOut"]): RoomMapConfig {
+  if (config.laidOut === laidOut) return config;
+  const { laidOut: _was, ...rest } = config;
+  return laidOut === undefined ? rest : { ...rest, laidOut };
+}
+
+function markEdited(config: RoomMapConfig): RoomMapConfig {
+  const laidOut = resolveLaidOut(config);
+  return laidOut && !laidOut.edited ? withLaidOut(config, { ...laidOut, edited: true }) : config;
+}
+
+/** A step back or forward with the lights the bridge has named since: no edit adds or takes one, so the
+ *  user cannot have meant to undo it, and it would be gone until the map is opened again. */
+function keepNamedLights(step: RoomMapConfig, now: RoomMapConfig): RoomMapConfig {
+  const named = now.hueChannels.filter((light) => !step.hueChannels.some((known) => isSameHueChannel(known, light) || (!known.entertainmentAreaId && known.channelIndex === light.channelIndex)));
+  return named.length === 0 ? step : { ...step, hueChannels: [...step.hueChannels, ...named.map((light) => detachHueChannel(light, now.zones))] };
+}
+
+/** One place for every writer: whatever moved the screen or a strip, the screen's own ends behind it.
+ *  `from` is the room the edit began in, null for a room put in its place. */
+function settleStrips(config: RoomMapConfig, from: RoomMapConfig | null): RoomMapConfig {
+  const room = roomBoxOf(config);
+  const inside = (strip: RoomMapConfig["usbStrips"][number]) => keepStripInside(strip, room);
+  let next = config;
+  const settle = (usbStrips: RoomMapConfig["usbStrips"] | null) => {
+    if (usbStrips) next = { ...next, usbStrips };
+  };
+  if (from) {
+    settle(seatBacklight(next, from, inside));
+    settle(placedByHand(next, from));
+  }
+  settle(seatBacklight(next, null, inside));
+  return next;
+}
+
 export function roomMapReducer(state: RoomMapState, action: RoomMapAction): RoomMapState {
   switch (action.type) {
-    case "hydrate":
+    case "hydrate": {
+      const config = settleStrips(action.config, null);
       return {
         ...state,
-        config: action.config,
+        roomId: action.roomId,
+        config,
         past: [],
         future: [],
         gesture: null,
-        selection: reconcileSelection(action.config, state.selection),
+        selection: reconcileSelection(config, state.selection),
+      };
+    }
+    // The selection goes whole: a copied room has pieces with the same ids.
+    case "open":
+      return {
+        roomId: action.roomId,
+        config: action.config,
+        roomSeq: state.roomSeq + 1,
+        left: state.config === action.written ? null : { roomId: state.roomId, config: state.config },
+        past: [],
+        future: [],
+        selection: { objectId: null, hueZoneId: null },
+        gesture: null,
+        saveSeq: state.saveSeq,
+        editSeq: state.editSeq,
+        saveDeferred: false,
       };
     case "apply": {
       const merges = action.gesture !== undefined && joinsOpenGesture(state.gesture, action.gesture);
       const base = merges ? state.past[state.past.length - 1] : undefined;
       const partial = resolvePatch(action.patch, state.config, base);
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
-      // One place for every writer: whatever moved the screen or its bound strip, the strip ends behind it.
-      const room = roomBoxOf(merged);
-      const seated = seatBacklight(merged, (s) => keepStripInside(s, room));
-      const config = seated ? { ...merged, usbStrips: seated } : merged;
+      const settled = settleStrips(merged, action.replace ? null : (base ?? state.config));
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
-      if (changesNothing(state.config, config)) return state;
+      // It still ends the gesture it does not join, or the drag's next step would join the one before.
+      if (changesNothing(state.config, settled)) {
+        // A blank room picked over the empty map: which room it is is new, and there is nothing to undo.
+        if (action.replace && JSON.stringify(settled.laidOut) !== JSON.stringify(state.config.laidOut)) {
+          return { ...state, config: withLaidOut(state.config, settled.laidOut), gesture: null, saveSeq: state.saveSeq + 1, editSeq: state.editSeq + 1, saveDeferred: false };
+        }
+        return merges || !state.gesture ? state : { ...state, gesture: null };
+      }
       // A drag given up, back where it began: nothing is left to undo.
-      const putBack = base !== undefined && changesNothing(base, config);
+      const putBack = base !== undefined && changesNothing(base, settled);
+      const config = putBack ? withLaidOut(settled, base.laidOut) : action.replace || action.keepsLaidOut ? settled : markEdited(settled);
       return {
+        ...state,
         config,
         past: putBack ? state.past.slice(0, -1) : merges ? state.past : pushBounded(state.past, state.config),
         future: [],
         selection: reconcileSelection(config, state.selection),
         gesture: action.gesture && !putBack ? { key: action.gesture.key, at: action.gesture.at } : null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: action.gesture !== undefined,
       };
     }
@@ -165,28 +247,34 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       };
     }
     case "undo": {
-      const previous = state.past[state.past.length - 1];
-      if (previous === undefined) return state;
+      const last = state.past[state.past.length - 1];
+      if (last === undefined) return state;
+      const previous = keepNamedLights(last, state.config);
       return {
+        ...state,
         config: previous,
         past: state.past.slice(0, -1),
         future: [...state.future, state.config],
         selection: reconcileSelection(previous, state.selection),
         gesture: null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: false,
       };
     }
     case "redo": {
-      const next = state.future[state.future.length - 1];
-      if (next === undefined) return state;
+      const undone = state.future[state.future.length - 1];
+      if (undone === undefined) return state;
+      const next = keepNamedLights(undone, state.config);
       return {
+        ...state,
         config: next,
         past: pushBounded(state.past, state.config),
         future: state.future.slice(0, -1),
         selection: reconcileSelection(next, state.selection),
         gesture: null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: false,
       };
     }

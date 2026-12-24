@@ -63,7 +63,7 @@
           "url": "https://github.com/voyvodka/LumaSync/releases/tag/*"
         },
         {
-          "url": "https://github.com/voyvodka/LumaSync/blob/main/LICENSE"
+          "url": "https://github.com/voyvodka/LumaSync/blob/v*/NOTICE.md"
         },
         {
           "url": "https://github.com/voyvodka/LumaSync/blob/main/docs/guide/*"

@@ -1,4 +1,8 @@
+import { createEventBus } from "@/shared/lib/eventBus";
 import type { BackgroundCheckOutcome } from "./useAutoUpdater";
+
+/** Asks the running schedule for a check now, so a failure of it is retried like any other. */
+export const updateCheckRequests = createEventBus<void>("updateCheckRequests");
 
 /** A tray app can run for weeks; one check per launch left those users behind. */
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +34,8 @@ export interface UpdateCheckScheduler {
   start: () => void;
   /** Clears the pending timer; a check in flight finishes but schedules nothing. */
   stop: () => void;
+  /** Checks at once, in place of a check in flight; one that fails starts the quick retries over. */
+  checkNow: () => void;
 }
 
 export interface SchedulerClock {
@@ -45,7 +51,8 @@ const windowClock: SchedulerClock = {
 };
 
 /**
- * One chain of background checks: never two at once, never a timer left behind.
+ * One chain of background checks: never two at once unless `checkNow` replaces the one in flight,
+ * never a timer left behind.
  * `stop` then `start` — StrictMode's double mount — resumes the same chain
  * instead of checking twice.
  */
@@ -56,6 +63,8 @@ export function createUpdateCheckScheduler(
   let running = false;
   let started = false;
   let inFlight = false;
+  /** The run whose outcome counts. */
+  let latestRun = 0;
   let dueAt: number | null = null;
   let failures = 0;
   let timerId: number | null = null;
@@ -77,6 +86,7 @@ export function createUpdateCheckScheduler(
   };
 
   const run = async () => {
+    const thisRun = ++latestRun;
     inFlight = true;
     dueAt = null;
     let outcome: BackgroundCheckOutcome;
@@ -87,6 +97,7 @@ export function createUpdateCheckScheduler(
       console.error("[LumaSync] background update check threw:", err);
       outcome = "failed";
     }
+    if (thisRun !== latestRun) return;
     inFlight = false;
     failures = outcome === "failed" ? failures + 1 : 0;
     const delay = nextCheckDelayMs(outcome, failures);
@@ -108,6 +119,15 @@ export function createUpdateCheckScheduler(
     stop: () => {
       running = false;
       clearTimer();
+    },
+    checkNow: () => {
+      // The first check is still to come, and answers this too.
+      if (!started) return;
+      latestRun += 1;
+      inFlight = false;
+      failures = 0;
+      dueAt = clock.now();
+      arm();
     },
   };
 }

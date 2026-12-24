@@ -22,7 +22,8 @@ generic pairing error on a bridge that discovery found without trouble.
 
 **Only a 401 or 403 carrying a Hue-shaped auth body means the credential is dead.** Any other
 failure is a transport problem. Re-pairing on a timeout or a 5xx destroys a working pairing and
-forces the user back to the link button for no reason.
+forces the user back to the link button for no reason. So a check with no answer leaves
+`credentialState` at `unknown` and saves no `hueCredentialStatus`.
 
 Both halves of that rule are load-bearing (`classify_status` in `commands/hue_http.rs`). CLIP v2
 documents 401 alongside 403 for a rejected application key, so keying on 403 alone misses a real
@@ -140,6 +141,10 @@ client that can speak plain HTTP to a bridge is IP verification's fallback, whic
 key. `validate_bridge_addr` (`transport/address.rs`) is the one address guard: a bare IPv4 literal
 in RFC 1918, link-local, or RFC 6598 shared space — no hostname, port, loopback, public, multicast
 or broadcast address — so the webview cannot aim a request carrying the key at an arbitrary host.
+No bridge client uses a proxy (`no_proxy()`): reqwest takes the system's by default, and the updater's
+`system-proxy` feature adds the Windows and macOS settings to the environment variables. A proxy
+often has no route to the local network, and on macOS reqwest does not read the exception list, so
+excluding local addresses there would not help. The discovery cloud call and the updater keep it.
 
 **The pair belongs to a bridge id, not an address.** Pairing records the bridge id from the
 certificate of the pairing answer itself. Releases up to 1.5.5 recorded the bridge's IP address,
@@ -404,6 +409,20 @@ What it reads, and when:
 - **Hidden means nothing new.** The old loops paused while hidden too, so the idle tray costs what
   it cost before — one probe at launch and nothing after, bar the bounded window above while a boot
   resume waits — and now also with the Devices view open behind it.
+- **The page follows the monitor's verdict on the saved bridge.** `useHueBridgeVerdict` hands every
+  finished probe to `useHueOnboardingCore`: a silent bridge turns the card to Unreachable, and an answer
+  after that makes the page check the key again, which also lists the areas. The page used to know only
+  its own check at opening, so it stayed on Ready for a bridge that was unplugged and on Unreachable for
+  one that had come back, while the status bar said the opposite. One failed readiness read is not a
+  verdict. The page's own check still counts, whichever asked last, and one that reaches a bridge the
+  monitor calls silent, or is still asking, re-arms the monitor's probe. A verdict is ignored while
+  another bridge is on show and beside a live stream, which stops the probe.
+- **A probe that was overtaken does not announce its silence.** It can wait out the whole request
+  timeout, and by then Retry may have reached the bridge or another bridge may have been paired. Its
+  late failure used to be published over that and to push the re-armed probe 30 s away, so a card that
+  had just read Ready, or a bridge paired a moment ago, turned Unreachable for that long. `apply_bridge`
+  drops a silence once the probe was re-armed, and any answer once a pairing key was saved, and leaves
+  `probing` on: the next probe is due at once. An answer from the bridge still settles a retry.
 - **`get_hue_health` never calls the bridge.** It runs the local part of the runtime refresh first,
   so a caller that has just started or stopped the stream itself (the Hue page's
   Start again) reads the result rather than the state it changed away from. `get_hue_stream_status`
@@ -782,12 +801,15 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   probing at once. `hueOffBehavior` stays: it is a preference about Off, not about this bridge.
 - **Room-map placements stay.** `roomMap.hueChannels` and the Hue zones are the user's layout,
   scoped by entertainment-area id, and the room map already treats them as never-deleted by anything
-  but the user (`room-map.md`: Reset keeps them, the editor never deletes a channel). Pairing the same
+  but the user (`room-map.md`: a template keeps them, the editor never deletes a channel), in the rooms kept
+  beside the open one as in it. Pairing the same
   bridge again finds them; another bridge's areas have other ids and never see them.
 - **The keychain pair is deleted only if it is this bridge's** (`forget_pair_for_bridge`): a pair
   recorded for another bridge id stays; an unscoped or address-owned one is deleted, since it serves
   any bridge and the app keeps one pairing. A store that refuses the delete makes the answer
-  `HUE_FORGET_PARTIAL` rather than a failure — the saved state is already clear. The certificate pin
+  `HUE_FORGET_PARTIAL` rather than a failure — the saved state is already clear. So does a saved id
+  that is no bridge id (mDNS falls back to the end of the advertised name): a recorded owner can
+  never match it, so the pair stays without anyone knowing whose it is. The certificate pin
   is kept: it is not a secret, and it is what refuses an impostor if the same bridge is paired again.
 - **The saved bridge must be the one being forgotten.** If `lastHueBridge` names another bridge id
   the command changes nothing and answers `HUE_FORGET_FAILED`. A card whose bridge has no key (a
@@ -798,6 +820,15 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   https://developers.meethue.com/hue-whitelist-security-update/): an application key can only be
   revoked from the user's Hue account at https://account.meethue.com/apps, and CLIP v2 has no
   resource for it. The confirmation and the result say so and name the address.
+
+**Pairing says that the app is not Signify's and what fast light can do.** The
+[Hue developer terms](https://developers.meethue.com/terms-of-use-and-conditions/) (December 2026, section 8.3)
+want end users told that the app "is not a Signify app, product or service", and told in writing, before use,
+about the possible adverse effects of certain light combinations. `hue:pair.safetyNote` follows the text a user
+already reads there: before **Pair**, above the list when several bridges can be paired from it, and while the
+page waits for the bridge's button. No dialog and no box to tick. The first half also stands in Settings →
+About, and both are in the README and the Hue guide. Whoever pressed the bridge's button before **Pair** can
+pass the page without seeing the note.
 
 **Light names and Identify.** The channel map's rows read `#0 · 1 light` and nothing said which
 lamp that was. `get_hue_light_names` (`commands/hue/lights.rs`) reads every light in one
@@ -933,12 +964,13 @@ it used to read the token from may already be gone (the dead-sender probe, a fai
 - **The DTLS socket's read timeout is OpenSSL's only retransmit clock.** rust-openssl's BIO ignores the timer hint OpenSSL sets (`BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT`), so a lost handshake flight is resent only when a socket read returns. With a 5 s read timeout every stream start that lost its first ClientHello sat 5 s at Off, on every launch that resumed Hue, and a launch read as the app opening with the lights off. `connect_dtls` reads with a 200 ms timeout and re-enters the handshake on `WouldBlock` until a 7 s deadline, so OpenSSL resends on its own 1 s, 2 s, 4 s schedule. The caller's 8 s abandon (`DTLS_CONNECT_TIMEOUT_SECS`) also covers the entertainment activation PUT that runs before the handshake, so the 7 s deadline is not guaranteed to come first: a silent bridge after a quick PUT fails with a code, but a slow PUT can leave the end to the abandon. Windows reports a timed-out read as `TimedOut` and Unix as `WouldBlock`; only `WouldBlock` is a retry to rust-openssl, so `UdpSocketWrapper` maps one to the other. Nothing reads the socket after the handshake, so the short timeout stays. `a_lost_client_hello_is_resent_on_openssls_schedule` drops the first datagram on loopback and expects the handshake inside 2.5 s.
 - **`DTLS entertainment stream established` is the line that proves streaming actually started.** Pairing succeeding says nothing about the stream.
 - **Bug H2 — gamut clipping used to discard luminance, not just chroma.** The fix converts RGB to CIE xy plus the input's own luminance (`big_y`), clips the xy point to the bulb's gamut triangle, then converts back using that *same* luminance rather than a hard-coded 1.0. Before the fix, the inverse transform renormalised so the largest channel saturated — preserving hue but discarding brightness, which the frame builder then tried to claw back through the brightness scalar, producing visibly dim saturated content and, on gamut-edge projections, momentary all-zero RGB that drove the ambilight-frame stutter.
-- **A bridge keeps its id when DHCP moves it, so the id — not the address — decides which entry is current.** `dedupeBridges` keeps the *first* entry per id (case-insensitive: cloud discovery reports it in lower case, `/api/config` in upper case), and every caller lists the fresh answer first. It used to keep the last, which kept the old address. When a rediscovery or a typed address places the selected bridge somewhere new, `lastHueBridge` is saved with the new address (which also re-arms the health monitor) and the saved key is checked there. A typed address that turns out to be a *different* bridge starts unpaired; the pair stays with the bridge that issued it (#352).
+- **A bridge keeps its id when DHCP moves it, so the id — not the address — decides which entry is current.** `dedupeBridges` keeps the *first* entry per id (case-insensitive: cloud discovery reports it in lower case, `/api/config` in upper case), and every caller lists the fresh answer first. It used to keep the last, which kept the old address. When a rediscovery or a typed address places the selected bridge somewhere new, `lastHueBridge` is saved with the new address (which also re-arms the health monitor) and the saved key is checked there. A scan does the same for the paired bridge while another one is on show, without checking the key: otherwise Cancel brings the pairing back at the new address while the monitor keeps asking the old one. A typed address that turns out to be a *different* bridge starts unpaired; the pair stays with the bridge that issued it (#352).
+- **The saved pairing is set aside, never dropped, until a new key arrives.** The card can show something the stored pairing is not: another bridge (typed, picked, being paired) or a re-pair of the same one. `useHueOnboardingCore` keeps the pairing in `setAsideRef` meanwhile, and it comes back when that is cancelled, when its own bridge is shown again, or — for a re-pair of the same bridge — at once when the attempt ends without a key. The key is still in the keychain all along, so dropping it from the window read as unpaired until Devices was reopened, gave the next typed bridge the old bridge's key, and turned Forget into a no-op that asked nothing. While a pairing is on record only that bridge's own new address, or a finished pairing, writes `lastHueBridge`.
 - **A scan selects a bridge for the user only when it found exactly one.** Selecting hides the list of found bridges, so auto-selecting the first of several hid the others behind a card for a bridge the user never chose. With nothing stored, the credential state is `unknown`, never `needs_repair` — the latter showed a first-time user "credentials expired" before they had paired anything.
 - **`roomName` on an entertainment area is always null.** The room enrichment and its extra `GET /clip/v2/resource/room` were removed in #229 as a surface nothing used; the field stayed on the contract, so the area picker's room grouping (`normalizeAreas`) puts every area in one group. Filling it again means paying that request on every area list.
-- **A failed area listing keeps the saved area.** `list_hue_entertainment_areas` answers every failure (`HUE_AREA_LIST_FAILED`, `AUTH_INVALID_RE_PAIR_REQUIRED`, `HUE_IP_INVALID`) with the same empty `areas` a bridge with no areas gives, so the frontend reads the code, not the list. Only `HUE_AREA_LIST_OK` and `HUE_AREA_LIST_EMPTY` reconcile the selection and save `lastHueAreaId`; anything else keeps the rows and the selection and shows the status, and a refused key moves the card to re-pair. Reconciling a failure once deleted the saved area on a Wi-Fi blip, turned Start off, and picked the first area when the bridge came back.
-- **Discovery touches the cloud; the manual-IP path does not.** `discover_hue_bridges` queries `discovery.meethue.com` beside LAN-only mDNS; that endpoint is one of the app's three outbound calls (see the README), and the manual-IP path exists precisely so a user can avoid it.
-- **A failed read-back rolls back BOTH keychain halves, never just the bad one.** `migrate_hue_credentials_to_keychain` writes, reads back, compares, and only then reports success; on any mismatch it deletes both entries. Deleting only the mismatched half looks tidier and is wrong — `resolve_hue_credentials` prefers a complete keychain pair over the request fallback, so a stale pair left behind shadows the working plaintext credentials and yields a broken bridge that reports a keychain success. Rolling both back degrades to the plaintext path, which works. The order is fixed: write, read back, *then* clear plaintext. Never clear on a write acknowledgement alone.
+- **A failed area listing keeps the saved area.** `list_hue_entertainment_areas` answers every failure (`HUE_AREA_LIST_FAILED`, `AUTH_INVALID_RE_PAIR_REQUIRED`, `HUE_IP_INVALID`) with the same empty `areas` a bridge with no areas gives, so the frontend reads the code, not the list. Only `HUE_AREA_LIST_OK` and `HUE_AREA_LIST_EMPTY` reconcile the selection and save `lastHueAreaId`; anything else keeps the rows and the selection and shows the status, and a refused key moves the card to re-pair. A listing that keeps the stored area does not save it: Rust re-applies the running mode on every save that names `lastHueAreaId`, and opening the area list re-reads the areas, so the lights restarted each time it was opened. Reconciling a failure once deleted the saved area on a Wi-Fi blip, turned Start off, and picked the first area when the bridge came back.
+- **Discovery touches the cloud; the manual-IP path does not.** `discover_hue_bridges` queries `discovery.meethue.com` beside LAN-only mDNS; that endpoint is one of the app's three outbound calls (see the README), and the manual-IP path exists precisely so a user can avoid it. Its answer is a bridge only when `/api/config` or the certificate names a bridge id: on the plain-HTTP fallback any device that answers with JSON used to be shown, saved and offered for pairing.
+- **A failed read-back rolls back BOTH keychain halves, never just the bad one.** `migrate_hue_credentials_to_keychain` writes, reads back, compares, and only then reports success; on any mismatch, and on a write the store refuses, it deletes both entries and their owner. Deleting only the mismatched half looks tidier and is wrong — `resolve_hue_credentials` prefers a complete keychain pair over the request fallback, so a stale pair left behind shadows the working plaintext credentials and yields a broken bridge that reports a keychain success. Rolling both back degrades to the plaintext path, which works. The order is fixed: write, read back, *then* clear plaintext. Never clear on a write acknowledgement alone.
 - **Only the literal `"keychain"` licenses deleting the plaintext copy.** An absent `credentialStorageBackend` — every pairing failure path, and any Rust build predating the migration — means there is no evidence the keychain holds anything, and the only safe response to no evidence is to keep the copy. `CredentialBackend::as_str` can also emit `"noop"`, which is outside the TS union. Test for the one permitting value; never switch exhaustively over the union.
 - **"Paired" is `hueAppKey || credentialStorageBackend === "keychain"`, never the app key alone.** The same trap caught the client key one release earlier: a condition that reads a *present secret on disk* as proof of pairing silently reports "unpaired" the moment that secret legitimately moves to the keychain. Both `toHueStartConfig` and the `useHueOnboardingCore` boot restore carry the two-armed predicate; getting it wrong there kills Hue at boot and on every seamless target switch with no status code and no toast, because both call sites read `null` as "no bridge configured" and skip. The empty username and client key they pass downstream are exactly what make Rust resolve from the keychain.
 - **Credential cleanup is not a store migration.** `migrateShellState` is a pure function with no Tauri access, so it can never prove the keychain holds a copy before deleting the plaintext one — on a machine with a locked or unavailable keychain that would destroy the pairing. The one-shot cleanup for old installs is a Tauri command called at boot instead, and it clears nothing unless the response comes back `keychain`.

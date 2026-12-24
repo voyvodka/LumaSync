@@ -139,7 +139,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         placeholder: String(autoHueFacing(channel, config)),
         disabled: locked,
         onCommit: (next, held) => {
-          if (!held || !turn.hold({ facing: next })) actions.onUpdateHueChannel(channelIndex, { facing: next });
+          if (!held || !turn.hold({ facing: next })) actions.onUpdateHueChannel(channelIndex, { facing: next }, undefined, held);
         },
         onScrubEnd: turn.release,
       }
@@ -253,7 +253,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         locked,
         (to, held) => {
           const next = planMetresToHue(to.x ?? plan.x, to.y ?? plan.y, widthMeters, depthMeters);
-          if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y);
+          if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y, held);
         },
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),

@@ -5,6 +5,7 @@ import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
 
+import { backlightOf } from "../../model/backlight";
 import { deriveHueAreaState } from "../../model/hueAreaState";
 import { driveDecorWithHue } from "../../model/decorLight";
 import { hueChannelObjectId, parseObjectId } from "../../model/objectId";
@@ -19,6 +20,7 @@ import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
+import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { RoomViewDock } from "./RoomViewDock";
 
@@ -91,8 +93,10 @@ export function ViewStage({
 
   // View looks and picks lights; pieces are moved in Edit, so a click on one keeps the light.
   const handlePick = useCallback(
-    (objectId: string | null) => {
-      const ref = objectId ? parseObjectId(objectId) : null;
+    (hit: string | null) => {
+      const ref = hit ? parseObjectId(hit) : null;
+      // A window and a picture are part of the wall here: a press on one is a press on nothing.
+      const objectId = ref?.kind === "window" || ref?.kind === "picture" ? null : hit;
       const decor = ref?.kind === "decor" && lights.some((light) => light.id === objectId);
       if (objectId && ref && (ref.kind === "hue" || decor || ref.kind === "tv" || ref.kind === "usb")) selectLight(objectId);
       else if (objectId === null && (viewSelectedId !== null || selectedId !== null)) select(null);
@@ -113,6 +117,7 @@ export function ViewStage({
       <RoomView3DHost
         config={scopedConfig}
         lampFamilies={lampFamilies}
+        strips={doc.savedStrips}
         label={t("roomMap:face.viewLabel")}
         selectedId={viewSelectedId}
         bottomInset={ROOM_MAP_FIT_INSETS.bottom}
@@ -122,6 +127,7 @@ export function ViewStage({
         onPick={handlePick}
         onHover={handleHover}
         onFail={onFail}
+        morphKey={doc.roomSeq}
       />
       {hovered && (
         <HoverChip
@@ -131,6 +137,7 @@ export function ViewStage({
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
+      <RoomNotice notice={doc.notice} onLeave={focusStage} />
       <RoomViewDock
         lights={lights}
         hue={
@@ -148,7 +155,7 @@ export function ViewStage({
         }
         selected={selected}
         strips={scopedConfig.usbStrips}
-        tv={scopedConfig.tvAnchor ?? null}
+        backlight={backlightOf(scopedConfig)?.strip ?? null}
         stripStatus={stripStatus}
         hueBridgeStatus={hueBridgeStatus}
         identify={identify}

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
-import { hexCss } from "@/features/room-view/model/roomMood";
+import { autoScreenKind, baseOf, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
+import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
@@ -14,6 +15,7 @@ import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
+  HueZone,
   RoomDimensions,
   RoomMapConfig,
   TvAnchorPlacement,
@@ -43,7 +45,9 @@ import {
   parseObjectId,
   TV_ANCHOR_OBJECT_ID,
   usbStripObjectId,
+  windowObjectId,
 } from "../model/objectId";
+import { outsidePieces } from "../model/outsidePieces";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
 import { type Arrow, arrowOnPlan } from "../model/cameraArrows";
@@ -55,6 +59,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { updateWallItem, wallItemNames, wallItemObjectId, wallItems, windowAt } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -65,6 +70,7 @@ import { useRoomMood } from "../state/useRoomMood";
 import { PlanDropGhost, type PlanDropGhostHandle } from "./drop/PlanDropGhost";
 import { DecorLightObject } from "./objects/DecorLightObject";
 import { StructurePlan } from "./objects/StructurePlan";
+import { WallItemObject } from "./objects/WallItemObject";
 import { useUsbStripStatus } from "../state/useUsbStripStatus";
 import { FootprintWalls } from "./objects/FootprintWalls";
 import {
@@ -75,19 +81,23 @@ import {
   outsideOutline,
   type FootprintSide,
 } from "../model/roomFootprint";
-import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
-import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
+import { planBacklight } from "../model/planBacklight";
+import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
-import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { fieldGesture } from "../state/fieldGesture";
 import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
+import type { RoomMapPatch } from "../state/roomMapReducer";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
-import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
-import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
+import type { ApplyOptions } from "../state/useRoomMapState";
+import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
+import { ARROW_DIRECTIONS, QUARTER_TURN_DEG, TURN_DEG, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
 import { useStandingSpot } from "../state/useStandingSpot";
@@ -108,10 +118,12 @@ import { UsbStripObject } from "./objects/UsbStripObject";
 import { OriginMarker } from "./OriginMarker";
 import { RoomMapCanvas } from "./RoomMapCanvas";
 import styles from "./RoomMapEditor.module.css";
+import { RoomNotice } from "./RoomNotice";
 import { SnapGuideOverlay } from "./SnapGuideOverlay";
 import { ZoneDrawLayer } from "./ZoneDrawLayer";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_ZONES: readonly HueZone[] = [];
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -120,6 +132,8 @@ export interface RoomMapEditorProps {
   doc: RoomMapDocument;
   /** Opens Devices, where a bridge is paired, an area picked and a strip managed. */
   onNavigateToDevices?: () => void;
+  /** Opens LED Setup on a saved strip. */
+  onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` (an embed with no source of truth) shows no state. */
   hueReachable?: boolean;
   /** The room-aware chip's state; `null` hides it. */
@@ -128,8 +142,6 @@ export interface RoomMapEditorProps {
   focusOnMount?: boolean;
   /** Each Hue channel's fixture as the bridge names it, for the inspector's model choice. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
-  /** The room laid out from a template, the user's own lights and finish kept; one undo step. */
-  onApplyTemplate?: (room: RoomMapConfig) => void;
   /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
@@ -171,11 +183,11 @@ function isCanvasKey(e: React.KeyboardEvent<HTMLElement>): boolean {
 export function RoomMapEditor({
   doc,
   onNavigateToDevices,
+  onOpenLedSetup,
   hueReachable,
   roomAware = null,
   focusOnMount = false,
   lampFamilies = NO_FAMILIES,
-  onApplyTemplate,
   room3d = false,
   onRoomFail,
   roomFailure = null,
@@ -186,7 +198,6 @@ export function RoomMapEditor({
     selectedId: docSelectedId,
     activeHueZoneId,
     apply,
-    reset,
     undo,
     redo,
     select,
@@ -200,12 +211,33 @@ export function RoomMapEditor({
     hueBridgeConfigured,
     visibleHueChannels,
     scopedConfig: docScopedConfig,
+    roomSeq,
+    notice,
+    rooms,
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
   const [morphKey, setMorphKey] = useState(0);
-  const preview = useMemo(() => template && applyRoomTemplate(docConfig, template), [template, docConfig]);
+  const [seenRoom, setSeenRoom] = useState(roomSeq);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; targetId: string } | null>(null);
+  // Another room opened: a template previewed over the last one, or a menu on its piece, goes with it.
+  if (seenRoom !== roomSeq) {
+    setSeenRoom(roomSeq);
+    setTemplate(null);
+    setContextMenu(null);
+  }
+  // The last room laid out, so a pick hands on the very one on show: another with the same in it would
+  // be built again by the 3D room, and cut the morph into it short.
+  const laid = useRef<{ over: RoomMapConfig; template: RoomMapConfig; room: RoomMapConfig } | null>(null);
+  const layOut = useCallback((over: RoomMapConfig, from: RoomMapConfig) => {
+    const last = laid.current;
+    if (last?.over === over && last.template === from) return last.room;
+    const room = applyRoomTemplate(over, from);
+    laid.current = { over, template: from, room };
+    return room;
+  }, []);
+  const preview = useMemo(() => template && layOut(docConfig, template), [template, docConfig, layOut]);
   const config = preview ?? docConfig;
   const scopedConfig = useMemo(
     () => (preview ? { ...preview, hueChannels: docScopedConfig.hueChannels } : docScopedConfig),
@@ -215,7 +247,6 @@ export function RoomMapEditor({
   const selectedId = preview ? null : docSelectedId;
   const { areaChannels, channelsStatus, isLoadingChannels, liveChannelIds, refreshChannels } = doc.hue;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; targetId: string } | null>(null);
   const [stage, setStageState] = useState<EditStage>(room3d ? lastStage : EDIT_STAGES.PLAN);
   // The stage the editor opens on is there at once; only a switch fades one in.
   const [stageSwitched, setStageSwitched] = useState(false);
@@ -249,12 +280,13 @@ export function RoomMapEditor({
   const changeStage = useCallback(
     (next: EditStage) => {
       setDrawingZone(false);
+      notice.clear();
       if (next === EDIT_STAGES.ROOM) {
         if (selectedId !== null && parseObjectId(selectedId)?.kind === "image") select(null);
       }
       setStage(next);
     },
-    [selectedId, select, setStage],
+    [selectedId, select, setStage, notice.clear],
   );
   const [cameraCommand, sendCamera] = useCameraCommand();
   const mood = useRoomMood();
@@ -306,9 +338,18 @@ export function RoomMapEditor({
   );
 
   const furnitureModels = useFurnitureModels(config);
+  const hold = useMemo(() => screenHold(config, furnitureModels), [config, furnitureModels]);
+  const backlightId = useMemo(() => backlightOf(config)?.strip.stripId, [config]);
+  const behind = useMemo(() => (inRoom ? null : planBacklight(config, doc.savedStrips)), [inRoom, config, doc.savedStrips]);
+  const stops = useMemo(() => stripStops(mood), [mood]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
-    const top = (f: (typeof config.furniture)[number]) => f.topMeters ?? modelTop(furnitureModels.get(f.id) ?? BOX_MODEL);
+    const top = (f: (typeof config.furniture)[number]) => {
+      const model = furnitureModels.get(f.id) ?? BOX_MODEL;
+      // Drawn over the desk it stands beneath, or the plan had no way to it.
+      if (model.kind === "computer" && model.under) return Number.MAX_VALUE;
+      return baseOf(model) + (f.topMeters ?? modelTop(model));
+    };
     return config.furniture
       .map((f, index) => ({ f, index, top: top(f) }))
       .sort((a, b) => a.top - b.top || a.index - b.index)
@@ -354,15 +395,26 @@ export function RoomMapEditor({
         setMorphKey((key) => key + 1);
       },
       onApply: (next: RoomMapConfig) => {
-        planView.current = null;
+        const done = rooms.onPick(next, { shown: layOut(docConfig, next) });
         followTemplate.current = true;
-        setTemplate(null);
-        setMorphKey((key) => key + 1);
-        // The very room on show, so the 3D view sees nothing new and its morph plays on.
-        onApplyTemplate?.(preview && next === template ? preview : applyRoomTemplate(docConfig, next));
+        // On show until it is known whether it opens beside this room and that is written, or the room being
+        // left flashed up in between. The room that opens takes it down; a failure leaves this one as it was.
+        if (next !== template) {
+          planView.current ??= { zoom, pan: panOffset };
+          setTemplate(next);
+          setMorphKey((key) => key + 1);
+        }
+        void done.then((result) => {
+          if (result === "opened") return;
+          if (result === "replaced") planView.current = null;
+          followTemplate.current = true;
+          setTemplate(null);
+          setMorphKey((key) => key + 1);
+        });
       },
+      full: rooms.noSpace,
     }),
-    [zoom, panOffset, onApplyTemplate, template, preview, docConfig],
+    [zoom, panOffset, template, docConfig, rooms.onPick, rooms.noSpace, layOut],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: the room's size and the preview are the triggers
   useEffect(() => {
@@ -378,12 +430,26 @@ export function RoomMapEditor({
     fitToView(24);
   }, [preview, config.dimensions.widthMeters, config.dimensions.depthMeters]);
 
+  // The plan was left where the last room was looked at.
+  const fittedRoom = useRef(roomSeq);
+  useEffect(() => {
+    if (fittedRoom.current === roomSeq) return;
+    fittedRoom.current = roomSeq;
+    planView.current = null;
+    followTemplate.current = false;
+    fitToView(24);
+    // About a zone of the room left.
+    dismissHueZoneRejection();
+  }, [roomSeq, fitToView, dismissHueZoneRejection]);
+
   const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
 
   const {
     addedId,
     handleAddTv,
     handleAddFurniture,
+    handleAddPieces,
+    handleAddPicture,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -400,6 +466,7 @@ export function RoomMapEditor({
   // One object per size, so the memoised TV and strips do not redraw on every editor render.
   const roomBox = useMemo(() => ({ width: widthMeters, depth: depthMeters }), [widthMeters, depthMeters]);
   const decorNames = useMemo(() => decorLightNames(config, t), [config, t]);
+  const wallNames = useMemo(() => wallItemNames(config, t), [config, t]);
 
   const pxPerMeter = ROOM_MAP_PX_PER_METER;
   const gridStepM = gridStepMetres(widthMeters);
@@ -456,8 +523,12 @@ export function RoomMapEditor({
     },
     [handleHueZoneResize, handleHueZoneCenterChange, widthMeters, depthMeters, heightMeters],
   );
+  const screenPlaced = config.tvAnchor;
+  const tapeId = behind?.stripId;
   const handleUsbStripChange = useCallback(
     (updated: UsbStripPlacement) => {
+      // Put down still behind the screen, its tape is drawn where it was: stored, the place was an undo step that showed nothing.
+      if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       apply((cfg) => ({
         // A new LED count on tape of a known density is a new length.
         usbStrips: cfg.usbStrips.map((s) =>
@@ -465,7 +536,7 @@ export function RoomMapEditor({
         ),
       }));
     },
-    [apply],
+    [apply, tapeId, screenPlaced],
   );
   const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
   const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
@@ -475,43 +546,31 @@ export function RoomMapEditor({
     (id: string, additive = false) => pick(furnitureObjectId(id), additive || shiftHeld.current),
     [pick, shiftHeld],
   );
-  const handleFurnitureChange = useCallback(
-    (updated: FurniturePlacement) => {
-      apply((cfg) => ({
-        furniture: cfg.furniture.map((item) => (item.id === updated.id ? keepEditedInside(item, updated, roomBoxOf(cfg)) : item)),
-      }));
-    },
+  // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
+  const editFurniture = useCallback(
+    (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
+      apply(
+        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
+        options,
+      ),
     [apply],
   );
+  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
   const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
-  const handleTvChange = useCallback(
-    (updated: TvAnchorPlacement) => {
-      const room = roomBoxOf(config);
-      const tvAnchor = keepPlacedInside(updated, room);
-      const strips = config.tvAnchor
-        ? moveTvWithBacklight(config.usbStrips, config.tvAnchor, tvAnchor, (s) => keepStripInside(s, room))
-        : null;
-      apply(strips ? { tvAnchor, usbStrips: strips } : { tvAnchor });
-    },
-    [apply, config],
-  );
+  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
   const handleHueChannelSelect = useCallback(
     (channelIndex: number) => pick(hueChannelObjectId(channelIndex), shiftHeld.current),
     [pick, shiftHeld],
   );
   const handleHueChannelChange = useCallback(
-    (updated: HueChannelPlacement) => {
-      if (dropIntoZone(updated) !== null) return;
-      apply((cfg) => {
-        const before = cfg.hueChannels.find(
-          (ch) => ch.channelIndex === updated.channelIndex && (ch.entertainmentAreaId ?? "") === (updated.entertainmentAreaId ?? ""),
-        );
-        return { hueChannels: replaceHueChannel(cfg.hueChannels, before ? seatMovedLight(before, updated, cfg) : updated) };
-      });
+    (updated: HueChannelPlacement, before: HueChannelPlacement) => {
+      // Before the zone is asked, which takes a light only at a height its cube holds.
+      const seated = seatMovedLight(before, updated, docConfig);
+      if (dropIntoZone(seated) === null) apply((cfg) => ({ hueChannels: replaceHueChannel(cfg.hueChannels, seated) }));
     },
-    [apply, dropIntoZone],
+    [apply, dropIntoZone, docConfig],
   );
   const handleImageLayerSelect = useCallback((id: string) => select(imageLayerObjectId(id)), [select]);
   const handleImageLayerTransformChange = useCallback(
@@ -531,7 +590,7 @@ export function RoomMapEditor({
               : l,
           ),
         }),
-        continuous ? { gesture: imageLayerGestureKey(id, "scale") } : undefined,
+        continuous ? fieldGesture(`image:${id}`, { scale }) : undefined,
       );
     },
     [apply],
@@ -606,7 +665,7 @@ export function RoomMapEditor({
       if (e.key === "Delete" || e.key === "Backspace") {
         handleDeleteSelection();
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
-        handleRotate();
+        handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
       } else if (selectedId) {
         handleArrowNudge(e, asSeen);
       } else if (inRoom) {
@@ -620,11 +679,11 @@ export function RoomMapEditor({
     [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
-  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
-  const handleWallResizeStart = useCallback(() => {
+  const handleWallDragStart = useCallback(() => {
     wallDragStart.current = { config, pan: panOffset };
   }, [config, panOffset]);
+  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const handleWallResize = useCallback(
     (side: FootprintSide, delta: number, gesture: string) => {
       const start = wallDragStart.current;
@@ -637,7 +696,7 @@ export function RoomMapEditor({
       });
       apply(
         { dimensions: next.dimensions, footprint: next.footprint, ...shiftedContents(start.config, next.shift.x, next.shift.y, next, pxPerMeter) },
-        { gesture },
+        { gesture, continued: true, keepsLaidOut: true },
       );
     },
     [apply, zoom, setPanOffset],
@@ -645,17 +704,14 @@ export function RoomMapEditor({
 
   // On the saved room, as the dock that calls these shows it: a preview's furniture is no one's yet.
   const handleDimensionsChange = useCallback(
-    (d: RoomDimensions) => {
+    (d: RoomDimensions, held?: boolean) => {
       const { widthMeters: savedWidth, depthMeters: savedDepth } = docConfig.dimensions;
-      // Keep room center fixed on screen when resizing (pxPerMeter is constant)
-      const oldCenterScreenX = panOffset.x + (savedWidth / 2) * pxPerMeter * zoom;
-      const oldCenterScreenY = panOffset.y + (savedDepth / 2) * pxPerMeter * zoom;
+      // The room's middle stays where it is on screen.
+      const half = (pxPerMeter * zoom) / 2;
+      setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
-      const newPanX = oldCenterScreenX - (d.widthMeters / 2) * pxPerMeter * zoom;
-      const newPanY = oldCenterScreenY - (d.depthMeters / 2) * pxPerMeter * zoom;
-      setPanOffset({ x: newPanX, y: newPanY });
-
-      apply(resizeRoom(docConfig, d, pxPerMeter));
+      // From the room as the gesture found it: each step cut or moved what the last one had.
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
@@ -676,6 +732,7 @@ export function RoomMapEditor({
     roomDropRef,
     ghostRef: planGhostRef,
     onAddFurniture: handleAddFurniture,
+    onAddPieces: handleAddPieces,
     onAddTv: handleAddTv,
     onLanded: focusEditor,
   });
@@ -685,9 +742,33 @@ export function RoomMapEditor({
     [preview, docConfig.footprint, docConfig.dimensions, roomShape],
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
+  // A shape cut under pieces leaves them where they stand, past the new walls: said, or a sofa in the
+  // dark outside went unseen.
+  const shapeEdited = useRef(false);
+  const applyShape = useCallback(
+    (patch: RoomMapPatch, options?: ApplyOptions) => {
+      shapeEdited.current = true;
+      apply(patch, options);
+    },
+    [apply],
+  );
+  const shownFootprint = useRef(docConfig.footprint);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the changed room is the trigger.
+  useLayoutEffect(() => {
+    const edited = shapeEdited.current && shownFootprint.current !== docConfig.footprint;
+    shapeEdited.current = false;
+    shownFootprint.current = docConfig.footprint;
+    const [first, ...others] = edited ? outsidePieces(docConfig) : [];
+    if (!first) return;
+    notice.show({
+      text: t("roomMap:notice.outside", { count: others.length + 1 }),
+      action: { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) },
+    });
+  }, [docConfig]);
   const handleShapeChange = useCallback(
-    (shape: FootprintShape) => apply({ footprint: buildFootprint(shape, docConfig.dimensions) }),
-    [apply, docConfig.dimensions],
+    (shape: FootprintShape, held?: boolean) =>
+      applyShape((_cfg, base) => reshaped(base, buildFootprint(shape, base.dimensions)), held === undefined ? undefined : { gesture: "room-shape", continued: held }),
+    [applyShape],
   );
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
@@ -736,14 +817,18 @@ export function RoomMapEditor({
     }
 
     if (adapter?.rotateBy) {
-      actions.push({
-        label: t("roomMap:contextMenu.rotate"),
-        shortcut: "R",
+      const turn = (label: string, shortcut: string, degrees: number) => ({
+        label,
+        shortcut,
         onClick: () => {
           select(id);
-          handleRotate();
+          handleRotate(degrees);
         },
       });
+      actions.push(
+        turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
+        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : "Shift+R", QUARTER_TURN_DEG),
+      );
     }
 
     if (adapter?.remove) {
@@ -783,15 +868,9 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      if (!docConfig.tvAnchor) return;
-      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
+      apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
-    onUpdateFurniture: (id, patch) => {
-      apply(
-        { furniture: docConfig.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(docConfig)) : f)) },
-        { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}` },
-      );
-    },
+    onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
       // under a corner on the way does not drop it for good.
@@ -804,31 +883,34 @@ export function RoomMapEditor({
             return keepStripInside(refitRetapedStrip(from, { ...from, ...patch }, cfg), roomBoxOf(cfg));
           }),
         }),
-        { gesture: `usb:${stripId}:${Object.keys(patch).sort().join(",")}`, continued: held },
+        fieldGesture(`usb:${stripId}`, patch, held),
       );
     },
-    onUpdateImageLayer: (id, patch) => {
-      // The opacity slider lands here per input event.
+    onUpdateImageLayer: (id, patch, held) => {
       apply(
         { imageLayers: docConfig.imageLayers.map((l) => (l.id === id ? { ...l, ...patch } : l)) },
-        { gesture: imageLayerGestureKey(id, Object.keys(patch).sort().join(",")) },
+        fieldGesture(`image:${id}`, patch, held),
       );
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
-    onMoveObject: (id, x, y) => handleUpdatePosition(id, x, y, { gesture: `move:${id}` }),
-    onUpdateHueChannel: (channelIndex, patch, worldZ) => {
+    onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
+    onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       const next = { ...target, ...patch };
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
-        { gesture: `hue:${channelIndex}:${Object.keys(patch).sort().join(",")}` },
+        fieldGesture(`hue:${channelIndex}`, patch, held),
       );
     },
     onUpdateDecorLight: (structureId, patch) => {
       const next = updateDecorLight(docConfig, structureId, patch);
-      if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
+      if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
+    },
+    onUpdateWallItem: (item, patch, held) => {
+      const next = updateWallItem(docConfig, item, patch);
+      if (next) apply(next, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
@@ -859,7 +941,7 @@ export function RoomMapEditor({
     },
     onDuplicate: handleDuplicate,
     onDelete: deleteById,
-    onRotate: handleRotate,
+    onRotate: () => handleRotate(),
     onUpdateHueZone: handleHueZoneUpdate,
     onPreviewHueZone: (zoneId, zone) => {
       const view = roomDropRef.current;
@@ -882,6 +964,7 @@ export function RoomMapEditor({
     // Deep-links to Devices: no window may call `disconnect_serial_port` until the Devices page
     // carries a strip's Disconnect.
     onManageUsb: onNavigateToDevices,
+    onOpenLedSetup,
   };
 
   // The dock shows the room as it is: a preview is the stage's alone.
@@ -921,6 +1004,7 @@ export function RoomMapEditor({
           <RoomView3DHost
             config={scopedConfig}
             lampFamilies={lampFamilies}
+            strips={doc.savedStrips}
             label={t("roomMap:face.editLabel")}
             selectedId={selectedId}
             zones={roomZones}
@@ -938,7 +1022,8 @@ export function RoomMapEditor({
             onFail={(failure) => onRoomFail?.(failure)}
             dropRef={roomDropRef}
             onSpot={reportSpot}
-            morphKey={morphKey}
+            // Both only grow, so the sum moves when either does.
+            morphKey={morphKey + roomSeq}
           />
         ) : (
           <RoomMapCanvas
@@ -966,13 +1051,17 @@ export function RoomMapEditor({
               zoom={zoom}
               panMode={spaceHeld}
               shape={roomShape}
-              onMove={(footprint, gesture) => apply({ footprint }, { gesture })}
-              onNotch={(footprint) => apply({ footprint })}
-              onResizeStart={handleWallResizeStart}
+              onMove={(footprint, gesture) => applyShape(reshaped(wallDragStart.current?.config ?? config, footprint), { gesture, continued: true })}
+              onNotch={(footprint) => applyShape({ footprint })}
+              onDragStart={handleWallDragStart}
               onResize={handleWallResize}
               onShapeChange={(shape, gesture) =>
-                apply({ footprint: buildFootprint(shape, config.dimensions) }, gesture ? { gesture } : undefined)
+                applyShape(reshaped((gesture && wallDragStart.current?.config) || config, buildFootprint(shape, config.dimensions)), gesture ? { gesture, continued: true } : undefined)
               }
+              onPress={(at) => {
+                const under = windowAt(config, at.x, at.y);
+                if (under) select(windowObjectId(under.id));
+              }}
             />
 
             <StructurePlan config={config} pxPerMeter={pxPerMeter} />
@@ -992,6 +1081,21 @@ export function RoomMapEditor({
               />
             ))}
 
+            {wallItems(config).map((item) => (
+              <WallItemObject
+                key={item.id}
+                item={item}
+                config={config}
+                name={wallNames.get(item.id) ?? item.id}
+                pxPerMeter={pxPerMeter}
+                zoom={zoom}
+                selected={selectedId === wallItemObjectId(item)}
+                panMode={spaceHeld}
+                onSelect={pick}
+                onMove={handleUpdatePosition}
+              />
+            ))}
+
             {/* Origin crosshair marker — always centered, extends to edges */}
             <OriginMarker widthM={widthMeters} depthM={depthMeters} pxPerMeter={pxPerMeter} />
 
@@ -1006,7 +1110,9 @@ export function RoomMapEditor({
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
                 room={roomBox}
-                bendable={!isBacklightStrip(strip, config)}
+                bendable={strip.stripId !== backlightId}
+                behind={strip.stripId === behind?.stripId ? behind : null}
+                stops={stops}
                 onSelect={handleUsbStripSelect}
                 onChange={handleUsbStripChange}
               />
@@ -1049,6 +1155,7 @@ export function RoomMapEditor({
               <TvAnchorObject
                 placement={config.tvAnchor}
                 autoKind={autoScreenKind(config)}
+                hold={hold}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
                 added={addedId === TV_ANCHOR_OBJECT_ID}
@@ -1077,7 +1184,7 @@ export function RoomMapEditor({
                 mount whenever the user has at least one Hue zone AND
                 the visibility toggle is on, so passive zones paint
                 without needing an active selection. */}
-            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && hueZones.length > 0)) && (
+            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && areaZones.length > 0)) && (
               <HueChannelOverlay
                 channels={visibleHueChannels}
                 liveChannelIds={liveChannelIds}
@@ -1097,7 +1204,7 @@ export function RoomMapEditor({
                 onSnapDragEnd={snapDragEnd}
                 glow={glow}
                 allHueZones={hueZones}
-                hidePassiveZoneBounds={!showHueZones}
+                outlinedZones={showHueZones ? areaZones : NO_ZONES}
                 facings={facings}
                 overhead={overhead}
               />
@@ -1125,7 +1232,8 @@ export function RoomMapEditor({
         )}
         {!inRoom && <PlanDropGhost ref={planGhostRef} />}
         <CarryHint
-          hint={inRoom ? (preview ? null : roomZones?.held ? "rise" : pieceHint) : drawingZone ? "draw" : null}
+          // One line at a time over the dock: what happened outranks the keys.
+          hint={notice.line ? null : inRoom ? (preview ? null : roomZones?.held ? "rise" : pieceHint) : drawingZone ? "draw" : null}
           free={inRoom && !preview && !roomZones?.held && pieceHint !== null && snapOn}
         />
         {hoveredName && (
@@ -1167,54 +1275,56 @@ export function RoomMapEditor({
           }}
         />
 
-        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={styles.alerts}>
-          {error || imageError || hueZoneRejection || blinkFailure || roomFailure ? (
-            <div className={styles.alertList}>
-              {roomFailure && (
-                <div className={styles.dismissable}>
-                  <Callout
-                    tone="warning"
-                    action={{
-                      label: t("roomMap:persistRetry"),
-                      onClick: () => {
+        <RoomNotice notice={notice} hidden={preview !== null} onLeave={focusEditor}>
+          <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={styles.alerts}>
+            {error || imageError || hueZoneRejection || blinkFailure || roomFailure ? (
+              <div className={styles.alertList}>
+                {roomFailure && (
+                  <div className={styles.dismissable}>
+                    <Callout
+                      tone="warning"
+                      action={{
+                        label: t("roomMap:persistRetry"),
+                        onClick: () => {
+                          focusEditor();
+                          roomFailure.onRetry();
+                        },
+                      }}
+                    >
+                      {t("roomMap:face.viewFailed")}
+                    </Callout>
+                    <IconButton
+                      label={t("roomMap:hueZones.rejected.dismiss")}
+                      icon={<IconClose />}
+                      onClick={() => {
                         focusEditor();
-                        roomFailure.onRetry();
-                      },
-                    }}
-                  >
-                    {t("roomMap:face.viewFailed")}
+                        roomFailure.onDismiss();
+                      }}
+                    />
+                  </div>
+                )}
+                {error && (
+                  <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
+                    {t("roomMap:persistError")}
                   </Callout>
-                  <IconButton
-                    label={t("roomMap:hueZones.rejected.dismiss")}
-                    icon={<IconClose />}
-                    onClick={() => {
-                      focusEditor();
-                      roomFailure.onDismiss();
-                    }}
-                  />
-                </div>
-              )}
-              {error && (
-                <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
-                  {t("roomMap:persistError")}
-                </Callout>
-              )}
-              {imageError && (
-                <Callout tone="error">
-                  {imageErrorCode === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE
-                    ? t("roomMap:imageTooLarge", { maxMb: ROOM_MAP_BACKGROUND_MAX_MB })
-                    : t("roomMap:imageImportError")}
-                </Callout>
-              )}
-              {blinkFailure && <Callout tone="warning">{blinkFailure}</Callout>}
-              {hueZoneRejection && (
-                <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
-                  {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
-                </Callout>
-              )}
-            </div>
-          ) : null}
-        </Reveal>
+                )}
+                {imageError && (
+                  <Callout tone="error">
+                    {imageErrorCode === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE
+                      ? t("roomMap:imageTooLarge", { maxMb: ROOM_MAP_BACKGROUND_MAX_MB })
+                      : t("roomMap:imageImportError")}
+                  </Callout>
+                )}
+                {blinkFailure && <Callout tone="warning">{blinkFailure}</Callout>}
+                {hueZoneRejection && (
+                  <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
+                    {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
+                  </Callout>
+                )}
+              </div>
+            ) : null}
+          </Reveal>
+        </RoomNotice>
 
         <RoomDock
           config={docScopedConfig}
@@ -1229,16 +1339,23 @@ export function RoomMapEditor({
           liveChannelIds={liveChannelIds}
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
+          savedStrips={doc.savedStrips}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
+            onAddPieces: handleAddPieces,
+            onAddPicture: handleAddPicture,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,
             onAddImage: () => void handleAddImage(),
-            onAddZone: (keyboard) => (inRoom || keyboard ? handleAddHueZone() : setDrawingZone(true)),
+            onAddZone: (keyboard) => {
+              if (inRoom || keyboard) return handleAddHueZone();
+              notice.clear();
+              setDrawingZone(true);
+            },
             drop: libraryDrop,
           }}
           hue={
@@ -1268,6 +1385,8 @@ export function RoomMapEditor({
             onShowHueZonesChange: setShowHueZones,
             onPlan: !inRoom,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
+            onCopy: rooms.onCopy,
+            copyFull: rooms.full,
             surfaces: {
               value: config.surfaces,
               onChange: (patch) =>
@@ -1276,12 +1395,11 @@ export function RoomMapEditor({
                     // A hand-edited file may hold anything here; only an object is spread.
                     surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
                   }),
-                  { gesture: "room-surfaces" },
+                  { gesture: "room-surfaces", keepsLaidOut: true },
                 ),
             },
           }}
-          onReset={reset}
-          templates={onApplyTemplate && dockTemplates}
+          templates={dockTemplates}
           onSelect={selectFromList}
           onSelectZone={selectHueZone}
           onPopSelection={popSelection}

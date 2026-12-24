@@ -21,6 +21,7 @@ export const cardActions = () => ({
   onUpdateDecorLight: vi.fn<CardActions["onUpdateDecorLight"]>(),
   onDecorLightHeightChange: vi.fn<CardActions["onDecorLightHeightChange"]>(),
   onDriveDecorWithHue: vi.fn<CardActions["onDriveDecorWithHue"]>(),
+  onUpdateWallItem: vi.fn<CardActions["onUpdateWallItem"]>(),
   onRename: vi.fn<CardActions["onRename"]>(),
   onToggleLock: vi.fn<CardActions["onToggleLock"]>(),
   onDuplicate: vi.fn<CardActions["onDuplicate"]>(),
@@ -34,6 +35,7 @@ export const cardActions = () => ({
   onDeleteHueZone: vi.fn<CardActions["onDeleteHueZone"]>(),
   onAssignChannelToZone: vi.fn<CardActions["onAssignChannelToZone"]>(),
   onManageUsb: vi.fn<NonNullable<CardActions["onManageUsb"]>>(),
+  onOpenLedSetup: vi.fn<NonNullable<CardActions["onOpenLedSetup"]>>(),
 });
 
 export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
@@ -44,6 +46,7 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   liveChannelIds: null,
   stripStatus: () => ({ status: "unknown", port: null }),
   hueBridgeStatus: "unknown",
+  savedStrips: [],
   lampFamilies: new Map(),
   blinkOf: (): Blink => ({ busy: false, blocked: null, failure: null, onPress: () => {} }),
   actions: cardActions(),

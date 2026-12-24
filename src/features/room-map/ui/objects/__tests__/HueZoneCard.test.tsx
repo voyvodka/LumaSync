@@ -1,15 +1,16 @@
 /**
  * HueZoneCard — a zone is a cube in metres: one edge and its base's height. The edge grows from
- * the base, is capped by the headroom Rust leaves a zone near a wall, and pushes the base down only
+ * the base, is capped by the headroom a zone near a wall has, and pushes the base down only
  * once the top meets the ceiling. Its colour is one of the
  * palette's six, and its lights join and leave from their chips.
  */
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
 import { cardActions, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { fetchHueCards } from "../../dock/DockCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -91,6 +92,8 @@ function drag(input: HTMLInputElement, toX: number) {
   fireEvent.pointerUp(box, { pointerId: 1 });
 }
 
+beforeAll(async () => void (await fetchHueCards()));
+
 describe("HueZoneCard — a drag across a field", () => {
   it("is shown held while it lasts and saved once, when let go", () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => true);
@@ -105,7 +108,7 @@ describe("HueZoneCard — a drag across a field", () => {
     expect(onUpdateHueZone).not.toHaveBeenCalled();
     fireEvent.pointerUp(box, { pointerId: 1 });
     expect(onUpdateHueZone).toHaveBeenCalledTimes(1);
-    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(0.2, 5), scaleX: 0.35, scaleY: 0.4375, scaleZ: 0.7 });
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(0.2, 5), scaleX: 0.35, scaleY: 0.4375, scaleZ: 0.7 }, undefined);
     expect(onPreview).not.toHaveBeenCalledWith(null);
   });
 
@@ -122,12 +125,25 @@ describe("HueZoneCard — a drag across a field", () => {
     expect(onPreview).toHaveBeenLastCalledWith(null);
   });
 
+  // The top meets the ceiling at 1.88 m, and each step past it kept the base the last one had pushed down.
+  it("is back on its base when its size is dragged past the ceiling and back", () => {
+    const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => true);
+    const { onUpdateHueZone, size } = renderZone({ onPreview });
+    const box = size.closest("label")!;
+    fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
+    for (const clientX of [160, 200, 100]) fireEvent.pointerMove(box, { clientX, pointerId: 1 });
+    fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(size.value).toBe("1.25");
+    expect(onUpdateHueZone).not.toHaveBeenCalled();
+    expect(onPreview).toHaveBeenLastCalledWith(null);
+  });
+
   it("saves each step where no room view can show it", () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => false);
     const { onUpdateHueZone, size } = renderZone({ onPreview });
     drag(size, 40);
     expect(onUpdateHueZone).toHaveBeenCalledTimes(2);
-    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", expect.objectContaining({ scaleX: 0.35 }));
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", expect.objectContaining({ scaleX: 0.35 }), true);
   });
 });
 
@@ -137,7 +153,7 @@ describe("HueZoneCard — size and height", () => {
     expect(size.value).toBe("1.25");
     commit(size, "0.75");
     // The base stays 0.625 m up: the 0.75 m cube's centre is 1 m up, -0.2 in Hue units.
-    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(-0.2, 5), scaleX: 0.15, scaleY: 0.1875, scaleZ: 0.3 });
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(-0.2, 5), scaleX: 0.15, scaleY: 0.1875, scaleZ: 0.3 }, false);
   });
 
   it("shows its base's height in metres and moves it between the floor and the ceiling", () => {
@@ -156,7 +172,7 @@ describe("HueZoneCard — size and height", () => {
   });
 });
 
-// Rust refuses `|center| + scale > 1` (`validate_zone_shape`). Bounding the size
+// `hueZoneRules` refuses `|center| + scale > 1`. Bounding the size
 // by the room alone let a wall-side zone grow past that, and the refusal was
 // invisible because nothing read `status.code`.
 describe("HueZoneCard — headroom at the wall", () => {

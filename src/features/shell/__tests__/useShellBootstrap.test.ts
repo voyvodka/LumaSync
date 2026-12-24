@@ -7,12 +7,15 @@ const loadShellStateMock = vi.fn();
 const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
 vi.mock("../windowLifecycle", () => ({
   initWindowLifecycle: vi.fn(() => Promise.resolve()),
+  framedUiMode: () => "compact",
   loadShellState: () => loadShellStateMock(),
   onShellStateSaved: (listener: (saved: Record<string, unknown>) => void) => {
     savedListeners.add(listener);
     return () => savedListeners.delete(listener);
   },
 }));
+const showAtLaunchMock = vi.hoisted(() => vi.fn<() => Promise<void>>(() => Promise.resolve()));
+vi.mock("../launchShow", () => ({ showAtLaunch: showAtLaunchMock }));
 vi.mock("../useTrayIntegration", () => ({ pushTrayLabels: vi.fn() }));
 vi.mock("@/features/platform/platformApi", () => ({ showNotification: vi.fn() }));
 
@@ -157,6 +160,37 @@ describe("useShellBootstrap", () => {
 
     await waitFor(() => expect(result.current.lightingRestored).toBe(true));
     expect(result.current.bootstrapDone).toBe(true);
+  });
+
+  // The window is created hidden: a launch that failed before showing it looked like no launch at all.
+  describe("when a step before the window is shown fails", () => {
+    async function expectShownAndLit(bag: ShellBootstrapSink) {
+      const { result } = renderHook(() => useShellBootstrap(bag));
+      await waitFor(() => expect(result.current.lightingRestored).toBe(true));
+      expect(result.current.bootstrapDone).toBe(true);
+      expect(showAtLaunchMock).toHaveBeenCalled();
+      expect(pushTrayLabels).toHaveBeenCalled();
+      expect(bag.restoreLighting).toHaveBeenCalledTimes(1);
+    }
+
+    it("shows it and restores the lights with the saved state unreadable", async () => {
+      loadShellStateMock.mockRejectedValue(new Error("unreadable"));
+      const bag = sink();
+
+      await expectShownAndLit(bag);
+      expect(bag.restoreLighting).toHaveBeenCalledWith({});
+    });
+
+    it("draws the layout the window is sized for when placing it fails", async () => {
+      const { initWindowLifecycle } = await import("../windowLifecycle");
+      vi.mocked(initWindowLifecycle).mockRejectedValueOnce(new Error("no monitors"));
+      loadShellStateMock.mockResolvedValue({ uiMode: "full", lightingMode: { kind: "solid" } });
+      const bag = sink();
+
+      await expectShownAndLit(bag);
+      expect(bag.setUIMode).toHaveBeenLastCalledWith("compact");
+      expect(bag.restoreLighting).toHaveBeenCalledWith({ lightingMode: { kind: "solid" } });
+    });
   });
 
   it("runs once under StrictMode's double mount", async () => {

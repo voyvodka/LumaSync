@@ -107,4 +107,17 @@ describe("liftPiece", () => {
     expect(borrowed).not.toHaveBeenCalled();
     expect(panel.parent?.parent?.parent?.parent ?? null).toBeNull();
   });
+
+  it("carries what stands on a turned piece round its middle, turning with it", () => {
+    const scene = new Scene();
+    const rider: Liftable = { spans: [], extras: [new Mesh()], pivot: { x: 1.6, z: -2 } };
+    scene.add(rider.extras[0]!);
+    const lifted = liftPiece(scene, { spans: [], extras: [], pivot: { x: 1, z: -2 } }, new Map([["furniture-speaker", rider]]));
+    lifted.moveTo(2, 0);
+    lifted.turnTo(Math.PI / 2);
+    const riderPivot = rider.extras[0]!.parent!.parent!.parent!;
+    expect(riderPivot.position.x).toBeCloseTo(2);
+    expect(riderPivot.position.z).toBeCloseTo(0.6);
+    expect(riderPivot.rotation.y).toBeCloseTo(-Math.PI / 2);
+  });
 });

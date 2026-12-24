@@ -127,6 +127,54 @@ describe("createUpdateCheckScheduler", () => {
     expect(check).toHaveBeenCalledTimes(2);
   });
 
+  describe("checkNow", () => {
+    it("checks at once, and a failure gets the quick retries from the first", async () => {
+      const { check, schedule } = scheduler(["failed", "failed", "failed", "done"]);
+      schedule.start();
+      await advance(0);
+      await advance(MINUTE);
+      expect(check).toHaveBeenCalledTimes(2);
+
+      schedule.checkNow();
+      await advance(0);
+      expect(check).toHaveBeenCalledTimes(3);
+      await advance(MINUTE);
+      expect(check).toHaveBeenCalledTimes(4);
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it("replaces a check in flight, whose outcome no longer counts", async () => {
+      const finish: Array<(outcome: BackgroundCheckOutcome) => void> = [];
+      const check = vi.fn(() => new Promise<BackgroundCheckOutcome>((resolve) => finish.push(resolve)));
+      const schedule = createUpdateCheckScheduler(check);
+      schedule.start();
+      schedule.checkNow();
+      expect(check).toHaveBeenCalledTimes(2);
+
+      finish[1]!("failed");
+      await advance(0);
+      finish[0]!("done");
+      await advance(MINUTE);
+      expect(check).toHaveBeenCalledTimes(3);
+    });
+
+    it("waits for a schedule that is stopped, and adds nothing to one that has not started", async () => {
+      const { check, schedule } = scheduler([]);
+      schedule.checkNow();
+      expect(check).not.toHaveBeenCalled();
+      schedule.start();
+      await advance(0);
+      schedule.stop();
+      schedule.checkNow();
+      await advance(0);
+      expect(check).toHaveBeenCalledTimes(1);
+
+      schedule.start();
+      await advance(0);
+      expect(check).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // A pending timeout does not always advance while the machine sleeps; the
   // deadline is wall-clock, and the timer only ever waits an hour at most.
   it("keeps its timer short and judges the deadline by the clock", async () => {

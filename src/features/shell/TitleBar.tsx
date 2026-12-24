@@ -40,7 +40,7 @@ interface TitleBarProps {
   /** Called when user clicks a tab — only relevant in full mode. */
   onSectionChange?: (id: SectionId) => void;
   /**
-   * A prompt owns the window (the update prompt): the tabs and the mode toggle
+   * A modal dialog owns the window (the update prompt, a leave question): the tabs and the mode toggle
    * step back and take no input. The bar itself stays live — it is the drag
    * region and holds the window controls, which is why no scrim covers it.
    */

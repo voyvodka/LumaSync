@@ -11,6 +11,7 @@ import { metresToHue } from "../../model/hueChannelPosition";
 import { getZoneColor } from "../../model/zoneColor";
 import { bottomKeptCenterZ, maxZoneEdgeAt, withCubeEdge, zoneBase, zoneEdge } from "../../model/zoneCube";
 import { zoneEdgeBounds } from "../../model/zoneRect";
+import { useDragStart } from "../../state/useDragStart";
 import { useHeldEdit } from "../../state/useHeldEdit";
 import type { CardRender } from "../dock/card";
 import { deleteVerb } from "../dock/cardFields";
@@ -27,8 +28,8 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
   const { config, zones, channels, actions } = source;
   const zoneIndex = Math.max(0, zones.findIndex((z) => z.id === zone.id));
   const colour = getZoneColor(zone, zoneIndex);
-  const cube = ({ centerX, centerY, centerZ, scaleX, scaleY, scaleZ }: HueZone) =>
-    actions.onUpdateHueZone(zone.id, { centerX, centerY, centerZ, scaleX, scaleY, scaleZ });
+  const cube = ({ centerX, centerY, centerZ, scaleX, scaleY, scaleZ }: HueZone, held?: boolean) =>
+    actions.onUpdateHueZone(zone.id, { centerX, centerY, centerZ, scaleX, scaleY, scaleZ }, held);
   // A drag across a field rebuilt the 3D room each step; it is shown held instead and saved once on release.
   const drag = useHeldEdit<HueZone>({
     stored: zone,
@@ -38,6 +39,8 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
     commit: cube,
   });
   const shown = drag.held ?? zone;
+  // Pushed down by the ceiling as it grows, it is back on its base when it shrinks again.
+  const sizing = useDragStart(shown);
 
   const room = {
     widthMeters: Math.max(0, config.dimensions.widthMeters),
@@ -48,13 +51,13 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
   const sized = room.widthMeters > 0 && room.depthMeters > 0 && room.heightMeters > 0;
   const bounds = sized ? zoneEdgeBounds(room.widthMeters, room.depthMeters, room.heightMeters) : { min: 0, max: 0 };
   const edge = sized ? zoneEdge(shown, room) : 0;
-  // Grown about its middle on the plan, so the far side stops at the nearest wall: Rust refuses
-  // `|center| + scale > 1`.
+  // Grown about its middle on the plan, so the far side stops at the nearest wall: `hueZoneRules`
+  // refuses `|center| + scale > 1`.
   const maxEdge = sized ? maxZoneEdgeAt(shown, room) : 0;
   // The base, not the centre: a centre's height named no place in the room.
   const base = sized ? zoneBase(shown, room) : 0;
   const step = (next: HueZone, held = false) => {
-    if (!held || !drag.hold(next)) cube(next);
+    if (!held || !drag.hold(next)) cube(next, held);
   };
 
   return children({
@@ -94,11 +97,15 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         value: edge,
         disabled: !sized,
         testId: "hue-zone-size-input",
-        onScrubEnd: drag.release,
+        onScrubEnd: () => {
+          sizing.end();
+          drag.release();
+        },
         onCommit: (metres, held) => {
           if (metres === undefined) return;
           const next = clamp(metres, bounds.min, maxEdge);
-          step(withCubeEdge(shown, next, room, { x: shown.centerX, y: shown.centerY, z: bottomKeptCenterZ(shown, next, room) }), held);
+          const from = sizing.from(held);
+          step(withCubeEdge(from, next, room, { x: from.centerX, y: from.centerY, z: bottomKeptCenterZ(from, next, room) }), held);
         },
       },
     ],

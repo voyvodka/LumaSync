@@ -1,11 +1,15 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { scopeHueChannels } from "../model/hueChannelScope";
 import { type RoomMapHueArea, useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
+import { type UseRoomsReturn, useRooms } from "./useRooms";
+import { type RoomNoticeControls, useRoomNotice } from "./useRoomNotice";
+import { useSavedStrips } from "./useSavedStrips";
 
 /** The room map both faces read: one config, history, selection and save queue, and the Hue area
  *  it is bound to. The surface owns it, so moving between the plan and the 3D room keeps undo,
@@ -13,22 +17,43 @@ import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
  *  whichever face is open. */
 export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   hue: UseRoomMapHueChannelsReturn;
+  /** The rooms kept beside the open one, and the ways to change them. */
+  rooms: UseRoomsReturn;
+  /** The line over the dock, in either face. */
+  notice: RoomNoticeControls;
   /** The bound area's channels: the ones the faces draw and select. */
   visibleHueChannels: HueChannelPlacement[];
   /** `config` with only those channels — what the dock, its inspectors and the viewer read. */
   scopedConfig: RoomMapConfig;
+  /** The saved strips: a placement draws the one on its port. */
+  savedStrips: readonly LedStrip[];
 }
+
+const NO_STRIPS: readonly LedStrip[] = [];
 
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();
   const area = useRoomMapHueArea();
+  const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
+    roomId: state.roomId,
     config: state.config,
     adopt: state.adopt,
     hueAreaId: area.hueAreaId,
     hueBridgeConfigured: area.hueBridgeConfigured,
     ready: !state.loading,
   });
+  const notice = useRoomNotice(state);
+  const rooms = useRooms(state, notice);
+  // Undo keeps the line's word: right after a room opened there is nothing else for it to take back.
+  const { undo: stepBack } = state;
+  const { line, clear } = notice;
+  const undo = useCallback(() => {
+    if (!line?.undo) return stepBack();
+    clear();
+    line.undo();
+  }, [line, clear, stepBack]);
+  const canUndo = state.canUndo || line?.undo !== undefined;
 
   // The editor's object ids carry an index and no area, so it shows one area at
   // a time; placing several independently is P3 work and needs a wider id.
@@ -47,5 +72,7 @@ export function useRoomMapDocument(): RoomMapDocument {
     [state.config, visibleHueChannels],
   );
 
-  return { ...state, ...area, hue, visibleHueChannels, scopedConfig };
+  // Waited for with the map: read a moment later, they had the room built twice as it opened.
+  const loading = state.loading || strips === null;
+  return { ...state, ...area, undo, canUndo, loading, hue, rooms, notice, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
 }

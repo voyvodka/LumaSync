@@ -168,6 +168,14 @@ Patching only the migrated keys cannot delete the legacy keys a step removes, an
 fatal: the migrated object is still returned, and the next load retries. The twin overlay has no
 grant for `replace_shell_state`, and it must still boot.
 
+**Rooms take two keys, and both go in one write.** `roomMap` is the open room, for every reader in either
+language; `roomLayouts` lists all of them by id and holds the config of the ones not open. A switch moves
+one out of the list and the other in, so it is one `shellStore.update` returning both keys. A room's own
+entry carries no config while it is open, and `normalizeRoomLayouts` drops one it finds there: `roomMap` is
+the truth. `roomMap.laidOut` is optional and additive, with no schema step: absent reads as a room worked
+on, and Rust passes it through (`room-map.md`, "Several rooms are kept"). So is a list entry's `number`, which
+of its name a room is: absent or unreadable, the list says it.
+
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it
 between the read and the save. `update(fn)` reads with `get_shell_state`, applies the partial `fn`
@@ -175,6 +183,8 @@ derives from that state, and writes with `replace_shell_state` guarded by the re
 conflict it re-reads and re-runs `fn`, up to five attempts, then rejects. It runs in the window's
 write queue, and its listeners hear the partial once, as for a save. Main window only, like the
 migration write-back. The Devices → USB roster writes and the Devices channel map's placement writes use it.
+`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `hueBridgeSyncedPositions`
+or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
 facade feeds it to `onShellStateSaved` listeners, so a save in the popup reaches the main
@@ -222,7 +232,12 @@ clear. Every build up to schema 6 merges `startupEnabled: false` into each save 
 writes it, so that key in a file at the current version is the sign. `adoptOlderBuildWrites` then runs
 the steps that change nothing in a current state, and drops `credentialStorageBackend` when both keys
 are in the clear so the normal move to the keychain takes the new pair. It skips `10 → 11`, which
-would reset every zone's height, and leaves the strips as this version stored them.
+would reset every zone's height, and leaves the strips as this version stored them. An open room laid
+out from a template is marked `edited`: that build can furnish it and knows nothing of the mark, and
+without it the next template would take the room's place. The template's id stays, since it names the room.
+A visit there touches the open room alone; the rooms in `roomLayouts` ride along unread. A build that has
+schema 12 but not `laidOut` would edit a room without the mark and without a sign of its visit, so the
+field has to be in the first public build with that version.
 
 **The format on disk did not change.** It is `{"shell-state": {...}}`, pretty-printed, exactly
 what `serde_json::to_vec_pretty` of plugin-store's map produced. Any other top-level key is
@@ -244,7 +259,9 @@ setup), `closeAction` (the main window's `CloseRequested` quits through the shut
 starts Off, only while nothing runs, so a reload keeps lights the user has on), `awayLights`
 (`"keep"` leaves the lights on while the computer is locked, asleep or dark) and
 `lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied). Those revert on a
-failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. For `uiZoom`,
+failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. The way back is the
+value last known to be stored, not the one on show before the change: that one may be an unsaved
+choice or a slider's preview. For `uiZoom`,
 `closeAction`, `notifications`, `launchLights` and `awayLights` the accessor's test uses the same
 inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 

@@ -132,6 +132,8 @@ export interface Main {
 export interface Card {
   id: string;
   mark: ReactNode;
+  /** A drawing 44 px wide, shown at its own size. */
+  wideMark?: boolean;
   name: string;
   /** Absent for a kind with no name of its own, and while it is locked. */
   onRename?: (name: string) => void;

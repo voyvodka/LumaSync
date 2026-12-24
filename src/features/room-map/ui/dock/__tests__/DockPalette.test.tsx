@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { FurnitureType } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurnitureType, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { LibraryDrop } from "../../../model/libraryDrop";
 import { DockPalette, type DockPaletteProps } from "../DockPalette";
@@ -15,7 +15,10 @@ vi.mock("react-i18next", () => ({
 
 function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
   const props: DockPaletteProps = {
+    config: DEFAULT_ROOM_MAP,
     screen: null,
+    onAddPicture: vi.fn<DockPaletteProps["onAddPicture"]>(),
+    onAddPieces: vi.fn<DockPaletteProps["onAddPieces"]>(),
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
     onSelectTv: vi.fn<() => void>(),
@@ -64,6 +67,30 @@ describe("DockPalette", () => {
     expect(screen.getByRole("radio", { checked: true })).toHaveFocus();
     fireEvent.click(add);
     expect(add).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("adds a computer under the screen's desk and speakers on both sides of the screen, each in one press", async () => {
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      furniture: [{ id: "desk", type: "table", variant: "desk", x: 1.5, y: 0, width: 1.8, height: 0.7 }],
+      tvAnchor: { x: 2.1, y: 0.12, width: 0.6, height: 0.05, screenKind: "monitor" },
+    };
+    const props = renderPalette({ config, screen: "monitor" });
+    await shelf("furniture");
+    fireEvent.click(tile("palette-computer"));
+    expect(vi.mocked(props.onAddPieces).mock.calls[0]![0]).toEqual([expect.objectContaining({ type: "other", variant: "computer", rotation: 180 })]);
+    expect(tile("palette-add")).toHaveAttribute("aria-expanded", "false");
+    await shelf("furniture");
+    fireEvent.click(tile("palette-speaker"));
+    expect(vi.mocked(props.onAddPieces).mock.calls[1]![0].map((p) => p.variant)).toEqual(["speaker", "speaker"]);
+    expect(props.onAddFurniture).not.toHaveBeenCalled();
+  });
+
+  it("hangs a picture on a free stretch of wall", async () => {
+    const props = renderPalette();
+    await shelf("furniture");
+    fireEvent.click(tile("palette-picture"));
+    expect(vi.mocked(props.onAddPicture).mock.calls[0]![0]).toMatchObject({ kind: "picture", width: 0.8, heightMeters: 0.6 });
   });
 
   it("adds a piece of the pressed type and closes the library", async () => {

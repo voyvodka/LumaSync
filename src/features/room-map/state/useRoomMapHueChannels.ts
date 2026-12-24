@@ -10,6 +10,8 @@ import { liveChannelIdSet, seedChannelPlacements } from "../model/hueChannelSeed
 import { parseCommandError } from "@/shared/contracts/status";
 
 export interface UseRoomMapHueChannelsArgs {
+  /** The open room: another one opening is seeded too, in case the bridge answered in between. */
+  roomId: string;
   config: RoomMapConfig;
   /** History-free, because reconciling with the bridge is not a user edit. */
   adopt: (patch: Partial<RoomMapConfig>) => void;
@@ -46,6 +48,7 @@ interface ChannelSnapshot {
  *  loop, which is why the editor stayed bridge-blind. Fetches on open and on
  *  demand, never on a timer. */
 export function useRoomMapHueChannels({
+  roomId,
   config,
   adopt,
   hueAreaId,
@@ -120,6 +123,7 @@ export function useRoomMapHueChannels({
   const adoptRef = useRef(adopt);
   adoptRef.current = adopt;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: roomId is a trigger, not a value read.
   useEffect(() => {
     if (!ready || !hueAreaId || current === null || current.channels.length === 0) return;
     const stored = configRef.current.hueChannels;
@@ -133,7 +137,7 @@ export function useRoomMapHueChannels({
     // so writing the resolved list wholesale deletes every other area's.
     const scoped = resolved.map((p) => ({ ...p, entertainmentAreaId: hueAreaId }));
     adoptRef.current({ hueChannels: mergeHueChannels(stored, scoped) });
-  }, [current, hueAreaId, ready]);
+  }, [current, hueAreaId, ready, roomId]);
 
   return {
     areaChannels: current?.channels ?? [],

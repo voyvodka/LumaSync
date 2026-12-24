@@ -59,8 +59,8 @@ export function ConfirmPopover({
   };
 
   return (
-    <Popover open={open} onClose={onCancel} anchorRef={anchorRef} side="below" width={title ? 320 : 280} label={label} role="dialog">
-      <div className={styles.confirm} data-testid={testId} aria-describedby={textId}>
+    <Popover open={open} onClose={onCancel} anchorRef={anchorRef} side="below" width={title ? 320 : 280} label={label} role="dialog" describedBy={textId}>
+      <div className={styles.confirm} data-testid={testId}>
         {title ? <p className={styles.title}>{title}</p> : null}
         <p id={textId} className={styles.text}>
           {text}

@@ -13,6 +13,7 @@ import { buildFeed } from "../make-update-feed.mjs";
 import { compareVersions, releaseOrderProblems } from "../release-order.mjs";
 import { signBundles } from "../sign-bundles.mjs";
 import { environmentProblems } from "../signing-environment.mjs";
+import { NOTICES } from "../third-party-notices.mjs";
 
 const VERSION = "2.0.0-rc.1";
 let root;
@@ -120,6 +121,18 @@ describe("the signing environment check", () => {
   it("refuses a sole reviewer who may not approve their own tag", () => {
     const rule = { type: "required_reviewers", prevent_self_review: true, reviewers };
     expect(environmentProblems("e", { ...ready, protection_rules: [rule] }, [tagRule])[0]).toMatch(/could never approve/);
+  });
+});
+
+describe("the bundler's configuration", () => {
+  it("makes the third-party notices before every build and packs them with the licence", () => {
+    const { build, bundle } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+    expect(build.beforeBuildCommand).toBe("bun run build && bun run third-party-notices");
+    expect(bundle.resources).toEqual({
+      "../LICENSE": "LICENSE",
+      "../NOTICE.md": "NOTICE.md",
+      [NOTICES.replace("src-tauri/", "")]: "THIRD-PARTY-NOTICES.txt",
+    });
   });
 });
 
@@ -325,9 +338,28 @@ describe("the release workflow", () => {
     expect(headers).toBeLessThan(jobs.build.indexOf("bun run check:all"));
   });
 
+  it("opens the finished installers of all three systems to look for the notices", () => {
+    expect(jobs.build.split("node scripts/verify/installed-notices.mjs")).toHaveLength(4);
+    expect(jobs.build.indexOf("scripts/release/appimage-libraries.mjs")).toBeLessThan(jobs.build.indexOf("collect-bundles.mjs"));
+  });
+
+  it("puts the source of the version into the draft and asks the draft for it before publishing", () => {
+    expect(jobs.publish).toContain("--notes-file release.md");
+    const check = jobs.publish.indexOf("release-body.mjs --check");
+    expect(check).toBeGreaterThan(jobs.publish.indexOf("gh release create"));
+    for (const step of ["Refresh the beta channel feed", "--draft=false"]) expect(check).toBeLessThan(jobs.publish.indexOf(step));
+  });
+
   it("pins every action to a commit", () => {
     const used = [...workflow.matchAll(/uses: (\S+)/g)].map(([, action]) => action).filter((a) => !a.startsWith("./"));
     expect(used.length).toBeGreaterThan(0);
     for (const action of used) expect(action).toMatch(/@[0-9a-f]{40}$/);
+  });
+
+  // Unpinned, the newest release of the tool ran beside the installers, whoever had published it.
+  it.each(readdirSync(".github/workflows"))("installs no tool without a version in %s", (name) => {
+    const text = readFileSync(join(".github/workflows", name), "utf8");
+    const tools = [...text.matchAll(/(?:cargo install (?:--\S+ )*|\bbunx )(\S+)/g)].map(([, tool]) => tool);
+    expect(tools.filter((tool) => !/@\d+\.\d+\.\d+$/.test(tool))).toEqual([]);
   });
 });

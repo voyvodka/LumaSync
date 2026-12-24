@@ -5,7 +5,7 @@
  */
 
 import { getCurrentWindow, availableMonitors, PhysicalPosition } from "@tauri-apps/api/window";
-import { UI_MODE_SIZES, type ShellState } from "@/shared/contracts/shell";
+import { UI_MODE_SIZES, type ShellState, type UIMode } from "@/shared/contracts/shell";
 import { clamp } from "@/shared/lib/math";
 import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
@@ -215,6 +215,27 @@ export async function ensureWindowRectOnScreen(rect: WindowRect): Promise<Window
 }
 
 // ---------------------------------------------------------------------------
+// What the frame is sized for
+// ---------------------------------------------------------------------------
+
+/** The interface size and the mode the window's frame was last sized for; it is created compact. */
+let framedZoom = 1;
+let framedMode: UIMode = "compact";
+
+export function framedUiZoom(): number {
+  return framedZoom;
+}
+
+export function framedUiMode(): UIMode {
+  return framedMode;
+}
+
+export function noteFrame(mode: UIMode, zoom: number): void {
+  framedMode = mode;
+  framedZoom = zoom;
+}
+
+// ---------------------------------------------------------------------------
 // Center-anchored geometry helpers (shared by persist + restore paths)
 // ---------------------------------------------------------------------------
 
@@ -252,6 +273,15 @@ function rectTopLeftFromCenter(
   };
 }
 
+/** The window already stands there: a failed write must not end the launch that corrected it. */
+async function saveCorrectedCenter(center: { x: number; y: number }): Promise<void> {
+  try {
+    await saveShellState({ windowCenterX: center.x, windowCenterY: center.y });
+  } catch (err) {
+    console.error("[LumaSync] saving the corrected window position failed:", err);
+  }
+}
+
 async function ensureCurrentWindowOnScreen(win: ReturnType<typeof getCurrentWindow>): Promise<void> {
   const { x, y } = await win.outerPosition();
   const { width, height } = await win.outerSize();
@@ -267,7 +297,7 @@ async function ensureCurrentWindowOnScreen(win: ReturnType<typeof getCurrentWind
       width: centeredSize.width,
       height: centeredSize.height,
     });
-    await saveShellState({ windowCenterX: center.x, windowCenterY: center.y });
+    await saveCorrectedCenter(center);
     return;
   }
 
@@ -275,7 +305,7 @@ async function ensureCurrentWindowOnScreen(win: ReturnType<typeof getCurrentWind
   if (moved) {
     await win.setPosition(new PhysicalPosition(nextRect.x, nextRect.y));
     const center = rectCenter(nextRect);
-    await saveShellState({ windowCenterX: center.x, windowCenterY: center.y });
+    await saveCorrectedCenter(center);
   }
 }
 
@@ -326,7 +356,7 @@ export async function restoreWindowState(saved?: ShellState): Promise<void> {
       // the clamp every launch.
       if (adjustedRect.x !== candidateRect.x || adjustedRect.y !== candidateRect.y) {
         const center = rectCenter(adjustedRect);
-        await saveShellState({ windowCenterX: center.x, windowCenterY: center.y });
+        await saveCorrectedCenter(center);
       }
     } else {
       // No monitors available (rare; e.g. headless or all displays unplugged
@@ -341,7 +371,7 @@ export async function restoreWindowState(saved?: ShellState): Promise<void> {
         width: centeredSize.width,
         height: centeredSize.height,
       });
-      await saveShellState({ windowCenterX: center.x, windowCenterY: center.y });
+      await saveCorrectedCenter(center);
     }
   } else {
     // First launch (or migrated legacy state with all-null geometry): if any
@@ -390,11 +420,9 @@ export async function persistWindowState(
   // size when this runs — capturing there wrote 320×452 over the remembered
   // full size. Logical *inner* px, matching what `resizeToMode` captures; the
   // outer rect would grow the window by the title bar every round trip.
-  if (opts?.captureSize !== false) {
-    const { uiMode } = await loadShellState();
-    if ((uiMode ?? "compact") === "full") {
-      update.lastFullSize = await getCurrentLogicalSize();
-    }
+  // The frame's mode, not the saved one: a launch that could not grow the window has compact's rect.
+  if (opts?.captureSize !== false && framedUiMode() === "full") {
+    update.lastFullSize = await getCurrentLogicalSize();
   }
 
   await saveShellState(update);

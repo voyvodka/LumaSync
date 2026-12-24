@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   FurniturePlacement,
   RoomMapConfig,
@@ -7,12 +7,13 @@ import type {
 } from "@/shared/contracts/roomMap";
 import { resolveFurnitureType, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
-import { FURNITURE_DEFAULT_SIZE } from "../model/furnitureKinds";
+import { FURNITURE_DEFAULT_SIZE, type NewPiece } from "../model/furnitureKinds";
 import { TV_DEFAULT_FOOTPRINT } from "../model/libraryDrop";
 import { freeSpotFor } from "../model/pieceGeometry";
 import { outsideOutline } from "../model/roomFootprint";
-import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import type { NewPicture } from "../model/wallItems";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
 
@@ -22,6 +23,10 @@ export const ARROW_DIRECTIONS: Partial<Record<string, Arrow>> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
+
+/** R's turn, and ⇧R's. */
+export const TURN_DEG = 15;
+export const QUARTER_TURN_DEG = 90;
 
 export interface UseRoomMapObjectsArgs {
   config: RoomMapConfig;
@@ -42,11 +47,15 @@ export interface UseRoomMapObjectsReturn {
   /** `at` is the top-left a drop names; absent, the default place. */
   handleAddTv: (at?: { x: number; y: number }) => void;
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }) => void;
+  /** Pieces already placed, as one step; the last is selected. `dropped`: put down by hand. */
+  handleAddPieces: (pieces: readonly NewPiece[], dropped?: boolean) => void;
+  handleAddPicture: (picture: NewPicture) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
   handleDelete: () => void;
-  handleRotate: () => void;
+  /** `held`: the key repeats, so its turns are one undo step. */
+  handleRotate: (degrees?: number, held?: boolean) => void;
   handleDuplicate: (id: string) => void;
   /** `asSeen` turns the key into the plan's direction where the room is seen turned. */
   handleArrowNudge: (e: React.KeyboardEvent<HTMLDivElement>, asSeen?: (arrow: Arrow) => Arrow) => void;
@@ -121,13 +130,37 @@ export function useRoomMapObjects({
     [widthMeters, depthMeters, config, apply, select],
   );
 
+  const handleAddPieces = useCallback(
+    (pieces: readonly NewPiece[], dropped = false) => {
+      const added = pieces.map((piece): FurniturePlacement => ({ ...piece, id: `furniture-${crypto.randomUUID()}` }));
+      const last = added[added.length - 1];
+      if (!last) return;
+      apply({ furniture: [...config.furniture, ...added] });
+      if (!dropped) setAddedId(furnitureObjectId(last.id));
+      select(furnitureObjectId(last.id));
+    },
+    [config.furniture, apply, select],
+  );
+
+  const handleAddPicture = useCallback(
+    (picture: NewPicture) => {
+      const id = crypto.randomUUID();
+      apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), { ...picture, id }] });
+      setAddedId(pictureObjectId(id));
+      select(pictureObjectId(id));
+    },
+    [config.structures, apply, select],
+  );
+
   const handleAddUsb = useCallback(() => {
     const stripId = `usb-${crypto.randomUUID()}`;
+    // A metre off each wall, or a third of the way in where the room has no room for that.
+    const startX = Math.min(1, widthMeters / 3);
     const newStrip: UsbStripPlacement = {
       stripId,
-      startX: 1,
+      startX,
       startY: 1,
-      endX: widthMeters - 1,
+      endX: widthMeters - startX,
       endY: 1,
       ledCount: 60,
     };
@@ -161,13 +194,19 @@ export function useRoomMapObjects({
     deleteById(selectedId);
   }, [selectedId, deleteById]);
 
-  const handleRotate = useCallback(() => {
-    if (selectedId && isLocked(selectedId)) return;
-    const ref = selectedId ? parseObjectId(selectedId) : null;
-    const rotateBy = ref ? roomObjectAdapter(ref).rotateBy : null;
-    if (!ref || !rotateBy) return;
-    apply(rotateBy(config, ref, 15));
-  }, [selectedId, config, apply, isLocked]);
+  const turnPress = useRef(0);
+  const handleRotate = useCallback(
+    (degrees: number = TURN_DEG, held = false) => {
+      if (selectedId && isLocked(selectedId)) return;
+      const ref = selectedId ? parseObjectId(selectedId) : null;
+      const rotateBy = ref ? roomObjectAdapter(ref).rotateBy : null;
+      if (!ref || !rotateBy) return;
+      // Its own key each press: two quick ones stay two undo steps.
+      if (!held) turnPress.current += 1;
+      apply((cfg) => rotateBy(cfg, ref, degrees), { gesture: `turn:${selectedId}:${turnPress.current}`, continued: held });
+    },
+    [selectedId, apply, isLocked],
+  );
 
   const handleDuplicate = useCallback(
     (id: string) => {
@@ -195,7 +234,7 @@ export function useRoomMapObjects({
       if (!ref || !nudge) return;
       // Keyed per object, so a held arrow is one undo step and one save while
       // moving a second object starts a step of its own.
-      apply((cfg) => nudge(cfg, ref, { ...direction, coarse: e.shiftKey }, { hueAreaId }), {
+      apply((cfg, base) => nudge(cfg, ref, { ...direction, coarse: e.shiftKey }, { hueAreaId }, base), {
         gesture: `nudge:${selectedId}`,
         continued: e.repeat,
       });
@@ -206,10 +245,9 @@ export function useRoomMapObjects({
   const handleUpdatePosition = useCallback(
     (id: string, x: number, y: number, options?: ApplyOptions) => {
       const ref = parseObjectId(id);
-      const patch = ref ? roomObjectAdapter(ref).moveTo(config, ref, x, y, { hueAreaId }) : null;
-      if (patch) apply(patch, options);
+      if (ref) apply((_cfg, base) => roomObjectAdapter(ref).moveTo(base, ref, x, y, { hueAreaId }) ?? {}, options);
     },
-    [config, hueAreaId, apply],
+    [hueAreaId, apply],
   );
 
   const handleRename = useCallback(
@@ -225,6 +263,8 @@ export function useRoomMapObjects({
     addedId,
     handleAddTv,
     handleAddFurniture,
+    handleAddPieces,
+    handleAddPicture,
     handleAddUsb,
     isLocked,
     deleteById,

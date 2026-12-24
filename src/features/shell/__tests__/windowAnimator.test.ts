@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resizeToMode } from "../windowAnimator";
-import { firstRunFullSize, fitSizeToWorkArea, schedulePersistWindowState } from "../windowGeometry";
+import { firstRunFullSize, fitSizeToWorkArea, noteFrame, schedulePersistWindowState } from "../windowGeometry";
 import {
   availableMonitorsMock,
   backend,
@@ -35,6 +35,7 @@ vi.mock("../launchApi", () => harness.launchApiModule);
 
 beforeEach(() => {
   harness.resetWindowHarness();
+  noteFrame("compact", 1);
 });
 
 afterEach(() => {
@@ -480,6 +481,7 @@ describe("Interface size", () => {
   it("leaving full at a zoom stores the frame as it is", async () => {
     innerSizeMock.mockResolvedValue({ width: 1100, height: 760 });
     setupPersistedState(makePersistedState({ uiMode: "full", uiZoom: 110 }));
+    noteFrame("full", 1);
 
     await resizeToMode("compact", { animate: false });
 
@@ -502,6 +504,7 @@ describe("a remembered full size", () => {
 describe("zoom and the modes", () => {
   it("compact cannot be zoomed and full can", async () => {
     setupPersistedState(makePersistedState({ uiMode: "full" }));
+    noteFrame("full", 1);
     await resizeToMode("compact", { animate: false });
     expect(setMaximizableMock).toHaveBeenLastCalledWith(false);
 
@@ -516,6 +519,7 @@ describe("zoom and the modes", () => {
       innerSizeMock.mockResolvedValue({ width: 1000, height: 700 });
     });
     setupPersistedState(makePersistedState({ uiMode: "full" }));
+    noteFrame("full", 1);
 
     await resizeToMode("compact", { animate: false });
 
@@ -535,6 +539,7 @@ describe("zoom and the modes", () => {
       unzoomed = true;
     });
     setupPersistedState(makePersistedState({ uiMode: "full" }));
+    noteFrame("full", 1);
 
     await resizeToMode("compact", { animate: false });
 
@@ -546,6 +551,7 @@ describe("zoom and the modes", () => {
     isMaximizedMock.mockResolvedValue(true);
     innerSizeMock.mockResolvedValue({ width: 1920, height: 1032 });
     setupPersistedState(makePersistedState({ uiMode: "full", lastFullSize: { width: 1000, height: 700 } }));
+    noteFrame("full", 1);
 
     await resizeToMode("compact", { animate: false });
 

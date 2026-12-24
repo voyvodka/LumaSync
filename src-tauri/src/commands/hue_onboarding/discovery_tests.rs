@@ -1,7 +1,8 @@
 //! Discovery payload parsing and the manual-IP input check.
 
 use super::discovery::{
-    merge_discovery_sources, parse_discovery_payload, verify_hue_bridge_ip_input,
+    merge_discovery_sources, parse_bridge_config_payload, parse_discovery_payload,
+    verify_hue_bridge_ip_input,
 };
 
 // ── discovery ────────────────────────────────────────────────────────
@@ -80,4 +81,38 @@ fn a_manual_ip_that_is_not_an_ipv4_address_is_refused_with_a_hint() {
 
     assert_eq!(response.status.code, "HUE_IP_INVALID");
     assert!(response.status.details.is_some());
+}
+
+/// Any device may answer `/api/config` on plain HTTP with some JSON.
+#[test]
+fn json_that_names_no_bridge_is_not_a_bridge() {
+    for payload in [
+        r#"{"name":"Printer"}"#,
+        r#"{"name":"Printer","bridgeid":"unknown"}"#,
+        r#"{"bridgeid":7}"#,
+        "[]",
+    ] {
+        let response = parse_bridge_config_payload("192.168.1.9", payload, None);
+
+        assert_eq!(response.status.code, "HUE_IP_UNREACHABLE", "{payload}");
+        assert!(response.bridge.is_none(), "{payload}");
+    }
+}
+
+#[test]
+fn a_bridge_is_known_by_its_config_or_else_by_its_certificate() {
+    let id_of = |payload: &str, answering| {
+        parse_bridge_config_payload("192.168.1.9", payload, answering)
+            .bridge
+            .map(|bridge| bridge.id)
+    };
+
+    assert_eq!(
+        id_of(r#"{"bridgeid":"001788FFFE7E57B1"}"#, None).as_deref(),
+        Some("001788FFFE7E57B1")
+    );
+    assert_eq!(
+        id_of(r#"{"name":"Hue"}"#, Some("001788fffe7e57b1")).as_deref(),
+        Some("001788fffe7e57b1")
+    );
 }

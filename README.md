@@ -3,7 +3,7 @@
 [![Website](https://img.shields.io/badge/Website-lumasync.app-f59e0b.svg)](https://lumasync.app)
 [![CI](https://github.com/voyvodka/lumasync/actions/workflows/ci.yml/badge.svg)](https://github.com/voyvodka/lumasync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/voyvodka/LumaSync?color=f59e0b&label=Release)](https://github.com/voyvodka/LumaSync/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#platform-support)
 
 LumaSync makes the lights behind your screen follow the picture. It drives USB LED strips, WLED devices and Philips Hue
@@ -64,6 +64,11 @@ online only for updates and to find a Hue Bridge.
 | PL2303 (Prolific) | `067B:2303` |
 | Arduino Uno R3 | `2341:0043` |
 | Arduino Uno (original) | `2341:0001` |
+
+LumaSync works with Philips Hue. It is not made or approved by Signify, the maker of Philips Hue.
+
+> **Flashing light:** a film, a game or an effect can make the lights change fast. That can cause discomfort and, in people
+> with photosensitive epilepsy, seizures. If you feel unwell, turn the lights off at once.
 
 A new strip starts on what its controller says it runs, and on **Adalight** when it says nothing. The other choice,
 **LumaSync v1**, is for firmware you write yourself against the
@@ -151,4 +156,6 @@ If you discover a security issue, please follow the process in `SECURITY.md`.
 
 ## License
 
-[MIT](LICENSE) © 2026 voyvodka
+LumaSync is free and open source under the [GNU General Public License, version 3 or later](LICENSE) © 2026 voyvodka.
+You may use, change and share it; a version you pass on has to stay open under the same licence. No trademark rights in
+the name and logo are granted. Versions 1.0.3 to 1.5.5-rc.6 remain under the MIT License. Details: [NOTICE.md](NOTICE.md).

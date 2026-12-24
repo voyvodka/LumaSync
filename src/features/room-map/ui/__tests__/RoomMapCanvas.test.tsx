@@ -136,6 +136,39 @@ describe("RoomMapCanvas — an image layer", () => {
   });
 });
 
+describe("RoomMapCanvas — an image layer under the wheel button", () => {
+  it("is panned over, not moved or resized", async () => {
+    URL.createObjectURL = () => "blob:plan";
+    URL.revokeObjectURL = () => {};
+    const onTransform = vi.fn<(id: string, ox: number, oy: number, scale: number) => void>();
+    const onPan = vi.fn<(offset: { x: number; y: number }) => void>();
+    const view = render(
+      <RoomMapCanvas
+        config={{ ...DEFAULT_ROOM_MAP, imageLayers: [{ id: "img-1", path: "/x/plan.png", label: "Plan", offsetX: 10, offsetY: 20, scale: 1 }] }}
+        pxPerMeter={100}
+        canvasSize={{ w: 800, h: 500 }}
+        showGrid={false}
+        gridStrokeWidth={1}
+        selectedId={imageLayerObjectId("img-1")}
+        onCanvasClick={() => {}}
+        onImageLayerTransformChange={onTransform}
+        onPanChange={onPan}
+      />,
+    );
+    await act(async () => {});
+    const img = view.getByAltText("Plan");
+    fireEvent.load(img);
+    const corner = img.parentElement!.querySelector('[class*="cursor-nwse-resize"]')!;
+    for (const [i, target] of [img, corner].entries()) {
+      fireEvent.pointerDown(target, { button: 1, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(target, { clientX: 60, clientY: 40, pointerId: 1 });
+      fireEvent.pointerUp(target, { button: 1, clientX: 60, clientY: 40, pointerId: 1 });
+      expect(onPan).toHaveBeenCalledTimes(i + 1);
+    }
+    expect(onTransform).not.toHaveBeenCalled();
+  });
+});
+
 describe("RoomMapCanvas — a marquee the system takes", () => {
   it("selects nothing, and the next click on the floor still lands", () => {
     const onMarquee = vi.fn<(box: { x0: number; y0: number; x1: number; y1: number }, additive: boolean) => void>();
