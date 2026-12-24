@@ -82,7 +82,9 @@ through one seam, `WorkerTime`, so `lighting_mode/send_timing_tests.rs` runs the
 screen brings frames and how late each wake is, and the test counts the sends of every output and how
 old a frame is when it leaves. Rules tested alone, on a clock whose every wake is on time, say nothing
 about a loop: a test of the send gate passed while the loop around it lost a third of its sends. A new
-wait or clock read in the loop goes through the seam, or the runs stop being repeatable. Three ignored
+wait or clock read in the loop goes through the seam, or the runs stop being repeatable. What each output
+is sent, and when, is kept as files beside them ([`testing-and-verification.md`](testing-and-verification.md),
+"The recording of what the lights are sent"). Three ignored
 reports print tables: `cut_lag_report`, how long a cut takes to show on a strip under each preset,
 `send_timing_report` over strip lengths and pictures, both on the test's clock, and
 `real_clock_send_report` on the machine's own, with a socket that counts what a WLED device would get
