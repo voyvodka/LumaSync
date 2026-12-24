@@ -401,10 +401,10 @@ from. A preview scene's brightness is its own and never touches it.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the
-boot wait and the last choice's answer. Its revision is bumped under a small mutex and the event is emitted after that mutex is
+boot wait, the last choice's answer and the newest test pattern run that has ended (`endedTestRun`). Its revision is bumped under a small mutex and the event is emitted after that mutex is
 released, so two publishers can deliver out of order; `listenLightingRuntime` keeps the higher
-revision. A transaction publishes when it starts, at each phase, and when it ends; so do the test
-pattern's start and stop. Retunes are coalesced to 10 Hz with a trailing publish so the last value
+revision. A transaction publishes when it starts, at each phase, and when it ends; so does a test
+pattern's stop, but never its start (below). Retunes are coalesced to 10 Hz with a trailing publish so the last value
 always goes out. `get_lighting_runtime` reads this cell. It is a sync command, so it runs on the
 main thread, and the retired mode-status read used to wait on the runtime lock a transition holds
 for seconds; that froze the window.
@@ -582,6 +582,25 @@ output the registry no longer holds, and end it the way its own stop does
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
+
+**A test's window learns from a counter that Rust ended it.** A lock, an unplug, Disconnect or a mode
+chosen in the tray ended the test, and LED Setup went on saying that it ran, with its overlay up and a
+next press that was a stop; the colour-order question asked which colour a dark strip showed. Every
+test run has a number (`PreviewRuntime::test_run`), raised where its worker starts, and a change to a
+running test keeps it. The start answers it as `runId`, and `publish_running` puts the newest run that
+is over in the snapshot as `endedTestRun`, so a window's test is over exactly when
+`endedTestRun >= runId`. A "test running" flag was not enough: an end can come before the start's own
+reply, a window can miss an event, and the end of one run can arrive during the next. The number only
+grows, so all three compare right, and any later snapshot carries it. The test stops being marked where
+its worker is stopped (`stop_previous`), not where the next mode comes up: a choice whose capture or
+first write failed used to leave it marked with nothing running. A worker that panics is not covered; it
+stays marked until a stop or the next mode.
+A window's restart of its test (an edited layout, the next colour) can queue behind the choice that
+ends it, and then lights a new test over that choice. Its answer names another run than the window
+holds, so the window stops it, and the stop brings the chosen mode back. The strip can show the test
+for that moment.
+LED Setup goes back to Test without a word. The question says that the test ended, except once all
+three colours are answered: saving them needs no lit strip.
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose

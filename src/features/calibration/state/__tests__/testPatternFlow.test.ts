@@ -54,6 +54,7 @@ function result(overrides?: Partial<LedTestPatternResult>): LedTestPatternResult
   return {
     active: true,
     previewOnly: false,
+    runId: 1,
     status: { code: LED_TEST_STATUS.PATTERN_STARTED, message: "started", details: null },
     ...overrides,
   };
@@ -265,5 +266,80 @@ describe("createTestPatternFlow — the layout a running test shows", () => {
     expect(stopPattern).toHaveBeenCalledTimes(1);
     expect(next.isEnabled).toBe(false);
     expect(next.lastStatus).toBe(LED_TEST_STATUS.PATTERN_INVALID_PARAMS);
+  });
+});
+
+// Rust ends a test by itself: a lock, an unplug, a mode chosen in the tray. The page went on saying
+// that it runs, and its next press was a stop.
+describe("createTestPatternFlow — a test Rust ended", () => {
+  function flowOf(runs: number[]) {
+    const deps = {
+      startPattern: vi.fn<() => Promise<LedTestPatternResult>>(async () => result({ runId: runs.shift() ?? null })),
+      stopPattern: vi.fn<() => Promise<LedTestPatternResult>>(async () => result({ active: false, runId: null })),
+      onEnded: vi.fn<() => void>(),
+    };
+    return { deps, flow: createTestPatternFlow(deps) };
+  }
+
+  it("is over once its own run has ended, and sends no stop", async () => {
+    const { deps, flow } = flowOf([2]);
+    await flow.toggle(true);
+
+    expect(flow.noteEnded(2)).toBe(true);
+
+    expect(flow.getSnapshot()).toEqual({ isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, runId: null });
+    expect(deps.onEnded).toHaveBeenCalledTimes(1);
+    expect(deps.stopPattern).not.toHaveBeenCalled();
+    await flow.dispose();
+    expect(deps.stopPattern).not.toHaveBeenCalled();
+  });
+
+  it("goes on when an older run ended, and hears nothing with none running", async () => {
+    const { deps, flow } = flowOf([2]);
+    expect(flow.noteEnded(1)).toBe(false);
+    await flow.toggle(true);
+    expect(flow.noteEnded(1)).toBe(false);
+    expect(flow.getSnapshot().isEnabled).toBe(true);
+    expect(deps.onEnded).not.toHaveBeenCalled();
+  });
+
+  // The restart queued behind the mode that ended the test, so it lit a new one over that mode.
+  it("stops a restart that came back as another run", async () => {
+    const { deps, flow } = flowOf([1, 2]);
+    await flow.toggle(true);
+
+    const next = await flow.retune();
+
+    expect(deps.stopPattern).toHaveBeenCalledTimes(1);
+    expect(next.isEnabled).toBe(false);
+    expect(next.lastStatus).toBeNull();
+  });
+
+  it("hands the Hue stream back without a stop, and before the next start asks for it", async () => {
+    storeState = { lastOutputTargets: ["hue"] };
+    startLedTestPatternMock.mockClear().mockResolvedValue(result());
+    stopLedTestPatternMock.mockClear();
+    acquireHueForTestMock.mockClear();
+    let handedBack: () => void = () => {};
+    releaseHueAfterTestMock.mockClear().mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          handedBack = resolve;
+        }),
+    );
+    const flow = createDefaultTestPatternFlow(createConfig());
+    await flow.toggle(true);
+
+    flow.noteEnded(1);
+    const next = flow.toggle(true);
+
+    expect(releaseHueAfterTestMock).toHaveBeenCalledTimes(1);
+    // Everything the start does before it waits is microtasks, so all of it has run by the next task.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(acquireHueForTestMock).toHaveBeenCalledTimes(1);
+    handedBack();
+    await next;
+    expect(acquireHueForTestMock).toHaveBeenCalledTimes(2);
+    expect(stopLedTestPatternMock).not.toHaveBeenCalled();
   });
 });

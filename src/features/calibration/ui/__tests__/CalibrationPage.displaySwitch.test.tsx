@@ -112,6 +112,7 @@ beforeEach(() => {
         const started = {
           active: true,
           previewOnly: true,
+          runId: 1,
           status: { code: LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, message: "", details: null },
         };
         if (!holdStart) return started;
@@ -122,6 +123,7 @@ beforeEach(() => {
       stop_led_test_pattern: {
         active: false,
         previewOnly: false,
+        runId: null,
         status: { code: LED_TEST_STATUS.PATTERN_STOPPED, message: "", details: null },
       },
     }),
