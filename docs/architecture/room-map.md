@@ -656,7 +656,7 @@ put behind the screen after any edit, its own drag included: the binding is the 
 sits, and a strip dragged off the screen would light the room as a backlight from across it. A guessed one
 is put there only when the screen or the room's size changed since the edit began, and is never written
 down as the screen's choice, or it could no longer be dragged away; dragged off on its own it stops being
-the guess. It is read from the room the gesture began in, so a screen dragged out and back leaves the strip
+the guess, and where it would still count as left by a connect the screen is set to have none. It is read from the room the gesture began in, so a screen dragged out and back leaves the strip
 where it was and no undo step. A template or another room put in place brings strips of its own, and none
 of them is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
 lit and picked it as the screen's. A strip connected now goes straight behind a screen that has none. An id

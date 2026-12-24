@@ -1,6 +1,6 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import { seatBacklight } from "../model/backlight";
+import { letGoOfBacklight, seatBacklight } from "../model/backlight";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -134,8 +134,10 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
       // One place for every writer: whatever moved the screen or its bound strip, the strip ends behind it.
       const room = roomBoxOf(merged);
-      const seated = seatBacklight(merged, action.replace ? null : (base ?? state.config), (s) => keepStripInside(s, room));
-      const config = seated ? { ...merged, usbStrips: seated } : merged;
+      const from = action.replace ? null : (base ?? state.config);
+      const seated = seatBacklight(merged, from, (s) => keepStripInside(s, room));
+      const unlit = letGoOfBacklight(merged, from);
+      const config = seated || unlit ? { ...merged, ...(seated && { usbStrips: seated }), ...(unlit && { tvAnchor: unlit }) } : merged;
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.
       if (changesNothing(state.config, config)) return merges || !state.gesture ? state : { ...state, gesture: null };

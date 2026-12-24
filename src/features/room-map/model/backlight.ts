@@ -112,6 +112,21 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
 }
 
 /**
+ * The screen saying it has no light, when the edit since `from` moved its guessed strip on its own and
+ * put it down before the screen; else null. A strip on a port that near would still be taken for one a
+ * connect left there, and jump back behind the screen it was just dragged off.
+ */
+export function letGoOfBacklight(config: BacklightSource, from: BacklightSource | null): TvAnchorPlacement | null {
+  const tv = config.tvAnchor;
+  const was = from && backlightOf(from);
+  if (!tv || !was || was.named || resolveBacklightBinding(tv.backlightStripId) === null || screenMoved(from, config)) return null;
+  const now = backlightOf(config);
+  if (!now || now.named || now.strip.stripId !== was.strip.stripId || liesBehind(now.strip, tv)) return null;
+  const [a, b] = [stripCentre(was.strip), stripCentre(now.strip)];
+  return Math.hypot(a.x - b.x, a.y - b.y) > 1e-6 ? { ...tv, backlightStripId: null } : null;
+}
+
+/**
  * The strips with the screen's own put behind it, or null when it needs no move. A named one after
  * every edit; a guessed one only when the screen moved from under it since `from`, the room the edit
  * began in — null for another room altogether. A guess is not written down as the screen's choice, or

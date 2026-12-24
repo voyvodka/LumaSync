@@ -192,6 +192,23 @@ describe("roomMapReducer — a backlight nobody named", () => {
     expect(light(dragged)).toBeNull();
   });
 
+  // On a port and still within a metre of the screen it counted as left there by its connect, and jumped back.
+  it("lets a strip on a port go too, however near it is put down, and one undo takes that back", () => {
+    for (const own of [ways["left loose by a connect"], { ...ways["drawn behind it"], portName: "COM3" }]) {
+      const start = loaded({ tvAnchor: tv, usbStrips: [own] });
+      const move = (dy: number): RoomMapAction => ({ type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => ({ ...s, startY: s.startY + dy, endY: s.endY + dy })) }) });
+      const off = run(start, move(own.startY < 0.5 ? 0.6 : -0.3));
+      expect(light(off)).toBeNull();
+      expect(off.config.tvAnchor?.backlightStripId).toBeNull();
+      expect(run(off, { type: "undo" }).config).toEqual(start.config);
+      // Pushed on under the screen it is still its light, and nothing is written.
+      if (own.startY < 0.5) expect(run(start, move(0.05)).config.tvAnchor).toEqual(tv);
+    }
+    const start = loaded({ tvAnchor: tv, usbStrips: [ways["left loose by a connect"]] });
+    const retaped = run(start, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => ({ ...s, ledCount: 90 })) }) });
+    expect(light(retaped)?.strip.stripId).toBe("own");
+  });
+
   // Another room brings its own strips: one put along its desk was pulled behind its screen.
   it("moves no strip of another room put in its place", () => {
     const edge = { stripId: "own", startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60 };
