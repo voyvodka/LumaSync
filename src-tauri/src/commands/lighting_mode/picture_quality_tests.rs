@@ -4,7 +4,7 @@
 //! it judges a change to one that a reference written beside it cannot.
 //!
 //! Every limit is a ratchet, a few percent past the reading: it is lowered by the change that earns
-//! it and never raised. The ones still far from where they have to arrive say so. `cargo test picture_quality -- --nocapture`
+//! it and never raised. One still short of where it has to arrive says so. `cargo test picture_quality -- --nocapture`
 //! prints the readings.
 
 use std::sync::{Arc, Mutex};
@@ -383,12 +383,12 @@ impl Rig {
     fn step(&mut self) -> Shown {
         self.pipeline.advance(self.now);
         self.sink
-            .send_light(self.pipeline.strip_light(0), self.pipeline.saturation())
+            .send_light(self.pipeline.strip(0), self.pipeline.saturation())
             .expect("send");
         let packet = self.sent.0.lock().expect("wire lock");
         Shown {
             wire: packet[6..].as_chunks::<3>().0.to_vec(),
-            light: self.pipeline.strip_light(0).to_vec(),
+            light: self.pipeline.strip(0).iter().map(|c| c.light()).collect(),
             lamp: self
                 .pipeline
                 .hue_colors()
@@ -619,17 +619,13 @@ fn left_behind(scene: bool, brightness: f32, from: [u8; 3], to: [u8; 3]) -> f32 
 fn black_ends_at_nothing_and_white_at_full() {
     for brightness in [1.0f32, 0.3, 0.1] {
         for (from, to) in [([200, 160, 90], [0; 3]), ([12, 10, 14], [255; 3])] {
-            at_most(
-                &format!("LEDs short of {to:?} at {brightness}"),
-                left_behind(false, brightness, from, to),
-                0.0,
-            );
-            // None: the room's remembered colour outlives a cut.
-            at_most(
-                &format!("LEDs short of {to:?} at {brightness}, with the scene stage"),
-                left_behind(true, brightness, from, to),
-                164.0,
-            );
+            for scene in [false, true] {
+                at_most(
+                    &format!("LEDs short of {to:?} at {brightness}, scene stage {scene}"),
+                    left_behind(scene, brightness, from, to),
+                    0.0,
+                );
+            }
         }
     }
 }
@@ -673,13 +669,11 @@ fn a_painted_pattern_arrives_byte_for_byte() {
 #[test]
 fn a_cut_reaches_the_lights() {
     for (from, to, limit) in [
-        // Still far from the 400 a cut in the dark may take.
-        ([16; 3], [50; 3], 1190.0),
-        ([70; 3], [120; 3], 1075.0),
-        ([200; 3], [250; 3], 850.0),
-        ([10, 12, 30], [45, 25, 12], 1320.0),
-        // At most 200.
-        ([120; 3], [16; 3], 1010.0),
+        ([16; 3], [50; 3], 295.0),
+        ([70; 3], [120; 3], 180.0),
+        ([200; 3], [250; 3], 180.0),
+        ([10, 12, 30], [45, 25, 12], 300.0),
+        ([120; 3], [16; 3], 150.0),
         ([16; 3], [200; 3], 175.0),
     ] {
         at_most(
@@ -708,9 +702,8 @@ fn flash_time(share: f32) -> f32 {
 
 #[test]
 fn a_flash_on_a_corner_of_the_screen_reaches_the_lights_beside_it() {
-    // At most 300.
-    at_most("flash on 2 % of the screen, ms", flash_time(0.02), 800.0);
-    at_most("flash on 7.5 % of the screen, ms", flash_time(0.075), 660.0);
+    at_most("flash on 2 % of the screen, ms", flash_time(0.02), 245.0);
+    at_most("flash on 7.5 % of the screen, ms", flash_time(0.075), 235.0);
 }
 
 /// How far the wall trails a picture that moves sideways, in ms.
@@ -767,9 +760,59 @@ fn pan_lag(pixels_per_second: f32) -> f32 {
 
 #[test]
 fn a_pan_is_followed() {
-    // At most 240 and 100.
-    at_most("pan at 200 px/s, ms behind", pan_lag(200.0), 280.0);
-    at_most("pan at 800 px/s, ms behind", pan_lag(800.0), 155.0);
+    at_most("pan at 200 px/s, ms behind", pan_lag(200.0), 220.0);
+    at_most("pan at 800 px/s, ms behind", pan_lag(800.0), 88.0);
+}
+
+/// Rms step in L* from frame to frame over these LEDs, once the clip has run for a second.
+fn restlessness(
+    frames: impl IntoIterator<Item = CapturedFrame>,
+    leds: std::ops::Range<usize>,
+) -> f32 {
+    let shown = Rig::new(Setup::default()).plays(frames, FRAME_MS);
+    let steps = shown[30..].windows(2).flat_map(|w| {
+        let lights = w[0].light[leds.clone()]
+            .iter()
+            .zip(&w[1].light[leds.clone()]);
+        lights.map(|(a, b)| lightness(*b) - lightness(*a))
+    });
+    rms(steps)
+}
+
+/// The lights are livelier where the picture moves and calm where it only trembles: an exposure that
+/// flickers, as a phone's does, stays a small part of what the screen shows, and a fire is a fire.
+#[test]
+fn a_picture_that_trembles_is_calmed_and_a_fire_flickers() {
+    let flicker = |low: u8, high: u8| {
+        let frames = (0..90).map(|n| plain([if n % 2 == 0 { high } else { low }; 3]));
+        restlessness(frames, 0..164)
+    };
+    // The screen itself steps by 3.21 and by 1.20.
+    at_most(
+        "flicker of 124 and 132, rms step in L*",
+        flicker(124, 132),
+        0.115,
+    );
+    at_most(
+        "flicker of 126 and 129, rms step in L*",
+        flicker(126, 129),
+        0.04,
+    );
+    let fire = (0..120).map(|n| {
+        let at = n as f32;
+        let glow = 0.5 + 0.5 * (at * 0.9).sin() * (at * 0.37 + 1.0).sin();
+        let flame = [80.0 + 170.0 * glow, 40.0 + 90.0 * glow, 20.0].map(|c| c as u8);
+        picture(|x, y| {
+            if (H * 5 / 9..H).contains(&y) && (W / 3..W * 2 / 3).contains(&x) {
+                flame
+            } else {
+                [24; 3]
+            }
+        })
+    });
+    let fire = restlessness(fire, 95..120);
+    at_least("fire under the middle, rms step in L*", fire, 3.0);
+    at_most("fire under the middle, rms step in L*", fire, 3.6);
 }
 
 /// (rms step in L* from frame to frame, byte changes per LED and second at 60 sends a second), of a
@@ -823,9 +866,8 @@ fn edge_kept(dark: u8, bright: u8) -> f32 {
 
 #[test]
 fn an_edge_in_the_picture_is_an_edge_on_the_wall() {
-    // At least 0.7.
-    at_least("edge 20 | 60, contrast kept", edge_kept(20, 60), 0.41);
-    at_least("edge 60 | 120, contrast kept", edge_kept(60, 120), 0.5);
+    at_least("edge 20 | 60, contrast kept", edge_kept(20, 60), 0.72);
+    at_least("edge 60 | 120, contrast kept", edge_kept(60, 120), 0.76);
     let bright = edge_kept(180, 240);
     at_least("edge 180 | 240, contrast kept", bright, 0.7);
     at_most("edge 180 | 240, contrast kept", bright, 0.8);

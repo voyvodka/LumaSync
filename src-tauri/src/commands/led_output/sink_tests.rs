@@ -476,7 +476,7 @@ fn adalight_scales_brightness_into_the_corrected_pixels() {
 /// full brightness, for light as for a picture we drew. Adalight's are dimmed.
 #[test]
 fn v1_light_is_not_dimmed_by_the_host() {
-    let light = [[0.6f32, 0.2, 0.01]; 8];
+    let light = [super::correction::oklab::Oklab::of_light([0.6, 0.2, 0.01]); 8];
     let packet = |profile, brightness| {
         let sender = Arc::new(FakeSender::successful());
         let mut sink = SerialSink::on_wire(

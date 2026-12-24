@@ -1,6 +1,7 @@
 //! The correction stages one at a time — Kelvin, saturation, per-channel
 //! gamma — and the single-pixel helper Hue and Solid use.
 
+use super::correction::oklab::Oklab;
 use super::correction::{
     apply_color_correction_rgb, gamma_lut_builds_on_this_thread, kelvin_to_rgb_multipliers,
     light_of_code, saturate_light, ColorCorrectionConfig, EncoderPlan,
@@ -95,9 +96,11 @@ fn colours(steps: u8) -> impl Iterator<Item = [f32; 3]> {
 fn saturation_1_changes_nothing() {
     let plan = EncoderPlan::default();
     for light in colours(6) {
-        assert_eq!(plan.light(light, 1.0), light);
-        // Through the stage itself, for a factor that only comes close.
-        for (is, was) in saturate_light(light, 1.0).into_iter().zip(light) {
+        for (is, was) in plan
+            .light(Oklab::of_light(light), 1.0)
+            .into_iter()
+            .zip(light)
+        {
             assert!((is - was).abs() < 1e-4, "{light:?}: {is} for {was}");
         }
     }
@@ -121,8 +124,9 @@ fn the_two_saturations_are_one_factor() {
         ..ColorCorrectionConfig::default()
     });
     let light = [0.4, 0.2, 0.1];
-    assert_eq!(plan.light(light, 0.5), light);
-    assert_eq!(plan.light(light, 1.0), saturate_light(light, 2.0));
+    let colour = Oklab::of_light(light);
+    assert_eq!(plan.light(colour, 0.5), colour.light());
+    assert_eq!(plan.light(colour, 1.0), saturate_light(light, 2.0));
 }
 
 /// A colour that cannot be made more vivid stops at the edge of what the LEDs can show, at the

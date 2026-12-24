@@ -17,7 +17,7 @@ use super::sampling::{
     sample_window_for, strip_for_worker, BlackBorderCache, HueSampleTable, LIVE_SAMPLE_WINDOW,
     SYNTHETIC_SAMPLE_WINDOW, WHOLE_FRAME_SAMPLE_WINDOW,
 };
-use super::smoothing::{alpha_for_interval, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
+use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
 use super::test_support::{PushSource, ServesOnce};
 use super::usb_output::UsbOutputPlan;
@@ -38,6 +38,7 @@ use crate::commands::led_calibration::{
     LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem, StripShape,
 };
 use crate::commands::led_output::correction::light_of_codes;
+use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType, LedColorOrder,
     LedOutputBridge, LedOutputError, LedPacketSender, SerialSink, StripWire,
@@ -252,8 +253,9 @@ const PORT: &str = "perf-port";
 // change it only together with the worker, and say why. Changed since the
 // extraction: the strip samples inside the black-border insets; smoothing is
 // time-based and runs on the smoothed-then-corrected order for every sink, and
-// what is smoothed goes out as light: the mode's saturation is a factor of each
-// output's correction, and the strip is rounded once, by its sink.
+// the mode's saturation is a factor of each output's correction, and the strip is
+// rounded once, by its sink. What is sampled is light, and it is smoothed in Oklab,
+// each light at a speed of its own.
 // ---------------------------------------------------------------------------
 
 /// Time between analysed frames in the lock-step runs: the reference
@@ -265,26 +267,61 @@ type HueSend = (Vec<HueRgb>, f32);
 
 struct ReferenceFrame {
     packet: Vec<u8>,
-    /// The smoothed strip's light, before its correction.
-    strip: Vec<[f32; 3]>,
+    /// The smoothed strip, before its correction.
+    strip: Vec<Oklab>,
     hue: Option<HueSend>,
 }
 
-/// `state += k · (target − state)` per channel, and one a sixty-fourth of a code away is there.
-fn reference_step(state: &mut [[f32; 3]], target: &[[f32; 3]], k: f32) {
-    for (s, t) in state.iter_mut().zip(target) {
-        for c in 0..3 {
-            let left = t[c] - s[c];
-            s[c] = if left.abs() <= 1.0 / 64.0 {
-                t[c]
-            } else {
-                s[c] + k * left
-            };
+/// One set of lights on its way: `state += (1 − e^(−dt/τ)) · (target − state)` on each axis, one three
+/// hundred-thousandths away being there, and each light's `1/τ` from the preset's two ends.
+#[derive(Default)]
+struct ReferenceLights {
+    state: Vec<Oklab>,
+    target: Vec<Oklab>,
+    own_hurry: Vec<f32>,
+    rate: Vec<f32>,
+}
+
+impl ReferenceLights {
+    fn start(&mut self, lights: &[[f32; 3]]) {
+        self.state = in_oklab(lights);
+        self.target = self.state.clone();
+        self.own_hurry = vec![0.0; lights.len()];
+        self.rate = vec![0.0; lights.len()];
+    }
+
+    fn step(&mut self) {
+        for i in 0..self.state.len() {
+            let k = 1.0 - decay(self.rate[i] * FRAME_GAP.as_secs_f32());
+            let (Oklab(s), Oklab(t)) = (&mut self.state[i], &self.target[i]);
+            for c in 0..3 {
+                let left = t[c] - s[c];
+                s[c] = if left.abs() <= 0.000_03 {
+                    t[c]
+                } else {
+                    s[c] + k * left
+                };
+            }
+        }
+    }
+
+    fn aim(&mut self, lights: &[[f32; 3]], pace: Pace, frame_hurry: f32) {
+        if self.state.len() != lights.len() {
+            self.start(lights);
+            return;
+        }
+        self.target = in_oklab(lights);
+        for i in 0..lights.len() {
+            let (Oklab(s), Oklab(t)) = (self.state[i], self.target[i]);
+            let left = [t[0] - s[0], t[1] - s[1], t[2] - s[2]];
+            let far = (left[0] * left[0] + left[1] * left[1] + left[2] * left[2]).sqrt();
+            self.own_hurry[i] = (self.own_hurry[i] * 0.85).max(smoothstep(0.04, 0.14, far));
+            self.rate[i] = pace.rate(self.own_hurry[i].max(frame_hurry));
         }
     }
 }
 
-/// The codes of every LED, the crop given.
+/// The light of every LED, the crop given.
 fn sampled_within(
     frame: &CapturedFrame,
     sequence: &[LedSequenceItem],
@@ -301,14 +338,13 @@ fn sampled_through(
     window: f32,
     insets: &BlackBorderInsets,
 ) -> Vec<[f32; 3]> {
-    let mut codes = Vec::new();
-    sample_frame_within_insets(frame, sequence, shape, window, insets, &mut codes);
-    codes
+    let mut lights = Vec::new();
+    sample_frame_within_insets(frame, sequence, shape, window, insets, &mut lights);
+    lights
 }
 
-/// The light of smoothed codes.
-fn reference_light(state: &[[f32; 3]]) -> Vec<[f32; 3]> {
-    state.iter().map(|&codes| light_of_codes(codes)).collect()
+fn in_oklab(lights: &[[f32; 3]]) -> Vec<Oklab> {
+    lights.iter().map(|&light| Oklab::of_light(light)).collect()
 }
 
 struct ReferenceLoop {
@@ -324,11 +360,8 @@ struct ReferenceLoop {
     hue_scene_scratch: Vec<[f32; 3]>,
     border_cache: BlackBorderCache,
     plan: EncoderPlan,
-    frame_alpha: f32,
-    strip_state: Vec<[f32; 3]>,
-    strip_target: Vec<[f32; 3]>,
-    hue_state: Vec<[f32; 3]>,
-    hue_target: Vec<[f32; 3]>,
+    strip: ReferenceLights,
+    hue: ReferenceLights,
     sink: SerialSink,
     sent: Arc<RecordingSender>,
     hue_channels: Vec<HueAreaChannel>,
@@ -378,11 +411,8 @@ impl ReferenceLoop {
             hue_scene_scratch: Vec::new(),
             border_cache: BlackBorderCache::new(live_settings.read_black_border_detection()),
             plan: EncoderPlan::new(&color_correction),
-            frame_alpha: 1.0,
-            strip_state: Vec::new(),
-            strip_target: Vec::new(),
-            hue_state: Vec::new(),
-            hue_target: Vec::new(),
+            strip: ReferenceLights::default(),
+            hue: ReferenceLights::default(),
             sink,
             sent,
             hue_channels,
@@ -403,12 +433,16 @@ impl ReferenceLoop {
     /// strip smoother starts from it.
     fn warmup(&mut self, frame: &CapturedFrame, live_settings: &AmbilightLiveSettings) -> Vec<u8> {
         let whole = BlackBorderInsets::default();
-        self.strip_state = sampled_within(frame, &self.led_sequence, &self.strip_shape, &whole);
-        self.strip_target = self.strip_state.clone();
+        self.strip.start(&sampled_within(
+            frame,
+            &self.led_sequence,
+            &self.strip_shape,
+            &whole,
+        ));
         self.sink.set_brightness(live_settings.read_brightness());
         self.sink.set_color_order(live_settings.read_color_order());
         self.sink
-            .send_light(&reference_light(&self.strip_state), 1.0)
+            .send_light(&self.strip.state, 1.0)
             .expect("reference send");
         self.take_packet()
     }
@@ -434,11 +468,11 @@ impl ReferenceLoop {
         let alpha_ceiling = live_settings.read_smoothing_alpha();
 
         // The gap since the previous frame, under the previous frame's targets.
-        let k = alpha_for_interval(self.frame_alpha, FRAME_GAP);
-        reference_step(&mut self.strip_state, &self.strip_target, k);
-        reference_step(&mut self.hue_state, &self.hue_target, k);
+        self.strip.step();
+        self.hue.step();
 
-        self.frame_alpha = if self.scene_enabled {
+        let pace = Pace::of_preset(alpha_ceiling);
+        let hurry = if self.scene_enabled {
             self.scene
                 .observe_frame(raw_frame, self.border_cache.insets(), alpha_ceiling);
             self.scene.process(
@@ -447,11 +481,11 @@ impl ReferenceLoop {
                 &[],
                 &mut self.strip_scene_state,
             );
-            self.scene.alpha()
+            self.scene.hurry()
         } else {
-            alpha_ceiling
+            0.0
         };
-        self.strip_target = sampled;
+        self.strip.aim(&sampled, pace, hurry);
 
         let hue = if self.hue_channels.is_empty() {
             None
@@ -487,19 +521,17 @@ impl ReferenceLoop {
                     &mut self.hue_scene_state,
                 );
             }
-            self.hue_target = self.hue_scene_scratch.clone();
-            if self.hue_state.len() != self.hue_target.len() {
-                self.hue_state = self.hue_target.clone();
-            }
+            self.hue.aim(&self.hue_scene_scratch, pace, hurry);
             let colors = self
-                .hue_state
+                .hue
+                .state
                 .iter()
-                .map(|&codes| self.plan.light(light_of_codes(codes), saturation))
+                .map(|&colour| self.plan.light(colour, saturation))
                 .collect();
             Some((colors, brightness))
         };
 
-        let strip = reference_light(&self.strip_state);
+        let strip = self.strip.state.clone();
         self.sink.set_brightness(brightness);
         self.sink.set_color_order(color_order);
         self.sink
@@ -765,7 +797,7 @@ impl PipelineRun {
         self.sink.set_brightness(live_settings.read_brightness());
         self.sink.set_color_order(live_settings.read_color_order());
         self.sink
-            .send_light(self.pipeline.strip_light(0), self.pipeline.saturation())
+            .send_light(self.pipeline.strip(0), self.pipeline.saturation())
             .expect("send");
     }
 
@@ -846,7 +878,7 @@ fn assert_step_matches_reference(
             "Hue colours, frame {n} ({profile:?}/{chip_type:?})"
         );
         assert_eq!(
-            run.pipeline.strip_light(0),
+            run.pipeline.strip(0),
             expected.strip.as_slice(),
             "smoothed strip, frame {n} ({profile:?}/{chip_type:?})"
         );
@@ -896,7 +928,7 @@ fn outputs_are_the_same_whatever_the_output_rate() {
     };
     // Frames, output steps and checkpoints merged in time order, as the
     // worker meets them.
-    let run_at = |tick: Duration| -> Vec<(Vec<[f32; 3]>, Vec<HueRgb>)> {
+    let run_at = |tick: Duration| -> Vec<(Vec<Oklab>, Vec<HueRgb>)> {
         let live = live_settings();
         let mut run = PipelineRun::new(
             &calibration,
@@ -933,7 +965,7 @@ fn outputs_are_the_same_whatever_the_output_rate() {
             }
             if next_checkpoint == at {
                 checkpoints.push((
-                    run.pipeline.strip_state(0).to_vec(),
+                    run.pipeline.strip(0).to_vec(),
                     run.pipeline.hue_colors().expect("hue colours").to_vec(),
                 ));
                 next_checkpoint += checkpoint_gap;
@@ -950,8 +982,9 @@ fn outputs_are_the_same_whatever_the_output_rate() {
         let other = run_at(tick);
         assert_eq!(other.len(), at_20.len(), "{label}: checkpoints");
         for ((strip_a, hue_a), (strip_b, hue_b)) in at_20.iter().zip(&other) {
-            for (a, b) in strip_a.iter().flatten().zip(strip_b.iter().flatten()) {
-                assert!((a - b).abs() < 0.05, "{label}: strip {a} vs {b}");
+            let axes = |strip: &[Oklab]| strip.iter().flat_map(|c| c.0).collect::<Vec<_>>();
+            for (a, b) in axes(strip_a).iter().zip(axes(strip_b)) {
+                assert!((a - b).abs() < 0.000_15, "{label}: strip {a} vs {b}");
             }
             for (a, b) in hue_a.iter().flatten().zip(hue_b.iter().flatten()) {
                 assert!((a - b).abs() < 1e-4, "{label}: hue {a} vs {b}");
@@ -1182,9 +1215,9 @@ fn letterboxed_frame() -> CapturedFrame {
 }
 
 /// The codes a screen would need for this light.
-fn codes_of(light: &[[f32; 3]]) -> Vec<[u8; 3]> {
+fn codes_of(colours: &[Oklab]) -> Vec<[u8; 3]> {
     let code = |v: f32| (v.powf(1.0 / 2.2) * 255.0).round() as u8;
-    light.iter().map(|rgb| rgb.map(code)).collect()
+    colours.iter().map(|c| c.light().map(code)).collect()
 }
 
 /// The strip colours the pipeline hands the sink on its first frame. Scene
@@ -1239,7 +1272,7 @@ fn first_outputs(
     );
     pipeline.advance(now);
     (
-        codes_of(pipeline.strip_light(0)),
+        codes_of(pipeline.strip(0)),
         pipeline.hue_colors().map(<[HueRgb]>::to_vec),
     )
 }
@@ -1431,8 +1464,8 @@ fn live_saturation_reaches_hue() {
             .map(|&(x, y)| {
                 let content = BlackBorderInsets::default()
                     .content_bounds(frame.width as usize, frame.height as usize);
-                let codes = sample_screen_position_avg(&frame, x, y, &content);
-                plan.light(light_of_codes(codes), saturation)
+                let light = sample_screen_position_avg(&frame, x, y, &content);
+                plan.light(Oklab::of_light(light), saturation)
             })
             .collect()
     };
@@ -1655,11 +1688,8 @@ impl std::io::Write for CountingPort {
     }
 }
 
-fn lut_builds() -> (usize, usize) {
-    (
-        crate::commands::led_output::gamma_lut_builds_on_this_thread(),
-        crate::commands::ambilight_scene::srgb_lut_builds_on_this_thread(),
-    )
+fn gamma_curve_builds() -> usize {
+    crate::commands::led_output::gamma_lut_builds_on_this_thread()
 }
 
 fn assert_steady_frames_within_budget(
@@ -1684,7 +1714,7 @@ fn assert_steady_frames_within_budget(
         }))
     });
 
-    let before_construction = lut_builds();
+    let before_construction = gamma_curve_builds();
     let mut run = PipelineRun::new(
         led_calibration,
         &live,
@@ -1693,11 +1723,10 @@ fn assert_steady_frames_within_budget(
         chip_type,
         bridge.clone(),
     );
-    let after_construction = lut_builds();
+    let after_construction = gamma_curve_builds();
     assert!(
-        after_construction.0 > before_construction.0
-            && after_construction.1 > before_construction.1,
-        "construction must register its own LUT builds, or the zero below proves nothing"
+        after_construction > before_construction,
+        "construction must register its own curves, or the zero below proves nothing"
     );
 
     // Past the first border detection, the first two (logged) scene frames and
@@ -1712,7 +1741,7 @@ fn assert_steady_frames_within_budget(
     }
 
     let leds = led_calibration.total_leds;
-    let before_steady = lut_builds();
+    let before_steady = gamma_curve_builds();
     for (n, frame) in frames[WARM_FRAMES..].iter().enumerate() {
         let (allocs, bytes) = alloc_count::measure(|| {
             std::hint::black_box(run.frame(frame, &live));
@@ -1732,9 +1761,9 @@ fn assert_steady_frames_within_budget(
         bridge.wait_idle_for_tests(PORT);
     }
     assert_eq!(
-        lut_builds(),
+        gamma_curve_builds(),
         before_steady,
-        "a steady frame tabulated a gamma or sRGB LUT; build it once per worker"
+        "a steady frame tabulated a gamma curve; build it once per worker"
     );
 
     bridge.wait_idle_for_tests(PORT);
@@ -1820,8 +1849,8 @@ fn corrected_wled_sink_frame_allocations_stay_within_budget() {
     let receiver = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
     let port = receiver.local_addr().expect("receiver addr").port();
     let light = |v: u16| f32::from(v % 256) / 255.0;
-    let strip: Vec<[f32; 3]> = (0..164)
-        .map(|i| [light(i), light(i * 3), light(i * 7)])
+    let strip: Vec<Oklab> = (0..164)
+        .map(|i| Oklab::of_light([light(i), light(i * 3), light(i * 7)]))
         .collect();
 
     for protocol in [WledProtocol::Ddp, WledProtocol::Drgb] {
@@ -1931,7 +1960,7 @@ fn report_scenario(
 
     let sequence = build_led_sequence(led_calibration);
     let insets = detect_black_borders(frame_at(0), BLACK_BORDER_THRESHOLD).unwrap_or_default();
-    let mut codes = Vec::new();
+    let mut lights = Vec::new();
     print_timing(
         "  strip sampling (inside the border insets)",
         &time_calls(ITERATIONS, |i| {
@@ -1941,9 +1970,9 @@ fn report_scenario(
                 &StripShape::of(led_calibration),
                 LIVE_SAMPLE_WINDOW,
                 &insets,
-                &mut codes,
+                &mut lights,
             );
-            std::hint::black_box(&codes);
+            std::hint::black_box(&lights);
         }),
     );
     print_timing(
@@ -1959,21 +1988,16 @@ fn report_scenario(
             scene.observe_frame(frame_at(i), &insets, 0.35);
         }),
     );
-    let sampled = sample_frame_for_sequence(
-        frame_at(0),
-        &sequence,
-        &StripShape::of(led_calibration),
-        LIVE_SAMPLE_WINDOW,
-    );
+    let shape = StripShape::of(led_calibration);
+    let sampled = sampled_within(frame_at(0), &sequence, &shape, &Default::default());
     let topology = strip_topology_for(Some(led_calibration));
     let mut strip_state = LightSetState::default();
-    let sampled_codes: Vec<[f32; 3]> = sampled.iter().map(|c| c.map(f32::from)).collect();
-    let mut codes = sampled_codes.clone();
+    let mut lights = sampled.clone();
     print_timing(
         "  scene: strip coherence + ambience",
         &time_calls(ITERATIONS, |_| {
-            codes.copy_from_slice(&sampled_codes);
-            scene.process(&mut codes, &topology, &[], &mut strip_state);
+            lights.copy_from_slice(&sampled);
+            scene.process(&mut lights, &topology, &[], &mut strip_state);
         }),
     );
     let table = hue_sample_table(&hue_channels(), Some(&geometry));
@@ -1988,15 +2012,15 @@ fn report_scenario(
         }),
     );
     let mut smoother = TimeSmoother::default();
-    smoother.seed(&sampled_codes);
+    smoother.seed(&sampled);
     print_timing(
         "  strip smoothing (target + time step)",
         &time_calls(ITERATIONS, |_| {
-            smoother.set_target(&sampled_codes);
-            smoother.advance(Duration::from_millis(16), 0.35);
+            smoother.aim(&sampled, Pace::of_preset(0.35), 0.5, FRAME_GAP);
+            smoother.advance(Duration::from_millis(16));
         }),
     );
-    let light = reference_light(&sampled_codes);
+    let colours = in_oklab(&sampled);
     for (combo_profile, combo_chip) in WIRE_COMBOS {
         let mut sink = SerialSink::on_wire(
             LedOutputBridge::from_sender(Arc::new(NullSender)),
@@ -2008,7 +2032,7 @@ fn report_scenario(
         print_timing(
             &format!("  output stage and packet {combo_profile:?}/{combo_chip:?}"),
             &time_calls(ITERATIONS, |_| {
-                sink.send_light(&light, saturation).expect("send");
+                sink.send_light(&colours, saturation).expect("send");
             }),
         );
     }
@@ -2280,7 +2304,7 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
         &BlackBorderInsets::default(),
     );
     // A third of the sampled rows are bars; the rest split evenly between red and blue.
-    assert_eq!(full, vec![[200.0 / 3.0, 0.0, 200.0 / 3.0]]);
+    assert_eq!(full, vec![light_of_codes([200.0 / 3.0, 0.0, 200.0 / 3.0])]);
 
     let inside = sampled_through(
         &frame,
@@ -2296,7 +2320,7 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
     );
     assert_eq!(
         inside,
-        vec![[100.0, 0.0, 100.0]],
+        vec![light_of_codes([100.0, 0.0, 100.0])],
         "the bars stay out of the mean"
     );
 
@@ -2448,7 +2472,7 @@ fn staged_pipeline(
     })
 }
 
-type StripFrame = Vec<[f32; 3]>;
+type StripFrame = Vec<Oklab>;
 
 /// Every stage's smoothed strip and Hue's colours after each of `frames`, `FRAME_GAP` apart.
 fn staged_run(
@@ -2471,7 +2495,7 @@ fn staged_run(
         pipeline.analyze(frame, settings, now);
         pipeline.advance(now);
         for (i, out) in strip_frames.iter_mut().enumerate() {
-            out.push(pipeline.strip_light(i).to_vec());
+            out.push(pipeline.strip(i).to_vec());
         }
         hue.push(pipeline.hue_colors().map(<[HueRgb]>::to_vec));
     }
@@ -2513,8 +2537,8 @@ fn a_still_picture_comes_to_rest_and_a_new_one_ends_it() {
         );
         let given = |pipeline: &AmbilightFramePipeline| {
             (
-                pipeline.strip_light(0).to_vec(),
-                pipeline.strip_light(1).to_vec(),
+                pipeline.strip(0).to_vec(),
+                pipeline.strip(1).to_vec(),
                 pipeline.hue_colors().expect("hue colours").to_vec(),
             )
         };

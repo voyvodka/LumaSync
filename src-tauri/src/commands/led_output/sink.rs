@@ -1,5 +1,6 @@
 //! `SerialSink`: the `LedSink` the ambilight worker drives for a serial strip.
 
+use super::correction::oklab::Oklab;
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
 use super::encode::PacketEncoder;
 use super::output_stage::Rounding;
@@ -94,9 +95,9 @@ impl SerialSink {
         self.encoder.stage.plan_mut().follow(corrected);
     }
 
-    /// One frame of light, 0 to 1, in strip order; `saturation` is the mode's.
-    pub fn send_light(&mut self, light: &[[f32; 3]], saturation: f32) -> Result<(), String> {
-        let packet = self.encoder.light(light, saturation, self.brightness);
+    /// One frame of a picture in strip order; `saturation` is the mode's.
+    pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
+        let packet = self.encoder.light(colours, saturation, self.brightness);
         Self::write(&self.bridge, self.port_name.as_deref(), packet)
     }
 

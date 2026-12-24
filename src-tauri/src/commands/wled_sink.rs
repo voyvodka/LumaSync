@@ -22,6 +22,7 @@
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use super::led_output::correction::oklab::Oklab;
 use super::led_output::output_stage::{OutputStage, Rounding};
 use super::led_output::{ColorCorrectionConfig, EncoderPlan};
 use super::led_sink::LedSink;
@@ -280,10 +281,10 @@ impl CorrectedWledSink {
         self.stage.plan_mut().follow(corrected);
     }
 
-    /// One frame of light, 0 to 1, in strip order; `saturation` is the mode's.
-    pub fn send_light(&mut self, light: &[[f32; 3]], saturation: f32) -> Result<(), String> {
+    /// One frame of a picture in strip order; `saturation` is the mode's.
+    pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
         self.pixels.clear();
-        let bytes = self.stage.render(light, saturation, self.brightness);
+        let bytes = self.stage.render(colours, saturation, self.brightness);
         self.pixels
             .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
         self.inner.send_frame(&self.pixels)
@@ -674,7 +675,8 @@ mod tests {
     #[test]
     fn light_reaches_wled_as_it_reaches_a_dimmed_serial_strip() {
         use super::{
-            ColorCorrectionConfig, CorrectedWledSink, EncoderPlan, OutputStage, Rounding, UdpSocket,
+            ColorCorrectionConfig, CorrectedWledSink, EncoderPlan, Oklab, OutputStage, Rounding,
+            UdpSocket,
         };
         use crate::commands::led_output::{FirmwareProfile, LedChipType};
 
@@ -709,7 +711,7 @@ mod tests {
         );
         assert_eq!(received(), drawn[6..]);
 
-        let light = [[0.02f32, 0.01, 0.015]; 24];
+        let light = [Oklab::of_light([0.02, 0.01, 0.015]); 24];
         sink.send_light(&light, 1.2).expect("send");
         let mut stage = OutputStage::new(EncoderPlan::new(&correction), Rounding::Shared, false);
         // The stage has shown the picture before it, as the sink's has.

@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::commands::ambilight_capture::BlackBorderInsets;
+use crate::commands::led_output::correction::light_of_code;
 
 // ---------------------------------------------------------------------------
 // LED segment counts
@@ -409,9 +410,9 @@ pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f3
 // Full pixel-averaging sequencer
 // ---------------------------------------------------------------------------
 
-/// The mean code of the picture at every LED in the sequence, into `out`: a small window of pixels
-/// from `frame` at the LED's normalised screen position, not rounded — the fraction is what keeps a
-/// dark scene from moving in steps.
+/// The light of the picture at every LED in the sequence, into `out`: the mean of a small window of
+/// pixels from `frame` at the LED's normalised screen position, not rounded — the fraction is what
+/// keeps a dark scene from moving in steps.
 ///
 /// `window_frac` — fraction of frame dimension used as the half-window; 0.05
 /// (5%) is a reasonable default that covers ~32 px on a 640-wide frame.
@@ -479,7 +480,7 @@ pub fn sample_frame_within_insets(
             row += STEP;
         }
 
-        [sum_r, sum_g, sum_b].map(|sum| sum as f32 / count.max(1) as f32)
+        [sum_r, sum_g, sum_b].map(|sum| light_of_code(sum as f32 / count.max(1) as f32))
     }));
 }
 
@@ -491,10 +492,11 @@ pub fn sample_frame_for_sequence(
     shape: &StripShape,
     window_frac: f32,
 ) -> Vec<[u8; 3]> {
-    let mut codes = Vec::new();
+    let mut lights = Vec::new();
     let whole = BlackBorderInsets::default();
-    sample_frame_within_insets(frame, sequence, shape, window_frac, &whole, &mut codes);
-    codes.iter().map(|rgb| rgb.map(|c| c as u8)).collect()
+    sample_frame_within_insets(frame, sequence, shape, window_frac, &whole, &mut lights);
+    let code = |v: f32| (v.powf(1.0 / 2.2) * 255.0).round() as u8;
+    lights.iter().map(|rgb| rgb.map(code)).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -664,9 +666,13 @@ mod tests {
         let config = simple_config(30, 20, 30, 20);
         let (seq, shape) = (build_led_sequence(&config), StripShape::of(&config));
         let sample = |frame: &CapturedFrame, insets: &BlackBorderInsets| {
-            let mut codes = Vec::new();
-            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets, &mut codes);
-            codes
+            let mut lights = Vec::new();
+            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets, &mut lights);
+            let code = |v: f32| v.powf(1.0 / 2.2) * 255.0;
+            lights
+                .into_iter()
+                .map(|rgb| rgb.map(code))
+                .collect::<Vec<_>>()
         };
         let whole = sample(&framed(&|_, _| true), &BlackBorderInsets::default());
 

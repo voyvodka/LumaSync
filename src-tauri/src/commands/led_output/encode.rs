@@ -1,6 +1,7 @@
 //! The packet encoders: LumaSync v1, Adalight and SK6812 RGBW framing over
 //! pixels an `OutputStage` has already corrected and rounded.
 
+use super::correction::oklab::Oklab;
 use super::correction::EncoderPlan;
 use super::output_stage::{OutputStage, Rounding};
 use super::wire::{FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout};
@@ -25,11 +26,11 @@ impl PacketEncoder {
         }
     }
 
-    /// The packet that shows `light`.
-    pub(super) fn light(&mut self, light: &[[f32; 3]], saturation: f32, brightness: f32) -> &[u8] {
+    /// The packet that shows `colours`.
+    pub(super) fn light(&mut self, colours: &[Oklab], saturation: f32, brightness: f32) -> &[u8] {
         let in_pixels = self.brightness_in_pixels(brightness);
         let order = self.stage.plan().color_order();
-        let pixels = self.stage.render(light, saturation, in_pixels);
+        let pixels = self.stage.render(colours, saturation, in_pixels);
         write_packet(
             &mut self.packet,
             self.profile,

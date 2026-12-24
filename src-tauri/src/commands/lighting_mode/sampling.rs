@@ -14,6 +14,7 @@ use crate::commands::ambilight_scene::{hue_default_screen_affinity, LightTopolog
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
+use crate::commands::led_output::correction::light_of_code;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
 
@@ -179,7 +180,7 @@ impl BlackBorderCache {
 pub(super) type ContentBounds = (Range<usize>, Range<usize>);
 
 /// Continuous position-based colour sampling for Hue entertainment channels:
-/// the mean code of the picture there, unrounded.
+/// the light of the picture there, unrounded.
 ///
 /// Instead of mapping to 5 discrete regions (Top/Bottom/Left/Right/Center),
 /// this uses the channel's exact (x, y) position to define a sampling window
@@ -253,7 +254,7 @@ pub(super) fn sample_screen_position_avg(
         row += step;
     }
 
-    [sum_r, sum_g, sum_b].map(|sum| sum as f32 / count.max(1) as f32)
+    [sum_r, sum_g, sum_b].map(|sum| light_of_code(sum as f32 / count.max(1) as f32))
 }
 
 /// Sampling box for live capture — deliberately wide so screen noise averages out.

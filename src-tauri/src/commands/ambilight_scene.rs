@@ -3,7 +3,7 @@
 //! One frame in, one decision out: how much to relate neighbouring lights, how
 //! far each light leans towards the frame's ambience colour, and how fast every
 //! sink may move this frame. Reasoning and the tuning story are in
-//! `docs/architecture/capture-and-pipeline.md` §"Scene-adaptive stage".
+//! `docs/architecture/picture-quality.md` §"Scene-adaptive stage".
 //!
 //! Sink-agnostic on purpose: it sees light colours plus a topology, never a
 //! strip, a Hue channel or a WLED device.
@@ -12,25 +12,28 @@ use std::time::Duration;
 
 use super::ambilight_capture::borders::scan_step;
 use super::ambilight_capture::{BlackBorderInsets, CapturedFrame};
+use super::led_output::correction::light_of_bytes;
+use super::led_output::correction::oklab::{oklab_of_lights, Oklab};
 use super::lighting_mode::smoothing::{
-    rate_for_interval, retention_for_interval, SMOOTHING_REFERENCE_INTERVAL,
+    decay, rate_for_interval, retention_for_interval, smoothstep, Pace, HURRY_KEPT,
+    SMOOTHING_REFERENCE_INTERVAL,
 };
 
 // Tuning constants — tuned, not derived (no published number exists for this
-// viewing situation); expressed in u′v′ / Y so a value means the same at every hue.
+// viewing situation); differences are distances in Oklab, so a value means the
+// same at every hue and in the dark as in the light.
 // The per-frame rates are per `SMOOTHING_REFERENCE_INTERVAL`, rescaled to the
 // real gap between frames.
 
-/// Bits per channel for the change histogram (Lienhart: 2 or 3). 2 → 64 bins.
-const HIST_BITS: u32 = 2;
-const HIST_BINS: usize = 1 << (3 * HIST_BITS);
+/// Levels a channel is counted in for the change signal.
+const LEVELS: usize = 64;
+type Levels = [[u32; LEVELS]; 3];
 
-/// Chroma difference unit — Δu′v′ of this size counts as "one unit" of Δ.
-const CHROMA_UNIT: f32 = 0.05;
-/// Luminance difference unit, in linear Y (0..1).
-const LUMA_UNIT: f32 = 0.25;
-/// Below this linear Y a light's chroma is treated as noise (weight ramps to 0).
-const CHROMA_TRUST_Y: f32 = 0.20;
+/// One unit of Δ, in lightness and in chroma.
+const LIGHTNESS_UNIT: f32 = 0.115;
+const CHROMA_UNIT: f32 = 0.055;
+/// Below this lightness a light's chroma is treated as noise (weight ramps to 0).
+const CHROMA_TRUST_LIGHTNESS: f32 = 0.35;
 
 /// σ_r = clamp(k · median adjacent Δ, min, max), in Δ units.
 const RANGE_GAIN: f32 = 2.0;
@@ -48,16 +51,15 @@ const LUMA_SPATIAL_SIGMA_CHAIN: f32 = 1.5;
 const CHROMA_SPATIAL_SIGMA_POINTS: f32 = 0.6;
 const LUMA_SPATIAL_SIGMA_POINTS: f32 = 0.3;
 
-/// α floor as a fraction of the preset ceiling.
-const ALPHA_FLOOR_RATIO: f32 = 0.3;
-/// Change-envelope release per frame (attack is instant).
-const CHANGE_RELEASE: f32 = 0.85;
-/// smoothstep bounds on the change envelope that map floor → ceiling.
-const CHANGE_LO: f32 = 0.008;
-const CHANGE_HI: f32 = 0.15;
+/// smoothstep bounds on the change envelope that map a picture at rest to a cut. A
+/// picture one code brighter everywhere is a change of at most 0.016.
+const CHANGE_LO: f32 = 0.02;
+const CHANGE_HI: f32 = 0.12;
 
-/// Ambience memory follows the frame's ambience colour at `alpha · AMBIENCE_RATE`.
-const AMBIENCE_RATE: f32 = 0.25;
+/// The ambience memory follows the frame's ambience colour this many times slower than the
+/// lights, in a picture at rest and at a cut, where it must not hold them back.
+const AMBIENCE_LAG_REST: f32 = 4.0;
+const AMBIENCE_LAG_CUT: f32 = 0.5;
 /// A frame-statistics sample counts `1 + AMBIENCE_CHROMA_GAIN · (max − min) / 255` towards the
 /// ambience colour's chromaticity. 2 keeps a white UI's tint shift under ~0.005 Δu′v′ while a frame
 /// whose colour sits in a fifth of it no longer averages to grey; 20 turned white UIs blue.
@@ -78,14 +80,13 @@ const CONTRAST_REF: f32 = 1.5;
 /// weighting by chroma keeps the hue, and keeping the plain luminance stops one saturated element
 /// from setting the room's brightness. One continuous method for every frame and every light.
 fn ambience_target(plain: [f32; 3], weighted: [f32; 3]) -> [f32; 3] {
-    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let y_weighted = luma(weighted);
+    let y_weighted = luminance(weighted);
     if y_weighted < 1e-6 {
         return plain;
     }
     // Capped so no channel leaves the gamut: a later per-channel clamp would shift the hue.
     let peak = weighted[0].max(weighted[1]).max(weighted[2]);
-    let scale = (luma(plain) / y_weighted).min(1.0 / peak);
+    let scale = (luminance(plain) / y_weighted).min(1.0 / peak);
     [
         weighted[0] * scale,
         weighted[1] * scale,
@@ -93,72 +94,38 @@ fn ambience_target(plain: [f32; 3], weighted: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// sRGB's own curve, which this stage was tuned on; it parts from the outputs' 2.2 in the dark. One
-/// entry past the last code, for a code between two.
-fn srgb_to_linear_lut() -> [f32; 257] {
-    #[cfg(test)]
-    SRGB_LUT_BUILDS.with(|n| n.set(n.get() + 1));
-    std::array::from_fn(|code| {
-        let c = code.min(255) as f32 / 255.0;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
+/// How far the picture's light has to be moved along the scale to go from one frame to the other, as
+/// a share of the scale: the largest of the three channels. It counts what is on the screen, not
+/// where, so a slow pan is a small change; and it counts how far, where a comparison of coarse
+/// levels one by one saw nothing move inside a level and everything between two.
+fn moved(before: &Levels, of_before: u32, now: &Levels, of_now: u32) -> f32 {
+    let channel = |before: &[u32; LEVELS], now: &[u32; LEVELS]| {
+        let (mut up_to_before, mut up_to_now, mut apart) = (0u32, 0u32, 0.0f32);
+        for (before, now) in before.iter().zip(now) {
+            up_to_before += before;
+            up_to_now += now;
+            apart +=
+                (up_to_before as f32 / of_before as f32 - up_to_now as f32 / of_now as f32).abs();
         }
-    })
-}
-
-fn linear_to_srgb_code(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    let s = if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
+        apart / LEVELS as f32
     };
-    s * 255.0
+    let channels = before.iter().zip(now);
+    channels.map(|(b, n)| channel(b, n)).fold(0.0, f32::max)
 }
 
-// Per-thread, like `GAMMA_LUT_BUILDS`, so concurrent tests do not disturb the
-// frame-budget guard that reads it.
-#[cfg(test)]
-thread_local! {
-    static SRGB_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+fn luminance([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-#[cfg(test)]
-pub(crate) fn srgb_lut_builds_on_this_thread() -> usize {
-    SRGB_LUT_BUILDS.with(|n| n.get())
-}
-
-/// Linear sRGB (D65) → (Y, u′, v′). Black maps to D65 white chroma so a black
-/// light differs from anything only in luminance.
-fn linear_to_yuv(rgb: [f32; 3]) -> (f32, f32, f32) {
-    let [r, g, b] = rgb;
-    let x = 0.4124 * r + 0.3576 * g + 0.1805 * b;
-    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    let z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
-    let denom = x + 15.0 * y + 3.0 * z;
-    if denom <= 1e-6 {
-        return (0.0, 0.1978, 0.4683);
-    }
-    (y, 4.0 * x / denom, 9.0 * y / denom)
-}
-
-fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
-    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Perceptual distance² between two lights, in Δ units. Chroma counts only as
-/// far as the darker of the two is bright enough for its chroma to mean
-/// anything; luminance always counts.
-fn light_distance_sq(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
-    let du = a.1 - b.1;
-    let dv = a.2 - b.2;
-    let chroma_trust = (a.0.min(b.0) / CHROMA_TRUST_Y).clamp(0.0, 1.0);
-    let chroma = (du * du + dv * dv) / (CHROMA_UNIT * CHROMA_UNIT);
-    let dy = (a.0 - b.0) / LUMA_UNIT;
-    chroma_trust * chroma + dy * dy
+/// How different two lights look, squared, in Δ units. Chroma counts only as
+/// far as the darker of the two is light enough for its chroma to mean
+/// anything; lightness always counts.
+#[inline(always)]
+fn difference_sq(Oklab(a): Oklab, Oklab(b): Oklab) -> f32 {
+    let trust = (a[0].min(b[0]) / CHROMA_TRUST_LIGHTNESS).clamp(0.0, 1.0);
+    let lightness = (a[0] - b[0]) / LIGHTNESS_UNIT;
+    let (green_red, blue_yellow) = ((a[1] - b[1]) / CHROMA_UNIT, (a[2] - b[2]) / CHROMA_UNIT);
+    lightness * lightness + trust * (green_red * green_red + blue_yellow * blue_yellow)
 }
 
 // ---------------------------------------------------------------------------
@@ -211,23 +178,54 @@ pub fn hue_default_screen_affinity(position_y: f32) -> f32 {
 /// Cross-frame scene state plus scratch buffers. One per worker.
 #[derive(Debug)]
 pub struct SceneAnalyzer {
-    lut: [f32; 257],
-    hist_prev: Option<[u32; HIST_BINS]>,
-    hist_cur: [u32; HIST_BINS],
+    levels_prev: Option<(Levels, u32)>,
+    levels_cur: Levels,
     change_env: f32,
     last_change: f32,
     frame_mean: [f32; 3],
     ambience: Option<[f32; 3]>,
-    /// α resolved for the current frame by `observe_frame`.
-    alpha: f32,
+    /// The ambience the lights lean towards this frame: the memory, and as far as the frame is a
+    /// cut, the frame's own, which what is remembered of the last scene must not hold back.
+    ambience_now: [f32; 3],
+    /// How fast the lights go this frame, 0 for a picture at rest to 1 for a cut.
+    hurry: f32,
     /// Time since the previous observed frame; scales the per-frame rates.
     frame_interval: Duration,
     // Scratch, reused so the hot path allocates nothing after warm-up.
-    lin: Vec<[f32; 3]>,
-    yuv: Vec<(f32, f32, f32)>,
+    oklab: Vec<Oklab>,
     adjacent: Vec<f32>,
-    wide: Vec<[f32; 3]>,
-    y_narrow: Vec<f32>,
+    related: Vec<Related>,
+}
+
+/// What a light and those around it add up to: its colour over the wide neighbourhood and its
+/// luminance over the narrow one, each beside its weight.
+#[derive(Clone, Copy, Debug)]
+struct Related {
+    light: [f32; 3],
+    weight: f32,
+    luminance: f32,
+    luminance_weight: f32,
+}
+
+impl Related {
+    fn alone(light: [f32; 3]) -> Self {
+        Self {
+            light,
+            weight: 1.0,
+            luminance: luminance(light),
+            luminance_weight: 1.0,
+        }
+    }
+
+    #[inline(always)]
+    fn add(&mut self, light: [f32; 3], weight: f32, luminance_weight: f32) {
+        for (sum, v) in self.light.iter_mut().zip(light) {
+            *sum += weight * v;
+        }
+        self.weight += weight;
+        self.luminance += luminance_weight * luminance(light);
+        self.luminance_weight += luminance_weight;
+    }
 }
 
 impl Default for SceneAnalyzer {
@@ -239,28 +237,26 @@ impl Default for SceneAnalyzer {
 impl SceneAnalyzer {
     pub fn new() -> Self {
         Self {
-            lut: srgb_to_linear_lut(),
-            hist_prev: None,
-            hist_cur: [0; HIST_BINS],
+            levels_prev: None,
+            levels_cur: [[0; LEVELS]; 3],
             change_env: 0.0,
             last_change: 0.0,
             frame_mean: [0.0; 3],
             ambience: None,
-            alpha: 0.0,
+            ambience_now: [0.0; 3],
+            hurry: 0.0,
             frame_interval: SMOOTHING_REFERENCE_INTERVAL,
-            lin: Vec::new(),
-            yuv: Vec::new(),
+            oklab: Vec::new(),
             adjacent: Vec::new(),
-            wide: Vec::new(),
-            y_narrow: Vec::new(),
+            related: Vec::new(),
         }
     }
 
     /// The next frame measures no change: the rectangle it is read in moved
-    /// (the black-border crop), so a histogram difference would be the move,
+    /// (the black-border crop), so a difference would be the move,
     /// not the picture, and would read as a cut.
     pub fn forget_previous_frame(&mut self) {
-        self.hist_prev = None;
+        self.levels_prev = None;
     }
 
     /// `observe_frame_after` one reference interval after the previous frame.
@@ -271,34 +267,33 @@ impl SceneAnalyzer {
         insets: &BlackBorderInsets,
         alpha_ceiling: f32,
     ) {
-        self.observe_frame_after(frame, insets, alpha_ceiling, SMOOTHING_REFERENCE_INTERVAL);
+        let pace = Pace::of_preset(alpha_ceiling);
+        self.observe_frame_after(frame, insets, pace, SMOOTHING_REFERENCE_INTERVAL);
     }
 
-    /// One pass over the frame (inside the border insets): frame mean, change
-    /// histogram, and from those the movement envelope, this frame's α, and
-    /// the ambience memory. Call once per new frame, before `process`;
-    /// `since_previous` is the time since the last call.
+    /// One pass over the frame (inside the border insets): frame mean and how
+    /// far it is from the last one, and from those the movement envelope, how
+    /// fast the lights go, and the ambience memory. Call once per new frame,
+    /// before `process`; `since_previous` is the time since the last call.
     pub fn observe_frame_after(
         &mut self,
         frame: &CapturedFrame,
         insets: &BlackBorderInsets,
-        alpha_ceiling: f32,
+        pace: Pace,
         since_previous: Duration,
     ) {
         self.frame_interval = since_previous;
         let w = frame.width as usize;
         let h = frame.height as usize;
-        let alpha_ceiling = alpha_ceiling.clamp(0.05, 1.0);
-        let alpha_floor = alpha_ceiling * ALPHA_FLOOR_RATIO;
 
-        self.hist_cur = [0; HIST_BINS];
+        self.levels_cur = [[0; LEVELS]; 3];
         let mut sum = [0f32; 3];
         let mut weighted = [0f32; 3];
         let mut weight_total = 0f32;
         let mut count = 0u32;
         if w > 0 && h > 0 && !frame.pixels_rgb.is_empty() {
             let (rows, cols) = insets.content_bounds(w, h);
-            let shift = 8 - HIST_BITS;
+            let light_of = light_of_bytes();
             // 640×360 → ~3 600 samples.
             let stride = scan_step(w.max(h));
             let mut row = rows.start;
@@ -306,11 +301,7 @@ impl SceneAnalyzer {
                 let mut col = cols.start;
                 while col < cols.end {
                     if let Some(px) = frame.pixels_rgb.get(row * w + col) {
-                        let lin = [
-                            self.lut[px[0] as usize],
-                            self.lut[px[1] as usize],
-                            self.lut[px[2] as usize],
-                        ];
+                        let lin = px.map(|code| light_of[code as usize]);
                         sum[0] += lin[0];
                         sum[1] += lin[1];
                         sum[2] += lin[2];
@@ -320,10 +311,9 @@ impl SceneAnalyzer {
                         weighted[1] += weight * lin[1];
                         weighted[2] += weight * lin[2];
                         weight_total += weight;
-                        let bin = (((px[0] >> shift) as usize) << (2 * HIST_BITS))
-                            | (((px[1] >> shift) as usize) << HIST_BITS)
-                            | ((px[2] >> shift) as usize);
-                        self.hist_cur[bin] += 1;
+                        for (levels, code) in self.levels_cur.iter_mut().zip(px) {
+                            levels[*code as usize * LEVELS / 256] += 1;
+                        }
                         count += 1;
                     }
                     col += stride;
@@ -332,20 +322,12 @@ impl SceneAnalyzer {
             }
         }
 
-        let change = match (count, self.hist_prev.as_ref()) {
-            (0, _) | (_, None) => 0.0,
-            (n, Some(prev)) => {
-                let l1: u32 = self
-                    .hist_cur
-                    .iter()
-                    .zip(prev.iter())
-                    .map(|(a, b)| a.abs_diff(*b))
-                    .sum();
-                (l1 as f32 / (2.0 * n as f32)).clamp(0.0, 1.0)
-            }
+        let change = match &self.levels_prev {
+            Some((before, of)) if count > 0 => moved(before, *of, &self.levels_cur, count),
+            _ => 0.0,
         };
         if count > 0 {
-            self.hist_prev = Some(self.hist_cur);
+            self.levels_prev = Some((self.levels_cur, count));
             let n = count as f32;
             self.frame_mean = [sum[0] / n, sum[1] / n, sum[2] / n];
         }
@@ -356,10 +338,9 @@ impl SceneAnalyzer {
         self.change_env = if change > self.change_env {
             change
         } else {
-            self.change_env * retention_for_interval(CHANGE_RELEASE, self.frame_interval)
+            self.change_env * retention_for_interval(HURRY_KEPT, self.frame_interval)
         };
-        self.alpha = alpha_floor
-            + (alpha_ceiling - alpha_floor) * smoothstep(CHANGE_LO, CHANGE_HI, self.change_env);
+        self.hurry = smoothstep(CHANGE_LO, CHANGE_HI, self.change_env);
 
         if count > 0 {
             let target = ambience_target(
@@ -370,22 +351,22 @@ impl SceneAnalyzer {
                     weighted[2] / weight_total,
                 ],
             );
-            let rate = rate_for_interval(self.alpha * AMBIENCE_RATE, self.frame_interval);
-            self.ambience = Some(match self.ambience {
-                None => target,
-                Some(prev) => [
-                    prev[0] + rate * (target[0] - prev[0]),
-                    prev[1] + rate * (target[1] - prev[1]),
-                    prev[2] + rate * (target[2] - prev[2]),
-                ],
-            });
+            let lag = AMBIENCE_LAG_REST + (AMBIENCE_LAG_CUT - AMBIENCE_LAG_REST) * self.hurry;
+            let rate = pace.rate(self.hurry) / lag;
+            let rate = 1.0 - decay(rate * self.frame_interval.as_secs_f32());
+            let towards = |from: [f32; 3], share: f32| -> [f32; 3] {
+                std::array::from_fn(|c| from[c] + share * (target[c] - from[c]))
+            };
+            let memory = self.ambience.map_or(target, |prev| towards(prev, rate));
+            self.ambience = Some(memory);
+            self.ambience_now = towards(memory, self.hurry);
         }
     }
 
-    /// EWMA α every sink must use this frame. Never above the ceiling passed to
-    /// `observe_frame`.
-    pub fn alpha(&self) -> f32 {
-        self.alpha
+    /// How fast every light goes this frame at least: 0 at the preset's speed for
+    /// a picture at rest, 1 at its speed for a cut.
+    pub(crate) fn hurry(&self) -> f32 {
+        self.hurry
     }
 
     /// Movement envelope in [0, 1] — exposed for telemetry and tests.
@@ -393,7 +374,7 @@ impl SceneAnalyzer {
         self.change_env
     }
 
-    /// Raw histogram change of the last frame, before the envelope.
+    /// The change of the last frame, before the envelope.
     pub fn last_change(&self) -> f32 {
         self.last_change
     }
@@ -401,55 +382,42 @@ impl SceneAnalyzer {
     /// Ambience colour in codes, if a frame has been observed.
     pub fn ambience_codes(&self) -> Option<[u8; 3]> {
         self.ambience
-            .map(|light| light.map(|v| linear_to_srgb_code(v).round() as u8))
+            .map(|light| light.map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8))
     }
 
     /// Relate the lights of one set to each other and to the ambience colour,
-    /// in place: codes from 0 to 255, whole or not, and never rounded. `affinity` is per light (`1.0` = on the screen edge); a
+    /// in place. `affinity` is per light (`1.0` = on the screen edge); a
     /// shorter slice is treated as `1.0` for the missing tail.
     pub fn process(
         &mut self,
-        codes: &mut [[f32; 3]],
+        lights: &mut [[f32; 3]],
         topology: &LightTopology,
         affinity: &[f32],
         state: &mut LightSetState,
     ) {
-        let n = codes.len();
+        let n = lights.len();
         if n == 0 {
             return;
         }
-        self.lin.clear();
-        self.yuv.clear();
-        for rgb in codes.iter() {
-            let lin = rgb.map(|code| {
-                let below = (code.clamp(0.0, 255.0)) as usize;
-                self.lut[below] + (code - below as f32) * (self.lut[below + 1] - self.lut[below])
-            });
-            self.lin.push(lin);
-            self.yuv.push(linear_to_yuv(lin));
-        }
+        oklab_of_lights(lights, &mut self.oklab);
+        let oklab = &self.oklab;
 
         // Per-frame separation scale: what "unusually different" means here.
         self.adjacent.clear();
         match topology {
             LightTopology::Chain { closed } => {
-                for i in 0..n.saturating_sub(1) {
-                    self.adjacent
-                        .push(light_distance_sq(self.yuv[i], self.yuv[i + 1]).sqrt());
-                }
+                self.adjacent
+                    .extend(oklab.windows(2).map(|w| difference_sq(w[0], w[1]).sqrt()));
                 if *closed && n > 2 {
                     self.adjacent
-                        .push(light_distance_sq(self.yuv[n - 1], self.yuv[0]).sqrt());
+                        .push(difference_sq(oklab[n - 1], oklab[0]).sqrt());
                 }
             }
             LightTopology::Points(pos) => {
-                for i in 0..n {
-                    for j in (i + 1)..n {
-                        if pos.len() > i && pos.len() > j {
-                            self.adjacent
-                                .push(light_distance_sq(self.yuv[i], self.yuv[j]).sqrt());
-                        }
-                    }
+                let placed = n.min(pos.len());
+                for i in 0..placed {
+                    self.adjacent
+                        .extend((i + 1..placed).map(|j| difference_sq(oklab[i], oklab[j]).sqrt()));
                 }
             }
         }
@@ -474,83 +442,55 @@ impl SceneAnalyzer {
         state.last_median = median;
         let inv_2sr2 = 1.0 / (2.0 * sigma_r * sigma_r);
 
-        // Bilateral pass: wide kernel on RGB (chroma), narrow kernel on Y.
-        self.wide.clear();
-        self.wide.resize(n, [0.0; 3]);
-        self.y_narrow.clear();
-        self.y_narrow.resize(n, 0.0);
-        let (chroma_sigma, luma_sigma) = match topology {
-            LightTopology::Chain { .. } => (CHROMA_SPATIAL_SIGMA_CHAIN, LUMA_SPATIAL_SIGMA_CHAIN),
-            LightTopology::Points(_) => (CHROMA_SPATIAL_SIGMA_POINTS, LUMA_SPATIAL_SIGMA_POINTS),
+        // Bilateral pass: wide kernel on RGB (chroma), narrow kernel on luminance. Two lights
+        // weigh as much for each other either way, so each pair is worked out once.
+        let related = &mut self.related;
+        related.clear();
+        related.extend(lights.iter().map(|&light| Related::alone(light)));
+        let mut relate = |i: usize, j: usize, wide: f32, narrow: f32| {
+            let alike = decay(difference_sq(oklab[i], oklab[j]) * inv_2sr2);
+            related[i].add(lights[j], wide * alike, narrow * alike);
+            related[j].add(lights[i], wide * alike, narrow * alike);
         };
-        let inv_2sc2 = 1.0 / (2.0 * chroma_sigma * chroma_sigma);
-        let inv_2sy2 = 1.0 / (2.0 * luma_sigma * luma_sigma);
-
-        for i in 0..n {
-            let mut acc = [0f32; 3];
-            let mut wsum_c = 0f32;
-            let mut acc_y = 0f32;
-            let mut wsum_y = 0f32;
-            let mut visit = |j: usize, dist_sq: f32, this: &Self| {
-                let range = (-light_distance_sq(this.yuv[i], this.yuv[j]) * inv_2sr2).exp();
-                let wc = (-dist_sq * inv_2sc2).exp() * range;
-                let wy = (-dist_sq * inv_2sy2).exp() * range;
-                acc[0] += wc * this.lin[j][0];
-                acc[1] += wc * this.lin[j][1];
-                acc[2] += wc * this.lin[j][2];
-                wsum_c += wc;
-                acc_y += wy * this.yuv[j].0;
-                wsum_y += wy;
-            };
-            match topology {
-                LightTopology::Chain { closed } => {
-                    for k in 1..=CHAIN_RADIUS {
-                        let d = (k * k) as f32;
-                        if i >= k {
-                            visit(i - k, d, self);
-                        } else if *closed && n > CHAIN_RADIUS * 2 {
-                            visit(n - (k - i), d, self);
-                        }
-                        if i + k < n {
-                            visit(i + k, d, self);
-                        } else if *closed && n > CHAIN_RADIUS * 2 {
-                            visit(i + k - n, d, self);
-                        }
+        let near = |dist_sq: f32, sigma: f32| decay(dist_sq / (2.0 * sigma * sigma));
+        match topology {
+            LightTopology::Chain { closed } => {
+                let wraps = *closed && n > CHAIN_RADIUS * 2;
+                for k in 1..=CHAIN_RADIUS.min(n - 1) {
+                    let dist_sq = (k * k) as f32;
+                    let wide = near(dist_sq, CHROMA_SPATIAL_SIGMA_CHAIN);
+                    let narrow = near(dist_sq, LUMA_SPATIAL_SIGMA_CHAIN);
+                    for i in 0..n - k {
+                        relate(i, i + k, wide, narrow);
                     }
-                }
-                LightTopology::Points(pos) => {
-                    if let Some(&(xi, yi)) = pos.get(i) {
-                        for (j, &(xj, yj)) in pos.iter().enumerate().take(n) {
-                            if j != i {
-                                let dx = xi - xj;
-                                let dy = yi - yj;
-                                visit(j, dx * dx + dy * dy, self);
-                            }
+                    if wraps {
+                        for i in n - k..n {
+                            relate(i, i + k - n, wide, narrow);
                         }
                     }
                 }
             }
-            // Self weight is 1 on both kernels.
-            acc[0] += self.lin[i][0];
-            acc[1] += self.lin[i][1];
-            acc[2] += self.lin[i][2];
-            wsum_c += 1.0;
-            acc_y += self.yuv[i].0;
-            wsum_y += 1.0;
-
-            self.wide[i] = [acc[0] / wsum_c, acc[1] / wsum_c, acc[2] / wsum_c];
-            self.y_narrow[i] = acc_y / wsum_y;
+            LightTopology::Points(pos) => {
+                let placed = n.min(pos.len());
+                for i in 0..placed {
+                    for j in i + 1..placed {
+                        let (dx, dy) = (pos[i].0 - pos[j].0, pos[i].1 - pos[j].1);
+                        let dist_sq = dx * dx + dy * dy;
+                        let wide = near(dist_sq, CHROMA_SPATIAL_SIGMA_POINTS);
+                        relate(i, j, wide, near(dist_sq, LUMA_SPATIAL_SIGMA_POINTS));
+                    }
+                }
+            }
         }
 
         // Ambience lean for an on-screen light this frame. Structure is how far
         // the lights sit from the ambience colour — not neighbour contrast, which
         // reads a two-flat-region frame (sky over grass) as flat.
-        let ambience = self.ambience.unwrap_or(self.frame_mean);
-        let ambience_yuv = linear_to_yuv(ambience);
-        let spread = self
-            .yuv
+        let ambience = self.ambience_now;
+        let ambience_oklab = Oklab::of_light(ambience);
+        let spread = oklab
             .iter()
-            .map(|&l| light_distance_sq(l, ambience_yuv).sqrt())
+            .map(|&light| difference_sq(light, ambience_oklab).sqrt())
             .sum::<f32>()
             / n as f32;
         let contrast = (spread / CONTRAST_REF).clamp(0.0, 1.0);
@@ -558,20 +498,20 @@ impl SceneAnalyzer {
         state.last_spread = spread;
         state.last_lean = lean;
 
-        for (i, code) in codes.iter_mut().enumerate() {
-            let wide = self.wide[i];
-            let y_wide = 0.2126 * wide[0] + 0.7152 * wide[1] + 0.0722 * wide[2];
+        for (i, (light, related)) in lights.iter_mut().zip(&self.related).enumerate() {
+            let wide = related.light.map(|sum| sum / related.weight);
+            let y_wide = luminance(wide);
             let scale = if y_wide > 1e-6 {
-                self.y_narrow[i] / y_wide
+                related.luminance / related.luminance_weight / y_wide
             } else {
                 1.0
             };
-            let filtered = [wide[0] * scale, wide[1] * scale, wide[2] * scale];
             let aff = affinity.get(i).copied().unwrap_or(1.0).clamp(0.0, 1.0);
             let b = 1.0 - aff * (1.0 - lean);
-            for c in 0..3 {
-                code[c] = linear_to_srgb_code(filtered[c] + b * (ambience[c] - filtered[c]));
-            }
+            *light = std::array::from_fn(|c| {
+                let own = wide[c] * scale;
+                own + b * (ambience[c] - own)
+            });
         }
     }
 }
@@ -594,6 +534,23 @@ mod tests {
         CapturedFrame::new(w as u32, h as u32, px)
     }
 
+    fn light_of(rgb: [u8; 3]) -> [f32; 3] {
+        rgb.map(|code| light_of_bytes()[code as usize])
+    }
+
+    fn code_of(light: [f32; 3]) -> [u8; 3] {
+        light.map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8)
+    }
+
+    /// Luminance and CIE u′v′: a measure the stage itself does not work in.
+    fn linear_to_yuv([r, g, b]: [f32; 3]) -> (f32, f32, f32) {
+        let x = 0.4124 * r + 0.3576 * g + 0.1805 * b;
+        let y = luminance([r, g, b]);
+        let z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+        let denom = x + 15.0 * y + 3.0 * z;
+        (y, 4.0 * x / denom, 9.0 * y / denom)
+    }
+
     /// `process`, to the nearest whole code.
     fn relate(
         scene: &mut SceneAnalyzer,
@@ -602,10 +559,10 @@ mod tests {
         affinity: &[f32],
         state: &mut LightSetState,
     ) {
-        let mut codes: Vec<[f32; 3]> = colors.iter().map(|rgb| rgb.map(f32::from)).collect();
-        scene.process(&mut codes, topology, affinity, state);
-        for (color, code) in colors.iter_mut().zip(codes) {
-            *color = code.map(|v| v.round() as u8);
+        let mut lights: Vec<[f32; 3]> = colors.iter().map(|&rgb| light_of(rgb)).collect();
+        scene.process(&mut lights, topology, affinity, state);
+        for (color, light) in colors.iter_mut().zip(lights) {
+            *color = code_of(light);
         }
     }
 
@@ -625,11 +582,7 @@ mod tests {
     /// Neighbour-difference variance split into (chroma in u′v′, luminance Y) —
     /// the design claim is that chroma is related far more than luminance.
     fn neighbour_variance(colors: &[[u8; 3]]) -> (f32, f32) {
-        let lut = srgb_to_linear_lut();
-        let yuv: Vec<_> = colors
-            .iter()
-            .map(|c| linear_to_yuv([lut[c[0] as usize], lut[c[1] as usize], lut[c[2] as usize]]))
-            .collect();
+        let yuv: Vec<_> = colors.iter().map(|&c| linear_to_yuv(light_of(c))).collect();
         let mut chroma = 0f32;
         let mut luma = 0f32;
         for w in yuv.windows(2) {
@@ -761,9 +714,8 @@ mod tests {
     }
 
     #[test]
-    fn alpha_never_exceeds_ceiling_and_reaches_floor_when_static() {
+    fn a_still_picture_comes_to_rest_however_it_jumped_before() {
         let mut a = SceneAnalyzer::new();
-        let ceiling = 0.35;
         let insets = BlackBorderInsets::default();
         for i in 0..200usize {
             let f = if i % 17 == 0 {
@@ -775,74 +727,80 @@ mod tests {
             } else {
                 uniform([10, 10, 10])
             };
-            a.observe_frame(&f, &insets, ceiling);
-            assert!(a.alpha() <= ceiling + 1e-6, "alpha {} > ceiling", a.alpha());
-            assert!(a.alpha() >= ceiling * ALPHA_FLOOR_RATIO - 1e-6);
+            a.observe_frame(&f, &insets, 0.35);
+            assert!((0.0..=1.0).contains(&a.hurry()), "{}", a.hurry());
         }
         for _ in 0..60 {
-            a.observe_frame(&uniform([10, 10, 10]), &insets, ceiling);
+            a.observe_frame(&uniform([10, 10, 10]), &insets, 0.35);
         }
-        assert!(
-            (a.alpha() - ceiling * ALPHA_FLOOR_RATIO).abs() < 1e-3,
-            "{}",
-            a.alpha()
-        );
+        assert_eq!(a.hurry(), 0.0);
     }
 
-    // Measured on film content (Big Buck Bunny, 25 fps capture): ordinary motion
-    // gives change ≈ 0.007–0.012, a hard cut ≈ 0.3. The window must let ordinary
-    // motion lift alpha partway and a cut saturate it.
+    /// A cut is as much of one in the dark as in the light, and a step no eye would call one is none.
     #[test]
-    fn ordinary_motion_lifts_alpha_partway_and_a_cut_saturates() {
-        assert!(smoothstep(CHANGE_LO, CHANGE_HI, 0.012) > 0.0);
-        assert!(smoothstep(CHANGE_LO, CHANGE_HI, 0.012) < 0.2);
-        assert!(smoothstep(CHANGE_LO, CHANGE_HI, 0.005) == 0.0);
-        assert!(smoothstep(CHANGE_LO, CHANGE_HI, 0.3) == 1.0);
+    fn a_change_is_how_far_the_light_moved_on_the_scale() {
+        let change = |from: [u8; 3], to: [u8; 3]| {
+            let mut a = SceneAnalyzer::new();
+            for rgb in [from, to] {
+                a.observe_frame(&uniform(rgb), &BlackBorderInsets::default(), 0.35);
+            }
+            (a.last_change(), a.hurry())
+        };
+        for (from, to) in [
+            ([16; 3], [50; 3]),
+            ([70; 3], [120; 3]),
+            ([200; 3], [250; 3]),
+            ([10, 12, 30], [45, 25, 12]),
+            ([16; 3], [200; 3]),
+        ] {
+            assert_eq!(change(from, to).1, 1.0, "{from:?} to {to:?} is a cut");
+            assert_eq!(change(to, from).1, 1.0, "and back");
+        }
+        for code in [3u8, 63, 127, 200] {
+            let (moved, hurry) = change([code; 3], [code + 1; 3]);
+            assert!(moved <= 1.0 / 64.0 && hurry == 0.0, "{code}: {moved}");
+        }
     }
 
     #[test]
-    fn hard_change_hits_ceiling_and_releases_gradually() {
+    fn a_cut_is_followed_at_once_and_let_go_gradually() {
         let mut a = SceneAnalyzer::new();
         let insets = BlackBorderInsets::default();
         for _ in 0..30 {
             a.observe_frame(&uniform([200, 40, 40]), &insets, 0.6);
         }
-        assert!(a.alpha() < 0.2);
+        assert_eq!(a.hurry(), 0.0);
         a.observe_frame(&uniform([40, 40, 200]), &insets, 0.6);
-        assert!((a.alpha() - 0.6).abs() < 1e-3, "{}", a.alpha());
-        let mut last = a.alpha();
+        assert_eq!(a.hurry(), 1.0);
+        let mut last = a.hurry();
         let mut released = 0;
         for _ in 0..40 {
             a.observe_frame(&uniform([40, 40, 200]), &insets, 0.6);
-            assert!(a.alpha() <= last + 1e-6);
-            if a.alpha() < last {
+            assert!(a.hurry() <= last);
+            if a.hurry() < last {
                 released += 1;
             }
-            last = a.alpha();
+            last = a.hurry();
         }
         assert!(
             released >= 5,
             "release should span several frames, got {released}"
         );
-        assert!(last < 0.2);
+        assert_eq!(last, 0.0);
     }
 
     #[test]
-    fn slow_drift_keeps_alpha_at_floor() {
+    fn slow_drift_is_a_picture_at_rest() {
         let mut a = SceneAnalyzer::new();
         let insets = BlackBorderInsets::default();
         for i in 0..120u8 {
             a.observe_frame(&uniform([100 + i / 2, 80, 60]), &insets, 0.35);
+            assert_eq!(a.hurry(), 0.0);
         }
-        assert!(a.alpha() < 0.35 * ALPHA_FLOOR_RATIO + 0.02, "{}", a.alpha());
-    }
-
-    fn luma(c: [f32; 3]) -> f32 {
-        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
     }
 
     fn chroma(c: [f32; 3]) -> f32 {
-        let y = luma(c).max(1e-6);
+        let y = luminance(c).max(1e-6);
         (c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])) / y
     }
 
@@ -873,14 +831,14 @@ mod tests {
             "{ambience:?} vs {:?}",
             a.frame_mean
         );
-        let (y, y_mean) = (luma(ambience), luma(a.frame_mean));
+        let (y, y_mean) = (luminance(ambience), luminance(a.frame_mean));
         assert!((y - y_mean).abs() <= 0.01 * y_mean, "{y} vs {y_mean}");
     }
 
     #[test]
     fn a_far_light_shows_the_minority_colour_the_plain_mean_greys_out() {
         let mut a = first_ambience(&grey_with_red(8));
-        let plain = a.frame_mean.map(|v| linear_to_srgb_code(v).round() as u8);
+        let plain = code_of(a.frame_mean);
         let mut colors = vec![[220, 30, 30], [128, 128, 128]];
         let mut state = LightSetState::default();
         relate(

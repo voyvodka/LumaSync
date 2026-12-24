@@ -1,7 +1,8 @@
 //! From light in floating point to what one output takes: the last colour steps and the one rounding.
 //! Why it rounds as it does: docs/architecture/picture-quality.md, "One rounding, at the end".
 
-use super::correction::{light_of_codes, scale_brightness, EncoderPlan};
+use super::correction::oklab::Oklab;
+use super::correction::{scale_brightness, EncoderPlan};
 
 /// How what no byte can say of a light is settled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,65 +73,57 @@ impl OutputStage {
         self.rounding = rounding;
     }
 
-    /// The bytes that show `light` at this brightness.
+    /// The bytes that show `colours` at this brightness; `saturation` is the mode's.
     pub(crate) fn render(
         &mut self,
-        light: &[[f32; 3]],
+        colours: &[Oklab],
         saturation: f32,
         brightness: f32,
     ) -> &[[u8; 4]] {
         if self.rounding == Rounding::Drawn {
-            self.draw(light.iter().copied(), saturation, brightness);
+            let lights = colours.iter().map(|&c| self.plan.light(c, saturation));
+            draw(&mut self.bytes, lights, self.white_led, brightness);
+            self.held.clear();
         } else {
-            self.settle(light, saturation, brightness);
+            self.settle(colours, saturation, brightness);
         }
         &self.bytes
     }
 
     /// The bytes of a picture given in codes, each to its nearest.
     pub(crate) fn render_drawn(&mut self, codes: &[[u8; 3]], brightness: f32) -> &[[u8; 4]] {
-        let light = codes.iter().map(|rgb| light_of_codes(rgb.map(f32::from)));
-        self.draw(light, 1.0, brightness);
+        let lights = codes
+            .iter()
+            .map(|rgb| self.plan.correct_precise(rgb.map(f32::from)));
+        draw(&mut self.bytes, lights, self.white_led, brightness);
+        self.held.clear();
         &self.bytes
     }
 
-    fn draw(&mut self, light: impl Iterator<Item = [f32; 3]>, saturation: f32, brightness: f32) {
-        let Self { plan, bytes, .. } = self;
-        let white_led = self.white_led;
-        self.held.clear();
-        bytes.clear();
-        bytes.extend(light.map(|light| {
-            let [r, g, b] = scale_brightness(plan.light(light, saturation), brightness)
-                .map(|v| (v * 255.0).round() as u8);
-            let w = if white_led { r.min(g).min(b) } else { 0 };
-            [r - w, g - w, b - w, w]
-        }));
-    }
-
-    fn settle(&mut self, light: &[[f32; 3]], saturation: f32, brightness: f32) {
-        if self.bytes.len() != light.len() || self.held.is_empty() {
+    fn settle(&mut self, colours: &[Oklab], saturation: f32, brightness: f32) {
+        if self.bytes.len() != colours.len() || self.held.is_empty() {
             self.bytes.clear();
-            self.bytes.resize(light.len(), [0; 4]);
+            self.bytes.resize(colours.len(), [0; 4]);
             self.held.clear();
             self.held
-                .resize(light.len().div_ceil(LANES), [[NOTHING_HELD; LANES]; 4]);
+                .resize(colours.len().div_ceil(LANES), [[NOTHING_HELD; LANES]; 4]);
         }
         let share = match self.rounding {
             Rounding::Shared => SHARES,
             _ => [0.5; LANES],
         };
         let scale = brightness * 255.0;
-        let lights = light.chunks(LANES).zip(self.bytes.chunks_mut(LANES));
-        for ((light, bytes), held) in lights.zip(&mut self.held) {
+        let strip = colours.chunks(LANES).zip(self.bytes.chunks_mut(LANES));
+        for ((colours, bytes), held) in strip.zip(&mut self.held) {
             let mut lanes = [[0.0; LANES]; 3];
-            for (i, light) in light.iter().enumerate() {
+            for (i, Oklab(colour)) in colours.iter().enumerate() {
                 for c in 0..3 {
-                    lanes[c][i] = light[c];
+                    lanes[c][i] = colour[c];
                 }
             }
             let [r, g, b] = self
                 .plan
-                .lanes(lanes, saturation)
+                .lanes(&lanes, saturation)
                 .map(|channel| channel.map(|v| v * scale));
             let mut steps = [r, g, b, [0.0; LANES]];
             if self.white_led {
@@ -148,6 +141,21 @@ impl OutputStage {
             }
         }
     }
+}
+
+/// `lights`, as corrected, each to its nearest byte.
+fn draw(
+    bytes: &mut Vec<[u8; 4]>,
+    lights: impl Iterator<Item = [f32; 3]>,
+    white_led: bool,
+    brightness: f32,
+) {
+    bytes.clear();
+    bytes.extend(lights.map(|light| {
+        let [r, g, b] = scale_brightness(light, brightness).map(|v| (v * 255.0).round() as u8);
+        let w = if white_led { r.min(g).min(b) } else { 0 };
+        [r - w, g - w, b - w, w]
+    }));
 }
 
 /// `steps` to whole ones: rounded up from `share` of a step on, the last one kept while they are
@@ -194,15 +202,19 @@ mod tests {
         bytes.iter().map(|&[r, g, b, _]| [r, g, b]).collect()
     }
 
-    /// A light that is this many steps of the wire.
-    fn steps(steps: [f32; 3]) -> [f32; 3] {
-        steps.map(|v| v / 255.0)
+    /// The colour whose light is this many steps of the wire.
+    fn steps(steps: [f32; 3]) -> Oklab {
+        Oklab::of_light(steps.map(|v| v / 255.0))
+    }
+
+    fn grey(light: f32) -> Oklab {
+        Oklab::of_light([light; 3])
     }
 
     /// With the shared fraction off, a grey is the byte the 256-entry table had for it.
     #[test]
     fn without_neighbours_every_grey_keeps_its_byte() {
-        let light: Vec<[f32; 3]> = (0..=255).map(|c| [light_of_code(c as f32); 3]).collect();
+        let light: Vec<Oklab> = (0..=255).map(|c| grey(light_of_code(c as f32))).collect();
         let table: Vec<[u8; 3]> = (0..=255)
             .map(|c| [((c as f32 / 255.0).powf(2.2) * 255.0).round() as u8; 3])
             .collect();
@@ -249,14 +261,14 @@ mod tests {
             (Rounding::Shared, 0.1),
             (Rounding::Alone, 1.0),
         ] {
-            let white = rgb(stage(rounding).render(&[[1.0; 3]; 8], 1.0, brightness));
+            let white = rgb(stage(rounding).render(&[grey(1.0); 8], 1.0, brightness));
             let mut stage = stage(rounding);
             let mut ramp = |from: f32, to: f32| {
                 for n in 0..=200 {
                     let level = from + (to - from) * n as f32 / 200.0;
-                    stage.render(&[[level; 3]; 8], 1.0, brightness);
+                    stage.render(&[grey(level); 8], 1.0, brightness);
                 }
-                rgb(stage.render(&[[to; 3]; 8], 1.0, brightness))
+                rgb(stage.render(&[grey(to); 8], 1.0, brightness))
             };
             assert_eq!(ramp(0.0, 1.0), white, "{rounding:?} at {brightness}");
             assert_eq!(ramp(1.0, 0.0), [[0; 3]; 8], "{rounding:?} at {brightness}");
@@ -278,8 +290,8 @@ mod tests {
     #[test]
     fn another_strip_length_starts_over() {
         let mut stage = stage(Rounding::Shared);
-        stage.render(&[[1.0; 3]; 8], 1.0, 1.0);
-        assert_eq!(rgb(stage.render(&[[0.0; 3]; 3], 1.0, 1.0)), [[0; 3]; 3]);
+        stage.render(&[grey(1.0); 8], 1.0, 1.0);
+        assert_eq!(rgb(stage.render(&[grey(0.0); 3], 1.0, 1.0)), [[0; 3]; 3]);
     }
 
     /// A white LED takes over what the three share, before anything is rounded.
@@ -300,7 +312,7 @@ mod tests {
     fn brightness_comes_before_the_rounding() {
         let mut stage = stage(Rounding::Shared);
         let mut wall = |code: f32| {
-            let light = [[light_of_code(code); 3]; 8];
+            let light = [grey(light_of_code(code)); 8];
             let bytes = stage.render(&light, 1.0, 0.1);
             bytes.iter().map(|b| u32::from(b[0])).sum::<u32>()
         };
@@ -311,7 +323,7 @@ mod tests {
     #[test]
     fn a_correction_followed_shows_with_the_next_frame() {
         let mut stage = stage(Rounding::Drawn);
-        let light = [[light_of_code(128.0); 3]; 2];
+        let light = [grey(light_of_code(128.0)); 2];
         assert_eq!(rgb(stage.render(&light, 1.0, 1.0)), [[56; 3]; 2]);
         stage
             .plan_mut()

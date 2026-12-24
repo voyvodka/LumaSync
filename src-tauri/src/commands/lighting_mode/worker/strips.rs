@@ -10,7 +10,7 @@ use super::WorkerPacing;
 use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::sample_frame_within_insets;
-use crate::commands::led_output::correction::light_of_codes;
+use crate::commands::led_output::correction::oklab::{oklab_of_lights, Oklab};
 use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{
@@ -45,7 +45,7 @@ impl StripOutput {
         brightness: f32,
     ) -> Result<(), String> {
         self.send_light(
-            pipeline.strip_light(self.stage),
+            pipeline.strip(self.stage),
             pipeline.saturation(),
             live_settings,
             brightness,
@@ -54,7 +54,7 @@ impl StripOutput {
 
     fn send_light(
         &mut self,
-        light: &[[f32; 3]],
+        colours: &[Oklab],
         saturation: f32,
         live_settings: &AmbilightLiveSettings,
         brightness: f32,
@@ -65,7 +65,7 @@ impl StripOutput {
                 .unwrap_or_else(|| live_settings.read_color_order()),
         );
         AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
-        self.sink.send_light(light, saturation)
+        self.sink.send_light(colours, saturation)
     }
 
     pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
@@ -83,7 +83,7 @@ impl StripOutput {
     }
 }
 
-/// The strips' first codes, by their place in `strips`: sent before the pipeline exists, which then
+/// The strips' first lights, by their place in `strips`: sent before the pipeline exists, which then
 /// starts from them.
 pub(super) struct WarmUp(Vec<Vec<[f32; 3]>>);
 
@@ -256,10 +256,10 @@ pub(super) fn send_first_frame(
     let mut first_frame_failed = Vec::new();
     for (index, output) in outputs.iter_mut().enumerate() {
         if output.pace.take_turn(now) {
-            let codes = &warm_up.0[output.stage];
-            let light: Vec<_> = codes.iter().map(|&rgb| light_of_codes(rgb)).collect();
+            let mut colours = Vec::new();
+            oklab_of_lights(&warm_up.0[output.stage], &mut colours);
             let brightness = live_settings.read_brightness();
-            match output.send_light(&light, 1.0, live_settings, brightness) {
+            match output.send_light(&colours, 1.0, live_settings, brightness) {
                 Ok(()) => warmed = true,
                 Err(reason) if output.stage == 0 => return Err(reason),
                 Err(reason) => {

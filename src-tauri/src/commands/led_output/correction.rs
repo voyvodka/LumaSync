@@ -8,6 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use super::wire::LedColorOrder;
+use oklab::{light_of_oklab, Lanes, Oklab};
+
+pub(crate) mod oklab;
 
 // ---------------------------------------------------------------------------
 // ColorCorrectionConfig — per-channel colour correction parameters
@@ -95,6 +98,14 @@ static CODE_LIGHT: LazyLock<[f32; 255 * STEPS_PER_CODE + 2]> = LazyLock::new(|| 
             .powf(2.2)
     })
 });
+
+static BYTE_LIGHT: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|code| (code as f32 / 255.0).powf(2.2)));
+
+/// `light_of_code` for the bytes of a picture, as the table itself: a loop over pixels takes it once.
+pub(crate) fn light_of_bytes() -> &'static [f32; 256] {
+    &BYTE_LIGHT
+}
 
 /// The light of a code between 0 and 255, whole or not, as the picture means it.
 #[inline]
@@ -206,130 +217,16 @@ pub fn kelvin_to_rgb_multipliers(kelvin: u16) -> [f32; 3] {
 // Saturation
 // ---------------------------------------------------------------------------
 
-/// Colours side by side, one array a channel: the loops over `N` below are what the compiler turns
-/// into vector instructions, which is what makes room for three cube roots a light on every output
-/// step.
-pub(crate) type Lanes<const N: usize> = [[f32; N]; 3];
-
-/// Three weighted sums of three, for every lane.
-#[inline(always)]
-fn mix<const N: usize>(weights: [[f32; 3]; 3], of: &Lanes<N>) -> Lanes<N> {
-    weights.map(|w| std::array::from_fn(|i| w[0] * of[0][i] + w[1] * of[1][i] + w[2] * of[2][i]))
-}
-
-const TO_CONES: [[f32; 3]; 3] = [
-    [0.412_221_46, 0.536_332_55, 0.051_445_995],
-    [0.211_903_5, 0.680_699_5, 0.107_396_96],
-    [0.088_302_46, 0.281_718_85, 0.629_978_7],
-];
-const FROM_CONES: [[f32; 3]; 3] = [
-    [4.076_741_7, -3.307_711_6, 0.230_969_94],
-    [-1.268_438, 2.609_757_4, -0.341_319_4],
-    [-0.004_196_086_3, -0.703_418_6, 1.707_614_7],
-];
-
-/// A cube root to a few parts in ten million: a guess from the bits, then two rounds of Halley's
-/// method. The library's is a call per value.
-#[inline(always)]
-fn cube_root(x: f32) -> f32 {
-    let mut y = f32::from_bits(x.to_bits() / 3 + 0x2a51_37a0);
-    for _ in 0..2 {
-        let cube = y * y * y;
-        y *= (cube + 2.0 * x) / (2.0 * cube + x + f32::MIN_POSITIVE);
-    }
-    y
-}
-
-/// `light` with its Oklab chroma times `factor`, at the lightness and hue it has. A colour that would
-/// leave what three LEDs can show goes as far as it can and no further: a clamp of each channel alone
-/// would change its hue and its lightness.
-///
-/// Oklab: Björn Ottosson, 2020, <https://bottosson.github.io/posts/oklab/>.
-#[inline(always)]
-fn saturate<const N: usize>(light: &Lanes<N>, factor: f32) -> Lanes<N> {
-    let cones = mix(TO_CONES, light).map(|lane| lane.map(cube_root));
-    // Lightness is one mix of the three and grey is all three equal to it, so scaling chroma is
-    // moving each away from it: the other two axes never have to be worked out.
-    let lightness: [f32; N] = std::array::from_fn(|i| {
-        0.210_454_26 * cones[0][i] + 0.793_617_8 * cones[1][i] - 0.004_072_047 * cones[2][i]
-    });
-    let away = cones.map(|cone| std::array::from_fn::<f32, N, _>(|i| cone[i] - lightness[i]));
-    let mut reach = [factor; N];
-    let at = |reach: &[f32; N]| {
-        let cubed = away.map(|away| {
-            std::array::from_fn(|i| {
-                let c = lightness[i] + reach[i] * away[i];
-                c * c * c
-            })
-        });
-        mix(FROM_CONES, &cubed)
-    };
-    let mut out = at(&reach);
-    let outside = |v: f32| (v - 1.0).max(0.0) + v.min(0.0);
-    let any_outside = |out: &Lanes<N>| {
-        let mut furthest = [0.0f32; N];
-        for channel in out {
-            for i in 0..N {
-                let off = outside(channel[i]).abs();
-                furthest[i] = if off > furthest[i] { off } else { furthest[i] };
-            }
-        }
-        furthest.iter().any(|&off| off > 1e-4)
-    };
-    if factor > 1.0 && any_outside(&out) {
-        // Back to the edge of what can be shown: along the straight line to the colour as it was,
-        // then one step of Newton's method, each channel being a cubic in the factor. What is left is
-        // far less than a byte can say. Divisions first and choices after, without a branch for each
-        // light, or the compiler takes them one by one.
-        let mut cut = [0.0f32; N];
-        for (is, was) in out.iter().zip(light) {
-            for i in 0..N {
-                let over = outside(is[i]);
-                let share = over / (is[i] - was[i]);
-                let share = if over != 0.0 { share } else { 0.0 };
-                cut[i] = if share > cut[i] { share } else { cut[i] };
-            }
-        }
-        for i in 0..N {
-            reach[i] = factor - cut[i] * (factor - 1.0);
-        }
-        out = at(&reach);
-        let slopes: Lanes<N> = away.map(|away| {
-            std::array::from_fn(|i| {
-                let c = lightness[i] + reach[i] * away[i];
-                3.0 * c * c * away[i]
-            })
-        });
-        let slopes = mix(FROM_CONES, &slopes);
-        let mut back = [0.0f32; N];
-        for (is, slope) in out.iter().zip(&slopes) {
-            for i in 0..N {
-                let over = outside(is[i]);
-                let step = over / slope[i];
-                let step = if over * slope[i] > 0.0 { step } else { 0.0 };
-                back[i] = if step > back[i] { step } else { back[i] };
-            }
-        }
-        for i in 0..N {
-            let to = reach[i] - back[i];
-            reach[i] = if to > 1.0 { to } else { 1.0 };
-        }
-        out = at(&reach);
-    }
-    out.map(|channel| channel.map(|v| v.clamp(0.0, 1.0)))
-}
-
-/// `saturate` for one colour.
-#[cfg(test)]
+/// `light` with its Oklab chroma times `factor`.
 pub(crate) fn saturate_light(light: [f32; 3], factor: f32) -> [f32; 3] {
-    saturate(&light.map(|v| [v]), factor).map(|[v]| v)
+    light_of_oklab(&Oklab::of_light(light).0.map(|v| [v]), factor).map(|[v]| v)
 }
 
-/// `saturate` for a colour in codes, rounded. No output rounds this early any more.
+/// `saturate_light` for a colour in codes, rounded. No output rounds this early any more.
 #[allow(dead_code)]
 pub fn apply_saturation_to_pixel(rgb: [u8; 3], saturation: f32) -> [u8; 3] {
-    saturate(&rgb.map(|v| [light_of_code(f32::from(v))]), saturation)
-        .map(|[v]| (v.powf(1.0 / 2.2) * 255.0).round() as u8)
+    saturate_light(light_of_codes(rgb.map(f32::from)), saturation)
+        .map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8)
 }
 
 // Keeps the façade's re-export of it from warning; both go with that line.
@@ -406,38 +303,43 @@ impl EncoderPlan {
         *self = corrected.clone().with_color_order(self.color_order);
     }
 
-    /// What the output has to be given to show `light`, 0 to 1 in the steps of its wire: saturation,
+    /// What the output has to be given to show `colour`, 0 to 1 in the steps of its wire: saturation,
     /// the mode's and the output's as one factor, then gamma, then white point.
-    pub(crate) fn light(&self, light: [f32; 3], saturation: f32) -> [f32; 3] {
-        self.lanes(light.map(|v| [v]), saturation).map(|[v]| v)
+    pub(crate) fn light(&self, colour: Oklab, saturation: f32) -> [f32; 3] {
+        self.lanes(&colour.0.map(|v| [v]), saturation).map(|[v]| v)
     }
 
     /// `light` for several at once.
     #[inline(always)]
-    pub(crate) fn lanes<const N: usize>(&self, light: Lanes<N>, saturation: f32) -> Lanes<N> {
-        let factor = self.saturation * saturation;
-        let mut out = if (factor - 1.0).abs() < f32::EPSILON {
-            light
-        } else {
-            saturate(&light, factor)
-        };
+    pub(crate) fn lanes<const N: usize>(&self, colour: &Lanes<N>, saturation: f32) -> Lanes<N> {
+        self.after_saturation(light_of_oklab(colour, self.saturation * saturation))
+    }
+
+    #[inline(always)]
+    fn after_saturation<const N: usize>(&self, mut light: Lanes<N>) -> Lanes<N> {
         if let Some(curves) = &self.curves {
-            for (channel, curve) in out.iter_mut().zip(curves.iter()) {
+            for (channel, curve) in light.iter_mut().zip(curves.iter()) {
                 let at = channel.map(|v| v.clamp(0.0, 1.0).sqrt() * CURVE_STEPS as f32);
                 *channel = at.map(|at| read_between(curve, at));
             }
         }
         if let Some(white) = &self.white {
-            for (channel, white) in out.iter_mut().zip(white) {
+            for (channel, white) in light.iter_mut().zip(white) {
                 *channel = channel.map(|v| v * white);
             }
         }
-        out
+        light
     }
 
     /// `light` for a colour given in codes, 0 to 255: a Solid colour, or one of a picture.
     pub fn correct_precise(&self, codes: [f32; 3]) -> [f32; 3] {
-        self.light(light_of_codes(codes), 1.0)
+        let light = light_of_codes(codes);
+        let light = if self.saturation == 1.0 {
+            light
+        } else {
+            saturate_light(light, self.saturation)
+        };
+        self.after_saturation(light.map(|v| [v])).map(|[v]| v)
     }
 
     /// `correct_precise` to the nearest byte.

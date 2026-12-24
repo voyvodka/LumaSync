@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::config::{LightingModeConfig, SolidColorPayload};
 use super::strip_set::StripSpec;
 use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, LedColorOrder, LedOutputBridge,
     SerialSink, StripWire,
@@ -57,10 +58,10 @@ impl ActiveUsbSink {
         }
     }
 
-    pub(super) fn send_light(&mut self, light: &[[f32; 3]], saturation: f32) -> Result<(), String> {
+    pub(super) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
         match self {
-            Self::Serial(s) => s.send_light(light, saturation),
-            Self::Wled(s) => s.send_light(light, saturation),
+            Self::Serial(s) => s.send_light(colours, saturation),
+            Self::Wled(s) => s.send_light(colours, saturation),
         }
     }
 
