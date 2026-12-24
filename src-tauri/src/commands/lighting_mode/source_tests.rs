@@ -799,6 +799,36 @@ fn saved_ambilight() -> serde_json::Value {
     })
 }
 
+fn ends_without_a_picture(rig: &Rig, reason: &str) {
+    wait_until("the launch was not ended", || {
+        rig.running().kind == LightingModeKind::Off && !rig.hue.streaming()
+    });
+    wait_until("nobody was told why", || {
+        let outcome = rig.state().snapshot.read().last_outcome;
+        outcome.is_some_and(|outcome| {
+            outcome.origin == LightingOrigin::Boot
+                && outcome.status.code == "OUTPUTS_START_FAILED"
+                && outcome.status.details.as_deref() == Some(reason)
+        })
+    });
+}
+
+/// Locked and unlocked before its time was over: the return is a turn of its own.
+#[test]
+fn a_launch_without_a_picture_ends_after_a_lock_and_an_unlock_too() {
+    let stage = Stage::set(|rig| rig.push_frames(|| picture(200)), saved_ambilight());
+    stage.screen.refuse(Some(LOST));
+    assert_eq!(launch(&stage.rig).status.code, "OUTPUTS_APPLIED");
+    block_on(away_with(&stage.rig.handle(), AwayEdge::Leave)).expect("leaves");
+    assert_eq!(stage.rig.running().kind, LightingModeKind::Off);
+    let outputs = &stage.rig.state().outputs;
+    outputs.set_launch_picture_wait(Duration::from_millis(100));
+
+    let back = block_on(away_with(&stage.rig.handle(), AwayEdge::Return)).expect("returns");
+    assert_eq!(back.expect("a turn").status.code, "OUTPUTS_APPLIED");
+    ends_without_a_picture(&stage.rig, LOST);
+}
+
 #[test]
 fn a_launch_that_never_sees_the_screen_ends_and_lets_the_hue_area_go() {
     let stage = Stage::set(|rig| rig.push_frames(|| picture(200)), saved_ambilight());
@@ -810,17 +840,7 @@ fn a_launch_that_never_sees_the_screen_ends_and_lets_the_hue_area_go() {
         .set_launch_picture_wait(Duration::from_millis(100));
 
     assert_eq!(launch(&stage.rig).status.code, "OUTPUTS_APPLIED");
-    wait_until("the launch was not ended", || {
-        stage.rig.running().kind == LightingModeKind::Off && !stage.rig.hue.streaming()
-    });
-    wait_until("nobody was told why", || {
-        let outcome = stage.rig.state().snapshot.read().last_outcome;
-        outcome.is_some_and(|outcome| {
-            outcome.origin == LightingOrigin::Boot
-                && outcome.status.code == "OUTPUTS_START_FAILED"
-                && outcome.status.details.as_deref() == Some("AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE")
-        })
-    });
+    ends_without_a_picture(&stage.rig, "AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE");
     let saved = stage.rig.saved("lightingMode").expect("still saved");
     assert_eq!(saved["kind"], serde_json::json!("ambilight"));
 }

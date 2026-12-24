@@ -525,7 +525,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             };
             wait_for_local_sink(self.app, self.ticket, intent.kind, returning, listed);
         }
-        if self.kind.is_boot() && self.carried && intent.kind == LightingModeKind::Ambilight {
+        // Whatever carries it on: each turn is a new ticket, which ends the wait set by the one before.
+        if self.carried
+            && intent.kind == LightingModeKind::Ambilight
+            && self
+                .state
+                .capture_watch
+                .launch_without_a_picture()
+                .is_some()
+        {
             end_a_launch_without_a_picture(self.app, self.ticket);
         }
         Ok(ending)
