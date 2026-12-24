@@ -3,7 +3,7 @@
 [![Website](https://img.shields.io/badge/Website-lumasync.app-f59e0b.svg)](https://lumasync.app)
 [![CI](https://github.com/voyvodka/lumasync/actions/workflows/ci.yml/badge.svg)](https://github.com/voyvodka/lumasync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/voyvodka/LumaSync?color=f59e0b&label=Release)](https://github.com/voyvodka/LumaSync/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#platform-support)
 
 LumaSync makes the lights behind your screen follow the picture. It drives USB LED strips, WLED devices and Philips Hue
@@ -150,4 +150,6 @@ If you discover a security issue, please follow the process in `SECURITY.md`.
 
 ## License
 
-[MIT](LICENSE) © 2026 voyvodka
+LumaSync is free and open source under the [GNU General Public License, version 3 or later](LICENSE) © 2026 voyvodka.
+You may use, change and share it; a version you pass on has to stay open under the same licence. No trademark rights in
+the name and logo are granted. Versions 1.0.3 to 1.5.5-rc.6 remain under the MIT License. Details: [NOTICE.md](NOTICE.md).

@@ -63,7 +63,7 @@ export default {
     site: "Website",
     source: "Source",
     notes: "Release notes",
-    license: "MIT licence",
+    license: "GPL-3.0 licence",
   },
   nav: {
     switchToCompact: "Compact window",

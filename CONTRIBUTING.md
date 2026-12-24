@@ -79,6 +79,11 @@ bun run build
 - Include verification steps and results.
 - Keep unrelated cleanup out of the PR.
 
+## Licence of Contributions
+
+LumaSync is licensed under GPL-3.0-or-later, with the additional permission in `NOTICE.md`. By opening a pull request you
+confirm that you may contribute the work and that you license it under those same terms.
+
 ## Review Process
 
 - A maintainer will review your PR and may request changes.
