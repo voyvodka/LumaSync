@@ -1,10 +1,14 @@
+import { act, renderHook } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { describe, expect, it, vi } from "vitest";
 
-import { HUE_IDENTIFY_STATUS } from "@/shared/contracts/hue";
+import { HUE_IDENTIFY_SIGNAL_MS, HUE_IDENTIFY_STATUS, type HueIdentifyStatus } from "@/shared/contracts/hue";
 
-import type { HueIdentify } from "../../../state/useHueIdentify";
-import { hueBlink } from "../hueBlink";
+import { type HueIdentify, useHueIdentify } from "../../../state/useHueIdentify";
+import { blinkStatus, hueBlink } from "../hueBlink";
+
+const identifyHueLights = vi.hoisted(() => vi.fn<() => Promise<HueIdentifyStatus>>());
+vi.mock("@/features/hue/hueOnboardingApi", () => ({ identifyHueLights }));
 
 const t = ((key: string) => key) as unknown as TFunction;
 const idle: HueIdentify = { busyId: null, failure: null, identify: vi.fn<HueIdentify["identify"]>() };
@@ -30,6 +34,31 @@ describe("hueBlink", () => {
   it("says a stream could not reach the light, and lets it be tried again", () => {
     const failure = { id: "hue-0", code: HUE_IDENTIFY_STATUS.BLOCKED_STREAMING };
     expect(hueBlink({ ...idle, failure }, light, true, t)).toMatchObject({ blocked: null, failure: "hue:channelMap.identifyBlocked" });
+  });
+
+  // Pressed, it did nothing and said nothing: one light blinks at a time, or neither tells which it is.
+  it("holds the button while another light blinks, says so, and is there again after it", async () => {
+    vi.useFakeTimers();
+    identifyHueLights.mockResolvedValue({ code: HUE_IDENTIFY_STATUS.OK, message: "", details: null });
+    const other = { id: "hue-1", lightIds: ["l-b"], ghost: false };
+    const { result } = renderHook(() => useHueIdentify("192.0.2.1"));
+    const blink = (target: typeof light) => hueBlink(result.current, target, true, t);
+    await act(async () => blink(light).onPress());
+    expect(blink(light)).toMatchObject({ busy: true, blocked: null });
+    expect(blink(other)).toMatchObject({ busy: false, blocked: "roomMap:view.identifyOther" });
+    await act(async () => vi.advanceTimersByTimeAsync(HUE_IDENTIFY_SIGNAL_MS));
+    expect(blink(other).blocked).toBeNull();
+    await act(async () => blink(other).onPress());
+    expect(blink(other).busy).toBe(true);
+    expect(identifyHueLights).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it("says that some blinked where some did, not that none had", () => {
+    const failed = (code: string) => blinkStatus(hueBlink({ ...idle, failure: { id: "hue-0", code } }, light, true, t), t);
+    expect(failed(HUE_IDENTIFY_STATUS.PARTIAL)).toEqual({ text: "roomMap:view.blinkPartial", warn: true, title: "hue:channelMap.identifyPartial" });
+    expect(failed(HUE_IDENTIFY_STATUS.FAILED)).toMatchObject({ text: "roomMap:view.blinkFailed", title: "hue:channelMap.identifyFailed" });
+    expect(blinkStatus(hueBlink(idle, light, true, t), t)).toBeNull();
   });
 
   it("is busy and has failed only for the light it was asked of", () => {

@@ -432,7 +432,8 @@ View dock is the editor's box (`ui/dock/DockFrame.tsx`) without a rail: the ligh
 light's card in the editor's parts, with Blink, how it stands now, and the way to its place in Edit. What stops
 a light (offline, no port) comes before how bright it is, since a narrow card cuts the line's end.
 Edit's Hue card has the same Blink from the same answer (`view/hueBlink.ts`): a running stream blinks its own
-lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and what a stream
+lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and while another
+light blinks, as on the Devices page: two at once would not tell which is which. What a stream
 cannot reach is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks through the Devices page's
