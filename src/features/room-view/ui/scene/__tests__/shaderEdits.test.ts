@@ -14,18 +14,17 @@ const SOURCE = { MeshStandardMaterial: ShaderLib.standard, MeshLambertMaterial: 
 /** Compiles `material` against three's own shaders and says which of its edits found nothing to edit. */
 function missed(material: Material): { edits: number; lost: string[] } {
   const { vertexShader, fragmentShader } = SOURCE[material.type as keyof typeof SOURCE];
-  const lost: string[] = [];
   const spy = vi.spyOn(String.prototype, "replace");
+  let edits: { text: string; anchor: string }[];
   try {
     material.onBeforeCompile({ uniforms: {}, vertexShader, fragmentShader } as never, null as never);
-    spy.mock.contexts.forEach((text, i) => {
-      const [anchor] = spy.mock.calls[i]!;
-      if (!String(text).includes(String(anchor))) lost.push(String(anchor));
-    });
-    return { edits: spy.mock.calls.length, lost };
+    edits = spy.mock.contexts.map((text, i) => ({ text: String(text), anchor: String(spy.mock.calls[i]![0]) }));
   } finally {
     spy.mockRestore();
   }
+  // The build ships three's shaders lean and leaves only a directive as it is written (`leanShaders`).
+  const lost = edits.filter(({ text, anchor }) => !text.includes(anchor) || !anchor.startsWith("#include <")).map(({ anchor }) => anchor);
+  return { edits: edits.length, lost };
 }
 
 const materialsIn = (object: Object3D) => {

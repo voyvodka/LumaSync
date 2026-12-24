@@ -3,9 +3,10 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, baseOf, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
+import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
@@ -14,6 +15,7 @@ import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
+  HueZone,
   RoomDimensions,
   RoomMapConfig,
   TvAnchorPlacement,
@@ -43,6 +45,7 @@ import {
   parseObjectId,
   TV_ANCHOR_OBJECT_ID,
   usbStripObjectId,
+  windowObjectId,
 } from "../model/objectId";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
@@ -55,6 +58,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { updateWallItem, wallItemNames, wallItemObjectId, wallItems, windowAt } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -65,6 +69,7 @@ import { useRoomMood } from "../state/useRoomMood";
 import { PlanDropGhost, type PlanDropGhostHandle } from "./drop/PlanDropGhost";
 import { DecorLightObject } from "./objects/DecorLightObject";
 import { StructurePlan } from "./objects/StructurePlan";
+import { WallItemObject } from "./objects/WallItemObject";
 import { useUsbStripStatus } from "../state/useUsbStripStatus";
 import { FootprintWalls } from "./objects/FootprintWalls";
 import {
@@ -75,18 +80,20 @@ import {
   outsideOutline,
   type FootprintSide,
 } from "../model/roomFootprint";
-import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
-import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { isBacklightStrip, tvEdited } from "../model/backlight";
+import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
-import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { fieldGesture } from "../state/fieldGesture";
 import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
-import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
+import type { ApplyOptions } from "../state/useRoomMapState";
+import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
 import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
@@ -112,6 +119,7 @@ import { SnapGuideOverlay } from "./SnapGuideOverlay";
 import { ZoneDrawLayer } from "./ZoneDrawLayer";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_ZONES: readonly HueZone[] = [];
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -306,9 +314,15 @@ export function RoomMapEditor({
   );
 
   const furnitureModels = useFurnitureModels(config);
+  const hold = useMemo(() => screenHold(config, furnitureModels), [config, furnitureModels]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
-    const top = (f: (typeof config.furniture)[number]) => f.topMeters ?? modelTop(furnitureModels.get(f.id) ?? BOX_MODEL);
+    const top = (f: (typeof config.furniture)[number]) => {
+      const model = furnitureModels.get(f.id) ?? BOX_MODEL;
+      // Drawn over the desk it stands beneath, or the plan had no way to it.
+      if (model.kind === "computer" && model.under) return Number.MAX_VALUE;
+      return baseOf(model) + (f.topMeters ?? modelTop(model));
+    };
     return config.furniture
       .map((f, index) => ({ f, index, top: top(f) }))
       .sort((a, b) => a.top - b.top || a.index - b.index)
@@ -384,6 +398,8 @@ export function RoomMapEditor({
     addedId,
     handleAddTv,
     handleAddFurniture,
+    handleAddPieces,
+    handleAddPicture,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -400,6 +416,7 @@ export function RoomMapEditor({
   // One object per size, so the memoised TV and strips do not redraw on every editor render.
   const roomBox = useMemo(() => ({ width: widthMeters, depth: depthMeters }), [widthMeters, depthMeters]);
   const decorNames = useMemo(() => decorLightNames(config, t), [config, t]);
+  const wallNames = useMemo(() => wallItemNames(config, t), [config, t]);
 
   const pxPerMeter = ROOM_MAP_PX_PER_METER;
   const gridStepM = gridStepMetres(widthMeters);
@@ -475,43 +492,31 @@ export function RoomMapEditor({
     (id: string, additive = false) => pick(furnitureObjectId(id), additive || shiftHeld.current),
     [pick, shiftHeld],
   );
-  const handleFurnitureChange = useCallback(
-    (updated: FurniturePlacement) => {
-      apply((cfg) => ({
-        furniture: cfg.furniture.map((item) => (item.id === updated.id ? keepEditedInside(item, updated, roomBoxOf(cfg)) : item)),
-      }));
-    },
+  // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
+  const editFurniture = useCallback(
+    (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
+      apply(
+        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
+        options,
+      ),
     [apply],
   );
+  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
   const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
-  const handleTvChange = useCallback(
-    (updated: TvAnchorPlacement) => {
-      const room = roomBoxOf(config);
-      const tvAnchor = keepPlacedInside(updated, room);
-      const strips = config.tvAnchor
-        ? moveTvWithBacklight(config.usbStrips, config.tvAnchor, tvAnchor, (s) => keepStripInside(s, room))
-        : null;
-      apply(strips ? { tvAnchor, usbStrips: strips } : { tvAnchor });
-    },
-    [apply, config],
-  );
+  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
   const handleHueChannelSelect = useCallback(
     (channelIndex: number) => pick(hueChannelObjectId(channelIndex), shiftHeld.current),
     [pick, shiftHeld],
   );
   const handleHueChannelChange = useCallback(
-    (updated: HueChannelPlacement) => {
-      if (dropIntoZone(updated) !== null) return;
-      apply((cfg) => {
-        const before = cfg.hueChannels.find(
-          (ch) => ch.channelIndex === updated.channelIndex && (ch.entertainmentAreaId ?? "") === (updated.entertainmentAreaId ?? ""),
-        );
-        return { hueChannels: replaceHueChannel(cfg.hueChannels, before ? seatMovedLight(before, updated, cfg) : updated) };
-      });
+    (updated: HueChannelPlacement, before: HueChannelPlacement) => {
+      // Before the zone is asked, which takes a light only at a height its cube holds.
+      const seated = seatMovedLight(before, updated, docConfig);
+      if (dropIntoZone(seated) === null) apply((cfg) => ({ hueChannels: replaceHueChannel(cfg.hueChannels, seated) }));
     },
-    [apply, dropIntoZone],
+    [apply, dropIntoZone, docConfig],
   );
   const handleImageLayerSelect = useCallback((id: string) => select(imageLayerObjectId(id)), [select]);
   const handleImageLayerTransformChange = useCallback(
@@ -531,7 +536,7 @@ export function RoomMapEditor({
               : l,
           ),
         }),
-        continuous ? { gesture: imageLayerGestureKey(id, "scale") } : undefined,
+        continuous ? fieldGesture(`image:${id}`, { scale }) : undefined,
       );
     },
     [apply],
@@ -620,11 +625,11 @@ export function RoomMapEditor({
     [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
-  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
-  const handleWallResizeStart = useCallback(() => {
+  const handleWallDragStart = useCallback(() => {
     wallDragStart.current = { config, pan: panOffset };
   }, [config, panOffset]);
+  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const handleWallResize = useCallback(
     (side: FootprintSide, delta: number, gesture: string) => {
       const start = wallDragStart.current;
@@ -637,7 +642,7 @@ export function RoomMapEditor({
       });
       apply(
         { dimensions: next.dimensions, footprint: next.footprint, ...shiftedContents(start.config, next.shift.x, next.shift.y, next, pxPerMeter) },
-        { gesture },
+        { gesture, continued: true },
       );
     },
     [apply, zoom, setPanOffset],
@@ -645,17 +650,14 @@ export function RoomMapEditor({
 
   // On the saved room, as the dock that calls these shows it: a preview's furniture is no one's yet.
   const handleDimensionsChange = useCallback(
-    (d: RoomDimensions) => {
+    (d: RoomDimensions, held?: boolean) => {
       const { widthMeters: savedWidth, depthMeters: savedDepth } = docConfig.dimensions;
-      // Keep room center fixed on screen when resizing (pxPerMeter is constant)
-      const oldCenterScreenX = panOffset.x + (savedWidth / 2) * pxPerMeter * zoom;
-      const oldCenterScreenY = panOffset.y + (savedDepth / 2) * pxPerMeter * zoom;
+      // The room's middle stays where it is on screen.
+      const half = (pxPerMeter * zoom) / 2;
+      setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
-      const newPanX = oldCenterScreenX - (d.widthMeters / 2) * pxPerMeter * zoom;
-      const newPanY = oldCenterScreenY - (d.depthMeters / 2) * pxPerMeter * zoom;
-      setPanOffset({ x: newPanX, y: newPanY });
-
-      apply(resizeRoom(docConfig, d, pxPerMeter));
+      // From the room as the gesture found it: each step cut or moved what the last one had.
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
@@ -676,6 +678,7 @@ export function RoomMapEditor({
     roomDropRef,
     ghostRef: planGhostRef,
     onAddFurniture: handleAddFurniture,
+    onAddPieces: handleAddPieces,
     onAddTv: handleAddTv,
     onLanded: focusEditor,
   });
@@ -686,8 +689,9 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   const handleShapeChange = useCallback(
-    (shape: FootprintShape) => apply({ footprint: buildFootprint(shape, docConfig.dimensions) }),
-    [apply, docConfig.dimensions],
+    (shape: FootprintShape, held?: boolean) =>
+      apply((_cfg, base) => reshaped(base, buildFootprint(shape, base.dimensions)), held === undefined ? undefined : { gesture: "room-shape", continued: held }),
+    [apply],
   );
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
@@ -783,15 +787,9 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      if (!docConfig.tvAnchor) return;
-      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
+      apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
-    onUpdateFurniture: (id, patch) => {
-      apply(
-        { furniture: docConfig.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(docConfig)) : f)) },
-        { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}` },
-      );
-    },
+    onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
       // under a corner on the way does not drop it for good.
@@ -804,31 +802,34 @@ export function RoomMapEditor({
             return keepStripInside(refitRetapedStrip(from, { ...from, ...patch }, cfg), roomBoxOf(cfg));
           }),
         }),
-        { gesture: `usb:${stripId}:${Object.keys(patch).sort().join(",")}`, continued: held },
+        fieldGesture(`usb:${stripId}`, patch, held),
       );
     },
-    onUpdateImageLayer: (id, patch) => {
-      // The opacity slider lands here per input event.
+    onUpdateImageLayer: (id, patch, held) => {
       apply(
         { imageLayers: docConfig.imageLayers.map((l) => (l.id === id ? { ...l, ...patch } : l)) },
-        { gesture: imageLayerGestureKey(id, Object.keys(patch).sort().join(",")) },
+        fieldGesture(`image:${id}`, patch, held),
       );
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
-    onMoveObject: (id, x, y) => handleUpdatePosition(id, x, y, { gesture: `move:${id}` }),
-    onUpdateHueChannel: (channelIndex, patch, worldZ) => {
+    onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
+    onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       const next = { ...target, ...patch };
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
-        { gesture: `hue:${channelIndex}:${Object.keys(patch).sort().join(",")}` },
+        fieldGesture(`hue:${channelIndex}`, patch, held),
       );
     },
     onUpdateDecorLight: (structureId, patch) => {
       const next = updateDecorLight(docConfig, structureId, patch);
-      if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
+      if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
+    },
+    onUpdateWallItem: (item, patch, held) => {
+      const next = updateWallItem(docConfig, item, patch);
+      if (next) apply(next, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
@@ -966,13 +967,17 @@ export function RoomMapEditor({
               zoom={zoom}
               panMode={spaceHeld}
               shape={roomShape}
-              onMove={(footprint, gesture) => apply({ footprint }, { gesture })}
+              onMove={(footprint, gesture) => apply(reshaped(wallDragStart.current?.config ?? config, footprint), { gesture, continued: true })}
               onNotch={(footprint) => apply({ footprint })}
-              onResizeStart={handleWallResizeStart}
+              onDragStart={handleWallDragStart}
               onResize={handleWallResize}
               onShapeChange={(shape, gesture) =>
-                apply({ footprint: buildFootprint(shape, config.dimensions) }, gesture ? { gesture } : undefined)
+                apply(reshaped((gesture && wallDragStart.current?.config) || config, buildFootprint(shape, config.dimensions)), gesture ? { gesture, continued: true } : undefined)
               }
+              onPress={(at) => {
+                const under = windowAt(config, at.x, at.y);
+                if (under) select(windowObjectId(under.id));
+              }}
             />
 
             <StructurePlan config={config} pxPerMeter={pxPerMeter} />
@@ -988,6 +993,21 @@ export function RoomMapEditor({
                 selected={selectedId === decorLightObjectId(light.id)}
                 panMode={spaceHeld}
                 onSelect={handleDecorSelect}
+                onMove={handleUpdatePosition}
+              />
+            ))}
+
+            {wallItems(config).map((item) => (
+              <WallItemObject
+                key={item.id}
+                item={item}
+                config={config}
+                name={wallNames.get(item.id) ?? item.id}
+                pxPerMeter={pxPerMeter}
+                zoom={zoom}
+                selected={selectedId === wallItemObjectId(item)}
+                panMode={spaceHeld}
+                onSelect={pick}
                 onMove={handleUpdatePosition}
               />
             ))}
@@ -1049,6 +1069,7 @@ export function RoomMapEditor({
               <TvAnchorObject
                 placement={config.tvAnchor}
                 autoKind={autoScreenKind(config)}
+                hold={hold}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
                 added={addedId === TV_ANCHOR_OBJECT_ID}
@@ -1077,7 +1098,7 @@ export function RoomMapEditor({
                 mount whenever the user has at least one Hue zone AND
                 the visibility toggle is on, so passive zones paint
                 without needing an active selection. */}
-            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && hueZones.length > 0)) && (
+            {(visibleHueChannels.length > 0 || activeHueZone !== null || (showHueZones && areaZones.length > 0)) && (
               <HueChannelOverlay
                 channels={visibleHueChannels}
                 liveChannelIds={liveChannelIds}
@@ -1097,7 +1118,7 @@ export function RoomMapEditor({
                 onSnapDragEnd={snapDragEnd}
                 glow={glow}
                 allHueZones={hueZones}
-                hidePassiveZoneBounds={!showHueZones}
+                outlinedZones={showHueZones ? areaZones : NO_ZONES}
                 facings={facings}
                 overhead={overhead}
               />
@@ -1234,6 +1255,8 @@ export function RoomMapEditor({
           add={{
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
+            onAddPieces: handleAddPieces,
+            onAddPicture: handleAddPicture,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,

@@ -1,17 +1,14 @@
 // A Hue light set down on the plan sits on what is there: moved onto a desk it stands on the desk,
 // moved off it, back on the floor. The 3D room draws a lamp on the piece under it; this keeps the
 // stored height, which the stream and room-aware sampling read, in step with it.
-import { classifyFurniture, type FurnitureModel, placedSurfaceTop } from "@/features/room-view/model/furnitureModel";
+import { classifyFurniture, type FurnitureModel, pieceAt } from "@/features/room-view/model/furnitureModel";
 import { tvMountHeight } from "@/features/room-view/model/roomSpace";
-import { type FurniturePlacement, type HueChannelPlacement, type RoomMapConfig, resolveFurnitureTop } from "@/shared/contracts/roomMap";
+import type { FurniturePlacement, HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { hueToMetres, hueToPlanMetres, metresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
 
 /** How far above a top a light still counts as standing on it: a Play bar's middle, a Go's dome. */
 export const SITTING_METRES = 0.15;
-/** A rug, a bed's frame edge: too low to stand a lamp on as a surface of its own. */
-const LOWEST_SEAT = 0.05;
-
 export interface Seat {
   item: FurniturePlacement;
   top: number;
@@ -24,20 +21,7 @@ export function pieceUnder(
   y: number,
   models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config),
 ): Seat | null {
-  let best: Seat | null = null;
-  for (const item of config.furniture) {
-    const model = models.get(item.id);
-    if (!model) continue;
-    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
-    if (top < LOWEST_SEAT || (best && top <= best.top)) continue;
-    const angle = ((item.rotation ?? 0) * Math.PI) / 180;
-    const dx = x - (item.x + item.width / 2);
-    const dy = y - (item.y + item.height / 2);
-    const lx = dx * Math.cos(angle) + dy * Math.sin(angle);
-    const ly = -dx * Math.sin(angle) + dy * Math.cos(angle);
-    if (Math.abs(lx) <= item.width / 2 && Math.abs(ly) <= item.height / 2) best = { item, top };
-  }
-  return best;
+  return pieceAt(config.furniture, models, x, y);
 }
 
 /** The light's height in metres above the floor; the screen's while its own is not known, as the 3D

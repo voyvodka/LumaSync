@@ -1,5 +1,6 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ScreenHold } from "@/features/room-view/model/screenHold";
 import { resolveScreenAspect, resolveScreenKind, SCREEN_KINDS, type ScreenKind, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
@@ -18,6 +19,8 @@ interface TvAnchorObjectProps {
   placement: TvAnchorPlacement;
   /** What it reads as with no pick of its own: a monitor over a desk. */
   autoKind?: ScreenKind;
+  /** What holds it, as the 3D room builds it. */
+  hold?: ScreenHold | null;
   pxPerMeter: number;
   selected: boolean;
   /** Just added by a press: its drawing comes in with a small scale. */
@@ -41,6 +44,7 @@ interface TvAnchorObjectProps {
 export const TvAnchorObject = memo(function TvAnchorObject({
   placement,
   autoKind = SCREEN_KINDS.TV,
+  hold,
   pxPerMeter,
   selected,
   added = false,
@@ -156,7 +160,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         >
           {/* Past the border's own box: the drawing is the whole footprint, to the scale of the room. */}
           <div className="absolute -inset-0.5">
-            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} />
+            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} hold={hold} middle={local.y + local.h / 2} />
           </div>
         </div>
         {selected ? null : (

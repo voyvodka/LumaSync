@@ -7,6 +7,8 @@ import {
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
+import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+
 /** A strip whose middle is this close to the screen's is its backlight, drawn and picked there. */
 export const BACKLIGHT_REACH_M = 1.0;
 
@@ -51,6 +53,16 @@ export function moveTvWithBacklight(
     return keepInside(translateStrip(s, dx, dy));
   });
   return changed ? moved : null;
+}
+
+/** The screen with `edit` on it, kept inside the room: moved, it takes its backlight along; resized, its
+ *  middle stays, which Hue sampling reads. The strips are named even where they stay, for a drag that comes back. */
+export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
+  const tv = config.tvAnchor;
+  if (!tv) return {};
+  const room = roomBoxOf(config);
+  const tvAnchor = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, room);
+  return { tvAnchor, usbStrips: moveTvWithBacklight(config.usbStrips, tv, tvAnchor, (s) => keepStripInside(s, room)) ?? config.usbStrips };
 }
 
 /** No lock exemption: the 3D room would still light and pick a locked strip left off the screen. */

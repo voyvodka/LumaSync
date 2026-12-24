@@ -1,14 +1,15 @@
 import { type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
-import { moveTvWithBacklight } from "./backlight";
+import { tvEdited } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
 import { metresToHue, planMetresToHue, setHueChannelWorldZ } from "./hueChannelPosition";
 import { updateScopedHueChannel } from "./hueChannelScope";
 import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
-import { keepStripInside, landCarriedPiece, roomBoxOf } from "./pieceGeometry";
+import { landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
+import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
 /**
  * What the map becomes when the 3D room puts `objectId` down with its middle at (`cx`, `cy`) on the
@@ -38,13 +39,11 @@ export function landCarried(
     case "tv": {
       const tv = config.tvAnchor;
       if (!tv || tv.locked) return null;
-      const slid = ROOM_OBJECT_KINDS.tv.moveTo(config, ref, cx - tv.width / 2, cy - tv.height / 2)?.tvAnchor;
-      if (!slid) return null;
-      const moved = raised ? { ...slid, mountHeightMeters: centimetres(clamp(raised.centreY, 0, config.dimensions.heightMeters)) } : slid;
-      // Its backlight goes with it: left behind, the strip stopped being the screen's.
-      const room = roomBoxOf(config);
-      const strips = moveTvWithBacklight(config.usbStrips, tv, moved, (s) => keepStripInside(s, room));
-      return strips ? { tvAnchor: moved, usbStrips: strips } : { tvAnchor: moved };
+      return tvEdited(config, {
+        x: cx - tv.width / 2,
+        y: cy - tv.height / 2,
+        ...(raised && { mountHeightMeters: centimetres(clamp(raised.centreY, 0, config.dimensions.heightMeters)) }),
+      });
     }
     case "usb": {
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
@@ -74,6 +73,11 @@ export function landCarried(
       const height = decorLightHeight(light, config.dimensions.heightMeters) + raised.rise;
       return setDecorLightHeight({ ...config, ...moved }, ref.structureId, height);
     }
+    case "picture": {
+      const item = findWallItem(config, ref.structureId, "picture");
+      if (!item || item.locked) return null;
+      return movePicture(config, item, cx, cy, raised && { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) });
+    }
     default:
       return null;
   }
@@ -94,8 +98,9 @@ function centreOf(config: RoomMapConfig, objectId: string): { x: number; y: numb
 }
 
 /**
- * `landCarried`, with what rode on the piece — a desk's monitor — moved by as far as the piece landed
- * from where it stood, each through its own landing. One patch, so one undo step takes both back.
+ * `landCarried`, with what rode on the piece moved by as far as the piece landed from where it stood,
+ * each through its own landing: a desk's monitor beside it, its speakers and computer round its middle
+ * by as much as it was turned. One patch, so one undo step takes them all back.
  */
 export function landCarriedWith(
   config: RoomMapConfig,
@@ -117,7 +122,10 @@ export function landCarriedWith(
   for (const rider of riders) {
     const at = centreOf(next, rider);
     if (!at) continue;
-    const moved = landCarried(next, rider, at.x + after.x - before.x, at.y + after.y - before.y, 0, ctx);
+    const by = parseObjectId(rider)?.kind === "furniture" ? turnDeg : 0;
+    const [dx, dy] = [at.x - before.x, at.y - before.y];
+    const [c, s] = [Math.cos((by * Math.PI) / 180), Math.sin((by * Math.PI) / 180)];
+    const moved = landCarried(next, rider, after.x + dx * c - dy * s, after.y + dx * s + dy * c, by, ctx);
     if (!moved) continue;
     next = { ...next, ...moved };
     patch = { ...patch, ...moved };

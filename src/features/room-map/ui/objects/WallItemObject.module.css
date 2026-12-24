@@ -1,0 +1,55 @@
+@layer components {
+  /* Over the walls' handles (2), under every piece: one standing before a window is still the piece you grab. */
+  .item {
+    position: absolute;
+    z-index: 3;
+    user-select: none;
+    touch-action: none;
+  }
+
+  /* Over the piece that stands under it, with the house's lamps; under strips and lights (20). */
+  .picture { z-index: 14; }
+
+  .mark {
+    position: absolute;
+    border-radius: 3px;
+    outline: 1.5px solid transparent;
+    outline-offset: 2px;
+    pointer-events: none;
+    transition: outline-color var(--lm-dur-quick);
+  }
+  .picture .mark {
+    border-radius: 1px;
+    box-shadow: 0 0 0 1px var(--lm-ink-dim);
+  }
+  .item:hover .mark,
+  .item[data-selected] .mark { outline-color: var(--lm-amber); }
+
+  /* Placed by the wall it is on, on the room's side: over the wall the glass was drawn through it. */
+  .label {
+    position: absolute;
+    max-width: 160px;
+    padding: 1px 5px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 60%);
+    color: var(--lm-ink);
+    font: 600 10px/1.4 var(--lm-sans);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--lm-dur-quick);
+  }
+  .item:hover .label,
+  .item[data-selected] .label { opacity: 1; }
+
+  :global(:root[data-reduced-motion]) .mark,
+  :global(:root[data-reduced-motion]) .label { transition: none; }
+
+  @media (forced-colors: active) {
+    .item:hover .mark,
+    .item[data-selected] .mark { outline-color: Highlight; }
+    .label { forced-color-adjust: none; background: Canvas; color: CanvasText; }
+  }
+}

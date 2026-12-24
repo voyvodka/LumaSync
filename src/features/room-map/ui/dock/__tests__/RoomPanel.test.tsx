@@ -42,7 +42,7 @@ afterEach(() => {
 function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
   return {
     dimensions: DEFAULT_ROOM_DIMENSIONS,
-    onDimensionsChange: vi.fn<(d: RoomDimensions) => void>(),
+    onDimensionsChange: vi.fn<(d: RoomDimensions, held?: boolean) => void>(),
     shape: { kind: "rect" },
     onShapeChange: vi.fn<RoomSettings["onShapeChange"]>(),
     minimumSize: { widthMeters: 0, depthMeters: 0 },
@@ -83,7 +83,7 @@ describe("RoomPanel — room height", () => {
   it("edits the height and leaves width and depth alone", () => {
     const { values } = renderPanel();
     commit(screen.getByLabelText("roomMap:settings.roomHeight"), "3.2");
-    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: 3.2 });
+    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: 3.2 }, false);
   });
 
   it("holds the height inside sensible bounds, putting the old value back outside them", () => {
@@ -94,9 +94,9 @@ describe("RoomPanel — room height", () => {
     expect(values.onDimensionsChange).not.toHaveBeenCalled();
     expect(input.value).toBe(DEFAULT_ROOM_DIMENSIONS.heightMeters.toFixed(2));
     commit(input, String(ROOM_HEIGHT_MAX_M));
-    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MAX_M });
+    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MAX_M }, false);
     commit(input, String(ROOM_HEIGHT_MIN_M));
-    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MIN_M });
+    expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MIN_M }, false);
   });
 
   it("says what the height is for", () => {

@@ -38,4 +38,19 @@ describe("StructurePlan", () => {
   it("draws nothing for a room with no structures", () => {
     expect(plan([]).container.querySelector("svg")).toBeNull();
   });
+
+  it("draws a window's curtains inside the room, at both ends of the glass or right across it", () => {
+    const cloth = (curtains: "open" | "closed", y = 0) => {
+      const { container, unmount } = plan([{ id: "w", kind: "window", x: 2.5, y, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains }]);
+      const runs = container.querySelector("[data-curtains] path")!.getAttribute("d")!.split("M").filter(Boolean);
+      unmount();
+      return runs.map((run) => run.split("L").map((point) => point.trim().split(" ").map(Number) as [number, number]));
+    };
+    const [left, right] = cloth("open");
+    expect(Math.max(...left!.map(([x]) => x))).toBeLessThan(Math.min(...right!.map(([x]) => x)) - 100);
+    expect(left!.every(([, y]) => y > 0 && y < 20)).toBe(true);
+    expect(cloth("open", 4)[0]!.every(([, y]) => y < 400 && y > 380)).toBe(true);
+    const [a, b] = cloth("closed");
+    expect(Math.max(...a!.map(([x]) => x))).toBeGreaterThanOrEqual(Math.min(...b!.map(([x]) => x)));
+  });
 });

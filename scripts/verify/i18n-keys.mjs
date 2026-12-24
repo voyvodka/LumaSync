@@ -56,6 +56,8 @@ const DYNAMIC_PREFIX_DOMAINS = {
   "roomMap:furniture.tone": { sources: ["roomMap.ts FURNITURE_TONES"] },
   "roomMap:furniture.type": { sources: ["roomMap.ts FURNITURE_TYPES"] },
   "roomMap:furniture.variant": { sources: ["roomMap.ts FURNITURE_VARIANTS"] },
+  "roomMap:inspector.screenKind": { sources: ["roomMap.ts SCREEN_KINDS"] },
+  "roomMap:inspector.screenStyle": { sources: ["roomMap.ts SCREEN_STYLES"] },
   "roomMap:surfaces.floor": { sources: ["roomMap.ts FLOOR_FINISHES"] },
   "roomMap:surfaces.walls": { sources: ["roomMap.ts WALL_COLORS"] },
   "settings:nav.sections": { sources: ["shell.ts SECTION_IDS"] },

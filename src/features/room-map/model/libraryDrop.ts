@@ -1,9 +1,9 @@
 import type { FurnitureType } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
-import { FURNITURE_DEFAULT_SIZE } from "./furnitureKinds";
+import { type Extra, EXTRA_SIZE, FURNITURE_DEFAULT_SIZE } from "./furnitureKinds";
 
-export type LibraryCard = { kind: "furniture"; type: FurnitureType } | { kind: "tv" };
+export type LibraryCard = { kind: "furniture"; type: FurnitureType; variant?: Extra } | { kind: "tv" };
 
 export const TV_DEFAULT_FOOTPRINT = { width: 1.0, depth: 0.1 } as const;
 
@@ -16,7 +16,7 @@ export interface DropRect {
 }
 
 export function cardFootprint(card: LibraryCard): { width: number; depth: number } {
-  return card.kind === "tv" ? TV_DEFAULT_FOOTPRINT : FURNITURE_DEFAULT_SIZE[card.type];
+  return card.kind === "tv" ? TV_DEFAULT_FOOTPRINT : card.variant ? EXTRA_SIZE[card.variant] : FURNITURE_DEFAULT_SIZE[card.type];
 }
 
 /** The card's piece centred on `centre`, held inside the room's box as a carried piece lands. */

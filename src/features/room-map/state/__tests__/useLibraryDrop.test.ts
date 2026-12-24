@@ -51,6 +51,7 @@ function setup(overrides: Partial<LibraryDropArgs> & { inRoom?: boolean; outline
     roomDropRef: { current: room },
     ghostRef: { current: ghost },
     onAddFurniture: vi.fn<LibraryDropArgs["onAddFurniture"]>(),
+    onAddPieces: vi.fn<LibraryDropArgs["onAddPieces"]>(),
     onAddTv: vi.fn<LibraryDropArgs["onAddTv"]>(),
     onLanded: vi.fn<() => void>(),
     ...overrides,
@@ -89,6 +90,14 @@ describe("useLibraryDrop", () => {
     expect(args.onAddFurniture).toHaveBeenCalledWith("sofa", { x: 2 - sofa.width / 2, y: 1.5 - sofa.depth / 2 });
     expect(args.onLanded).toHaveBeenCalledOnce();
     expect(ghost.show).toHaveBeenLastCalledWith(null);
+  });
+
+  it("puts a computer down at its own size, facing the room", () => {
+    const { drop, args } = setup();
+    expect(drop.land({ kind: "furniture", type: "other", variant: "computer" }, ...planPoint(2, 1.5))).toBe(true);
+    const placed = { type: "other", variant: "computer", x: expect.closeTo(1.89), y: expect.closeTo(1.275), width: 0.22, height: 0.45, rotation: 180 };
+    expect(args.onAddPieces).toHaveBeenCalledWith([placed], true);
+    expect(args.onAddFurniture).not.toHaveBeenCalled();
   });
 
   it("drops nothing over the dock or anything else floating on the stage", () => {

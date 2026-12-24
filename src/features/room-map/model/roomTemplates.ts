@@ -53,7 +53,8 @@ function showroomStructures(): RoomStructure[] {
     { id: "show-beam", kind: "beam", x1: 10, y1: 0, x2: 10, y2: 8, width: 0.25, dropMeters: 0.3 },
     { id: "show-column-square", kind: "column", x: 10.9, y: 4.6, width: 0.4, depth: 0.4 },
     { id: "show-column-round", kind: "column", x: 11.6, y: 6.6, width: 0.36, depth: 0.36, shape: "round" },
-    { id: "show-window-left", kind: "window", x: 0, y: 4.0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 },
+    { id: "show-window-left", kind: "window", x: 0, y: 4.0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains: "open" },
+    { id: "show-picture", kind: "picture", x: 0, y: 5.8, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
     { id: "show-window-back", kind: "window", x: 8.9, y: 8, width: 1.6, sillMeters: 0.8, heightMeters: 1.3 },
     { id: "show-door-back", kind: "door", x: 11.4, y: 8, width: 0.9, heightMeters: 2.05, hinge: "right", swing: "in" },
     { id: "show-door-right", kind: "door", x: 12.5, y: 1.6, width: 0.9, heightMeters: 2.05, hinge: "left", swing: "out" },
@@ -112,6 +113,8 @@ function showroom(): RoomMapConfig {
       s("kitchen", "fridge", 2.7, 7.32, 0.7, 0.68),
       s("kitchen", "island", 5.0, 6.6, 1.8, 0.9),
       s("other", null, 7.2, 7.2, 0.6, 0.6),
+      s("other", "computer", 8.05, 7.3, 0.22, 0.45),
+      s("other", "speaker", 8.45, 7.4, 0.17, 0.2),
     ],
   });
 }

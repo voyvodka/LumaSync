@@ -137,7 +137,8 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const seated = seatBacklight(merged, (s) => keepStripInside(s, room));
       const config = seated ? { ...merged, usbStrips: seated } : merged;
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
-      if (changesNothing(state.config, config)) return state;
+      // It still ends the gesture it does not join, or the drag's next step would join the one before.
+      if (changesNothing(state.config, config)) return merges || !state.gesture ? state : { ...state, gesture: null };
       // A drag given up, back where it began: nothing is left to undo.
       const putBack = base !== undefined && changesNothing(base, config);
       return {

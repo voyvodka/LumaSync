@@ -3,6 +3,7 @@ import {
   ROOM_MAP_BACKGROUND_ERROR,
   type RoomMapBackgroundErrorCode,
 } from "@/shared/contracts/roomMap";
+import { imageLabel } from "../model/imageLabel";
 import { imageLayerObjectId } from "../model/objectId";
 import { copyBackgroundImage } from "../roomMapApi";
 import { pickRoomMapImage } from "../roomMapFilesApi";
@@ -23,12 +24,6 @@ export interface UseRoomMapImageLayersReturn {
   imageErrorCode: RoomMapBackgroundErrorCode | null;
 }
 
-/** Shared by every continuous control over one image-layer field — the inspector's slider and
- *  stepped fields, the canvas wheel — so a run of them is one undo step. */
-export function imageLayerGestureKey(imageId: string, field: string): string {
-  return `image:${imageId}:${field}`;
-}
-
 /** Background image layer import; the inspector patches the rest. */
 export function useRoomMapImageLayers({
   apply,
@@ -44,10 +39,9 @@ export function useRoomMapImageLayers({
       const selected = await pickRoomMapImage();
       if (selected && typeof selected === "string") {
         const destPath = await copyBackgroundImage(selected);
-        const fileName = destPath.split("/").pop() ?? "Image";
-        const label = fileName.replace(/\.[^.]+$/, "");
         const id = crypto.randomUUID();
-        const newLayer = { id, path: destPath, label, offsetX: 0, offsetY: 0, scale: 1 };
+        // The copy's own name is a random id.
+        const newLayer = { id, path: destPath, label: imageLabel(selected), offsetX: 0, offsetY: 0, scale: 1 };
         // The dialog was open for as long as the user liked; read the map as it is now.
         apply((cfg) => ({ imageLayers: [...cfg.imageLayers, newLayer] }));
         select(imageLayerObjectId(id));

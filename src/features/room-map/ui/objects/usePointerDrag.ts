@@ -43,6 +43,8 @@ export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>, { lif
     };
     return {
       start(e: React.PointerEvent, data: T) {
+        // The canvas takes the pointer for a wheel-button pan, so a carry armed here would never hear it end.
+        if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         held.current = { x: e.clientX, y: e.clientY, element: e.currentTarget, data, carried: false };
       },

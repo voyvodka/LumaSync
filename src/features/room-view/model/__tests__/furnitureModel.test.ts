@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { autoVariant, classifyFurniture, toneCss } from "../furnitureModel";
+import { autoVariant, classifyFurniture, drawnTvUnit, placedSurfaceTop, toneCss, topUnderScreen } from "../furnitureModel";
 
 const piece = (
   id: string,
@@ -185,5 +185,72 @@ describe("toneCss", () => {
   it("writes a tone as a six-digit CSS colour", () => {
     expect(toneCss("black")).toMatch(/^#[0-9a-f]{6}$/);
     expect(toneCss("slate")).toBe(`#${(0x55657d).toString(16)}`);
+  });
+});
+
+describe("classifyFurniture — a computer and a speaker stand on what is under them", () => {
+  const extra = (variant: "computer" | "speaker", x: number, y: number, over: Partial<FurniturePlacement> = {}) =>
+    piece("x", "other", x, y, variant === "computer" ? 0.22 : 0.17, variant === "computer" ? 0.45 : 0.2, { variant, ...over });
+  const desk = piece("desk", "table", 1, 0, 1.6, 0.7, { variant: "desk" });
+
+  it("puts a computer on the floor under a desk, and on top where it does not fit or nothing is open below", () => {
+    expect(modelOf(room([desk, extra("computer", 2.2, 0.1)]), "x")).toEqual({ kind: "computer", base: 0, on: null, under: "furniture-desk" });
+    expect(modelOf(room([{ ...desk, topMeters: 0.45 }, extra("computer", 2.2, 0.1)]), "x")).toEqual({ kind: "computer", base: 0.45, on: "furniture-desk", under: null });
+    const dresser = piece("d", "storage", 1, 0, 1, 0.5, { variant: "dresser" });
+    expect(modelOf(room([dresser, extra("computer", 1.4, 0)]), "x")).toEqual({ kind: "computer", base: 0.92, on: "furniture-d", under: null });
+    expect(modelOf(room([desk, extra("computer", 3.5, 2)]), "x")).toEqual({ kind: "computer", base: 0, on: null, under: null });
+  });
+
+  it("puts a speaker on the top under it, at the top's stored height, whichever was added first", () => {
+    expect(modelOf(room([extra("speaker", 1.1, 0.1), desk]), "x")).toEqual({ kind: "speaker", base: 0.755, on: "furniture-desk" });
+    expect(modelOf(room([{ ...desk, topMeters: 1.1 }, extra("speaker", 1.1, 0.1, { topMeters: 0.4 })]), "x")).toEqual({ kind: "speaker", base: 1.1, on: "furniture-desk" });
+    expect(modelOf(room([piece("rug", "rug", 0, 0, 5, 4), extra("speaker", 1.1, 0.1)]), "x")).toEqual({ kind: "speaker", base: 0, on: null });
+  });
+
+  it("puts one on the unit the room draws under a TV that stands over nothing", () => {
+    const tv = { x: 1.8, y: 0.05, width: 1.2, height: 0.08, mountHeightMeters: 1 };
+    expect(modelOf(room([extra("speaker", 1.72, 0.1)], tv), "x")).toEqual({ kind: "speaker", base: 0.46, on: "tv" });
+    expect(modelOf(room([extra("speaker", 0.4, 0.1)], tv), "x")).toEqual({ kind: "speaker", base: 0, on: null });
+  });
+
+  it("leaves the pieces around them, and a lamp's seat, as they were without them", () => {
+    const tv = { x: 1.5, y: 0.2, width: 0.6, height: 0.05 };
+    const bare = classifyFurniture(room([desk], tv));
+    const both = classifyFurniture(room([desk, extra("speaker", 1.1, 0.1), { ...extra("computer", 2.2, 0.1), id: "c" }], tv));
+    expect(both.get("desk")).toEqual(bare.get("desk"));
+    expect(placedSurfaceTop(both.get("x")!, undefined)).toBe(0);
+  });
+
+  it("reads a variant of `other` it does not know as the plain box", () => {
+    expect(modelOf(room([piece("x", "other", 1, 1, 0.5, 0.5, { variant: "printer" as never })]), "x")).toEqual({ kind: "box" });
+  });
+});
+
+describe("topUnderScreen — a unit under the TV, however it is turned", () => {
+  const tv = { x: 2.2, y: 0.05, width: 1.2, height: 0.08, mountHeightMeters: 1 };
+  /** 1.8 m along the TV wall and 0.4 m deep, its middle at (2.5, `middle`): stored that way, or upright and turned. */
+  const across = (middle: number) => piece("u", "storage", 1.6, middle - 0.2, 1.8, 0.4, { variant: "tvUnit" });
+  const turned = (middle: number) => piece("u", "storage", 2.3, middle - 0.9, 0.4, 1.8, { variant: "tvUnit", rotation: 90 });
+  const read = (unit: FurniturePlacement) => {
+    const config = room([unit], tv);
+    const models = classifyFurniture(config);
+    return { top: topUnderScreen(config, models), drawn: drawnTvUnit(config, models) };
+  };
+
+  it.each([
+    ["under it", 0.25, 0.46],
+    ["a hand in front of it", 0.55, 0.46],
+    ["further out", 0.8, 0],
+  ])("finds one %s", (_where, middle, top) => {
+    expect(read(across(middle)).top).toBe(top);
+    expect(read(turned(middle))).toEqual(read(across(middle)));
+  });
+
+  it("draws no second unit in the turned one", () => {
+    expect(read(turned(0.25)).drawn).toBeNull();
+  });
+
+  it("leaves out one that only its stored box puts under the screen", () => {
+    expect(read(piece("u", "storage", 1.2, 0, 1.8, 0.4, { variant: "tvUnit", rotation: 90 })).top).toBe(0);
   });
 });

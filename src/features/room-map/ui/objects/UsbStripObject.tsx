@@ -136,7 +136,7 @@ export const UsbStripObject = memo(function UsbStripObject({
     handle: HandleType,
   ) => {
     if (panMode) return;
-    e.stopPropagation();
+    if (e.button === 0) e.stopPropagation();
     onSelect(placement.stripId);
     if (placement.locked) return;
     drag.start(e, { handle, from: local });

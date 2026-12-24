@@ -5,6 +5,7 @@ import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/fe
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { pickObject } from "../../model/picking";
+import * as accents from "../scene/accents";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
@@ -105,6 +106,41 @@ describe("buildRoomScene — structures", () => {
     // Off the camera's line, a near column stands: cut for being near, it read as a stool.
     room.cutWalls(new Vector3(1, 0, -1).normalize());
     expect(column.scale.y).toBe(standing);
+    disposeScene(room.scene);
+  });
+
+  it("offers a window to a click while its wall stands, and marks it on the wall", () => {
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [{ id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] }, OPTIONS);
+    const from = (x: number) => ({ origin: { x, y: 1.5, z: 0 }, direction: { x: -1, y: 0, z: 0 } });
+    room.cutWalls(new Vector3(1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBe("window-w");
+    expect(room.select("window-w")).toBe(true);
+    const mark = meshes(room.scene).find((mesh) => mesh.geometry.name === "floorBand")!;
+    const box = new Box3().setFromObject(mark);
+    expect(box.max.x - box.min.x).toBeLessThan(0.01);
+    expect(box.min.x).toBeGreaterThan(-2.5);
+    expect(box.max.z - box.min.z).toBeGreaterThan(1.2);
+    room.cutWalls(new Vector3(-1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it("lifts a picture off its wall alone, and hides it with a cut wall", () => {
+    const room = buildRoomScene(
+      { ...DEFAULT_ROOM_MAP, structures: [{ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }, { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1 }] },
+      { ...OPTIONS, accents },
+    );
+    const from = { origin: { x: 0, y: 1.5, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    room.cutWalls(new Vector3(0, 0, 1));
+    expect(pickObject(from, room.pickables)).toBe("picture-p");
+    const lifted = room.lift("picture-p")!;
+    lifted.moveTo(0, 1);
+    const group = room.scene.children[room.scene.children.length - 1]!;
+    const size = new Box3().setFromObject(group).getSize(new Vector3());
+    expect(size.x).toBeCloseTo(0.8);
+    lifted.restore();
+    room.cutWalls(new Vector3(0, 0, -1));
+    expect(pickObject(from, room.pickables)).toBeNull();
     disposeScene(room.scene);
   });
 
@@ -541,6 +577,38 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(alone?.riders).toEqual([]);
     expect(alone?.pivot).toEqual({ x: expect.any(Number), z: expect.any(Number) });
     alone!.restore();
+    disposeScene(room.scene);
+  });
+
+  it("carries what stands on a desk or under it with the desk, but nothing locked", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2, rotation: 180 };
+    const pc = { id: "pc", type: "other" as const, variant: "computer" as const, x: 2.2, y: 0.1, width: 0.22, height: 0.45, rotation: 180 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [desk, speaker, pc], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05 } };
+    const ridersOf = (over: Partial<RoomMapConfig>) => {
+      const room = buildRoomScene({ ...config, ...over }, OPTIONS);
+      const lifted = room.lift(furnitureObjectId("desk"))!;
+      lifted.restore();
+      disposeScene(room.scene);
+      return lifted.riders;
+    };
+    expect(ridersOf({})).toEqual([TV_ANCHOR_OBJECT_ID, "furniture-sp", "furniture-pc"]);
+    expect(ridersOf({ tvAnchor: { ...config.tvAnchor!, locked: true }, furniture: [desk, { ...speaker, locked: true }, pc] })).toEqual(["furniture-pc"]);
+  });
+
+  it("stands a speaker on the desk, its shade and its mark with it", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2 };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, furniture: [desk, speaker] }, OPTIONS);
+    const box = room.pickables.find((p) => p.id === "furniture-sp")!;
+    expect(box.centre.y - box.half[1]).toBeCloseTo(0.755);
+    room.select("furniture-sp");
+    let mark = 0;
+    room.scene.traverse((object) => {
+      if ((object as Mesh).geometry?.name === "floorBand") mark = object.position.y;
+    });
+    expect(mark).toBeGreaterThan(0.755);
+    expect(mark).toBeLessThan(0.77);
     disposeScene(room.scene);
   });
 

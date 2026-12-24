@@ -54,6 +54,23 @@ function arrowEvent(key: string, repeat = false) {
   return { key, shiftKey: false, repeat, preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>;
 }
 
+describe("useRoomMapObjects — a new strip", () => {
+  // It ran from 1 m to 1 m short of the far wall: nothing at all in a room 2 m wide.
+  it.each([
+    [5, 1, 4],
+    [3, 1, 2],
+    [2, 2 / 3, 4 / 3],
+    [1, 1 / 3, 2 / 3],
+  ])("has a length to see and pick in a room %s m wide", (widthMeters, from, to) => {
+    const cfg = { ...DEFAULT_ROOM_MAP, dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters } };
+    const { result, written } = renderObjects(cfg, null);
+    act(() => result.current.handleAddUsb());
+    const strip = written(0).usbStrips![0]!;
+    expect(strip.startX).toBeCloseTo(from, 6);
+    expect(strip.endX).toBeCloseTo(to, 6);
+  });
+});
+
 describe("useRoomMapObjects — what a press just added", () => {
   /** Every value `addedId` had, one per render. */
   function renderAdded(config: RoomMapConfig) {
