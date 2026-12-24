@@ -154,6 +154,11 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
 candidate.
 
+**The `Load report` job uses no Rust cache.** `setup-rust` takes an empty `shared-key` for that. A
+release build shares nothing with CI's debug builds, and gigabytes read once a week would push the
+caches every PR needs out of the repository's 10 GB. What the job measures is in
+[`testing-and-verification.md`](testing-and-verification.md), "The bench".
+
 **Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
 jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
 install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.

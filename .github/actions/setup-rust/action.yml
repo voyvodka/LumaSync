@@ -3,7 +3,7 @@ description: The pinned Rust toolchain, the newest Xcode on macOS and the Rust b
 
 inputs:
   shared-key:
-    description: Which Rust build cache the job reads and writes.
+    description: Which Rust build cache the job reads and writes. Empty for none.
     required: true
 
 runs:
@@ -41,6 +41,7 @@ runs:
         echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
 
     - name: Rust cache
+      if: inputs.shared-key != ''
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: src-tauri
