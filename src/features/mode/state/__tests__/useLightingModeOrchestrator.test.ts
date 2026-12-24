@@ -73,6 +73,7 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    endedTestRun: 0,
     ...overrides,
   };
 }

@@ -128,6 +128,8 @@ export interface LightingModeOrchestrator {
    * makes a mode or output choice.
    */
   hueHeldOutReason: HueLeftOutReason | null;
+  /** The newest test pattern run that has ended; 0 until the first snapshot. */
+  endedTestRun: number;
   /** A boot restore is waiting for the bridge to free its area, or gave up waiting. */
   bootHueRetryNotice: BootHueRetryState | null;
   /** The newest choice's answer, whichever surface made it; `undefined` until the first snapshot. */
@@ -514,6 +516,7 @@ export function useLightingModeOrchestrator({
     stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
+    endedTestRun: snapshot?.endedTestRun ?? 0,
     bootHueRetryNotice,
     lastOutcome: snapshot === null ? undefined : snapshot.lastOutcome,
     handleLightingModeChange,

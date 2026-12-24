@@ -50,6 +50,8 @@ mod boot;
 mod bridge_wait;
 mod gone_output;
 mod lease;
+#[cfg(test)]
+mod park_tests;
 mod transaction;
 mod wled_off;
 
@@ -57,7 +59,7 @@ mod wled_off;
 pub use away_tray::*;
 pub use boot::*;
 use bridge_wait::*;
-use gone_output::*;
+pub(crate) use gone_output::*;
 use lease::*;
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
@@ -250,6 +252,12 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
+    fn with_usb(&self) -> Self {
+        let mut intent = self.clone();
+        intent.targets.insert(OutputTarget::Usb);
+        intent
+    }
+
     /// `usb` is out of the session through no choice of the user's.
     fn miss_usb(&mut self) {
         if self.targets.remove(&OutputTarget::Usb) {
@@ -356,7 +364,7 @@ impl BootRetryPlan {
 
 /// What parking a launch restore's Hue plan came to.
 enum Parked {
-    /// This launch already resumed once.
+    /// This launch already resumed once, or the bridge's answer took the plan as it was parked.
     Spent,
     /// The monitor already has the bridge answering.
     FireNow(BootRetryPlan),
@@ -679,14 +687,24 @@ impl OutputsState {
 
     /// The last local output went: takes `usb` out of the session and a ticket, and hands back the
     /// selection as it was. `None` when nothing follows from it: `usb` is neither selected nor
-    /// driven, or it is all there is and nothing runs, which leaves the selection as Off does.
-    fn admit_drop(&self, running: &LightingRuntimeSnapshot) -> Option<(u64, OutputTargets)> {
+    /// driven, or it is all there is and nothing runs, which leaves the selection as Off does. With
+    /// `hue_to_join` the mode still had Hue coming, and goes on with it.
+    fn admit_drop(
+        &self,
+        running: &LightingRuntimeSnapshot,
+        hue_to_join: bool,
+    ) -> Option<(u64, OutputTargets)> {
         let usb = OutputTarget::Usb;
         let mut intent = locked(&self.intent);
         let runs = running.mode.kind != LightingModeKind::Off;
         let concerned = intent.targets.contains(&usb) || running.active_targets.contains(&usb);
         if !intent.known || !concerned || (!runs && intent.targets.len() == 1) {
             return None;
+        }
+        if hue_to_join {
+            intent.targets.insert(OutputTarget::Hue);
+            // The unplug takes the wait back; a lock that comes before its turn ends must still see one.
+            intent.launching = true;
         }
         let previous = intent.targets.clone();
         intent.miss_usb();
@@ -790,6 +808,11 @@ impl OutputsState {
         }
     }
 
+    /// A launch restore still waits for the area or the bridge.
+    fn hue_waits_to_join(&self) -> bool {
+        self.boot_retry_pending() || self.boot_hue_parked()
+    }
+
     fn pending_retry_is_rejoin(&self) -> bool {
         matches!(
             locked(&self.boot_retry).as_ref().map(|retry| retry.plan),
@@ -808,14 +831,18 @@ impl OutputsState {
         if self.boot_hue_park_spent.load(Ordering::SeqCst) {
             return Parked::Spent;
         }
-        // The monitor already has the bridge answering: an edge will not come.
+        let generation = self.boot_hue_park_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        locked(&self.boot_hue_parked).replace(plan);
+        // The monitor already has the bridge answering: an edge will not come. Asked after the plan is
+        // there: an answer is noted first and takes the plan after, so one of the two sees the other.
         if self.hue_reachable.load(Ordering::SeqCst) {
+            let Some(plan) = locked(&self.boot_hue_parked).take() else {
+                return Parked::Spent;
+            };
             self.boot_hue_park_spent.store(true, Ordering::SeqCst);
             return Parked::FireNow(plan);
         }
         info!("[outputs] boot Hue resume parked until the bridge answers: {plan:?}");
-        let generation = self.boot_hue_park_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        locked(&self.boot_hue_parked).replace(plan);
         Parked::Waiting(generation)
     }
 

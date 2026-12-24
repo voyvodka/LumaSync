@@ -27,6 +27,7 @@ function failedTestResult(error: unknown): LedTestPatternResult {
   return {
     active: false,
     previewOnly: false,
+    runId: null,
     status: {
       code: LED_TEST_STATUS.PATTERN_RUNTIME_ERROR,
       message: parseCommandError(error).message,

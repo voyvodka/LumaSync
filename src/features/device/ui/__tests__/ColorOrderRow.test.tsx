@@ -8,6 +8,7 @@ import {
 } from "@/shared/contracts/preview";
 import type { LedColorOrder } from "@/shared/contracts/device";
 
+import { renderWithShellStores } from "@/test/shellProviders";
 import { ColorOrderRow } from "../StripHardwareRows";
 
 vi.mock("react-i18next", () => ({
@@ -40,11 +41,13 @@ vi.mock("@/features/persistence/shellStore", () => ({
 const STARTED: LedTestPatternResult = {
   active: true,
   previewOnly: false,
+  runId: 1,
   status: { code: LED_TEST_STATUS.PATTERN_STARTED, message: "", details: null },
 };
 const STOPPED: LedTestPatternResult = {
   active: false,
   previewOnly: false,
+  runId: null,
   status: { code: LED_TEST_STATUS.PATTERN_STOPPED, message: "", details: null },
 };
 
@@ -195,12 +198,27 @@ describe("ColorOrderRow identify flow", () => {
     start.mockResolvedValueOnce({
       active: false,
       previewOnly: false,
+      runId: null,
       status: { code: LED_TEST_STATUS.PATTERN_NO_CALIBRATION, message: "", details: null },
     });
     renderControl();
     await beginIdentify();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.noCalibration`);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("says that Rust ended the test while it asks", async () => {
+    const { setLighting } = renderWithShellStores(
+      <ColorOrderRow stripId="strip-1" order="rgb" canIdentify identifyDeps={{ start, stop }} />,
+    );
+    await beginIdentify();
+    const red = await screen.findByRole("button", { name: new RegExp(`${K}.answer.red$`) });
+    await waitFor(() => expect(red).not.toBeDisabled());
+
+    setLighting({ endedTestRun: 1 });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.ended`);
     expect(stop).not.toHaveBeenCalled();
   });
 

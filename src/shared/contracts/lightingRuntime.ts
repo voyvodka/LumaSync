@@ -162,6 +162,9 @@ export interface LightingRuntimeSnapshot {
   bootHueRetry: BootHueRetryState | null;
   /** The answer to the newest choice that ran to an end, from any window or the tray. */
   lastOutcome: LightingOutcome | null;
+  /** Every test pattern run up to and including this one has ended, whatever ended it. `mode` never
+   * shows a test; compare with `LedTestPatternResult.runId`. */
+  endedTestRun: number;
 }
 
 export interface ApplyOutputsOutcome {

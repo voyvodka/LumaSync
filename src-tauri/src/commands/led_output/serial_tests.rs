@@ -630,17 +630,25 @@ fn callers_racing_for_one_port_open_it_once() {
 fn a_port_disconnected_while_opening_is_not_kept() {
     let opens = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&opens);
+    let (entered, opening_began) = std::sync::mpsc::channel();
+    let (let_open, may_open) = std::sync::mpsc::channel::<()>();
+    // Only the first open is held; the later ones find the channel closed.
+    let may_open = std::sync::Mutex::new(may_open);
     let sender = Arc::new(
         super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(150));
+            let _ = entered.send(());
+            let _ = may_open.lock().unwrap().recv();
             Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
         }),
     );
     let slow = Arc::clone(&sender);
     let opening = std::thread::spawn(move || slow.send("COM42", &[1]));
-    std::thread::sleep(Duration::from_millis(40));
+    opening_began
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the port is opening");
     sender.disconnect_session("COM42");
+    drop(let_open);
     let first = opening.join().expect("opening thread");
     assert_eq!(
         first.map_err(|e| e.code),
