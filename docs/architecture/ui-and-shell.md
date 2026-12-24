@@ -569,9 +569,12 @@ Cancel brings it back, key and all — without that it read as unpaired until a 
 waits while Hue runs on the paired bridge, since this page could not stop that stream.
 
 **Devices has no Displays page.** A display is the capture source, not something connected, and
-most machines have one. The captured display is chosen in one place, LED Setup's top bar, where the
-layout is drawn on its shape; a second picker in Devices raised "which one counts?" and showed one
-row on most machines. A strip's Layout row names it in its value ("Built-in · 60 LEDs · 4 edges")
+most machines have one. It is one choice for every light, `selectedDisplayId`, shown where it is
+used: LED Setup's top bar, where the layout is drawn on its shape, and Ambilight's stage on Lights
+(`CapturedScreenRow`), only when there is more than one display. LED Setup alone held it at first, and
+only a strip leads there, so someone with Hue alone could not choose the screen. The compact window
+leaves it to the full one, as it does Ambilight's other fine settings. A picker in Devices stays out:
+it raised "which one counts?" and showed one row on most machines. A strip's Layout row names it in its value ("Built-in · 60 LEDs · 4 edges")
 when there is more than one display to tell apart; with one it would only be noise.
 
 **LED Setup is a strip's layout, not a tab.** The tabs are Lights · Devices · Room · Settings. A

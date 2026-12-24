@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import type { DisplayInfo } from "@/shared/contracts/display";
 import { Popover } from "@/shared/ui/Popover/Popover";
-import { DisplayMenu } from "./DisplayMenu";
+import { DisplayMenu } from "@/shared/ui/DisplayMenu/DisplayMenu";
 import styles from "./SetupTopBar.module.css";
 
 interface SetupTopBarProps {

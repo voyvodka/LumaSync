@@ -24,6 +24,7 @@ import { hasSerialLinkBudget, type RuntimeHealth } from "@/shared/contracts/tele
 import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
+import { CapturedScreenRow } from "./CapturedScreenRow";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
@@ -177,6 +178,7 @@ export function LightsPage({
             mode={normalized}
             disabled={calibrationLocked}
             linkNote={linkNote}
+            screenRow={<CapturedScreenRow />}
             onModeChange={onModeChange}
             lastLit={lastLit}
             // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
