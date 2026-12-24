@@ -362,7 +362,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     backlightInfo: "Otomatik, ekranın ortasına 1 m'den yakın her şeridi arka ışık yapar. Seçtiğin şerit ekranın arkasında tutulur; Yok hiçbir şeridi arka ışık yapmaz.",
     tvMountHeightHint: "Ekran merkezinin yerden yüksekliği. Boş bırakılırsa oda yüksekliğinin %40'ı ({{metres}} m) kullanılır.",
     tvMountHeightAboveCeiling: "Tavanın üstünde. Bu değer oda yüksekliğine inene kadar odaya duyarlı örnekleme kapalı kalır.",
-    usbHint: "LED sayısı bir sonraki eşleşmede şeride iletilir. Yerleştirmek için uçlarını planda sürükle.",
+    usbHint: "Yalnızca çizim: şeridin LED'leri LED kurulumunda ayarlanır. Yerleştirmek için uçlarını planda sürükle.",
     usbLedCountLabel: "LED",
     usbConnectedFallback: "Bağlı",
     usbConnectionDisconnected: "Bağlı değil",

@@ -51,7 +51,7 @@ function issueBody(appVersion: string, os: OsName | null): string {
     "",
     "## Logs and Evidence",
     "",
-    "<!-- Settings → Help → Open log folder. Attach the log file if you can. -->",
+    "<!-- Settings → Help → Log folder → Open folder. Read the log before you attach it: it can name your devices and their addresses. -->",
     "",
   ].join("\n");
 }

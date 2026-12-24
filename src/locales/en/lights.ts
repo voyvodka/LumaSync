@@ -173,7 +173,7 @@ export default {
   signal: {
     linkBudget: {
       constrained: "USB link limit — at 115,200 baud this strip carries about {{fps}} fps.",
-      hint: "Shorten the strip, split it across two controllers, or output over WLED for a smoother effect.",
+      hint: "Shorten the strip, or output over WLED for a smoother effect.",
     },
     profile: {
       brightness: "Brightness",
@@ -228,8 +228,8 @@ export default {
     },
     chipType: {
       sk6812AdalightWarning: "SK6812 RGBW is not supported with the Adalight profile. Falling back to WS2812B encoding.",
-      firmwareExpectsRgb: "The connected controller expects 3 bytes per LED. Pick WS2812B, or flash an RGBW build.",
-      firmwareExpectsRgbw: "The connected controller expects 4 bytes per LED. Pick SK6812 RGBW, or flash an RGB build.",
+      firmwareExpectsRgb: "The connected controller expects 3 bytes per LED. Pick WS2812B.",
+      firmwareExpectsRgbw: "The connected controller expects 4 bytes per LED. Pick SK6812 RGBW.",
     },
     colorOrder: {
       currentAria: "Current colour order: {{order}}",

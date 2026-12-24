@@ -150,7 +150,7 @@ export default {
       },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protocol version mismatch",
-        hint: "The firmware reported a version this app does not know. LumaSync keeps sending v1 frames; update the firmware or the app.",
+        hint: "The firmware reported a version this app does not know. LumaSync keeps sending v1 frames; if the strip stays dark, look for a newer LumaSync.",
       },
       SERIAL_HEALTH_FIRMWARE_MISMATCH: {
         label: "Firmware profile mismatch",

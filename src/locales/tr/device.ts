@@ -152,7 +152,7 @@ const device: Catalogue<typeof enDevice> = {
       },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protokol sürümü uyumsuz",
-        hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; bellenimi veya uygulamayı güncelle.",
+        hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; şerit karanlık kalırsa LumaSync'in yeni bir sürümüne bak.",
       },
       SERIAL_HEALTH_FIRMWARE_MISMATCH: {
         label: "Bellenim profili uyumsuz",
