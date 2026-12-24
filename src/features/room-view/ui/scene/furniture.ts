@@ -19,6 +19,8 @@ import {
   tvUnitBay,
   wardrobeDoors,
 } from "../../model/furnitureModel";
+import { KIT, shade } from "./accentKit";
+import type * as Accents from "./accents";
 import { PALETTE } from "./palette";
 import type { FinishKind } from "./finishes";
 import { ball, bar, block, cushion, hashString, leaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
@@ -35,10 +37,6 @@ interface Finish {
   toned: boolean;
 }
 
-function shade(hex: number, factor: number): number {
-  return new Color(hex).multiplyScalar(factor).getHex();
-}
-
 function fabricOf(base: number): Pick<Finish, "fabric" | "fabricDeep" | "cushion"> {
   return { fabric: base, fabricDeep: shade(base, 0.84), cushion: Math.min(0xffffff, new Color(base).lerp(new Color(0xffffff), 0.1).getHex()) };
 }
@@ -53,14 +51,18 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 
 /** The piece as parts in its own frame: x across its width, z across its depth, origin at the
  *  footprint's centre on the floor. Unrotated, a seat faces the TV wall (−z), as the room
- *  templates place it; a bed's head and a cabinet's back are at +z. */
-export function furnitureParts(item: FurniturePlacement, model: FurnitureModel): Part[] {
+ *  templates place it; a bed's head and a cabinet's back are at +z. One that stands on another piece is
+ *  built from there up, and without `accents` as a plain block. */
+export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, accents?: typeof Accents): Part[] {
   const w = Math.max(item.width, 0.1);
   const d = Math.max(item.height, 0.1);
   const rand = seeded(hashString(item.id));
   const f = finishFor(item, model);
   const top = resolveFurnitureTop(item);
-  const parts = build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
+  const parts =
+    model.kind === "computer" || model.kind === "speaker"
+      ? (accents?.[model.kind](KIT, w, d, f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
+      : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds take it as a dimension instead.
   if (top !== undefined && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
@@ -121,7 +123,7 @@ function tagFinishes(parts: Part[], f: Finish) {
   }
 }
 
-function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
+function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "computer" | "speaker" }>, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
   switch (model.kind) {
     case "upholstered":
       return model.corner !== null && cornerFits(w, d)

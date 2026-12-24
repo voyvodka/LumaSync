@@ -99,9 +99,9 @@ const ImageLayerView = memo(function ImageLayerView({
   // --- Drag handlers ---
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if (panMode) return;
-    e.stopPropagation();
+    if (e.button === 0) e.stopPropagation();
     onSelect?.(layer.id);
-    if (!canDrag) return;
+    if (!canDrag || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, ox: localOx, oy: localOy };
     movedRef.current = false;
@@ -127,7 +127,7 @@ const ImageLayerView = memo(function ImageLayerView({
 
   // --- Resize handlers ---
   const handleResizePointerDown = useCallback((corner: ResizeCorner, e: React.PointerEvent) => {
-    if (panMode || !canDrag) return;
+    if (panMode || !canDrag || e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     resizeRef.current = {

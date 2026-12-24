@@ -7,36 +7,28 @@ import { BACKLIGHT_REACH_M, backlightBinding } from "@/features/room-map/model/b
 import {
   type FurniturePlacement,
   type RoomMapConfig,
-  resolveFurnitureTop,
   resolveScreenAspect,
-  resolveScreenKind,
-  screenHeightPerWidth,
   SCREEN_KINDS,
   stripCentre,
   stripPoints,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { type FurnitureModel, monitorOnDesk, placedSurfaceTop, screenBend } from "../../model/furnitureModel";
-import { roomToScene, type ScenePoint, tvMountHeight } from "../../model/roomSpace";
+import { type FurnitureModel, screenBend } from "../../model/furnitureModel";
 import { paletteColour } from "../../model/roomMood";
+import { roomToScene, type ScenePoint } from "../../model/roomSpace";
+import { screenHold } from "../../model/screenHold";
+import { KIT } from "./accentKit";
+import type * as Accents from "./accents";
 import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
 
-/** A screen this close to the TV wall hangs on it; further out it stands in the room. */
-const WALL_REACH = 0.4;
-const TV_UNIT_HEIGHT = 0.46;
-const TV_UNIT_DEPTH = 0.42;
-/** A monitor's panel stands this far in from its desk's back. */
-const MONITOR_SETBACK = 0.14;
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
 const SCREEN_PICTURE = 0.85;
 /** Past this from the wall, a strip behind the screen lights no wall that could be told from the room's light. */
 const SPILL_WALL_MAX = 1.6;
-/** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
-const FEET_MAX = 0.12;
 
 export interface ScreenLayout {
   centre: ScenePoint;
@@ -53,8 +45,8 @@ export interface ScreenBuild {
   /** The panel's face, drawn unlit so it reads as a screen, not a slab. */
   panel: Mesh<BufferGeometry, MeshBasicMaterial>;
   /** The light it throws: the strip's on the wall, held to the wall's `width` and `top`, and the
-   *  picture's own on what the screen stands on. */
-  spill(wall: { width: number; top: number }): Mesh<BufferGeometry, MeshBasicMaterial>;
+   *  picture's own on what the screen stands on. With `hung`, what hangs on the wall stands before it. */
+  spill(wall: { width: number; top: number; hung?: boolean }): Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>;
   /** Shows the running mode in the lamps' colours, and the dark glass while none runs. `film` is how
    *  far the picture is a film's, which Ambilight takes the lights from, 0 to 1; `room` is the light
    *  the glass has to reflect. */
@@ -154,33 +146,14 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
 /** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
 const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
 
-export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): ScreenBuild | null {
+export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, accents?: typeof Accents): ScreenBuild | null {
   const tv = config.tvAnchor;
-  if (!tv) return null;
-  const dims = config.dimensions;
-  const width = tv.width;
-  const height = width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect));
-  const onDesk = monitorOnDesk(config, models);
-  // The user's pick wins; absent, a desk under the screen makes it a monitor.
-  const kind = resolveScreenKind(tv.screenKind) ?? (onDesk ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV);
+  const hold = screenHold(config, models, !accents);
+  if (!tv || !hold) return null;
+  const { kind, width, height, mount, unit, support, gap, toWall, by } = hold;
   const monitor = kind === SCREEN_KINDS.MONITOR;
-  let mount = tvMountHeight(tv, dims);
-  let planY = tv.y + tv.height / 2;
-  if (onDesk) {
-    const { desk, resting, lowest } = onDesk;
-    // The room's 40% default sank a wide monitor into the desk and floated a small one on a pole:
-    // with no height of its own it stands on the desk, and a set height never goes through the top.
-    mount = tv.mountHeightMeters == null ? resting : Math.max(mount, lowest);
-    // On the top, near its back, where a desk's monitor stands; a turned desk keeps the plan's spot.
-    if ((desk.rotation ?? 0) % 180 === 0 && desk.height > MONITOR_SETBACK * 2) {
-      planY = Math.min(Math.max(planY, desk.y + MONITOR_SETBACK), desk.y + desk.height - MONITOR_SETBACK);
-    }
-  }
-  const centre = roomToScene(tv.x + tv.width / 2, planY, mount, dims);
+  const centre = roomToScene(hold.x, hold.y, mount, config.dimensions);
   const bottom = mount - height / 2;
-  const wallZ = -dims.depthMeters / 2;
-  const toWall = centre.z - wallZ;
-  const onWall = toWall <= WALL_REACH;
   const footprints: ScreenBuild["footprints"] = [];
   const parts: Part[] = [];
   const put = (list: readonly Part[], z = centre.z) => {
@@ -189,29 +162,16 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       parts.push(part);
     }
   };
-
-  // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
-  const sx = tv.x + tv.width / 2;
-  const sy = tv.y + tv.height / 2;
-  const under = config.furniture.reduce((top, f) => {
-    const model = models.get(f.id);
-    if (!model || sx < f.x || sx > f.x + f.width || sy < f.y - 0.3 || sy > f.y + f.height) return top;
-    return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
-  }, 0);
-  let support = onDesk?.top ?? under;
   let supportDepth = 0.32;
-  if (!monitor && under === 0 && bottom >= TV_UNIT_HEIGHT + 0.02) {
-    const unitW = Math.min(Math.max(width * 1.15, 0.9), dims.widthMeters - 0.1);
-    const unitZ = onWall ? wallZ + TV_UNIT_DEPTH / 2 + 0.02 : centre.z + TV_UNIT_DEPTH / 2 - 0.16;
+  if (unit) {
+    const unitZ = centre.z - hold.y + unit.y + unit.depth / 2;
     // The unit the room's furniture has, turned to face the room.
-    const unit = furnitureParts({ id: "tv-unit", type: "storage", x: 0, y: 0, width: unitW, height: TV_UNIT_DEPTH } satisfies FurniturePlacement, { kind: "tvUnit" });
-    for (const part of unit) part.geometry.rotateY(Math.PI);
-    put(unit, unitZ);
-    support = TV_UNIT_HEIGHT;
-    supportDepth = unitZ + TV_UNIT_DEPTH / 2 - centre.z;
-    footprints.push({ x: centre.x, z: unitZ, hw: unitW / 2, hd: TV_UNIT_DEPTH / 2, shade: 0.4 });
+    const built = furnitureParts({ id: "tv-unit", type: "storage", x: 0, y: 0, width: unit.width, height: unit.depth } satisfies FurniturePlacement, { kind: "tvUnit" });
+    for (const part of built) part.geometry.rotateY(Math.PI);
+    put(built, unitZ);
+    supportDepth = unit.y + unit.depth - hold.y;
+    footprints.push({ x: centre.x, z: unitZ, hw: unit.width / 2, hd: unit.depth / 2, shade: 0.4 });
   }
-  const gap = bottom - support;
 
   // A thin panel in a frame a few millimetres proud of its glass, its electronics in a case behind.
   const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width);
@@ -241,14 +201,14 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   // The standby light in the chin: red on a TV, white on a monitor.
   put([block(0.012, 0.0025, 0.003, monitor ? width / 2 - 0.035 : 0, bottom + chin * 0.35, depth / 2 + bend(monitor ? width / 2 - 0.035 : 0, curve), monitor ? 0xd8dde6 : 0xb3362c, 0)]);
 
-  // Hung lower than the top of what is under it, the screen has nothing to stand on: feet or a stand
-  // came out of the glass.
-  const sunk = gap < -0.005;
-  if (onWall && (sunk || gap > (monitor ? 0.35 : FEET_MAX))) {
+  const styled = accents?.screenStyle(KIT, hold, rear, curve);
+  if (styled) put(styled.parts);
+  if (by === "plate" && support === 0) footprints.push({ x: centre.x, z: centre.z + 0.03, hw: Math.min(0.23, width * 0.21), hd: 0.12, shade: 0.3 });
+  if (by === "wall") {
     // A plate on the wall and an arm from it to the case, however far off the screen was set.
     const reach = toWall + rear;
     put([block(0.3, 0.2, 0.014, 0, mount - 0.1, -toWall + 0.007, PALETTE.metal, 0.004), block(reach > 0.12 ? 0.07 : 0.2, 0.09, Math.max(reach, 0.01), 0, mount - 0.045, rear - reach / 2 + 0.004, PALETTE.metal, 0.004)]);
-  } else if (!sunk && (monitor || gap > 0.3)) {
+  } else if (by === "column") {
     // One stand in the middle: a column up the back to a hinge, on a plate or, under a wide one, a splayed foot.
     const columnZ = rear - 0.022;
     const metal = monitor ? PALETTE.steel : PALETTE.metal;
@@ -272,7 +232,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       put([block(0.026, 0.034, 0.0195, 0, support + 0.045, columnZ, PALETTE.bezel, 0.008)]);
     }
     if (support === 0) footprints.push({ x: centre.x, z: centre.z + columnZ + 0.06, hw: plate / 2, hd: 0.12, shade: 0.3 });
-  } else if (!sunk) {
+  } else if (by === "feet") {
     // Two wide feet, each a bent blade from under the panel to in front of it and behind.
     const behind = Math.min(0.1, toWall - 0.012);
     for (const side of [-1, 1]) {
@@ -329,6 +289,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   };
 
   const lit = stripsBehind(config);
+  const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
     lit.length > 0 && toWall <= SPILL_WALL_MAX
       ? {
@@ -342,6 +303,9 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       : null;
   if (backlight) strip.set(backlight.from, backlight.to, backlight.gap, 1);
 
+  // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
+  const rail = styled?.rail ?? 0;
+  const pastRail = (v: number, half: number) => (Math.abs(v) > half ? v - Math.sign(v) * Math.min(rail, Math.abs(v) - half) : v);
   const spill: ScreenBuild["spill"] = (wall) => {
     /** A sheet `x0`…`x1` across and `y0`…`y1` in the picture's own metres, laid on the wall or the desk. */
     const sheet = (x0: number, x1: number, y0: number, y1: number, fade: number, onWallNow: boolean, place: (y: number) => readonly [number, number]) => {
@@ -354,7 +318,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         const y = y0 + (y1 - y0) * uv.getY(i);
         const [up, out] = place(y);
         position.setXYZ(i, centre.x + x, up, out);
-        uv.setXY(i, x / glassW + 0.5, y / glassH + 0.5);
+        uv.setXY(i, pastRail(x, glassW / 2) / glassW + 0.5, pastRail(y, glassH / 2) / glassH + 0.5);
         colour[i * 4] = fade;
         colour[i * 4 + 3] = onWallNow ? 1 : 0;
       }
@@ -379,13 +343,23 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         ),
       );
     }
-    const mesh = new Mesh(joined(sheets), pictureMaterial(uniforms, true));
+    const own = sheets[0]!.index!.count;
+    const material = pictureMaterial(uniforms, true);
+    const mesh = new Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>(joined(sheets), material);
+    if (wall.hung && backlight) {
+      // Drawn as if centimetres nearer, the wall's sheet washed over a picture's frame. It clears the wall as it is.
+      const onWall = pictureMaterial(uniforms, true);
+      onWall.polygonOffset = false;
+      mesh.material = [material, onWall];
+      mesh.geometry.addGroup(0, own, 0);
+      mesh.geometry.addGroup(own, mesh.geometry.index!.count - own, 1);
+    }
     // Drawn black in the glow pass, level with a strip on the same wall, it cut that strip's halo.
     mesh.userData[OVERLAY] = true;
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: onDesk?.desk.id ?? null };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null };
 }
 
 /** A strip with no mode running keeps this white on the wall. */

@@ -1,12 +1,13 @@
 /** Blink in Edit, on the editor's real state path: the same command View asks, offered as View offers it. */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { useRoomMapHueChannels as realHueChannels } from "../../state/useRoomMapHueChannels";
-import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
+import { fetchHueCards } from "../dock/DockCard";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
@@ -52,10 +53,17 @@ const openOnLight = async () => {
   return screen.getByTestId("dock-blink");
 };
 
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
+
 beforeEach(() => {
   identify.call = vi.fn<HueIdentify["identify"]>();
   identify.failure = null;
 });
+
+beforeAll(async () => void (await fetchHueCards()));
 
 describe("RoomMapEditor — Blink", () => {
   it("blinks the picked light's own bulbs", async () => {

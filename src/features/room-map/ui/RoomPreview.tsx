@@ -1,4 +1,5 @@
 import { classifyFurniture, furnitureColours, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { screenHold } from "@/features/room-view/model/screenHold";
 import { resolveScreenAspect, type RoomMapConfig, stripPoints } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 
@@ -45,7 +46,7 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
       ))}
       {tv && (
         <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
-          <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} />
+          <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={screenHold(config, models)} middle={tv.y + tv.height / 2} />
         </svg>
       )}
     </svg>

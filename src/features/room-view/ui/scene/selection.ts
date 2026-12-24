@@ -192,16 +192,20 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
       } else {
         halo.visible = false;
         haloThrough.visible = false;
-        if (item.kind === "tv") {
+        if (item.kind === "tv" || item.kind === "window" || item.kind === "picture") {
           // The screen is marked where it hangs: a frame standing just in front of the panel.
           floor = new Mesh(floorBand(hx * 2, hy * 2), material);
-          floor.position.set(item.centre.x, item.centre.y, item.centre.z + hz + 0.01);
+          const out = hz + 0.01;
+          floor.rotation.y = -item.angle;
+          floor.position.set(item.centre.x - Math.sin(item.angle) * out, item.centre.y, item.centre.z + Math.cos(item.angle) * out);
         } else {
           floor = new Mesh(floorBand(hx * 2, hz * 2), material);
           floor.rotation.set(-Math.PI / 2, -item.angle, 0, "YXZ");
           const top = item.centre.y + hy;
           const reach = Math.hypot(hx, hz) + MARGIN;
-          liftAt = top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
+          const foot = item.centre.y - hy;
+          // One that stands on another piece is marked on that piece's top.
+          liftAt = foot > FLOOR_LIFT ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
           floor.position.set(item.centre.x, liftAt(group.position.x, group.position.z), item.centre.z);
         }
       }

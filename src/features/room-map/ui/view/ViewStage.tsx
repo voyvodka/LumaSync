@@ -91,8 +91,10 @@ export function ViewStage({
 
   // View looks and picks lights; pieces are moved in Edit, so a click on one keeps the light.
   const handlePick = useCallback(
-    (objectId: string | null) => {
-      const ref = objectId ? parseObjectId(objectId) : null;
+    (hit: string | null) => {
+      const ref = hit ? parseObjectId(hit) : null;
+      // A window and a picture are part of the wall here: a press on one is a press on nothing.
+      const objectId = ref?.kind === "window" || ref?.kind === "picture" ? null : hit;
       const decor = ref?.kind === "decor" && lights.some((light) => light.id === objectId);
       if (objectId && ref && (ref.kind === "hue" || decor || ref.kind === "tv" || ref.kind === "usb")) selectLight(objectId);
       else if (objectId === null && (viewSelectedId !== null || selectedId !== null)) select(null);

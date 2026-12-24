@@ -4,6 +4,7 @@ import type enRoomMap from "@/locales/en/roomMap";
 const roomMap: Catalogue<typeof enRoomMap> = {
   loading: "Oda haritası yükleniyor…",
   loadError: "Oda haritası okunamadı. Hiçbir şey değişmedi.",
+  partUnloaded: "Bu bölüm açılamadı. Odan olduğu gibi duruyor.",
   toolbar: {
     undo: "Geri Al",
     redo: "Yinele",
@@ -202,6 +203,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       counter: "Tezgâh",
       island: "Ada",
       fridge: "Buzdolabı",
+      computer: "PC kasası",
+      speaker: "Hoparlör",
     },
     piece: {
       straightSofa: "Düz kanepe",
@@ -331,6 +334,18 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       cyan: "Camgöbeği",
     },
   },
+  wallItem: {
+    window: "Pencere",
+    picture: "Tablo",
+    pictureTall: "Boy",
+    pictureHeightHint: "Tablonun ortasının yerden yüksekliği.",
+    curtains: "Perde",
+    curtain: {
+      none: "Yok",
+      open: "Açık",
+      closed: "Kapalı",
+    },
+  },
   objectPanel: {
     empty: "Henüz nesne eklenmedi.",
     tvLabel: "TV",
@@ -380,6 +395,20 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     screenKind: {
       tv: "TV",
       monitor: "Monitör",
+    },
+    screenStyleLabel: "Stil",
+    screenStyle: {
+      feet: "İki ayak",
+      plate: "Metal tabla",
+      frame: "Ahşap çerçeve",
+      column: "Kolon",
+      disc: "Yuvarlak ayak",
+      arm: "Masa kolu",
+    },
+    screenStyleUnseen: {
+      desk: "Bu stil, monitörün altında bir masa varken görünür.",
+      raise: "Ekran, altındaki yüzeyden aşağıda kalıyor. Bu stili görmek için yükselt.",
+      lower: "Ekran, altındaki yüzeyden çok yukarıda. Bu stili görmek için alçalt.",
     },
     furnitureNameLabel: "Ad",
     furnitureTypeLabel: "Tür",

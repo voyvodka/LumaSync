@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import { classifyFurniture, DESK_TOP } from "../../../model/furnitureModel";
+import * as accents from "../accents";
 import { buildScreen } from "../screen";
 
 const dims = { widthMeters: 4, depthMeters: 4, heightMeters: 2.7 };
@@ -187,5 +188,103 @@ describe("buildScreen — the backlight", () => {
   it("lights no wall from a screen standing far out in the room", () => {
     const far = { ...tv, y: 2.4 };
     expect(backlit(far, [{ ...behind, startY: 2.5, endY: 2.5 }])).toBe(false);
+  });
+});
+
+describe("buildScreen — how far off the wall", () => {
+  // The showroom's TV: 16 cm out in an 8 m room, which puts its bracket right on the width it changes at.
+  it("measures it as the scene does, so a screen on a limit keeps the bracket it had", () => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 12.5, depthMeters: 8, heightMeters: 2.7 }, tvAnchor: { x: 3.6, y: 0.12, width: 1.4, height: 0.08 }, furniture: [], usbStrips: [] };
+    const { parts, layout } = buildScreen(config, classifyFurniture(config))!;
+    const arm = parts
+      .map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute))
+      .find((box) => Math.abs(box.max.y - box.min.y - 0.09) < 1e-4 && box.min.y < layout.centre.y && box.max.y > layout.centre.y)!;
+    expect(arm.max.x - arm.min.x).toBeCloseTo(0.07);
+  });
+});
+
+describe("buildScreen — its style", () => {
+  const unit = { id: "unit", type: "storage" as const, variant: "tvUnit" as const, x: 0.9, y: 0, width: 2, height: 0.45, rotation: 180 };
+  const strip = { stripId: "s", startX: 1.4, startY: 0.05, endX: 2.6, endY: 0.05, ledCount: 60 };
+  const build = (tvAnchor: Partial<TvAnchorPlacement>, furniture: RoomMapConfig["furniture"] = [unit], models?: typeof accents) => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: { x: 1.3, y: 0.06, width: 1.4, height: 0.08, ...tvAnchor }, furniture, usbStrips: [strip] };
+    return buildScreen(config, classifyFurniture(config), models)!;
+  };
+  const boxes = (built: ReturnType<typeof build>) => built.parts.map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+  const verts = (built: ReturnType<typeof build>) => built.parts.map((part) => part.geometry.getAttribute("position").count);
+  const onDesk = { x: 1.45, width: 0.7, height: 0.05, screenKind: "monitor" as const };
+
+  it("draws a screen that names none the same with the styles' models at hand", () => {
+    for (const [tv, on] of [[{}, [unit]], [{ mountHeightMeters: 0.9 }, [unit]], [onDesk, [desk]], [{ ...onDesk, screenAspect: "21:9" as const }, [desk]]] as const) {
+      expect(verts(build(tv, [...on], accents))).toEqual(verts(build(tv, [...on])));
+    }
+  });
+
+  it("draws the kind's own while the styles' models are missing", () => {
+    expect(verts(build({ screenStyle: "frame" }))).toEqual(verts(build({})));
+  });
+
+  it("keeps the glass its size and place, whatever holds it", () => {
+    const glass = (tv: Partial<TvAnchorPlacement>, on: RoomMapConfig["furniture"]) => {
+      const { panel, layout } = build(tv, on, accents);
+      return [new Box3().setFromBufferAttribute(panel.geometry.getAttribute("position") as BufferAttribute), layout.centre];
+    };
+    for (const screenStyle of ["plate", "frame"] as const) expect(glass({ screenStyle }, [unit])).toEqual(glass({}, [unit]));
+    for (const screenStyle of ["disc", "arm"] as const) expect(glass({ ...onDesk, screenStyle }, [desk])).toEqual(glass(onDesk, [desk]));
+  });
+
+  it("frames a TV round its panel, clear of the wall and of the unit under it", () => {
+    for (const [y, mountHeightMeters] of [[0, 1.2], [0.06, 0.87], [0.06, 1.5]] as const) {
+      const built = build({ y, mountHeightMeters, screenStyle: "frame" }, [unit], accents);
+      const frame = built.parts.filter((part) => part.finish === "wood");
+      expect(frame).toHaveLength(4);
+      const round = new Box3();
+      for (const part of frame) round.union(new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+      expect(round.max.x - round.min.x).toBeCloseTo(1.4 + 2 * 0.034);
+      expect(round.min.y).toBeGreaterThan(0.46);
+      expect(round.min.z + dims.depthMeters / 2).toBeGreaterThan(0.0119);
+    }
+  });
+
+  it("measures the light on the wall from a frame's outer edge", () => {
+    const uv = (screenStyle?: "frame") => build({ screenStyle }, [unit], accents).spill({ width: 4, top: 2.2 }).geometry.getAttribute("uv");
+    const [framed, bare] = [uv("frame"), uv()];
+    const past = (at: typeof framed, i: number) => Math.max(Math.abs(at.getX(i) - 0.5), Math.abs(at.getY(i) - 0.5));
+    for (let i = 0; i < bare.count; i++) {
+      if (past(bare, i) > 0.6) expect(past(framed, i)).toBeLessThan(past(bare, i));
+      else expect(past(framed, i)).toBeLessThanOrEqual(past(bare, i) + 1e-6);
+    }
+  });
+
+  // Drawn as if centimetres nearer than it is, the wall's light washed over a picture beside the screen.
+  it("lets the light on the wall fall behind what hangs there, and is as it was where nothing does", () => {
+    const built = build({}, [unit], accents);
+    expect(built.spill({ width: 4, top: 2.2 }).material).toMatchObject({ polygonOffset: true });
+    const { material, geometry } = built.spill({ width: 4, top: 2.2, hung: true });
+    expect(material).toMatchObject([{ polygonOffset: true }, { polygonOffset: false }]);
+    expect(geometry.groups.map((group) => group.materialIndex)).toEqual([0, 1]);
+    expect(geometry.groups[1]!.start + geometry.groups[1]!.count).toBe(geometry.index!.count);
+  });
+
+  it("stands a plate, a disc and an arm on the top under them, and none through it but the arm's jaw", () => {
+    const styles = [[{ screenStyle: "plate", mountHeightMeters: 0.95 }, unit, 0.46], [{ ...onDesk, screenStyle: "disc" }, desk, DESK_TOP], [{ ...onDesk, screenStyle: "arm" }, desk, DESK_TOP]] as const;
+    for (const [tv, on, top] of styles) {
+      expect(verts(build(tv, [on], accents)), tv.screenStyle).not.toEqual(verts(build({ ...tv, screenStyle: undefined }, [on], accents)));
+      const built = boxes(build(tv, [on], accents));
+      const lowest = Math.min(...built.map((box) => box.min.y));
+      if (tv.screenStyle === "arm") expect(lowest).toBeGreaterThan(top - 0.09);
+      else expect(lowest).toBeCloseTo(top, 3);
+      // On the top, not over its edges.
+      const foot = built.filter((box) => box.min.y < top + 0.004 && box.min.y > top - 0.004);
+      for (const box of foot) {
+        expect(box.min.z + dims.depthMeters / 2).toBeGreaterThanOrEqual(on.y - 1e-6);
+        expect(box.max.z + dims.depthMeters / 2).toBeLessThanOrEqual(on.y + on.height);
+      }
+    }
+  });
+
+  it("puts no part of an arm behind the wall its desk stands against", () => {
+    const built = boxes(build({ ...onDesk, screenStyle: "arm" }, [desk], accents));
+    for (const box of built) expect(box.min.z + dims.depthMeters / 2).toBeGreaterThanOrEqual(-1e-6);
   });
 });

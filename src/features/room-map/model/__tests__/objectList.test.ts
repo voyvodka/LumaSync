@@ -25,7 +25,7 @@ describe("buildObjectList", () => {
     expect(buildObjectList(configWith({}), t)).toEqual([]);
   });
 
-  it("orders rows images → tv → furniture → usb → house lights → hue", () => {
+  it("orders rows images → tv → furniture → usb → house lights → windows → hue", () => {
     const rows = buildObjectList(
       configWith({
         imageLayers: [{ id: "i1", path: "/tmp/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }],
@@ -33,12 +33,20 @@ describe("buildObjectList", () => {
         furniture: [{ id: "f1", type: "sofa", x: 0, y: 0, width: 1, height: 1 }],
         usbStrips: [{ stripId: "s1", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 60 }],
         hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }],
-        structures: [{ id: "l1", kind: "light", x: 1, y: 1, fixture: "spot" }],
+        structures: [
+          { id: "l1", kind: "light", x: 1, y: 1, fixture: "spot" },
+          { id: "w1", kind: "window", x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+          { id: "w2", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+        ],
       }),
       t,
     );
 
-    expect(rows.map((r) => r.type)).toEqual(["image", "tv", "furniture", "usb", "decor", "hue"]);
+    expect(rows.map((r) => r.type)).toEqual(["image", "tv", "furniture", "usb", "decor", "window", "window", "hue"]);
+    expect(rows.filter((r) => r.type === "window").map((r) => [r.id, r.label])).toEqual([
+      ["window-w1", "roomMap:wallItem.window"],
+      ["window-w2", "roomMap:wallItem.window 2"],
+    ]);
     expect(rows.find((r) => r.type === "decor")?.id).toBe("decor-l1");
   });
 

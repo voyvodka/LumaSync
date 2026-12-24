@@ -1,21 +1,26 @@
-import { type RoomMapConfig, resolveRoomFootprint, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_DIMENSIONS, type RoomMapConfig, resolveRoomFootprint, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { cubeZones } from "./zoneCube";
 
+const SIDES = ["widthMeters", "depthMeters", "heightMeters"] as const;
+
 /**
- * Whether the room map opens on the template picker: nothing the user placed is
- * on the map. A strip linked to a port does not count — connecting a
+ * Whether the room map opens on the template picker: nothing the user placed or
+ * set would be lost to a template. A strip linked to a port does not count — connecting a
  * controller on Devices → USB writes one, and that must not take the templates
  * away from a first-time USB user. Hue channels do not count either: the
  * bridge sync seeds them a moment after the map opens, so counting them took
- * the picker away under a first-time Hue user's pointer. A template keeps both.
+ * the picker away under a first-time Hue user's pointer. A template keeps both,
+ * and the Hue zones and the room's finish.
  * A strip drawn without a port does count.
  */
 export function isRoomMapEmpty(config: RoomMapConfig): boolean {
   return (
     // A room drawn into an L is a choice already made, even with nothing in it yet.
     resolveRoomFootprint(config).length === 4 &&
+    SIDES.every((side) => config.dimensions[side] === DEFAULT_ROOM_DIMENSIONS[side]) &&
+    config.imageLayers.length === 0 &&
     !config.tvAnchor &&
     config.furniture.length === 0 &&
     !(Array.isArray(config.structures) && config.structures.length > 0) &&

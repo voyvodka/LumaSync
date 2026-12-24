@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -7,7 +7,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import type { RoomFailure } from "../RoomMapEditor";
-import { __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
+import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -76,6 +76,7 @@ vi.mock("../TemplateSelector", () => ({
   TemplateSelector: ({ onSelect }: { onSelect: (config: RoomMapConfig) => void }) => (
     <div data-testid="templates">
       <button type="button" data-testid="template-pick" onClick={() => onSelect({ ...DEFAULT_ROOM_MAP, furniture: [{ id: "f", type: "bed", x: 0, y: 0, width: 1.6, height: 2 }] })} />
+      <button type="button" data-testid="template-blank" onClick={() => onSelect(DEFAULT_ROOM_MAP)} />
     </div>
   ),
 }));
@@ -93,6 +94,11 @@ async function renderSurface() {
 }
 
 const radio = (name: string) => screen.getByRole("radio", { name });
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   stored({ tvAnchor: TV });
@@ -184,12 +190,27 @@ describe("RoomMapSurface — faces", () => {
     expect(screen.getByTestId("templates")).toBeInTheDocument();
   });
 
+  it("opens the editor when a blank room is picked on an untouched map, where nothing changes", async () => {
+    stored({});
+    await renderSurface();
+    await act(async () => fireEvent.click(screen.getByTestId("template-blank")));
+    expect(screen.queryByTestId("templates")).toBeNull();
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "false");
+  });
+
   it("opens an empty map with no history on the templates, before either face", async () => {
     stored({});
     await renderSurface();
     expect(screen.getByTestId("templates")).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
+  });
+
+  it("opens a room that holds only a traced floor plan on the room, not the templates that would drop it", async () => {
+    stored({ dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 2.5 }, imageLayers: [{ id: "i", path: "/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }] });
+    await renderSurface();
+    expect(screen.queryByTestId("templates")).toBeNull();
+    expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
   });
 
   it("lays a template out over a furnished room from the editor as one undo step, staying in it", async () => {

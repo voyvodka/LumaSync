@@ -168,6 +168,14 @@ describe("roomMapReducer — gestures", () => {
     expect(roomMapReducer(state, { type: "undo" }).config.furniture[0]!.x).toBe(1);
   });
 
+  it("is closed by a new gesture that changes nothing yet, so the next step is one of its own", () => {
+    const s = run(loaded(), nudge(2, 1000), nudge(2, 9000), nudge(1.5, 9020, true));
+    expect(s.past).toHaveLength(2);
+    expect(roomMapReducer(s, { type: "undo" }).config.furniture[0]!.x).toBe(2);
+    // One that joins leaves it open: an arrow held against a wall, then turned back.
+    expect(run(loaded(), nudge(2, 1000), nudge(2, 9000, true), nudge(1.5, 18000, true)).past).toHaveLength(1);
+  });
+
   it("closes the gesture on any plain apply, undo or adopt", () => {
     for (const breaker of [moveSofa(5), { type: "undo" } as const, { type: "adopt", patch: {} } as const]) {
       const s = run(loaded(), nudge(1.1, 1000), breaker, nudge(1.2, 1010));

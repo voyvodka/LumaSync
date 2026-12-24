@@ -82,9 +82,9 @@ describe("UsbStripCard", () => {
     const { actions } = show();
     openMore();
     type(field("roomMap:inspector.xLabel"), "1.5");
-    expect(actions.onMoveObject).toHaveBeenLastCalledWith("usb-s", 1.5, 0);
+    expect(actions.onMoveObject).toHaveBeenLastCalledWith("usb-s", 1.5, 0, false);
     type(field("roomMap:inspector.yLabel"), "0.4");
-    expect(actions.onMoveObject).toHaveBeenLastCalledWith("usb-s", 1, 0.4);
+    expect(actions.onMoveObject).toHaveBeenLastCalledWith("usb-s", 1, 0.4, false);
   });
 
   it("takes a whole LED count and puts back one out of range", () => {

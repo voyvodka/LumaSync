@@ -348,6 +348,7 @@ fn fetch_wled_info(ip: &str) -> Result<WledInfoResponse, CommandStatus> {
 fn wled_http_client() -> Result<reqwest::blocking::Client, CommandStatus> {
     reqwest::blocking::Client::builder()
         .timeout(WLED_HTTP_TIMEOUT)
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| {
@@ -1113,6 +1114,16 @@ mod tests {
     fn fetch(url: &str) -> Result<super::WledInfoResponse, super::CommandStatus> {
         let response = super::wled_http_client().unwrap().get(url).send().unwrap();
         super::read_info_body(response)
+    }
+
+    #[test]
+    fn a_system_proxy_is_never_between_the_app_and_a_device() {
+        let _proxy = crate::commands::hue::test_bridge::DeadProxy::set();
+        let url = serve_once(br#"{"leds":{"count":60}}"#.to_vec());
+
+        let info = super::fetch_info_from(&url);
+
+        assert!(info.is_ok(), "{:?}", info.err());
     }
 
     /// A LAN device answering `/json/info` with a 302 to a loopback service

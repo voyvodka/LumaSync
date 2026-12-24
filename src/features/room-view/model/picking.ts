@@ -3,7 +3,7 @@
 // and the ray is tested against those.
 import type { ScenePoint } from "./roomSpace";
 
-export type PickKind = "light" | "furniture" | "tv";
+export type PickKind = "light" | "furniture" | "tv" | "window" | "picture";
 
 export interface Pickable {
   /** The room map's object id (`hue-3`, `furniture-sofa`, `tv`). */
@@ -17,7 +17,7 @@ export interface Pickable {
   angle: number;
   /** A strip: long and a centimetre thick. */
   line?: boolean;
-  /** Carried up and down as well, with ⇧: the TV and a Hue light. */
+  /** Carried up and down as well, with ⇧: the TV, a Hue light and a picture. */
   rises?: boolean;
   /** A one-sided light, which a facing turns. */
   aims?: boolean;
@@ -25,6 +25,10 @@ export interface Pickable {
   legs?: readonly PickLeg[];
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */
   around?: string;
+  /** On a wall cut away: drawn nowhere, so not picked either. */
+  hidden?: boolean;
+  /** The piece it stands beneath, whose box holds its own: a ray in by that one's side picks this. */
+  under?: string;
   /** Where it is stored when that is not the box's middle: a one-sided lamp glows off its mount, and
    *  a carry landed at the glow moved it a couple of centimetres every time. */
   stored?: ScenePoint;
@@ -81,6 +85,9 @@ export function rayBoxDistance(ray: PickRay, item: Pickable): number | null {
   return Math.max(near, 0);
 }
 
+/** A ray this far under a desk's top went in under it, not through its edge. */
+const DESK_EDGE = 0.04;
+
 /** The object a ray picks. Lamps are what the view is about, so any lamp the ray passes through
  *  wins over a nearer piece of furniture: a lamp on a desk, or one half behind the sofa, is still
  *  the one clicked. Among the rest, the nearest — a strip too, whose widened box along a whole wall
@@ -88,8 +95,10 @@ export function rayBoxDistance(ray: PickRay, item: Pickable): number | null {
 export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHalf = MIN_LIGHT_HALF): string | null {
   let light: { id: string; t: number; around?: string } | null = null;
   let other: { id: string; t: number } | null = null;
+  const beneath: Pickable[] = [];
   const hit = new Set<string>();
   for (const item of items) {
+    if (item.hidden) continue;
     const grow = (half: Pickable["half"]) =>
       item.kind === "light" ? (half.map((h) => Math.max(h, minLightHalf)) as [number, number, number]) : half;
     let t: number | null = null;
@@ -99,6 +108,7 @@ export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHal
     }
     if (t === null) continue;
     hit.add(item.id);
+    if (item.under) beneath.push(item);
     if (item.kind === "light" && !item.line) {
       if (!light || t < light.t) light = { id: item.id, t, ...(item.around ? { around: item.around } : {}) };
     } else if (!other || t < other.t) {
@@ -106,5 +116,10 @@ export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHal
     }
   }
   if (light?.around && hit.has(light.around)) return light.around;
-  return light?.id ?? other?.id ?? null;
+  if (light) return light.id;
+  const over = other && items.find((item) => item.id === other.id);
+  if (!other || !over) return null;
+  const top = over.centre.y + over.half[1];
+  const inBySide = ray.origin.y + ray.direction.y * other.t < top - DESK_EDGE;
+  return (inBySide && beneath.find((item) => item.under === over.id)?.id) || other.id;
 }

@@ -13,6 +13,7 @@ import { zoneToken } from "../model/zoneColor";
 import { bottomKeptCenterZ, withCubeEdge, zoneEdge } from "../model/zoneCube";
 import { type CubeFootprint, defaultZoneEdge } from "../model/zoneRect";
 import type { RoomMapPatch } from "./roomMapReducer";
+import { fieldGesture } from "./fieldGesture";
 import type { ApplyOptions } from "./useRoomMapState";
 
 export interface UseRoomMapHueZonesArgs {
@@ -38,7 +39,7 @@ export interface UseRoomMapHueZonesReturn {
   handleAssignChannelToZone: (channelIndex: number, targetZoneId: string | null, dropped?: DroppedLight) => boolean;
   /** `held`: a key's run of steps, one undo step and one save. Without `centerZ`, its height stays. */
   handleHueZoneCenterChange: (zoneId: string, centerX: number, centerY: number, held?: boolean, centerZ?: number) => boolean;
-  handleHueZoneUpdate: (zoneId: string, patch: Partial<HueZone>) => void;
+  handleHueZoneUpdate: (zoneId: string, patch: Partial<HueZone>, held?: boolean) => void;
   /** One undo step per release: unlike a field's stream, two resizes a beat apart must not merge.
    *  Without `centerZ`, its bottom stays. */
   handleHueZoneResize: (zoneId: string, footprint: CubeFootprint & { centerZ?: number }) => boolean;
@@ -175,7 +176,7 @@ export function useRoomMapHueZones({
 
   // A patch that touches its shape is made a cube again, taking `scaleX` as the edge.
   const handleHueZoneUpdate = useCallback(
-    (zoneId: string, patch: Partial<HueZone>) => {
+    (zoneId: string, patch: Partial<HueZone>, held?: boolean) => {
       // The size slider and the colour picker land here once per input event;
       // the gesture keeps a drag across either one undo step and one save.
       edit(
@@ -186,7 +187,7 @@ export function useRoomMapHueZones({
               ? withCubeEdge(merged, zoneEdge(merged, room.dimensions), room.dimensions)
               : merged;
           }),
-        { gesture: `hue-zone:${zoneId}:${Object.keys(patch).sort().join(",")}` },
+        fieldGesture(`hue-zone:${zoneId}`, patch, held),
       );
     },
     [edit],

@@ -393,8 +393,8 @@ but off. For WLED the black frame covers the realtime window and `power_off_wled
 (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when
 realtime ends: WLED restores its own brightness on leaving realtime, and that is now 0. It still
 shows realtime frames while off (`realtimeLock` lights an off strip at its last brightness), so the
-next mode needs no switch-on. The write reuses the discovery client — redirects never followed, the
-same address guard (`parse_ipv4`) — with its own 1.5 s bound (`WLED_POWER_OFF_TIMEOUT`), and accepts
+next mode needs no switch-on. The write reuses the discovery client — redirects never followed, no
+system proxy (`hue.md`, "One transport"), the same address guard (`parse_ipv4`) — with its own 1.5 s bound (`WLED_POWER_OFF_TIMEOUT`), and accepts
 only WLED's `{"success":true}`. A failure is logged with its `WledPowerOffError` variant and changes
 nothing else: the stream has stopped either way, and a device that missed the write only returns to
 its own effect.

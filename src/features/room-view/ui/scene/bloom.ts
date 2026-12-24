@@ -46,7 +46,7 @@ export const glowPass = { on: false };
 
 // The Neutral curve takes off the 4% a surface reflects of its surroundings, and this room has little
 // to reflect: left in, every colour in shade lost its weakest channel, so slate drew navy and oak mustard.
-const FRESNEL_OFFSET = "float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;";
+export const FRESNEL_OFFSET = /* glsl */ `float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;`;
 /** Sets how the room's light becomes the picture, with the glow or straight to the canvas. */
 export function setRoomCurve(renderer: Pick<WebGLRenderer, "toneMapping">): void {
   ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace(FRESNEL_OFFSET, "float offset = 0.0;");

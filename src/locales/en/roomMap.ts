@@ -1,6 +1,7 @@
 export default {
   loading: "Loading room map…",
   loadError: "The room map could not be read. Nothing was changed.",
+  partUnloaded: "This part could not be opened. Your room is as you left it.",
   toolbar: {
     undo: "Undo",
     redo: "Redo",
@@ -199,6 +200,8 @@ export default {
       counter: "Counter",
       island: "Island",
       fridge: "Fridge",
+      computer: "PC case",
+      speaker: "Speaker",
     },
     piece: {
       straightSofa: "Straight sofa",
@@ -328,6 +331,18 @@ export default {
       cyan: "Cyan",
     },
   },
+  wallItem: {
+    window: "Window",
+    picture: "Picture",
+    pictureTall: "Frame height",
+    pictureHeightHint: "The middle of the picture above the floor.",
+    curtains: "Curtains",
+    curtain: {
+      none: "None",
+      open: "Open",
+      closed: "Closed",
+    },
+  },
   objectPanel: {
     empty: "No objects placed yet.",
     tvLabel: "TV",
@@ -377,6 +392,20 @@ export default {
     screenKind: {
       tv: "TV",
       monitor: "Monitor",
+    },
+    screenStyleLabel: "Style",
+    screenStyle: {
+      feet: "Two feet",
+      plate: "Metal plate",
+      frame: "Wooden frame",
+      column: "Column",
+      disc: "Round foot",
+      arm: "Desk arm",
+    },
+    screenStyleUnseen: {
+      desk: "This style shows when there is a desk under the monitor.",
+      raise: "The screen is lower than the top under it. Raise it to see this style.",
+      lower: "The screen is too high above the top under it. Lower it to see this style.",
     },
     furnitureNameLabel: "Name",
     furnitureTypeLabel: "Type",

@@ -102,6 +102,20 @@ describe("useRoomMapImageLayers.handleAddImage", () => {
     consoleError.mockRestore();
   });
 
+  // The copy is named by a random id, and a Windows path has no forward slash: the layer read as its whole path.
+  it.each([
+    ["Windows", "C:\\Users\\Deniz\\Plans\\Ground floor.v2.png", "C:\\Users\\Deniz\\AppData\\Roaming\\com.lumasync.app\\room-map-backgrounds\\6f1c9d1e-0b7a-4f57-9d7e-2a4f4c1f8a10.png"],
+    ["macOS", "/Users/deniz/Plans/Ground floor.v2.png", "/Users/deniz/Library/room-map-backgrounds/6f1c9d1e-0b7a-4f57-9d7e-2a4f4c1f8a10.png"],
+  ])("names the layer after the file picked on %s, not its copy", async (_os, picked, copied) => {
+    mockOpen.mockResolvedValue(picked);
+    mockCopyBackgroundImage.mockResolvedValue(copied);
+    const { result, apply } = renderImageLayers();
+    await act(async () => {
+      await result.current.handleAddImage();
+    });
+    expect(apply.mock.calls[0][0](DEFAULT_ROOM_MAP).imageLayers).toEqual([expect.objectContaining({ path: copied, label: "Ground floor.v2" })]);
+  });
+
   it("clears a previous failure and adds the layer on a successful import", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     mockOpen.mockRejectedValueOnce(new Error("dialog unavailable"));

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { landCarried } from "@/features/room-map/model/carryLanding";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
-import { hueChannelObjectId } from "@/features/room-map/model/objectId";
+import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -113,6 +113,12 @@ vi.mock("../scene/bloom", () => ({
     dispose: () => {},
   }),
 }));
+
+const accents = vi.hoisted(() => ({ read: 0 }));
+vi.mock("../scene/accents", async (importOriginal) => {
+  accents.read++;
+  return importOriginal<typeof import("../scene/accents")>();
+});
 
 const keys = vi.hoisted(() => ({ mac: false }));
 vi.mock("@/features/room-map/ui/keyCaps", () => ({
@@ -491,6 +497,47 @@ describe("RoomView3D", () => {
       __closeParkedRoomViewForTests();
       await rest();
       expect(builds.count).toBe(0);
+    });
+  });
+
+  describe("the models few rooms have", () => {
+    const tv = { x: 1, y: 0.05, width: 1.2, height: 0.08 };
+    const plain: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: tv };
+    const framed: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: { ...tv, screenStyle: "frame" } };
+    const settle = () =>
+      act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+
+    // First in the file to ask for them, or a module already read would hide a stray `import()`.
+    it("are never read for a room without one", async () => {
+      const { rerender } = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      rerender(<RoomView3D config={{ ...plain, tvAnchor: { ...tv, width: 1.4 } }} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(accents.read).toBe(0);
+    });
+
+    it("are read before a room with one is first built, and the old room stays up while an edit waits for them", async () => {
+      builds.count = 0;
+      const { unmount } = render(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(0);
+      await settle();
+      expect(accents.read).toBe(1);
+      expect(builds.count).toBe(1);
+      expect(builds.last).toBe(framed);
+      unmount();
+      __closeParkedRoomViewForTests();
+
+      builds.count = 0;
+      const second = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(builds.count).toBe(1);
+      second.rerender(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.last).toBe(plain);
+      await settle();
+      expect(builds.last).toBe(framed);
     });
   });
 
@@ -1691,6 +1738,64 @@ describe("RoomView3D", () => {
       for (const up of [40, 400, 2000]) canvas.dispatchEvent(new PointerEvent("pointermove", { ...at(1.6, 1.3), clientX, clientY: clientY - up, shiftKey: true }));
       expect(ghost.position.y).toBeLessThanOrEqual(2.5);
       expect(ghost.position.y).toBeGreaterThan(2);
+    });
+
+    it("holds a carried speaker at the height it will stand at, on the desk and off it again", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 3, y: 2.5, width: 0.17, height: 0.2 };
+      const room: RoomMapConfig = { ...config, hueChannels: [], furniture: [desk, speaker] };
+      render(<RoomView3D config={room} label="Room" selectedId={furnitureObjectId("sp")} onPick={() => {}} onMovePiece={() => true} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const scene = builds.scene!;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const lines = scene.getObjectsByProperty("type", "LineSegments").length;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 0, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true, altKey: true };
+      };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", at(3.085, 2.6)));
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(1.6, 1.3)));
+      const ghost = scene.getObjectsByProperty("type", "LineSegments")[lines]!;
+      const held = () => scene.children[scene.children.length - 1]!.children[0]!.position.y;
+      expect(ghost.position.y).toBeCloseTo(0.755 + 0.135);
+      expect(held()).toBeCloseTo(0.755);
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(3, 2.5)));
+      expect(ghost.position.y).toBeCloseTo(0.135);
+      expect(held()).toBeCloseTo(0);
+    });
+
+    it("slides a carried picture along the walls and turns it onto the next one", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number, turn: number) => boolean>(() => true);
+      const structures = [{ id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="picture-p" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      act(() => {
+        canvas.dispatchEvent(new PointerEvent("pointerdown", at(2, 0.014)));
+        canvas.dispatchEvent(new PointerEvent("pointermove", at(0.3, 2)));
+        canvas.dispatchEvent(new PointerEvent("pointerup", at(0.3, 2)));
+      });
+      const [id, x, z, turn] = moved.mock.calls[0]!;
+      expect(id).toBe("picture-p");
+      expect(x).toBeCloseTo(-2.75, 1);
+      expect(z).toBeCloseTo(2 - 1.75, 1);
+      // From facing down the plan to facing right.
+      expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
     });
   });
 });

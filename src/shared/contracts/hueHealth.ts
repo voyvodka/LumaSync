@@ -47,7 +47,7 @@ export type HueBridgeVerdict = (typeof HUE_BRIDGE_VERDICT)[keyof typeof HUE_BRID
 export interface HueBridgeHealth {
   /** `null` until a probe has completed, and whenever nothing is paired. */
   verdict: HueBridgeVerdict | null;
-  /** A probe is in flight. */
+  /** A probe is in flight, or one is owed at once because the last was overtaken. */
   probing: boolean;
   /** The probe stopped after a sustained outage; only a retry re-arms it. */
   gaveUp: boolean;
