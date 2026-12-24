@@ -15,6 +15,7 @@ import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
+  "first-launch",
   "empty",
   "furnished",
   "usb-only",
@@ -243,6 +244,21 @@ function furnished(): MockWorld {
 }
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
+  "first-launch": {
+    id: "first-launch",
+    label: "Very first launch",
+    summary: "No settings file yet: the compact window, in the browser's language, with a silent controller plugged in.",
+    build: () => ({
+      ...base(),
+      serial: {
+        ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
+        connectedPort: null,
+        healthFailsAt: null,
+      },
+      shellState: {},
+      scenario: "first-launch",
+    }),
+  },
   empty: {
     id: "empty",
     label: "Nothing configured",

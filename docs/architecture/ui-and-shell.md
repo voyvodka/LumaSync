@@ -51,7 +51,10 @@ displays it opens on, so even a first visit draws the real monitor rather than f
 chunk: Lights is the page full mode opens on, and neither is big enough to be worth a first-paint
 wait. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
-the EN fallback — key parity is a CI gate, so the fallback is never reached. The label switch lives
+the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
+starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`); an
+older install with no language saved stays in the English it has been in, and nothing but the user
+moves it after that. The label switch lives
 in `main.tsx` alone, and `scripts/verify/window-grants.mjs` follows `import()` as well as static
 imports, or a lazy section would drop out of the main window's required grants. The 3D room view
 (`room-view/ui/RoomView3D`, three.js) is the heaviest chunk and follows stricter rules: it is
