@@ -1,6 +1,8 @@
 # Building, testing, and releasing
 
-The traps here cost the most time per incident, and one of them shipped a broken release.
+The traps here cost the most time per incident, and one of them shipped a broken release. The steps
+of a release, and what the repository needs before the first one, are in
+[`release-checklist.md`](release-checklist.md).
 
 ## Decisions
 
@@ -93,9 +95,10 @@ macOS 15 shows the local-network prompt (Hue bridge discovery and streaming, WLE
 explanation. mDNS here is raw multicast sockets rather than `NSNetService`, so no `NSBonjourServices`
 list is involved.
 
-**Releases are patch bumps.** For the foreseeable future, whatever the change contains. Do not
-classify the bump from the diff. A genuinely breaking change still ships under a patch number, so
-it has to be called out in the release notes in as many words.
+**2.0 is the one jump; after it, releases are patch bumps again.** 1.5.5 was only ever published as
+candidates, and its changes ship in 2.0.0. From then on, whatever the change contains, it goes out
+under the next patch number: do not classify the bump from the diff. A genuinely breaking change is
+called out in the release notes in as many words.
 
 **Four version locations move in lockstep:** `src-tauri/Cargo.toml`, `package.json`,
 `SECURITY.md`, and `bundle.windows.wix.version` in `tauri.conf.json`. Then `cargo check` to refresh
@@ -103,15 +106,68 @@ it has to be called out in the release notes in as many words.
 carries the bare `X.Y.Z` (why is under the prerelease entry below). The app version
 itself is inherited from `Cargo.toml` — `tauri.conf.json` has no top-level version field.
 
-**Publication is two-stage.** The build matrix uploads into a *draft* (`releaseDraft: true`) so the
-updater feed never sees a platform-incomplete `latest.json` — anything under `/releases/latest/` is
-live the instant it is published, and each matrix job used to upload into a published release, so
-the first to finish exposed a one-OS feed. `publish` then asserts all four platform keys, checks the
-signatures, refreshes the beta feed, and only then undrafts. Any failure leaves a draft, and a
-re-run is safe: `tauri-action` gets-or-creates the release by tag and replaces same-named assets. A
-`-` in the tag marks it prerelease. A complete release carries a universal `.dmg` and
-`.app.tar.gz`, an `.msi` and NSIS `-setup.exe`, an `.AppImage`, `.deb` and `.rpm`, a `.sig` beside
-every updater artefact (the `.dmg` has none; it is not an update payload), and `latest.json`.
+**A release is five jobs, and each one holds only what it needs** (`release.yml`):
+
+| Job | Does | Holds |
+|---|---|---|
+| `gates` | version, tag order, pull request, signing environment, notes | read access |
+| `build` | every check, the installers, the launch checks, on three systems | nothing; every dependency's build code runs here |
+| `codesign-windows` | nothing yet: the place for a Windows code signature | skipped until `WINDOWS_CODESIGN` is `on` |
+| `sign` | the updater signatures | the updater key, after the maintainer's approval |
+| `publish` | feed, draft, read-back, beta feed, publication | write access to releases, no key |
+
+The key used to sit in the step that ran `bun run build` and `cargo build`, so every npm script and
+every crate's build script could read it. All installed copies trust that one key and it cannot be
+replaced quietly. `sign` runs no build, installs with `--ignore-scripts` and uses the Tauri CLI only.
+
+- **The bundler still makes the update payloads, with `--no-sign`.** `createUpdaterArtifacts` stays
+  `true`, so the macOS archive is the bundler's own; without the flag it stops for lack of a key.
+  The flag also skips Apple and Windows code signing. Nothing is lost while there is no certificate,
+  but a Developer ID has to replace the flag with `createUpdaterArtifacts: false` and pack the archive
+  on the Mac, because an artifact upload drops the executable bits of an `.app`.
+- **`signing-environment.mjs` runs before the build, because GitHub creates a missing environment by
+  itself.** The first job that names one gets it with no reviewer and no secret, and would run at once. The
+  script asks the API and refuses a missing environment, one without a reviewer, and one open to every
+  branch.
+- **The secret is `UPDATER_SIGNING_KEY`, not the Tauri CLI's own name.** An environment without the
+  secret falls back to a repository secret of the same name, so an old copy would have signed and
+  hidden the mistake. `gates` also refuses a repository secret of the new name.
+- **One list, `scripts/release/lib/bundles.mjs`, names the files.** Collecting, signing and the feed read
+  it, so a missing installer or an unknown file stops the release.
+
+**A run started by hand builds the same installers and publishes nothing.** It goes through `gates` and
+`build`, leaves the installers as workflow artifacts for seven days, and stops: the three later jobs
+ask for a tag push, so starting it on a tag changes nothing. Before it existed, installers were made only
+after a tag, and two of the eight release runs of 1.5.5 failed. It saves no Rust cache, or a run on
+`main` would leave release objects under CI's key.
+
+**Publication is two-stage.** `publish` checks the files, writes `latest.json` and only then fills a
+*draft*, because anything under `/releases/latest/` is live the instant it is published. It reads the
+draft back, checks the signatures, refreshes the beta feed, and undrafts. Any failure leaves at most a
+draft, and a re-run fills the same one; a release that is already published is never overwritten. A `-`
+in the version marks it prerelease. A complete release carries a universal `.dmg` and `.app.tar.gz`, an
+`.msi` and NSIS `-setup.exe`, an `.AppImage`, `.deb` and `.rpm`, a `.sig` beside every updater artefact
+(the `.dmg` has none; it is not an update payload), and `latest.json`. Its links are
+`github.com/…/releases/download/…`; the earlier ones went through `api.github.com`, which limits
+anonymous callers per address.
+
+**An update has to be signed for the version it announces** (`requireSignedVersion`). `latest.json` is
+not signed, so whoever could change it, without the key, could announce an old, genuine build as
+"9.9.9". The version is in the signature's trusted comment, which the signature covers, and the app
+refuses one that is missing or different (`verify_signed_version` in `tauri-plugin-updater` 2.14.1).
+
+- **Installed copies keep updating.** The setting is compiled into the app that checks, not into the
+  update. 1.5.4 (plugin 2.10.1) and 1.5.5-rc.6 (2.11.0) check the signature and never read the comment;
+  a signature the current CLI wrote with a version passed `minisign-verify` 0.2.5, which both carry.
+- **Every later release has to carry the version.** One signed by hand without `--app-version` could be
+  installed by nobody on 2.x. `updater-signatures.mjs` reads the setting from `tauri.conf.json` and applies
+  the same rule before publication.
+
+**A Windows code signature comes before the updater signature.** It changes the bytes the updater
+signature covers. It also comes after bundling: the bundler writes into `lumasync.exe` whether it sits
+in the MSI or in the setup, which is how an installed copy asks for the right one, and that would break
+a signature made earlier. The job hands the signed files on under the same names. If the order is ever
+wrong, the feed is not written.
 
 **Only the updates are signed.** minisign signs the updater artefacts; the builds themselves are
 ad-hoc code-signed on macOS (no Developer ID, not notarized) and unsigned on Windows, where
@@ -124,8 +180,8 @@ casks that fail Gatekeeper, which an ad-hoc-signed build does, and a Flatpak nee
 Wayland capture (a Wayland user would get none today) plus `--device=all` for serial. Container and
 headless packaging are not built at all — LumaSync is a tray app, not a daemon.
 
-**Every updater artefact is signature-checked before the release is undrafted.** After the
-four-platform assertion, `publish` runs `scripts/verify/updater-signatures.mjs`: it downloads each
+**Every updater artefact is signature-checked before the release is undrafted.** `publish` checks the
+files before it creates the draft, then runs `scripts/verify/updater-signatures.mjs`: it downloads each
 file `latest.json` names from the draft and verifies the entry's minisign signature against
 `plugins.updater.pubkey` in the tagged `tauri.conf.json` — the check every installed copy runs
 before applying an update. A signing secret rotated in CI but not in the tree (or the reverse), or a
@@ -137,13 +193,27 @@ because it could be proven against the real `v1.5.5-rc.6` feed (13 entries, six 
 swapped signature, an edited trusted comment, a foreign key and an outside URL, each of which it
 refused.
 
-**The Linux release is built on `ubuntu-22.04`, the oldest runner, and that is the glibc floor.** A
-binary takes its glibc symbol versions from the build host, so the `ubuntu-24.04` build (glibc 2.39)
-could not load on Ubuntu 22.04 or Debian 12. Building on 22.04 puts the floor at glibc 2.35, which
-the README states. Only `release.yml` moved: `ci.yml`'s matrix entries are required status
-contexts, and its 24.04 build is still what the launch smoke and the Secret Service bench run on.
-When GitHub retires the 22.04 image the floor rises with whatever replaces it — say so in the
-release notes that ship it.
+**The Linux release is built inside an `ubuntu:22.04` container, and that is the glibc floor.** A
+binary takes its glibc symbol versions from the system it is built on, so the `ubuntu-24.04` build (glibc
+2.39) could not load on Ubuntu 22.04 or Debian 12: `v1.5.5-rc.6` needs 2.39. The container has 2.35, the
+version of [Ubuntu 22.04](https://packages.ubuntu.com/jammy/libc6), below the 2.36 of
+[Debian 12](https://packages.debian.org/bookworm/libc6), and the README states it.
+`scripts/verify/glibc-floor.mjs` reads the symbols of the built program and of every library in the
+AppImage and fails above 2.35, so no change of image can raise the floor unseen.
+
+- **Why not the `ubuntu-22.04` runner:** GitHub
+  [removes it](https://github.com/actions/runner-images/issues/14254) on 17 April 2027 and fails its jobs
+  on purpose on 23 and 30 March, 6 and 13 April.
+- **The image is bare**, so the job installs what GitHub's images bring along: git, a compiler, libclang for
+  `bindgen`, and rustup, checked against its published hash. Steps run as root and in `sh`.
+- **It is pinned by digest, and Dependabot does not see it.** `apt-get` brings current packages in every run, so
+  the digest only fixes the starting point; renew it when it is touched.
+- **Ubuntu 22.04 leaves [standard support](https://ubuntu.com/about/release-cycle) in May 2027.** After that it
+  gets no more public updates, and the AppImage would ship an ageing WebKitGTK. Moving to a `debian:12` container puts the floor at 2.36 and drops Ubuntu 22.04: say so
+  in the notes of the release that does it.
+
+Only `release.yml` works this way: `ci.yml`'s matrix entries are required status contexts, and its
+24.04 build is still what the launch smoke and the Secret Service bench run on.
 
 **The setup the workflows share is in local composite actions**, so CI and release cannot drift
 apart: `.github/actions/setup-js` (Bun, Node) and
@@ -151,8 +221,8 @@ apart: `.github/actions/setup-js` (Bun, Node) and
 version is `packageManager` in `package.json`; the Node version is stated in `setup-js`. The Linux
 package lists stay in each workflow, because CI's and the release's differ. In a composite action a
 `run` step has to name its shell, and `shell: bash` adds `pipefail` where a workflow step's default
-does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
-candidate.
+does not. `release.yml` also runs them inside its Linux container; start it by hand after a change to
+them.
 
 **Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
 jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
@@ -292,7 +362,7 @@ address. The `publish` job therefore copies it onto a fixed release tagged `beta
   `/releases/latest`; a normal release there would hijack the stable feed for every install.
 - **Stable tags refresh it too.** Beta is a *superset* of stable, not a fork of it. Without this a
   tester sitting on `1.5.5-rc.2` would never be offered `1.5.6`.
-- **The refresh runs after the four-platform assertion and before the undraft.** A failure leaves
+- **The refresh runs after the signature check and before the undraft.** A failure leaves
   the release a draft and the job re-runnable; a published release with a stale beta feed is worse
   than one that has not published yet.
 
@@ -305,15 +375,15 @@ whole `## [X.Y.Z]` section, so 93 of the 98 bullets in `v1.5.5-rc.6` were the on
 tester could not find what to try.
 
 **A prerelease carries its suffix in the tree version, and MSI needs a pinned version because of it.**
-`tauri-action` reads the version from `Cargo.toml`/`package.json`, not from the tag — so a tree
+The bundler reads the version from `Cargo.toml`, not from the tag — so a tree
 reading plain `1.5.5` produces artefacts named `LumaSync_1.5.5_*` and a feed saying `1.5.5` even when
 the tag is `v1.5.5-rc.1`. The updater decides with `release.version > current_version`, so that build
-can never be upgraded to `rc.2` or to stable `1.5.5`: both comparisons are `1.5.5 > 1.5.5`. The three
+can never be upgraded to `rc.2` or to stable `1.5.5`: both comparisons are `1.5.5 > 1.5.5`. The tag gate refuses such a tag, and the three
 version locations therefore carry `1.5.5-rc.1` in full.
 
 The MSI bundler refuses that: *"optional pre-release identifier in app version must be numeric-only
 and cannot be greater than 65535 for msi target"*. `bundle.windows.wix.version` is pinned to the core
-`X.Y.Z` instead of being derived, which makes it a **fourth** version location — and the tag gate
+`X.Y.Z` instead of being derived, which makes it a **fourth** version location — and `version-parity.mjs`
 checks it, because a stale pin is a Windows upgrade that silently never triggers.
 
 **Windows cannot upgrade between builds that share an `X.Y.Z`, and no version scheme fixes it.**
@@ -335,18 +405,18 @@ new advisory, a registry outage, no free runner) when its PR was fully green —
 there would block legitimate releases. A merged PR cannot exist without the required checks having passed, which
 is the same guarantee arrived at from the other side. So the tag goes on the squash-merge commit on
 `main`, never on a branch commit. A third gate refuses a tag that sorts below an existing one under
-semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares core versions only and cannot see
+semver (`v1.5.4-rc.1` after `v1.5.4`): the version gate compares the tag with the tree and cannot see
 a backwards tag, which would ship a feed older than what users run.
 
 **The version gate also runs on every PR, not only on a tag.** `scripts/verify/version-parity.mjs`
-is in `check:all` and applies the same rules as the tag gate — plus three the workflow does not
-check: that `Cargo.lock`'s `lumasync` entry was refreshed by `cargo check`, that `CHANGELOG.md` has
-exactly one heading for the version, and that the notes are within their limits. Its `sed`/`jq`
-equivalents are deliberately copied rather than reimplemented; a check that reads the files
-differently can pass where the gate fails, which is worse than no check. Learning at tag time that a version drifted is the most
-expensive moment to learn it: the work is already merged.
+is in `check:all`: the four places agree, `Cargo.lock`'s `lumasync` entry was refreshed by
+`cargo check`, `CHANGELOG.md` has exactly one heading for the version, and the notes are within their
+limits. `release.yml` runs the same script, then `scripts/release/check-tag.mjs`, the one check that knows
+the tag. It compares the whole version. The earlier one compared only `X.Y.Z`, so `v2.0.0` on a tree
+still reading `2.0.0-rc.3` was refused after the whole build. Learning at tag time that a version drifted
+is the most expensive moment to learn it: the work is already merged.
 
-`release.yml` runs the whole gate again, because a tag push runs no CI: `check:all`, `bun run test`
+The `build` job runs the whole gate again, because a tag push runs no CI: `check:all`, `bun run test`
 and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all three systems. Clippy with
 the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
 steps test `runner.os`, never a runner image name, so they survive the next image move.
@@ -410,7 +480,7 @@ those downloads. `esbuild` genuinely needs its postinstall to fetch a platform b
 - **`cargo build` and `bun run tauri build --debug` write the same path and produce different binaries.** Both land on `src-tauri/target/debug/lumasync`. The cargo one loads the frontend from the Vite dev server, so launching it without `bun run dev` running gives a blank window and `Could not connect to localhost:1420` in the Web Inspector — an intact app with no content, indistinguishable from a broken one. Nothing about the path reveals which is there. Use `bun run tauri dev`, or rebuild with `--debug --no-bundle` to embed the frontend. `scripts/verify/launch-smoke.mjs` asserts the frontend is embedded and fails immediately rather than waiting out its timeout.
 - **`build.rs` embeds `windows-app-manifest.xml` into every linked target**, not just the bin. Test binaries reach comctl32 v6 through tauri's tray/menu stack, and Windows refuses to load them without the manifest (`STATUS_ENTRYPOINT_NOT_FOUND`).
 - **`cargo test` needs `--test-threads=1`.** The worker-touching `lighting_mode` tests serialise themselves on a `WORKER_TEST_GUARD` mutex shared by `transition_tests`, `lighting_mode_tests` and `frame_pipeline_tests`, but that guard covers only them. Other process-global state has no such cover: the Hue area cache (`hue/area_cache.rs`) keeps its slots in a static, its own `CACHE_TEST_GUARD` serialises only its own tests, and the Hue sender and pairing paths clear it. At default parallelism `concurrent_cached_readers_coalesce_into_one_fetch` counted three fetches where it expects one. Run the suite as CI does; a failure seen only in a parallel run is not evidence against a change.
-- **A green CI run proves the debug binary starts, not the installer.** `scripts/verify/launch-smoke.mjs` launches debug binaries on all three platforms; Windows uses `tauri.windows-smoke.conf.json` because WebView2 can lose the embedded top-level request when a debug webview starts hidden. `release.yml` launches the mounted `.dmg`, the AppImage, and the Windows release binary before the draft is published. The `.msi` and `.deb` installers themselves are not installed in CI.
+- **A green CI run proves the debug binary starts, not the installer.** `scripts/verify/launch-smoke.mjs` launches debug binaries on all three platforms; Windows uses `tauri.windows-smoke.conf.json` because WebView2 can lose the embedded top-level request when a debug webview starts hidden. `release.yml` launches the mounted `.dmg`, the AppImage, and the Windows release binary before anything is signed. The `.msi`, `-setup.exe`, `.deb` and `.rpm` are never installed in CI: take them from a run started by hand and install them.
 - **Log lines twice: `tauri_plugin_log::Builder::new()` already carries `[Stdout, LogDir { file_name: None }]`, and `.target()` appends.** Two `.target()` calls therefore made four sinks: stdout twice (every line doubled in `bun run tauri dev` and in CI's captured stdout), our named file, and a second file named after the package — `LumaSync.log`. In release that second name and our `lumasync.log` are the same file on macOS and Windows, so the release log carried every line twice; in dev it left a stray `LumaSync.log` next to `lumasync-dev.log`, which is the file the smoke `--log-file` deletion below once destroyed. `.targets([...])` replaces the default set instead of adding to it. A line seen once on stdout and once in the file is the two sinks doing their job; the same line twice in one place is a regression of this.
 - **`launch-smoke.mjs --log-file` scans the file from its size at launch and never deletes it.** A stale log would match the startup marker without the app ever starting, so only bytes appended after the script starts count; a file that is *shorter* than it was at launch was rotated or truncated and is read from the top. It used to delete the file instead, which on a developer machine is the live log — and on macOS's case-insensitive filesystem `lumasync.log` and `LumaSync.log` are the same file, so it once destroyed months of history. `overlay-smoke.mjs` follows the same rule.
 - **No duplicate `## [X.Y.Z]` headings in `CHANGELOG.md`.** `release.yml` extracts notes with `awk` and stops at the first match. It also stops at a bare `---` line, so a horizontal rule inside a section silently truncates the published notes.
@@ -685,7 +755,7 @@ convenience.
 ## Accepted risks
 
 - **Windows embedded-debug launch needs a visible smoke window.** Reproducing [#181](https://github.com/voyvodka/LumaSync/issues/181) on bare-metal Windows isolated a WebView2 race: `tauri dev`, release `--no-bundle`, and the release MSI load, but a debug embedded webview starting hidden falls through to `chrome-error://chromewebdata/`. Disabling the automatic DevTools window does not change it; starting the same binary visible makes the custom-protocol document and frontend IPC load. Production remains hidden to avoid a startup flash. CI merges `tauri.windows-smoke.conf.json`, which changes only the smoke window to visible and disables DevTools. The apparently separate missing frontend logs were a logger-filter bug: plugin-log's `webview:<location>` target does not inherit fern's `level_for("webview", Info)`, because fern only walks `::` module separators. Debug logging now uses a global `Info` floor, allowing the startup marker to reach the file sink. (plugin-log 2.9.2 changed the target to `webview::<location>`, so a `level_for("webview", ..)` would now match; the global floor stays.)
-- **The updater signing key is visible to the whole build.** `TAURI_SIGNING_PRIVATE_KEY` is set on the `tauri-action` step, and that step also runs the frontend build and `cargo build`, so every npm script and every crate's build script in the dependency tree runs with the key in its environment. Pinned actions and the pre-publish signature check narrow the exposure but do not remove it. The fix is to build unsigned and sign in a separate job behind a protected environment with a required reviewer; that needs repository settings, and until it lands this is the release pipeline's largest exposure.
+- **The updater key is one key, and a compromised build still reaches users.** `sign` keeps build code away from the key, but signs whatever `build` produced: code that changes the installers is signed with them. The approval is a pause, not a review of the bytes. The lockfiles, the pinned actions and the advisory checks are what guards that side.
 - **The `.deb` is not launched in CI.** The release Ubuntu job has every webkit/gtk dev package installed, so installing it there resolves trivially and proves nothing about declared runtime dependencies on a clean machine. Testing it honestly needs a clean container.
 
 ## Resolved
