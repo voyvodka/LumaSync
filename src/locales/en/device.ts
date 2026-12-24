@@ -43,7 +43,7 @@ export default {
       chip: "Pick SK6812 RGBW only for a strip with a separate white LED. WS2812B, WS2811 and other three-colour strips use WS2812B.",
       speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
       colorOrder: "Fixes a strip whose colours come out swapped, such as red showing as green. Find order works it out for you.",
-      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Adalight never answers, so with it the check ends at the port.",
+      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Adalight never answers, so with it the check ends at the port; at another speed than the usual one, it then listens for the controller.",
       wledHealth: "Checks that the device's LED count matches, sends one test frame and asks the device whether it is showing it.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} edges",
