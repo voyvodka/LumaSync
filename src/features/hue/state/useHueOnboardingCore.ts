@@ -302,6 +302,20 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     [patchState],
   );
 
+  const savedAreaIdRef = useRef<string | null>(null);
+
+  const saveArea = useCallback((areaId: string | null, what: string) => {
+    // Emit only once the write has landed: the subscriber re-reads the
+    // store, so firing early hands it the value this call replaced.
+    void shellStore
+      .save({ lastHueAreaId: areaId ?? undefined })
+      .then(() => {
+        savedAreaIdRef.current = areaId;
+        hueCredentialEvents.emit({ reason: "area-selected" });
+      })
+      .catch(logSaveFailure(what));
+  }, []);
+
   // Credentials come in as an argument because `pair()` calls this before its
   // captured `state.credentials` has caught up — still null on a first pairing,
   // still the superseded key on a re-pair.
@@ -342,12 +356,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         status: response.status,
       }));
 
-      // Emit only once the write has landed: the subscriber re-reads the
-      // store, so firing early hands it the value this call replaced.
-      void shellStore
-        .save({ lastHueAreaId: nextSelectedAreaId ?? undefined })
-        .then(() => hueCredentialEvents.emit({ reason: "area-selected" }))
-        .catch(logSaveFailure("the listed area"));
+      // Rust re-applies the running mode on a save that names the area, changed or not.
+      if (nextSelectedAreaId === savedAreaIdRef.current) hueCredentialEvents.emit({ reason: "area-selected" });
+      else saveArea(nextSelectedAreaId, "the listed area");
     } catch (error) {
       patchState((prev) => ({
         ...prev,
@@ -359,7 +370,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         },
       }));
     }
-  }, [patchState, readinessById, selectedBridge]);
+  }, [patchState, readinessById, saveArea, selectedBridge]);
 
   const refreshAreas = useCallback(async () => {
     await refreshAreasWith(state.credentials);
@@ -649,6 +660,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       return response;
     }
     setAsideRef.current = null;
+    savedAreaIdRef.current = null;
     setReadinessById(new Map());
     setReadinessCheckedAtById(new Map());
     patchState((prev) => ({
@@ -847,12 +859,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         selectedAreaId: areaId,
       }));
 
-      void shellStore
-        .save({ lastHueAreaId: areaId ?? undefined })
-        .then(() => hueCredentialEvents.emit({ reason: "area-selected" }))
-        .catch(logSaveFailure("the selected area"));
+      saveArea(areaId, "the selected area");
     },
-    [patchState],
+    [patchState, saveArea],
   );
 
   const revalidateArea = useCallback(async () => {
@@ -923,6 +932,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         return;
       }
 
+      savedAreaIdRef.current = storedState.lastHueAreaId ?? null;
       const savedBridge = storedState.lastHueBridge ?? null;
       // An empty app key is the keychain signal, not "unpaired" — keying off it
       // would skip boot validation entirely. See docs/architecture/hue.md.

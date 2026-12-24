@@ -392,6 +392,7 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
 
   // StrictMode runs a state updater twice, so a write inside one is made twice.
   it("saves and announces a listed area once", async () => {
+    shellLoadMock.mockResolvedValue({ lastHueBridge: BRIDGE, hueAppKey: "app-key", lastHueAreaId: "area-gone" });
     const { result } = renderHook(() => useHueOnboardingCore(), { wrapper: StrictMode });
     await waitFor(() => expect(result.current.state.areaGroups).not.toHaveLength(0));
     shellSaveMock.mockClear();
@@ -405,6 +406,42 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     expect(shellSaveMock.mock.calls).toEqual([[{ lastHueAreaId: "area-1" }]]);
     expect(seen).toEqual(["area-selected"]);
     unsubscribe();
+  });
+
+  // Rust re-applies the running mode on every save that names the area.
+  it("announces but does not save an area that is already the stored one", async () => {
+    const result = await bootedWithSavedArea();
+    const seen: string[] = [];
+    const unsubscribe = hueCredentialEvents.subscribe((event) => seen.push(event.reason));
+
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+
+    expect(shellSaveMock).not.toHaveBeenCalled();
+    expect(seen).toEqual(["area-selected"]);
+    unsubscribe();
+  });
+
+  it("saves the area on show again when its own save had failed", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await bootedWithSavedArea();
+    listAreasMock.mockResolvedValue({
+      status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
+      areas: [AREA, { ...AREA, id: "area-2" }],
+    });
+    shellSaveMock.mockRejectedValueOnce(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+    await act(async () => {
+      result.current.selectArea("area-2");
+    });
+    shellSaveMock.mockClear();
+
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+
+    expect(shellSaveMock.mock.calls).toEqual([[{ lastHueAreaId: "area-2" }]]);
+    errorSpy.mockRestore();
   });
 
   it("still clears the area when the bridge answers that it has none", async () => {
