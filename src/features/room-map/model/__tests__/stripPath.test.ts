@@ -67,6 +67,26 @@ describe("withPointHeight", () => {
   });
 });
 
+describe("heights stored over the ceiling", () => {
+  // A level strip may stand at the ceiling itself, a tape's width over where it is drawn: bent, with its
+  // end let down and fitted, its card still said 0.01 m.
+  it("are held where they are drawn once one of them is set, so the fit leaves nothing over", () => {
+    const bent = strip({ mountHeightMeters: 2.6, corners: [{ x: 2, y: 2 }], ledCount: 200, ledsPerMeter: 60 });
+    const down = withPointHeight(ROOM, bent, 2, 0.5);
+    expect(down).toMatchObject({ mountHeightMeters: 2.588, rises: [0, -2.088] });
+    expect(stripTapeGap(ROOM, fitStrip(down, ROOM))).toBeUndefined();
+  });
+
+  it("are held for the fit too, under a ceiling lowered since", () => {
+    const low = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: 2 } };
+    const over = strip({ startX: 0.5, corners: [{ x: 0.5, y: 2 }], endX: 2, mountHeightMeters: 0, rises: [2.1, 2.1], ledCount: 120, ledsPerMeter: 30 });
+    expect(stripFitOffer(over, low)).toBe(4);
+    const fitted = fitStrip(over, low);
+    expect(fitted.rises).toEqual([1.988, 1.988]);
+    expect(stripTapeGap(low, fitted)).toBeUndefined();
+  });
+});
+
 describe("a strip lifted as far as it goes", () => {
   // Its top points were stored a tape's width over where they are drawn, so its sides came out short.
   it("is still as long as its tape", () => {

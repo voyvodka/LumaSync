@@ -39,6 +39,15 @@ export function drawnStripPath(room: HeightRoom, strip: UsbStripPlacement): Stri
   return stripPath(strip).map((p) => ({ ...p, z: Math.min(Math.max(start + p.z, 0), ceilingOf(room)) }));
 }
 
+function withHeights<T extends UsbStripPlacement>(strip: T, [from = 0, ...rest]: readonly number[]): T {
+  return { ...strip, mountHeightMeters: mm(from), ...storedStripRises(strip, rest.map((z) => z - from)) };
+}
+
+/** The strip with its heights stored as they are drawn; a level one has none to hold. */
+export function heldInRoom<T extends UsbStripPlacement>(room: HeightRoom, strip: T): T {
+  return resolveStripRises(strip) ? withHeights(strip, drawnStripPath(room, strip).map((p) => p.z)) : strip;
+}
+
 /** How far over and under its start a strip's end may be put. */
 export function stripRiseRoom(room: HeightRoom, strip: UsbStripPlacement): { from: number; to: number } {
   const start = stripStartHeight(room, strip);
@@ -55,16 +64,15 @@ export function stripStartRange(room: HeightRoom, strip: UsbStripPlacement): { m
 
 /**
  * The strip with its point `index` (0 its start) put `height` over the floor, or as high as a point is
- * drawn when that is over it, the others where they were.
+ * drawn when that is over it, the others where they are drawn: one kept over the ceiling left the run
+ * longer than what is seen of it, and its tape never fitted.
  * The start's own height is written with the first one: left to where the strip lies, it could change
  * under the shape.
  */
 export function withPointHeight<T extends UsbStripPlacement>(room: HeightRoom, strip: T, index: number, height: number): T {
-  const start = stripStartHeight(room, strip);
-  const heights = stripPath(strip).map((p) => start + p.z);
+  const heights = drawnStripPath(room, strip).map((p) => p.z);
   heights[index] = Math.min(height, ceilingOf(room));
-  const [from = 0, ...rest] = heights;
-  return { ...strip, mountHeightMeters: mm(from), ...storedStripRises(strip, rest.map((z) => z - from)) };
+  return withHeights(strip, heights);
 }
 
 /** The strip with its point `index` (0 its start) at `to` on the plan, as high as it was. */

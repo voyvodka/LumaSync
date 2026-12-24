@@ -1,6 +1,5 @@
 import {
   fitStripLength,
-  resolveRoomFootprint,
   resolveStripDensity,
   stripLengthFromDensity,
   stripPoints,
@@ -9,15 +8,17 @@ import {
 } from "@/shared/contracts/roomMap";
 
 import { isBacklightStrip } from "./backlight";
-import { outsideOutline } from "./roomFootprint";
+import { insideRoom } from "./roomFootprint";
 import { isShapedStrip } from "./stripCorners";
-import { stripRiseRoom } from "./stripPath";
+import { heldInRoom, stripRiseRoom } from "./stripPath";
 
 type FitRoom = Parameters<typeof isBacklightStrip>[1];
 
-/** The strip as long as its LEDs at its density, its end kept between the floor and the ceiling. */
+/** The strip as long as its LEDs at its density, its end kept between the floor and the ceiling. Fitted as
+ *  it is drawn: with a point stored over the ceiling, the drawn run came out shorter than the tape. */
 export function fitStrip<T extends UsbStripPlacement>(strip: T, config: FitRoom): T {
-  return fitStripLength(strip, stripRiseRoom(config, strip));
+  const held = heldInRoom(config, strip);
+  return fitStripLength(held, stripRiseRoom(config, held));
 }
 
 /**
@@ -33,21 +34,15 @@ export function refitRetapedStrip<T extends UsbStripPlacement>(before: UsbStripP
   return fitStrip(after, config);
 }
 
-function insideRoom(strip: UsbStripPlacement, config: FitRoom): boolean {
-  const { widthMeters, depthMeters } = config.dimensions;
-  const outline = resolveRoomFootprint(config);
-  return stripPoints(strip).every(({ x, y }) => x >= 0 && x <= widthMeters && y >= 0 && y <= depthMeters && !outsideOutline(x, y, outline));
-}
-
 /** The length the strip's card offers to fit it to: its LEDs at its density, when the drawn run is
  *  more than a centimetre off it and the strip can take it (not locked, not the backlight, a run to
  *  follow, no floor or ceiling in its way, and for a shaped one no wall: a straight one is slid back in). */
 export function stripFitOffer(strip: UsbStripPlacement, config: FitRoom): number | undefined {
   const fitTo = stripLengthFromDensity(strip);
   if (fitTo === undefined || strip.locked || isBacklightStrip(strip, config)) return undefined;
-  const run = stripRunLength(strip);
+  const run = stripRunLength(heldInRoom(config, strip));
   if (run <= 1e-6 || Math.abs(run - fitTo) <= 0.01) return undefined;
   const fitted = fitStrip(strip, config);
-  if (isShapedStrip(strip) && !insideRoom(fitted, config)) return undefined;
+  if (isShapedStrip(strip) && !insideRoom(stripPoints(fitted), config)) return undefined;
   return Math.abs(stripRunLength(fitted) - fitTo) <= 0.01 ? fitTo : undefined;
 }
