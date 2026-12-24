@@ -26,6 +26,7 @@ function AddButton({
   primary,
   disabled,
   label,
+  connects = false,
   onClick,
   testId,
 }: {
@@ -33,6 +34,8 @@ function AddButton({
   primary: boolean;
   disabled?: boolean;
   label?: string;
+  /** The strip is there already: it is connected, not added. */
+  connects?: boolean;
   onClick: () => void;
   testId: string;
 }) {
@@ -49,7 +52,11 @@ function AddButton({
       <StateSwap
         fit
         state={busy ? "busy" : "idle"}
-        faces={{ idle: t("device:strip.action.add"), busy: t("device:strip.action.adding") }}
+        faces={
+          connects
+            ? { idle: t("device:strip.action.connect"), busy: t("device:strip.state.connecting") }
+            : { idle: t("device:strip.action.add"), busy: t("device:strip.action.adding") }
+        }
       />
     </RowButton>
   );
@@ -159,6 +166,8 @@ interface WledAddressRowProps {
   onBusyChange?: (busy: boolean) => void;
   /** The device already bound: its address opens its strip instead of binding it a second time. */
   boundIp?: string | null;
+  /** The address is a saved strip's new one, not a new strip's. */
+  moves?: boolean;
   deps?: WledConnectDeps;
 }
 
@@ -170,6 +179,7 @@ export function WledAddressRow({
   blocked = false,
   onBusyChange,
   boundIp = null,
+  moves = false,
   deps,
 }: WledAddressRowProps) {
   const { t } = useTranslation();
@@ -201,8 +211,8 @@ export function WledAddressRow({
 
   return (
     <SettingRow
-      label={t("device:strip.add.wled")}
-      hint={t("device:strip.add.wledHint")}
+      label={t(moves ? "device:strip.add.newAddress" : "device:strip.add.wled")}
+      hint={t(moves ? "device:strip.add.newAddressHint" : "device:strip.add.wledHint")}
       testId="wled-address"
       control={
         <>
@@ -232,6 +242,7 @@ export function WledAddressRow({
             busy={adding}
             primary={primary && address.trim() !== ""}
             disabled={blocked || address.trim() === ""}
+            connects={moves}
             onClick={() => void submit()}
             testId="wled-address-add"
           />

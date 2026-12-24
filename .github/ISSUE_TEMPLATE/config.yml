@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Website
-    url: https://lumasync.app
-    about: Project website and downloads
-  - name: Questions & Discussion
+  - name: Help and guides
+    url: https://github.com/voyvodka/LumaSync/blob/main/docs/guide/README.md
+    about: Installing, first light, each kind of light and troubleshooting
+  - name: Questions and ideas
     url: https://github.com/voyvodka/LumaSync/discussions
-    about: Ask questions, share ideas, or discuss usage
-  - name: Security Vulnerability
-    url: https://github.com/voyvodka/lumasync/security/advisories/new
-    about: Report security vulnerabilities privately
+    about: Ask how something works, suggest a change or show your setup
+  - name: Security problem
+    url: https://github.com/voyvodka/LumaSync/security/advisories/new
+    about: Report it privately, not as an issue

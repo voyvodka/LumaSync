@@ -42,7 +42,7 @@ describe("selection memory", () => {
     await controller.initialize();
     await controller.connectSelectedPort();
 
-    expect(persistLastSuccessfulPort).toHaveBeenCalledWith("COM3");
+    expect(persistLastSuccessfulPort).toHaveBeenCalledWith("COM3", undefined);
     expect(controller.getState().lastSuccessfulPort).toBe("COM3");
   });
 

@@ -110,6 +110,24 @@ describe("WledStripPage", () => {
     expect(sink.markConnected).not.toHaveBeenCalled();
   });
 
+  // A router hands out new addresses; without a place to type one, the only way on was to forget it.
+  it("a device that does not answer can be given its new address, and keeps its strip", async () => {
+    const deps = connectDeps(ok(WLED_STATUS.DISCOVERY_TIMEOUT));
+    const sink = wled();
+    renderPage({ wled: sink, connectDeps: deps });
+    expect(screen.queryByTestId("wled-address")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("strip-connect"));
+    const row = await screen.findByTestId("wled-address");
+    expect(row).toHaveTextContent("device:strip.add.newAddress");
+
+    const moved: WledDeviceInfo = { ip: "192.168.1.77", ledCount: 120, name: "Panel" };
+    vi.mocked(deps.discover).mockResolvedValue({ status: ok(WLED_STATUS.DISCOVERY_OK), devices: [moved] });
+    fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: "192.168.1.77" } });
+    fireEvent.click(within(row).getByTestId("wled-address-add"));
+    await waitFor(() => expect(sink.markConnected).toHaveBeenCalledWith(moved));
+  });
+
   it("a launch reconnect that failed is said until the page tries again", () => {
     renderPage({ wled: wled({ restore: { ip: IP, status: ok(WLED_STATUS.BRIDGE_UNREACHABLE) } }) });
     const note = screen.getByTestId("wled-connect-failed");

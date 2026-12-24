@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { setPreference, usePreference } from "@/features/persistence/preferences";
@@ -22,11 +23,10 @@ interface AmbilightStageProps {
   /** The compact window: brightness and smoothing only; the fine settings are on Lights. */
   dense?: boolean;
   disabled?: boolean;
-  /** Adalight carries no brightness byte, so the slider is shown locked with the reason. */
-  brightnessLocked?: boolean;
-  brightnessTitle?: string;
   /** The serial link's frame ceiling, said when it holds the strip back. */
   linkNote?: string | null;
+  /** The row that picks the captured screen; absent where the window has none. */
+  screenRow?: ReactNode;
   onChange: (next: AmbilightPayload) => void;
 }
 
@@ -37,9 +37,8 @@ export function AmbilightStage({
   ambilight,
   dense = false,
   disabled = false,
-  brightnessLocked = false,
-  brightnessTitle,
   linkNote = null,
+  screenRow,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
@@ -59,10 +58,7 @@ export function AmbilightStage({
           max={100}
           step={1}
           value={brightness}
-          disabled={disabled || brightnessLocked}
-          title={brightnessTitle}
-          // Said under the slider, not only on hover: a locked slider with no word read as broken.
-          note={brightnessLocked ? brightnessTitle : undefined}
+          disabled={disabled}
           onChange={(v) => onChange({ ...ambilight, brightness: v / 100 })}
           testId="ambilight-brightness"
         />
@@ -112,6 +108,7 @@ export function AmbilightStage({
             />
           </StageRow>
         )}
+        {screenRow}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
       <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>

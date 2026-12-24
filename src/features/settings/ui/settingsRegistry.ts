@@ -5,7 +5,7 @@ import type { PreferenceKey } from "@/features/persistence/preferences";
 import type { SettingsEnv } from "./settingsEnv";
 import { AboutCard } from "./rows/AboutCard";
 import { LanguageRow, LaunchAtLoginRow } from "./rows/GeneralRows";
-import { DiagnosticsRow, DiscussionsRow, LogFolderRow, ReportIssueRow, SetupGuideRow, ShortcutsRow } from "./rows/HelpRows";
+import { DiagnosticsRow, DiscussionsRow, GuidesRow, LogFolderRow, ReportIssueRow, SetupGuideRow, ShortcutsRow } from "./rows/HelpRows";
 import { NerdStatsRow } from "./rows/NerdStatsRow";
 import type { PreferenceChoiceDef } from "./rows/PreferenceChoice";
 import type { PreferenceSwitchDef } from "./rows/PreferenceSwitch";
@@ -91,6 +91,7 @@ export const SETTING_ROWS = {
   updateCheck: { kind: "custom", Row: UpdateCheckRow },
   betaChannel: { kind: "custom", Row: BetaChannelRow },
   setupGuide: { kind: "custom", Row: SetupGuideRow },
+  guides: { kind: "custom", Row: GuidesRow },
   logFolder: { kind: "custom", Row: LogFolderRow },
   reportIssue: { kind: "custom", Row: ReportIssueRow },
   discussions: { kind: "custom", Row: DiscussionsRow },
@@ -113,7 +114,7 @@ export const SETTINGS_PAGES = {
   general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications"] },
   appearance: { labelKey: "settings:pages.appearance", rows: ["uiZoom", "reduceMotion", "nerdStats"] },
   updates: { labelKey: "settings:pages.updates", rows: ["updateCheck", "betaChannel"] },
-  help: { labelKey: "settings:pages.help", rows: ["setupGuide", "shortcuts", "logFolder", "diagnostics", "reportIssue", "discussions"] },
+  help: { labelKey: "settings:pages.help", rows: ["setupGuide", "guides", "shortcuts", "logFolder", "diagnostics", "reportIssue", "discussions"] },
   about: { labelKey: "settings:pages.about", rows: ["about"] },
 } satisfies Record<SettingsPageId, SettingsPageDef>;
 

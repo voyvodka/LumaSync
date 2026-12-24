@@ -13,6 +13,13 @@
   .trigger { transition: background var(--lm-dur-quick); }
   .trigger:hover,
   .trigger[aria-expanded="true"] { background: var(--lm-panel); }
+  .trigger[data-look="box"] {
+    max-width: 100%;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 8px;
+    background: var(--lm-panel-2);
+  }
+  .trigger[data-look="box"]:is(:hover, [aria-expanded="true"]) { border-color: var(--lm-ink-faint); }
   .trigger:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
   .glyph {

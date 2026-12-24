@@ -29,11 +29,11 @@ export function isDefaultCorrection(config: ColorCorrectionConfig): boolean {
 }
 
 /**
- * A strip's colour calibration: gamma per channel, white point and a saturation trim that matches
- * this output to the others. The look of a mode stays on Lights. One value for every output until
- * each strip has its own — the ⓘ says so. Saving re-applies the running mode (lighting-transaction.md).
+ * A light's colour calibration, on every strip's page and the bridge's: gamma per channel, white
+ * point and a saturation trim that matches this output to the others. The look of a mode stays on
+ * Lights. One value for every output until each has its own — the ⓘ says so. Saving re-applies the running mode (lighting-transaction.md).
  */
-export function StripColorRow() {
+export function ColorCorrectionRow() {
   const { t } = useTranslation();
   // `null` until the store answers: the row keeps its value empty rather than showing a default.
   const [config, setConfig] = useState<ColorCorrectionConfig | null>(null);

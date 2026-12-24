@@ -1,4 +1,4 @@
-import { DEVICE_STATUS } from "@/shared/contracts/device";
+import { DEVICE_STATUS, type SerialFirmwareInfo } from "@/shared/contracts/device";
 import type { ConnectionEventBus } from "../connectionEvents";
 import type { ConnectionStore } from "./connectionStore";
 import { nextStatusForReadyState } from "./connectionStateHelpers";
@@ -8,9 +8,10 @@ import type { DeviceConnectionControllerDeps, DeviceStatusCard } from "./connect
 export async function persistSuccessfulPort(
   deps: DeviceConnectionControllerDeps,
   portName: string,
+  firmware: SerialFirmwareInfo | undefined,
 ): Promise<void> {
   try {
-    await deps.persistLastSuccessfulPort(portName);
+    await deps.persistLastSuccessfulPort(portName, firmware);
   } catch (err) {
     // A failed save must not break a live connection; it is still logged
     // (docs/architecture/contracts-and-state.md, "Failures are never swallowed").
@@ -27,9 +28,9 @@ export async function applySuccessfulConnection(
   deps: DeviceConnectionControllerDeps,
   connectionEventsBus: ConnectionEventBus | null,
   sync: () => Promise<void>,
-  params: { connectedPortName: string; statusCard: DeviceStatusCard },
+  params: { connectedPortName: string; firmware: SerialFirmwareInfo | undefined; statusCard: DeviceStatusCard },
 ): Promise<boolean> {
-  const { connectedPortName, statusCard } = params;
+  const { connectedPortName, firmware, statusCard } = params;
 
   await sync();
   if (store.isDisposed()) return false;
@@ -50,7 +51,7 @@ export async function applySuccessfulConnection(
     statusCard,
   }));
 
-  await persistSuccessfulPort(deps, connectedPortName);
+  await persistSuccessfulPort(deps, connectedPortName, firmware);
 
   if (connectionEventsBus) {
     connectionEventsBus.emit({ portName: connectedPortName });

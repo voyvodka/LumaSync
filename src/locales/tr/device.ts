@@ -11,7 +11,7 @@ const device: Catalogue<typeof enDevice> = {
       default: "Varsayılan",
       summary: "{{kelvin}} K · γ {{gamma}} · ×{{saturation}}",
       edit: "Ayarla",
-      hint: "Kanal başına gamma, beyaz noktası ve bir doygunluk ayarı; bu çıkışın renkleri diğerleriyle eşleşsin diye. Her şeridin kendi ayarı olana dek tek ayar tüm çıkışlara — şeritlere ve Hue'ya — uygulanır.",
+      hint: "Kanal başına gamma, beyaz noktası ve doygunluk; ışıklarının rengini birbirine eşitlemek için. Şimdilik tek ayar hepsine uygulanır: şeritlere de Hue'ya da.",
     },
     state: {
       connecting: "Bağlanıyor…",
@@ -40,10 +40,10 @@ const device: Catalogue<typeof enDevice> = {
       ledCount: "LED sayısı",
     },
     hint: {
-      firmware: "Denetleyicinin belleniminin konuştuğu protokol. LumaSync v1 el sıkışmaya yanıt verir ve sürümünü bildirir; Adalight ise Prismatik, Hyperion ve çoğu hazır Arduino çiziminin kullandığı protokoldür.",
+      firmware: "Denetleyicinin belleniminin konuştuğu protokol. Hazır denetleyicilerin ve Arduino yazılımlarının çoğu Adalight çalıştırır. LumaSync v1, LumaSync için yazılmış bellenim içindir; bağlanınca kendini tanıtır.",
       chip: "SK6812 RGBW'yi yalnızca ayrı bir beyaz LED'i olan şerit için seç. WS2812B, WS2811 ve diğer üç renkli şeritler WS2812B kullanır.",
       colorOrder: "Renkleri yer değiştiren bir şeridi düzeltir; örneğin kırmızı yeşil görünüyorsa. Sırayı bul, doğrusunu senin için bulur.",
-      health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Yalnızca LumaSync v1 yanıt verir; Adalight'ta son adım başarısız olur.",
+      health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Adalight hiç yanıt vermez; onunla kontrol portta biter.",
       wledHealth: "Cihazın LED sayısının uyduğunu kontrol eder, tek bir test karesi gönderir ve cihaza onu gösterip göstermediğini sorar.",
     },
     layoutValue: "{{count}} LED · {{edges}} kenar",
@@ -83,6 +83,7 @@ const device: Catalogue<typeof enDevice> = {
       },
     },
     firmware: {
+      assumed: "Denetleyici ne çalıştırdığını söylemedi; şerit en yaygın olan {{profile}} ile başladı.",
       mismatch: "Denetleyici {{advertised}} çalıştırdığını söylüyor; {{chosen}} ile şerit karanlık kalır.",
       confirm: "Denetleyici {{advertised}} çalıştırdığını söylüyor. Yine de {{chosen}} kullanılsın mı? Bellenimi bunu konuşmuyorsa şerit karanlık kalır.",
       confirmYes: "{{chosen}} kullan",
@@ -94,6 +95,7 @@ const device: Catalogue<typeof enDevice> = {
     },
     health: {
       passed: "Tüm adımlar geçti · {{time}}",
+      portWorks: "Port çalışıyor · {{time}}",
       never: "Henüz çalıştırılmadı",
       problem: "Sorun bulundu",
       inUse: "Işıklar şu an bu şeridi kullanıyor. Işıkları kapat, sonra tekrar kontrol et.",
@@ -101,13 +103,19 @@ const device: Catalogue<typeof enDevice> = {
     add: {
       title: "Şerit ekle",
       usb: "USB",
-      usbNone: "Bir denetleyici tak; burada görünür.",
+      usbNone: "Şeridinin USB kablosunu tak; burada görünür.",
       wled: "WLED",
       wledHint: "WLED'in Info panelinde görünen adres, örneğin 192.168.1.42. LumaSync cihaza kaç LED'i olduğunu sorar.",
       addNamed: "{{name}} ekle",
       network: "Ağda",
       searching: "Aranıyor…",
-      noneFound: "Henüz bulunamadı — adresini aşağıya yaz",
+      noneFound: "WLED bulunamadı",
+      noneOther: "Başka WLED bulunamadı",
+      searchFailed: "Arama yapılamadı",
+      typeAddress: "Adresini aşağıya yaz. WLED onu Info panelinde gösterir.",
+      searchAgain: "Tekrar ara",
+      newAddress: "Yeni adres",
+      newAddressHint: "Yönlendirici cihaza başka bir adres verdiyse buraya yaz. Şerit düzenini korur.",
       foundWled_one: "{{ip}} · 1 LED",
       foundWled_other: "{{ip}} · {{count}} LED",
       replaces: "{{name}} düzeni ve ayarlarıyla buraya geçer: şimdilik bir seferde tek şerit sürülür.",
@@ -144,7 +152,7 @@ const device: Catalogue<typeof enDevice> = {
       },
       SERIAL_HEALTH_VERSION_MISMATCH: {
         label: "Protokol sürümü uyumsuz",
-        hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; bellenimi veya uygulamayı güncelle.",
+        hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; şerit karanlık kalırsa LumaSync'in yeni bir sürümüne bak.",
       },
       SERIAL_HEALTH_FIRMWARE_MISMATCH: {
         label: "Bellenim profili uyumsuz",

@@ -59,8 +59,6 @@ interface EffectParamsProps {
   /** Compact shows speed and brightness only. */
   compact?: boolean;
   disabled?: boolean;
-  brightnessDisabled?: boolean;
-  brightnessTitle?: string;
   onChange: (next: EffectPayload) => void;
   onDragStart: () => void;
   onDragEnd: () => void;
@@ -93,8 +91,6 @@ export function EffectParams({
   effect,
   compact = false,
   disabled = false,
-  brightnessDisabled = false,
-  brightnessTitle,
   onChange,
   onDragStart,
   onDragEnd,
@@ -130,7 +126,6 @@ export function EffectParams({
     value: number,
     change: (fraction: number) => EffectPayload,
     testId: string,
-    lock: { disabled: boolean; title?: string } = { disabled },
   ) =>
     cell(
       key,
@@ -141,8 +136,7 @@ export function EffectParams({
         max={100}
         step={1}
         value={pct(value)}
-        disabled={lock.disabled}
-        title={lock.title}
+        disabled={disabled}
         onChange={(v) => onChange(change(v / 100))}
         testId={testId}
         {...drag}
@@ -195,7 +189,6 @@ export function EffectParams({
         effect.brightness,
         (brightness) => ({ ...effect, brightness }),
         "effect-brightness",
-        { disabled: disabled || brightnessDisabled, title: brightnessTitle },
       )}
       {!compact && usesParam(id, "direction")
         ? cell(

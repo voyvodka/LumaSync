@@ -263,6 +263,7 @@ function Shell() {
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
     selectedOutputTargets,
+    stripKnown: localSinkSeen || lastSuccessfulPort !== undefined || savedWledSink !== null,
     onSelectTargets: handleOutputTargetsChange,
   });
 
