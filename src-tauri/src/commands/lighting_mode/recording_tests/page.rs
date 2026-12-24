@@ -35,6 +35,11 @@ impl Page {
         self.lines.push(format!("# {text}"));
     }
 
+    /// Something that is not a packet and belongs to the order of what is sent.
+    pub(super) fn says(&mut self, text: impl Display) {
+        self.lines.push(text.to_string());
+    }
+
     pub(super) fn sent(&mut self, to: impl Display, bytes: &[u8]) {
         self.weighed(to, bytes, bytes);
     }

@@ -4,7 +4,7 @@
 //! docs/architecture/testing-and-verification.md, "The recording of what the lights are sent".
 //!
 //! `timed` runs the worker's own loop on a clock of the script: when each packet is handed over, and
-//! what is in it.
+//! what is in it. `commands` goes through the app's commands, where only the order counts.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::Duration;
@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::commands::hue::frame::{HueColorUpdate, HueMotion};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
+mod commands;
 mod page;
 mod pictures;
 mod timed;
@@ -36,7 +37,7 @@ fn hold_to_the_recording(pages: impl IntoIterator<Item = Page>) {
 #[test]
 #[ignore = "writes the files the other tests here compare with"]
 fn write_the_recording() {
-    for page in timed::pages() {
+    for page in timed::pages().chain(commands::pages()) {
         page.write();
     }
 }

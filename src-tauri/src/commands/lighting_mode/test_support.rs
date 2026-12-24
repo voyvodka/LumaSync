@@ -100,14 +100,29 @@ pub(crate) struct EventLog {
     packets: Mutex<Vec<(u64, Vec<u8>)>>,
     /// Ports whose cached writer was dropped; kept apart from `entries`, which tests match exactly.
     forgotten: Mutex<Vec<String>>,
+    /// Runs before each entry, for what came earlier and is not here yet.
+    catch_up: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl EventLog {
-    fn next(&self) -> u64 {
+    pub(crate) fn next(&self) -> u64 {
         self.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    /// `before` runs ahead of every entry from here on. It writes none itself.
+    pub(crate) fn catch_up_with(&self, before: impl Fn() + Send + Sync + 'static) {
+        assert!(self.catch_up.set(Box::new(before)).is_ok(), "set once");
+    }
+
+    /// The events with their places in the order of everything that took a `next`.
+    pub(crate) fn events_in_order(&self) -> Vec<(u64, String)> {
+        self.entries.lock().unwrap().clone()
+    }
+
     pub(crate) fn record(&self, entry: impl Into<String>) -> u64 {
+        if let Some(catch_up) = self.catch_up.get() {
+            catch_up();
+        }
         let seq = self.next();
         self.entries.lock().unwrap().push((seq, entry.into()));
         seq

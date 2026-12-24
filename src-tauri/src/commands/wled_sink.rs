@@ -135,6 +135,12 @@ impl WledUdpSink {
     }
 }
 
+/// While a list is here every socket stays open in it, so that a test can tell the sinks apart by
+/// their ports.
+#[cfg(test)]
+pub(crate) static KEPT_SOCKETS: std::sync::Mutex<Option<Vec<UdpSocket>>> =
+    std::sync::Mutex::new(None);
+
 impl LedSink for WledUdpSink {
     fn start(&mut self) -> Result<(), String> {
         if self.socket.is_some() {
@@ -149,6 +155,10 @@ impl LedSink for WledUdpSink {
         };
         let socket = UdpSocket::bind(SocketAddrV4::new(local, 0))
             .map_err(|e| format!("WLED_SOCKET_BIND_FAILED: could not bind UDP socket -- {e}"))?;
+        #[cfg(test)]
+        if let Some(kept) = KEPT_SOCKETS.lock().unwrap().as_mut() {
+            kept.push(socket.try_clone().expect("a second handle"));
+        }
         let endpoint = SocketAddrV4::new(self.ip, self.port);
         self.socket = Some(socket);
         self.endpoint = Some(endpoint);
