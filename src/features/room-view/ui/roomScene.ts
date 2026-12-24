@@ -63,7 +63,7 @@ import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { lampFixture } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
-import { beamGeometry, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
+import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
@@ -75,6 +75,7 @@ const STRIP_GLOW = 0xffc46b;
 const HELD_LIGHT = 0xffb020;
 // At 1.6 with a steep fall-off the halo burnt to a white band with a hard edge.
 const BACKLIGHT_GAIN = 0.9;
+const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
 const LAMP_BOUNCE = 0.35;
 const PALETTE_BOUNCE_SATURATION = 0.5;
 /** Full day still leaves lit lamps half their say in the room's light. */
@@ -433,6 +434,15 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(openingsTop(config), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing);
+  for (const column of build.columns) {
+    const at = roomToScene(column.x, column.y, 0, dims);
+    const place = new Matrix4().makeTranslation(at.x, 0, at.z).multiply(new Matrix4().makeRotationY(-((column.rotation ?? 0) * Math.PI) / 180));
+    shadows.push(contactShadow(column.width / 2, column.depth / 2, 0.34, place, column.shape === "round"));
+    shadowOwners.push(null);
+    const foot = columnFoot(column);
+    transformParts([foot], place);
+    sort([foot]);
+  }
   for (const [edge, parts] of build.wallParts) {
     liftable(wallItemsId(edge), 0, 0);
     sort(parts, wallItemsId(edge));
@@ -581,6 +591,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const unlit = scratchRig();
   const target = scratchRig();
   const bounce = new Color();
+  const outside = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
   const setMood = (lampColour: number | null, { level, ambient, strip, daylight }: MoodLevels, palette?: readonly number[]) => {
     const middle = lampLit ? rigs.dusk : evening;
@@ -610,6 +621,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     glow?.paint(lampColour, level, palette);
     painted = [lampColour, level, palette, painted[3]];
     throws?.paint(...painted);
+    // The sky outside follows the room's own hour, not its lamps.
+    if (daylight <= DUSK_AT) outside.lerpColors(SKY_OUTSIDE.night, SKY_OUTSIDE.dusk, daylight / DUSK_AT);
+    else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
+    (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
     screen?.paint(lampColour, strip, palette);
     spill?.color.set(lampColour ?? STRIP_GLOW).multiplyScalar(strip * BACKLIGHT_GAIN);
