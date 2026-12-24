@@ -48,8 +48,8 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
   const sized = room.widthMeters > 0 && room.depthMeters > 0 && room.heightMeters > 0;
   const bounds = sized ? zoneEdgeBounds(room.widthMeters, room.depthMeters, room.heightMeters) : { min: 0, max: 0 };
   const edge = sized ? zoneEdge(shown, room) : 0;
-  // Grown about its middle on the plan, so the far side stops at the nearest wall: Rust refuses
-  // `|center| + scale > 1`.
+  // Grown about its middle on the plan, so the far side stops at the nearest wall: `hueZoneRules`
+  // refuses `|center| + scale > 1`.
   const maxEdge = sized ? maxZoneEdgeAt(shown, room) : 0;
   // The base, not the centre: a centre's height named no place in the room.
   const base = sized ? zoneBase(shown, room) : 0;

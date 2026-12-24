@@ -1,6 +1,6 @@
 /**
  * HueZoneCard — a zone is a cube in metres: one edge and its base's height. The edge grows from
- * the base, is capped by the headroom Rust leaves a zone near a wall, and pushes the base down only
+ * the base, is capped by the headroom a zone near a wall has, and pushes the base down only
  * once the top meets the ceiling. Its colour is one of the
  * palette's six, and its lights join and leave from their chips.
  */
@@ -159,7 +159,7 @@ describe("HueZoneCard — size and height", () => {
   });
 });
 
-// Rust refuses `|center| + scale > 1` (`validate_zone_shape`). Bounding the size
+// `hueZoneRules` refuses `|center| + scale > 1`. Bounding the size
 // by the room alone let a wall-side zone grow past that, and the refusal was
 // invisible because nothing read `status.code`.
 describe("HueZoneCard — headroom at the wall", () => {

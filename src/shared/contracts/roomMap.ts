@@ -775,10 +775,10 @@ export interface RoomGeometry {
  *
  * Coordinate system: same Hue native space as `HueChannelPlacement` —
  * `centerX/Y/Z` in `[-1, 1]`, each scale in `[0.05, 1]` and `|center| + scale
- * <= 1` on every axis (Rust refuses anything else). The room map keeps a zone a
- * cube in metres: each axis's scale is one edge over that axis's side of the
- * room, so the scales differ and the ceiling caps the edge. Rust does not know
- * the room and checks only the band and the bounds. The bridge
+ * <= 1` on every axis. Only the room map's edits are held to that
+ * (`hueZoneRules.ts`): Rust resolves whatever is stored. The room map keeps a
+ * zone a cube in metres: each axis's scale is one edge over that axis's side of
+ * the room, so the scales differ and the ceiling caps the edge. The bridge
  * stores no zone; only the resolved channel positions reach it. The bridge
  * per-area channel cap (10) applies to `channelIndices`.
  *
