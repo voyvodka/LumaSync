@@ -10,7 +10,6 @@
 
 import { CAPTURE_COMMANDS } from "../../src/shared/contracts/capture";
 import { DISPLAY_OVERLAY_COMMANDS } from "../../src/shared/contracts/display";
-import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import { UPDATER_COMMANDS, UPDATER_STATUS } from "../../src/shared/contracts/updater";
 import {
   SHELL_COMMANDS,
@@ -121,65 +120,6 @@ export const shellHandlers = {
     code: "SCREEN_CAPTURE_SETTINGS_OPENED" as const,
     message: null,
   }),
-
-  // `previewOnly` derivation mirrors `start_led_test_pattern`'s target
-  // resolution (`src-tauri/src/commands/lighting_mode/led_test_pattern.rs`):
-  // empty/absent `targets` defaults to wanting USB, "hue" opts a target in.
-  // A registered WLED sink satisfies the USB channel exactly like a
-  // connected serial port does (`UsbOutputPlan::Wled`), and Hue only counts
-  // once a stream is actually running with mapped channels —
-  // `snapshot_hue_output_context` (`commands/hue/state_store.rs`) reads
-  // `owner.active_stream`, which is `Some` only while genuinely `Running`.
-  // `w.hue.streaming` is the mock's proxy for that same fact — see
-  // `hueRuntimeFault` in `./hue.ts` and the identical reasoning in
-  // `device.ts`'s `SET_LIGHTING_MODE` handler.
-  [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
-    const w = getWorld();
-    const requested = args.payload.targets ?? [];
-    const wantUsb = requested.length === 0 || requested.includes("usb");
-    const wantHue = requested.includes("hue");
-    const useUsb = (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
-    const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
-    const previewOnly = !useUsb && !useHue;
-    return {
-      active: true,
-      previewOnly,
-      status: previewOnly
-        ? status(LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, "Preview only — no connected output sink")
-        : status(LED_TEST_STATUS.PATTERN_STARTED, "Started"),
-    };
-  },
-  // `stop_led_test_pattern` re-applies the mode that ran before the test and
-  // answers with *that* mode's `active`; a restore the USB or Hue gate refuses
-  // is forced to Off. The mock's pattern never replaces `lighting.mode`, so that
-  // is the prior mode. A seeded mode carries no `targets`, and every scenario
-  // seeds one it can run, so only recorded targets are gated.
-  [PREVIEW_COMMANDS.STOP_TEST_PATTERN]: () => {
-    const w = getWorld();
-    const prior = w.lighting.mode;
-    const targets = prior.targets;
-    const usbAvailable = w.serial.connectedPort !== null || w.wled.connectedHost !== null;
-    const gated =
-      prior.kind !== "off" &&
-      targets !== undefined &&
-      targets !== null &&
-      (((targets.length === 0 || targets.includes("usb")) && !usbAvailable) ||
-        (targets.includes("hue") && !w.hue.streaming));
-    if (gated) {
-      mutate((draft) => {
-        draft.lighting.mode = { ...draft.lighting.mode, kind: "off" };
-      });
-    }
-    const captureRefused = prior.kind === "ambilight" && !w.capture.permissionGranted;
-    return {
-      active: prior.kind !== "off" && !gated && !captureRefused,
-      // Rust hardcodes `preview_only: false` on stop regardless of sink state
-      // — the field describes the test that just ended, not whatever mode gets
-      // restored in its place.
-      previewOnly: false,
-      status: status(LED_TEST_STATUS.PATTERN_STOPPED, "Stopped"),
-    };
-  },
 
   [UPDATER_COMMANDS.CHECK_FOR_UPDATE]: () => ({
     status: status(UPDATER_STATUS.UP_TO_DATE, "Up to date"),

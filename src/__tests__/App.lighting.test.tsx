@@ -289,6 +289,15 @@ describe("App lighting", () => {
       expect(saveShellStateMock).toHaveBeenCalledWith({ hideStripOffNotice: true });
     });
 
+    it("tells the sections which test Rust ended", async () => {
+      render(<App />);
+      await waitFor(() => expect(screen.getByTestId("ended-test-run")).toHaveTextContent("0"));
+
+      publish({ endedTestRun: 4 });
+
+      expect(screen.getByTestId("ended-test-run")).toHaveTextContent("4");
+    });
+
     // Rust drops and restores the strip itself: two sides acting on one cable is one too many.
     it("asks nothing of a strip that comes or goes by itself, and says what Rust did", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });

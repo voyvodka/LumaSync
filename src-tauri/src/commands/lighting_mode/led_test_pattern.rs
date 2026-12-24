@@ -151,6 +151,9 @@ pub struct StartLedTestPatternPayload {
 pub struct LedTestPatternResult {
     pub active: bool,
     pub preview_only: bool,
+    /// The run this start belongs to; `ended_test_run` in the snapshot reaches it when it ends.
+    /// `None` when nothing started, and on every stop.
+    pub run_id: Option<u64>,
     pub status: CommandStatus,
 }
 
@@ -159,6 +162,7 @@ fn not_started(code: &str, message: &str, details: Option<String>) -> LedTestPat
     LedTestPatternResult {
         active: false,
         preview_only: false,
+        run_id: None,
         status: command_status(code, message, details),
     }
 }
@@ -320,29 +324,42 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         Some(test_config),
     )?;
 
-    let outcome = if is_ambilight_start_ok(&result.status.code) {
-        let code = if preview_only {
-            LED_TEST_PATTERN_PREVIEW_ONLY
-        } else {
-            LED_TEST_PATTERN_STARTED
-        };
-        LedTestPatternResult {
-            active: true,
-            preview_only,
-            status: command_status(code, "LED test pattern started.", None),
-        }
-    } else {
-        LedTestPatternResult {
+    Ok(start_answer(
+        runtime_state.inner(),
+        &result.status,
+        preview_only,
+    ))
+}
+
+/// What a start tells the window that asked, once the pattern was applied.
+pub(super) fn start_answer(
+    runtime_state: &LightingRuntimeState,
+    applied: &CommandStatus,
+    preview_only: bool,
+) -> LedTestPatternResult {
+    if !is_ambilight_start_ok(&applied.code) {
+        return LedTestPatternResult {
             active: false,
             preview_only,
+            run_id: None,
             status: command_status(
                 LED_TEST_PATTERN_RUNTIME_ERROR,
                 "LED test pattern could not start.",
-                Some(format!("{}: {}", result.status.code, result.status.message)),
+                Some(format!("{}: {}", applied.code, applied.message)),
             ),
-        }
+        };
+    }
+    let code = if preview_only {
+        LED_TEST_PATTERN_PREVIEW_ONLY
+    } else {
+        LED_TEST_PATTERN_STARTED
     };
-    Ok(outcome)
+    LedTestPatternResult {
+        active: true,
+        preview_only,
+        run_id: Some(runtime_state.lock_owner_recovered().preview.test_run),
+        status: command_status(code, "LED test pattern started.", None),
+    }
 }
 
 /// The colour order a test pattern pins, overriding the saved one (caller-wins
@@ -447,6 +464,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
             return Ok(LedTestPatternResult {
                 active: owner.active_mode.kind != LightingModeKind::Off,
                 preview_only: false,
+                run_id: None,
                 status: command_status(
                     LED_TEST_PATTERN_STOPPED,
                     "No LED test pattern was running.",
@@ -495,6 +513,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
     Ok(LedTestPatternResult {
         active: result.active,
         preview_only: false,
+        run_id: None,
         status: command_status(LED_TEST_PATTERN_STOPPED, "LED test pattern stopped.", None),
     })
 }

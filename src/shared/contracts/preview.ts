@@ -121,6 +121,10 @@ export interface StartLedTestPatternPayload {
 export interface LedTestPatternResult {
   active: boolean;
   previewOnly: boolean;
+  /** The run this start belongs to. A start over a running test keeps that test's run, so another
+   * one here means the test had ended. `null` when nothing started, and on every stop. The run is
+   * over once `LightingRuntimeSnapshot.endedTestRun` reaches it. */
+  runId: number | null;
   status: CommandStatusOf<LedTestStatusCode>;
 }
 

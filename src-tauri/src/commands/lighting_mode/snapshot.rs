@@ -141,6 +141,9 @@ pub struct LightingRuntimeSnapshot {
     pub usb_held_out_reason: Option<UsbHeldOutReason>,
     pub boot_hue_retry: Option<BootHueRetryState>,
     pub last_outcome: Option<LightingOutcome>,
+    /// Every test run up to and including this one has ended. The mode never shows a test, so this
+    /// is all that tells the window that started one.
+    pub ended_test_run: u64,
 }
 
 impl Default for LightingRuntimeSnapshot {
@@ -158,6 +161,7 @@ impl Default for LightingRuntimeSnapshot {
             usb_held_out_reason: None,
             boot_hue_retry: None,
             last_outcome: None,
+            ended_test_run: 0,
         }
     }
 }
@@ -318,9 +322,9 @@ impl LightingSnapshotCell {
     }
 }
 
-/// Publishes `mode` as the running mode, reading the Hue output slot and the
-/// unconfirmed-stop flag itself. Every command that changes the running mode
-/// calls it after releasing the runtime lock.
+/// Publishes `mode` as the running mode, reading the Hue output slot, the
+/// unconfirmed-stop flag and the test runs that ended itself. Every command that
+/// changes the running mode calls it after releasing the runtime lock.
 pub(crate) fn publish_running<R: Runtime>(
     app: &AppHandle<R>,
     mode: &LightingModeConfig,
@@ -329,8 +333,11 @@ pub(crate) fn publish_running<R: Runtime>(
     let hue_live =
         super::hue_driver::hue_output_for(app).is_some_and(|live| live.current().is_some());
     let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
+    let ended_test_run = state.lock_owner_recovered().preview.ended_test_run();
     Some(state.snapshot.publish(app, |snapshot| {
-        snapshot.set_running(mode, hue_live, hue_unconfirmed)
+        snapshot.set_running(mode, hue_live, hue_unconfirmed);
+        // Two publishers can get here out of order, and an end is never taken back.
+        snapshot.ended_test_run = snapshot.ended_test_run.max(ended_test_run);
     }))
 }
 

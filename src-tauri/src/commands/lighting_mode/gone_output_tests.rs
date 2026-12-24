@@ -10,8 +10,8 @@ use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
 use super::led_test_pattern::{
-    apply_and_broadcast, start_led_test_pattern, stop_led_test_pattern, LedTestPatternResult,
-    StartLedTestPatternPayload,
+    apply_and_broadcast, start_answer, start_led_test_pattern, stop_led_test_pattern,
+    LedTestPatternResult, StartLedTestPatternPayload,
 };
 use super::outputs::{
     apply_outputs_with, drop_local_output, output_connected, refresh_running_with,
@@ -38,7 +38,7 @@ use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatt
 use crate::commands::wled_discovery::forget_wled_with;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
-fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
+pub(super) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
     let request = ApplyOutputsRequest {
         mode: Some(LightingModeConfig {
             kind,
@@ -51,9 +51,9 @@ fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
     assert_eq!(result.status.code, "OUTPUTS_APPLIED", "setup: {result:?}");
 }
 
-/// The LED Setup guide, or a colour-order Identify, on the connected strip.
-fn light_a_test(rig: &Rig) {
-    let prior = rig.running();
+/// The LED Setup guide, or a colour-order Identify, on the connected strip; the answer its window gets.
+/// Over a running test it is a change to that one, and another aspect builds its source again.
+pub(super) fn send_test(rig: &Rig, display_aspect: f32) -> LedTestPatternResult {
     let handle = rig.handle();
     let connected = handle.state::<LocalOutputRegistry>().connected_outputs();
     let result = apply_and_broadcast(
@@ -73,12 +73,20 @@ fn light_a_test(rig: &Rig) {
             kind: TestPatternKind::Guide,
             brightness: 0.5,
             speed: TestPatternSpeed::default(),
-            display_aspect: 16.0 / 9.0,
+            display_aspect,
         }),
     )
     .unwrap();
-    assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
+    start_answer(rig.state().inner(), &result.status, false)
+}
+
+/// A fresh test over what runs, and its run.
+pub(super) fn light_a_test(rig: &Rig) -> u64 {
+    let prior = rig.running();
+    let answer = send_test(rig, 16.0 / 9.0);
+    assert_eq!(answer.status.code, "LED_TEST_PATTERN_STARTED");
     rig.state().lock_owner_recovered().preview.test_prior = Some(prior);
+    answer.run_id.expect("a test that started names its run")
 }
 
 /// A port as the system sees it: open for as long as somebody holds its writer.
@@ -118,12 +126,12 @@ fn count_open_ports(rig: &Rig) -> Arc<AtomicUsize> {
     held
 }
 
-fn unplug(rig: &Rig) {
+pub(super) fn unplug(rig: &Rig) {
     rig.set_serial_connected(false);
     follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], true);
 }
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
+pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
         assert!(Instant::now() < deadline, "timed out: {what}");
@@ -317,7 +325,7 @@ fn a_port_connected_again_by_the_time_it_is_called_lost_is_still_written() {
 // A test or a scene over Off, and nobody there
 // ---------------------------------------------------------------------------
 
-fn away_changes(rig: &Rig, locked: bool) {
+pub(super) fn away_changes(rig: &Rig, locked: bool) {
     note_away(&rig.handle(), AwayReason::Locked, locked);
 }
 

@@ -192,6 +192,9 @@ pub(super) fn stop_previous(
     owner.hue_solid_hold = None;
     owner.preview.scene_worker = false;
     owner.preview.latency_worker = false;
+    // The test ends with its worker, whether or not the next mode starts.
+    owner.preview.active_test_pattern = None;
+    owner.preview.pattern_live = None;
     owner.ambilight_live = None;
     owner.room_geometry_live = None;
     owner.effect_live = None;
@@ -524,13 +527,12 @@ fn apply_mode_change_inner(
         owner.active_mode.kind != LightingModeKind::Off,
         normalized_next.kind != LightingModeKind::Off,
     );
+    let continues_a_test = owner.preview.active_test_pattern.is_some();
     stop_previous(owner, &mut trace);
 
     match normalized_next.kind {
         LightingModeKind::Off => {
             owner.active_mode = LightingModeConfig::default();
-            owner.preview.active_test_pattern = None;
-            owner.preview.pattern_live = None;
             make_result(
                 owner.active_mode.clone(),
                 command_status("LIGHTING_MODE_STOPPED", "Lighting runtime stopped.", None),
@@ -659,8 +661,6 @@ fn apply_mode_change_inner(
             }
 
             owner.active_mode = normalized_next;
-            owner.preview.active_test_pattern = None;
-            owner.preview.pattern_live = None;
             let status = match hue_skip_reason {
                 Some(reason) => command_status(
                     "SOLID_MODE_HUE_OUTPUT_SKIPPED",
@@ -843,6 +843,9 @@ fn apply_mode_change_inner(
                     owner.room_geometry_live = Some(room_geometry_live);
                     owner.effect_live = effect_live;
                     owner.active_mode = normalized_next;
+                    if test_pattern.is_some() && !continues_a_test {
+                        owner.preview.test_run += 1;
+                    }
                     owner.preview.active_test_pattern = test_pattern;
                     owner.preview.pattern_live = pattern_live;
                     owner.preview.scene_worker = preview_scene;
