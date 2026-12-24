@@ -710,8 +710,7 @@ export function RoomMapEditor({
       const half = (pxPerMeter * zoom) / 2;
       setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
-      // From the room as the gesture found it: each step cut or moved what the last one had.
-      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true });
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true, fromFirstSize: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
