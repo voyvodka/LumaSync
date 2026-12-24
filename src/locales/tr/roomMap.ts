@@ -559,7 +559,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     opened: "Yeni oda: {{name}}. Eski odan duruyor: {{old}}",
     back: "Geri dön",
     openFailed: "Yeni oda kaydedilemedi. Odan duruyor",
-    changeFailed: "Bu kaydedilemedi. Odaların olduğu gibi duruyor",
+    changeFailed: "Değişiklik kaydedilemedi. Odaların olduğu gibi duruyor",
   },
   templates: {
     facts: "{{w}} × {{d}} m",

@@ -557,7 +557,7 @@ export default {
     opened: "New room: {{name}}. Your old room is kept: {{old}}",
     back: "Go back",
     openFailed: "The new room could not be saved. Your room is as it was",
-    changeFailed: "That could not be saved. Your rooms are as they were",
+    changeFailed: "The change could not be saved. Your rooms are as they were",
   },
   templates: {
     facts: "{{w}} × {{d}} m",
