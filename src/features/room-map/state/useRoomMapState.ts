@@ -88,6 +88,10 @@ export interface UseRoomMapStateReturn {
 // earlier one. Outside the hook: the map opened again waits for what the last one was still writing.
 let writes: Promise<void> | null = null;
 
+/** The map on screen, from when it is read until it closes: an edit in its room goes through its reducer,
+ *  or the next save from the screen would take the edit away. */
+let screen: { room: { readonly current: string }; dispatch: (action: RoomMapAction) => void } | null = null;
+
 /** The first starts at once, so the unmount flush is under way before the editor is gone. */
 function enqueue(run: () => Promise<void>): void {
   const mine = writes === null ? run() : writes.then(run);
@@ -154,39 +158,42 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // its edit belongs there.
   const openRoomRef = useRef(FIRST_ROOM_ID);
   const owedRef = useRef<OwedEdit[]>([]);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  /** Whether the room is the one on screen: only then does an edit reach the file through the reducer. */
-  const isShown = useCallback((roomId: string) => mountedRef.current && roomId === openRoomRef.current, []);
+  useEffect(
+    () => () => {
+      if (screen?.room === openRoomRef) screen = null;
+    },
+    [],
+  );
+  const readRef = useRef(false);
+  /** Whether the room is the one open here, on screen. So is what stands there until the file is read: it
+   *  is no room's, and must not be written as one. */
+  const isShown = useCallback((roomId: string) => !readRef.current || (screen?.room === openRoomRef && roomId === openRoomRef.current), []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reload is the trigger.
   useEffect(() => {
     let cancelled = false;
-    const load = () => shellStore.load();
-    (writes === null ? load() : writes.then(load))
-      .then((stored) => {
+    // In the queue, so an edit made for the room meanwhile finds either the file or the screen.
+    enqueue(async () => {
+      try {
+        const stored = await shellStore.load();
         if (cancelled) return;
         const { activeId } = normalizeRoomLayouts(stored.roomLayouts);
         const config = stored.roomMap ? openedRoom(stored.roomMap) : DEFAULT_ROOM_MAP;
         openRoomRef.current = activeId;
+        readRef.current = true;
+        screen = { room: openRoomRef, dispatch };
         dispatch({ type: "hydrate", roomId: activeId, config });
         // The stored map as it is, not the converted copy, so the conversion reaches the file.
         writtenRef.current.set(activeId, stored.roomMap ?? DEFAULT_ROOM_MAP);
         setLayouts(stored.roomLayouts ? normalizeRoomLayouts(stored.roomLayouts) : null);
         setLoading(false);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
-        const reason = parseCommandError(err).message;
-        console.error(`[LumaSync] Room map load failed: ${reason}`);
+        console.error(`[LumaSync] Room map load failed: ${parseCommandError(err).message}`);
         setLoadFailed(true);
         setLoading(false);
-      });
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -242,10 +249,10 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const editLeftRoom = useCallback(
     (roomId: string, action: RoomMapAction) =>
       enqueue(async () => {
-        if (isShown(roomId)) dispatch(action);
+        if (screen?.room.current === roomId) screen.dispatch(action);
         else await writeEdit(roomId, (config) => roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config);
       }),
-    [writeEdit, isShown],
+    [writeEdit],
   );
 
   const configRef = useRef(state.config);

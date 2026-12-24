@@ -258,6 +258,36 @@ describe("useRooms — a switch", () => {
     expect(onDisk().roomMap?.furniture).toEqual([sofa("late")]);
   });
 
+  it("shows a late edit of a closed map in the one opened since, whose next edit keeps it", async () => {
+    const first = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = first.result.current.map;
+    first.unmount();
+    const { result } = await open(onDisk());
+    act(() => old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+    await settle();
+    expect(result.current.map.config.furniture).toEqual([sofa("late")]);
+    act(() => result.current.map.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("next")] })));
+    await settle();
+    expect(onDisk().roomMap?.furniture).toEqual([sofa("late"), sofa("next")]);
+  });
+
+  it("writes nothing but a late edit from a closed map, whose failed name was typed again since", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const first = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = first.result.current.map;
+    file.fail = 1;
+    act(() => first.result.current.rooms.onRename("b", "Ofis"));
+    await settle();
+    first.unmount();
+    const { result } = await open(onDisk());
+    act(() => result.current.rooms.onRename("b", "Kiler"));
+    await settle();
+    act(() => old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+    await settle();
+    expect(kept("b")?.name).toBe("Kiler");
+    expect(onDisk().roomMap?.furniture).toEqual([sofa("late")]);
+  });
+
   it("leaves the history and the selection behind", async () => {
     const { result } = await open({ roomMap: room({ furniture: [sofa("a-sofa")] }), roomLayouts: TWO });
     act(() => result.current.map.apply(wide(7)));
