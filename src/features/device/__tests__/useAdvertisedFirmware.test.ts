@@ -72,11 +72,23 @@ describe("useAdvertisedFirmware", () => {
     connects(RGBW, 1);
     const { view, bus } = mount();
 
-    act(() => bus.emit({ advertisedFirmwareProfile: FIRMWARE_PROFILE.ADALIGHT, advertisedPixelLayout: undefined }));
+    act(() => bus.emit({ portName: "COM3", advertisedFirmwareProfile: FIRMWARE_PROFILE.ADALIGHT, advertisedPixelLayout: undefined }));
     expect(view.result.current).toEqual({ profile: FIRMWARE_PROFILE.ADALIGHT, pixelLayout: undefined });
 
     connects(RGBW, 2);
     view.rerender();
     expect(view.result.current.profile).toBe(FIRMWARE_PROFILE.LUMASYNC_V1);
+  });
+
+  // Every strip's page is mounted at once and hears the same bus.
+  it("leaves another port's health check to that port, connected or not", () => {
+    connects(RGBW, 1);
+    const { view, bus } = mount();
+    const unplugged = renderHook(() => useAdvertisedFirmware("COM4", bus));
+
+    act(() => bus.emit({ portName: "COM5", advertisedFirmwareProfile: FIRMWARE_PROFILE.ADALIGHT, advertisedPixelLayout: undefined }));
+
+    expect(view.result.current.profile).toBe(FIRMWARE_PROFILE.LUMASYNC_V1);
+    expect(unplugged.result.current.profile).toBeUndefined();
   });
 });

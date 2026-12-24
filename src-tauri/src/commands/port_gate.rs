@@ -9,6 +9,14 @@ use std::sync::{Arc, Mutex};
 
 use super::device_connection::SerialConnectionStatus;
 
+/// What an attempt came to.
+pub(super) enum Attempted {
+    /// The answer of every caller that waited for it.
+    Answered(SerialConnectionStatus),
+    /// Given up on its caller's own account: whoever waited opens the port for itself.
+    Dropped(SerialConnectionStatus),
+}
+
 #[derive(Default)]
 struct PortGate {
     /// Held for the whole attempt; keeps what the last connect answered.
@@ -36,7 +44,7 @@ impl PortGates {
     pub(super) async fn connect(
         &self,
         port: &str,
-        attempt: impl Future<Output = SerialConnectionStatus>,
+        attempt: impl Future<Output = Attempted>,
     ) -> SerialConnectionStatus {
         let gate = self.of(port);
         let seen = gate.connects.load(Ordering::SeqCst);
@@ -47,7 +55,10 @@ impl PortGates {
                 return status.clone();
             }
         }
-        let status = attempt.await;
+        let status = match attempt.await {
+            Attempted::Answered(status) => status,
+            Attempted::Dropped(status) => return status,
+        };
         gate.connects.fetch_add(1, Ordering::SeqCst);
         *last = Some(status.clone());
         status
@@ -87,10 +98,15 @@ mod tests {
         }
 
         /// Opens and answers with which open it was.
-        async fn open(&self) -> SerialConnectionStatus {
+        async fn open(&self) -> Attempted {
             let nth = self.opened.fetch_add(1, Ordering::SeqCst) + 1;
             self.answer.acquire().await.unwrap().forget();
-            failed_connect_status("P", "CONNECT_FAILED", &format!("open {nth}"), None)
+            Attempted::Answered(failed_connect_status(
+                "P",
+                "CONNECT_FAILED",
+                &format!("open {nth}"),
+                None,
+            ))
         }
 
         async fn connect(self: Arc<Self>, port: &str) -> String {

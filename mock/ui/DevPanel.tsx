@@ -777,12 +777,12 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
             <Ctl
               label="Boot-time port rejection"
-              keywords="PORT_UNSUPPORTED PORT_NOT_FOUND allowlist autoreconnect drop usb target toast"
+              keywords="PORT_UNSUPPORTED CONNECT_IO_ERROR busy allowlist autoreconnect drop usb target toast"
               reach="live"
               query={q}
             >
               <div style={{ display: "grid", gap: 4 }}>
-                {(["PORT_UNSUPPORTED", "PORT_NOT_FOUND"] as const).map((reason) => (
+                {(["PORT_UNSUPPORTED", "CONNECT_IO_ERROR"] as const).map((reason) => (
                   <button
                     key={reason}
                     type="button"

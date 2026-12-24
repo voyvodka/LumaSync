@@ -80,6 +80,88 @@ describe("two windows writing the same shell state", () => {
   });
 });
 
+// A read's answer can be older than a write by the time it is handed over.
+describe("a load asked for after a write has landed", () => {
+  /** Holds the answer of the next read until released, as a busy launch does. */
+  function holdNextRead() {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let answered = () => {};
+    const read = new Promise<void>((resolve) => (answered = resolve));
+    let held = false;
+    invokeThrough = async (command, args) => {
+      const answer = await backend.invoke(command, args);
+      if (command === SHELL_COMMANDS.GET_SHELL_STATE && !held) {
+        held = true;
+        answered();
+        await released;
+      }
+      return answer;
+    };
+    return { release, read };
+  }
+
+  it("does not join a read begun before another window's write", async () => {
+    const main = await openWindow();
+    const popup = await openWindow();
+    let heard = () => {};
+    const told = new Promise<void>((resolve) => (heard = resolve));
+    let after: Promise<ShellState> | undefined;
+    main.shellStore.onSaved(() => {
+      after = main.shellStore.load();
+      heard();
+    });
+    const { release, read } = holdNextRead();
+
+    const before = main.shellStore.load();
+    await read;
+    await popup.shellStore.save({ lastSection: "devices" });
+    await told;
+    release();
+    await before;
+
+    expect((await after)?.lastSection).toBe("devices");
+  });
+
+  it.each([
+    ["save", (store: Awaited<ReturnType<typeof openWindow>>["shellStore"]) => store.save({ lastSection: "devices" })],
+    ["update", (store: Awaited<ReturnType<typeof openWindow>>["shellStore"]) => store.update(() => ({ lastSection: "devices" }))],
+  ])("does not join a read begun while this window's %s was on its way", async (_name, write) => {
+    const main = await openWindow();
+    const { shellStore } = main;
+    let land = () => {};
+    const mayLand = new Promise<void>((resolve) => (land = resolve));
+    let snapshotTaken = () => {};
+    const taken = new Promise<void>((resolve) => (snapshotTaken = resolve));
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let loading = false;
+    invokeThrough = async (command, args) => {
+      if (command !== SHELL_COMMANDS.GET_SHELL_STATE) await mayLand;
+      const answer = await backend.invoke(command, args);
+      if (loading && command === SHELL_COMMANDS.GET_SHELL_STATE) {
+        loading = false;
+        snapshotTaken();
+        await released;
+      }
+      return answer;
+    };
+
+    const writing = write(shellStore);
+    await flush();
+    loading = true;
+    const during = shellStore.load();
+    await taken;
+    land();
+    await writing;
+    const after = shellStore.load();
+    release();
+    await during;
+
+    expect((await after).lastSection).toBe("devices");
+  });
+});
+
 describe("the migration write-back", () => {
   const LEGACY = { schemaVersion: 5, lastSection: "lights", hueChannelRegionOverrides: {} };
 

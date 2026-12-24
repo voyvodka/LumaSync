@@ -12,7 +12,9 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
 use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
-use super::lighting_mode::LightingRuntimeState;
+use super::lighting_mode::snapshot::LightingPhase;
+use super::lighting_mode::tuning::LightingTuning;
+use super::lighting_mode::{LightingModeKind, LightingRuntimeState};
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
 use super::status::CommandStatus;
@@ -36,9 +38,9 @@ const TRANSIENT: &[&str] = &[
     "CONNECT_FAILED",
 ];
 
-/// The saved port is there and is no strip this session: off the allowlist, or taken by another app,
-/// which Windows reports as a port that does not exist.
-const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND"];
+/// The saved port is there and is no strip this session: off the allowlist, or it would not open,
+/// most often because another app holds it.
+const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND", "CONNECT_IO_ERROR"];
 
 /// A WLED controller on the strip's own supply can take this long to join the network after a power
 /// cut, or after the PC and the room are switched on together. As long as the launch waits for a strip.
@@ -117,12 +119,17 @@ fn saved_ports<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
         .collect()
 }
 
+/// A saved strip is on `port`, as the state holds them now.
+pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
+    saved_ports(app).contains(port)
+}
+
 fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<LightingRuntimeState>()
         .is_some_and(|lighting| lighting.is_closing())
 }
 
-/// The code the connect was refused with. `None` when it connected, or was not tried: the app is
+/// The code the connect was refused with. `None` when it connected, or did not count: the app is
 /// closing, or by now the port is connected or no strip's.
 async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
     let connected = app
@@ -130,12 +137,16 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
         .connected_serial_ports()
         .iter()
         .any(|connected| connected == port);
-    if closing(app) || connected || !saved_ports(app).contains(port) {
+    if closing(app) || connected || !is_saved(app, port) {
         return None;
     }
     let status = connect_port(app, port, ConnectedBy::Itself).await;
     if status.connected {
         log::info!("[reconnect] {port} is back");
+        return None;
+    }
+    if !is_saved(app, port) {
+        log::info!("[reconnect] {port} is no saved strip's any more; let go");
         return None;
     }
     log::warn!(
@@ -194,6 +205,48 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
         let app = app.clone();
         let port = port.clone();
         tauri::async_runtime::spawn(async move { bring_back(&app, &port).await });
+    }
+}
+
+/// Connected ports a listing missed once. The cable may have been out for a second, and a controller
+/// that lost its power comes back dark. A worker's next frame lights it; a Solid colour was one frame,
+/// so it is sent again.
+pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: Vec<String>) {
+    for port in bounced {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { send_solid_again(&app, &port).await });
+    }
+}
+
+/// As a retune to the colour that runs, whose failed write is logged and changes nothing else.
+/// Applying the mode again would end it, Hue with it, on a port that refuses its first open. A dead
+/// session is reopened by the write, and a live one shows what it showed. A retune does not say
+/// whether its write landed, so it is always sent twice.
+async fn send_solid_again<R: Runtime>(app: &AppHandle<R>, port: &str) {
+    let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    for wait in [REPLUG_DELAY, REPLUG_RETRY] {
+        tokio::time::sleep(wait).await;
+        let running = lighting.snapshot.read();
+        let there = app
+            .state::<LocalOutputRegistry>()
+            .connected_serial_ports()
+            .iter()
+            .any(|connected| connected == port);
+        if running.mode.kind != LightingModeKind::Solid || !there || !lighting.drives_serial(port) {
+            return;
+        }
+        // A mode change on its way writes the strip itself, and its new colour must not be replaced.
+        if running.phase != LightingPhase::Idle {
+            continue;
+        }
+        log::info!("[reconnect] {port} was gone for a moment; sending its colour again");
+        let colour = LightingTuning {
+            solid: running.mode.solid,
+            ..LightingTuning::default()
+        };
+        lighting.tuning.retune(colour).await;
     }
 }
 

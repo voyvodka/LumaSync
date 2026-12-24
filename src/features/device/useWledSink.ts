@@ -84,7 +84,10 @@ export function useActiveWledSink(
   useEffect(() => {
     void refresh();
     // Rust writes it too: a launch heals the LED count, a forget drops the device.
-    return shellStore.onSaved((saved) => setSavedSink(savedWledSink(saved) ?? null));
+    // A save names only the keys it wrote. A file not yet migrated holds the device under `lastWledSink`.
+    return shellStore.onSaved((saved) => {
+      if ("ledStrips" in saved || "lastWledSink" in saved) setSavedSink(savedWledSink(saved) ?? null);
+    });
   }, [refresh]);
 
   const markConnected = useCallback(

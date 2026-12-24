@@ -16,11 +16,21 @@ interface StripHealthRowProps {
   canCheck: boolean;
   /** Something else holds the device. */
   blocked?: boolean;
+  /** Why the check just asked for was not run; takes the place of the last one's failure. */
+  notRun?: ReactNode;
   onCheck: () => void;
 }
 
 /** A strip's health: when it last passed, or what failed, and a button to check again. */
-export function StripHealthRow({ hint, result, checking, canCheck, blocked = false, onCheck }: StripHealthRowProps) {
+export function StripHealthRow({
+  hint,
+  result,
+  checking,
+  canCheck,
+  blocked = false,
+  notRun = null,
+  onCheck,
+}: StripHealthRowProps) {
   const { t } = useTranslation();
   const failed = result !== null && "problem" in result ? result : null;
   const value =
@@ -59,7 +69,8 @@ export function StripHealthRow({ hint, result, checking, canCheck, blocked = fal
         )
       }
     >
-      <Reveal open={failed !== null && !checking}>{failed?.note ?? null}</Reveal>
+      <Reveal open={failed !== null && !checking && notRun === null}>{failed?.note ?? null}</Reveal>
+      <Reveal open={notRun !== null}>{notRun}</Reveal>
     </SettingRow>
   );
 }

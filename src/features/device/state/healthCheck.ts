@@ -72,7 +72,7 @@ export function createHealthCheck(
       store.setState((prev) => ({
         ...prev,
         status: result.pass ? prev.status : DEVICE_STATUS.ERROR,
-        latestHealthCheck: result,
+        healthChecks: { ...prev.healthChecks, [targetPort]: result },
         statusCard: result.pass
           ? {
               variant: "success",
@@ -90,6 +90,7 @@ export function createHealthCheck(
       // Lets the strip page's firmware row read the advertised profile without
       // mounting its own controller (and running its own health check).
       firmwareProfileEventsBus?.emit({
+        portName: targetPort,
         advertisedFirmwareProfile: result.advertisedFirmwareProfile ?? undefined,
         advertisedPixelLayout: result.firmware?.pixelLayout,
       });

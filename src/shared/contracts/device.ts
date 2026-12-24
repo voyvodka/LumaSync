@@ -100,6 +100,7 @@ export const SERIAL_CONNECT_STATUS = {
   /** Typically a udev/dialout permission gap on Linux, not a user denial. */
   PERMISSION_DENIED: "CONNECT_PERMISSION_DENIED",
   TIMEOUT: "CONNECT_TIMEOUT",
+  /** The port is listed and did not open, most often because another program holds it. */
   IO_ERROR: "CONNECT_IO_ERROR",
   /** The OS refuses the port's setup until the cable is re-plugged (macOS CH340 driver, after a
    * force-quit mid-stream or rapid open/close). Never retried: that re-triggers it. */
