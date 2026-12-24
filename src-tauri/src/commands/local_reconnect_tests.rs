@@ -996,6 +996,10 @@ fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() 
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
     tick(&rig, &mut SerialWatch::default());
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    // The connect ends in two turns that ask whether the strip joins; each publishes once.
+    wait_until("the connect's own turns are over", || {
+        shown(&rig).revision == 2
+    });
     let check = || {
         let before = shown(&rig).revision;
         block_on(run_serial_health_check(rig.handle(), FIRST.to_string()));
