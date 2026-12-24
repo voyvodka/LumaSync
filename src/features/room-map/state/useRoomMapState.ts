@@ -3,6 +3,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { parseCommandError } from "@/shared/contracts/status";
+import { imageLabel } from "../model/imageLabel";
 import { mergeEditorSave } from "../model/roomMapMerge";
 import { cubeZones } from "../model/zoneCube";
 import { applyRoomTemplate } from "../model/roomTemplate";
@@ -76,12 +77,10 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           // Migrate legacy single background → imageLayers
           if (!loaded.imageLayers) loaded.imageLayers = [];
           if (loaded.backgroundImagePath && loaded.imageLayers.length === 0) {
-            const fileName = loaded.backgroundImagePath.split("/").pop() ?? "Image";
-            const label = fileName.replace(/\.[^.]+$/, "");
             loaded.imageLayers = [{
               id: `img-${crypto.randomUUID()}`,
               path: loaded.backgroundImagePath,
-              label,
+              label: imageLabel(loaded.backgroundImagePath),
               offsetX: loaded.backgroundOffsetX ?? 0,
               offsetY: loaded.backgroundOffsetY ?? 0,
               scale: loaded.backgroundScale ?? 1,
