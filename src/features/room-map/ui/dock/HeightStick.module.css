@@ -77,6 +77,10 @@
     position: absolute;
     top: var(--at-y);
     left: 34px;
+    display: flex;
+    gap: 4px;
+    /* What `placeStick` keeps free beside the stick. */
+    max-width: 104px;
     padding: 3px 7px;
     border-radius: 6px;
     background: var(--lm-panel-2);
@@ -87,6 +91,13 @@
     white-space: nowrap;
     pointer-events: none;
     transform: translateY(-50%);
+  }
+  .value > * { flex-shrink: 0; }
+  .value > .standing {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   /* Words on the room itself, so on a plate of their own, 20 px tall in a 32 px target. */
   .stop {

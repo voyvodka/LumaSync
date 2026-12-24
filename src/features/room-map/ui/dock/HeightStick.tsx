@@ -176,7 +176,8 @@ export function HeightStick({
         </button>
       )}
       <span className={styles.value} aria-hidden="true">
-        {field.value.toFixed(2)} m{stop?.on ? ` · ${stop.label}` : ""}
+        <span>{`${field.value.toFixed(2)} m`}</span>
+        {stop?.on && <span className={styles.standing}>{`· ${stop.label}`}</span>}
       </span>
     </div>
   );

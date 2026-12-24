@@ -79,6 +79,13 @@ describe("HeightStick", () => {
     expect(slider()).toHaveAccessibleName("roomMap:inspector.hueHeightAriaLabel");
   });
 
+  // The name is the user's own and may be long; the number beside it must not be the part that is cut.
+  it("keeps the number apart from the name of what the light stands on", () => {
+    render(<Harness stop={{ label: "Corner sofa, left", title: "On the sofa", at: 1, on: true, onPress: () => {} }} />);
+    expect(screen.getByText("1.00 m")).toBeInTheDocument();
+    expect(screen.getByText("· Corner sofa, left")).toBeInTheDocument();
+  });
+
   describe("by keyboard", () => {
     const press = (key: string, more = {}) => fireEvent.keyDown(slider(), { key, ...more });
 
