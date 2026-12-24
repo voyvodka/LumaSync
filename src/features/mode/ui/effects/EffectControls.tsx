@@ -7,13 +7,13 @@ import { useFlip } from "@/shared/lib/useFlip";
 import { Stage } from "@/shared/ui/Stage/Stage";
 import { takesPalette, withEffect, withPalette } from "../../model/effectEdits";
 import { EffectGallery, EffectPicker } from "./EffectGallery";
-import { EffectParams, effectSettingIds } from "./EffectParams";
+import { EffectParams, effectSettingIds, type EffectParamGroup } from "./EffectParams";
 import { PaletteStrip } from "./PaletteStrip";
 import styles from "./EffectControls.module.css";
 
 interface EffectControlsProps {
   effect: EffectPayload;
-  /** Full: the gallery and every setting. Compact: a picker, the palettes, speed and brightness. */
+  /** Full: every setting and the gallery. Compact: brightness, a picker, the palettes and speed. */
   variant: "full" | "compact";
   disabled?: boolean;
   /** Every change, drags included: the running effect retunes in place. */
@@ -48,16 +48,34 @@ export function EffectControls({
   // effects share slides to its new place, and one that is new fades in.
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const palette = takesPalette(draft.id);
-  const settingIds = [...(palette ? ["palettes"] : []), ...effectSettingIds(draft.id, compact)];
+  const settingIds = [...(palette ? ["palettes"] : []), ...effectSettingIds(draft.id, compact, "more")];
   useFlip(settingsRef, settingIds, { resize: true, exits: true });
-  const { arrived, settled } = useArrivals(settingIds);
+  const { arrived, settled } = useArrivals([...effectSettingIds(draft.id, compact, "lead"), ...settingIds]);
 
   const pick = (id: EffectId) => commit(withEffect(draft, id));
+  const params = (group: EffectParamGroup) => (
+    <EffectParams
+      effect={draft}
+      group={group}
+      compact={compact}
+      disabled={disabled}
+      onChange={commit}
+      onDragStart={() => {
+        dragging.current = true;
+      }}
+      onDragEnd={() => {
+        dragging.current = false;
+      }}
+      entering={arrived}
+      onEntered={settled}
+    />
+  );
 
   return (
     <Stage dense={compact} className={styles.effect} testId="effect-controls">
-      {/* The choice of effect first: palettes come and go with the effect, and would otherwise move
-          the gallery under the pointer. */}
+      {params("lead")}
+      {/* The choice of effect before its palettes: they come and go with the effect, and would
+          otherwise move the gallery under the pointer. */}
       {compact ? (
         <EffectPicker effect={draft} disabled={disabled} onPick={pick} />
       ) : (
@@ -80,20 +98,7 @@ export function EffectControls({
             />
           </div>
         ) : null}
-        <EffectParams
-          effect={draft}
-          compact={compact}
-          disabled={disabled}
-          onChange={commit}
-          onDragStart={() => {
-            dragging.current = true;
-          }}
-          onDragEnd={() => {
-            dragging.current = false;
-          }}
-          entering={arrived}
-          onEntered={settled}
-        />
+        {params("more")}
       </div>
     </Stage>
   );

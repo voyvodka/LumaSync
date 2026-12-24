@@ -94,10 +94,32 @@ describe("SolidStage — the hex field beside the wheel", () => {
   });
 });
 
+// Third in the compact window and under the wheel in the full one, it moved with every change of mode.
+describe("SolidStage — brightness", () => {
+  it.each([true, false])("comes before the colour, dense %s", (dense) => {
+    for (const kelvin of [undefined, 4000]) {
+      const view = render(<SolidStage dense={dense} solid={{ r: 255, g: 0, b: 0, brightness: 1, kelvin }} onCommit={() => {}} />);
+      const after = screen.getByTestId("solid-brightness").compareDocumentPosition(screen.getByTestId("solid-tone-colour"));
+      expect(after).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getAllByRole("slider")[0]).toBe(screen.getByTestId("solid-brightness"));
+      view.unmount();
+    }
+  });
+});
+
 describe("SolidStage — switching between Colour and White", () => {
+  it.each([true, false])("keeps the choice under the keyboard, dense %s", (dense) => {
+    render(<SolidStage dense={dense} solid={{ r: 255, g: 0, b: 0, brightness: 1 }} onCommit={() => {}} />);
+    const colour = screen.getByTestId("solid-tone-colour");
+    colour.focus();
+    fireEvent.keyDown(colour, { key: "ArrowRight" });
+    expect(screen.getByTestId("solid-kelvin")).toBeInTheDocument();
+    expect(screen.getByTestId("solid-tone-white")).toHaveFocus();
+  });
+
   it("fades the new control in, and nothing arrives when the stage opens", () => {
     render(<SolidStage solid={{ r: 255, g: 0, b: 0, brightness: 1 }} onCommit={() => {}} />);
-    const panel = () => screen.getByTestId("solid-brightness").closest("[data-flip-id]")!.previousElementSibling!;
+    const panel = () => screen.getByTestId("solid-tone-body");
     expect(panel()).not.toHaveAttribute("data-entering");
 
     fireEvent.click(screen.getByTestId("solid-tone-white"));

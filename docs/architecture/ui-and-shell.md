@@ -178,6 +178,11 @@ others in a wide window, which moved that edge on a change of mode and left its 
 empty. The outputs list stays at the window's right edge at every width, however far that is from the
 column: bringing it beside the column in a very wide window was proposed and turned down (2026-12).
 
+**Brightness is the first line of every stage.** It is the setting changed most, and it moved with the
+mode: third in compact's Solid, last in its Effect, under the wheel and under four rows of tiles in the
+full window, where the smallest one had it out of sight. The choice of effect stays above its palettes,
+which come and go with it.
+
 **The effect gallery has 4 or 6 columns, never as many as fit.** Sixteen effects make four full rows
 at 4; at 6 they take three, the last holding four tiles, which keeps the sliders in view at the
 default window size. Filling by width left one tile alone on a row and cut the longest names.

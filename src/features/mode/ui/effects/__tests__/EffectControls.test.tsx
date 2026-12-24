@@ -83,11 +83,22 @@ describe("EffectControls — full", () => {
     expect(screen.getByTestId("palette-edit")).toBeEnabled();
   });
 
+  // It sat under four rows of effects, out of sight at the smallest window.
+  it("has the brightness first, above the effects, in both windows", () => {
+    for (const variant of ["full", "compact"] as const) {
+      const view = render(<EffectControls variant={variant} effect={wave} onChange={() => {}} />);
+      const choice = variant === "full" ? screen.getByTestId("effect-wave") : screen.getByTestId("effect-picker");
+      expect(screen.getByTestId("effect-brightness").compareDocumentPosition(choice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getAllByRole("slider")[0]).toBe(screen.getByTestId("effect-brightness"));
+      view.unmount();
+    }
+  });
+
   // On a row of its own it started a few pixels off the second column of sliders.
   it("keeps the direction in the sliders' grid", () => {
     renderFull();
     const cell = (testId: string) => screen.getByTestId(testId).closest("[data-flip-id]")!.parentElement;
-    expect(cell("effect-direction-around")).toBe(cell("effect-brightness"));
+    expect(cell("effect-direction-around")).toBe(cell("effect-size"));
   });
 
   it("changing the direction sends it", () => {

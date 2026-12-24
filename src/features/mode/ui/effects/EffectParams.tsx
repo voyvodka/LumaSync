@@ -7,6 +7,7 @@ import {
   EFFECT_RANGES,
   type EffectDirection,
   type EffectId,
+  type EffectParam,
 } from "@/shared/contracts/effects";
 import type { EffectPayload } from "@/shared/contracts/mode";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
@@ -54,9 +55,12 @@ const DIRECTION_ICON = {
   around: <DirectionIcon paths={["M12.8 9.2A5 5 0 1 1 11.5 4.5", "M11.8 1.8v3h-3"]} />,
 } as const satisfies Record<EffectDirection, ReactNode>;
 
+/** Brightness first and, beside it, how fast it goes; what else the effect takes comes under the palettes. */
+export type EffectParamGroup = "lead" | "more";
+
 interface EffectParamsProps {
   effect: EffectPayload;
-  /** Compact shows speed and brightness only. */
+  group: EffectParamGroup;
   compact?: boolean;
   disabled?: boolean;
   onChange: (next: EffectPayload) => void;
@@ -69,26 +73,25 @@ interface EffectParamsProps {
 
 const pct = (v: number) => Math.round(v * 100);
 
+type SettingId = "brightness" | EffectParam;
+
+const GROUPS = {
+  full: { lead: ["brightness", "speed", "durationMinutes"], more: ["size", "intensity", "direction"] },
+  compact: { lead: ["brightness"], more: ["speed", "durationMinutes"] },
+} as const satisfies Record<"full" | "compact", Record<EffectParamGroup, readonly SettingId[]>>;
+
 /**
  * The settings an effect shows, in order, as the ids its cells carry: what changes when the effect
  * does, so the block can grow or fold to fit and a setting both effects share can slide.
  */
-export function effectSettingIds(id: EffectId, compact: boolean): string[] {
-  const shown = (param: "speed" | "size" | "intensity" | "durationMinutes" | "direction", full = false) =>
-    usesParam(id, param) && (!full || !compact);
-  return [
-    ...(shown("speed") ? ["speed"] : []),
-    ...(shown("size", true) ? ["size"] : []),
-    ...(shown("intensity", true) ? ["intensity"] : []),
-    ...(shown("durationMinutes") ? ["durationMinutes"] : []),
-    "brightness",
-    ...(shown("direction", true) ? ["direction"] : []),
-  ];
+export function effectSettingIds(id: EffectId, compact: boolean, group: EffectParamGroup): SettingId[] {
+  return GROUPS[compact ? "compact" : "full"][group].filter((setting) => setting === "brightness" || usesParam(id, setting));
 }
 
-/** The running effect's own settings — only the ones it declares — and brightness. */
+/** One group of the running effect's settings: only the ones it declares, and brightness. */
 export function EffectParams({
   effect,
+  group,
   compact = false,
   disabled = false,
   onChange,
@@ -143,74 +146,71 @@ export function EffectParams({
       />,
     );
 
-  return (
-    <StageGrid>
-      {usesParam(id, "speed")
-        ? percentCell("speed", t("lights:effect.speed"), effect.speed, (speed) => ({ ...effect, speed }), "effect-speed")
-        : null}
-      {!compact && usesParam(id, "size")
-        ? percentCell(
-            "size",
-            t(sizeKey ?? "lights:effect.size"),
-            paramValue(effect, "size"),
-            (size) => ({ ...effect, size }),
-            "effect-size",
-          )
-        : null}
-      {!compact && usesParam(id, "intensity")
-        ? percentCell(
-            "intensity",
-            t(intensityKey ?? "lights:effect.intensity"),
-            paramValue(effect, "intensity"),
-            (intensity) => ({ ...effect, intensity }),
-            "effect-intensity",
-          )
-        : null}
-      {usesParam(id, "durationMinutes")
-        ? cell(
-            "durationMinutes",
-            <RangeRow
-              label={t("lights:effect.duration")}
-              valueLabel={(v) => t("lights:effect.durationValue", { count: Math.round(v) })}
-              min={minMinutes}
-              max={maxMinutes}
-              step={1}
-              value={minutes}
-              disabled={disabled}
-              onChange={(v) => onChange({ ...effect, durationMinutes: v })}
-              testId="effect-duration"
-              {...drag}
-            />,
-          )
-        : null}
-      {percentCell(
+  const cells = {
+    brightness: () =>
+      percentCell(
         "brightness",
         t("lights:effect.brightness"),
         effect.brightness,
         (brightness) => ({ ...effect, brightness }),
         "effect-brightness",
-      )}
-      {!compact && usesParam(id, "direction")
-        ? cell(
-            "direction",
-            <StageRow label={t("lights:effect.direction")}>
-              <ChoiceStrip
-                look="stage"
-                label={t("lights:effect.direction")}
-                value={effect.direction ?? EFFECT_DEFAULTS.direction}
-                disabled={disabled}
-                onChange={(direction) => onChange({ ...effect, direction })}
-                options={Object.values(EFFECT_DIRECTIONS).map((direction) => ({
-                  value: direction,
-                  label: DIRECTION_ICON[direction],
-                  ariaLabel: t(`lights:effect.directions.${direction}`),
-                  title: t(`lights:effect.directions.${direction}`),
-                  testId: `effect-direction-${direction}`,
-                }))}
-              />
-            </StageRow>,
-          )
-        : null}
-    </StageGrid>
-  );
+      ),
+    speed: () =>
+      percentCell("speed", t("lights:effect.speed"), effect.speed, (speed) => ({ ...effect, speed }), "effect-speed"),
+    size: () =>
+      percentCell(
+        "size",
+        t(sizeKey ?? "lights:effect.size"),
+        paramValue(effect, "size"),
+        (size) => ({ ...effect, size }),
+        "effect-size",
+      ),
+    intensity: () =>
+      percentCell(
+        "intensity",
+        t(intensityKey ?? "lights:effect.intensity"),
+        paramValue(effect, "intensity"),
+        (intensity) => ({ ...effect, intensity }),
+        "effect-intensity",
+      ),
+    durationMinutes: () =>
+      cell(
+        "durationMinutes",
+        <RangeRow
+          label={t("lights:effect.duration")}
+          valueLabel={(v) => t("lights:effect.durationValue", { count: Math.round(v) })}
+          min={minMinutes}
+          max={maxMinutes}
+          step={1}
+          value={minutes}
+          disabled={disabled}
+          onChange={(v) => onChange({ ...effect, durationMinutes: v })}
+          testId="effect-duration"
+          {...drag}
+        />,
+      ),
+    direction: () =>
+      cell(
+        "direction",
+        <StageRow label={t("lights:effect.direction")}>
+          <ChoiceStrip
+            look="stage"
+            label={t("lights:effect.direction")}
+            value={effect.direction ?? EFFECT_DEFAULTS.direction}
+            disabled={disabled}
+            onChange={(direction) => onChange({ ...effect, direction })}
+            options={Object.values(EFFECT_DIRECTIONS).map((direction) => ({
+              value: direction,
+              label: DIRECTION_ICON[direction],
+              ariaLabel: t(`lights:effect.directions.${direction}`),
+              title: t(`lights:effect.directions.${direction}`),
+              testId: `effect-direction-${direction}`,
+            }))}
+          />
+        </StageRow>,
+      ),
+  } satisfies Record<SettingId, () => ReactNode>;
+
+  const ids = effectSettingIds(id, compact, group);
+  return ids.length === 0 ? null : <StageGrid>{ids.map((setting) => cells[setting]())}</StageGrid>;
 }
