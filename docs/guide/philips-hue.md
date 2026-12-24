@@ -1,5 +1,11 @@
 # Philips Hue
 
+LumaSync works with Philips Hue. It is not made or approved by Signify, the maker of Philips Hue.
+
+**Before you start:** in Ambilight and in some effects the lights can change fast. That can cause discomfort and, in people
+with photosensitive epilepsy, seizures. If you or someone in the room feels unwell, press **Off** at once and stop using it.
+In Ambilight's settings on the Lights page, **Response → Subtle** makes the changes softer.
+
 ## What you need
 
 - A square Hue Bridge or a Hue Bridge Pro on the same network as your computer. The first, round bridge and lights used over

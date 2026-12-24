@@ -469,10 +469,10 @@ function FoundBridgeRows({ bridge, replaces, streaming, onPair }: FoundBridgeRow
   const { t } = useTranslation();
   const lines =
     replaces === null
-      ? [t("hue:pair.promptHint")]
+      ? [t("hue:pair.promptHint"), t("hue:pair.safetyNote")]
       : streaming
         ? [t("hue:page.replaces", { name: replaces }), t("hue:page.stopFirst")]
-        : [t("hue:page.replaces", { name: replaces }), t("hue:pair.promptHint")];
+        : [t("hue:page.replaces", { name: replaces }), t("hue:pair.promptHint"), t("hue:pair.safetyNote")];
   return (
     <Reveal open>
       <HueBridgeRow

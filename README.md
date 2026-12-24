@@ -64,6 +64,11 @@ online only for updates and to find a Hue Bridge.
 | Arduino Uno R3 | `2341:0043` |
 | Arduino Uno (original) | `2341:0001` |
 
+LumaSync works with Philips Hue. It is not made or approved by Signify, the maker of Philips Hue.
+
+> **Flashing light:** a film, a game or an effect can make the lights change fast. That can cause discomfort and, in people
+> with photosensitive epilepsy, seizures. If you feel unwell, turn the lights off at once.
+
 A new strip starts on what its controller says it runs, and on **Adalight** when it says nothing. The other choice,
 **LumaSync v1**, is for firmware you write yourself against the
 [serial protocol](docs/architecture/serial-protocol.md); no LumaSync firmware is published yet.

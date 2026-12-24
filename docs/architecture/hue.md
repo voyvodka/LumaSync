@@ -788,6 +788,14 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   revoked from the user's Hue account at https://account.meethue.com/apps, and CLIP v2 has no
   resource for it. The confirmation and the result say so and name the address.
 
+**Pairing says that the app is not Signify's and what fast light can do.** The
+[Hue developer terms](https://developers.meethue.com/terms-of-use-and-conditions/) (December 2026, section 8.3)
+want end users told that the app "is not a Signify app, product or service", and told in writing, before use,
+about the possible adverse effects of certain light combinations. `hue:pair.safetyNote` follows the text a user
+already reads there: before **Pair**, and while the page waits for the bridge's button. No dialog and no box to
+tick. The first half also stands in Settings → About, and both are in the README and the Hue guide. Whoever
+pressed the bridge's button before **Pair** can pass the page without seeing the note.
+
 **Light names and Identify.** The channel map's rows read `#0 · 1 light` and nothing said which
 lamp that was. `get_hue_light_names` (`commands/hue/lights.rs`) reads every light in one
 `GET /clip/v2/resource/light` — no light budget, the restore's watch uses the same read — and
