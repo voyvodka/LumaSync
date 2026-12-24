@@ -6,8 +6,8 @@ is sent is in [`picture-quality.md`](picture-quality.md), the wires themselves i
 [`capture-and-pipeline.md`](capture-and-pipeline.md) is the way in, and says how the frame budget is
 measured.
 
-Implementation in `src-tauri/src/commands/lighting_mode/worker.rs`, `pacing.rs` and `latency.rs`, and in
-`runtime_quality.rs`.
+Implementation in `src-tauri/src/commands/lighting_mode/worker.rs`, `schedule.rs`, `pacing.rs` and
+`latency.rs`, and in `runtime_quality.rs`.
 
 ## Decisions
 
@@ -19,7 +19,7 @@ captured frame. Now the frame and the output steps are separate:
 
 - **Push sources wake the worker.** ScreenCaptureKit and WGC publish into a `LatestFrame` (slot plus
   condvar); the worker waits on it with a timeout no longer than its next output step (and never
-  over 50 ms, so a stop is seen). **Pull sources** — X11 via `xcap`, the synthetic test pattern —
+  over 50 ms). **Pull sources** — X11 via `xcap`, the synthetic test pattern —
   are called at the capture rate; the synthetic pattern at the output rate, since it animates per
   call. A frame whose `seq` was already seen is not sampled or analysed again.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
@@ -54,6 +54,27 @@ and then one is replaced unsent. The writer alone keeps the promise that no pack
 wire is free, so a turn may come up to 3 ms closer after a late wake and wait those out in its slot.
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
+
+**When an output is served and what it gets are two files each.** The loop (`worker.rs`) asks
+`OutputSchedule` and each strip's `StripPace` whose turn it is and calls `StripOutput::send`,
+`feed_twin` or `push_hue`; those (`worker/strips.rs`, `twin.rs`) know the colours and no clock. The
+numbers an output is served by are in its `OutputProfile` (`output_profile.rs`) as `OutputLimits`, beside
+what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Today each strip
+still runs by the rules in `pacing.rs` and the limits are read off them. A link that knows when its last
+byte is out says so through `last_byte_at`; none does yet.
+
+**Whatever the worker reads besides frames wakes it.** A still screen brings no frame, so a changed
+setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
+reads now pokes the slot it waits on: the live settings, the room map, the Hue stream coming or going,
+the preview's gate, a stop. A bare notify would be lost between the loop's reading and its wait, so
+`poke` raises a counter under the slot's lock; the loop notes it *before* it reads anything, and the
+wait ends when it differs. The writers hold the way there as a `WorkerWake`, because they are made
+before the slot is or outlive it. A poke moves no beat: a strip is still sent on its own, only a Hue
+target or a new analysis comes sooner. A worker that fetches its frames (X11, an effect) has no slot;
+it looks at its settings before every fetch.
+
+The pipeline answers two questions for the loop: `next_due`, when something it holds back is due, and
+`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests.
 
 **A strip is sent on its beat whether or not a frame is about to come.** A repeat of the smoothed colours
 holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that

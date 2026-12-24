@@ -14,9 +14,9 @@ Code comments that name this file mean one of these headings; it is here or on t
 
 | Page | Headings |
 |---|---|
-| [`capture-source.md`](capture-source.md) — which display, starting, losing it | Capture is per-platform and native · Frames are downscaled before analysis · `macos-private-api` · The preview keeps its own windows out of the capture · The macOS screen-recording permission · A saved display that no longer resolves · A push source that dies · Windows' capture-control `Drop` · The yellow frame · A setting this Windows refuses is left out · The cursor · Capture failures, the stall notice and the capture-rate history in telemetry |
+| [`capture-source.md`](capture-source.md) — which display, starting, losing it | Capture is per-platform and native · Frames are downscaled before analysis · `macos-private-api` · The preview keeps its own windows out of the capture · The macOS screen-recording permission · A saved display that no longer resolves · One source per worker · A push source that dies · Windows' capture-control `Drop` · The yellow frame · A setting this Windows refuses is left out · The cursor · Capture failures, the stall notice and the capture-rate history in telemetry |
 | [`picture-quality.md`](picture-quality.md) — pixels to colours | One frame, a stage per strip · Every sampler crops the same black borders · Strip geometry is one answer · Smoothing is time-based · One colour pipeline · Effects (drawn at each light; "A few lamps are never all dark") · Test patterns are synthetic frames · Scene-adaptive stage |
-| [`output-timing.md`](output-timing.md) — when each output is sent to | Each captured frame is analysed once · Every output has its own beat · A strip is sent on its beat · Capture rate follows the output plan · The latency scene |
+| [`output-timing.md`](output-timing.md) — when each output is sent to | Each captured frame is analysed once · Every output has its own beat · When and what are two files · What the worker reads wakes it · A strip is sent on its beat · Capture rate follows the output plan · The latency scene |
 | This page | One capture worker drives every configured output · Measuring the frame budget · starting, retuning and stopping the worker |
 
 ## Decisions
@@ -32,7 +32,7 @@ independently against a shared link oscillate. Arbitrary N sinks and a Hyperion-
 system were rejected, and `targets` stays a list of channel *types* — making its members instance
 ids would break every consumer. What is not built because of it: per-monitor ambilight (only macOS capture is known ready for two streams; Windows pushes frames as it does but has
 not been checked for it, X11 needs its capture pull reworked first, and Wayland is not viable), several Hue areas on one bridge (closed), several bridges
-(deferred). The worker-count assertions stay valid under this shape, and the `_frame_source`
+(deferred). The worker-count assertions stay valid under this shape, and the `frame_source`
 drop order (`lighting_mode/runtime.rs`) — the last reference to a capture source is dropped on the
 command thread, never the worker, or a rapid mode switch crashes macOS — must hold for every source.
 

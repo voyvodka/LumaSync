@@ -661,6 +661,11 @@ reach of a test binary: resolving it panics under `cfg(test)`, and `KeychainStor
 call there. So does the production WLED switch-off: the rig manages a `WledPowerOffHandle` that
 records `wled:off:<ip>` in the log instead.
 
+The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
+(`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval
+of every open, refuses or holds one, unplugs a display by its handle, and hands the test the writer of a
+pushed capture. So an effect or a test pattern in the rig opens no capture, as in the app.
+
 ## Gotchas
 
 - **`get_lighting_runtime` answers from the last publish.** During a transition it reports the

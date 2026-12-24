@@ -56,6 +56,13 @@ pins the arithmetic so the next person meets the explanation instead of the numb
 firmware release negotiates a faster rate ([`serial-protocol.md`](serial-protocol.md) §2.2), the
 answer for a strip the link cannot feed fast enough is WLED.
 
+**How a strip's frames go out is one value.** `StripWire` (`led_output/strip_wire.rs`) carries the
+firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the
+encoder, the send budget and the port, so none of them can be asked with another strip's. Its speed is
+the effective one (`contracts-and-state.md`, "A strip's saved speed"). `LedOutputBridge::set_speed` tells
+the port before the first frame of every run and before a Solid write. The serial writer does not follow
+it yet: every port is still opened, and every frame paced, at 115 200.
+
 **The serial write never blocks the worker.** Each open port gets a writer thread
 (`WriterSession`, `led_output/serial.rs`). `send` copies the packet into a latest-wins slot and
 returns; the writer takes the newest packet, writes it, and waits out its wire time plus 2 % before taking

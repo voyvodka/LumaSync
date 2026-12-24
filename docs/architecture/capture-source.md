@@ -102,14 +102,37 @@ that is `RuntimeHealth`'s. No window shows it yet. It compares the whole id, whi
 capture by name alone, so after a display was moved it can name the main one while capture still
 follows the old.
 
+**One source per worker, whatever captures come and go behind it.** A worker is given one
+`SupervisedSource` (`ambilight_capture/supervised.rs`) and one frame slot (`LatestFrame`, `slot.rs`)
+for its whole life, so a capture can be opened again under it without closing an output, taking a
+transaction's turn or starting the smoothing afresh. For now the source opens one capture and passes
+it through. What the pieces promise:
+
+- **A capture is opened through `OpenCapture`,** the platform's or a test's script. It is told which
+  display (`CaptureTarget`) and the shortest gap between frames, and brings frames through its own
+  `SessionWriter`, or is fetched from on every read (X11).
+- **A slot serves many sessions.** `begin_session` hands out the next writer, and what an older one
+  still publishes or fails is ignored; so is a frame that was in flight when its own session failed.
+  A failure stands until the next session delivers its first frame.
+- **The failure and the picture are two facts.** A frame put in with `hold` is handed out while the
+  failure stays set, so the lights can fade while the capture still reads as lost. It never covers a
+  live picture, which on a still screen it would do for good, and it counts as no capture in the
+  frame rate or the history.
+- **The target sits in a cell with a revision** (`TargetCell`), which changes only for another target.
+  A capture compares it with what it opened, so a display that joins while an open is in flight is
+  still found. Until the display list carries handles, every target is `Saved`: the platform's own
+  match by id, as described above.
+- **The worker looks at its source once a second** (`worker/source_watch.rs`): `tick` for what the
+  source does for itself, `state` for how it is doing. A failed read alone says neither.
+
 ## Gotchas
 
 - **A push source that dies says so through its slot.** No frame wakes the worker any more, and a
   still screen sends none either, so silence proves nothing. The callbacks that hear of it call
-  `LatestFrame::fail`, which is final: Windows' `on_closed` (`AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND`)
+  `SessionWriter::fail`, which is final for that session: Windows' `on_closed` (`AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND`)
   and an error from its frame handler (its own code), which ends the `windows-capture` thread; on
   macOS the stream delegate's stop (`AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE`, ScreenCaptureKit's own
-  words in the log). `latest` then returns the error, and `wait_newer` reports no frame but still
+  words in the log). `latest` then returns the error, and `wait_beyond` reports no frame but still
   waits its time out, so the loop keeps its pace; the worker reads the failed source twice a second
   (`FAILED_CAPTURE_INTERVAL`) to keep the error recent, and the outputs go on with the last frame.
   Nothing restarts the capture by itself: a settings refresh, a retune and an output choice all keep
@@ -117,12 +140,12 @@ follows the old.
   captured display picked again, or Hue's Start again and Reconnect — as it does for a worker that stopped on a panic
   (`ApplyRequest::restart_dead_worker`, `LightingWorkerRuntime::dead`). The main window sends that
   press only while the pushed health says the lights stalled; a press on a mode that runs is no
-  choice. A healthy capture pays a few atomic loads: no lock, allocation or log.
+  choice. A healthy capture pays an uncontended lock per wake: no allocation or log.
   Whether Windows raises `Closed` for an unplugged monitor is unverified on hardware, and so is the
   macOS stop.
 - **`AMBILIGHT_CAPTURE_PERMISSION_DENIED` means the macOS Screen Recording permission is missing**, not that capture is broken. It needs a user trip to System Settings, and the app cannot grant it. It is now only produced after a real preflight; a ScreenCaptureKit failure *with* permission granted is `AMBILIGHT_CAPTURE_SHAREABLE_CONTENT_FAILED` instead, usually a wedged `replayd`.
 - **`get_displays` needs no permission, so a denied user still sees a full display picker.** It reads Tauri's `available_monitors()`, not ScreenCaptureKit. The picker being populated proves nothing about whether capture will produce frames.
-- **Windows' capture-control `Drop` detaches its stop onto its own thread.** `CaptureControl::stop()` both signals and joins the WGC message-loop thread, an indeterminate wait. That `Drop` runs on the thread executing the mode command during a mode switch, so calling `stop()` inline would freeze the caller — and with it every mode command queued behind it — falsifying the non-blocking contract the macOS sibling (`MacOSLiveFrameSource`) already honours. No grace-period sleep is needed the way macOS needs 150 ms: that sleep guards a DispatchQueue ref-count race specific to `SCStream`, which `windows-capture` has no equivalent of.
+- **Windows' capture-control `Drop` detaches its stop onto its own thread.** `CaptureControl::stop()` both signals and joins the WGC message-loop thread, an indeterminate wait. That `Drop` runs on the thread executing the mode command during a mode switch, so calling `stop()` inline would freeze the caller — and with it every mode command queued behind it — falsifying the non-blocking contract the macOS sibling (`MacOSCaptureSession`) already honours. No grace-period sleep is needed the way macOS needs 150 ms: that sleep guards a DispatchQueue ref-count race specific to `SCStream`, which `windows-capture` has no equivalent of.
 - **Windows asks to capture without its yellow frame; whether it gets that is the OS's call.** WGC's default draws a frame round the captured display for the whole session, so with Ambilight on the screen sat inside a yellow-orange line. The session asks for `DrawBorderSettings::WithoutBorder`, gated on `is_border_settings_supported()` the same way as the cursor setting below; where it is absent or refused, the capture starts with the frame (next entry; `[ambilight-capture/windows] this build cannot drop the capture frame` or `Windows refused to drop the capture frame` in the log). Where the property exists, Microsoft documents that setting it to `false` takes `GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)` first, and `windows-capture` 2.0.1 never requests it. Without that access the set succeeds and is ignored, so no error surfaces and the frame stays: whether it is gone on a given build is checked by eye, not read from the log. Requesting the access ourselves is the next step if a build keeps the frame.
 - **A setting this Windows refuses is left out; it does not end the start.** `GraphicsCaptureSession.MinUpdateInterval`, which paces the capture, arrived with Windows 11 24H2 (build 26100), and `windows-capture` answers a paced start on anything older with `MinimumUpdateIntervalUnsupported` instead of leaving the pace out, so asking for it unconditionally stopped Ambilight from starting there at all. `start_in_order` (`ambilight_capture/start_order.rs`) tries, in this order and leaving out what the system says it lacks: no frame and paced, framed and paced, no frame and unpaced, framed and unpaced. A refusal that names its setting drops that setting; one that does not (`WindowsError`, which the border, the pace, the session and the frame pool all share) moves on to the next line. A refused display and a lost graphics device (`DXGI_ERROR_DEVICE_*`) end the start at once, because no setting changes them. A refusal that names nothing is remembered once other settings have worked (`Settled`), and the next start goes straight to those: `windows-capture` 2.0.1 returns from such a refusal without closing the frame pool its own handler keeps alive, and with the refusal forced in a copy of the crate each one left about 18 MB of graphics memory, 13 MB of process memory and 87 handles behind at 1080p. A start that never worked, a lost device among them, is not remembered. The memory ends with the app or when the user comes back from sleep, a lock or a dark display (`away.rs`), so one hiccup does not keep the frame on for days. Every refusal is logged with its settings and Windows' own error, and the line that says what the capture does without tells a setting this build lacks ("cannot") from one Windows refused ("refused to"). Unpaced, Windows delivers at the screen's rate and each frame is a full readback; dropping frames in the handler is no way out, because the last one before a still screen could be the one dropped. The order is tested, the start itself is not: Windows 10 22H2 and Windows 11 23H2 are unverified.
 - **The Windows frame includes the cursor; the macOS frame does not.** ScreenCaptureKit is configured with `with_shows_cursor(false)`. WGC gets `CursorCaptureSettings::Default`, which leaves the session's cursor capture at the system default, and that default is on, so a pointer parked at a screen edge can land in an edge LED's sample. `WithoutCursor` is not a drop-in fix: where `GraphicsCaptureSession.IsCursorCaptureEnabled` is absent (older Windows 10 builds), `windows-capture` refuses to start the session with `CursorConfigUnsupported`, so the setting has to be gated on `is_cursor_settings_supported()`.

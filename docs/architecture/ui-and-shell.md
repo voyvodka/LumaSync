@@ -283,6 +283,10 @@ shown window whose document reads hidden — another window over it on macOS, or
 a covered window, so on Windows "covered" does not occur. The 3D room keeps its WebGL view while
 covered (`room-map.md`) and a poll should not care which of the two it is.
 
+**Every window with a page is shown and hidden through `window_visibility.rs`** (`show_page`,
+`hide_page`), the preview's windows included, so what a page does while nobody sees it can be decided
+in one place. For now they show and hide the window and nothing else.
+
 **`document.visibilityState` alone is not enough on Windows.** WebView2 can keep reporting
 `visible` while the window sits hidden in the tray — Tauri's `WebviewWindow::hide()` hides the
 native window only and never sets the WebView2 controller's `IsVisible` to false, which is the
