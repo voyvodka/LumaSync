@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use super::ambilight_capture::borders::scan_step;
 use super::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use super::lighting_mode::smoothing::{
     rate_for_interval, retention_for_interval, SMOOTHING_REFERENCE_INTERVAL,
@@ -20,8 +21,6 @@ use super::lighting_mode::smoothing::{
 // The per-frame rates are per `SMOOTHING_REFERENCE_INTERVAL`, rescaled to the
 // real gap between frames.
 
-/// Frame-statistics stride, both axes. 640×360 → ~3 600 samples.
-const STATS_STRIDE: usize = 8;
 /// Bits per channel for the change histogram (Lienhart: 2 or 3). 2 → 64 bins.
 const HIST_BITS: u32 = 2;
 const HIST_BINS: usize = 1 << (3 * HIST_BITS);
@@ -300,6 +299,8 @@ impl SceneAnalyzer {
         if w > 0 && h > 0 && !frame.pixels_rgb.is_empty() {
             let (rows, cols) = insets.content_bounds(w, h);
             let shift = 8 - HIST_BITS;
+            // 640×360 → ~3 600 samples.
+            let stride = scan_step(w.max(h));
             let mut row = rows.start;
             while row < rows.end {
                 let mut col = cols.start;
@@ -325,9 +326,9 @@ impl SceneAnalyzer {
                         self.hist_cur[bin] += 1;
                         count += 1;
                     }
-                    col += STATS_STRIDE;
+                    col += stride;
                 }
-                row += STATS_STRIDE;
+                row += stride;
             }
         }
 
@@ -927,11 +928,11 @@ mod tests {
 
     #[test]
     fn the_ambience_moves_smoothly_as_a_colour_grows() {
-        // 512 wide: each step adds one sampled column in 64 (stats stride 8), ~1.6 % of the frame.
+        // Each step adds one sampled column in 80.
         let mut last: Option<[f32; 3]> = None;
         for step in 0..=13 {
-            let red_cols = step * STATS_STRIDE;
-            let f = frame(512, 36, |x, _| {
+            let red_cols = step * scan_step(640);
+            let f = frame(640, 36, |x, _| {
                 if x < red_cols {
                     [220, 30, 30]
                 } else {

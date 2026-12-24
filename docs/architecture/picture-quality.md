@@ -40,13 +40,27 @@ was cropped. These edges are deliberate:
   fixed threshold, and an edge brighter than 24 means no bar. A line is picture only with two
   samples on it, so a cursor or one bright pixel in a bar is not. Bars come in pairs: a dark band
   on one side only is a dark shot, and a pair that disagrees takes the shallower depth, so no
-  picture is cropped — except a bottom bar whose extra content stays in the middle of the width
-  with bar again above it, which reads as subtitles and takes the top's depth.
+  picture is cropped — except a bottom bar whose extra content, however many lines, stays in the
+  middle of the width with bar again above it, which reads as subtitles and takes the top's depth.
 - The cache moves an axis — the letterbox rows or the pillarbox columns, each on its own — only
   when three reads in a row agree on a new depth to within a scan step (about 1.5 s), so a subtitle
   or a shot does not make the edge LEDs jump; the first read after detection is switched on is
-  taken at once. When the crop moves, the scene stage skips that frame's change measure
+  taken at once, and time is the frames' own (`captured_at`). When the crop moves, the scene stage skips that frame's change measure
   (`forget_previous_frame`): a histogram read in a different rectangle would look like a cut.
+- **A settled letterbox is held while something is written over its bottom bar.** No single frame can
+  tell a line across the bar's edge from picture, and two lines, or one across the edge, used to pull
+  both bars in to the text, so the top *and* bottom LEDs went dark for as long as somebody spoke. The
+  cache knows what the frame does not: while the top bar still stands and nothing at the bottom reaches
+  the outer 7.5 % of the width (`BarRead::bottom_free`), a shallower crop is not taken. Content at the
+  sides or a top bar that is gone ends it after the usual three reads. The price: a picture that keeps
+  its top black and lights only the middle of its bottom keeps the crop it came with.
+- Steps are shares of the frame, not pixels (`scan_step`: 80 along an edge), for the detector, the
+  scene stage's pass and the Hue window alike, so a smaller captured frame is read as finely.
+- **An LED beside the picture shows what is next to it.** The picture's rectangle used to be stretched
+  over the whole side, so every side LED moved when the crop did and none sat beside what it showed.
+  Now an LED keeps its place on the screen, and one beside a bar takes the picture's nearest edge —
+  the sides of a letterbox, the top and bottom of a pillarbox. Hyperion offers both and stretches by
+  default; Hue lamps still spread over the picture, having a place in the room and not on the screen.
 - The setting is read after capture, so switching detection off reaches the strip one frame after
   Hue and the scene stage.
 - The worker's warm-up frame is sampled before the pipeline exists and is never cropped; the
@@ -187,7 +201,7 @@ implementation we read (Hyperion.ng, Prismatik, Luciferin) has exactly two posit
 independent, or every light identical — and the middle ground had to be built. The stage does four
 things, in this order, per frame:
 
-1. **One subsampled pass over the frame** (stride 8, inside the black-border insets) yields the
+1. **One subsampled pass over the frame** (a `scan_step` apart, inside the black-border insets) yields the
    frame mean and a 64-bin colour histogram. The histogram's L1 distance to the previous frame's is
    the *change* signal — the classical shot-boundary measure, chosen because the edge-based
    alternatives cost far more for no better hit rate.
@@ -267,7 +281,7 @@ What the clips read before any of that work, 164 LEDs, Moderate, 30 frames a sec
 | Area part white: light off by | 0.28 | 0.01 |
 | Small thing moving along a side of 10 LEDs: variation | 0.77 | 0.2 |
 | Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5° | 0.002, 0.5° |
-| Two subtitle lines in the bar: rows the crop moves | 32 | 0 |
+| Two subtitle lines in the bar: rows the crop moves | 32, now 0 | 0 |
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\* | +1, +5 |
 | Two seconds after a cut to black: LEDs still lit | all | none |
 

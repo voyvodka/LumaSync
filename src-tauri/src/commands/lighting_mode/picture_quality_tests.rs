@@ -15,10 +15,8 @@ use super::frame_pipeline::{
     StripStageConfig,
 };
 use super::live::RoomGeometryLive;
-use super::sampling::LIVE_SAMPLE_WINDOW;
-use crate::commands::ambilight_capture::{
-    detect_black_borders, CapturedFrame, BLACK_BORDER_THRESHOLD,
-};
+use super::sampling::{BlackBorderCache, LIVE_SAMPLE_WINDOW};
+use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, StripShape,
@@ -877,21 +875,30 @@ fn film(x: usize, y: usize) -> [u8; 3] {
     }
 }
 
-/// The rows cropped at the top and at the bottom.
-fn cropped(frame: &CapturedFrame) -> (usize, usize) {
-    let insets = detect_black_borders(frame, BLACK_BORDER_THRESHOLD).unwrap_or_default();
-    let (rows, _) = insets.content_bounds(W, H);
+/// The rows cropped at the top and at the bottom after `frames`, half a second apart.
+fn cropped<'a>(frames: impl IntoIterator<Item = &'a CapturedFrame>) -> (usize, usize) {
+    let mut cache = BlackBorderCache::new(true);
+    let start = Instant::now();
+    for (n, frame) in frames.into_iter().enumerate() {
+        let mut frame = frame.clone();
+        frame.captured_at = start + Duration::from_millis(500) * n as u32;
+        cache.update_if_due(&frame);
+    }
+    let (rows, _) = cache.insets().content_bounds(W, H);
     (rows.start, H - rows.end)
 }
 
 #[test]
 fn subtitles_do_not_move_the_crop() {
-    let clean = cropped(&picture(film));
-    assert!((BAR..BAR + 8).contains(&clean.0) && clean.0 == clean.1);
+    let clean = picture(film);
+    let bars = cropped([&clean]);
+    assert!((BAR..BAR + 8).contains(&bars.0) && bars.0 == bars.1);
+    // The lines stay for four seconds of a film already running.
     let moved = |tops: &[usize]| {
-        let (top, bottom) = cropped(&subtitled(film, tops));
+        let written = subtitled(film, tops);
+        let (top, bottom) = cropped([&[&clean][..], &[&written; 8]].concat());
         assert_eq!(top, bottom);
-        clean.0.abs_diff(top)
+        bars.0.abs_diff(top)
     };
     let worst = |lines: &[usize]| {
         (292..=336 - lines[lines.len() - 1])
@@ -900,13 +907,15 @@ fn subtitles_do_not_move_the_crop() {
             .max()
             .expect("a place") as f32
     };
-    // None: two lines, or one across the bar's edge, move the crop of both bars.
     at_most(
         "one line anywhere low, rows the crop moves",
         worst(&[0]),
-        16.0,
+        0.0,
     );
-    at_most("two lines anywhere low", worst(&[0, 20]), 32.0);
+    at_most("two lines anywhere low", worst(&[0, 20]), 0.0);
+
+    // A film found with its subtitles on: the lines are read as such while bar shows above them.
+    assert_eq!(cropped([&subtitled(film, &[318, 336])]), bars);
 }
 
 #[test]

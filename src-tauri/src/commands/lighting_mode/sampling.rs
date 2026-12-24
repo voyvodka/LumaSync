@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
+use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead};
 use crate::commands::ambilight_capture::{
-    detect_black_borders, BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
+    BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
 };
 use crate::commands::ambilight_scene::{hue_default_screen_affinity, LightTopology};
 use crate::commands::led_calibration::{
@@ -33,16 +34,20 @@ pub(super) fn border_detections_on_this_thread() -> usize {
 /// measure (black, a fade) changes nothing, and a new answer moves an axis —
 /// the letterbox rows or the pillarbox columns, each on its own — only once
 /// `STABLE_READS` reads in a row agree on it to within a scan step, so a
-/// subtitle, a logo or one dark shot does not move the crop. The first answer
-/// after detection is switched on is taken at once. When disabled all insets
-/// stay zero (full-frame sampling).
+/// logo or one dark shot does not move the crop. The first answer after
+/// detection is switched on is taken at once. When disabled all insets stay
+/// zero (full-frame sampling).
+///
+/// A settled letterbox outlasts whatever is written over its bottom bar, however
+/// long it stays (see `absorb`): bars come in pairs, and the top one still stands.
 pub(super) struct BlackBorderCache {
     insets: BlackBorderInsets,
     rows: AxisCandidate,
     cols: AxisCandidate,
     settled: bool,
     changed: bool,
-    last_updated: Instant,
+    /// The capture time of the last frame read; `None` reads the next one.
+    last_read: Option<Instant>,
     enabled: bool,
 }
 
@@ -82,16 +87,9 @@ impl BlackBorderCache {
             cols: AxisCandidate::default(),
             settled: false,
             changed: false,
-            last_updated: Self::due_now(),
+            last_read: None,
             enabled,
         }
-    }
-
-    /// An `Instant` one interval ago, so the next frame triggers a detection pass.
-    fn due_now() -> Instant {
-        Instant::now()
-            .checked_sub(Self::UPDATE_INTERVAL)
-            .unwrap_or_else(Instant::now)
     }
 
     pub(super) fn set_enabled(&mut self, enabled: bool) {
@@ -103,7 +101,7 @@ impl BlackBorderCache {
         self.cols = AxisCandidate::default();
         self.settled = false;
         if enabled {
-            self.last_updated = Self::due_now();
+            self.last_read = None;
         } else if self.insets != BlackBorderInsets::default() {
             self.insets = BlackBorderInsets::default();
             self.changed = true;
@@ -111,22 +109,31 @@ impl BlackBorderCache {
     }
 
     pub(super) fn update_if_due(&mut self, frame: &CapturedFrame) {
-        if !self.enabled || self.last_updated.elapsed() < Self::UPDATE_INTERVAL {
+        let too_soon = |at| frame.captured_at.saturating_duration_since(at) < Self::UPDATE_INTERVAL;
+        if !self.enabled || self.last_read.is_some_and(too_soon) {
             return;
         }
-        self.last_updated = Instant::now();
+        self.last_read = Some(frame.captured_at);
         #[cfg(test)]
         BORDER_DETECTIONS.with(|n| n.set(n.get() + 1));
         // One scan step of the detector, as a fraction of each axis.
-        let step = |len: u32| 8.0 / len.max(1) as f32;
+        let step = |len: u32| scan_step(len as usize) as f32 / len.max(1) as f32;
         self.absorb(
-            detect_black_borders(frame, BLACK_BORDER_THRESHOLD),
+            read_bars(frame, BLACK_BORDER_THRESHOLD),
             (step(frame.height), step(frame.width)),
         );
     }
 
-    fn absorb(&mut self, read: Option<BlackBorderInsets>, (row_step, col_step): (f32, f32)) {
-        let Some(read) = read else {
+    /// The shallower crop a frame asks for is not taken while the top bar still stands and nothing
+    /// over the bottom one reaches the sides: that is writing on the bar, one line, two, or one
+    /// across its edge. Content at the sides, or a top bar that is gone, ends it.
+    fn absorb(&mut self, read: Option<BarRead>, (row_step, col_step): (f32, f32)) {
+        let Some(BarRead {
+            insets: read,
+            top,
+            bottom_free,
+        }) = read
+        else {
             return;
         };
         let mut next = self.insets.clone();
@@ -134,7 +141,15 @@ impl BlackBorderCache {
             self.settled = true;
             next = read;
         } else {
-            if self.rows.holds(self.insets.top, read.top, row_step) {
+            let bars_stand = self.insets.top > 0.0
+                && top + row_step >= self.insets.top
+                && bottom_free + row_step >= self.insets.bottom;
+            let asked = if bars_stand {
+                read.top.max(self.insets.top)
+            } else {
+                read.top
+            };
+            if self.rows.holds(self.insets.top, asked, row_step) {
                 (next.top, next.bottom) = (read.top, read.bottom);
             }
             if self.cols.holds(self.insets.left, read.left, col_step) {
@@ -175,7 +190,7 @@ pub(super) type ContentBounds = (Range<usize>, Range<usize>);
 ///   y: -1.0 (bottom edge) ... +1.0 (top edge)
 ///
 /// The sampling window is 30% of content area dimensions, centered on the
-/// position. Sub-sampled every 8 pixels for speed.
+/// position. Sub-sampled a [`scan_step`] of the longer edge apart for speed.
 ///
 /// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
 /// caller computes it once per frame and hands it to every channel, rather
@@ -193,7 +208,7 @@ pub(super) fn sample_screen_position_avg(
     }
 
     const WINDOW_FRAC: f32 = 0.30; // 30% of content dimension
-    const STEP: usize = 8;
+    let step = scan_step(w.max(h));
 
     let (rows, cols) = content;
     let (ct, cb, cl, cr) = (rows.start, rows.end, cols.start, cols.end);
@@ -232,9 +247,9 @@ pub(super) fn sample_screen_position_avg(
                 sum_b += u32::from(pixel[2]);
                 count += 1;
             }
-            col += STEP;
+            col += step;
         }
-        row += STEP;
+        row += step;
     }
 
     if count == 0 {
@@ -406,10 +421,15 @@ mod tests {
     use super::*;
 
     /// One scan step of a 640x360 frame.
-    const STEP: (f32, f32) = (8.0 / 360.0, 8.0 / 640.0);
+    const STEP: (f32, f32) = (5.0 / 360.0, 8.0 / 640.0);
 
     impl BlackBorderCache {
         fn absorb_read(&mut self, read: Option<BlackBorderInsets>) {
+            let read = read.map(|insets| BarRead {
+                top: insets.top,
+                bottom_free: insets.bottom,
+                insets,
+            });
             self.absorb(read, STEP);
         }
     }
@@ -471,7 +491,10 @@ mod tests {
         assert_eq!(cache.insets(), &BlackBorderInsets::default());
         assert!(cache.take_changed());
         cache.set_enabled(true);
-        assert!(cache.last_updated.elapsed() >= BlackBorderCache::UPDATE_INTERVAL);
+        assert_eq!(
+            cache.last_read, None,
+            "the next frame is read, however soon"
+        );
         cache.absorb_read(Some(bars(0.13)));
         assert_eq!(cache.insets(), &bars(0.13));
     }
@@ -493,6 +516,48 @@ mod tests {
             "a step's wobble does not move the crop"
         );
         assert!(!cache.take_changed());
+    }
+
+    /// What a frame says when something is written over the bottom bar down to `text`.
+    fn written_over(text: f32, bottom_free: f32) -> Option<BarRead> {
+        Some(BarRead {
+            insets: bars(text),
+            top: 0.13,
+            bottom_free,
+        })
+    }
+
+    #[test]
+    fn a_settled_crop_outlasts_what_is_written_over_its_bottom_bar() {
+        let mut cache = BlackBorderCache::new(true);
+        cache.absorb_read(Some(bars(0.13)));
+        for _ in 0..100 {
+            cache.absorb(written_over(0.04, 0.13), STEP);
+        }
+        assert_eq!(cache.insets(), &bars(0.13));
+        // Content out to the sides is picture, and is believed after the usual three reads.
+        for _ in 0..3 {
+            assert_eq!(cache.insets(), &bars(0.13));
+            cache.absorb(written_over(0.04, 0.04), STEP);
+        }
+        assert_eq!(cache.insets(), &bars(0.04));
+    }
+
+    #[test]
+    fn a_top_bar_that_is_gone_ends_the_crop() {
+        let mut cache = BlackBorderCache::new(true);
+        cache.absorb_read(Some(bars(0.13)));
+        for _ in 0..3 {
+            cache.absorb(
+                Some(BarRead {
+                    insets: bars(0.0),
+                    top: 0.0,
+                    bottom_free: 0.13,
+                }),
+                STEP,
+            );
+        }
+        assert_eq!(cache.insets(), &bars(0.0));
     }
 
     // A letterbox settling must not wait on, or be reset by, the pillarbox columns.
