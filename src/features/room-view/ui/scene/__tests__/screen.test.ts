@@ -1,6 +1,7 @@
-import { Box3, type BufferAttribute, type Color, type Vector4 } from "three";
+import { Box3, type BufferAttribute, type Color, InstancedMesh, Matrix4, Vector3, type Vector4 } from "three";
 import { describe, expect, it } from "vitest";
 
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import { classifyFurniture, DESK_TOP } from "../../../model/furnitureModel";
@@ -188,6 +189,53 @@ describe("buildScreen — the backlight", () => {
   it("lights no wall from a screen standing far out in the room", () => {
     const far = { ...tv, y: 2.4 };
     expect(backlit(far, [{ ...behind, startY: 2.5, endY: 2.5 }])).toBe(false);
+  });
+});
+
+describe("buildScreen — the tape behind it", () => {
+  const LAYOUT: LedCalibrationConfig = { counts: { top: 34, right: 18, bottom: 26, left: 18 }, bottomMissing: 8, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 96 };
+  const strip = { stripId: "s", startX: 1.45, startY: 0.05, endX: 2.05, endY: 0.05, ledCount: 96 };
+  const build = (tv: Partial<TvAnchorPlacement> = {}, layout: LedCalibrationConfig | null = LAYOUT, over: Partial<RoomMapConfig> = {}) => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: { x: 1.45, y: 0.05, width: 0.6, height: 0.05, screenKind: "monitor", ...tv }, furniture: [desk], usbStrips: [strip], ...over };
+    return buildScreen(config, classifyFurniture(config), undefined, () => layout ?? undefined)!;
+  };
+  const chipsOf = (built: ReturnType<typeof build>) => {
+    const found: Vector3[] = [];
+    const [m, at] = [new Matrix4(), new Matrix4()];
+    built.rim?.group.updateMatrixWorld(true);
+    built.rim?.group.traverse((o) => {
+      if (!(o instanceof InstancedMesh)) return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        found.push(new Vector3().setFromMatrixPosition(at.multiplyMatrices(o.matrixWorld, m)));
+      }
+    });
+    return found;
+  };
+
+  it("draws every LED LED Setup has, on the panel's back, inside its edge and round the stand's gap", () => {
+    for (const tv of [{}, { width: 0.8, screenAspect: "21:9" as const }]) {
+      const built = build(tv);
+      const { centre, width, height } = built.layout;
+      const chips = chipsOf(built);
+      expect(chips).toHaveLength(96);
+      for (const { x, y, z } of chips) {
+        expect(Math.abs(x - centre.x)).toBeLessThan(width / 2);
+        expect(Math.abs(y - centre.y)).toBeLessThan(height / 2);
+        // Behind the glass, whose curve brings its sides forward, and before the wall.
+        expect(z).toBeLessThan(centre.z + (built.layout.width > 0.7 ? 0.06 : -0.008));
+        expect(z).toBeGreaterThan(-dims.depthMeters / 2);
+      }
+      const low = chips.filter(({ y }) => y < centre.y - height / 2 + 0.03).map(({ x }) => Math.abs(x - centre.x));
+      expect(Math.min(...low)).toBeGreaterThan((width * 3.5) / 34);
+    }
+  });
+
+  it("draws none before LED Setup has a layout, or with no strip behind the screen", () => {
+    expect(build({}, null).rim).toBeNull();
+    expect(build({}, null).layout.backlight).not.toBeNull();
+    expect(build({}, LAYOUT, { usbStrips: [] }).rim).toBeNull();
+    expect(build({ backlightStripId: null }).rim).toBeNull();
   });
 });
 

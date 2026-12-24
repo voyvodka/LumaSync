@@ -820,6 +820,18 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
   TV unit model. One hung lower than the top it stands over gets no feet: they came out of its glass.
   The spill is an `OVERLAY`, left out of the glow pass, where it cut the halo of a strip on its wall.
+- **The strip behind the screen is drawn in its own shape, from LED Setup's layout and nothing else**
+  (`strips/model/stripShape.ts`, `scene/rimTape.ts`). The edge counts, the stand's gap, the start and the
+  direction give the runs of tape on the panel's back, 16 mm in from its edge, and the cable where the strip
+  crosses an edge that has no LEDs; the order is `buildLedSequence`'s, held to Rust's by the fixture both
+  languages read. With no density on the placement the LEDs are spread over each edge; with one a run has its
+  own length, centred. `placementLayout` finds the layout by the placement's port. A strip without a saved
+  layout, without a port, or sharing its port with a second placement has no shape: its glow is drawn as before
+  and no rectangle is guessed. The colours come from `lmPicture` at each LED's place, so tape, picture and wall
+  agree. From afar each run is one line, and all runs turn to single LEDs at once, by the closest pitch
+  round the screen (`CHIP_DETAIL_PX`); the line gives the glow pass 30 % of itself, since at full it hung round
+  the screen like a neon tube and then dimmed as the LEDs came in. The saved strips are read with the map
+  (`useSavedStrips`), or the room was built twice as it opened.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
   two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the
   desk; the kind's first is stored as nothing, so a room that names none is drawn as it always was. One

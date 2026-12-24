@@ -116,6 +116,7 @@ export function ViewStage({
       <RoomView3DHost
         config={scopedConfig}
         lampFamilies={lampFamilies}
+        strips={doc.savedStrips}
         label={t("roomMap:face.viewLabel")}
         selectedId={viewSelectedId}
         bottomInset={ROOM_MAP_FIT_INSETS.bottom}

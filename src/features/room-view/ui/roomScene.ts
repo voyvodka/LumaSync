@@ -62,6 +62,8 @@ import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
+import { placementLayout } from "@/features/strips/model/placementStrip";
+import type { LedStrip } from "@/shared/contracts/strips";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
@@ -131,6 +133,8 @@ export interface RoomSceneOptions {
   lampFamilies?: ReadonlyMap<number, LampFamily>;
   /** The models `needsAccents` asks for; without them the room is drawn as if it held none. */
   accents?: typeof Accents;
+  /** The saved strips, whose layouts give the one behind the screen its shape. */
+  strips?: readonly LedStrip[];
 }
 
 /** A piece's top as something stands on it, in the scene frame. */
@@ -360,7 +364,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
   }
 
-  const screen = buildScreen(config, models, options.accents);
+  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []));
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
     const { centre, width, height } = screen.layout;
@@ -369,8 +373,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
-    scene.add(screen.panel);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(screen.panel);
+    const own = [screen.panel, ...(screen.rim ? [screen.rim.group] : [])];
+    scene.add(...own);
+    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(...own);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -752,6 +757,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       mark.setPixelsPerMetre(ppm);
       zoneBoxes.setPixelsPerMetre(ppm);
       for (const tape of tapes) tape.setPixelsPerMetre(ppm);
+      screen?.rim?.setPixelsPerMetre(ppm);
     },
   };
 }

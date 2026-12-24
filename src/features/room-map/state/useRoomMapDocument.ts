@@ -1,11 +1,13 @@
 import { useMemo } from "react";
 
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { scopeHueChannels } from "../model/hueChannelScope";
 import { type RoomMapHueArea, useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
+import { useSavedStrips } from "./useSavedStrips";
 
 /** The room map both faces read: one config, history, selection and save queue, and the Hue area
  *  it is bound to. The surface owns it, so moving between the plan and the 3D room keeps undo,
@@ -17,11 +19,16 @@ export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   visibleHueChannels: HueChannelPlacement[];
   /** `config` with only those channels — what the dock, its inspectors and the viewer read. */
   scopedConfig: RoomMapConfig;
+  /** The saved strips: a placement draws the one on its port. */
+  savedStrips: readonly LedStrip[];
 }
+
+const NO_STRIPS: readonly LedStrip[] = [];
 
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();
   const area = useRoomMapHueArea();
+  const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
     config: state.config,
     adopt: state.adopt,
@@ -47,5 +54,7 @@ export function useRoomMapDocument(): RoomMapDocument {
     [state.config, visibleHueChannels],
   );
 
-  return { ...state, ...area, hue, visibleHueChannels, scopedConfig };
+  // Waited for with the map: read a moment later, they had the room built twice as it opened.
+  const loading = state.loading || strips === null;
+  return { ...state, ...area, loading, hue, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
 }

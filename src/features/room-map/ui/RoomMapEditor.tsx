@@ -922,6 +922,7 @@ export function RoomMapEditor({
           <RoomView3DHost
             config={scopedConfig}
             lampFamilies={lampFamilies}
+            strips={doc.savedStrips}
             label={t("roomMap:face.editLabel")}
             selectedId={selectedId}
             zones={roomZones}

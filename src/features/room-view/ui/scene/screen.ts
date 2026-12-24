@@ -4,10 +4,13 @@
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { stripShape } from "@/features/strips/model/stripShape";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
   resolveScreenAspect,
+  resolveStripDensity,
   SCREEN_KINDS,
   stripPoints,
   type UsbStripPlacement,
@@ -23,9 +26,13 @@ import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
+import { type RimTape, rimTape } from "./rimTape";
 
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
 const SCREEN_PICTURE = 0.85;
+/** What the glow takes of a strip drawn as one line. */
+const LINE_GLOW = 0.3;
+const UNLIT_LED = 0.024;
 /** Past this from the wall, a strip behind the screen lights no wall that could be told from the room's light. */
 const SPILL_WALL_MAX = 1.6;
 
@@ -54,6 +61,8 @@ export interface ScreenBuild {
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
   /** The desk a monitor stands on, which carries it when it is carried. */
   deskId: string | null;
+  /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
+  rim: RimTape | null;
 }
 
 // `p` runs over the screen from its lower left, 0 to 1. Still pictures all three: nothing here takes
@@ -142,10 +151,38 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
   return material;
 }
 
+// An LED is drawn lit however dark the picture beside it: read as it is, half of them looked broken.
+const LED = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.85 / max(max(light.r, light.g), max(light.b, 0.001)));
+  diffuseColor.rgb = mix(vec3(lmLed.y), light * lmLed.x, lmStrip.w);
+}
+`;
+
+function ledMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ toneMapped: false });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nvarying vec2 lmAt;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", LED);
+  };
+  material.customProgramCacheKey = () => "lm-led";
+  return material;
+}
+
 /** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
 const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
 
-export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, accents?: typeof Accents): ScreenBuild | null {
+/** `layoutOf` is LED Setup's layout of a strip on the map, where it has one. */
+export function buildScreen(
+  config: RoomMapConfig,
+  models: ReadonlyMap<string, FurnitureModel>,
+  accents?: typeof Accents,
+  layoutOf: (strip: UsbStripPlacement) => LedCalibrationConfig | undefined = () => undefined,
+): ScreenBuild | null {
   const tv = config.tvAnchor;
   const hold = screenHold(config, models, !accents);
   if (!tv || !hold) return null;
@@ -302,6 +339,20 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       : null;
   if (backlight) strip.set(backlight.from, backlight.to, backlight.gap, 1);
 
+  const layout = lit && layoutOf(lit);
+  // Lit, and unlit. The glow takes less of one line, which is many times the light of the LEDs it stands
+  // for and hung round the screen like a neon tube, and nothing of an unlit LED.
+  const led = new Vector2();
+  const lmLed = {
+    get value() {
+      return glowPass.on ? led.set(rim?.detailed() ? 1 : LINE_GLOW, 0) : led.set(1, UNLIT_LED);
+    },
+  };
+  const rim: RimTape | null = layout
+    ? rimTape(stripShape(layout, { width, height }, resolveStripDensity(lit)), { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }))
+    : null;
+  rim?.group.position.set(centre.x, mount, centre.z + back);
+
   // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
   const rail = styled?.rail ?? 0;
   const pastRail = (v: number, half: number) => (Math.abs(v) > half ? v - Math.sign(v) * Math.min(rail, Math.abs(v) - half) : v);
@@ -358,7 +409,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */
