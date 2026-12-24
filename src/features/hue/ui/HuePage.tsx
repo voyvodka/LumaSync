@@ -405,7 +405,8 @@ function NoBridgeRows({ hue, forgetResult }: NoBridgeRowsProps) {
           stateKey={tone}
           word={word}
           tone={tone}
-          note={null}
+          // Each bridge below has a Pair of its own, so what is said before pairing stands here, once.
+          note={bridges.length > 0 ? { lines: [t("hue:pair.safetyNote")], testId: "hue-pair-prompt" } : null}
           // The word says it is searching; the button only waits.
           primary={
             bridges.length === 0

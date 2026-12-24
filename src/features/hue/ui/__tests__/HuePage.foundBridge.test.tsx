@@ -65,6 +65,18 @@ describe("HuePage — a found bridge", () => {
     expect(screen.getByTestId("hue-bridge-row")).toHaveTextContent("hue:pair.safetyNote");
   });
 
+  it("says it once above the list when several bridges can be paired from there", () => {
+    const { unmount } = renderPage(hueState({ ...noBridge, bridges: [bridge, office] }));
+    expect(screen.getAllByTestId("hue-found-bridge")).toHaveLength(2);
+    expect(screen.getAllByText("hue:pair.safetyNote")).toHaveLength(1);
+    const note = screen.getByText("hue:pair.safetyNote");
+    expect(note.compareDocumentPosition(screen.getAllByTestId("hue-found-bridge")[0]!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    unmount();
+
+    renderPage(hueState(noBridge));
+    expect(screen.queryByText("hue:pair.safetyNote")).toBeNull();
+  });
+
   it("says which paired bridge it would replace", () => {
     renderPage(hueState({ bridges: [bridge, office] }), { foundBridge: office });
     expect(screen.getByTestId("hue-pair-prompt")).toHaveTextContent("hue:page.replaces:Test Bridge");
