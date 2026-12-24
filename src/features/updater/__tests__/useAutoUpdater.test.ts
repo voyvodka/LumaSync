@@ -19,9 +19,14 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(),
 }));
 
+const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: vi.fn().mockResolvedValue({ updateChannel: "stable" }),
+    onSaved: (listener: (saved: Record<string, unknown>) => void) => {
+      savedListeners.add(listener);
+      return () => savedListeners.delete(listener);
+    },
   },
 }));
 
@@ -55,6 +60,35 @@ const UPDATE: UpdateMetadata = {
 
 function status(code: string, message = "") {
   return { code, message, details: null } as never;
+}
+
+type CheckResponse = Awaited<ReturnType<typeof checkForUpdate>>;
+
+const offers = (update: UpdateMetadata, channel: "stable" | "beta" = "stable"): CheckResponse => ({
+  status: status(UPDATER_STATUS.UPDATE_AVAILABLE),
+  channel,
+  update,
+});
+const upToDate = (channel: "stable" | "beta" = "stable"): CheckResponse => ({
+  status: status(UPDATER_STATUS.UP_TO_DATE),
+  channel,
+  update: null,
+});
+const checkFails = (): CheckResponse => ({
+  status: status(UPDATER_STATUS.CHECK_FAILED, "offline"),
+  channel: "stable",
+  update: null,
+});
+
+/** The next check stays in flight until the test answers it. */
+function holdNextCheck(): (response: CheckResponse) => Promise<void> {
+  let answer: (response: CheckResponse) => void = () => {};
+  vi.mocked(checkForUpdate).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  return (response) =>
+    act(async () => {
+      answer(response);
+      await Promise.resolve();
+    });
 }
 
 /** Capture the progress handler so a test can drive it like Rust would. */
@@ -753,6 +787,212 @@ describe("useAutoUpdater", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("a check that answers after the user moved on", () => {
+    const shown = (current: ReturnType<typeof useAutoUpdater>) => current.isModalOpen && isUpdateModalStatus(current.state);
+
+    /** Every render's prompt: a state that shows for one frame is a flash. */
+    async function withOfferPutOff() {
+      const frames: boolean[] = [];
+      const hook = renderHook(() => {
+        const updater = useAutoUpdater();
+        frames.push(shown(updater));
+        return updater;
+      });
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(offers(UPDATE));
+      await act(async () => {
+        await hook.result.current.checkForUpdatesInBackground();
+      });
+      expect(hook.result.current.state.status).toBe("available");
+      frames.length = 0;
+      return { ...hook, frames };
+    }
+
+    it("never opens the prompt on Check now before the answer", async () => {
+      const { result, frames } = await withOfferPutOff();
+      const answer = holdNextCheck();
+      let channelRead: () => void = () => {};
+      vi.mocked(shellStore.load).mockReturnValueOnce(
+        new Promise((resolve) => {
+          channelRead = () => resolve({ updateChannel: "stable" } as Awaited<ReturnType<typeof shellStore.load>>);
+        }),
+      );
+
+      act(() => {
+        void result.current.checkForUpdates();
+      });
+      await act(async () => channelRead());
+      expect(result.current.state.status).toBe("checking");
+      expect(frames).not.toContain(true);
+
+      await answer(offers(UPDATE));
+      expect(shown(result.current)).toBe(true);
+    });
+
+    it("goes back to the offered update once a failed Check now is closed", async () => {
+      const { result } = await withOfferPutOff();
+      vi.mocked(checkForUpdate).mockResolvedValue(checkFails());
+      await act(async () => {
+        await result.current.checkForUpdates();
+      });
+      expect(result.current.state).toMatchObject({ status: "error", phase: "check" });
+      expect(shown(result.current)).toBe(true);
+      // Through a retry that fails as well.
+      await act(async () => {
+        await result.current.checkForUpdates();
+      });
+
+      act(() => result.current.dismiss());
+
+      expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+      expect(shown(result.current)).toBe(false);
+    });
+
+    it("stays away when the prompt is closed while Try again still checks, and that fails", async () => {
+      const { result } = await withOfferPutOff();
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails());
+      await act(async () => {
+        await result.current.checkForUpdates();
+      });
+      const answer = holdNextCheck();
+      await act(async () => {
+        void result.current.checkForUpdates();
+      });
+      act(() => result.current.dismiss());
+
+      await answer(checkFails());
+
+      expect(result.current.state.status).toBe("available");
+      expect(shown(result.current)).toBe(false);
+    });
+
+    it.each([
+      ["the same update", () => offers(UPDATE)],
+      ["a failure", checkFails],
+    ])("leaves a prompt opened meanwhile up when a background check brings %s", async (_name, response) => {
+      const { result } = await withOfferPutOff();
+      const answer = holdNextCheck();
+      await act(async () => {
+        void result.current.checkForUpdatesInBackground();
+      });
+      act(() => result.current.showUpdate());
+      expect(shown(result.current)).toBe(true);
+
+      await answer(response());
+
+      expect(result.current.state.status).toBe("available");
+      expect(shown(result.current)).toBe(true);
+    });
+
+    // Download and install are one backend call: hidden by the answer, it relaunched the app unannounced.
+    it.each([
+      ["the same update", () => offers(UPDATE)],
+      ["nothing newer", () => upToDate()],
+      ["a failure", checkFails],
+    ])("never touches an install under way when a background check brings %s", async (_name, response) => {
+      const { result } = await withOfferPutOff();
+      const answer = holdNextCheck();
+      await act(async () => {
+        void result.current.checkForUpdatesInBackground();
+      });
+      vi.mocked(downloadAndInstallUpdate).mockReturnValue(new Promise(() => {}));
+      act(() => result.current.showUpdate());
+      await act(async () => {
+        void result.current.downloadAndInstall(UPDATE);
+      });
+
+      await answer(response());
+
+      expect(result.current.state.status).toBe("downloading");
+      expect(shown(result.current)).toBe(true);
+      expect(result.current.checkFailedNotice).toBeNull();
+    });
+  });
+
+  // Install kept offering, and installing, a prerelease after its user had left the beta.
+  describe("a change of channel", () => {
+    const BETA = { ...UPDATE, version: "2.0.0-rc.1" };
+    const save = (saved: Record<string, unknown>) =>
+      act(async () => {
+        for (const listener of [...savedListeners]) listener(saved);
+        await Promise.resolve();
+      });
+
+    async function onBeta() {
+      const hook = renderHook(() => useAutoUpdater());
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(offers(BETA, "beta"));
+      await act(async () => {
+        await hook.result.current.checkForUpdatesInBackground();
+      });
+      expect(hook.result.current.state).toMatchObject({ status: "available", update: BETA });
+      return hook;
+    }
+
+    it("withdraws the other channel's update at once and asks the new feed", async () => {
+      const { result } = await onBeta();
+      const answer = holdNextCheck();
+
+      await save({ updateChannel: "stable" });
+      expect(result.current.state.status).toBe("checking");
+
+      await answer(offers(UPDATE));
+      expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+      expect(result.current.channel).toBe("stable");
+      expect(result.current.isModalOpen).toBe(false);
+    });
+
+    it("does not bring the withdrawn update back when the new feed cannot be reached", async () => {
+      const { result } = await onBeta();
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails());
+
+      await save({ updateChannel: "stable" });
+
+      expect(result.current.state.status).toBe("idle");
+    });
+
+    it("drops the answer of a check the old channel still owes", async () => {
+      const { result } = renderHook(() => useAutoUpdater());
+      const answerBeta = holdNextCheck();
+      await act(async () => {
+        void result.current.checkForUpdatesInBackground();
+      });
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(upToDate());
+      await save({ updateChannel: "stable" });
+
+      await answerBeta(offers(BETA, "beta"));
+
+      expect(result.current.state.status).toBe("idle");
+    });
+
+    it("still answers a check the user asked for before changing it", async () => {
+      const { result } = renderHook(() => useAutoUpdater());
+      holdNextCheck();
+      await act(async () => {
+        void result.current.checkForUpdates();
+      });
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(upToDate());
+
+      await save({ updateChannel: "stable" });
+
+      expect(result.current.upToDateAt).toEqual(expect.any(Number));
+    });
+
+    it("does nothing for any other saved setting, or during an install", async () => {
+      const { result } = await onBeta();
+      vi.mocked(checkForUpdate).mockClear();
+      await save({ uiZoom: 110 });
+      expect(result.current.state.status).toBe("available");
+
+      vi.mocked(downloadAndInstallUpdate).mockReturnValue(new Promise(() => {}));
+      await act(async () => {
+        void result.current.downloadAndInstall(BETA);
+      });
+      await save({ updateChannel: "stable" });
+
+      expect(result.current.state.status).toBe("downloading");
+      expect(checkForUpdate).not.toHaveBeenCalled();
     });
   });
 });

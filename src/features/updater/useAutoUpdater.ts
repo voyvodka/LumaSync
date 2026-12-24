@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 
 import { shellStore } from "../persistence/shellStore";
 import { APP_VERSION } from "@/shared/constants/app";
@@ -17,7 +17,8 @@ import { parseCommandError } from "@/shared/contracts/status";
 
 export type UpdaterState =
   | { status: "idle" }
-  | { status: "checking" }
+  /** `offered` is an update put off earlier: a check that fails does not withdraw it. */
+  | { status: "checking"; offered?: UpdateMetadata }
   | { status: "available"; update: UpdateMetadata }
   | {
       status: "downloading";
@@ -39,6 +40,8 @@ export type UpdaterState =
       message: string;
       /** "Try again" pressed: the prompt stays up and its button says it is checking. */
       retrying?: boolean;
+      /** Closing the error goes back to it. */
+      offered?: UpdateMetadata;
     };
 
 export type UpdaterErrorPhase = "check" | "install";
@@ -51,6 +54,12 @@ type UpdateCheckTrigger = "user" | "background";
  * retries sooner, `done` waits a full interval, and `off` stops the schedule.
  */
 export type BackgroundCheckOutcome = "done" | "failed" | "off";
+
+/** The update a check that starts in `state` has to keep. */
+function offeredIn(state: UpdaterState): UpdateMetadata | undefined {
+  if (state.status === "available") return state.update;
+  return state.status === "checking" || state.status === "error" ? state.offered : undefined;
+}
 
 /** Rendered as a badge, so it is refreshed from the store before every check.
  * Rust reads the same field to pick the endpoint and echoes it back — a
@@ -66,15 +75,23 @@ async function readUpdateChannel(): Promise<UpdateChannel> {
 }
 
 export function useAutoUpdater() {
-  const [state, setState] = useState<UpdaterState>({ status: "idle" });
+  const [state, renderState] = useState<UpdaterState>({ status: "idle" });
+  // Written with the state rather than on the next render: a check, an answer and a press can meet
+  // before one, and each has to see what the other did.
   const stateRef = useRef(state);
-  stateRef.current = state;
+  const setState = useCallback((next: UpdaterState) => {
+    stateRef.current = next;
+    renderState(next);
+  }, []);
   const [channel, setChannel] = useState<UpdateChannel>(() => defaultUpdateChannel(APP_VERSION));
   // Hides the status that was dismissed, not the updater. Setting `idle`
   // instead hid nothing — the progress listener kept writing `downloading`.
-  const [dismissedStatus, setDismissedStatus] = useState<UpdaterState["status"] | null>(null);
+  const [dismissedStatus, renderDismissedStatus] = useState<UpdaterState["status"] | null>(null);
   const dismissedStatusRef = useRef(dismissedStatus);
-  dismissedStatusRef.current = dismissedStatus;
+  const setDismissedStatus = useCallback((next: UpdaterState["status"] | null) => {
+    dismissedStatusRef.current = next;
+    renderDismissedStatus(next);
+  }, []);
   // An up-to-date answer leaves the state at `idle`, which is also "never
   // checked"; without this a check the user asked for said nothing at all.
   const [upToDateAt, setUpToDateAt] = useState<number | null>(null);
@@ -82,6 +99,8 @@ export function useAutoUpdater() {
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const lastStartRef = useRef<number>(0);
   const checkGuardRef = useRef(createLatestOperationGuard());
+  /** Who asked for the check in flight, so the one that replaces it still answers them. */
+  const runningRef = useRef<UpdateCheckTrigger | null>(null);
 
   const {
     notice: checkFailedNotice,
@@ -93,42 +112,45 @@ export function useAutoUpdater() {
   // A check that lost to a later one reports `done`: the later one answers for both.
   const runCheck = useCallback(
     async (trigger: UpdateCheckTrigger): Promise<"done" | "failed"> => {
-      // A check the user asked for shows its answer; a background one only
-      // changes what the status bar offers, and never puts the prompt over the
-      // window — an update found on its own is not worth interrupting for.
-      if (trigger === "user") setDismissedStatus(null);
-      // A background re-check while an update is on offer keeps offering it
-      // until a newer answer lands, so the status bar item never blinks out.
-      const offered = trigger === "background" && stateRef.current.status === "available" ? stateRef.current : null;
-      // "Try again" on the prompt keeps it up while it checks, rather than closing it and opening a
-      // new one a moment later with the answer.
-      const current = stateRef.current;
-      const retrying = trigger === "user" && current.status === "error" && dismissedStatusRef.current !== "error" ? current : null;
-      // At the press, not after the channel read: the button answers the moment it is pressed.
-      if (retrying) setState({ ...retrying, retrying: true });
       // The startup check and a Retry press can be in flight together and resolve
       // in either order; without this the older answer lands last and wins.
       const isLatest = checkGuardRef.current.begin();
+      runningRef.current = trigger;
+      const current = stateRef.current;
+      const offered = offeredIn(current);
+      // A background re-check while an update is on offer keeps offering it
+      // until a newer answer lands, so the status bar item never blinks out.
+      const keepsOffer = trigger === "background" && current.status === "available";
+      // At the press, not after the channel read: the button answers the moment it is pressed.
       if (trigger === "user") {
+        // "Try again" on the prompt keeps it up while it checks, rather than closing it and opening a
+        // new one a moment later with the answer.
+        const retrying = current.status === "error" && dismissedStatusRef.current !== "error";
+        setState(retrying ? { ...current, retrying: true } : { status: "checking", offered });
+        setDismissedStatus(null);
         holdCheckFailed();
         setUpToDateAt(null);
+      } else if (!keepsOffer) {
+        setState({ status: "checking" });
       }
 
       const storedChannel = await readUpdateChannel();
       if (!isLatest()) return "done";
       setChannel(storedChannel);
-      if (!retrying && !offered) setState({ status: "checking" });
 
       // A background failure is logged and offered as a notice; only a check the
       // user asked for may put the modal over the window.
       const fail = (failure: UpdateCheckFailure): "failed" => {
+        runningRef.current = null;
         if (trigger === "background") {
-          setState(offered ?? { status: "idle" });
+          if (!keepsOffer) setState({ status: "idle" });
           reportCheckFailed(failure);
-        } else {
-          clearCheckFailed();
-          setState({ status: "error", phase: "check", ...failure });
+          return "failed";
         }
+        clearCheckFailed();
+        // Back on offer already: the prompt was closed while its retry ran.
+        if (stateRef.current.status === "available") return "failed";
+        setState({ status: "error", phase: "check", ...failure, offered });
         return "failed";
       };
 
@@ -142,7 +164,10 @@ export function useAutoUpdater() {
         if (response.status.code === UPDATER_STATUS.UPDATE_AVAILABLE && response.update) {
           setCheckedAt(Date.now());
           clearCheckFailed();
-          if (trigger === "background") setDismissedStatus("available");
+          // A background check only changes what the status bar offers, and never puts the prompt over
+          // the window; one the user has opened meanwhile stays up.
+          const prompted = stateRef.current.status === "available" && dismissedStatusRef.current !== "available";
+          if (trigger === "background" && !prompted) setDismissedStatus("available");
           setState({ status: "available", update: response.update });
         } else if (response.status.code === UPDATER_STATUS.UP_TO_DATE) {
           setCheckedAt(Date.now());
@@ -156,6 +181,7 @@ export function useAutoUpdater() {
           });
           return fail({ code: response.status.code, message: response.status.message });
         }
+        runningRef.current = null;
         return "done";
       } catch (err) {
         if (!isLatest()) return "done";
@@ -165,7 +191,7 @@ export function useAutoUpdater() {
         return fail({ message: parseCommandError(err).message });
       }
     },
-    [holdCheckFailed, reportCheckFailed, clearCheckFailed],
+    [holdCheckFailed, reportCheckFailed, clearCheckFailed, setState, setDismissedStatus],
   );
 
   /** A check the user asked for: Retry, the Software update button, the notice. */
@@ -191,8 +217,31 @@ export function useAutoUpdater() {
     return runCheck("background");
   }, [runCheck]);
 
+  // The offer came from the feed just left, so it goes at once, and the new one is asked.
+  const recheckForChannel = useCallback(async () => {
+    const { status } = stateRef.current;
+    if (status === "downloading" || status === "installing") return;
+    const trigger = runningRef.current ?? "background";
+    const isLatest = checkGuardRef.current.begin();
+    setState({ status: "idle" });
+    if ((await readE2eBuild()) || !isLatest()) return;
+    await runCheck(trigger);
+  }, [runCheck, setState]);
+
+  // On the saved value: Rust reads the channel off disk.
+  useEffect(
+    () =>
+      shellStore.onSaved((saved) => {
+        if ("updateChannel" in saved) void recheckForChannel();
+      }),
+    [recheckForChannel],
+  );
+
   const downloadAndInstall = useCallback(async (update: UpdateMetadata) => {
     let unlisten: UnlistenFn | undefined;
+    // A check in flight has nothing more to say; its answer would take the prompt off the install.
+    checkGuardRef.current.begin();
+    runningRef.current = null;
     setDismissedStatus(null);
     try {
       let total = 0;
@@ -251,19 +300,25 @@ export function useAutoUpdater() {
     } finally {
       unlisten?.();
     }
-  }, []);
+  }, [setState, setDismissedStatus]);
 
   // A download cannot be put away: download and install are one backend call,
   // so a hidden download used to relaunch the app when it finished, unasked.
   const dismiss = useCallback(() => {
-    if (state.status === "downloading" || state.status === "installing") return;
-    setDismissedStatus(state.status);
-  }, [state.status]);
+    const current = stateRef.current;
+    if (current.status === "downloading" || current.status === "installing") return;
+    if (current.status === "error" && current.offered) {
+      setDismissedStatus("available");
+      setState({ status: "available", update: current.offered });
+      return;
+    }
+    setDismissedStatus(current.status);
+  }, [setState, setDismissedStatus]);
 
   /** Brings back an update put off with "Later" or found in the background. */
   const showUpdate = useCallback(() => {
     setDismissedStatus(null);
-  }, []);
+  }, [setDismissedStatus]);
 
   // Dev-only escape hatch for testing the 4 modal states without a real updater endpoint.
   // Kept permanently in DEV so the panel remains usable across sessions.
@@ -271,7 +326,7 @@ export function useAutoUpdater() {
     if (!import.meta.env.DEV) return;
     setDismissedStatus(null);
     setState(next);
-  }, []);
+  }, [setState, setDismissedStatus]);
 
   const isModalOpen = state.status !== dismissedStatus;
 
