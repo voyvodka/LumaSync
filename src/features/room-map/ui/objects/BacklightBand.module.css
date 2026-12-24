@@ -11,6 +11,7 @@
   }
   .hit { cursor: pointer; pointer-events: stroke; }
   .ring { stroke: transparent; }
+  .tape { stroke: var(--lm-bg); }
   .band[data-selected] .ring { stroke: var(--lm-ink); }
   .band[data-selected] .hit { cursor: grab; }
   .band[data-left] { opacity: 0.35; }

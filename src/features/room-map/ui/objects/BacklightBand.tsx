@@ -15,7 +15,6 @@ const OFF_PX = 5.5;
 const HIT_PX = 13;
 /** LEDs closer than this run together, so they are one line. */
 const APART_PX = 3;
-const TAPE = "#15151a";
 
 export function BacklightBand({
   objectId,
@@ -68,7 +67,7 @@ export function BacklightBand({
       </defs>
       <g fill="none">
         <path className={styles.ring} d={whole} strokeWidth={(TAPE_PX + 3) / zoom} strokeLinecap="round" />
-        <path d={whole} stroke={TAPE} strokeWidth={TAPE_PX / zoom} />
+        <path className={styles.tape} d={whole} strokeWidth={TAPE_PX / zoom} />
         {band.runs.map((run) => (
           <path
             key={run.from}
