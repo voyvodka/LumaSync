@@ -107,8 +107,9 @@ struct StripStage {
     /// The light of `smoother`, 0 to 1 a channel, for the outputs.
     light: Vec<[f32; 3]>,
     /// The newest frame's samples, taken by `sample` while the worker still
-    /// held the frame source, and turned into the target by `analyze`.
-    sampled: Vec<[u8; 3]>,
+    /// held the frame source, and turned into the target by `analyze`. Codes,
+    /// 0 to 255, never rounded.
+    sampled: Vec<[f32; 3]>,
 }
 
 impl StripStage {
@@ -147,7 +148,7 @@ pub(super) struct AmbilightFramePipeline {
     room_generation: u64,
     hue_table: HueSampleTable,
     hue_scene_state: LightSetState,
-    hue_scene_scratch: Vec<[u8; 3]>,
+    hue_scene_scratch: Vec<[f32; 3]>,
     plan: EncoderPlan,
     /// The mode's, applied by each output on its way out, as one factor with its own.
     saturation: f32,
@@ -238,19 +239,20 @@ impl AmbilightFramePipeline {
         self.border_cache.update_if_due(frame);
         let insets = self.border_cache.insets();
         for stage in &mut self.stages {
-            stage.sampled = sample_frame_within_insets(
+            sample_frame_within_insets(
                 frame,
                 &stage.led_sequence,
                 &stage.strip_shape,
                 stage.sample_window,
                 insets,
+                &mut stage.sampled,
             );
         }
     }
 
     /// The warm-up frame the worker sent before the pipeline existed, one per
     /// strip in stage order: each smoother starts from its own, at `now`.
-    pub(super) fn seed_strips(&mut self, sampled: &[Vec<[u8; 3]>], now: Instant) {
+    pub(super) fn seed_strips(&mut self, sampled: &[Vec<[f32; 3]>], now: Instant) {
         for (stage, sampled) in self.stages.iter_mut().zip(sampled) {
             stage.smoother.seed(sampled);
             stage.refresh_light();
@@ -330,7 +332,7 @@ impl AmbilightFramePipeline {
                     self.scene.alpha(),
                     self.scene.last_change(),
                     self.scene.change_envelope(),
-                    self.scene.ambience_srgb()
+                    self.scene.ambience_codes()
                 );
             }
             self.scene.alpha()
@@ -370,9 +372,7 @@ impl AmbilightFramePipeline {
                     .sample_points
                     .iter()
                     .map(|&(sample_x, sample_y)| {
-                        let (r, g, b) =
-                            sample_screen_position_avg(raw_frame, sample_x, sample_y, &content);
-                        [r, g, b]
+                        sample_screen_position_avg(raw_frame, sample_x, sample_y, &content)
                     }),
             );
         if self.scene_enabled {

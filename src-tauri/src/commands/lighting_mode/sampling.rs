@@ -178,7 +178,8 @@ impl BlackBorderCache {
 /// ranges — what [`BlackBorderInsets::content_bounds`] returns.
 pub(super) type ContentBounds = (Range<usize>, Range<usize>);
 
-/// Continuous position-based colour sampling for Hue entertainment channels.
+/// Continuous position-based colour sampling for Hue entertainment channels:
+/// the mean code of the picture there, unrounded.
 ///
 /// Instead of mapping to 5 discrete regions (Top/Bottom/Left/Right/Center),
 /// this uses the channel's exact (x, y) position to define a sampling window
@@ -200,11 +201,11 @@ pub(super) fn sample_screen_position_avg(
     pos_x: f32,
     pos_y: f32,
     content: &ContentBounds,
-) -> (u8, u8, u8) {
+) -> [f32; 3] {
     let w = frame.width as usize;
     let h = frame.height as usize;
     if w == 0 || h == 0 || frame.pixels_rgb.is_empty() {
-        return (0, 0, 0);
+        return [0.0; 3];
     }
 
     const WINDOW_FRAC: f32 = 0.30; // 30% of content dimension
@@ -252,14 +253,7 @@ pub(super) fn sample_screen_position_avg(
         row += step;
     }
 
-    if count == 0 {
-        return (0, 0, 0);
-    }
-    (
-        (sum_r / count) as u8,
-        (sum_g / count) as u8,
-        (sum_b / count) as u8,
-    )
+    [sum_r, sum_g, sum_b].map(|sum| sum as f32 / count.max(1) as f32)
 }
 
 /// Sampling box for live capture — deliberately wide so screen noise averages out.

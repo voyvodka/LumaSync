@@ -28,8 +28,14 @@ pub(crate) fn linear_from_bytes(rgb: [u8; 3]) -> Linear {
     rgb.map(|c| srgb_to_linear(f32::from(c) / 255.0))
 }
 
+#[cfg(test)]
 pub(crate) fn bytes_from_linear(rgb: Linear) -> [u8; 3] {
-    rgb.map(|c| (linear_to_srgb(c) * 255.0).round() as u8)
+    codes_from_linear(rgb).map(|c| c.round() as u8)
+}
+
+/// Codes from 0 to 255, unrounded.
+pub(crate) fn codes_from_linear(rgb: Linear) -> [f32; 3] {
+    rgb.map(|c| linear_to_srgb(c) * 255.0)
 }
 
 fn linear_to_oklab([r, g, b]: Linear) -> [f32; 3] {

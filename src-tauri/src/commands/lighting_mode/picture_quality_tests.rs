@@ -524,7 +524,7 @@ fn near_neutral(brightness: f32) -> (f32, f32, f32, f32) {
 #[test]
 fn near_neutral_dark_colours_stay_neutral() {
     let (leds, groups, _, chroma) = near_neutral(1.0);
-    at_most("near-neutral, single LEDs part dark", leds, 0.003);
+    at_most("near-neutral, single LEDs part dark", leds, 0.002);
     at_most("near-neutral, groups of eight part dark", groups, 0.0);
     at_most("near-neutral, chroma error", chroma, 0.003);
 }
@@ -567,6 +567,25 @@ fn dark_saturated_colours_keep_their_light_and_hue() {
         mean(&shifted),
         0.8,
     );
+}
+
+/// A region between two codes is between them all the way to the output, through the scene stage and
+/// the smoothers, on the strip and on Hue alike.
+#[test]
+fn nothing_is_rounded_before_the_output() {
+    let mut rig = Rig::new(Setup {
+        lamp: Some((0.0, 0.0)),
+        ..Setup::default()
+    });
+    let shown = rig.shows(&plain_between([20.5, 11.5, 40.5]));
+    let truth = light_of([20.5, 11.5, 40.5]);
+    for light in shown.light.iter().chain([&shown.lamp]) {
+        for (is, was) in light.iter().zip(truth) {
+            // The room's colour in it is a mean of light, a little over the mean of codes; a rounded
+            // 11.5 would be a tenth off.
+            assert!((is / was - 1.0).abs() < 0.04, "{light:?} for {truth:?}");
+        }
+    }
 }
 
 #[test]
@@ -782,11 +801,10 @@ fn unrest(grey: f32) -> (f32, f32) {
 #[test]
 fn a_still_picture_is_still() {
     let (step, changes) = unrest(60.0);
-    // At most 0.05 and 0.05.
-    at_most("still noisy grey 60, rms step in L*", step, 0.025);
-    at_most("still noisy grey 60, byte changes", changes, 0.055);
+    at_most("still noisy grey 60, rms step in L*", step, 0.02);
+    at_most("still noisy grey 60, byte changes", changes, 0.05);
     let (_, changes) = unrest(25.0);
-    at_most("still noisy grey 25, byte changes", changes, 0.005);
+    at_most("still noisy grey 25, byte changes", changes, 0.002);
 }
 
 // ---------------------------------------------------------------------------

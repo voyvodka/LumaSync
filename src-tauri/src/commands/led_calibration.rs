@@ -409,48 +409,32 @@ pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f3
 // Full pixel-averaging sequencer
 // ---------------------------------------------------------------------------
 
-/// Compute the RGB colour for every LED in the sequence by averaging a small
-/// pixel window from `frame` at the LED's normalised screen position.
+/// The mean code of the picture at every LED in the sequence, into `out`: a small window of pixels
+/// from `frame` at the LED's normalised screen position, not rounded — the fraction is what keeps a
+/// dark scene from moving in steps.
 ///
 /// `window_frac` — fraction of frame dimension used as the half-window; 0.05
 /// (5%) is a reasonable default that covers ~32 px on a 640-wide frame.
 ///
-/// The function applies the gamma LUT from `led_output.rs` **externally** —
-/// callers should pass the already-gamma-corrected values, or pass raw values
-/// and let `encode_led_packet` handle gamma. Here we return raw averaged RGB;
-/// gamma is applied at the packet-encode stage.
-pub fn sample_frame_for_sequence(
-    frame: &crate::commands::ambilight_capture::CapturedFrame,
-    sequence: &[LedSequenceItem],
-    shape: &StripShape,
-    window_frac: f32,
-) -> Vec<[u8; 3]> {
-    sample_frame_within_insets(
-        frame,
-        sequence,
-        shape,
-        window_frac,
-        &BlackBorderInsets::default(),
-    )
-}
-
-/// `sample_frame_for_sequence` over the picture inside the black-border
-/// `insets`: an LED keeps its place on the screen, one beside a bar takes the
-/// picture's nearest edge, and no window reaches into the bars, so on
-/// letterboxed content the top and bottom LEDs are lit and those beside the
-/// picture show what is next to them. Zero insets give exactly the full-frame
-/// answer.
+/// Only the picture inside the black-border `insets` counts: an LED keeps its
+/// place on the screen, one beside a bar takes the picture's nearest edge, and
+/// no window reaches into the bars, so on letterboxed content the top and
+/// bottom LEDs are lit and those beside the picture show what is next to them.
+/// Zero insets give exactly the full-frame answer.
 pub fn sample_frame_within_insets(
     frame: &crate::commands::ambilight_capture::CapturedFrame,
     sequence: &[LedSequenceItem],
     shape: &StripShape,
     window_frac: f32,
     insets: &BlackBorderInsets,
-) -> Vec<[u8; 3]> {
+    out: &mut Vec<[f32; 3]>,
+) {
+    out.clear();
     let w = frame.width as usize;
     let h = frame.height as usize;
     if w == 0 || h == 0 || frame.pixels_rgb.is_empty() {
-        return vec![[0, 0, 0]; sequence.len()];
+        out.resize(sequence.len(), [0.0; 3]);
+        return;
     }
     let (rows, cols) = insets.content_bounds(w, h);
     let (content_w, content_h) = (cols.len(), rows.len());
@@ -461,48 +445,56 @@ pub fn sample_frame_within_insets(
     // on an edge LED); that noise floor read as "sharp". Stride 2 is ~100.
     const STEP: usize = 2;
 
-    sequence
-        .iter()
-        .map(|item| {
-            let (nx, ny) = led_to_screen_pos(item, shape);
-            let cx = (nx * (w as f32 - 1.0)).round() as usize;
-            let cy = (ny * (h as f32 - 1.0)).round() as usize;
-            let (cx, cy) = (
-                cx.clamp(cols.start, cols.end - 1),
-                cy.clamp(rows.start, rows.end - 1),
-            );
+    out.extend(sequence.iter().map(|item| {
+        let (nx, ny) = led_to_screen_pos(item, shape);
+        let cx = (nx * (w as f32 - 1.0)).round() as usize;
+        let cy = (ny * (h as f32 - 1.0)).round() as usize;
+        let (cx, cy) = (
+            cx.clamp(cols.start, cols.end - 1),
+            cy.clamp(rows.start, rows.end - 1),
+        );
 
-            let row_start = cy.saturating_sub(half_h).max(rows.start);
-            let row_end = (cy + half_h + 1).min(rows.end);
-            let col_start = cx.saturating_sub(half_w).max(cols.start);
-            let col_end = (cx + half_w + 1).min(cols.end);
+        let row_start = cy.saturating_sub(half_h).max(rows.start);
+        let row_end = (cy + half_h + 1).min(rows.end);
+        let col_start = cx.saturating_sub(half_w).max(cols.start);
+        let col_end = (cx + half_w + 1).min(cols.end);
 
-            let mut sum_r = 0u32;
-            let mut sum_g = 0u32;
-            let mut sum_b = 0u32;
-            let mut count = 0u32;
+        let mut sum_r = 0u32;
+        let mut sum_g = 0u32;
+        let mut sum_b = 0u32;
+        let mut count = 0u32;
 
-            let mut row = row_start;
-            while row < row_end {
-                let mut col = col_start;
-                while col < col_end {
-                    if let Some(px) = frame.pixels_rgb.get(row * w + col) {
-                        sum_r += px[0] as u32;
-                        sum_g += px[1] as u32;
-                        sum_b += px[2] as u32;
-                        count += 1;
-                    }
-                    col += STEP;
+        let mut row = row_start;
+        while row < row_end {
+            let mut col = col_start;
+            while col < col_end {
+                if let Some(px) = frame.pixels_rgb.get(row * w + col) {
+                    sum_r += px[0] as u32;
+                    sum_g += px[1] as u32;
+                    sum_b += px[2] as u32;
+                    count += 1;
                 }
-                row += STEP;
+                col += STEP;
             }
+            row += STEP;
+        }
 
-            std::num::NonZeroU32::new(count).map_or([0, 0, 0], |nz| {
-                let n = nz.get();
-                [(sum_r / n) as u8, (sum_g / n) as u8, (sum_b / n) as u8]
-            })
-        })
-        .collect()
+        [sum_r, sum_g, sum_b].map(|sum| sum as f32 / count.max(1) as f32)
+    }));
+}
+
+/// `sample_frame_within_insets` over the whole frame in whole codes, for tests that paint one.
+#[cfg(test)]
+pub fn sample_frame_for_sequence(
+    frame: &crate::commands::ambilight_capture::CapturedFrame,
+    sequence: &[LedSequenceItem],
+    shape: &StripShape,
+    window_frac: f32,
+) -> Vec<[u8; 3]> {
+    let mut codes = Vec::new();
+    let whole = BlackBorderInsets::default();
+    sample_frame_within_insets(frame, sequence, shape, window_frac, &whole, &mut codes);
+    codes.iter().map(|rgb| rgb.map(|c| c as u8)).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -672,7 +664,9 @@ mod tests {
         let config = simple_config(30, 20, 30, 20);
         let (seq, shape) = (build_led_sequence(&config), StripShape::of(&config));
         let sample = |frame: &CapturedFrame, insets: &BlackBorderInsets| {
-            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets)
+            let mut codes = Vec::new();
+            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets, &mut codes);
+            codes
         };
         let whole = sample(&framed(&|_, _| true), &BlackBorderInsets::default());
 
@@ -697,7 +691,7 @@ mod tests {
             let mut beside_a_bar = 0;
             for ((item, whole), cropped) in seq.iter().zip(&whole).zip(&cropped) {
                 if !sides.contains(&item.segment) {
-                    assert_ne!(cropped, &[0; 3], "{item:?} is lit");
+                    assert_ne!(cropped, &[0.0; 3], "{item:?} is lit");
                     continue;
                 }
                 let (nx, ny) = led_to_screen_pos(item, &shape);
@@ -707,7 +701,7 @@ mod tests {
                 } else {
                     beside_a_bar += 1;
                     let edge = place.clamp(BAR as f32, (len - BAR) as f32 - 1.0);
-                    let shown = f32::from(cropped[axis]) * [2.0, 1.0][axis];
+                    let shown = cropped[axis] * [2.0, 1.0][axis];
                     assert!((shown - edge).abs() <= 3.0, "{item:?}: {shown} for {edge}");
                 }
             }

@@ -109,7 +109,10 @@ exactly that, so each preset keeps its lag — Subtle 227 ms, Moderate 74 ms, In
 scene stage's floor on Moderate (a = 0.105) 341 ms. It is the mean delay that is kept, not the
 shape: the old filter jumped by `a` the moment a frame came in, the new one starts from that moment
 and glides. Smoothing state is `f32`; the `u8` state before it rounded every step and at the
-floor parked a strip a few levels short of the target for good. `HueIntensityPreset` is a
+floor parked a strip a few levels short of the target for good. Its targets are too, from the mean of
+the pixels on: the sampler, the scene stage and the effects hand on codes from 0 to 255 with their
+fraction, and nothing is rounded before the output. Three roundings on the way used to add up to a code
+or more, always downwards at the sampler, which in the dark is a visible step. `HueIntensityPreset` is a
 deprecated alias kept so pre-v1.4 call sites compile.
 
 **One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an
@@ -302,8 +305,8 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 
 | Clip | Reads | Has to arrive at |
 |---|---|---|
-| Grey fade, codes 0 to 40: levels on the wall, largest step | 5, 3.5 L\*, now 33, 0.44 | 30, 0.8 |
-| Near-neutral dark colours: single LEDs with a channel missing | 5.7 %, now 0.2 % | 0.5 % |
+| Grey fade, codes 0 to 40: levels on the wall, largest step | 5, 3.5 L\*, now 34, 0.44 | 30, 0.8 |
+| Near-neutral dark colours: single LEDs with a channel missing | 5.7 %, now 0.1 % | 0.5 % |
 | Same at 30 % brightness: error in lightness (Oklab) | 0.048, now 0.005 | 0.015 |
 | Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8°, now 91 %, 0.7° | 90 %, 2° |
 | Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,130 and 960 ms | 400 |

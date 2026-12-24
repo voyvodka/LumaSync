@@ -39,8 +39,8 @@ use crate::commands::led_calibration::{
 };
 use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::{
-    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
-    LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender, SerialSink, StripWire,
+    ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType, LedColorOrder,
+    LedOutputBridge, LedOutputError, LedPacketSender, SerialSink, StripWire,
 };
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
@@ -279,6 +279,28 @@ fn reference_step(state: &mut [[f32; 3]], target: &[[f32; 3]], k: f32) {
     }
 }
 
+/// The codes of every LED, the crop given.
+fn sampled_within(
+    frame: &CapturedFrame,
+    sequence: &[LedSequenceItem],
+    shape: &StripShape,
+    insets: &BlackBorderInsets,
+) -> Vec<[f32; 3]> {
+    sampled_through(frame, sequence, shape, LIVE_SAMPLE_WINDOW, insets)
+}
+
+fn sampled_through(
+    frame: &CapturedFrame,
+    sequence: &[LedSequenceItem],
+    shape: &StripShape,
+    window: f32,
+    insets: &BlackBorderInsets,
+) -> Vec<[f32; 3]> {
+    let mut codes = Vec::new();
+    sample_frame_within_insets(frame, sequence, shape, window, insets, &mut codes);
+    codes
+}
+
 /// The light of smoothed codes.
 fn reference_light(state: &[[f32; 3]]) -> Vec<[f32; 3]> {
     state.iter().map(|&codes| light_of_codes(codes)).collect()
@@ -287,7 +309,6 @@ fn reference_light(state: &[[f32; 3]]) -> Vec<[f32; 3]> {
 struct ReferenceLoop {
     led_sequence: Vec<LedSequenceItem>,
     strip_shape: StripShape,
-    sample_window: f32,
     scene_enabled: bool,
     scene: SceneAnalyzer,
     strip_topology: LightTopology,
@@ -295,7 +316,7 @@ struct ReferenceLoop {
     room_generation: u64,
     hue_table: HueSampleTable,
     hue_scene_state: LightSetState,
-    hue_scene_scratch: Vec<[u8; 3]>,
+    hue_scene_scratch: Vec<[f32; 3]>,
     border_cache: BlackBorderCache,
     plan: EncoderPlan,
     frame_alpha: f32,
@@ -342,7 +363,6 @@ impl ReferenceLoop {
         Self {
             led_sequence: build_led_sequence(led_calibration),
             strip_shape: StripShape::of(led_calibration),
-            sample_window: LIVE_SAMPLE_WINDOW,
             scene_enabled: true,
             scene: SceneAnalyzer::new(),
             strip_topology,
@@ -377,13 +397,8 @@ impl ReferenceLoop {
     /// `start_ambilight_worker` before it spawns: sample, send once, and the
     /// strip smoother starts from it.
     fn warmup(&mut self, frame: &CapturedFrame, live_settings: &AmbilightLiveSettings) -> Vec<u8> {
-        let initial_sampled = sample_frame_for_sequence(
-            frame,
-            &self.led_sequence,
-            &self.strip_shape,
-            self.sample_window,
-        );
-        self.strip_state = initial_sampled.iter().map(|c| c.map(f32::from)).collect();
+        let whole = BlackBorderInsets::default();
+        self.strip_state = sampled_within(frame, &self.led_sequence, &self.strip_shape, &whole);
         self.strip_target = self.strip_state.clone();
         self.sink.set_brightness(live_settings.read_brightness());
         self.sink.set_color_order(live_settings.read_color_order());
@@ -400,11 +415,10 @@ impl ReferenceLoop {
         live_settings: &AmbilightLiveSettings,
     ) -> ReferenceFrame {
         self.border_cache.update_if_due(raw_frame);
-        let mut sampled = sample_frame_within_insets(
+        let mut sampled = sampled_within(
             raw_frame,
             &self.led_sequence,
             &self.strip_shape,
-            self.sample_window,
             self.border_cache.insets(),
         );
         self.border_cache
@@ -432,7 +446,7 @@ impl ReferenceLoop {
         } else {
             alpha_ceiling
         };
-        self.strip_target = sampled.iter().map(|c| c.map(f32::from)).collect();
+        self.strip_target = sampled;
 
         let hue = if self.hue_channels.is_empty() {
             None
@@ -449,7 +463,7 @@ impl ReferenceLoop {
                         .sample_points
                         .iter()
                         .map(|&(sample_x, sample_y)| {
-                            let (r, g, b) = sample_screen_position_avg(
+                            sample_screen_position_avg(
                                 raw_frame,
                                 sample_x,
                                 sample_y,
@@ -457,8 +471,7 @@ impl ReferenceLoop {
                                     raw_frame.width as usize,
                                     raw_frame.height as usize,
                                 ),
-                            );
-                            [r, g, b]
+                            )
                         }),
                 );
             if self.scene_enabled {
@@ -469,11 +482,7 @@ impl ReferenceLoop {
                     &mut self.hue_scene_state,
                 );
             }
-            self.hue_target = self
-                .hue_scene_scratch
-                .iter()
-                .map(|c| c.map(f32::from))
-                .collect();
+            self.hue_target = self.hue_scene_scratch.clone();
             if self.hue_state.len() != self.hue_target.len() {
                 self.hue_state = self.hue_target.clone();
             }
@@ -758,12 +767,8 @@ impl PipelineRun {
     /// The worker samples its warm-up frame before the pipeline exists, so
     /// uncropped and without touching the border cache.
     fn warmup(&mut self, frame: &CapturedFrame, live_settings: &AmbilightLiveSettings) {
-        let sampled = sample_frame_for_sequence(
-            frame,
-            &self.led_sequence,
-            &self.strip_shape,
-            LIVE_SAMPLE_WINDOW,
-        );
+        let whole = BlackBorderInsets::default();
+        let sampled = sampled_within(frame, &self.led_sequence, &self.strip_shape, &whole);
         self.pipeline
             .seed_strips(std::slice::from_ref(&sampled), self.now);
         self.send(live_settings);
@@ -1421,8 +1426,8 @@ fn live_saturation_reaches_hue() {
             .map(|&(x, y)| {
                 let content = BlackBorderInsets::default()
                     .content_bounds(frame.width as usize, frame.height as usize);
-                let (r, g, b) = sample_screen_position_avg(&frame, x, y, &content);
-                plan.light(light_of_codes([r, g, b].map(f32::from)), saturation)
+                let codes = sample_screen_position_avg(&frame, x, y, &content);
+                plan.light(light_of_codes(codes), saturation)
             })
             .collect()
     };
@@ -1508,10 +1513,10 @@ mod alloc_count {
 #[global_allocator]
 static COUNTING_ALLOCATOR: alloc_count::CountingAllocator = alloc_count::CountingAllocator;
 
-/// What one steady-state frame may allocate: the sampled strip. The smoothers,
-/// the Hue path, the scene stage, the border cache and the sink, with its bytes
-/// and its packet, reuse their buffers and add nothing.
-const ALLOCS_PER_FRAME: usize = 1;
+/// What one steady-state frame may allocate: nothing. The sampled strip, the
+/// smoothers, the Hue path, the scene stage, the border cache and the sink, with
+/// its bytes and its packet, reuse their buffers.
+const ALLOCS_PER_FRAME: usize = 0;
 
 /// The twin's feed runs on the capture thread at up to 60 Hz: a frame that
 /// repeats the last one — a still picture — must cost no allocation; a changed
@@ -1701,17 +1706,15 @@ fn assert_steady_frames_within_budget(
         bridge.wait_idle_for_tests(PORT);
     }
 
-    let leds = usize::from(led_calibration.total_leds);
-    let max_bytes = leds * 3;
+    let leds = led_calibration.total_leds;
     let before_steady = lut_builds();
     for (n, frame) in frames[WARM_FRAMES..].iter().enumerate() {
         let (allocs, bytes) = alloc_count::measure(|| {
             std::hint::black_box(run.frame(frame, &live));
         });
-        assert!(
-            allocs <= ALLOCS_PER_FRAME && bytes <= max_bytes,
-            "steady frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) made {allocs} \
-             allocations / {bytes} bytes; the budget is {ALLOCS_PER_FRAME} / {max_bytes}"
+        assert_eq!(
+            allocs, ALLOCS_PER_FRAME,
+            "steady frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) asked for {bytes} bytes"
         );
         bridge.wait_idle_for_tests(PORT);
         let (allocs, bytes) = alloc_count::measure(|| {
@@ -1923,16 +1926,19 @@ fn report_scenario(
 
     let sequence = build_led_sequence(led_calibration);
     let insets = detect_black_borders(frame_at(0), BLACK_BORDER_THRESHOLD).unwrap_or_default();
+    let mut codes = Vec::new();
     print_timing(
         "  strip sampling (inside the border insets)",
         &time_calls(ITERATIONS, |i| {
-            std::hint::black_box(sample_frame_within_insets(
+            sample_frame_within_insets(
                 frame_at(i),
                 &sequence,
                 &StripShape::of(led_calibration),
                 LIVE_SAMPLE_WINDOW,
                 &insets,
-            ));
+                &mut codes,
+            );
+            std::hint::black_box(&codes);
         }),
     );
     print_timing(
@@ -1956,12 +1962,13 @@ fn report_scenario(
     );
     let topology = strip_topology_for(Some(led_calibration));
     let mut strip_state = LightSetState::default();
-    let mut colors = sampled.clone();
+    let sampled_codes: Vec<[f32; 3]> = sampled.iter().map(|c| c.map(f32::from)).collect();
+    let mut codes = sampled_codes.clone();
     print_timing(
         "  scene: strip coherence + ambience",
         &time_calls(ITERATIONS, |_| {
-            colors.copy_from_slice(&sampled);
-            scene.process(&mut colors, &topology, &[], &mut strip_state);
+            codes.copy_from_slice(&sampled_codes);
+            scene.process(&mut codes, &topology, &[], &mut strip_state);
         }),
     );
     let table = hue_sample_table(&hue_channels(), Some(&geometry));
@@ -1976,26 +1983,27 @@ fn report_scenario(
         }),
     );
     let mut smoother = TimeSmoother::default();
-    smoother.seed(&sampled);
+    smoother.seed(&sampled_codes);
     print_timing(
         "  strip smoothing (target + time step)",
         &time_calls(ITERATIONS, |_| {
-            smoother.set_target(&sampled);
+            smoother.set_target(&sampled_codes);
             smoother.advance(Duration::from_millis(16), 0.35);
         }),
     );
-    let plan = EncoderPlan::new(&color_correction());
+    let light = reference_light(&sampled_codes);
     for (combo_profile, combo_chip) in WIRE_COMBOS {
+        let mut sink = SerialSink::on_wire(
+            LedOutputBridge::from_sender(Arc::new(NullSender)),
+            Some(PORT.to_string()),
+            0.8,
+            StripWire::of(combo_profile, combo_chip),
+            &correction,
+        );
         print_timing(
-            &format!("  encode {combo_profile:?}/{combo_chip:?}"),
+            &format!("  output stage and packet {combo_profile:?}/{combo_chip:?}"),
             &time_calls(ITERATIONS, |_| {
-                std::hint::black_box(encode_packet_for_output(
-                    combo_profile,
-                    combo_chip,
-                    0.8,
-                    &sampled,
-                    &plan,
-                ));
+                sink.send_light(&light, saturation).expect("send");
             }),
         );
     }
@@ -2259,7 +2267,7 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
     let (sequence, shape) = layoutless_strip();
     let frame = halves_between_bars();
 
-    let full = sample_frame_within_insets(
+    let full = sampled_through(
         &frame,
         &sequence,
         &shape,
@@ -2267,9 +2275,9 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
         &BlackBorderInsets::default(),
     );
     // A third of the sampled rows are bars; the rest split evenly between red and blue.
-    assert_eq!(full, vec![[66, 0, 66]]);
+    assert_eq!(full, vec![[200.0 / 3.0, 0.0, 200.0 / 3.0]]);
 
-    let inside = sample_frame_within_insets(
+    let inside = sampled_through(
         &frame,
         &sequence,
         &shape,
@@ -2281,9 +2289,13 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
             right: 0.0,
         },
     );
-    assert_eq!(inside, vec![[100, 0, 100]], "the bars stay out of the mean");
+    assert_eq!(
+        inside,
+        vec![[100.0, 0.0, 100.0]],
+        "the bars stay out of the mean"
+    );
 
-    let corner = sample_frame_within_insets(
+    let corner = sampled_through(
         &frame,
         &sequence,
         &shape,
@@ -2292,7 +2304,7 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
     );
     assert_eq!(
         corner,
-        vec![[0, 0, 0]],
+        vec![[0.0; 3]],
         "the live box on the top edge sees only the bar"
     );
 }

@@ -93,19 +93,29 @@ fn ambience_target(plain: [f32; 3], weighted: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-fn srgb_to_linear_lut() -> [f32; 256] {
+/// sRGB's own curve, which this stage was tuned on; it parts from the outputs' 2.2 in the dark. One
+/// entry past the last code, for a code between two.
+fn srgb_to_linear_lut() -> [f32; 257] {
     #[cfg(test)]
     SRGB_LUT_BUILDS.with(|n| n.set(n.get() + 1));
-    let mut lut = [0f32; 256];
-    for (i, v) in lut.iter_mut().enumerate() {
-        let c = i as f32 / 255.0;
-        *v = if c <= 0.04045 {
+    std::array::from_fn(|code| {
+        let c = code.min(255) as f32 / 255.0;
+        if c <= 0.04045 {
             c / 12.92
         } else {
             ((c + 0.055) / 1.055).powf(2.4)
-        };
-    }
-    lut
+        }
+    })
+}
+
+fn linear_to_srgb_code(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    s * 255.0
 }
 
 // Per-thread, like `GAMMA_LUT_BUILDS`, so concurrent tests do not disturb the
@@ -118,16 +128,6 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn srgb_lut_builds_on_this_thread() -> usize {
     SRGB_LUT_BUILDS.with(|n| n.get())
-}
-
-fn linear_to_srgb_u8(c: f32) -> u8 {
-    let c = c.clamp(0.0, 1.0);
-    let s = if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    };
-    (s * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
 /// Linear sRGB (D65) → (Y, u′, v′). Black maps to D65 white chroma so a black
@@ -211,7 +211,7 @@ pub fn hue_default_screen_affinity(position_y: f32) -> f32 {
 /// Cross-frame scene state plus scratch buffers. One per worker.
 #[derive(Debug)]
 pub struct SceneAnalyzer {
-    lut: [f32; 256],
+    lut: [f32; 257],
     hist_prev: Option<[u32; HIST_BINS]>,
     hist_cur: [u32; HIST_BINS],
     change_env: f32,
@@ -398,39 +398,33 @@ impl SceneAnalyzer {
         self.last_change
     }
 
-    /// Ambience colour as sRGB, if a frame has been observed.
-    pub fn ambience_srgb(&self) -> Option<[u8; 3]> {
-        self.ambience.map(|a| {
-            [
-                linear_to_srgb_u8(a[0]),
-                linear_to_srgb_u8(a[1]),
-                linear_to_srgb_u8(a[2]),
-            ]
-        })
+    /// Ambience colour in codes, if a frame has been observed.
+    pub fn ambience_codes(&self) -> Option<[u8; 3]> {
+        self.ambience
+            .map(|light| light.map(|v| linear_to_srgb_code(v).round() as u8))
     }
 
     /// Relate the lights of one set to each other and to the ambience colour,
-    /// in place. `affinity` is per light (`1.0` = on the screen edge); a
+    /// in place: codes from 0 to 255, whole or not, and never rounded. `affinity` is per light (`1.0` = on the screen edge); a
     /// shorter slice is treated as `1.0` for the missing tail.
     pub fn process(
         &mut self,
-        colors: &mut [[u8; 3]],
+        codes: &mut [[f32; 3]],
         topology: &LightTopology,
         affinity: &[f32],
         state: &mut LightSetState,
     ) {
-        let n = colors.len();
+        let n = codes.len();
         if n == 0 {
             return;
         }
         self.lin.clear();
         self.yuv.clear();
-        for c in colors.iter() {
-            let lin = [
-                self.lut[c[0] as usize],
-                self.lut[c[1] as usize],
-                self.lut[c[2] as usize],
-            ];
+        for rgb in codes.iter() {
+            let lin = rgb.map(|code| {
+                let below = (code.clamp(0.0, 255.0)) as usize;
+                self.lut[below] + (code - below as f32) * (self.lut[below + 1] - self.lut[below])
+            });
             self.lin.push(lin);
             self.yuv.push(linear_to_yuv(lin));
         }
@@ -564,7 +558,7 @@ impl SceneAnalyzer {
         state.last_spread = spread;
         state.last_lean = lean;
 
-        for (i, color) in colors.iter_mut().enumerate() {
+        for (i, code) in codes.iter_mut().enumerate() {
             let wide = self.wide[i];
             let y_wide = 0.2126 * wide[0] + 0.7152 * wide[1] + 0.0722 * wide[2];
             let scale = if y_wide > 1e-6 {
@@ -575,16 +569,9 @@ impl SceneAnalyzer {
             let filtered = [wide[0] * scale, wide[1] * scale, wide[2] * scale];
             let aff = affinity.get(i).copied().unwrap_or(1.0).clamp(0.0, 1.0);
             let b = 1.0 - aff * (1.0 - lean);
-            let out = [
-                filtered[0] + b * (ambience[0] - filtered[0]),
-                filtered[1] + b * (ambience[1] - filtered[1]),
-                filtered[2] + b * (ambience[2] - filtered[2]),
-            ];
-            *color = [
-                linear_to_srgb_u8(out[0]),
-                linear_to_srgb_u8(out[1]),
-                linear_to_srgb_u8(out[2]),
-            ];
+            for c in 0..3 {
+                code[c] = linear_to_srgb_code(filtered[c] + b * (ambience[c] - filtered[c]));
+            }
         }
     }
 }
@@ -605,6 +592,21 @@ mod tests {
             }
         }
         CapturedFrame::new(w as u32, h as u32, px)
+    }
+
+    /// `process`, to the nearest whole code.
+    fn relate(
+        scene: &mut SceneAnalyzer,
+        colors: &mut [[u8; 3]],
+        topology: &LightTopology,
+        affinity: &[f32],
+        state: &mut LightSetState,
+    ) {
+        let mut codes: Vec<[f32; 3]> = colors.iter().map(|rgb| rgb.map(f32::from)).collect();
+        scene.process(&mut codes, topology, affinity, state);
+        for (color, code) in colors.iter_mut().zip(codes) {
+            *color = code.map(|v| v.round() as u8);
+        }
     }
 
     fn uniform(rgb: [u8; 3]) -> CapturedFrame {
@@ -656,7 +658,8 @@ mod tests {
             .collect();
         let (chroma_before, luma_before) = neighbour_variance(&colors);
         let mut state = LightSetState::default();
-        a.process(
+        relate(
+            &mut a,
             &mut colors,
             &LightTopology::Chain { closed: false },
             &[],
@@ -694,7 +697,8 @@ mod tests {
             .map(|i| if i < 20 { [40, 90, 220] } else { [40, 160, 50] })
             .collect();
         let mut state = LightSetState::default();
-        a.process(
+        relate(
+            &mut a,
             &mut colors,
             &LightTopology::Chain { closed: false },
             &[],
@@ -731,10 +735,11 @@ mod tests {
             &BlackBorderInsets::default(),
             0.35,
         );
-        let ambience = a.ambience_srgb().unwrap();
+        let ambience = a.ambience_codes().unwrap();
         let mut colors = vec![[220, 30, 30], [30, 30, 220]];
         let mut state = LightSetState::default();
-        a.process(
+        relate(
+            &mut a,
             &mut colors,
             &LightTopology::Points(vec![(-0.8, 0.9), (0.8, -0.9)]),
             &[1.0, 0.0],
@@ -875,10 +880,11 @@ mod tests {
     #[test]
     fn a_far_light_shows_the_minority_colour_the_plain_mean_greys_out() {
         let mut a = first_ambience(&grey_with_red(8));
-        let plain = a.frame_mean.map(linear_to_srgb_u8);
+        let plain = a.frame_mean.map(|v| linear_to_srgb_code(v).round() as u8);
         let mut colors = vec![[220, 30, 30], [128, 128, 128]];
         let mut state = LightSetState::default();
-        a.process(
+        relate(
+            &mut a,
             &mut colors,
             &LightTopology::Points(vec![(-0.8, 0.9), (0.8, -0.9)]),
             &[1.0, 0.0],
@@ -984,10 +990,10 @@ mod tests {
         for _ in 0..60 {
             a.observe_frame(&uniform([200, 40, 40]), &insets, 0.35);
         }
-        let before = a.ambience_srgb().unwrap();
+        let before = a.ambience_codes().unwrap();
         assert!(before[0] > 180 && before[2] < 60);
         a.observe_frame(&uniform([40, 40, 200]), &insets, 0.35);
-        let one_frame = a.ambience_srgb().unwrap();
+        let one_frame = a.ambience_codes().unwrap();
         // Moved, but not all the way — memory, not a reset.
         assert!(
             one_frame[2] > before[2] + 10 && one_frame[2] < 190,
@@ -997,7 +1003,7 @@ mod tests {
         for _ in 0..200 {
             a.observe_frame(&uniform([40, 40, 200]), &insets, 0.35);
         }
-        let settled = a.ambience_srgb().unwrap();
+        let settled = a.ambience_codes().unwrap();
         assert!(settled[2] > 190 && settled[0] < 60, "{:?}", settled);
     }
 
@@ -1018,7 +1024,8 @@ mod tests {
                 let mut colors: Vec<[u8; 3]> = (0..30)
                     .map(|k| [(k * 8) as u8, 100, (255 - k * 8) as u8])
                     .collect();
-                a.process(
+                relate(
+                    &mut a,
                     &mut colors,
                     &LightTopology::Chain { closed: true },
                     &[],
@@ -1041,14 +1048,21 @@ mod tests {
         );
         let mut empty: Vec<[u8; 3]> = Vec::new();
         let mut state = LightSetState::default();
-        a.process(
+        relate(
+            &mut a,
             &mut empty,
             &LightTopology::Chain { closed: true },
             &[],
             &mut state,
         );
         let mut one = vec![[10, 20, 30]];
-        a.process(&mut one, &LightTopology::Points(vec![]), &[], &mut state);
+        relate(
+            &mut a,
+            &mut one,
+            &LightTopology::Points(vec![]),
+            &[],
+            &mut state,
+        );
         assert_eq!(one.len(), 1);
     }
 
@@ -1081,7 +1095,8 @@ mod tests {
         // Warm up.
         for _ in 0..10 {
             a.observe_frame(&f, &insets, 0.35);
-            a.process(
+            relate(
+                &mut a,
                 &mut colors,
                 &LightTopology::Chain { closed: true },
                 &[],
@@ -1095,7 +1110,8 @@ mod tests {
         let observe_us = t.elapsed().as_secs_f64() * 1e6 / 100.0;
         let t = Instant::now();
         for _ in 0..100 {
-            a.process(
+            relate(
+                &mut a,
                 &mut colors,
                 &LightTopology::Chain { closed: true },
                 &[],

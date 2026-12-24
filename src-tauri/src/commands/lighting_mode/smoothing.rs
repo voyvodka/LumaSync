@@ -52,8 +52,8 @@ pub(crate) fn retention_for_interval(retention_at_reference: f32, dt: Duration) 
 }
 
 /// One exponential smoother per light, in the space its targets arrive in
-/// (gamma-encoded sRGB, 0–255). State is kept in `f32`: the `u8` state it
-/// replaced stalled a few levels short of the target at low alpha.
+/// (codes, 0–255). Nothing here is rounded: a `u8` state stalled a few levels
+/// short of the target at low alpha, and a `u8` target moved a fade in steps.
 ///
 /// The caller advances to the moment a new target arrives before setting it,
 /// so the output at any instant depends on when targets arrived and nothing
@@ -64,28 +64,24 @@ pub(crate) struct TimeSmoother {
     target: Vec<[f32; 3]>,
 }
 
-fn to_f32(rgb: &[u8; 3]) -> [f32; 3] {
-    rgb.map(f32::from)
-}
-
 impl TimeSmoother {
     /// Start from `colors` with nothing left to move.
-    pub(crate) fn seed(&mut self, colors: &[[u8; 3]]) {
+    pub(crate) fn seed(&mut self, colors: &[[f32; 3]]) {
         self.state.clear();
-        self.state.extend(colors.iter().map(to_f32));
+        self.state.extend_from_slice(colors);
         self.target.clear();
         self.target.extend_from_slice(&self.state);
     }
 
     /// A new frame's colours. A different light count (another strip, an area
     /// switch) restarts from them rather than blending unrelated lights.
-    pub(crate) fn set_target(&mut self, colors: &[[u8; 3]]) {
+    pub(crate) fn set_target(&mut self, colors: &[[f32; 3]]) {
         if colors.len() != self.state.len() {
             self.seed(colors);
             return;
         }
         self.target.clear();
-        self.target.extend(colors.iter().map(to_f32));
+        self.target.extend_from_slice(colors);
     }
 
     /// Move towards the target by what `dt` is worth at this coefficient.
@@ -110,8 +106,8 @@ impl TimeSmoother {
 mod tests {
     use super::*;
 
-    const WHITE: [[u8; 3]; 1] = [[255, 255, 255]];
-    const BLACK: [[u8; 3]; 1] = [[0, 0, 0]];
+    const WHITE: [[f32; 3]; 1] = [[255.0; 3]];
+    const BLACK: [[f32; 3]; 1] = [[0.0; 3]];
 
     /// A black-to-white step held for `span`, advanced in `steps` equal steps.
     fn step_response(steps: u32, span: Duration, alpha: f32) -> f32 {
@@ -189,7 +185,7 @@ mod tests {
     #[test]
     fn a_low_alpha_reaches_the_target() {
         let mut smoother = TimeSmoother::default();
-        smoother.seed(&[[250, 250, 250]]);
+        smoother.seed(&[[250.0; 3]]);
         smoother.set_target(&WHITE);
         for _ in 0..200 {
             smoother.advance(SMOOTHING_REFERENCE_INTERVAL, 0.105);
@@ -201,7 +197,7 @@ mod tests {
     fn a_new_light_count_restarts_from_the_target() {
         let mut smoother = TimeSmoother::default();
         smoother.seed(&BLACK);
-        smoother.set_target(&[[10, 20, 30], [40, 50, 60]]);
+        smoother.set_target(&[[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]]);
         assert_eq!(smoother.state(), &[[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]]);
     }
 }

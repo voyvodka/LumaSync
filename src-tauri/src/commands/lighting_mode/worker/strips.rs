@@ -7,9 +7,9 @@ use std::time::Instant;
 use log::{info, warn};
 
 use super::WorkerPacing;
-use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::hue::frame::HueAreaChannel;
-use crate::commands::led_calibration::sample_frame_for_sequence;
+use crate::commands::led_calibration::sample_frame_within_insets;
 use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
@@ -83,9 +83,9 @@ impl StripOutput {
     }
 }
 
-/// The strips' first colours, by their place in `strips`: sent before the pipeline exists, which then
+/// The strips' first codes, by their place in `strips`: sent before the pipeline exists, which then
 /// starts from them.
-pub(super) struct WarmUp(Vec<Vec<[u8; 3]>>);
+pub(super) struct WarmUp(Vec<Vec<[f32; 3]>>);
 
 impl WarmUp {
     pub(super) fn seed(&self, pipeline: &mut AmbilightFramePipeline, now: Instant) {
@@ -126,7 +126,7 @@ pub(super) fn open_strips(
     let mut outputs: Vec<StripOutput> = Vec::new();
     for (stage, spec) in strips.iter().enumerate() {
         // Per-LED calibration: build the strip sequence once at worker start. Each iteration calls
-        // sample_frame_for_sequence to produce per-LED colours from edge regions of the captured frame.
+        // sample_frame_within_insets to produce per-LED colours from edge regions of the captured frame.
         let (led_sequence, strip_shape, total_leds) =
             strip_for_worker(spec.layout.as_ref(), spec.plan.is_some());
         info!(
@@ -144,12 +144,16 @@ pub(super) fn open_strips(
             spec.plan.is_some()
         );
         // No border detection for the initial warmup frame — detection runs in the worker loop.
-        initial_sampled.push(sample_frame_for_sequence(
+        let mut sampled = Vec::with_capacity(led_sequence.len());
+        sample_frame_within_insets(
             initial_frame,
             &led_sequence,
             &strip_shape,
             sample_window,
-        ));
+            &BlackBorderInsets::default(),
+            &mut sampled,
+        );
+        initial_sampled.push(sampled);
         stages.push(StripStageConfig {
             led_sequence,
             strip_shape,
@@ -253,10 +257,7 @@ pub(super) fn send_first_frame(
     for (index, output) in outputs.iter_mut().enumerate() {
         if output.pace.take_turn(now) {
             let codes = &warm_up.0[output.stage];
-            let light: Vec<_> = codes
-                .iter()
-                .map(|rgb| light_of_codes(rgb.map(f32::from)))
-                .collect();
+            let light: Vec<_> = codes.iter().map(|&rgb| light_of_codes(rgb)).collect();
             let brightness = live_settings.read_brightness();
             match output.send_light(&light, 1.0, live_settings, brightness) {
                 Ok(()) => warmed = true,
