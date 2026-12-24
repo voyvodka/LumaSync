@@ -105,28 +105,43 @@ Ordinary pictures gain a little by it, white on black a lot: a tenth in white we
 would lift the lamp below it by 31 L\*; with a mean of codes it was 11. So letters are looked for in the
 lowest quarter of the frame, away from the sides, and what lies under them counts for nothing.
 
-- *A letter is thin and brighter than what is behind it.* What is behind it is the picture with everything
-  bright taken off that is not at least 12 pixels wide both ways, on a frame of 640 (`take_off_thin`: the
-  least of every square, then the most of the squares a pixel is in). Ink is what has twice the light of
-  that, and is grey, white or the yellow of subtitles. There is no level it must have: with a fixed one,
-  code 170, a line that faded in lit the lamp by 21 L\* until it got there and then went dark, and grey
-  subtitles were never found. What is still seen of a fade is 1.5 L\* for one line and 2.4 for two, and 3
-  on an LED with the line right beside it; in the 480 by 270 a graphics card makes of a 1080p screen, 1.1,
-  2.0 and 3.6.
+- *A letter is thin and brighter than what is behind it.* The frame is looked at in cells of two by two
+  pixels, on one of 640. What is behind a letter is the picture with everything bright taken off that is
+  not seven cells wide both ways (`take_off_thin`: the least of every square, then the most of the squares
+  a cell is in). Ink is what has about one and a half times the light of that and more, and is grey, white
+  or the yellow of subtitles. There is no level it must have: with a fixed one, code 170, a line that faded
+  in lit the lamp by 21 L\* until it got there and then went dark, and grey subtitles were never found. What
+  is still seen of a fade is 1.3 L\* for one line and 2.1 for two, and 3 on an LED with the line right
+  beside it; in the 480 by 270 a graphics card makes of a 1080p screen, 0.2, 0.6 and 1.4.
 - *Every pixel within two of ink belongs to the letter*, because most of a thin one is a half covered pixel.
-- *What is thick is picture, however white*: a lamp, a moon, a panel. So is a line longer than 48 pixels,
-  the margin of a white band with a news line on it. A white light that fills a tenth of what a lamp in the
-  room looks at gives its 37 L\*, and gives them the brighter the more.
+- *How much of it is no picture goes by how wide it is* (`TextGuard::weigh`). Up to four and a half cells,
+  9 pixels of 640, it is a stroke and counts for nothing; from six on it is a lamp, a moon or a panel and
+  counts in full, however white, and in between its light grows by even steps for the eye. A yes or no
+  there made a ball of 11 pixels that moved along the bottom of the screen switch the LED under it on and
+  off with every pixel, 42 L\* a step beyond what the picture did, because its width in cells changed with
+  where it stood. So the width is a sum: how much of the light is left after taking off what is thinner
+  than five, six and seven cells. A half covered cell counts for half in each, and the sum is the same
+  wherever the thing stands. The guard also comes on gradually, over a twentieth of the picture, from the
+  sides and from its first row.
+- *What is longer than 48 pixels is picture*, the margin of a white band with a news line on it, and so is
+  what is as bright above or below it with nothing dark between (`reach_from`): the white between the dark
+  letters of a page is its paper. Letters of a heading cut by the edge of the screen used to turn it into
+  ink for a frame. For that the strip alone reads a line's height more than its own depth.
 - *A region with hardly anything beside its letters has the light behind them*: its own colour, no brighter
   than what the darkest quarter of it shows and a quarter more. Large subtitles that fill the strip's whole
   depth leave nothing else, and taking what was left for the picture put the LEDs out over a bright scene.
 - *White that covers much and is solid is an area*, thin or not, and counts in full, with a fade between.
 
-The known price, all of it low in the picture: small grey and white things under 12 pixels count for
-nothing, a glint on water or a thin white line of a drawing. A white band drawn so tightly round black
+The known price, all of it low in the picture: small grey and white things under 9 pixels count for
+nothing, a glint on water or a thin white line of a drawing, and up to 12 for a part. Fine white detail
+that covers much can read as letters: dots of two pixels on half of the picture give 20 L\* instead of 76
+where they fall on the cells and 76 where they lie across them, and white stripes 8 pixels wide and 8 apart
+19 instead of 71. From three quarters on it is an area. A white band drawn so tightly round black
 letters that not two rows of it are free cannot be told from white letters and loses its light. Grain in
-a grey ground costs 0.4 L\* while it is a twelfth of the grey or finer (its standard deviation), 2 at an
-eighth and 9 at more than a fifth.
+a grey ground costs 0.4 L\* while it is a twelfth of the grey or finer (its standard deviation), 0.6 at an
+eighth and 2 at more than a fifth. A heading that scrolls past the edge can still move an LED by 23 L\* in
+one frame before the smoothing, where the page itself moves it by 6. A thing thinner than a stroke that
+grows past 48 pixels in length becomes light at once.
 
 **Strip geometry is one answer, pinned on both sides.** Where each LED sits in strip order
 (`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos` /
@@ -453,13 +468,15 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Whole picture flickering between 124 and 132 (3.21 L\* on the screen): step from frame to frame | 0.11 L\* | |
 | Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74, now 0.02, 0.003 | 0.05, 0.05 |
 | Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 %, now 75 %, 74 % | 70 %, 70 to 80 % |
-| Area part white: light off by | 0.28, now 0.002 | 0.01 |
+| Area part white, at the top and the sides, and along the bottom from 75 % white on: light off by | 0.28, now 0.002 | 0.01 |
 | Small thing moving along a side of 10 LEDs: variation | 0.77, now 0.07 | 0.2 |
 | Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5°, now 0.000, 0.0° | 0.002, 0.5° |
 | Two subtitle lines in the bar: rows the crop moves | 32, now 0 | 0 |
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\*, now 0, 0 | +1, +5 |
-| One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.5 | |
-| Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.1 | |
-| Page of small letters scrolling on a 1440p screen, made small as the capture does: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
+| One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.3 | |
+| Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.0 | |
+| Page of small letters scrolling on a 1440p screen, made small as the capture does, at the top: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
+| White page scrolling past the bottom, letters 21, 42 and 84 pixels high: the same | 1.4, 2.7, 13.0 L\*, now 1.2, 2.3, 2.7 | 4.2 |
+| White thing 6 to 18 pixels wide moving along the bottom: largest step beyond the picture's own | 42 L\*, 50 in the card's picture, now 1.5, 0.8 | |
 | Two seconds after a second's fade to black, the screen still since: a lamp behind the viewer | 13 % of full light, now 0 | 0 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

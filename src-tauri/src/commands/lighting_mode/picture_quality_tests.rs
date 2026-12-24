@@ -1362,7 +1362,7 @@ fn a_subtitle_lights_nothing_in_the_cards_smaller_picture_either() {
         }
     }
     // Grey letters that fade in are found last.
-    for (tops, limits) in [(&[310, 332][..], [2.1, 0.8]), (&[342], [1.15, 3.65])] {
+    for (tops, limits) in [(&[310, 332][..], [0.58, 0.46]), (&[342], [0.19, 1.42])] {
         let fade = (1..=10).map(|n| lift([40; 3], tops, [150; 3], n as f32 / 10.0));
         let most = fade.fold((0.0f32, 0.0f32), |most, (lamp, led)| {
             (most.0.max(lamp), most.1.max(led))
@@ -1434,15 +1434,20 @@ fn a_white_area_low_in_the_picture_is_light() {
 
 /// L* of every LED under the picture, and of a lamp there, no scene stage and no smoothing.
 fn under_the_picture(frame: &CapturedFrame) -> (Vec<f32>, f32) {
+    let shown = beside(Some((0.0, -1.0)), frame);
+    let strip = shown.light[82..132].iter().map(|&rgb| lightness(rgb));
+    (strip.collect(), lightness(shown.lamp))
+}
+
+/// What a strip and a lamp at `lamp` show of one frame, no scene stage and no smoothing.
+fn beside(lamp: Option<(f32, f32)>, frame: &CapturedFrame) -> Shown {
     let mut rig = Rig::new(Setup {
         scene: false,
         smoothing: false,
-        lamp: Some((0.0, -1.0)),
+        lamp,
         ..Setup::default()
     });
-    let shown = rig.shows(frame);
-    let strip = shown.light[82..132].iter().map(|&rgb| lightness(rgb));
-    (strip.collect(), lightness(shown.lamp))
+    rig.shows(frame)
 }
 
 /// The same LEDs, from the same picture stood on its head: at the top there are no letters.
@@ -1474,9 +1479,9 @@ fn grain_along_the_bottom_is_no_text() {
         (172.0, 8.0, 0.4),
         (200.0, 12.0, 0.35),
         (150.0, 12.0, 0.35),
-        (120.0, 15.0, 2.5),
+        (120.0, 15.0, 0.58),
         // So coarse that much of it stands out as letters do.
-        (90.0, 20.0, 9.5),
+        (90.0, 20.0, 2.2),
     ] {
         let mut worst: f32 = 0.0;
         for _ in 0..4 {
@@ -1501,14 +1506,7 @@ fn grain_along_the_bottom_is_no_text() {
 /// A line that fills all the depth the strip reads leaves nothing beside it to go by.
 #[test]
 fn large_subtitles_over_a_bright_scene_put_no_led_out() {
-    // On light grey white letters are light themselves.
-    for (under, limit) in [
-        ([120; 3], 0.1),
-        ([170; 3], 12.5),
-        ([200, 150, 90], 0.01),
-        ([200, 20, 20], 0.01),
-        ([40; 3], 0.35),
-    ] {
+    for under in [[120; 3], [170; 3], [200, 150, 90], [200, 20, 20], [40; 3]] {
         let (clean, clean_lamp) = under_the_picture(&picture(|_, _| under));
         let (mut lift, mut drop): (f32, f32) = (0.0, 0.0);
         for (top, rows) in [(338, 21), (334, 26), (330, 30)] {
@@ -1522,7 +1520,7 @@ fn large_subtitles_over_a_bright_scene_put_no_led_out() {
         at_most(
             &format!("letters to the edge over {under:?}, lift"),
             lift,
-            limit,
+            0.01,
         );
         at_most(
             &format!("letters to the edge over {under:?}, drop"),
@@ -1554,7 +1552,7 @@ fn a_white_band_with_dark_letters_is_light() {
     at_most(
         "white ticker with black letters, light off by, L*",
         worst,
-        12.5,
+        9.4,
     );
 }
 
@@ -1575,8 +1573,8 @@ fn a_subtitle_that_fades_lights_nothing_on_the_way() {
                     lamp_lift = lamp_lift.max(lamp - clean_lamp);
                 }
                 let what = format!("{} line(s) of {ink:?} fading over {under:?}", tops.len());
-                at_most(&format!("{what}, lamp, lift in L*"), lamp_lift, 2.5);
-                at_most(&format!("{what} at {}, strip", tops[0]), strip_lift, 3.3);
+                at_most(&format!("{what}, lamp, lift in L*"), lamp_lift, 2.15);
+                at_most(&format!("{what} at {}, strip", tops[0]), strip_lift, 3.1);
             }
         }
     }
@@ -1605,4 +1603,182 @@ fn a_small_white_light_low_in_the_picture_is_light() {
         0.01,
     );
     at_least("small white light, a tenth of the lamp's part", last, 36.0);
+}
+
+/// How much further one of the lights under the picture, the strip's or a lamp, moves from a frame to
+/// the next than it would if nothing were taken for a letter: the same picture on its head.
+fn restlessness_of_the_guard(clip: impl IntoIterator<Item = CapturedFrame>) -> f32 {
+    let rig = |lamp_y| {
+        Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            lamp: Some((0.0, lamp_y)),
+            ..Setup::default()
+        })
+    };
+    let (mut guarded, mut free) = (rig(-1.0), rig(1.0));
+    let shown: Vec<Vec<(f32, f32)>> = clip
+        .into_iter()
+        .map(|frame| {
+            let pixels = frame.pixels_rgb.chunks(frame.width as usize).rev();
+            let turned = CapturedFrame::new(
+                frame.width,
+                frame.height,
+                pixels.flatten().copied().collect(),
+            );
+            let (below, above) = (guarded.shows(&frame), free.shows(&turned));
+            let below = below.light[82..132].iter().rev().chain([&below.lamp]);
+            let above = above.light[..50].iter().chain([&above.lamp]);
+            below
+                .zip(above)
+                .map(|(a, b)| (lightness(*a), lightness(*b)))
+                .collect()
+        })
+        .collect();
+    let steps = shown
+        .windows(2)
+        .flat_map(|pair| pair[0].iter().zip(&pair[1]));
+    steps
+        .map(|(was, is)| (is.0 - was.0).abs() - (is.1 - was.1).abs())
+        .fold(0.0, f32::max)
+}
+
+/// White from `left` to `right` and `top` to `bottom` on code 12, in pixels of a frame 640 wide,
+/// soft where an edge of it runs through a pixel.
+fn white_thing(size: (usize, usize), x: (f32, f32), y: (f32, f32)) -> CapturedFrame {
+    let wide = W as f32 / size.0 as f32;
+    let covers = |at: usize, (from, to): (f32, f32)| {
+        let start = at as f32 * wide;
+        ((to.min(start + wide) - from.max(start)) / wide).clamp(0.0, 1.0)
+    };
+    let columns: Vec<f32> = (0..size.0).map(|col| covers(col, x)).collect();
+    let mut pixels = Vec::with_capacity(size.0 * size.1);
+    for row in 0..size.1 {
+        let down = covers(row, y);
+        let code = |across: &f32| (12.0 + 223.0 * down * across).round() as u8;
+        pixels.extend(columns.iter().map(|across| [code(across); 3]));
+    }
+    CapturedFrame::new(size.0 as u32, size.1 as u32, pixels)
+}
+
+/// What a frame of 640 is made from, and what the graphics card makes of a 1080p screen.
+const SIZES: [(usize, usize); 2] = [(W, H), (480, 270)];
+
+/// A ball, a headlight, a marker in a game: as thick as no letter is or nearly so, it is lit alike
+/// wherever it is on its way.
+#[test]
+fn a_small_white_thing_moving_along_the_bottom_does_not_blink() {
+    // From frame to frame a pixel of 640, and a pixel of the screen.
+    for (size, by, limit) in [(SIZES[0], 1.0, 1.6), (SIZES[1], 0.334, 0.86)] {
+        let mut worst: f32 = 0.0;
+        for wide in 6..=18 {
+            let clip = (0..60).map(|n| {
+                let left = 290.0 + n as f32 * by;
+                white_thing(size, (left, left + wide as f32), (340.0, 360.0))
+            });
+            worst = worst.max(restlessness_of_the_guard(clip));
+        }
+        let what = format!("white thing moving in {size:?}, step beyond the picture's own in L*");
+        at_most(&what, worst, limit);
+    }
+}
+
+/// It comes nearer, or up from behind the edge, or in from the side, or down to where letters are looked
+/// for: a yes or no on the way switched a light on by up to 68 L*. A broad one that comes up is there
+/// within two rows, as at the top.
+#[test]
+fn a_white_thing_that_grows_low_in_the_picture_lights_up_evenly() {
+    for (size, limits) in [
+        (SIZES[0], [14.5, 34.0, 5.6, 0.01]),
+        (SIZES[1], [15.5, 5.9, 0.42, 6.0]),
+    ] {
+        let grows = (12..=60).map(|n| {
+            let half = n as f32 / 4.0;
+            white_thing(size, (320.0 - half, 320.0 + half), (340.0, 360.0))
+        });
+        let rises = (0..=60).map(|n| {
+            let top = 360.0 - n as f32 / 2.0;
+            white_thing(size, (300.0, 340.0), (top, 360.0))
+        });
+        let enters = (20..130).map(|n| {
+            let left = n as f32;
+            white_thing(size, (left, left + 8.0), (340.0, 360.0))
+        });
+        let sinks = (0..160).map(|n| {
+            let top = 250.0 + n as f32 / 2.0;
+            white_thing(size, (300.0, 340.0), (top, top + 8.0))
+        });
+        for ((what, clip), limit) in [
+            ("grows", grows.collect::<Vec<_>>()),
+            ("rises", rises.collect()),
+            ("enters", enters.collect()),
+            ("sinks", sinks.collect()),
+        ]
+        .into_iter()
+        .zip(limits)
+        {
+            let what =
+                format!("white thing that {what} in {size:?}, step beyond the picture's own in L*");
+            at_most(&what, restlessness_of_the_guard(clip), limit);
+        }
+    }
+}
+
+/// Dark letters on a white page, `cell` screen pixels a stroke, on a 1440p screen, moving up by five
+/// pixels a frame, made small as the capture does it.
+fn scrolling_paper(cell: usize) -> impl Iterator<Item = CapturedFrame> {
+    let line = cell * 12;
+    let row = move |y: usize| {
+        let (at, text) = (y % line / cell, y / line);
+        (0..NATIVE_W).flat_map(move |x| {
+            let (letter, col) = (x / (cell * 6), x / cell % 6);
+            let dark = at < 7
+                && col < 5
+                && (letter + text) % 7 != 6
+                && LETTERS[(letter * 5 + text * 3) % 8][at] >> (4 - col) & 1 == 1;
+            [if dark { 20 } else { 250 }; 4]
+        })
+    };
+    let mut native = Vec::with_capacity(NATIVE_W * NATIVE_H * 4);
+    (0..48).map(move |n| {
+        native.clear();
+        (0..NATIVE_H).for_each(|y| native.extend(row(y + n * 5)));
+        reduce_native_frame(&native, NATIVE_W as u32, NATIVE_H as u32)
+    })
+}
+
+/// The white between dark letters is paper, and stays paper when their line is cut by the edge. With no
+/// lamp to look at, less of the picture is read.
+#[test]
+fn a_white_page_scrolling_past_the_bottom_does_not_flicker() {
+    for (cell, limit) in [(3, 1.2), (6, 2.35), (12, 2.8)] {
+        for lamp in [None, Some((0.0, -1.0))] {
+            let (mut below, mut above) = (Vec::new(), Vec::new());
+            for frame in scrolling_paper(cell) {
+                let strip = beside(lamp, &frame).light;
+                below.push(
+                    strip[82..132]
+                        .iter()
+                        .map(|&rgb| lightness(rgb))
+                        .collect::<Vec<_>>(),
+                );
+                above.push(with_no_letters(&frame));
+            }
+            let steps = |shown: &[Vec<f32>]| {
+                let steps = shown.windows(2).flat_map(|w| w[0].iter().zip(&w[1]));
+                let steps: Vec<f32> = steps.map(|(a, b)| (b - a).abs()).collect();
+                (
+                    rms(steps.iter().copied()),
+                    steps.iter().copied().fold(0.0, f32::max),
+                )
+            };
+            let ((is, worst), free) = (steps(&below), steps(&above));
+            println!("  worst step {worst:.2}, where no letters are looked for {free:.2?}");
+            let what = format!(
+                "white page, strokes of {cell}, lamp {}, rms step in L*",
+                lamp.is_some()
+            );
+            at_most(&what, is, limit);
+        }
+    }
 }

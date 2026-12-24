@@ -25,8 +25,9 @@ struct Edge {
     /// Weighted light up to each read, one more than there are reads. A window in a dark part beside a
     /// bright one is the small difference of two large sums, which `f32` cannot hold.
     light: Vec<[f64; 3]>,
-    /// The same of what is under letters, its weight and that of the ink in it. Empty without letters.
-    text: Vec<[f64; 5]>,
+    /// The same of what is under letters, its weight, that of the ink in it and that of
+    /// the letters with their rims. Empty without letters.
+    text: Vec<[f64; 6]>,
     /// The luminance behind the letters of each read, while there are any: what it has beside them, or
     /// where it is all letters what it has at its darkest.
     behind: Vec<f32>,
@@ -59,7 +60,7 @@ impl Edge {
         if self.text.is_empty() {
             return all.map(|v| v / weight);
         }
-        let [r, g, b, text_weight, ink_weight] = between(&self.text, from, to);
+        let [r, g, b, text_weight, ink_weight, letter_weight] = between(&self.text, from, to);
         let text = [r, g, b];
         let region = Region {
             picture: std::array::from_fn(|c| (all[c] - text[c]).max(0.0)),
@@ -67,6 +68,7 @@ impl Edge {
             text,
             text_weight,
             ink_weight,
+            letter_weight,
         };
         region.light(|| {
             scratch.clear();
@@ -91,7 +93,7 @@ impl Edge {
             .push(std::array::from_fn(|c| last[c] + f64::from(light[c])));
     }
 
-    fn push_text(&mut self, light: [f32; 3], text: [f32; 5], darkest: impl FnOnce() -> f32) {
+    fn push_text(&mut self, light: [f32; 3], text: [f32; 6], darkest: impl FnOnce() -> f32) {
         let last = self.text.last().copied().unwrap_or_default();
         if self.text.is_empty() {
             self.text.push(last);
@@ -133,7 +135,7 @@ pub(super) struct Edges {
     content: ContentBounds,
     scratch: Vec<f32>,
     lines: Vec<[f32; 3]>,
-    text_lines: Vec<[f32; 5]>,
+    text_lines: Vec<[f32; 6]>,
 }
 
 impl Edges {
@@ -168,7 +170,7 @@ impl Edges {
             let letters = bottom && text.found();
             self.text_lines.clear();
             self.text_lines
-                .resize(if letters { reads } else { 0 }, [0.0; 5]);
+                .resize(if letters { reads } else { 0 }, [0.0; 6]);
             edge.weight = 0.0;
             for (depth, weight) in depths(rows.len(), step) {
                 edge.weight += weight;
@@ -188,14 +190,16 @@ impl Edges {
                 if !letters {
                     continue;
                 }
-                for (col, ink) in text.letters_in(row) {
+                for (col, letter) in text.letters_in(row) {
                     let sum = &mut self.text_lines[(col - cols.start) / step];
                     let px = frame.pixels_rgb[row * w + col];
+                    let weight = weight * (1.0 - letter.picture);
                     for c in 0..3 {
                         sum[c] += weight * light_of[px[c] as usize];
                     }
                     sum[3] += weight;
-                    sum[4] += weight * f32::from(u8::from(ink));
+                    sum[4] += weight * letter.ink;
+                    sum[5] += weight * letter.beside;
                 }
             }
             for &light in &self.lines {

@@ -19,7 +19,7 @@ use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
 use edges::Edges;
-use text::{one_in, Region, TextGuard, Under, BEHIND};
+use text::{one_in, Region, TextGuard, BEHIND};
 
 mod edges;
 mod text;
@@ -222,11 +222,13 @@ impl FrameSampler {
         used: impl Fn(LedSegment) -> bool,
     ) {
         let strips = LedSegment::ORDER.into_iter().any(&used);
-        let under_lamps = frame.height as usize * 3 / 4;
+        let under_lamps = text::guarded_from(frame.height as usize);
         let from_row = if lamps {
             under_lamps
         } else {
-            edges::bottom_rows(&content.0).start.max(under_lamps)
+            // A line's height above what the strip reads: the paper above it says that it is on paper.
+            let deepest = edges::bottom_rows(&content.0).start;
+            (deepest - deepest.min(frame.height as usize / 14)).max(under_lamps)
         };
         if painted || !(lamps || used(LedSegment::Bottom)) {
             self.text.clear();
@@ -293,11 +295,7 @@ impl FrameSampler {
         for row in rows.clone().step_by(step) {
             for col in cols.clone().step_by(step) {
                 let light = frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]);
-                let under = if letters {
-                    self.text.at(row, col)
-                } else {
-                    Under::Picture
-                };
+                let under = letters.then(|| self.text.at(row, col)).flatten();
                 region.add(light, 1.0, under);
             }
         }

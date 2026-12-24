@@ -59,7 +59,9 @@ Quote release numbers. On a Ryzen 5 5600 the frame step takes 59 µs in the medi
 300, under 0.6 % of a 60 Hz frame, and an output step between frames 4.0 and 7.5; with saturation at 1.5 in
 both places the output step is 5.2 and 9.6. The frame step runs once per captured frame, 20 or 30 a second.
 Looking for letters is a part of it, and a picture that is all coarse grain is its worst case: 76 and 91 µs
-for the strip's samples instead of 27 and 33. Debug runs about 16× slower overall and up to 50× on the
+for the strip's samples instead of 27 and 33. Those are from before the guard weighed how wide a letter is;
+the two builds in turn on the same, busier machine put that at 3 to 9 % of the frame step (82 to 87 µs and
+112 to 121), and at half as much again for the grain (77 to 123 and 94 to 147). Debug runs about 16× slower overall and up to 50× on the
 encoders, so it only compares two builds of the same profile. A release build (test or
 `tauri build`) failing with `can't find crate for ctor_proc_macro` on macOS 27 is an old toolchain:
 rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-aligned LINKEDIT string

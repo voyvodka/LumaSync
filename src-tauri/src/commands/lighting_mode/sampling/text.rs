@@ -27,16 +27,57 @@ fn is_ink([r, g, b]: [u8; 3]) -> bool {
 
 /// No stroke of a letter is this many cells wide both ways. What is, a lamp, a moon or a page, is the
 /// picture, however white.
-const THICK: usize = 6;
-/// Nor is one this many cells long, however thin: that is the margin of a white band with a line on it.
+const THICK: usize = 7;
+/// What stands behind all of them is as wide as this.
+const GROUND: usize = 9;
+/// A stroke is no wider than this many cells. What is between the two is as much picture as it is wide:
+/// a yes or no for it would switch a lamp on the wall with every pixel a ball in the picture moves.
+const STROKE: usize = 4;
+/// Where the parts of a letter meet it is this many cells wider than a stroke.
+const BULGE: f32 = 0.5;
+/// No letter is this many cells long, however thin: that is the margin of a white band with a line on it.
 const LONG: usize = 24;
-const RIM: usize = THICK - 1;
+/// Letters keep this share of the picture's width away from its sides, and of its height from where the
+/// guard begins. They are looked for less and less on the way there.
+const NEAR_THE_SIDE: f32 = 0.05;
+const NEAR_THE_TOP: f32 = 0.05;
+const RIM: usize = GROUND - 1;
 
-/// Whether something thin stands out from what is behind it: by twice its light and a little. There is
-/// no level of its own to it, or a line that fades in would light the lamps until it got there.
+/// Whether something thin stands out from what is behind it: by over half its light more, and a little.
+/// There is no level of its own to it, or a line that fades in would light the lamps until it got there.
 #[inline(always)]
 fn stands_out(level: u8, behind: u8) -> bool {
-    u16::from(level) * 8 > u16::from(behind) * 11 + 64
+    u16::from(level) * 8 > u16::from(behind) * 10 + 64
+}
+
+/// The green under every cell, `step` pixels apart: the mean of four of them. Of one alone it would
+/// depend on where it fell how wide a thing is.
+fn read_greens(cells: &mut [u8], upper: &[[u8; 3]], lower: &[[u8; 3]], step: usize) {
+    let mean = |upper: &[[u8; 3]], lower: &[[u8; 3]]| {
+        let last = upper.len() - 1;
+        let greens = [upper[0][1], upper[last][1], lower[0][1], lower[last][1]];
+        ((greens.map(u16::from).iter().sum::<u16>() + 2) / 4) as u8
+    };
+    if step == 1 {
+        cells
+            .iter_mut()
+            .zip(upper)
+            .for_each(|(cell, px)| *cell = px[1]);
+    } else if step == 2 {
+        // Every frame of 640, and pairs of a known length take half the time.
+        let (upper, lower) = (upper.as_chunks::<2>().0, lower.as_chunks::<2>().0);
+        for ((cell, upper), lower) in cells.iter_mut().zip(upper).zip(lower) {
+            *cell = mean(upper, lower);
+        }
+    } else {
+        for ((cell, upper), lower) in cells
+            .iter_mut()
+            .zip(upper.chunks(step))
+            .zip(lower.chunks(step))
+        {
+            *cell = mean(upper, &lower[..upper.len()]);
+        }
+    }
 }
 
 /// Every cell picked against the one `ahead` of it, which with `spare` is one vector step for many.
@@ -53,28 +94,66 @@ fn with_next(cells: &mut Vec<u8>, spare: &mut Vec<u8>, ahead: usize, pick: impl 
     std::mem::swap(cells, spare);
 }
 
-/// Takes off whatever is bright and does not fill a stretch of `1 + by` cells, `apart` from each other:
-/// the least of every stretch, then the most of all those a cell is in. What was at a cell is as far
-/// back as the stretch is long.
+/// Every cell becomes the least of the stretch of `1 + by` cells that it begins, `apart` from each other.
+fn least_of(cells: &mut Vec<u8>, spare: &mut Vec<u8>, by: &[usize], apart: &[usize]) {
+    for (by, apart) in by
+        .iter()
+        .flat_map(|by| apart.iter().map(move |apart| (by, apart)))
+    {
+        with_next(cells, spare, by * apart, u8::min);
+    }
+}
+
+/// The same with the most of the stretch.
+fn spread_most(cells: &mut Vec<u8>, spare: &mut Vec<u8>, by: &[usize], apart: &[usize]) {
+    for (by, apart) in by
+        .iter()
+        .flat_map(|by| apart.iter().map(move |apart| (by, apart)))
+    {
+        with_next(cells, spare, by * apart, u8::max);
+    }
+}
+
+/// `spread_most` of `cells`, into `most`.
+fn most_of(
+    most: &mut Vec<u8>,
+    cells: &Vec<u8>,
+    spare: &mut Vec<u8>,
+    by: &[usize],
+    apart: &[usize],
+) {
+    most.clone_from(cells);
+    spread_most(most, spare, by, apart);
+}
+
+/// Takes off whatever is bright and does not fill a stretch of `1 + by` cells: the least of every
+/// stretch, then the most of all those a cell is in. What was at a cell is as far back as the stretch is
+/// long.
 fn take_off_thin(cells: &mut Vec<u8>, spare: &mut Vec<u8>, by: &[usize], apart: &[usize]) {
-    let steps = || {
-        by.iter()
-            .flat_map(|by| apart.iter().map(move |apart| by * apart))
-    };
-    steps().for_each(|ahead| with_next(cells, spare, ahead, u8::min));
-    steps().for_each(|ahead| with_next(cells, spare, ahead, u8::max));
+    least_of(cells, spare, by, apart);
+    spread_most(cells, spare, by, apart);
+}
+
+/// The first row anything is looked for in.
+pub(super) fn guarded_from(height: usize) -> usize {
+    height * 3 / 4
+}
+
+/// From 0 to 1 as light that grows by even steps for the eye.
+fn even_steps(at: f32) -> f32 {
+    at.clamp(0.0, 1.0).powi(3)
 }
 
 /// Below this share of ink a region's white is letters, above the second an area, and it fades in
 /// between.
-const LETTERS: f32 = 0.15;
-const AREA: f32 = 0.40;
+const LETTERS: f32 = 0.25;
+const AREA: f32 = 0.50;
 
 /// Letters are more edge than ink, however close they stand, and an area is ink but for its rim: this
 /// share of what is under both, to be one and the other. A line that fills a strip's whole depth has as
-/// much ink as an area, and in bold letters nearly six tenths of it is.
-const STROKES: f32 = 0.62;
-const SOLID: f32 = 0.75;
+/// much ink as an area, and in bold letters with soft edges over six tenths of it is.
+const STROKES: f32 = 0.70;
+const SOLID: f32 = 0.74;
 
 /// A region's light is that of the picture beside its letters, where that is this much of the region.
 /// With less of it, no part at all in the end, it is the light of the whole, held to this many times
@@ -83,6 +162,42 @@ const ENOUGH: f32 = 0.05;
 const OVER_BEHIND: f32 = 1.25;
 /// Light as good as none.
 const NO_LIGHT: f32 = 0.0015;
+
+/// Every cell whose bit is set, by its line.
+fn each(bits: &[u64], words: usize, mut take: impl FnMut(usize, usize)) {
+    for (line, bits) in bits.chunks(words).enumerate() {
+        for (word, &bits) in bits.iter().enumerate() {
+            let mut left = bits;
+            while left != 0 {
+                take(line, word * 64 + left.trailing_zeros() as usize);
+                left &= left - 1;
+            }
+        }
+    }
+}
+
+/// The brightest of the nine cells round `here`.
+#[inline(always)]
+fn brightest_round(levels: &[u8], here: usize, padded: usize) -> u8 {
+    let rows = [here - padded, here, here + padded];
+    let most = rows.map(|at| levels[at - 1].max(levels[at]).max(levels[at + 1]));
+    most[0].max(most[1]).max(most[2])
+}
+
+/// How wide what stands out is, in the lines that have ink.
+#[derive(Default)]
+struct Widths {
+    /// The least of every square so far.
+    eroded: Vec<u8>,
+    /// The levels with everything thinner taken off, for the widths between a stroke's and `THICK`.
+    openings: [Vec<u8>; THICK - STROKE - 1],
+    /// The same for `GROUND`.
+    ground: Vec<u8>,
+    /// How far from a stroke to `THICK` each cell of ink is, and what is near it.
+    wide: Vec<u8>,
+    /// `Letter::beside`.
+    beside: Vec<u8>,
+}
 
 /// Where letters stand in the lowest quarter of a frame, away from its sides.
 #[derive(Default)]
@@ -103,17 +218,24 @@ pub(super) struct TextGuard {
     /// The cells of each line and one of black, with everything shorter than `LONG` taken off.
     long: Vec<u8>,
     spare: Vec<u8>,
+    /// What each cell counts as that is ink or near it. Nothing else of it means anything.
+    letters: Vec<Letter>,
+    widths: Widths,
     ink: Vec<u64>,
     near: Vec<u64>,
     found: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Under {
-    Picture,
-    /// The soft edge of a letter.
-    Edge,
-    Ink,
+/// What a cell under a letter counts as.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Letter {
+    /// How much of it is picture all the same: by how wide the thing is, and how close to where nothing
+    /// is looked for.
+    pub(super) picture: f32,
+    /// How much of it the letter covers.
+    pub(super) ink: f32,
+    /// How much of a letter is beside it, in its faint edge or past it.
+    pub(super) beside: f32,
 }
 
 impl TextGuard {
@@ -133,6 +255,9 @@ impl TextGuard {
         self.found = false;
         self.step = (w.max(h) / CELLS).max(1);
         let side = cols.len() * 3 / 40 / self.step * self.step;
+        // The same cells wherever it begins, so a lamp beside the strip does not change what is a letter.
+        let top = guarded_from(h);
+        let from_row = top + from_row.saturating_sub(top) / self.step * self.step;
         self.rows = from_row.max(rows.start).min(rows.end)..rows.end;
         self.cols = cols.start + side..cols.end - side;
         self.words = self.cells().div_ceil(64);
@@ -155,20 +280,20 @@ impl TextGuard {
         for (line, levels) in self.levels.chunks_mut(self.padded).enumerate() {
             let row = self.rows.start + line * self.step;
             if (rim..rows.end + rim).contains(&row) {
-                let pixels = &frame.pixels_rgb[(row - rim) * w + left..(row - rim + 1) * w];
-                let cells = levels[first..].iter_mut().zip(pixels.chunks(self.step));
-                cells.for_each(|(cell, pixels)| *cell = pixels[0][1]);
+                let pixels = |row: usize| &frame.pixels_rgb[row * w + left..(row + 1) * w];
+                let (upper, row) = (row - rim, (row - rim + self.step - 1).min(rows.end - 1));
+                read_greens(&mut levels[first..], pixels(upper), pixels(row), self.step);
             }
         }
         self.behind.clone_from(&self.levels);
         let square = [1, self.padded];
-        take_off_thin(&mut self.behind, &mut self.spare, &[1, 2, 2], &square);
+        take_off_thin(&mut self.behind, &mut self.spare, &[1, 2, 3], &square);
         let width = self.cells();
         let cells = self.rows.clone().step_by(self.step);
         for (line, (row, ink)) in cells.zip(self.ink.chunks_mut(self.words)).enumerate() {
             let levels = (line + RIM) * self.padded + RIM;
             let levels = self.levels[levels..levels + width].chunks(64);
-            let behind = line * self.padded;
+            let behind = (line + RIM + 1 - THICK) * self.padded + RIM + 1 - THICK;
             let behind = self.behind[behind..behind + width].chunks(64);
             for (word, (bits, (levels, behind))) in
                 ink.iter_mut().zip(levels.zip(behind)).enumerate()
@@ -192,9 +317,7 @@ impl TextGuard {
         if self.found {
             let brightest = self.keep_short();
             self.spread();
-            // More letter than edge: at least half the light of the brightest.
-            let half = (f32::from(brightest) * 0.5f32.powf(1.0 / 2.2)) as u8;
-            self.keep(|_, _, _, level| level >= half);
+            self.weigh(h, brightest);
         }
     }
 
@@ -215,6 +338,7 @@ impl TextGuard {
             long.push(0);
         }
         take_off_thin(&mut long, &mut self.spare, &[1, 2, 4, 8, 8], &[1]);
+        self.reach_from(&mut long);
         self.long = long;
         let (apart, mut brightest) = (self.cells() + 1, 0);
         self.keep(|guard, line, cell, level| {
@@ -223,6 +347,142 @@ impl TextGuard {
             short
         });
         brightest
+    }
+
+    /// What is as bright above and below something long, with nothing dark between, belongs to it: the
+    /// white between the letters of a page is its paper.
+    fn reach_from(&self, long: &mut [u8]) {
+        let (cells, lines) = (self.cells(), self.ink.len() / self.words);
+        let apart = cells + 1;
+        let mut reach = |from: usize, to: usize| {
+            let (upper, lower) = long.split_at_mut(from.max(to) * apart);
+            let (upper, lower) = (&mut upper[from.min(to) * apart..], &mut lower[..apart]);
+            let (from, reached) = if from < to {
+                (upper, lower)
+            } else {
+                (lower, upper)
+            };
+            let levels = self.line(to);
+            for ((reached, &from), &level) in reached.iter_mut().zip(from.iter()).zip(levels) {
+                *reached = (*reached).max(from.min(level));
+            }
+        };
+        (1..lines).for_each(|line| reach(line - 1, line));
+        (1..lines).rev().for_each(|line| reach(line, line - 1));
+    }
+
+    /// Says of what is ink or near it what it counts as. A yes or no for any of it, and a small thing
+    /// that moves or grows by a pixel would switch the lights.
+    fn weigh(&mut self, height: usize, brightest: u8) {
+        let (cells, words, padded) = (self.cells(), self.words, self.padded);
+        let mut lines = self.ink.chunks(words).enumerate();
+        let has_ink =
+            |(line, ink): (usize, &[u64])| ink.iter().any(|&bits| bits != 0).then_some(line);
+        let Some(first) = lines.by_ref().find_map(has_ink) else {
+            return;
+        };
+        let last = lines.filter_map(has_ink).next_back().unwrap_or(first);
+        // What is open is looked at in the lines with ink alone, and as far round them as it reaches.
+        let levels = &self.levels[first * padded..(last + 1 + 2 * RIM) * padded];
+        let Widths {
+            eroded,
+            openings,
+            ground,
+            wide,
+            beside,
+        } = &mut self.widths;
+        let spare = &mut self.spare;
+        eroded.clear();
+        eroded.extend_from_slice(levels);
+        let [five, six] = openings;
+        let square = [1, padded];
+        least_of(eroded, spare, &[1, 2, 1], &square);
+        most_of(five, eroded, spare, &[1, 2, 1], &square);
+
+        // An opening of one width lies as far back as it is wide.
+        let at = |line: usize, cell: usize, width: usize| {
+            (line - first + RIM + 1 - width) * padded + cell + RIM + 1 - width
+        };
+        let behind_at = |line: usize, cell: usize| {
+            self.behind[(line + RIM + 1 - THICK) * padded + cell + RIM + 1 - THICK]
+        };
+        // In codes, as the picture was made small: half a cell of white is half of its code.
+        let covered = |level: u8, behind: u8, most: u8| {
+            let (of, whole) = (level.saturating_sub(behind), most.saturating_sub(behind));
+            (f32::from(of) / f32::from(whole.max(1))).min(1.0)
+        };
+        beside.clear();
+        beside.resize(levels.len(), 0);
+        let mut any_wide = false;
+        each(&self.ink, words, |line, cell| {
+            let here = at(line, cell, 1);
+            let behind = behind_at(line, cell);
+            any_wide |= five[at(line, cell, 5)] > behind;
+            let most = brightest_round(levels, here, padded);
+            beside[here] = (covered(levels[here], behind, most) * 255.0) as u8;
+        });
+        let reach = SOFT_EDGE.div_ceil(self.step);
+        let round: &[usize] = if reach == 1 { &[1, 1] } else { &[1, 2, 1] };
+        spread_most(beside, spare, round, &square);
+        // Letters alone are the most common thing by far, and nothing of them is wide.
+        if any_wide {
+            least_of(eroded, spare, &[1], &square);
+            most_of(six, eroded, spare, &[1, 2, 2], &square);
+            least_of(eroded, spare, &[3], &square);
+            most_of(ground, eroded, spare, &[1, 2, 4, 1], &square);
+            wide.clear();
+            wide.resize(levels.len(), 0);
+            each(&self.ink, words, |line, cell| {
+                let (five, behind) = (five[at(line, cell, 5)], behind_at(line, cell));
+                if five <= behind {
+                    return;
+                }
+                // Against the brightest beside it: a cell the thing covers half is as wide as the thing.
+                let here = at(line, cell, 1);
+                let ground = ground[at(line, cell, GROUND)];
+                let most = brightest_round(levels, here, padded);
+                let openings = [five, six[at(line, cell, 6)], behind];
+                let wider: u16 = openings.iter().map(|level| u16::from(level - ground)).sum();
+                let wider = f32::from(wider) / f32::from(most - ground) - BULGE;
+                let alone = f32::from(five - behind) / f32::from(most - behind);
+                let wider = (wider / ((THICK - 1 - STROKE) as f32 - BULGE)).clamp(0.0, 1.0);
+                let share = (alone * 4.0).min(1.0) * wider;
+                wide[here] = (share * 255.0) as u8;
+            });
+            spread_most(wide, spare, round, &square);
+        }
+
+        let side = NEAR_THE_SIDE * cells as f32;
+        let mut letters = std::mem::take(&mut self.letters);
+        letters.resize(cells * (self.ink.len() / words), Letter::default());
+        for (line, near) in self.near.chunks(words).enumerate() {
+            let row = self.rows.start + line * self.step;
+            let from_top = (row - guarded_from(height)) as f32 / (NEAR_THE_TOP * height as f32);
+            let guarded = 1.0 - even_steps(1.0 - from_top);
+            each(near, words, |_, cell| {
+                let from_side = cell.min(cells - 1 - cell) as f32 + 0.5;
+                let guarded = if from_side < side {
+                    guarded * (1.0 - even_steps(1.0 - from_side / side))
+                } else {
+                    guarded
+                };
+                // Near ink and with none of its own, it may lie a line outside of those looked at.
+                let here = (line + RIM - first) * padded + cell + RIM;
+                let around = here - reach * (padded + 1);
+                let share = |grid: &[u8]| f32::from(grid[around]) / 255.0;
+                let wide = if any_wide {
+                    even_steps(share(wide))
+                } else {
+                    0.0
+                };
+                letters[line * cells + cell] = Letter {
+                    picture: 1.0 - (1.0 - wide) * guarded,
+                    ink: covered(levels[here], behind_at(line, cell), brightest),
+                    beside: share(beside),
+                };
+            });
+        }
+        self.letters = letters;
     }
 
     /// Leaves the ink that `still` is, asked with its line, cell and level.
@@ -270,6 +530,9 @@ impl TextGuard {
                     self.near[line * self.words + word] |= bits;
                 }
             }
+            // The soft edge of the last cell may lie past it.
+            let past = self.words * 64 - self.cells();
+            self.near[(line + 1) * self.words - 1] &= u64::MAX >> past;
         }
     }
 
@@ -277,43 +540,38 @@ impl TextGuard {
         self.found
     }
 
-    /// The columns of `row` that lie under letters, and whether there is ink: a cell apart, from the
-    /// first column of the picture on.
-    pub(super) fn letters_in(&self, row: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
-        let line = if self.found && self.rows.contains(&row) {
-            (row - self.rows.start) / self.step * self.words
+    /// The columns of `row` that lie under letters and what they count as: a cell apart, from the first
+    /// column of the picture on.
+    pub(super) fn letters_in(&self, row: usize) -> impl Iterator<Item = (usize, Letter)> + '_ {
+        let (line, first) = if self.found && self.rows.contains(&row) {
+            let line = (row - self.rows.start) / self.step;
+            (line * self.words, line * self.cells())
         } else {
-            self.near.len()
+            (self.near.len(), 0)
         };
         let near = self.near[line..].iter().take(self.words).enumerate();
-        let letters = near.flat_map(move |(word, &near)| {
-            let ink = self.ink[line + word];
+        near.flat_map(move |(word, &near)| {
             let next = |left: u64| (left != 0).then_some(left);
             let bits = std::iter::successors(next(near), move |left| next(left & (left - 1)));
             bits.map(move |left| {
-                let bit = left.trailing_zeros() as usize;
-                let col = self.cols.start + (word * 64 + bit) * self.step;
-                (col, ink >> bit & 1 == 1)
+                let cell = word * 64 + left.trailing_zeros() as usize;
+                (
+                    self.cols.start + cell * self.step,
+                    self.letters[first + cell],
+                )
             })
-        });
-        // The soft edge of the last cell may lie past it.
-        letters.take_while(|&(col, _)| col < self.cols.end)
+        })
     }
 
-    pub(super) fn at(&self, row: usize, col: usize) -> Under {
+    /// `None` where the picture is.
+    pub(super) fn at(&self, row: usize, col: usize) -> Option<Letter> {
         if !self.rows.contains(&row) || !self.cols.contains(&col) {
-            return Under::Picture;
+            return None;
         }
-        let line = (row - self.rows.start) / self.step * self.words;
+        let line = (row - self.rows.start) / self.step;
         let cell = (col - self.cols.start) / self.step;
-        let has = |bits: &[u64]| bits[line + cell / 64] >> (cell % 64) & 1 == 1;
-        if !has(&self.near) {
-            Under::Picture
-        } else if has(&self.ink) {
-            Under::Ink
-        } else {
-            Under::Edge
-        }
+        let near = self.near[line * self.words + cell / 64] >> (cell % 64) & 1 == 1;
+        near.then(|| self.letters[line * self.cells() + cell])
     }
 }
 
@@ -325,22 +583,26 @@ pub(super) struct Region {
     pub(super) text: [f32; 3],
     pub(super) text_weight: f32,
     pub(super) ink_weight: f32,
+    /// The letters with their rims, by how much of a letter each part is beside.
+    pub(super) letter_weight: f32,
 }
 
 impl Region {
     #[inline(always)]
-    pub(super) fn add(&mut self, light: [f32; 3], weight: f32, under: Under) {
-        let (sum, of) = match under {
-            Under::Picture => (&mut self.picture, &mut self.picture_weight),
-            Under::Edge | Under::Ink => (&mut self.text, &mut self.text_weight),
-        };
+    pub(super) fn add(&mut self, light: [f32; 3], weight: f32, under: Option<Letter>) {
+        let letter = under.unwrap_or(Letter {
+            picture: 1.0,
+            ..Letter::default()
+        });
+        let (picture, text) = (weight * letter.picture, weight * (1.0 - letter.picture));
         for c in 0..3 {
-            sum[c] += weight * light[c];
+            self.picture[c] += picture * light[c];
+            self.text[c] += text * light[c];
         }
-        *of += weight;
-        if under == Under::Ink {
-            self.ink_weight += weight;
-        }
+        self.picture_weight += picture;
+        self.text_weight += text;
+        self.ink_weight += text * letter.ink;
+        self.letter_weight += text * letter.beside;
     }
 
     /// The region's light. `behind` is the luminance behind its letters, asked for only where there is
@@ -355,7 +617,12 @@ impl Region {
             return whole;
         }
         let area = smoothstep(LETTERS, AREA, self.ink_weight / weight)
-            * smoothstep(STROKES, SOLID, self.ink_weight / self.text_weight);
+            * smoothstep(
+                STROKES,
+                SOLID,
+                self.ink_weight / self.letter_weight.max(1e-6),
+            );
+        let area = even_steps(area);
         let beside = smoothstep(0.0, ENOUGH, self.picture_weight / weight);
         let mut picture = [0.0; 3];
         if beside > 0.0 {
@@ -416,11 +683,12 @@ mod tests {
                     let apart = row_col_apart(row, near, 320, col);
                     let under = guard.at(row, near);
                     if apart == 0 {
-                        assert!(under == Under::Ink);
+                        let letter = under.expect("a letter");
+                        assert!(letter.picture == 0.0 && letter.ink > 0.9, "{letter:?}");
                     } else if apart <= 2 {
-                        assert!(under != Under::Picture, "{row},{near} of {col}");
+                        assert!(under.is_some(), "{row},{near} of {col}");
                     } else if apart > 3 {
-                        assert!(under == Under::Picture, "{row},{near} of {col}");
+                        assert!(under.is_none(), "{row},{near} of {col}");
                     }
                 }
             }
@@ -457,6 +725,7 @@ mod tests {
             text: [ink; 3],
             text_weight: ink,
             ink_weight: ink,
+            letter_weight: ink,
         };
         let light = |ink: f32| region(ink).light(|| 0.01)[1];
         assert!((light(0.1) - 0.01).abs() < 1e-6);
@@ -481,6 +750,7 @@ mod tests {
             text: [0.4 * (1.0 - beside); 3],
             text_weight: 1.0 - beside,
             ink_weight: 0.45 * (1.0 - beside),
+            letter_weight: 1.0 - beside,
         };
         for beside in [0.0, 1e-6, 1e-3] {
             let light = region(beside).light(|| 0.1)[1];
