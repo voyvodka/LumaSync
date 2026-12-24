@@ -117,7 +117,7 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
     case "desk":
       return desk(w, d, model.screenX, f);
     case "coffeeTable":
-      return coffeeTable(w, d, rand, f);
+      return coffeeTable(w, d, f);
     case "sideTable":
       return sideTable(w, d, model.round, f);
     case "diningTable":
@@ -389,27 +389,36 @@ function bench(w: number, d: number, f: Finish): Part[] {
   return parts;
 }
 
+/** A U of steel under each end, a drawer hung at one side, and what a desk with a screen has on it. */
 function desk(w: number, d: number, screenX: number | null, f: Finish): Part[] {
-  const topY = DESK_TOP - 0.035;
-  const parts: Part[] = [block(w, 0.035, d, 0, topY, 0, f.wood, 0.012)];
-  // Open sled frames: two posts, a foot and a top rail per side, so the floor shows through.
-  const frameD = Math.max(d - 0.08, 0.04);
-  const post = Math.min(0.035, frameD / 4);
-  for (const sx of [-1, 1]) {
-    const x = sx * (w / 2 - 0.06);
-    for (const sz of [-1, 1]) parts.push(block(post, topY, post, x, 0, sz * (frameD / 2 - post / 2), PALETTE.metal, 0.006));
-    parts.push(block(post, 0.025, frameD, x, 0, 0, PALETTE.metal, 0.006));
-    parts.push(block(post, 0.03, frameD, x, topY - 0.03, 0, PALETTE.metal, 0.006));
+  const topY = DESK_TOP - 0.03;
+  const frameZ = Math.max(d / 2 - 0.05, 0.02);
+  const post = Math.min(0.03, frameZ / 2);
+  const parts: Part[] = [block(w, 0.03, d, 0, topY, 0, f.wood, 0.01)];
+  for (const sx of SIDES) {
+    const frame = strap(rounded([[-frameZ, topY], [-frameZ, post / 2], [frameZ, post / 2], [frameZ, topY]], 0.05), post, 0.045, 0, PALETTE.metal, 0.006);
+    frame.geometry.rotateY(Math.PI / 2);
+    frame.geometry.translate(sx * Math.max(w / 2 - 0.07, 0.03), 0, 0);
+    parts.push(frame);
   }
-  parts.push(block(Math.max(w - 0.16, 0.05), 0.04, 0.02, 0, topY - 0.12, d / 2 - 0.06, PALETTE.metal, 0.006));
-  if (screenX !== null) {
-    const kw = Math.min(0.44, w * 0.5);
-    const kx = clamp(screenX, -w / 2 + kw / 2 + 0.02, w / 2 - kw / 2 - 0.02);
-    const kz = -d / 2 + Math.min(0.2, d * 0.32);
-    parts.push(block(kw, 0.018, Math.min(0.14, d * 0.3), kx, DESK_TOP, kz, PALETTE.keyboard, 0.006));
-    const mx = clamp(kx + kw / 2 + 0.1, -w / 2 + 0.05, w / 2 - 0.05);
-    parts.push(block(0.06, 0.022, Math.min(0.1, d * 0.2), mx, DESK_TOP, kz, PALETTE.keyboard, 0.02));
+  parts.push(block(Math.max(w - 0.16, 0.05), 0.05, 0.018, 0, topY - 0.05, frameZ - 0.03, PALETTE.metal, 0.005));
+  if (screenX === null) return parts;
+  if (w >= 1.1 && d >= 0.45) {
+    const dw = 0.42;
+    const dx = w / 2 - 0.1 - dw / 2;
+    parts.push(block(dw, 0.09, d - 0.16, dx, topY - 0.09, -0.01, f.woodDark, 0.006), block(dw + 0.01, 0.084, 0.014, dx, topY - 0.09, -d / 2 + 0.055, f.wood, 0.005));
+    parts.push(block(0.12, 0.01, 0.012, dx, topY - 0.05, -d / 2 + 0.043, PALETTE.handle, 0.004));
   }
+  const kw = Math.min(0.42, w * 0.45);
+  const kd = Math.min(0.13, d * 0.28);
+  const kx = clamp(screenX, -w / 2 + kw / 2 + 0.02, w / 2 - kw / 2 - 0.02);
+  // In the middle: clear of the screen's foot whichever way the desk is turned under it.
+  const kz = 0;
+  const mat = Math.min(kw + 0.34, w - 0.04);
+  parts.push({ ...block(mat, 0.004, Math.min(0.32, d * 0.5), clamp(kx + 0.06, mat / 2 - w / 2 + 0.01, w / 2 - mat / 2 - 0.01), DESK_TOP, kz, PALETTE.metalSoft, 0), finish: "fabric" });
+  parts.push(block(kw, 0.014, kd, kx, DESK_TOP + 0.004, kz, PALETTE.bezel, 0.005));
+  for (const k of [-1, 0, 1]) parts.push(block(kw - 0.02, 0.005, kd / 3 - 0.008, kx, DESK_TOP + 0.017, kz + (k * (kd - 0.012)) / 3, PALETTE.metalSoft, 0.002));
+  parts.push(cushion(0.056, 0.014, Math.min(0.095, d * 0.2), clamp(kx + kw / 2 + 0.1, -w / 2 + 0.05, w / 2 - 0.05), DESK_TOP + 0.004, kz, PALETTE.bezel, 0.006, 0.014));
   return parts;
 }
 
@@ -428,61 +437,49 @@ function book(w: number, h: number, d: number, x: number, y: number, z: number, 
   return parts;
 }
 
-function coffeeTable(w: number, d: number, rand: () => number, f: Finish): Part[] {
-  const topY = 0.38;
-  const parts: Part[] = [
-    block(w, 0.05, d, 0, topY, 0, f.wood, 0.02),
-    block(Math.max(w - 0.1, 0.05), 0.025, Math.max(d - 0.1, 0.05), 0, 0.1, 0, f.woodDark, 0.008),
-  ];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(block(0.045, topY, 0.045, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), PALETTE.walnut, 0.008));
-  }
-  // A book and a mug, placed by the piece's own seed: a table, not a slab.
+/** Books and a cup where the plan draws them, on a top with a shelf under it. */
+function coffeeTable(w: number, d: number, f: Finish): Part[] {
   const bw = Math.min(0.24, w * 0.3);
   const bd = Math.min(0.17, d * 0.35);
-  const bx = (rand() - 0.5) * (w - bw) * 0.5;
-  const bz = (rand() - 0.5) * (d - bd) * 0.4;
-  const book = block(bw, 0.03, bd, 0, 0, 0, PALETTE.bookRed, 0.004);
-  book.geometry.rotateY(0.22);
-  book.geometry.translate(bx, 0.43, bz);
-  parts.push(book);
-  const top = block(bw * 0.8, 0.025, bd * 0.8, 0, 0, 0, PALETTE.bookBlue, 0.004);
-  top.geometry.rotateY(-0.12);
-  top.geometry.translate(bx, 0.46, bz);
-  parts.push(top);
-  const mx = clamp(bx + (bx < 0 ? 1 : -1) * w * 0.28, -w / 2 + 0.07, w / 2 - 0.07);
-  parts.push(rod(0.04, 0.036, 0.09, mx, 0.43, clamp(-bz, -d / 2 + 0.07, d / 2 - 0.07), PALETTE.mug, 14));
-  return parts;
+  const bx = w * -0.12;
+  const bz = d * -0.02;
+  return [
+    block(w, 0.04, d, 0, 0.39, 0, f.wood, 0.018),
+    block(Math.max(w - 0.16, 0.05), 0.018, Math.max(d - 0.14, 0.04), 0, 0.15, 0, f.woodDark, 0.007),
+    ...legs(w, d, 0.395, 0.026, f.leg, 0.04, 0.012),
+    ...book(bw, 0.03, bd, bx, 0.43, bz, -0.21, PALETTE.bookRed),
+    ...book(bw * 0.8, 0.024, bd * 0.8, bx, 0.46, bz, 0.06, PALETTE.bookBlue),
+    turned([[0, 0], [0.03, 0], [0.038, 0.012], [0.04, 0.085], [0.036, 0.085], [0.033, 0.055], [0, 0.055]], clamp(w * 0.2, -w / 2 + 0.06, w / 2 - 0.06), 0.43, clamp(d * -0.08, -d / 2 + 0.06, d / 2 - 0.06), PALETTE.mug, 18),
+  ];
 }
 
 /** A disc with its edge eased, for a round top or a seat. */
 const disc = (r: number, h: number, ease: number): Path => [[0, 0], [r - ease, 0], [r, ease], [r, h - ease], [r - ease, h], [r - 2 * ease, h], [0, h]];
 
 function sideTable(w: number, d: number, round: boolean, f: Finish): Part[] {
-  const topY = 0.52;
+  const topY = 0.525;
   if (round) {
-    const r = Math.min(w, d) / 2 - 0.005;
+    const r = Math.min(w, d) / 2 - 0.003;
     return [
-      rod(r, r, 0.03, 0, topY, 0, f.wood, 24),
-      rod(0.022, 0.03, topY, 0, 0, 0, PALETTE.walnut, 10),
-      rod(r * 0.55, r * 0.6, 0.025, 0, 0, 0, PALETTE.walnut, 20),
+      turned(disc(r, 0.025, 0.006), 0, topY, 0, f.wood, 36),
+      turned([[0, 0], [r * 0.62, 0], [r * 0.62, 0.01], [r * 0.4, 0.028], [r * 0.12, 0.07], [r * 0.09, 0.2], [r * 0.09, topY - 0.09], [r * 0.3, topY]], 0, 0, 0, f.leg, 28),
     ];
   }
-  const parts: Part[] = [block(w, 0.035, d, 0, topY, 0, f.wood, 0.012)];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(block(0.035, topY, 0.035, sx * (w / 2 - 0.04), 0, sz * (d / 2 - 0.04), PALETTE.walnut, 0.006));
-  }
-  return parts;
+  return [
+    block(w, 0.028, d, 0, topY - 0.003, 0, f.wood, 0.01),
+    block(Math.max(w - 0.12, 0.04), 0.016, Math.max(d - 0.12, 0.04), 0, 0.2, 0, f.woodDark, 0.006),
+    ...legs(w, d, topY, 0.02, f.leg, 0.03, 0.008),
+  ];
 }
 
 function diningTable(w: number, d: number, f: Finish): Part[] {
   const parts: Part[] = [
-    block(w, 0.04, d, 0, 0.71, 0, f.wood, 0.015),
-    block(Math.max(w - 0.14, 0.05), 0.08, Math.max(d - 0.14, 0.05), 0, 0.63, 0, f.woodDark, 0.008),
+    block(w, 0.035, d, 0, 0.715, 0, f.wood, 0.014),
+    block(Math.max(w - 0.22, 0.05), 0.07, Math.max(d - 0.22, 0.04), 0, 0.65, 0, f.woodDark, 0.006),
+    ...legs(w, d, 0.72, 0.034, f.leg, 0.05, 0.02),
   ];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(rod(0.024, 0.032, 0.71, sx * (w / 2 - 0.08), 0, sz * (d / 2 - 0.08), PALETTE.walnut, 10));
-  }
+  // A bowl in the middle of a table long enough to lay round it.
+  if (w >= 1.1 && d >= 0.6) parts.push(turned([[0, 0.004], [0.05, 0], [0.055, 0.012], [0.12, 0.05], [0.14, 0.085], [0.13, 0.085], [0.1, 0.05], [0, 0.026]], 0, 0.75, 0, PALETTE.lacquer, 28));
   return parts;
 }
 
