@@ -121,6 +121,7 @@ export function HueChannelInspector({
   const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   // A drag across a field rebuilt the 3D room each step, as the zone card's did: it is held instead.
   const drag = useHeldEdit<{ x: number; y: number; z: number }>({
+    stored: channel,
     preview: (next) => {
       if (!next) return onPreview?.(null) ?? false;
       const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
@@ -134,6 +135,7 @@ export function HueChannelInspector({
   });
   // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
   const turn = useHeldEdit<{ facing: number | undefined }>({
+    stored: channel,
     preview: (next) => onPreview?.(next && { ...channel, facing: next.facing }) ?? false,
     same: (held) => held.facing === resolveHueFacing(channel),
     commit: (held) => onUpdate?.(held),

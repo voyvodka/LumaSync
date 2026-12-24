@@ -8,7 +8,7 @@ import styles from "./FurnitureObject.module.css";
 import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
-import { dragTargetOf, resizeFromHandle } from "../../model/pieceGeometry";
+import { dragTargetOf, type PieceBox, resizeFromHandle } from "../../model/pieceGeometry";
 import { useLanding } from "./useLanding";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
@@ -70,24 +70,11 @@ export const FurnitureObject = memo(function FurnitureObject({
   const { t } = useTranslation();
   const name = furnitureName(placement, t);
   const landing = useLanding(added);
-  const [local, setLocal] = useState(() => ({
-    x: placement.x,
-    y: placement.y,
-    w: placement.width,
-    h: placement.height,
-    r: placement.rotation ?? 0,
-  }));
-
-  // Sync local state when placement prop changes from outside
-  const prevPlacement = useRef(placement);
-  if (prevPlacement.current !== placement) {
-    prevPlacement.current = placement;
-    setLocal({ x: placement.x, y: placement.y, w: placement.width, h: placement.height, r: placement.rotation ?? 0 });
-  }
-
+  // Only while a gesture holds it: let go, it is drawn as stored, since the map may keep less than was
+  // dragged or nothing at all, and then no new placement comes to say so.
+  const [held, setHeld] = useState<PieceBox | null>(null);
+  const local = held ?? { x: placement.x, y: placement.y, w: placement.width, h: placement.height, r: placement.rotation ?? 0 };
   const gestureStart = useRef(local);
-  const latest = useRef(local);
-  latest.current = local;
 
   const minSizeM = MIN_SIZE_PX / pxPerMeter;
   const gridStepM = gridStepPx / pxPerMeter;
@@ -107,11 +94,12 @@ export const FurnitureObject = memo(function FurnitureObject({
   const drag = usePointerDrag<{ x: number; y: number }>({
     move: (travel, from) => {
       const next = dragTarget(from, travel);
-      setLocal((current) => ({ ...current, x: next.x, y: next.y }));
+      setHeld({ ...local, x: next.x, y: next.y });
       onGroupDragMove?.(next.x - from.x, next.y - from.y);
     },
     drop: (travel, from) => {
       const next = dragTarget(from, travel);
+      setHeld(null);
       onSnapDragEnd?.();
       if (onGroupDragEnd) {
         onGroupDragEnd(next.x - from.x, next.y - from.y);
@@ -123,7 +111,7 @@ export const FurnitureObject = memo(function FurnitureObject({
     },
     cancel: () => {
       onSnapDragEnd?.();
-      setLocal((current) => ({ ...current, x: placement.x, y: placement.y }));
+      setHeld(null);
       onGroupDragEnd?.(0, 0);
     },
   });
@@ -136,7 +124,7 @@ export const FurnitureObject = memo(function FurnitureObject({
   };
 
   const handleResizeStart = () => {
-    gestureStart.current = latest.current;
+    gestureStart.current = local;
   };
   const handleResizeMove = (handle: FrameHandle, dx: number, dy: number, keepRatio: boolean) => {
     const start = gestureStart.current;
@@ -146,18 +134,18 @@ export const FurnitureObject = memo(function FurnitureObject({
       step: RESIZE_STEP_M,
       keepRatio,
     });
-    setLocal(next);
+    setHeld(next);
   };
   const handleResizeEnd = () => {
-    const l = latest.current;
     const round = (v: number) => Math.round(v * 100) / 100;
-    onChange({ ...placement, x: round(l.x), y: round(l.y), width: round(l.w), height: round(l.h) });
+    setHeld(null);
+    onChange({ ...placement, x: round(local.x), y: round(local.y), width: round(local.w), height: round(local.h) });
   };
 
-  const handleRotateMove = (rotation: number) => setLocal((current) => ({ ...current, r: rotation }));
+  const handleRotateMove = (rotation: number) => setHeld({ ...local, r: rotation });
   const handleRotateEnd = () => {
-    const r = latest.current.r;
-    if (r !== (placement.rotation ?? 0)) onChange({ ...placement, rotation: r });
+    setHeld(null);
+    if (local.r !== (placement.rotation ?? 0)) onChange({ ...placement, rotation: local.r });
   };
 
   const px = {
@@ -206,7 +194,7 @@ export const FurnitureObject = memo(function FurnitureObject({
           onRotateStart={() => {}}
           onRotateMove={handleRotateMove}
           onRotateEnd={handleRotateEnd}
-          onCancel={() => setLocal({ x: placement.x, y: placement.y, w: placement.width, h: placement.height, r: placement.rotation ?? 0 })}
+          onCancel={() => setHeld(null)}
         />
       ) : null}
     </>

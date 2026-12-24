@@ -5,6 +5,7 @@
  * palette's six, and its lights join and leave from their chips.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
@@ -60,19 +61,25 @@ function renderZone({
     onDelete: vi.fn<() => void>(),
     onClose: vi.fn<() => void>(),
   };
-  render(
-    <HueZoneInspector
-      zone={zone}
-      zoneIndex={0}
-      zones={zones}
-      channels={channels}
-      roomWidthM={roomWidthM}
-      roomDepthM={roomDepthM}
-      roomHeightM={roomHeightM}
-      onPreview={onPreview}
-      {...handlers}
-    />,
-  );
+  // The map answers an edit with a new zone, as the editor's does.
+  const Owner = () => {
+    const [stored, setStored] = useState(zone);
+    handlers.onUpdate.mockImplementation((patch) => setStored((current) => ({ ...current, ...patch })));
+    return (
+      <HueZoneInspector
+        zone={stored}
+        zoneIndex={0}
+        zones={zones}
+        channels={channels}
+        roomWidthM={roomWidthM}
+        roomDepthM={roomDepthM}
+        roomHeightM={roomHeightM}
+        onPreview={onPreview}
+        {...handlers}
+      />
+    );
+  };
+  render(<Owner />);
   return {
     ...handlers,
     size: screen.getByTestId("hue-zone-size-input") as HTMLInputElement,

@@ -8,7 +8,7 @@ import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/obj
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
 import { rectToZone, resizeZoneRect, type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
-import { type MutableRefObject, useEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   BoxGeometry,
@@ -126,6 +126,9 @@ interface RoomView extends RoomDropTarget {
   show(config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morph?: boolean): void;
   select(objectId: string | null): void;
   zones(marks: ZoneMarks | null): void;
+  /** Called once the room that answers a landing has been handed over: one that changed nothing puts
+   *  the piece or zone back. */
+  landed(): void;
   /** Pixels at the foot and the head something floats over; the room is fitted between them. */
   setInsets(bottom: number, top: number): void;
   /** The camera's own controls, beside the drag and the wheel. */
@@ -507,6 +510,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       grip: number | null;
       moved: boolean;
     } | null = null;
+    // Puts back what a landing left where it was let go; null once a changed room is shown instead.
+    let undoLanding: (() => void) | null = null;
     const ground = new Plane(new Vector3(0, 1, 0), 0);
     const onGround = new Vector3();
     const gripPoint = new Vector3();
@@ -541,7 +546,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       const changed = commit && z.moved && (!sameRect(z.rect, z.origin.rect) || Math.abs(z.centerZ - z.origin.centerZ) > 1e-6);
       // Landed, its whole box stays where it was let go until the room is rebuilt with it there.
       const landed = changed && handlers.changeZone(z.id, z.rect, z.handle !== null, z.centerZ);
-      if (!landed && room?.holdZone(z.id, null)) request();
+      const putBack = () => {
+        if (room?.holdZone(z.id, null)) request();
+      };
+      if (landed) undoLanding = putBack;
+      else putBack();
       return z.moved;
     };
     const follow = (c: NonNullable<typeof carry>) => {
@@ -896,13 +905,21 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       // landing refused, or Esc, puts it back.
       const raised = c.rise !== 0 ? { rise: c.rise, centreY: c.fromY + c.rise } : undefined;
       const landed = commit && c.moved && handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, c.lifted?.riders ?? [], raised);
-      // Still lifted where it was let go: the landed room must be built, not read as a slide of it.
-      if (landed && c.lifted) builtConfig = null;
-      if (c.lifted && !landed) {
+      const putBack = () => {
+        if (!c.lifted) return;
         c.lifted.restore();
         room?.select(selected);
         renderer.shadowMap.needsUpdate = shadows;
-      }
+      };
+      if (landed && c.lifted) {
+        // Still lifted where it was let go: the landed room must be built, not read as a slide of it.
+        const built = builtConfig;
+        builtConfig = null;
+        undoLanding = () => {
+          builtConfig = built;
+          putBack();
+        };
+      } else putBack();
       request();
       return c.moved;
     };
@@ -1027,6 +1044,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (closed) return;
       // Adopted across a face switch, or an applied preview's copy: rebuilding would cut its morph short.
       if (shownConfig && sameRoom(config, shownConfig) && lampFamilies === shownFamilies) return;
+      undoLanding = null;
       const sameFamilies = lampFamilies === shownFamilies;
       shownConfig = config;
       shownFamilies = lampFamilies;
@@ -1392,6 +1410,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         zoneMarks = marks;
         if (room?.markZones(marks)) request();
       },
+      landed() {
+        const undo = undoLanding;
+        undoLanding = null;
+        undo?.();
+        if (undo) request();
+      },
       show(config, lampFamilies, morphing) {
         try {
           show(config, lampFamilies, morphing);
@@ -1538,13 +1562,14 @@ export interface RoomView3DProps {
   topInset?: number;
   cameraCommand?: CameraCommand;
   mood?: RoomMood;
-  /** A piece carried to a new place on the floor: its centre there, in the scene frame. */
+  /** A piece carried to a new place on the floor: its centre there, in the scene frame. False puts it
+   *  back, and so does a `config` left as it was. */
   onMovePiece?: MovePiece;
   /** A click in the room: the object it landed on, or null for empty ground. */
   onPick?: (objectId: string | null) => void;
   /** A drawn zone clicked where nothing else was. */
   onPickZone?: ZoneEdit["pick"];
-  /** The zone that is the selection let go carried or resized; false puts it back. */
+  /** The zone that is the selection let go carried or resized; false or an unchanged `config` puts it back. */
   onChangeZone?: ZoneEdit["change"];
   onHover?: (objectId: string | null, clientX: number, clientY: number) => void;
   /** No view could be drawn — no WebGL context, or the scene failed to build. */
@@ -1578,6 +1603,8 @@ export default function RoomView3D({
   morphKey,
 }: RoomView3DProps) {
   const shownMorph = useRef(morphKey);
+  // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
+  const [landings, setLandings] = useState(0);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   const onFailRef = useRef(onFail);
@@ -1613,12 +1640,16 @@ export default function RoomView3D({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const landing = (taken: boolean) => {
+      if (taken) setLandings((n) => n + 1);
+      return taken;
+    };
     const mine: Handlers = {
       fail: (error) => onFailRef.current(error),
       pick: (objectId) => onPickRef.current?.(objectId),
-      move: (objectId, x, z, turn, riders, raised) => onMoveRef.current?.(objectId, x, z, turn, riders, raised) ?? false,
+      move: (objectId, x, z, turn, riders, raised) => landing(onMoveRef.current?.(objectId, x, z, turn, riders, raised) ?? false),
       pickZone: (zoneId) => onPickZoneRef.current?.(zoneId),
-      changeZone: (zoneId, rect, resized, centerZ) => onChangeZoneRef.current?.(zoneId, rect, resized, centerZ) ?? false,
+      changeZone: (zoneId, rect, resized, centerZ) => landing(onChangeZoneRef.current?.(zoneId, rect, resized, centerZ) ?? false),
       hover: (objectId, x, y) => onHoverRef.current?.(objectId, x, y),
       drawn: () => onDrawnRef.current?.(),
       snapping: () => snappingRef.current,
@@ -1661,6 +1692,13 @@ export default function RoomView3D({
     shownMorph.current = morphKey;
     viewRef.current?.show(config, lampFamilies, morphing);
   }, [config, lampFamilies, morphKey]);
+
+  // After `show`: the map may clamp a landing back to where the piece stood, or refuse it, and then no
+  // new room comes to draw it there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a landing is the trigger, not a value read.
+  useEffect(() => {
+    viewRef.current?.landed();
+  }, [landings]);
 
   useEffect(() => {
     viewRef.current?.setInsets(bottomInset, topInset);

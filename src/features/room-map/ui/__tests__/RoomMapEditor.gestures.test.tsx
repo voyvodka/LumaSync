@@ -593,3 +593,80 @@ describe("RoomMapEditor — the frame's knob at a wall", () => {
     expect(saved.y + saved.height / 2).toBeCloseTo(1, 3);
   });
 });
+
+// The map keeps less than was dragged, or nothing: what is drawn has to be the map again.
+describe("RoomMapEditor — a gesture let go that changes nothing", () => {
+  const { widthMeters, depthMeters } = DEFAULT_ROOM_MAP.dimensions;
+  const drawn = (el: HTMLElement) => ({ left: el.style.left, top: el.style.top, width: el.style.width, height: el.style.height, transform: el.style.transform });
+  const press = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 100, clientY: 100, pointerId: 1 });
+  };
+  const drag = (el: Element, dx: number, dy: number) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 2 });
+    fireEvent.pointerMove(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
+    fireEvent.pointerUp(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
+  };
+
+  it("draws a piece as wide as the room at its stored size after a pull past the wall", async () => {
+    stored({ furniture: [{ ...SOFA, x: 0, width: widthMeters }] });
+    await renderEditor();
+    const sofa = canvasSofa();
+    press(sofa);
+    await flush();
+    const before = drawn(sofa);
+    drag(screen.getByTestId("frame-handle-e"), 120, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(drawn(sofa)).toEqual(before);
+    expect(screen.getByTestId("selection-frame").style.width).toBe(before.width);
+  });
+
+  it("draws a TV as wide as the room at its stored size after a pull past the wall", async () => {
+    stored({ tvAnchor: { x: 0, y: 0, width: widthMeters, height: 0.1 } });
+    await renderEditor();
+    const tv = document.querySelector('[data-object-id="tv"]') as HTMLElement;
+    press(tv);
+    await flush();
+    const before = drawn(tv);
+    drag(screen.getByTestId("frame-handle-e"), 120, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(drawn(tv)).toEqual(before);
+  });
+
+  it("draws the screen's own strip behind it again after a drag off it", async () => {
+    const strip = { stripId: "s1", startX: 1, startY: 0.2, endX: 2.2, endY: 0.2, ledCount: 60 };
+    stored({ tvAnchor: { x: 1, y: 0.1, width: 1.2, height: 0.1, backlightStripId: "s1" }, usbStrips: [strip] });
+    await renderEditor();
+    const line = () => document.querySelector('[data-object-id="usb-s1"] line')!;
+    const points = () => document.querySelector('[data-object-id="usb-s1"] polyline')!.getAttribute("points");
+    // The first drop seats it; from there a drag has nothing left to change.
+    drag(line(), 0, 40);
+    await flush();
+    const seated = points();
+    const saves = roomMapSaves().length;
+    drag(line(), 0, 80);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(saves);
+    expect(points()).toBe(seated);
+  });
+
+  it("puts a light back where it was when the zone it is dropped in has no room for it", async () => {
+    const area = "area-b";
+    const zone = { id: "z", name: "Full", entertainmentAreaId: area, centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.5, scaleY: (0.5 * widthMeters) / depthMeters, scaleZ: 1, channelIndices: Array.from({ length: 10 }, (_, i) => i) };
+    const loose = { channelIndex: 10, x: -0.95, y: 0, z: 0, entertainmentAreaId: area, label: "Loose" };
+    stored({ furniture: [SOFA], zones: [zone], hueChannels: [loose] }, { lastHueAreaId: area, roomMapShowHueZones: true });
+    await renderEditor();
+    await flush();
+    const dot = screen.getByRole("button", { name: "Loose" });
+    const wrapper = dot.parentElement!;
+    const before = drawn(wrapper);
+    // From a fortieth of the width in to its middle, at 80 px a metre.
+    drag(dot, 0.475 * widthMeters * 80, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    expect(screen.getAllByText("roomMap:hueZones.rejected.limitReached").length).toBeGreaterThan(0);
+    expect(drawn(wrapper)).toEqual(before);
+  });
+});

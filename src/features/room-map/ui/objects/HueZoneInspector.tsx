@@ -66,6 +66,7 @@ export function HueZoneInspector({
   };
   // A drag across a field rebuilt the 3D room each step; it is shown held instead and saved once on release.
   const drag = useHeldEdit<HueZone>({
+    stored: zone,
     preview: (next) => onPreview?.(next) ?? false,
     // Within float noise: a base turned back into a centre is rarely the same bits.
     same: (held) => SHAPE.every((key) => Math.abs(held[key] - zone[key]) < 1e-9),
