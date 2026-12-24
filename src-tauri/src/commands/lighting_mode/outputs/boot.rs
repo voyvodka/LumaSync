@@ -271,6 +271,12 @@ pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan)
         }
         Parked::Waiting(generation) => {
             health::note_boot_resume_pending(app, true);
+            // Answered or taken back in between: that end has already said so, and nothing would stop
+            // the hidden probing again.
+            if !state.outputs.boot_hue_parked() {
+                health::note_boot_resume_pending(app, false);
+                return;
+            }
             let window = state.outputs.boot_hue_park_window();
             let app = app.clone();
             tauri::async_runtime::spawn(async move {

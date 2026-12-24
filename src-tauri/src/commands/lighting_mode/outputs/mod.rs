@@ -50,6 +50,8 @@ mod boot;
 mod bridge_wait;
 mod gone_output;
 mod lease;
+#[cfg(test)]
+mod park_tests;
 mod transaction;
 mod wled_off;
 
@@ -356,7 +358,7 @@ impl BootRetryPlan {
 
 /// What parking a launch restore's Hue plan came to.
 enum Parked {
-    /// This launch already resumed once.
+    /// This launch already resumed once, or the bridge's answer took the plan as it was parked.
     Spent,
     /// The monitor already has the bridge answering.
     FireNow(BootRetryPlan),
@@ -821,14 +823,18 @@ impl OutputsState {
         if self.boot_hue_park_spent.load(Ordering::SeqCst) {
             return Parked::Spent;
         }
-        // The monitor already has the bridge answering: an edge will not come.
+        let generation = self.boot_hue_park_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        locked(&self.boot_hue_parked).replace(plan);
+        // The monitor already has the bridge answering: an edge will not come. Asked after the plan is
+        // there: an answer is noted first and takes the plan after, so one of the two sees the other.
         if self.hue_reachable.load(Ordering::SeqCst) {
+            let Some(plan) = locked(&self.boot_hue_parked).take() else {
+                return Parked::Spent;
+            };
             self.boot_hue_park_spent.store(true, Ordering::SeqCst);
             return Parked::FireNow(plan);
         }
         info!("[outputs] boot Hue resume parked until the bridge answers: {plan:?}");
-        let generation = self.boot_hue_park_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        locked(&self.boot_hue_parked).replace(plan);
         Parked::Waiting(generation)
     }
 
