@@ -1,5 +1,7 @@
 //! The picture of a frame Windows hands over, reduced.
 
+use std::time::Duration;
+
 use windows_capture::frame::Frame;
 
 use super::reduce::frame_from_rgba;
@@ -9,14 +11,20 @@ use super::CapturedFrame;
 /// Takes the frames of one capture, on its thread, and publishes the small ones.
 pub(super) struct FrameReducer {
     frames: SessionWriter,
+    /// The gap asked for between two frames. Windows before 11 24H2 cannot keep it and brings one at
+    /// every refresh.
+    // Every frame is read back as it comes, so far.
+    #[allow(dead_code)]
+    interval: Duration,
     /// `frame_from_rgba`'s `logged`.
     logged_downscale: Option<(u32, u32)>,
 }
 
 impl FrameReducer {
-    pub(super) fn new(frames: SessionWriter) -> Self {
+    pub(super) fn new(frames: SessionWriter, interval: Duration) -> Self {
         Self {
             frames,
+            interval,
             logged_downscale: None,
         }
     }

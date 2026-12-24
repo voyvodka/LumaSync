@@ -1,5 +1,7 @@
 //! Opens a Windows Graphics Capture session on a display.
 
+use std::time::Duration;
+
 use windows_capture::capture::{
     CaptureControl, GraphicsCaptureApiError, GraphicsCaptureApiHandler,
 };
@@ -109,7 +111,7 @@ fn start_session(
             },
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
-            frames.clone(),
+            (frames.clone(), order.interval),
         ))
         .inspect_err(|error| {
             log::warn!("[ambilight-capture/windows] start with {settings:?} refused: {error}");
@@ -216,13 +218,14 @@ struct WindowsLiveCaptureHandler {
 }
 
 impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-    type Flags = SessionWriter;
+    type Flags = (SessionWriter, Duration);
     type Error = &'static str;
 
     fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
+        let (frames, interval) = ctx.flags;
         Ok(Self {
-            reducer: FrameReducer::new(ctx.flags.clone()),
-            frames: ctx.flags,
+            reducer: FrameReducer::new(frames.clone(), interval),
+            frames,
         })
     }
 
@@ -311,7 +314,7 @@ mod tests {
         let frames = latest_frame.begin_session();
         frames.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
         let mut handler = WindowsLiveCaptureHandler {
-            reducer: FrameReducer::new(frames.clone()),
+            reducer: FrameReducer::new(frames.clone(), Duration::from_millis(33)),
             frames,
         };
 
