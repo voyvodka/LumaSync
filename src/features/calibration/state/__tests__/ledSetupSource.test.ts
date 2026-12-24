@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DisplayInfo } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
@@ -81,6 +81,29 @@ describe("ledSetupSource", () => {
       expect(await read([MAIN, SECOND, at(twin)], "\\\\.\\DISPLAY2:2560:0")).toBe("\\\\.\\DISPLAY2:2560:0");
       expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY3:0:0")).toBe("\\\\.\\DISPLAY3:0:0");
       expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    // macOS names a display after its model, so the missing one's twin carries the same name.
+    describe("on macOS", () => {
+      const NAME = "Monitor #41042";
+      const display = (x: number, scaleFactor: number): DisplayInfo =>
+        ({ ...DISPLAY, id: `${NAME}:${x / scaleFactor}:0`, label: NAME, x, scaleFactor, isPrimary: false });
+      const TWIN_A = display(3024, 2);
+      const TWIN_B = display(7296, 2);
+      beforeEach(() => {
+        vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
+      });
+      afterEach(() => vi.restoreAllMocks());
+
+      it("does not become its twin while it is unplugged", async () => {
+        expect(await read([MAIN, TWIN_A], TWIN_B.id)).toBe(TWIN_B.id);
+        expect(saveMock).not.toHaveBeenCalled();
+      });
+
+      it("is found by the physical position 1.5.4 saved, beside its twin too", async () => {
+        expect(await read([MAIN, TWIN_A, TWIN_B], `${NAME}:7296:0`)).toBe(TWIN_B.id);
+        expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: TWIN_B.id });
+      });
     });
 
     it("writes nothing when the saved id is there", async () => {

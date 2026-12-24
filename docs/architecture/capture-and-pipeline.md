@@ -250,10 +250,13 @@ sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scal
 `SCDisplay.frame()` reports points, so `list_displays` divides it back (`logical_origin`,
 `displays.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
 silently got the primary. Keying on `CGDirectDisplayID` instead would survive a rearrangement, but
-changes the contract shape. A saved id that no display has any more is re-saved as the new id of
-the only display with its name when the displays are next read for LED Setup or a strip's page
-(`currentDisplayId`, `ledSetupSource.ts`); 1.5.4 stored physical pixels, so its id for a second
-display on a scaled screen always comes this way. All three then go through
+changes the contract shape. 1.5.4 stored physical pixels, so its id for a second display on a scaled
+screen matches none; the display standing at that physical position is it, and its new id is saved when
+the displays are next read for LED Setup or a strip's page (`currentDisplayId`, `ledSetupSource.ts`).
+On Windows and Linux the only display with the saved name is followed the same way, since capture goes
+by the name there too. Not on macOS: `tao` names a display after its model there, so while one of two
+equal monitors is unplugged its twin has the only match, and saving that would keep the twin captured
+after the other came back. All three then go through
 `select_display_index`: the exact id, else the primary, else the first display. The fallback is
 what stops a replug failing the start. It is also silent, with no log line and no status code, so
 a user can end up capturing the wrong monitor with nothing saying so. Keep the fallback, and

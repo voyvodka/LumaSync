@@ -2,6 +2,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import type { LedChipType } from "@/shared/contracts/device";
 import type { DisplayInfo } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { detectOsName } from "@/shared/lib/issueReport";
 import { listDisplays } from "../calibrationApi";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
 
@@ -40,16 +41,20 @@ export function editedStripFacts(source: LedSetupSource, stripId?: string): Edit
 const nameIn = (displayId: string) => displayId.replace(/:[^:]*:[^:]*$/, "");
 
 /**
- * The saved display's id as it is now. The id holds where the display stood, so one that was moved, or
- * saved by 1.5.4 on a scaled screen, matches nothing: this page then opened on the first display while
- * Windows and Linux still captured the right one, by name. The only display with that name is it, and
- * its new id is saved, since macOS captures by the position.
+ * The saved display's id as it is now, saved again when it changed. 1.5.4 put the physical position in
+ * the id, so on a scaled screen it matched nothing: macOS captured the main screen, and this page
+ * opened on the first one. Windows and Linux capture by the name, so there the only display with it is
+ * the saved one wherever it was moved to. macOS names a display after its model, so there a missing
+ * one's twin would take its place for good.
  */
 function currentDisplayId(saved: string | undefined, displays: readonly DisplayInfo[]): string | null {
   if (!saved || displays.some((display) => display.id === saved)) return saved ?? null;
-  const named = displays.filter((display) => nameIn(display.id) === nameIn(saved));
-  if (named.length !== 1) return saved;
-  const { id } = named[0]!;
+  let same = displays.filter((display) => `${display.label}:${display.x}:${display.y}` === saved);
+  if (same.length === 0 && detectOsName() !== "macOS") {
+    same = displays.filter((display) => nameIn(display.id) === nameIn(saved));
+  }
+  if (same.length !== 1) return saved;
+  const { id } = same[0]!;
   console.info("[LumaSync] the saved display has a new id; keeping it chosen");
   void shellStore.save({ selectedDisplayId: id }).catch((error: unknown) => {
     console.error("[LumaSync] could not save the display's new id:", error);
