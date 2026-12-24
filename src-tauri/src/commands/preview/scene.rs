@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
     answer, emit_session, not_open, refusal, PreviewSession, PreviewSessionResult,
-    PreviewSessionState, SceneSet,
+    PreviewSessionState, SceneSet, PREVIEW_DISPLAY_NOT_FOUND,
 };
 use super::windows::{
     build_scene, next_scene_label, raise_over_scene, reuse_on_display, scene_window_number,
@@ -42,7 +42,6 @@ const PREVIEW_SCENE_NO_OUTPUT: &str = "PREVIEW_SCENE_NO_OUTPUT";
 const PREVIEW_SCENE_CAPTURE_DENIED: &str = "PREVIEW_SCENE_CAPTURE_DENIED";
 const PREVIEW_SCENE_START_FAILED: &str = "PREVIEW_SCENE_START_FAILED";
 const PREVIEW_SCENE_TEST_PATTERN_ACTIVE: &str = "PREVIEW_SCENE_TEST_PATTERN_ACTIVE";
-const PREVIEW_DISPLAY_NOT_FOUND: &str = "PREVIEW_DISPLAY_NOT_FOUND";
 const PREVIEW_RESTORE_FAILED: &str = "PREVIEW_RESTORE_FAILED";
 
 /// `SceneKind` in `src/shared/contracts/preview.ts`.

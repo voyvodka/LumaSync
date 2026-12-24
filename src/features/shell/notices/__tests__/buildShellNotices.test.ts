@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
+import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
+import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
 import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 
-import { buildShellNotices, type ShellNoticeInput } from "../buildShellNotices";
+import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
 import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS } from "../noticeModel";
 import { keyT, makeHandlers, QUIET_INPUT } from "./noticeFixtures";
 
@@ -33,7 +35,7 @@ describe("buildShellNotices", () => {
     const everything: Partial<ShellNoticeInput> = {
       availability: "checking",
       calibrationRequired: true,
-      captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "" },
+      captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "", recovery: null },
       stopFailedTargets: ["hue"],
       previewOpenFailure: "PREVIEW_OPEN_FAILED",
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
@@ -80,7 +82,6 @@ describe("buildShellNotices", () => {
     });
 
     it.each([
-      CAPTURE_FAILURE_BUCKET.TRANSIENT,
       CAPTURE_FAILURE_BUCKET.UNSUPPORTED,
       CAPTURE_FAILURE_BUCKET.INTERNAL,
     ])("reports a %s start failure as a dismissible event with no deep link", (bucket) => {
@@ -119,6 +120,18 @@ describe("buildShellNotices", () => {
       expect(byId({ startFailure: { bucket, reason: "X" } }, SHELL_NOTICE_IDS.START_FAILED).message).toBe(key);
     });
 
+    it.each([
+      "LED_OUTPUT_PORT_OPEN_FAILED: Access is denied.",
+      "LED_OUTPUT_WRITE_FAILED: Broken pipe",
+      "LED_OUTPUT_FLUSH_FAILED",
+    ])("does not call a strip that is there and failed unconnected: %s", (reason) => {
+      const notice = byId(
+        { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason } },
+        SHELL_NOTICE_IDS.START_FAILED,
+      );
+      expect(notice.message).toBe("shell:notices.messages.startFailed.outputUnresponsive");
+    });
+
     it("sends a vanished display to LED setup, where the copy says to pick another", () => {
       const handlers = makeHandlers();
       byId(
@@ -127,11 +140,23 @@ describe("buildShellNotices", () => {
         handlers,
       ).action?.onClick();
       byId(
-        { captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "" } },
+        { captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "", recovery: null } },
         SHELL_NOTICE_IDS.CAPTURE_STALLED,
         handlers,
       ).action?.onClick();
       expect(handlers.openLedSetup).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends a capture Windows refused to the system's page about it", () => {
+      const handlers = makeHandlers();
+      const notice = byId(
+        { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.REFUSED, reason: "AMBILIGHT_CAPTURE_ACCESS_REFUSED" } },
+        SHELL_NOTICE_IDS.START_FAILED,
+        handlers,
+      );
+      expect(notice.action?.label).toBe("shell:notices.actions.systemSettings");
+      notice.action?.onClick();
+      expect(handlers.openCaptureSettings).toHaveBeenCalledOnce();
     });
 
     it("sends a missing output port to the USB devices", () => {
@@ -146,11 +171,61 @@ describe("buildShellNotices", () => {
 
     it("uses the reasonless stall copy when the stall carries no reason", () => {
       const notice = byId(
-        { captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.INTERNAL, reason: "" } },
+        { captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.INTERNAL, reason: "", recovery: null } },
         SHELL_NOTICE_IDS.CAPTURE_STALLED,
       );
       expect(notice.message).toBe("shell:notices.messages.captureStalled.genericNoReason");
       expect(notice.kind).toBe("condition");
+    });
+
+    it("offers another try where the capture was only not ready", () => {
+      const handlers = makeHandlers();
+      const notice = byId(
+        { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.TRANSIENT, reason: "X" } },
+        SHELL_NOTICE_IDS.START_FAILED,
+        handlers,
+      );
+      expect(notice.action?.label).toBe("shell:notices.actions.tryAgain");
+      notice.action?.onClick();
+      expect(handlers.turnOnAmbilight).toHaveBeenCalledOnce();
+    });
+
+    const { INTERNAL, DISPLAY, REFUSED, STOPPED_BY_USER, PERMISSION: DENIED } = CAPTURE_FAILURE_BUCKET;
+    const { RETRYING, KEEPS_STOPPING, NEEDS_USER } = CAPTURE_RECOVERY;
+    const STALLED = "shell:notices.messages.captureStalled";
+    it.each([
+      [INTERNAL, RETRYING, `${STALLED}.retrying`, NOTICE_SEVERITY.WARNING, false],
+      [DISPLAY, RETRYING, `${STALLED}.retrying`, NOTICE_SEVERITY.WARNING, false],
+      [INTERNAL, KEEPS_STOPPING, `${STALLED}.keepsStopping`, NOTICE_SEVERITY.WARNING, false],
+      [INTERNAL, NEEDS_USER, `${STALLED}.gaveUp`, NOTICE_SEVERITY.ERROR, false],
+      [STOPPED_BY_USER, NEEDS_USER, `${STALLED}.stoppedByUser`, NOTICE_SEVERITY.ERROR, false],
+      [REFUSED, NEEDS_USER, `${STALLED}.refused`, NOTICE_SEVERITY.ERROR, true],
+      [DENIED, NEEDS_USER, "shell:notices.messages.capturePermission", NOTICE_SEVERITY.ERROR, true],
+    ])("says what is done about a %s stop that is %s, and always offers a restart", (bucket, recovery, key, severity, settings) => {
+      const handlers = makeHandlers();
+      const notice = byId({ captureStalled: { bucket, reason: "X", recovery } }, SHELL_NOTICE_IDS.CAPTURE_STALLED, handlers);
+      expect(notice.message).toBe(key);
+      expect(notice.severity).toBe(severity);
+      const restart = settings ? notice.secondaryAction : notice.action;
+      expect(restart?.label).toBe("shell:notices.actions.restart");
+      restart?.onClick();
+      expect(handlers.restartLighting).toHaveBeenCalledOnce();
+      if (!settings) return;
+      notice.action?.onClick();
+      expect(handlers.openCaptureSettings).toHaveBeenCalledOnce();
+    });
+
+    it("restarts a worker that stopped", () => {
+      const handlers = makeHandlers();
+      byId({ workerStopped: true }, SHELL_NOTICE_IDS.WORKER_STOPPED, handlers).action?.onClick();
+      expect(handlers.restartLighting).toHaveBeenCalledOnce();
+    });
+
+    it("says once that a protected picture reads as black, and lets it be closed", () => {
+      const notice = byId({ pictureBlack: true }, SHELL_NOTICE_IDS.PICTURE_BLACK);
+      expect(notice.severity).toBe(NOTICE_SEVERITY.INFO);
+      expect(notice.kind).toBe("event");
+      expect(notice.dismissible).toBe(true);
     });
 
     it("suppresses the stall notice while a start failure is up", () => {
@@ -158,9 +233,55 @@ describe("buildShellNotices", () => {
       // describing a worker that never ran.
       const ids = build({
         startFailure: { bucket: CAPTURE_FAILURE_BUCKET.TRANSIENT, reason: "X" },
-        captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "Y" },
+        captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "Y", recovery: null },
       }).map((n) => n.id);
       expect(ids).toEqual([SHELL_NOTICE_IDS.START_FAILED]);
+    });
+  });
+
+  describe("the display that is not there", () => {
+    const missing = (over: Partial<MissingDisplay> = {}): MissingDisplay => ({
+      state: CAPTURE_DISPLAY_STATE.MISSING,
+      name: "TV",
+      standIn: "MSI",
+      only: null,
+      ...over,
+    });
+    const COPY = "shell:notices.messages.captureDisplay";
+
+    it("says nothing while it may be back in a moment, nor that its capture stopped", () => {
+      const stopped = { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "X", recovery: CAPTURE_RECOVERY.RETRYING };
+      expect(build({ missingDisplay: missing({ state: CAPTURE_DISPLAY_STATE.WAITING }), captureStalled: stopped })).toEqual([]);
+    });
+
+    it("still says why another capture stopped", () => {
+      const refused = { bucket: CAPTURE_FAILURE_BUCKET.REFUSED, reason: "X", recovery: CAPTURE_RECOVERY.NEEDS_USER };
+      const ids = build({ missingDisplay: missing(), captureStalled: refused }).map((n) => n.id);
+      expect(ids).toEqual([SHELL_NOTICE_IDS.CAPTURE_STALLED, SHELL_NOTICE_IDS.CAPTURE_DISPLAY]);
+    });
+
+    it.each([
+      [missing(), `${COPY}.standsIn[name=TV,display=MSI]`, false],
+      [missing({ standIn: null }), `${COPY}.waits[name=TV]`, false],
+      [missing({ name: null, standIn: null }), `${COPY}.waits[name=${COPY}.unnamed]`, false],
+      [missing({ state: CAPTURE_DISPLAY_STATE.UNSURE }), `${COPY}.unsure`, false],
+      [missing({ state: CAPTURE_DISPLAY_STATE.EARLIER_MISSING, name: null }), `${COPY}.earlier[display=MSI]`, true],
+    ])("says where the light comes from meanwhile (%#)", (missingDisplay, message, dismissible) => {
+      const notice = byId({ missingDisplay }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY);
+      expect(notice.message).toBe(message);
+      expect(notice.dismissible).toBe(dismissible);
+    });
+
+    it("takes the only connected one in place, and leaves a choice of several to LED Setup", () => {
+      const handlers = makeHandlers();
+      const one = missing({ only: { id: "msi", name: "MSI" } });
+      const use = byId({ missingDisplay: one }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers).action;
+      expect(use?.label).toBe("shell:notices.actions.useScreen[display=MSI]");
+      use?.onClick();
+      expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
+
+      byId({ missingDisplay: missing() }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers).action?.onClick();
+      expect(handlers.openLedSetup).toHaveBeenCalledOnce();
     });
   });
 

@@ -461,7 +461,9 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
                 AmbilightLiveSettings::new(0.8, false, 0.35, 1.0),
                 (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
                     effect: None,
-                    display_id: None,
+                    target: Arc::clone(&owner.capture_target),
+                    started_by: Default::default(),
+                    watch: Default::default(),
                     led_calibration: None,
                     test_pattern: None,
                     pattern_phase: None,
@@ -650,7 +652,9 @@ fn default_runtime_owner_uses_live_source_factory_contract() {
     let owner = LightingRuntimeOwner::default();
 
     let error = match (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
-        display_id: None,
+        target: Arc::clone(&owner.capture_target),
+        started_by: Default::default(),
+        watch: Default::default(),
         led_calibration: None,
         test_pattern: None,
     }) {
@@ -1122,7 +1126,10 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
 
     assert!(changed(&|m| m.kind = LightingModeKind::Effect));
     assert!(changed(&|m| m.targets = Some(vec!["hue".into()])));
-    assert!(changed(&|m| m.display_id = Some("2".into())));
+    assert!(
+        !changed(&|m| m.display_id = Some("2".into())),
+        "the capture under the worker moves by itself"
+    );
     assert!(changed(
         &|m| m.led_calibration = Some(ambilight_calibration_with_total_leds(30))
     ));

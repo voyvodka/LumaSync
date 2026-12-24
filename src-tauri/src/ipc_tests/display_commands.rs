@@ -2,13 +2,14 @@
 //! What a choice does to a running mode is in `lighting_mode/callers_tests.rs`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::test::MockRuntime;
 use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use super::{assert_camel_case_keys, invoke, main_webview, mock_app};
-use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
+use crate::commands::displays::{DisplayInfoPayload, DisplayState, TestDisplays};
 use crate::commands::shell_state::{persisted, PersistedShellState, ShellStateStore};
 use crate::events::DISPLAYS_CHANGED_EVENT;
 
@@ -86,6 +87,10 @@ fn the_list_comes_with_the_display_the_light_comes_from() {
 
     seed(&app, json!({ "selectedDisplayId": "gone" }));
     let gone = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    assert_eq!(gone["capture"]["state"], json!("waiting"));
+    assert_eq!(gone["capture"]["displayId"], json!(null));
+    app.state::<DisplayState>().wait_for_missing(Duration::ZERO);
+    let gone = invoke(&main, "get_displays", json!({})).expect("the list resolves");
     assert_eq!(gone["capture"]["state"], json!("earlierMissing"));
     assert_eq!(gone["capture"]["displayId"], json!("a"));
 }
@@ -157,6 +162,9 @@ fn a_choice_is_saved_and_told_to_the_main_window_alone() {
         json!({ "state": "chosen", "displayId": "b", "name": "Monitor b", "width": 1920, "height": 1080 })
     );
     assert_eq!(saved(&app).selected_display_id().as_deref(), Some("b"));
+    let record = saved(&app).capture_display().expect("the record of it");
+    assert_eq!(record.key.as_deref(), Some("b"));
+    assert_eq!(record.name.as_deref(), Some("Monitor b"));
     assert_eq!(*in_main.lock().unwrap(), vec![chosen["snapshot"].clone()]);
     assert!(in_popup.lock().unwrap().is_empty());
 

@@ -4,10 +4,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::slot::SessionWriter;
-use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
+use super::supervised::{
+    CaptureSession, OpenCapture, OpenOrder, OpenedCapture, RecoveryTime, StartedBy,
+};
 use super::target::{CaptureTarget, NativeDisplay};
 use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
 
@@ -20,7 +22,20 @@ enum Shows {
 #[derive(Default)]
 struct Script {
     asked: Vec<(CaptureTarget, Duration)>,
+    /// Beside `asked`: who each open was for.
+    asked_by: Vec<StartedBy>,
     refusal: Option<&'static str>,
+    /// The next opens panic.
+    broken: bool,
+    /// Opened captures bring no first frame.
+    silent: bool,
+    /// The system does not let the app capture.
+    without_consent: bool,
+    can_ask: bool,
+    /// What the open capture answers when it is asked whether it is over.
+    ended: Option<&'static str>,
+    display_size: Option<(u32, u32)>,
+    time: Option<Arc<ManualTime>>,
     unplugged: Vec<NativeDisplay>,
     held: Option<Door>,
     newest: Option<SessionWriter>,
@@ -39,9 +54,53 @@ pub(crate) struct HeldOpens {
     pub(crate) go_on: Sender<()>,
 }
 
+/// The recovery's clock, moved by the test alone.
+pub(crate) struct ManualTime {
+    begin: Instant,
+    passed: Mutex<Duration>,
+    looks: AtomicUsize,
+}
+
+impl ManualTime {
+    pub(crate) fn advance(&self, by: Duration) {
+        *self.passed.lock().unwrap_or_else(|err| err.into_inner()) += by;
+    }
+
+    /// How often somebody was about to sleep on it.
+    pub(crate) fn looks(&self) -> usize {
+        self.looks.load(Ordering::SeqCst)
+    }
+}
+
+impl RecoveryTime for ManualTime {
+    fn now(&self) -> Instant {
+        self.begin + *self.passed.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// It looks again at once: the test may have moved the clock.
+    fn nap(&self, left: Duration) -> Duration {
+        self.looks.fetch_add(1, Ordering::SeqCst);
+        left.min(Duration::from_millis(1))
+    }
+}
+
+/// The real clock, for a test that does not script it: a busy machine makes no slow open of one that
+/// answers.
+struct Unhurried;
+
+impl RecoveryTime for Unhurried {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn start_waits(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+}
+
 pub(crate) struct ScriptedCapture {
     shows: Shows,
-    script: Mutex<Script>,
+    script: Arc<Mutex<Script>>,
     running: Arc<AtomicUsize>,
 }
 
@@ -49,7 +108,7 @@ impl ScriptedCapture {
     fn showing(shows: Shows) -> Arc<Self> {
         Arc::new(Self {
             shows,
-            script: Mutex::default(),
+            script: Arc::default(),
             running: Arc::default(),
         })
     }
@@ -66,6 +125,48 @@ impl ScriptedCapture {
 
     fn lock(&self) -> MutexGuard<'_, Script> {
         self.script.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// The recovery runs on the clock this hands out. Before the first capture is opened.
+    pub(crate) fn on_manual_time(&self) -> Arc<ManualTime> {
+        let time = Arc::new(ManualTime {
+            begin: Instant::now(),
+            passed: Mutex::default(),
+            looks: AtomicUsize::default(),
+        });
+        self.lock().time = Some(Arc::clone(&time));
+        time
+    }
+
+    pub(crate) fn asked_by(&self) -> Vec<StartedBy> {
+        self.lock().asked_by.clone()
+    }
+
+    /// Captures opened from here on open and bring nothing.
+    pub(crate) fn stay_silent(&self, silent: bool) {
+        self.lock().silent = silent;
+    }
+
+    pub(crate) fn panic_at_the_next_opens(&self, broken: bool) {
+        self.lock().broken = broken;
+    }
+
+    pub(crate) fn give_consent(&self, given: bool) {
+        self.lock().without_consent = !given;
+    }
+
+    /// As on macOS, where any open can raise the system's question.
+    pub(crate) fn ask_at_opens(&self) {
+        self.lock().can_ask = true;
+    }
+
+    /// The open capture ends without telling anybody.
+    pub(crate) fn end_without_a_word(&self, reason: Option<&'static str>) {
+        self.lock().ended = reason;
+    }
+
+    pub(crate) fn resize_display(&self, size: (u32, u32)) {
+        self.lock().display_size = Some(size);
     }
 
     /// Every open from here on fails with `reason`, until it is asked for `None`.
@@ -108,9 +209,23 @@ impl ScriptedCapture {
     }
 }
 
-struct ScriptedSession(Arc<AtomicUsize>);
+struct ScriptedSession(Arc<AtomicUsize>, Arc<Mutex<Script>>);
 
-impl CaptureSession for ScriptedSession {}
+impl ScriptedSession {
+    fn script(&self) -> MutexGuard<'_, Script> {
+        self.1.lock().unwrap_or_else(|err| err.into_inner())
+    }
+}
+
+impl CaptureSession for ScriptedSession {
+    fn ended(&mut self) -> Option<AmbilightCaptureError> {
+        self.script().ended.map(AmbilightCaptureError::InvalidFrame)
+    }
+
+    fn display_size(&self) -> Option<(u32, u32)> {
+        self.script().display_size
+    }
+}
 
 impl Drop for ScriptedSession {
     fn drop(&mut self) {
@@ -127,6 +242,7 @@ impl OpenCapture for ScriptedCapture {
         let held = {
             let mut script = self.lock();
             script.asked.push((order.target.clone(), order.interval));
+            script.asked_by.push(order.started_by);
             script.held.clone()
         };
         if let Some(door) = held {
@@ -138,6 +254,7 @@ impl OpenCapture for ScriptedCapture {
                 .recv();
         }
 
+        assert!(!self.lock().broken, "this platform is broken");
         let mut script = self.lock();
         if let Some(reason) = script.refusal {
             return Err(AmbilightCaptureError::InvalidFrame(reason));
@@ -156,12 +273,38 @@ impl OpenCapture for ScriptedCapture {
         }
         Ok(match &self.shows {
             Shows::Pushed(first) => {
-                frames.publish(first());
-                script.newest = Some(frames);
+                // Counted before anyone can see its first frame.
                 self.running.fetch_add(1, Ordering::SeqCst);
-                OpenedCapture::Pushed(Box::new(ScriptedSession(Arc::clone(&self.running))))
+                if !script.silent {
+                    frames.publish(first());
+                }
+                script.ended = None;
+                script.newest = Some(frames);
+                OpenedCapture::Pushed(Box::new(ScriptedSession(
+                    Arc::clone(&self.running),
+                    Arc::clone(&self.script),
+                )))
             }
             Shows::Pulled(source) => OpenedCapture::Pulled(source()),
         })
+    }
+
+    fn is_pulled(&self) -> bool {
+        matches!(self.shows, Shows::Pulled(_))
+    }
+
+    fn has_consent(&self) -> bool {
+        !self.lock().without_consent
+    }
+
+    fn can_ask(&self) -> bool {
+        self.lock().can_ask
+    }
+
+    fn time(&self) -> Arc<dyn RecoveryTime> {
+        match &self.lock().time {
+            Some(time) => Arc::clone(time) as Arc<dyn RecoveryTime>,
+            None => Arc::new(Unhurried),
+        }
     }
 }

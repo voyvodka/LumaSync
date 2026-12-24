@@ -26,6 +26,8 @@ export const QUIET_INPUT: ShellNoticeInput = {
   calibrationRequired: false,
   startFailure: null,
   captureStalled: null,
+  missingDisplay: null,
+  pictureBlack: false,
   outputFailing: null,
   workerStopped: false,
   wledLengthMismatch: null,
@@ -54,6 +56,8 @@ export const QUIET_INPUT: ShellNoticeInput = {
 export function makeHandlers(): { [K in keyof Required<ShellNoticeHandlers>]: Mock } {
   return {
     openCaptureSettings: vi.fn(),
+    restartLighting: vi.fn<ShellNoticeHandlers["restartLighting"]>(),
+    useDisplay: vi.fn<ShellNoticeHandlers["useDisplay"]>(),
     openDevices: vi.fn(),
     openLedSetup: vi.fn(),
     openLights: vi.fn(),

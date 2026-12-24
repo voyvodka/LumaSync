@@ -27,12 +27,16 @@ use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
+use crate::commands::ambilight_capture::supervised::StartedBy;
+use crate::commands::displays::aim_capture;
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::apply_color_correction_rgb;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
-use crate::commands::runtime_telemetry::{RuntimeTelemetryState, SharedRuntimeTelemetry};
+use crate::commands::runtime_telemetry::{
+    watch_capture, RuntimeTelemetryState, SharedRuntimeTelemetry,
+};
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
@@ -119,7 +123,8 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
     let LightingModeConfig {
         kind,
         targets,
-        display_id,
+        // The capture under the worker moves to another display by itself.
+        display_id: _,
         // Each is read only when the encoder is built, so retuning atomics ignores them.
         led_calibration,
         firmware_profile,
@@ -147,7 +152,6 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
     (
         kind,
         targets,
-        display_id,
         led_calibration,
         firmware_profile,
         chip_type,
@@ -171,7 +175,10 @@ fn worker_started(kind: LightingModeKind) -> CommandStatus {
     }
 }
 
-fn worker_start_failed(kind: LightingModeKind, details: Option<String>) -> CommandStatus {
+pub(super) fn worker_start_failed(
+    kind: LightingModeKind,
+    details: Option<String>,
+) -> CommandStatus {
     match kind {
         LightingModeKind::Effect => command_status(
             "EFFECT_MODE_START_FAILED",
@@ -231,9 +238,11 @@ pub(super) struct ApplyRequest {
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
     /// settings.
     pub(super) waive_hue_gate: bool,
-    /// The user chose the running mode or its display again: a worker that is dead starts afresh,
-    /// where every other apply keeps it. Nothing restarts one by itself.
+    /// The user chose the running mode or its display again: a capture that stopped is asked for at
+    /// once and a worker that panicked starts afresh, where every other apply keeps it as it is.
     pub(super) restart_dead_worker: bool,
+    /// Who wants the capture this apply may open, which decides what a failure of it does.
+    pub(super) started_by: StartedBy,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
     pub(super) preview_scene: bool,
@@ -255,6 +264,7 @@ impl ApplyRequest {
             hue_output: None,
             waive_hue_gate: false,
             restart_dead_worker: false,
+            started_by: StartedBy::Press,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,
@@ -323,6 +333,7 @@ fn apply_mode_change_inner(
         hue_output,
         waive_hue_gate,
         restart_dead_worker,
+        started_by,
         test_pattern,
         preview_scene,
         latency_sink,
@@ -718,7 +729,9 @@ fn apply_mode_change_inner(
             let capture_interval = capture_interval_for(&strip_rates);
             let frame_source = {
                 let req = AmbilightCaptureRequest {
-                    display_id: normalized_next.display_id.clone(),
+                    target: Arc::clone(&owner.capture_target),
+                    started_by,
+                    watch: Arc::clone(&owner.capture_watch),
                     led_calibration: normalized_next.led_calibration.clone(),
                     test_pattern: test_pattern.clone(),
                     pattern_phase: Some(Arc::clone(&owner.preview.pattern_phase)),
@@ -767,6 +780,11 @@ fn apply_mode_change_inner(
                 None
             };
 
+            // An effect and a test draw their picture, so there is no capture to tell of.
+            watch_capture(
+                &telemetry,
+                (effect.is_none() && !is_test).then(|| Arc::clone(&owner.capture_watch)),
+            );
             let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
@@ -890,7 +908,15 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     let hue_output = app
         .state::<crate::commands::hue::state_store::HueRuntimeStateStore>()
         .output_live();
-    let result = apply_config_blocking(app, payload, hue_output, false, false, &[])?;
+    let result = apply_config_blocking(
+        app,
+        payload,
+        hue_output,
+        false,
+        false,
+        StartedBy::Press,
+        &[],
+    )?;
     snapshot::publish_running(app, &result.mode);
     Ok(result)
 }
@@ -907,6 +933,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     hue_output: Arc<HueOutputLive>,
     waive_hue_gate: bool,
     restart_dead_worker: bool,
+    started_by: StartedBy,
     failed: &[UsbOutputPlan],
 ) -> Result<LightingModeCommandResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
@@ -923,6 +950,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         "[set_lighting_mode] invoked kind={:?} payload_led_calibration_total_leds={incoming_total_leds}",
         payload.kind
     );
+
+    // Before the runtime lock: it may look at the displays, which waits for the main thread.
+    if payload.kind == LightingModeKind::Ambilight {
+        aim_capture(app);
+    }
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
@@ -951,6 +983,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             hue_output: Some(hue_output),
             waive_hue_gate,
             restart_dead_worker,
+            started_by,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,

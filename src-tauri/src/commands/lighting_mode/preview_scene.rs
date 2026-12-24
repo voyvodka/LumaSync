@@ -22,6 +22,8 @@ use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
+use crate::commands::ambilight_capture::supervised::StartedBy;
+use crate::commands::displays::aim_capture;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -88,6 +90,7 @@ pub fn start_scene_lighting<R: Runtime>(
     if dark_while_away(app) {
         return Ok(SceneLighting::NobodyThere);
     }
+    aim_capture(app);
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
@@ -150,6 +153,7 @@ pub fn start_scene_lighting<R: Runtime>(
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 restart_dead_worker: false,
+                started_by: StartedBy::Press,
                 test_pattern: None,
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),

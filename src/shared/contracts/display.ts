@@ -104,7 +104,7 @@ export interface DisplaySnapshot {
   revision: number;
   displays: DisplayInfo[];
   capture: CaptureDisplayStatus;
-  /** The chosen display has a new id that could not be saved. The next look tries again. */
+  /** The chosen display was seen under another id or place than saved, and that could not be written. The next look tries again. */
   saveFailed: boolean;
 }
 

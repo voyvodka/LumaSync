@@ -88,16 +88,11 @@ export function createDisplayTargetState(deps: CreateDisplayTargetStateDeps): Di
         snapshot.selectedDisplayId && normalized.some((display) => display.id === snapshot.selectedDisplayId)
           ? snapshot.selectedDisplayId
           : defaultDisplayId;
-      const activeDisplayId =
-        snapshot.activeDisplayId && normalized.some((display) => display.id === snapshot.activeDisplayId)
-          ? snapshot.activeDisplayId
-          : null;
-
+      // `activeDisplayId` stays with its display gone: the overlay is only hidden, and still has to be closed.
       snapshot = {
         ...snapshot,
         displays: normalized,
         selectedDisplayId,
-        activeDisplayId,
       };
 
       return snapshot;

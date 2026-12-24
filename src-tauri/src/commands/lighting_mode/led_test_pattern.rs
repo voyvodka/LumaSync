@@ -23,7 +23,8 @@ use super::transition::{
     ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
-use crate::commands::displays::{read_displays, resolve_display};
+use crate::commands::ambilight_capture::supervised::StartedBy;
+use crate::commands::displays::{aim_capture, light_display};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedColorOrder;
@@ -45,14 +46,10 @@ const LED_TEST_PATTERN_RUNTIME_ERROR: &str = "LED_TEST_PATTERN_RUNTIME_ERROR";
 const LED_TEST_PATTERN_SCENE_ACTIVE: &str = "LED_TEST_PATTERN_SCENE_ACTIVE";
 
 /// Aspect (width / height) of the display the strip surrounds, used to weight
-/// the synthetic frame's perimeter. Prefers the user's selected display so it
-/// matches the twin overlay, then the primary one; falls back to 16:9.
+/// the synthetic frame's perimeter. The one the light comes from, where the twin
+/// overlay is too; falls back to 16:9.
 fn resolve_display_aspect<R: Runtime>(app: &AppHandle<R>) -> f32 {
-    let Ok(displays) = read_displays(app) else {
-        return DEFAULT_DISPLAY_ASPECT;
-    };
-    let selected = shell_state::persisted(app).and_then(|state| state.selected_display_id());
-    match resolve_display(&displays, selected.as_deref()) {
+    match light_display(app).ok().flatten() {
         Some(d) if d.height > 0 => d.width as f32 / d.height as f32,
         _ => DEFAULT_DISPLAY_ASPECT,
     }
@@ -79,6 +76,9 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
 
     let starts_a_test = test_pattern.is_some();
+    if !starts_a_test && payload.kind == LightingModeKind::Ambilight {
+        aim_capture(app);
+    }
     let result = {
         let mut owner = runtime_state.lock_owner()?;
         apply_mode_change(
@@ -89,6 +89,8 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 restart_dead_worker: false,
+                // Giving the lights back to the mode a test interrupted is no choice of that mode.
+                started_by: StartedBy::Unattended,
                 test_pattern,
                 preview_scene: false,
                 latency_sink: None,

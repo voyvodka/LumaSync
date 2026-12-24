@@ -790,6 +790,16 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.startFailedNotice).toBeNull();
     });
 
+    it("says why the mode the app came up with ended without a picture", async () => {
+      const { view, onRequireCalibration } = mount();
+      await settle(view);
+
+      publish(snapshot({ lastOutcome: outcomeOf(6, "boot", "OUTPUTS_START_FAILED", permissionDenied) }));
+
+      expect(view.result.current.startFailedNotice?.bucket).toBe(CAPTURE_FAILURE_BUCKET.PERMISSION);
+      expect(onRequireCalibration).not.toHaveBeenCalled();
+    });
+
     it("never moves this window to LED Setup for a tray choice that needs a layout", async () => {
       const { view, onRequireCalibration } = mount();
       await settle(view);

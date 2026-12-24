@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::State;
 
+use super::ambilight_capture::supervised::{CaptureWatch, StoppedCapture};
 use super::hue::state_store::{acquire_hue_runtime, HueRuntimeStateStore};
 
 const TELEMETRY_WINDOW: Duration = Duration::from_secs(1);
@@ -122,11 +123,9 @@ pub struct RuntimeTelemetryHistory {
     pub samples: Vec<CaptureFpsSample>,
 }
 
-/// `CAPTURE_RECOVERY` in `telemetry.ts`: what is being done about a stopped capture. Nothing watches
-/// over a capture yet, so none is sent.
+/// `CAPTURE_RECOVERY` in `telemetry.ts`: what is being done about a stopped capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
 pub enum CaptureRecovery {
     Retrying,
     KeepsStopping,
@@ -139,8 +138,9 @@ pub enum CaptureRecovery {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeHealth {
-    /// Reason capture is failing *now* (last failure within
-    /// `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`), `None` once it recovers.
+    /// Reason capture is failing *now*, `None` once it recovers: as the watch over it says, which
+    /// keeps the first moments of an outage to itself, or else a last failure within
+    /// `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`.
     pub capture_failure_code: Option<String>,
     pub link_constrained: bool,
     /// 0.0 means "no serial link in play", as in `RuntimeTelemetrySnapshot`.
@@ -193,6 +193,9 @@ pub struct TelemetryStore {
     /// The health last given to the sink, for a window that starts late. Written before the push, and
     /// also where no sink is registered.
     health: RuntimeHealth,
+    /// Who looks after the capture of the worker that writes here; `None` for one that draws its
+    /// picture.
+    capture: Option<Arc<CaptureWatch>>,
 }
 
 impl Default for TelemetryStore {
@@ -202,8 +205,27 @@ impl Default for TelemetryStore {
             // Allocated once, so a flush never allocates.
             history: VecDeque::with_capacity(HISTORY_CAPACITY),
             health: RuntimeHealth::default(),
+            capture: None,
         }
     }
+}
+
+/// Before a worker starts: whose word its health takes on the capture.
+pub fn watch_capture(snapshot: &SharedRuntimeTelemetry, capture: Option<Arc<CaptureWatch>>) {
+    snapshot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .capture = capture;
+}
+
+/// What the capture's own watch says; `None` where nothing watches over it.
+fn watched_capture(snapshot: &SharedRuntimeTelemetry) -> Option<Option<StoppedCapture>> {
+    let watch = snapshot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .capture
+        .clone()?;
+    Some(watch.stopped())
 }
 
 /// Tauri-managed holder for the shared USB telemetry snapshot.
@@ -413,6 +435,7 @@ pub struct RuntimeTelemetryWindow {
     /// Last failed send, sticky like the capture failure.
     last_output_error: Option<(String, Instant)>,
     capture_target_fps: f32,
+    picture_black: bool,
     /// Off for a synthetic test pattern: it captures nothing, so its rate
     /// would read as capture in the history.
     records_history: bool,
@@ -443,6 +466,7 @@ impl RuntimeTelemetryWindow {
             last_capture_error: None,
             last_output_error: None,
             capture_target_fps: 0.0,
+            picture_black: false,
             records_history: true,
             health_sink,
             published_health: None,
@@ -471,6 +495,11 @@ impl RuntimeTelemetryWindow {
     /// The snapshot a panic is written to; the flushes still name theirs.
     pub fn attach(&mut self, snapshot: SharedRuntimeTelemetry) {
         self.snapshot = Some(snapshot);
+    }
+
+    /// Told with the next flush.
+    pub fn set_picture_black(&mut self, black: bool) {
+        self.picture_black = black;
     }
 
     pub fn skip_history(&mut self) {
@@ -546,6 +575,12 @@ impl RuntimeTelemetryWindow {
             }
             _ => None,
         };
+        let (capture_failure_code, capture_recovery) = match watched_capture(snapshot) {
+            None => (capture_failure_code, None),
+            Some(stopped) => stopped.map_or((None, None), |stopped| {
+                (Some(stopped.reason), Some(stopped.recovery))
+            }),
+        };
         let (last_output_error_code, last_output_error_at_secs) = match &self.last_output_error {
             Some((code, at)) => (
                 Some(code.clone()),
@@ -592,8 +627,8 @@ impl RuntimeTelemetryWindow {
                 link_max_fps,
                 output_failure_code,
                 worker_stopped: false,
-                capture_recovery: None,
-                picture_black: false,
+                capture_recovery,
+                picture_black: self.picture_black,
                 link_baud: self.link_baud,
             },
             snapshot,
@@ -823,6 +858,97 @@ mod tests {
             vec![
                 RuntimeHealth::default(),
                 stall("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+                RuntimeHealth::default(),
+            ]
+        );
+    }
+
+    /// The watch over a capture says when there is something to tell, whatever the reads say.
+    #[test]
+    fn a_watched_capture_is_told_from_two_seconds_on_and_gone_with_its_first_frame() {
+        use super::super::ambilight_capture::scripted::ScriptedCapture;
+        use super::super::ambilight_capture::supervised::{CaptureWatch, ForRun, StartedBy};
+        use super::super::ambilight_capture::target::{CaptureTarget, TargetCell};
+        use super::super::ambilight_capture::{
+            open_live_source, AmbilightCaptureError, CapturePlan, CapturedFrame, OpenCapture,
+        };
+        const LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
+        let secs = Duration::from_secs_f64;
+
+        let screen = ScriptedCapture::pushing(|| CapturedFrame::new(1, 1, vec![[9; 3]]));
+        let time = screen.on_manual_time();
+        let watch: Arc<CaptureWatch> = Arc::default();
+        let opener: Arc<dyn OpenCapture> = Arc::new(ForRun {
+            platform: screen.clone(),
+            started_by: StartedBy::Press,
+            watch: Arc::clone(&watch),
+        });
+        let plan = CapturePlan {
+            target: TargetCell::new(CaptureTarget::Saved(None)),
+            interval: Duration::from_millis(33),
+        };
+        let mut source = open_live_source(&opener, &plan).expect("opens");
+
+        let metrics = shared();
+        super::watch_capture(&metrics, Some(watch));
+        let base = Instant::now();
+        let (mut window, published) = recording_window(base);
+        let mut flushes = 0;
+        let mut flush = |failing: bool| {
+            flushes += 1;
+            let at = base + Duration::from_secs(flushes);
+            if failing {
+                window.record_capture_error(LOST, at);
+            }
+            window.flush_if_due(at, &metrics).expect("flush");
+        };
+        let mut lose = || {
+            screen
+                .newest_session()
+                .fail(AmbilightCaptureError::InvalidFrame(LOST));
+            let _ = source.capture_frame();
+        };
+        let back = || {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while screen.running() == 0 {
+                assert!(Instant::now() < deadline, "not opened again");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+
+        flush(false);
+        // Gone for a moment, and back before anything is said.
+        lose();
+        time.advance(secs(0.4));
+        flush(true);
+        time.advance(secs(0.1));
+        back();
+        flush(false);
+        assert_eq!(published_so_far(&published), vec![RuntimeHealth::default()]);
+
+        screen.refuse(Some(LOST));
+        lose();
+        flush(true);
+        time.advance(secs(3.0));
+        flush(true);
+        flush(true);
+        screen.refuse(None);
+        time.advance(secs(60.0));
+        back();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while published_so_far(&published).len() < 3 {
+            assert!(Instant::now() < deadline, "the loss is told for ever");
+            flush(false);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            published_so_far(&published),
+            vec![
+                RuntimeHealth::default(),
+                RuntimeHealth {
+                    capture_recovery: Some(super::CaptureRecovery::Retrying),
+                    ..stall(LOST)
+                },
                 RuntimeHealth::default(),
             ]
         );

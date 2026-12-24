@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { DisplayInfo } from "@/shared/contracts/display";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { DisplayMenu } from "@/shared/ui/DisplayMenu/DisplayMenu";
+import type { MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
 import styles from "./SetupTopBar.module.css";
 
 interface SetupTopBarProps {
@@ -13,8 +14,11 @@ interface SetupTopBarProps {
   back?: { label: string; onBack: () => void };
   displays: DisplayInfo[];
   selectedDisplayId: string | null | undefined;
+  followsMain: boolean;
+  missing: MissingChoice | null;
   switching: boolean;
-  onSelectDisplay: (display: DisplayInfo) => void;
+  /** `null` follows the main display. */
+  onSelectDisplay: (display: DisplayInfo | null) => void;
   /** Where a running test goes: the strip, or only the on-screen twin. Null while none runs. */
   testTarget: "strip" | "preview" | null;
 }
@@ -24,6 +28,8 @@ export function SetupTopBar({
   back,
   displays,
   selectedDisplayId,
+  followsMain,
+  missing,
   switching,
   onSelectDisplay,
   testTarget,
@@ -53,7 +59,14 @@ export function SetupTopBar({
           <span className={styles.divider} aria-hidden />
         </>
       ) : null}
-      <DisplayMenu displays={displays} selectedId={selectedDisplayId} busy={switching} onSelect={onSelectDisplay} />
+      <DisplayMenu
+        displays={displays}
+        selectedId={selectedDisplayId}
+        followsMain={followsMain}
+        missing={missing}
+        busy={switching}
+        onSelect={onSelectDisplay}
+      />
       <span className={styles.spacer} />
       {status.mounted && (
         <span

@@ -1,6 +1,6 @@
-//! macOS Screen Recording (TCC) permission probe and its System Settings
-//! deep link. Which CoreGraphics call goes where, and why only the start
-//! path may prompt: `docs/architecture/capture-and-pipeline.md`.
+//! macOS Screen Recording (TCC) permission probe, and the deep links to the
+//! system's own page about screen capture. Which CoreGraphics call goes where,
+//! and why only the start path may prompt: `docs/architecture/capture-source.md`.
 
 use serde::Serialize;
 use tauri::{AppHandle, Runtime};
@@ -19,7 +19,8 @@ pub mod codes {
 
 /// Where a platform stands on screen-recording consent. `NotRequired` is a
 /// real third state, not a stand-in for granted: Windows and X11 have no
-/// consent gate at all, so a caller must not offer to "fix" anything there.
+/// consent gate to ask about, so a caller must not offer to "fix" anything
+/// before a capture was refused.
 // Every platform constructs a strict subset: macOS never `NotRequired`, the
 // others never `Granted`/`Denied`. Allowed unconditionally rather than as a
 // cfg matrix that drifts each time a backend lands.
@@ -95,6 +96,12 @@ mod imp {
         ScreenCaptureAccess::NotRequired
     }
 
+    /// Windows can refuse an app a capture, and has a page for it. It answers no question about it
+    /// beforehand: on some machines every switch there is on and the capture is refused all the same.
+    #[cfg(target_os = "windows")]
+    pub(super) const SETTINGS_URL: Option<&str> =
+        Some("ms-settings:privacy-graphicscaptureprogrammatic");
+    #[cfg(not(target_os = "windows"))]
     pub(super) const SETTINGS_URL: Option<&str> = None;
 }
 
@@ -149,9 +156,9 @@ pub fn get_screen_capture_permission() -> ScreenCapturePermissionResult {
     }
 }
 
-/// Open the Screen Recording pane of System Settings so a denied user has
-/// somewhere to go. macOS only; every other platform reports unsupported
-/// rather than failing, because nothing there needs granting.
+/// Open the system's page about screen capture so a denied or refused user has
+/// somewhere to go. Linux has none and reports unsupported rather than failing,
+/// because nothing there needs granting.
 #[tauri::command]
 pub async fn open_screen_capture_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -220,12 +227,20 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn no_settings_pane_is_offered_where_there_is_nothing_to_grant() {
         // Drives the UNSUPPORTED early-return in `open_screen_capture_settings`.
-        // A `Some` here would send Linux/Windows at an `x-apple.` URL.
         assert!(imp::SETTINGS_URL.is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_points_at_its_page_for_programs_that_capture_the_screen() {
+        assert_eq!(
+            imp::SETTINGS_URL,
+            Some("ms-settings:privacy-graphicscaptureprogrammatic")
+        );
     }
 
     #[cfg(target_os = "macos")]

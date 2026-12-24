@@ -36,7 +36,7 @@ pub fn supported() -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn windows_build() -> u32 {
+pub(crate) fn windows_build() -> u32 {
     use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
     use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 

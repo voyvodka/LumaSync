@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as calibrationApi from "@/features/calibration/calibrationApi";
-import { CHOOSE_CAPTURE_DISPLAY_STATUS, type DisplayInfo, type DisplaySnapshot } from "@/shared/contracts/display";
+import { CAPTURE_DISPLAY_STATE, CHOOSE_CAPTURE_DISPLAY_STATUS, type DisplayInfo, type DisplaySnapshot } from "@/shared/contracts/display";
 import { displaySnapshot } from "@/test/displays";
 
 const world = vi.hoisted(() => ({
@@ -100,6 +100,25 @@ describe("CapturedScreenRow", () => {
     world.revision += 1;
     await act(async () => void window.dispatchEvent(new Event("focus")));
     expect(screen.queryByTestId("captured-display")).toBeNull();
+  });
+
+  it("goes back to following the main screen", async () => {
+    world.chosen = "left";
+    await renderRow();
+    fireEvent.click(screen.getByTestId("captured-display"));
+    fireEvent.click(screen.getByRole("option", { name: "calibration:setup.displayFollowMain" }));
+    await waitFor(() => expect(choose).toHaveBeenCalledExactlyOnceWith(null));
+
+    fireEvent.click(screen.getByTestId("captured-display"));
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("calibration:setup.displayFollowMain");
+  });
+
+  it("keeps naming a chosen screen that is not connected, not the one that stands in", async () => {
+    await renderRow();
+    const seen = answer();
+    const capture = { ...seen.capture, state: CAPTURE_DISPLAY_STATE.MISSING, name: "TV", width: 3840, height: 2160 };
+    await act(async () => world.announce?.({ ...seen, revision: 2, capture }));
+    expect(screen.getByTestId("captured-display")).toHaveTextContent("TVcalibration:setup.displayMissing");
   });
 
   it("is not there with one screen", async () => {

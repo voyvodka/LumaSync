@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CaptureDisplayStatus, DisplayInfo } from "@/shared/contracts/display";
+import { CAPTURE_DISPLAY_STATE, type CaptureDisplayStatus, type DisplayInfo } from "@/shared/contracts/display";
 import { displayName } from "@/shared/ui/DisplayMenu/displayName";
+import { missingChoice, type MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
 
 import { chooseCaptureDisplay } from "../calibrationApi";
 import { listenDisplaysChanged } from "../displayEventsApi";
@@ -13,6 +14,10 @@ export interface CapturedDisplays {
   /** The one captured, as Rust answers it: the main one stands in for a saved one that is gone.
    *  `null` while the light comes from none. */
   selected: DisplayInfo | null;
+  /** Nothing is chosen: the light moves with the main one. */
+  followsMain: boolean;
+  /** The chosen one while it is not there. */
+  missing: MissingChoice | null;
 }
 
 type Shown = { displays: DisplayInfo[]; capture: CaptureDisplayStatus };
@@ -38,7 +43,7 @@ export function useCapturedDisplays(): CapturedDisplays | null {
       console.error("[LumaSync] listening for display changes failed:", error);
       return null;
     });
-    // Rust looks only when asked, so a display plugged in or out is found on coming back to the window.
+    // Rust announces what the system reports to it; coming back to the window finds what went unreported.
     window.addEventListener("focus", read);
     return () => {
       cancelled = true;
@@ -48,16 +53,22 @@ export function useCapturedDisplays(): CapturedDisplays | null {
   }, []);
   if (source === null || source.displays.length === 0) return null;
   const { displays, capture } = source;
-  return { displays, selected: displays.find((display) => display.id === capture.displayId) ?? null };
+  return {
+    displays,
+    selected: displays.find((display) => display.id === capture.displayId) ?? null,
+    followsMain: capture.state === CAPTURE_DISPLAY_STATE.MAIN,
+    missing: missingChoice(capture),
+  };
 }
 
 /**
  * Saves the display every output's Ambilight is captured from; Rust moves a running capture on the
  * save. Picking the one already captured saves too: that is how a capture that died starts again.
+ * `null` follows the main display.
  */
-export function useChooseCapturedDisplay(): (display: DisplayInfo) => void {
+export function useChooseCapturedDisplay(): (display: DisplayInfo | null) => void {
   return useCallback((display) => {
-    chooseCaptureDisplay(display.id).catch((error: unknown) => {
+    chooseCaptureDisplay(display?.id ?? null).catch((error: unknown) => {
       console.error("[LumaSync] saving the captured display failed:", error);
     });
   }, []);
