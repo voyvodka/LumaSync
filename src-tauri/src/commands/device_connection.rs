@@ -12,14 +12,14 @@ use super::device_handshake::{
     perform_handshake, probe_firmware, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
-use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
+use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout, DEFAULT_SERIAL_BAUD};
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
 use super::port_gate::{Attempted, PortGates};
 use super::status::CommandStatus;
 
-const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
+const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
 
 /// Per-call read timeout on the serial port during the handshake round-trip.
 /// Short enough that `TimedSerialPort` can poll tightly; the outer

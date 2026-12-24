@@ -11,7 +11,7 @@ use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
-    StripWire, WirePixelLayout, DEFAULT_SERIAL_BAUD,
+    wire::SHOWS_A_LED_IN, StripWire, WirePixelLayout,
 };
 use crate::commands::runtime_quality::{RuntimeQualityConfig, RuntimeQualityController};
 
@@ -174,10 +174,6 @@ impl StripPace {
 /// on.
 const FINAL_SENDS: u32 = 3;
 
-/// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
-/// one by one.
-const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
-
 /// Below this many frames per second the ambient effect visibly steps, so the
 /// serial budget is worth surfacing rather than silently absorbing.
 const LINK_CONSTRAINED_FPS: f32 = 30.0;
@@ -187,7 +183,7 @@ const LINK_CONSTRAINED_FPS: f32 = 30.0;
 /// made up there instead of being added to every interval.
 const WRITER_SLOT_WAIT_MS: u64 = 3;
 
-/// Resolved 115 200-baud send budget for one calibrated strip.
+/// Send budget of one calibrated strip at the speed of its link.
 ///
 /// Exists so the clamp arithmetic is unit-testable away from the worker.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,13 +192,14 @@ pub(super) struct SerialSendBudget {
     pub(super) bytes_per_frame: usize,
     /// Interval the LED-count heuristic asks for, before the physical clamp.
     pub(super) requested_ms: u64,
-    /// Time the link physically needs to shift one frame — the hard floor.
+    /// Time one frame keeps the link and its board busy — the hard floor.
     pub(super) wire_ms: u64,
     /// What the serial writer leaves between two frames, rounded up. A strip
     /// sent faster than this has every packet wait a little longer for the
     /// writer than the one before, up to a whole interval.
     pub(super) pace_ms: u64,
     pub(super) link_max_fps: f32,
+    pub(super) baud: u32,
 }
 
 /// What the telemetry says of one strip's serial link, as one value: the frames it carries and the
@@ -220,7 +217,7 @@ impl SerialSendBudget {
         SerialLink {
             max_fps: self.link_max_fps,
             constrained: self.is_link_constrained(),
-            baud: DEFAULT_SERIAL_BAUD,
+            baud: self.baud,
         }
     }
 
@@ -230,10 +227,14 @@ impl SerialSendBudget {
         let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
         Self {
             bytes_per_frame,
-            requested_ms: derive_base_interval_ms_for(total_leds, bytes_per_pixel) as u64,
-            wire_ms: frame_wire_time_ms(total_leds, bytes_per_pixel),
-            pace_ms: link_pacing(bytes_per_frame).as_micros().div_ceil(1000) as u64,
-            link_max_fps: link_max_fps(total_leds, bytes_per_pixel),
+            requested_ms: derive_base_interval_ms_for(total_leds, bytes_per_pixel, wire.baud)
+                as u64,
+            wire_ms: frame_wire_time_ms(total_leds, bytes_per_pixel, wire.baud),
+            pace_ms: link_pacing(bytes_per_frame, wire.baud)
+                .as_micros()
+                .div_ceil(1000) as u64,
+            link_max_fps: link_max_fps(total_leds, bytes_per_pixel, wire.baud),
+            baud: wire.baud,
         }
     }
 
@@ -243,16 +244,16 @@ impl SerialSendBudget {
         self.requested_ms < self.wire_ms
     }
 
-    /// True when the strip is long enough that 115 200 baud materially degrades
+    /// True when the strip is long enough that its link materially degrades
     /// the effect — worth telling the user about, unlike a 1 ms rounding clamp.
-    /// ~126 LEDs on GRB, ~94 on RGBW.
+    /// At 115 200 baud ~126 LEDs on GRB, ~94 on RGBW.
     pub(super) fn is_link_constrained(self) -> bool {
         self.link_max_fps < LINK_CONSTRAINED_FPS
     }
 
     pub(super) fn into_quality_config(self) -> RuntimeQualityConfig {
         // `pace_ms` pins every bound: the 10 fps floor in the derive helper and
-        // the 80 ms default cap each breach the baud budget on a long strip.
+        // the 80 ms default cap each breach the budget on a long strip.
         let default_max_ms = RuntimeQualityConfig::default().max_interval_ms;
         RuntimeQualityConfig {
             base_interval_ms: self.requested_ms.max(self.pace_ms),
@@ -268,7 +269,7 @@ impl SerialSendBudget {
 ///
 /// Pure and side-effect free (besides logging) so the WLED-vs-serial budget
 /// divergence is unit-testable without spinning up a worker thread: only a
-/// real serial link is bound by the 115 200-baud budget; WLED rides UDP and
+/// real serial link is bound by a budget; WLED rides UDP and
 /// gets the same capture-paced defaults as a Hue-only session, and the
 /// returned `SerialSendBudget` is `None` in both non-serial cases so the
 /// caller's telemetry `link_max_fps` stays at its `0.0` "no serial link"
@@ -281,10 +282,15 @@ pub(super) fn resolve_quality_config(
     match usb_plan {
         Some(UsbOutputPlan::Serial(_)) => {
             let budget = SerialSendBudget::for_strip(total_leds, wire);
-            let StripWire { profile, chip, .. } = wire;
+            let StripWire {
+                profile,
+                chip,
+                baud,
+                ..
+            } = wire;
             if budget.is_link_constrained() {
                 warn!(
-                    "[ambilight-worker] strip exceeds the 115 200-baud budget — \
+                    "[ambilight-worker] strip exceeds the {baud}-baud budget — \
                      leds={total_leds} profile={profile:?} chip={chip:?} bytes_per_frame={} \
                      link_max_fps={:.1} (below {LINK_CONSTRAINED_FPS:.0}); \
                      send interval clamped to {}ms. Shorten the strip or split it \
@@ -293,7 +299,7 @@ pub(super) fn resolve_quality_config(
                 );
             } else {
                 info!(
-                    "[ambilight-worker] serial budget — leds={total_leds} profile={profile:?} chip={chip:?} \
+                    "[ambilight-worker] serial budget — baud={baud} leds={total_leds} profile={profile:?} chip={chip:?} \
                      bytes_per_frame={} link_max_fps={:.1} send_interval={}ms clamped={}",
                     budget.bytes_per_frame,
                     budget.link_max_fps,

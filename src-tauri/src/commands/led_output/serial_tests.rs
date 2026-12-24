@@ -321,19 +321,19 @@ fn first_log(logs: &Mutex<Vec<Arc<PortLog>>>) -> Arc<PortLog> {
     Arc::clone(&logs.lock().expect("logs lock")[0])
 }
 
-fn no_pacing(_: usize) -> Duration {
+fn no_pacing(_: usize, _: u32) -> Duration {
     Duration::ZERO
 }
 
-fn pacing_100ms(_: usize) -> Duration {
+fn pacing_100ms(_: usize, _: u32) -> Duration {
     Duration::from_millis(100)
 }
 
-fn pacing_1s(_: usize) -> Duration {
+fn pacing_1s(_: usize, _: u32) -> Duration {
     Duration::from_secs(1)
 }
 
-fn pacing_10s(_: usize) -> Duration {
+fn pacing_10s(_: usize, _: u32) -> Duration {
     Duration::from_secs(10)
 }
 
@@ -409,12 +409,12 @@ fn the_next_packet_waits_out_the_previous_one_on_the_wire() {
 #[test]
 fn link_pacing_is_the_wire_time_plus_its_margin() {
     // 498 bytes is a 164-LED RGB frame: 43.23 ms at 11 520 bytes/s.
-    let paced = super::wire::link_pacing(498);
+    let paced = super::wire::link_pacing(498, 115_200);
     assert!(
         paced > Duration::from_micros(44_000) && paced < Duration::from_micros(44_200),
         "got {paced:?}"
     );
-    assert!(paced > super::wire::wire_duration(498));
+    assert!(paced > super::wire::wire_duration(498, 115_200));
 }
 
 /// The number a user sees as the delay of a strip ends here, so it is told for the packet that
@@ -423,7 +423,7 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
 fn a_packet_is_out_its_wire_time_after_the_writer_starts_it() {
     use super::wire::{link_pacing, wire_duration};
     let frame = [0u8; 498];
-    let wire = wire_duration(frame.len());
+    let wire = wire_duration(frame.len(), 115_200);
     assert!((43.2..43.3).contains(&(wire.as_secs_f64() * 1000.0)));
     let (sender, _logs) = scripted_sender(PortScript::default(), link_pacing);
     assert_eq!(sender.last_byte_at("COM8"), None, "nothing was sent");
@@ -441,6 +441,105 @@ fn a_packet_is_out_its_wire_time_after_the_writer_starts_it() {
     let second = sender.last_byte_at("COM8").expect("the writer knows");
     for told in [expected, second] {
         assert!(told >= first + wire, "{:?} after", told - first);
+    }
+}
+
+/// What each open of a port was given, with what was written to it.
+type Opens = Arc<Mutex<Vec<(String, u32, Arc<PortLog>)>>>;
+
+fn sender_that_notes_speeds() -> (super::serial::SerialLedPacketSender, Opens) {
+    let opens = Opens::default();
+    let noted = Arc::clone(&opens);
+    let sender =
+        super::serial::SerialLedPacketSender::with_speeds_for_tests(move |port_name, baud| {
+            let log = Arc::new(PortLog::default());
+            noted
+                .lock()
+                .unwrap()
+                .push((port_name.to_string(), baud, Arc::clone(&log)));
+            Ok(Box::new(ScriptedPort {
+                log,
+                script: PortScript::default(),
+            }))
+        });
+    (sender, opens)
+}
+
+fn speeds(opens: &Opens) -> Vec<(String, u32)> {
+    let opens = opens.lock().unwrap();
+    opens
+        .iter()
+        .map(|(port, baud, _)| (port.clone(), *baud))
+        .collect()
+}
+
+#[test]
+fn a_port_is_opened_again_when_its_speed_changes_and_only_then() {
+    let (sender, opens) = sender_that_notes_speeds();
+    sender.send("COM1", &[1]).expect("sent");
+    sender.set_speed("COM1", 115_200);
+    sender.send("COM1", &[2]).expect("sent");
+    assert_eq!(speeds(&opens), [("COM1".to_string(), 115_200)]);
+
+    sender.set_speed("COM1", 500_000);
+    assert!(
+        opens.lock().unwrap()[0].2.dropped.load(Ordering::SeqCst),
+        "the port is let go before it is opened at the new speed"
+    );
+    sender.set_speed("COM1", 500_000);
+    sender.send("COM1", &[3]).expect("sent");
+    sender.send("COM2", &[4]).expect("sent");
+    sender.set_speed("COM1", 115_200);
+    sender.send("COM1", &[5]).expect("sent");
+    assert_eq!(
+        speeds(&opens),
+        [
+            ("COM1", 115_200),
+            ("COM1", 500_000),
+            ("COM2", 115_200),
+            ("COM1", 115_200)
+        ]
+        .map(|(port, baud)| (port.to_string(), baud))
+    );
+}
+
+/// An unplugged strip comes back at the speed it had.
+#[test]
+fn a_reopened_port_keeps_its_speed() {
+    let (sender, opens) = sender_that_notes_speeds();
+    sender.set_speed("COM1", 921_600);
+    sender.send("COM1", &[1]).expect("sent");
+    sender.port_lost("COM1");
+    sender.port_back("COM1");
+    sender.send("COM1", &[2]).expect("sent");
+    assert_eq!(speeds(&opens), vec![("COM1".to_string(), 921_600); 2]);
+}
+
+/// The writer's real pace over a port that is told its speed.
+#[test]
+fn packets_keep_the_distance_of_their_speed() {
+    let frame = [0u8; 498];
+    for baud in super::wire::SERIAL_BAUD_RATES {
+        let (sender, opens) = sender_that_notes_speeds();
+        sender.set_speed("COM1", baud);
+        for _ in 0..5 {
+            sender.send("COM1", &frame).expect("queued");
+            sender.wait_idle("COM1");
+        }
+        let told = sender.last_byte_at("COM1").expect("the writer knows");
+        let started = opens.lock().unwrap()[0].2.write_times();
+        assert_eq!(started.len(), 5);
+        let pace = super::wire::link_pacing(frame.len(), baud);
+        assert!(
+            started[4] - started[0] >= pace * 4 - Duration::from_millis(1),
+            "{baud}: {:?} for a pace of {pace:?}",
+            (started[4] - started[0]) / 4
+        );
+        let wire = super::wire::wire_duration(frame.len(), baud);
+        assert!(
+            told <= started[4] + wire,
+            "{baud}: the last byte is told late"
+        );
     }
 }
 

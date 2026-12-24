@@ -32,7 +32,8 @@ use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     link_pacing, wire_duration, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
-    LedOutputBridge, LedOutputError, LedPacketSender, StripWire, LED_FRAME_HEADER_BYTES,
+    LedOutputBridge, LedOutputError, LedPacketSender, StripWire, DEFAULT_SERIAL_BAUD,
+    LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
@@ -405,8 +406,8 @@ impl LedPacketSender for TestPorts {
             script.last_level = packet[LED_FRAME_HEADER_BYTES];
             let starts = script.now.max(script.wire.0);
             script.wire = (
-                starts + link_pacing(packet.len()),
-                starts + wire_duration(packet.len()),
+                starts + link_pacing(packet.len(), DEFAULT_SERIAL_BAUD),
+                starts + wire_duration(packet.len(), DEFAULT_SERIAL_BAUD),
             );
         }
         Ok(())
@@ -855,7 +856,7 @@ fn cut_lag_report() {
                     ..Case::new(Strip::Usb(leds), Picture::Cuts(gap), 1.0)
                 };
                 let wire = on_the_wire(&run(case).strip, wire_pace(leds));
-                let transfer = wire_duration(budget_of(leds).bytes_per_frame);
+                let transfer = wire_duration(budget_of(leds).bytes_per_frame, DEFAULT_SERIAL_BAUD);
                 let [half, most] = cut_lag(case, &wire, transfer);
                 if smoothing == SMOOTHINGS[0] {
                     line += &format!(" {:.1}/s", a_second(wire.len()));
@@ -893,7 +894,7 @@ fn shortest_gap(sent: &[Sent]) -> f64 {
 }
 
 fn wire_pace(leds: u16) -> Duration {
-    link_pacing(budget_of(leds).bytes_per_frame)
+    link_pacing(budget_of(leds).bytes_per_frame, DEFAULT_SERIAL_BAUD)
 }
 
 /// How late a wake may be: evenly from 0 up to this many milliseconds.
