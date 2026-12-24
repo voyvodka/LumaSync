@@ -33,11 +33,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4 }));
+const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4, holdZone: vi.fn<RoomDropTarget["holdZone"]>() }));
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   RoomView3DHost: (props: RoomView3DProps) => {
     room.props = props;
-    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth } as unknown as RoomDropTarget;
+    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth, holdZone: room.holdZone } as unknown as RoomDropTarget;
     return <div data-testid="room-view-3d" />;
   },
 }));
@@ -104,6 +104,19 @@ describe("RoomMapEditor in 3D — keys", () => {
     expect(room.props!.config.zones[0]!.centerX).toBeCloseTo(0.05);
     // Away from the wall the plan calls "down", which is up in the bridge's cube.
     expect(room.props!.config.zones[0]!.centerY).toBeCloseTo(0.2);
+  });
+
+  // The room is built again only once a run of steps rests, so the box stood still until the key was let go.
+  it("shows the zone at each step of a held arrow, and nothing for a step that goes nowhere", async () => {
+    const root = await openEdit({ furniture: [SOFA], zones: [{ ...zone("a"), centerX: 0.7 }] });
+    act(() => room.props!.onPickZone?.("a"));
+    room.holdZone.mockClear();
+    await press(root, "ArrowRight");
+    await press(root, "ArrowRight", { repeat: true });
+    // The wall: a cube 0.2 of the room wide can stand no further than 0.8.
+    await press(root, "ArrowRight", { repeat: true });
+    expect(room.holdZone.mock.calls.map(([id, at]) => [id, at?.centerX.toFixed(2)])).toEqual([["a", "0.75"], ["a", "0.80"]]);
+    expect(room.props!.config.zones[0]!.centerX).toBeCloseTo(0.8);
   });
 
   it("turns the room with nothing selected, where the plan pans", async () => {

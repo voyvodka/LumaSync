@@ -1252,6 +1252,34 @@ describe("RoomView3D", () => {
       expect(drawn()).toEqual(before);
     });
 
+    it("stands at each step it is held at, until the room is built with it there", async () => {
+      const dropRef: { current: RoomDropTarget | null } = { current: null };
+      const room = (centerX: number): RoomMapConfig => ({ ...config, zones: [{ ...zone, centerX }] });
+      const view = (centerX: number) => <RoomView3D config={room(centerX)} label="Room" zones={HELD} dropRef={dropRef} onFail={() => {}} />;
+      const { rerender } = render(view(0));
+      const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+      await rest();
+      /** Where along the room's width the zone's cube is drawn, in metres from its middle. */
+      const cubes = () => {
+        const at: number[] = [];
+        builds.scene!.traverseVisible((node) => {
+          if (node.type === "LineSegments") at.push(Number(node.getWorldPosition(new Vector3()).x.toFixed(2)));
+        });
+        return at;
+      };
+      rerender(view(0.05));
+      const built = builds.count;
+      for (const centerX of [0.1, 0.15]) {
+        dropRef.current!.holdZone("a", { ...zone, centerX });
+        rerender(view(centerX));
+        expect(cubes()).toEqual([Number((centerX * 3).toFixed(2))]);
+      }
+      expect(builds.count).toBe(built);
+      await rest();
+      expect(builds.count).toBe(built + 1);
+      expect(cubes()).toEqual([0.45]);
+    });
+
     // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("is not carried unless it is itself the selection", async () => {
       const { onChangeZone, at, press } = await open({ active: "a", held: null, others: [] });

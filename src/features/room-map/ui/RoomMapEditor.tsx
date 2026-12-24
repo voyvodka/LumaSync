@@ -553,7 +553,10 @@ export function RoomMapEditor({
       const { x, y } = asSeen(arrow);
       const step = e.shiftKey ? ZONE_CENTER_KEY_STEP_LARGE : ZONE_CENTER_KEY_STEP;
       const next = clampZoneCenter(activeHueZone, activeHueZone.centerX + x * step, activeHueZone.centerY - y * step, config.dimensions);
-      if (next.x !== activeHueZone.centerX || next.y !== activeHueZone.centerY) handleHueZoneCenterChange(activeHueZone.id, next.x, next.y, true);
+      if (next.x === activeHueZone.centerX && next.y === activeHueZone.centerY) return;
+      // Shown at once: the room is built again only when the steps rest, and the new one draws the zone there itself.
+      roomDropRef.current?.holdZone(activeHueZone.id, { ...activeHueZone, centerX: next.x, centerY: next.y });
+      if (!handleHueZoneCenterChange(activeHueZone.id, next.x, next.y, true)) roomDropRef.current?.holdZone(activeHueZone.id, null);
     },
     [activeHueZone, asSeen, config.dimensions, handleHueZoneCenterChange, sendCamera],
   );

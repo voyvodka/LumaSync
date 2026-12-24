@@ -557,7 +557,8 @@ old place.
 the room was turned round. `arrowOnPlan` (`model/cameraArrows.ts`) turns the key by the camera's
 quarter, so a step still runs along a wall; the opening corner stands exactly between two walls, so
 the turn leans a little and that corner keeps the plan's directions. The same goes for the zone being
-edited, which only the plan's own marker could move by keys before. With nothing selected the arrows
+edited, which only the plan's own marker could move by keys before; each step is shown held, as a
+dragged field is, since the room is built again only once the steps rest. With nothing selected the arrows
 turn and tilt the room by 15°, where on the plan they pan. Every camera move goes round what it looks
 at, never straight across: a held key cuts each step short, and on a straight line each cut left the
 camera nearer, until the near plane opened the room. A right-click on a piece selects it and
