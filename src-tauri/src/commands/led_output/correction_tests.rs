@@ -158,6 +158,97 @@ fn a_colour_at_the_edge_keeps_its_lightness_and_hue() {
     assert!(off[0] / n < 2e-5 && off[1] / n < 5e-5, "{off:?} over {n}");
 }
 
+// ---------------------------------------------------------------------------
+// Tint
+// ---------------------------------------------------------------------------
+
+/// White goes across the Kelvin line, as far at every gamma, and no channel past full.
+#[test]
+fn tint_moves_white_between_green_and_magenta() {
+    let white = |tint: f32, gamma: f32, kelvin: u16| {
+        EncoderPlan::new(&ColorCorrectionConfig {
+            tint,
+            kelvin,
+            gamma_r: gamma,
+            gamma_g: gamma,
+            gamma_b: gamma,
+            ..ColorCorrectionConfig::default()
+        })
+        .correct_precise([255.0; 3])
+    };
+    assert_eq!(white(0.0, 2.2, 6500), [1.0; 3]);
+    for gamma in [1.0, 2.2, 3.0] {
+        let [r, g, b] = white(1.0, gamma, 6500);
+        assert!((r - 1.0).abs() < 1e-5 && (g - 0.707).abs() < 1e-3 && (b - 1.0).abs() < 1e-5);
+        let [r, g, b] = white(-1.0, gamma, 6500);
+        assert!((r - 0.707).abs() < 1e-3 && (g - 1.0).abs() < 1e-5 && (b - 0.707).abs() < 1e-3);
+        // Beside a white point it leaves red and blue to that.
+        let (warm, tinted) = (white(0.0, gamma, 3000), white(0.5, gamma, 3000));
+        assert!((warm[2] / warm[0] - tinted[2] / tinted[0]).abs() < 1e-5);
+        assert!((tinted[1] / warm[1] / tinted[0] * warm[0] - 0.841).abs() < 1e-3);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dark areas
+// ---------------------------------------------------------------------------
+
+fn dark_at(dark_threshold: f32) -> EncoderPlan {
+    EncoderPlan::new(&ColorCorrectionConfig {
+        dark_threshold,
+        ..ColorCorrectionConfig::default()
+    })
+}
+
+/// 4 % is code 10: noise goes to nothing, a colour a fifth over it is whole, and between them it fades
+/// at the hue it has.
+#[test]
+fn dark_areas_fade_to_off_below_the_threshold() {
+    let (plan, plain) = (dark_at(4.0), dark_at(0.0));
+    let of = |plan: &EncoderPlan, codes: [f32; 3]| {
+        plan.light(
+            Oklab::of_light(super::correction::light_of_codes(codes)),
+            1.0,
+        )
+    };
+    for code in 0..=7 {
+        assert_eq!(of(&plan, [code as f32; 3]), [0.0; 3], "code {code}");
+    }
+    for codes in [[13.0; 3], [0.0, 0.0, 14.0], [40.0, 3.0, 2.0], [255.0; 3]] {
+        assert_eq!(of(&plan, codes), of(&plain, codes), "{codes:?}");
+    }
+    let mut last = 0.0;
+    for step in 0..=60 {
+        let code = 7.0 + step as f32 / 10.0;
+        let (is, was) = (
+            of(&plan, [code, code / 2.0, 0.0]),
+            of(&plain, [code, code / 2.0, 0.0]),
+        );
+        assert!(is[0] >= last && is[0] <= was[0]);
+        assert!(
+            (is[1] * was[0] - is[0] * was[1]).abs() < 1e-7,
+            "its hue at code {code}"
+        );
+        last = is[0];
+    }
+    let faint = Oklab::of_light([1e-5; 3]);
+    assert!(plain.light(faint, 1.0)[1] > 0.9e-5, "at 0 nothing goes out");
+}
+
+/// A colour somebody chose, an effect and a test are meant as they are, however dark.
+#[test]
+fn what_was_drawn_keeps_its_dark_colours() {
+    let (plan, dim) = (dark_at(20.0), Oklab::of_light([0.004; 3]));
+    assert_eq!(plan.light(dim, 1.0), [0.0; 3]);
+    let mut drawn = EncoderPlan::default().for_drawn(true);
+    drawn.follow(&plan);
+    assert!(drawn.light(dim, 1.0)[0] > 0.0039);
+    assert_eq!(
+        plan.correct_precise([20.0; 3]),
+        EncoderPlan::default().correct_precise([20.0; 3])
+    );
+}
+
 #[test]
 fn a_default_plan_packet_is_byte_exact_with_encode_led_packet() {
     let frame = &[[200_u8, 100, 50], [10, 20, 30]];

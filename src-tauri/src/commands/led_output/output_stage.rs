@@ -194,8 +194,13 @@ mod tests {
     use super::super::correction::{light_of_code, ColorCorrectionConfig};
     use super::*;
 
+    /// The light as it is, down to the darkest.
     fn stage(rounding: Rounding) -> OutputStage {
-        OutputStage::new(EncoderPlan::default(), rounding, false)
+        let plan = EncoderPlan::new(&ColorCorrectionConfig {
+            dark_threshold: 0.0,
+            ..ColorCorrectionConfig::default()
+        });
+        OutputStage::new(plan, rounding, false)
     }
 
     fn rgb(bytes: &[[u8; 4]]) -> Vec<[u8; 3]> {

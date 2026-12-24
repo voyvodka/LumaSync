@@ -269,6 +269,13 @@ impl CorrectedWledSink {
         self
     }
 
+    /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
+    pub(crate) fn drawn(mut self, drawn: bool) -> Self {
+        let plan = self.stage.plan_mut();
+        *plan = plan.clone().for_drawn(drawn);
+        self
+    }
+
     /// Update brightness without stopping the sink. Mirrors
     /// `SerialSink::set_brightness` so the ambilight worker can treat both
     /// sink kinds uniformly.

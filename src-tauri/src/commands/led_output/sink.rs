@@ -72,6 +72,13 @@ impl SerialSink {
         self
     }
 
+    /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
+    pub(crate) fn drawn(mut self, drawn: bool) -> Self {
+        let plan = self.encoder.stage.plan_mut();
+        *plan = plan.clone().for_drawn(drawn);
+        self
+    }
+
     /// Update brightness without stopping the sink.
     ///
     /// Called by the ambilight worker each iteration to keep the sink in sync

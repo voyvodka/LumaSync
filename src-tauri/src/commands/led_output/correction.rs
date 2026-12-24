@@ -34,10 +34,10 @@ pub struct ColorCorrectionConfig {
     pub kelvin: u16,
     /// Saturation multiplier (0.0 = greyscale, 1.0 = original, >1.0 = boost).
     pub saturation: f32,
-    /// White point across the Kelvin line: −1 green, 1 magenta. No output applies it yet.
+    /// White point across the Kelvin line: −1 green, 1 magenta.
     #[serde(default, deserialize_with = "lenient_tint")]
     pub tint: f32,
-    /// Light fades to off below this share of the signal, in percent. No output applies it yet.
+    /// Light fades to off below this share of the signal, in percent. 0 turns nothing off.
     #[serde(default = "default_dark", deserialize_with = "lenient_dark")]
     pub dark_threshold: f32,
 }
@@ -242,6 +242,22 @@ pub fn scale_brightness(light: [f32; 3], brightness: f32) -> [f32; 3] {
 }
 
 // ---------------------------------------------------------------------------
+// Dark areas
+// ---------------------------------------------------------------------------
+
+/// Fades out what lies about `dark` and turns off what is under half of it, at the hue it has.
+/// Measured by the brightest channel: by its luminance a pure blue would go at three times the level.
+#[inline(always)]
+fn fade_dark<const N: usize>(light: Lanes<N>, dark: f32) -> Lanes<N> {
+    let kept: [f32; N] = std::array::from_fn(|i| {
+        let brightest = light[0][i].max(light[1][i]).max(light[2][i]);
+        let t = (brightest / dark - 0.5).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    });
+    light.map(|channel| std::array::from_fn(|i| channel[i] * kept[i]))
+}
+
+// ---------------------------------------------------------------------------
 // Encoder plan — colour corrections derived once, applied per light
 // ---------------------------------------------------------------------------
 
@@ -256,9 +272,13 @@ pub fn scale_brightness(light: [f32; 3], brightness: f32) -> [f32; 3] {
 pub struct EncoderPlan {
     /// `None` at 2.2 on all three, where the light itself is what the strip has to be given.
     curves: Option<Arc<[GammaCurve; 3]>>,
-    /// Per channel; `None` at 6500 K, the identity.
+    /// Per channel, white point and tint in one; `None` at 6500 K and no tint, the identity.
     white: Option<[f32; 3]>,
     saturation: f32,
+    /// The light of the dark threshold; `None` at 0.
+    dark: Option<f32>,
+    /// What it is given was drawn, not measured: a dark colour in it is meant.
+    drawn: bool,
     /// Unlike the fields above, retunable on a running sink: it costs nothing
     /// to change, so it is patched in place rather than rebuilding the plan.
     color_order: LedColorOrder,
@@ -271,21 +291,35 @@ impl EncoderPlan {
             corrections.gamma_g,
             corrections.gamma_b,
         ];
-        // Multipliers on the signal, so its gamma applies to them as it does to the signal.
-        let white = (corrections.kelvin != 6500).then(|| {
+        let neutral = corrections.kelvin == 6500 && corrections.tint == 0.0;
+        let white = (!neutral).then(|| {
+            // Multipliers on the signal, so its gamma applies to them as it does to the signal. The
+            // tint is on the light, and is the same at every gamma.
             let [r, g, b] = kelvin_to_rgb_multipliers(corrections.kelvin);
-            [r.powf(gamma[0]), g.powf(gamma[1]), b.powf(gamma[2])]
+            let green = (-corrections.tint / 2.0).exp2();
+            let white = [r.powf(gamma[0]), g.powf(gamma[1]) * green, b.powf(gamma[2])];
+            let largest = white.into_iter().fold(0.0, f32::max);
+            white.map(|v| v / largest)
         });
         Self {
             curves: (gamma != [2.2; 3]).then(|| Arc::new(gamma_curves(corrections))),
             white,
             saturation: corrections.saturation,
+            dark: (corrections.dark_threshold > 0.0)
+                .then(|| (corrections.dark_threshold / 100.0).powf(2.2)),
+            drawn: false,
             color_order: LedColorOrder::Rgb,
         }
     }
 
     pub fn with_color_order(mut self, order: LedColorOrder) -> Self {
         self.color_order = order;
+        self
+    }
+
+    /// The plan of an output that shows what was drawn for it — an effect, a test: its dark areas stay.
+    pub(crate) fn for_drawn(mut self, drawn: bool) -> Self {
+        self.drawn = drawn;
         self
     }
 
@@ -298,13 +332,17 @@ impl EncoderPlan {
         self.color_order
     }
 
-    /// The corrections of `corrected` from here on, in the wire order this one has.
+    /// The corrections of `corrected` from here on, for the same output: its wire order, and what
+    /// kind of picture it shows, stay.
     pub fn follow(&mut self, corrected: &EncoderPlan) {
-        *self = corrected.clone().with_color_order(self.color_order);
+        *self = corrected
+            .clone()
+            .with_color_order(self.color_order)
+            .for_drawn(self.drawn);
     }
 
     /// What the output has to be given to show `colour`, 0 to 1 in the steps of its wire: saturation,
-    /// the mode's and the output's as one factor, then gamma, then white point.
+    /// the mode's and the output's as one factor, then the dark areas, gamma, and the white point.
     pub(crate) fn light(&self, colour: Oklab, saturation: f32) -> [f32; 3] {
         self.lanes(&colour.0.map(|v| [v]), saturation).map(|[v]| v)
     }
@@ -312,7 +350,11 @@ impl EncoderPlan {
     /// `light` for several at once.
     #[inline(always)]
     pub(crate) fn lanes<const N: usize>(&self, colour: &Lanes<N>, saturation: f32) -> Lanes<N> {
-        self.after_saturation(light_of_oklab(colour, self.saturation * saturation))
+        let light = light_of_oklab(colour, self.saturation * saturation);
+        match self.dark {
+            Some(dark) if !self.drawn => self.after_saturation(fade_dark(light, dark)),
+            _ => self.after_saturation(light),
+        }
     }
 
     #[inline(always)]
@@ -331,7 +373,8 @@ impl EncoderPlan {
         light
     }
 
-    /// `light` for a colour given in codes, 0 to 255: a Solid colour, or one of a picture.
+    /// `light` for a colour given in codes, 0 to 255, and meant as it is: a Solid colour, a drawn
+    /// frame. No dark area of it is turned off.
     pub fn correct_precise(&self, codes: [f32; 3]) -> [f32; 3] {
         let light = light_of_codes(codes);
         let light = if self.saturation == 1.0 {

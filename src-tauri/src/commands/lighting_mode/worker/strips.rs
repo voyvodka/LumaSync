@@ -107,6 +107,11 @@ fn is_painted(pacing: &WorkerPacing) -> bool {
     pacing.synthetic && pacing.effect.is_none() || pacing.latency.is_some()
 }
 
+/// Everything but a picture: an effect too. Its dark colours are meant.
+fn is_drawn(pacing: &WorkerPacing) -> bool {
+    pacing.synthetic || pacing.latency.is_some()
+}
+
 /// A picture, and an effect, are light that neighbours share.
 fn rounding_for(pacing: &WorkerPacing, neighbours: bool) -> Rounding {
     if is_painted(pacing) {
@@ -189,11 +194,13 @@ pub(super) fn open_strips(
                     spec.wire,
                     &profile.colour.correction,
                 )
-                .rounding(rounding_for(pacing, neighbours)),
+                .rounding(rounding_for(pacing, neighbours))
+                .drawn(is_drawn(pacing)),
             ),
             UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(
                 CorrectedWledSink::new(cfg.build(), profile.colour.correction)
-                    .rounding(rounding_for(pacing, neighbours)),
+                    .rounding(rounding_for(pacing, neighbours))
+                    .drawn(is_drawn(pacing)),
             ),
         };
         if let Err(reason) = sink.start() {

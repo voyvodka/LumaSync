@@ -282,6 +282,8 @@ struct Setup {
     /// Off, it is on the wire at once.
     smoothing: bool,
     saturation: f32,
+    /// Percent of the signal below which light fades to off.
+    dark: f32,
     /// The frames are painted for the lights, not captured: a test pattern.
     painted: bool,
     /// Where one Hue lamp samples.
@@ -296,6 +298,7 @@ impl Default for Setup {
             scene: true,
             smoothing: true,
             saturation: 1.0,
+            dark: 0.0,
             painted: false,
             lamp: None,
         }
@@ -322,13 +325,17 @@ struct Rig {
 impl Rig {
     fn new(setup: Setup) -> Self {
         let sent = Arc::new(Wire::default());
+        let correction = ColorCorrectionConfig {
+            dark_threshold: setup.dark,
+            ..ColorCorrectionConfig::default()
+        };
         // Adalight has no brightness of its own: its bytes are the light the strip makes.
         let sink = SerialSink::on_wire(
             LedOutputBridge::from_sender(sent.clone()),
             Some("clip".to_string()),
             setup.brightness,
             StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
-            &ColorCorrectionConfig::default(),
+            &correction,
         )
         .rounding(if setup.painted {
             Rounding::Drawn
@@ -359,7 +366,7 @@ impl Rig {
             }),
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
-            color_correction: ColorCorrectionConfig::default(),
+            color_correction: correction,
             painted: setup.painted,
             effect: None,
         });
@@ -484,10 +491,11 @@ fn a_grey_fade_climbs_in_small_steps() {
 
 /// (single LEDs with some of their channels dark, groups of eight, mean error in lightness, mean
 /// error in chroma), over near-neutral colours of codes 8 to 42.
-fn near_neutral(brightness: f32) -> (f32, f32, f32, f32) {
+fn near_neutral(brightness: f32, dark: f32) -> (f32, f32, f32, f32) {
     let mut rig = Rig::new(Setup {
         layout: layout(8, 0, 0, 0),
         brightness,
+        dark,
         scene: false,
         smoothing: false,
         ..Setup::default()
@@ -524,25 +532,37 @@ fn near_neutral(brightness: f32) -> (f32, f32, f32, f32) {
 
 #[test]
 fn near_neutral_dark_colours_stay_neutral() {
-    let (leds, groups, _, chroma) = near_neutral(1.0);
+    let (leds, groups, _, chroma) = near_neutral(1.0, 0.0);
     at_most("near-neutral, single LEDs part dark", leds, 0.002);
     at_most("near-neutral, groups of eight part dark", groups, 0.0);
     at_most("near-neutral, chroma error", chroma, 0.003);
+    let (leds, groups, ..) = near_neutral(1.0, 4.0);
+    at_most(
+        "near-neutral, dark areas 4 %, single LEDs part dark",
+        leds,
+        0.002,
+    );
+    at_most(
+        "near-neutral, dark areas 4 %, groups part dark",
+        groups,
+        0.0006,
+    );
 }
 
 #[test]
 fn a_dimmed_dark_colour_keeps_its_lightness() {
-    let (_, groups, lightness, _) = near_neutral(0.3);
+    let (_, groups, lightness, _) = near_neutral(0.3, 0.0);
     at_most("near-neutral at 30 %, lightness error", lightness, 0.006);
     at_most("near-neutral at 30 %, groups part dark", groups, 0.0003);
 }
 
-#[test]
-fn dark_saturated_colours_keep_their_light_and_hue() {
+/// (least share of its light a dark saturated colour keeps, mean hue shift).
+fn dark_saturated(dark: f32) -> (f32, f32) {
     let mut rig = Rig::new(Setup {
         layout: layout(8, 0, 0, 0),
         scene: false,
         smoothing: false,
+        dark,
         ..Setup::default()
     });
     let (mut kept, mut shifted) = (Vec::new(), Vec::new());
@@ -562,12 +582,25 @@ fn dark_saturated_colours_keep_their_light_and_hue() {
         }
     }
     let least = kept.iter().copied().fold(f32::MAX, f32::min);
-    at_least("dark saturated colours, least light kept", least, 0.9);
-    at_most(
-        "dark saturated colours, mean hue shift",
-        mean(&shifted),
-        0.8,
-    );
+    (least, mean(&shifted))
+}
+
+/// With no dark areas, and with them at the 4 % they are made for.
+#[test]
+fn dark_saturated_colours_keep_their_light_and_hue() {
+    for dark in [0.0, 4.0] {
+        let (least, shifted) = dark_saturated(dark);
+        at_least(
+            &format!("dark saturated colours, dark areas {dark} %, least light kept"),
+            least,
+            0.9,
+        );
+        at_most(
+            &format!("dark saturated colours, dark areas {dark} %, mean hue shift"),
+            shifted,
+            0.8,
+        );
+    }
 }
 
 /// A region between two codes is between them all the way to the output, through the scene stage and
@@ -593,13 +626,25 @@ fn nothing_is_rounded_before_the_output() {
 fn compression_noise_in_black_lights_nothing() {
     let mut random = Random(11);
     let frames: Vec<_> = (0..60).map(|_| noisy(&mut random, 3.0, 2.0)).collect();
-    let shown = Rig::new(Setup::default()).plays(frames, 16);
+    let play = |dark: f32| {
+        Rig::new(Setup {
+            dark,
+            lamp: Some((0.0, 0.0)),
+            ..Setup::default()
+        })
+        .plays(frames.iter().cloned(), 16)
+    };
+    let shown = play(0.0);
     let lit = shown
         .iter()
         .flat_map(|s| s.wire.iter().flatten())
         .filter(|&&v| v > 0)
         .count();
     at_most("noisy black, lit bytes", lit as f32, 0.0);
+    // Hue shows what no byte of a strip can: a black scene glows, until dark areas turn it off.
+    assert!(shown.iter().any(|s| s.lamp[1] > 0.0));
+    let glow = play(4.0).iter().map(|s| s.lamp[1]).fold(0.0, f32::max);
+    at_most("noisy black, dark areas 4 %, light of the lamp", glow, 0.0);
 }
 
 /// LEDs that are not where they end up, two seconds after a cut from a scene to one plain colour.

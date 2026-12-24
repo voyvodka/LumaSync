@@ -152,14 +152,14 @@ old filter jumped by `a` the moment a frame came in, the new one starts from tha
 
 `HueIntensityPreset` is a deprecated alias kept so pre-v1.4 call sites compile.
 
-**One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an
-output applies — saturation, gamma, white point, colour order — built once per sink or worker, and
-once for all of them when the correction moves. It takes the smoother's Oklab and gives light: 0 to 1,
-linear, `code^2.2`, in `f32`. The strips' `OutputStage`, the Hue channels, the twin overlay and Solid
-all go through it; `apply_color_correction_rgb` is a one-off wrapper. The order is the same for every
-output: sample → scene stage → Oklab → time-based smoothing → saturation → light → gamma → white point
-→ brightness → wire. Two rules hold throughout: *light is mixed as light, and how different two lights
-look is a distance in Oklab* (`led_output/correction/oklab.rs`).
+**One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an output
+applies — saturation, gamma, white point, colour order — built once per sink or worker, and once for all
+of them when the correction moves. It takes the smoother's Oklab and gives light: 0 to 1, linear,
+`code^2.2`, in `f32`. The strips' `OutputStage`, the Hue channels, the twin overlay and Solid all go
+through it; `apply_color_correction_rgb` is a one-off wrapper. The order is the same for every output:
+sample → scene stage → Oklab → time-based smoothing → saturation → light → dark areas → gamma → white
+point and tint → brightness → wire. Two rules hold throughout: *light is mixed as light, and how different
+two lights look is a distance in Oklab* (`led_output/correction/oklab.rs`).
 
 - *Saturation is one factor*, the mode's times the device's, applied by each output after the smoother.
   It scales Oklab chroma at the lightness and hue the colour has (`light_of_oklab`), which costs nothing
@@ -173,6 +173,16 @@ look is a distance in Oklab* (`led_output/correction/oklab.rs`).
 - *White point after gamma, as `kelvin^gamma`.* Kelvin multiplies the signal, `(v·m)^g = v^g · m^g`, so
   this is what it always was, for every gamma. Applied to the light before the gamma it would shift
   with it.
+- *Tint is the white point across the Kelvin line*, from green to magenta, which no temperature reaches.
+  It is taken off the light after the gamma, so it means the same at every gamma, and white point and tint
+  are one factor whose largest channel stays full.
+- *Dark areas* (`fade_dark`) fade light to off below a share of the signal, so the noise of a compressed
+  film lights nothing and a lamp that cannot go as low as a black scene goes out. The level is the
+  brightest channel's: measured by luminance, a night sky went out at three times the level of a grey. It
+  fades from half as much again as the threshold to half of it, at the hue the colour has. On a strip 4 %
+  turns off nothing its bytes could show before the rounding below; Hue loses its last glow. The default
+  is 0, off. What was drawn and not measured — an effect, a test, Solid — keeps its dark colours
+  (`EncoderPlan::for_drawn`).
 
 **One rounding, at the end.** `led_output/output_stage.rs`. A strip's byte is linear in light and the eye
 is not: 8 bits leave five levels between black and code 40, and rounding each channel by itself makes

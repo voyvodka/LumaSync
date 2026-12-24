@@ -182,7 +182,8 @@ impl AmbilightFramePipeline {
             hue_table,
             hue_scene_state: LightSetState::default(),
             hue_scene_scratch: Vec::new(),
-            plan: EncoderPlan::new(&config.color_correction),
+            plan: EncoderPlan::new(&config.color_correction)
+                .for_drawn(config.painted || config.effect.is_some()),
             saturation: 1.0,
             last_analysis: None,
             last_advance: None,
