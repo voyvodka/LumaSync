@@ -50,6 +50,8 @@ export interface NumberField extends FieldPlace {
   /** Empty is a value of its own: the default the placeholder shows. */
   optional?: boolean;
   unit?: string;
+  /** The unit where the language writes it first: "%40". */
+  prefix?: string;
   min?: number;
   max?: number;
   step?: number;

@@ -64,7 +64,7 @@ export function ImageLayerCard({ layer, source, children }: { layer: ImageLayer;
         kind: "number",
         span: 2,
         rank: 1,
-        unit: "%",
+        ...(t("common:percent", { value: 0 }).startsWith("%") ? { prefix: "%" } : { unit: "%" }),
         decimals: 0,
         step: 1,
         min: 0,

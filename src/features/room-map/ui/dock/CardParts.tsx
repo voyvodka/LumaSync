@@ -103,6 +103,7 @@ function Control({ field, compact, describedBy }: { field: Field; compact: boole
       const shared = {
         label: field.label,
         unit: field.unit,
+        prefix: field.prefix,
         unitSwitch: field.unitSwitch,
         min: field.min,
         max: field.max,

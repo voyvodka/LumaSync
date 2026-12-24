@@ -120,6 +120,8 @@
     text-align: left;
   }
   .boxed .input::placeholder { color: var(--lm-ink-dim); }
+  .boxed .prefix { min-width: 0; }
+  .boxed .prefix,
   .boxed .unit {
     color: var(--lm-ink-dim);
     font: 400 12px/1 var(--lm-sans);
