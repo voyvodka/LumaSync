@@ -2,10 +2,11 @@
 // failed installation, explained by the plugin's raw endpoint-URL message.
 
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { UPDATER_STATUS, type UpdateMetadata } from "@/shared/contracts/updater";
-import type { UpdaterErrorPhase } from "../useAutoUpdater";
+import type { UpdaterErrorPhase, UpdaterState } from "../useAutoUpdater";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -159,5 +160,60 @@ describe("UpdateModal retry", () => {
     const retry = screen.getByRole("button", { name: /updater:checking/ });
     expect(retry).toBeDisabled();
     expect(retry).toHaveAttribute("aria-busy", "true");
+  });
+});
+
+// Each state replaces the body, the focused button with it: focus fell to the page behind the prompt,
+// where neither its Escape nor its Tab trap hears a key.
+describe("UpdateModal keyboard focus across its states", () => {
+  const update: UpdateMetadata = { version: "2.0.0", currentVersion: "1.5.4", body: null, date: null };
+  const failed: UpdaterState = { status: "error", phase: "install", message: "signature mismatch" };
+
+  function open(state: UpdaterState) {
+    const onDismiss = vi.fn<() => void>();
+    const modal = (next: UpdaterState) => (
+      <>
+        <button type="button">page behind</button>
+        <UpdateModal state={next} onInstall={vi.fn<(update: UpdateMetadata) => void>()} onDismiss={onDismiss} onRetry={vi.fn<() => void>()} />
+      </>
+    );
+    const { rerender } = render(modal(state));
+    return { onDismiss, show: (next: UpdaterState) => rerender(modal(next)) };
+  }
+
+  it("closes on Escape after an install that failed", async () => {
+    const user = userEvent.setup();
+    const { onDismiss, show } = open({ status: "available", update });
+    screen.getByRole("button", { name: "updater:actions.install" }).focus();
+
+    show({ status: "downloading", update, progress: 0, downloadedBytes: 0, totalBytes: 0, bytesPerSecond: 0, etaSeconds: null });
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("dialog")).toHaveFocus();
+
+    show(failed);
+    expect(screen.getByRole("button", { name: "updater:error.details" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the keyboard while Try again checks, which disables the button that was pressed", () => {
+    const { show } = open(failed);
+    screen.getByRole("button", { name: /updater:actions.retry/ }).focus();
+
+    show({ ...failed, retrying: true });
+
+    expect(screen.getByRole("button", { name: "updater:error.details" })).toHaveFocus();
+  });
+
+  it("leaves focus where the user put it while a state only updates", () => {
+    const { show } = open({ status: "available", update });
+    const install = screen.getByRole("button", { name: "updater:actions.install" });
+    install.focus();
+
+    show({ status: "available", update: { ...update, body: "- newer notes" } });
+
+    expect(install).toHaveFocus();
   });
 });
