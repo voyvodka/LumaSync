@@ -37,6 +37,8 @@ export interface RoomMapState {
   gesture: RoomMapGesture | null;
   /** Bumped by every change that has to reach disk. */
   saveSeq: number;
+  /** Bumped by the user's own changes alone: an edit, an undo, a redo. */
+  editSeq: number;
   /** The last change belongs to an open gesture: save once it goes quiet. */
   saveDeferred: boolean;
 }
@@ -70,6 +72,7 @@ export function initialRoomMapState(): RoomMapState {
     selection: { objectId: null, hueZoneId: null },
     gesture: null,
     saveSeq: 0,
+    editSeq: 0,
     saveDeferred: false,
   };
 }
@@ -164,6 +167,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         selection: reconcileSelection(config, state.selection),
         gesture: action.gesture && !putBack ? { key: action.gesture.key, at: action.gesture.at } : null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: action.gesture !== undefined,
       };
     }
@@ -191,6 +195,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         selection: reconcileSelection(previous, state.selection),
         gesture: null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: false,
       };
     }
@@ -204,6 +209,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         selection: reconcileSelection(next, state.selection),
         gesture: null,
         saveSeq: state.saveSeq + 1,
+        editSeq: state.editSeq + 1,
         saveDeferred: false,
       };
     }

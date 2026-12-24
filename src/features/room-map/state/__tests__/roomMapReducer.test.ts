@@ -439,3 +439,18 @@ describe("roomMapReducer — selection", () => {
     expect(selected.saveSeq).toBe(s.saveSeq);
   });
 });
+
+describe("roomMapReducer — the user's own changes are counted", () => {
+  it("counts an edit, an undo and a redo, and not what the bridge writes or an edit that changes nothing", () => {
+    let state = loaded();
+    const step = (action: Parameters<typeof roomMapReducer>[1]) => {
+      state = roomMapReducer(state, action);
+      return state.editSeq;
+    };
+    expect(step({ type: "adopt", patch: { hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] } })).toBe(0);
+    expect(step({ type: "apply", patch: { furniture: [] } })).toBe(1);
+    expect(step({ type: "apply", patch: { furniture: [] } })).toBe(1);
+    expect(step({ type: "undo" })).toBe(2);
+    expect(step({ type: "redo" })).toBe(3);
+  });
+});

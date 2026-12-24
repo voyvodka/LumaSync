@@ -17,14 +17,17 @@ import { useHueIdentify } from "../../state/useHueIdentify";
 import { useRoomMood } from "../../state/useRoomMood";
 import { useStripBlink } from "../../state/useStripBlink";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
+import type { RoomNoticeControls } from "../../state/useRoomNotice";
 import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
+import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { RoomViewDock } from "./RoomViewDock";
 
 export interface ViewStageProps {
   doc: RoomMapDocument;
+  notice: RoomNoticeControls;
   lampFamilies: ReadonlyMap<number, LampFamily>;
   roomAware: RoomAwareStatus | null;
   hueReachable?: boolean;
@@ -38,6 +41,7 @@ export interface ViewStageProps {
  *  light picked in the room or in the dock is the same selection, so Edit opens on it. */
 export function ViewStage({
   doc,
+  notice,
   lampFamilies,
   roomAware,
   hueReachable,
@@ -135,6 +139,7 @@ export function ViewStage({
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
+      <RoomNotice notice={notice} onLeave={focusStage} />
       <RoomViewDock
         lights={lights}
         hue={

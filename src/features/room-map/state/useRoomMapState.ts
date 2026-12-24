@@ -40,6 +40,8 @@ export interface UseRoomMapStateReturn {
   clearSelection: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** Bumped by an edit, an undo or a redo; not by what the bridge or another page writes. */
+  editSeq: number;
   loading: boolean;
   error: string | null;
   /** The stored map could not be read: nothing may be written over it until a reload reads it. */
@@ -244,6 +246,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     clearSelection,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
+    editSeq: state.editSeq,
     loading,
     error,
     loadFailed,

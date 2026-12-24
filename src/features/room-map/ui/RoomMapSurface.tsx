@@ -13,6 +13,7 @@ import { roomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
+import { useRoomNotice } from "../state/useRoomNotice";
 import styles from "./RoomMapSurface.module.css";
 import { ViewStage } from "./view/ViewStage";
 
@@ -95,6 +96,7 @@ export function RoomMapSurface({
   const { t } = useTranslation();
   const doc = useRoomMapDocument();
   const { config, replace } = doc;
+  const notice = useRoomNotice(doc);
   const [failed, setFailed] = useState(failure);
   // Not stored: the map always opens on the room, and Edit is a step into it.
   const [face, setFace] = useState<RoomFace>(failed ? ROOM_FACES.EDIT : ROOM_FACES.VIEW);
@@ -116,6 +118,7 @@ export function RoomMapSurface({
   const handleFace = useCallback(
     (next: RoomFace) => {
       const swap = () => {
+        notice.clear();
         setArrival("chrome");
         setEditTakesFocus(false);
         // Asking for the room again is the way to try it again.
@@ -126,7 +129,7 @@ export function RoomMapSurface({
       if (next === ROOM_FACES.EDIT) startTransition(swap);
       else swap();
     },
-    [noteFailure],
+    [noteFailure, notice.clear],
   );
 
   const handleViewFail = useCallback(
@@ -208,12 +211,16 @@ export function RoomMapSurface({
 
   return (
     <div className={styles.surface}>
+      <span className="sr-only" role="status" aria-live="polite" data-testid="room-said">
+        {notice.line?.text}
+      </span>
       <FaceSwitch ref={switchRef} onReach={preloadEditor} face={face} viewFailed={failed !== null} onChange={handleFace} />
       <Suspense fallback={waiting}>
         <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
           {face === ROOM_FACES.VIEW ? (
             <ViewStage
               doc={doc}
+              notice={notice}
               lampFamilies={lampFamilies}
               roomAware={roomAware}
               hueReachable={hueReachable}
@@ -227,6 +234,7 @@ export function RoomMapSurface({
           ) : (
             <RoomMapEditor
               doc={doc}
+              notice={notice}
               onNavigateToDevices={onNavigateToDevices}
               onOpenLedSetup={onOpenLedSetup}
               hueReachable={hueReachable}

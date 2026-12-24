@@ -502,6 +502,11 @@ export default {
     cancel: "cancel",
     free: "move freely",
   },
+  notice: {
+    outside_one: "{{count}} piece is outside the room",
+    outside_other: "{{count}} pieces are outside the room",
+    show: "Show",
+  },
   alignGuide: {
     symmetric: "symmetric",
     seat: "stands at {{metres}} m",

@@ -505,6 +505,11 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     cancel: "vazgeç",
     free: "serbest taşı",
   },
+  notice: {
+    outside_one: "{{count}} parça odanın dışında kaldı",
+    outside_other: "{{count}} parça odanın dışında kaldı",
+    show: "Göster",
+  },
   alignGuide: {
     symmetric: "simetrik",
     seat: "{{metres}} m'de durur",

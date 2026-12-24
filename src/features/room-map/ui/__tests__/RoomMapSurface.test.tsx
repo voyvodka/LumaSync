@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
+import type { RoomNoticeControls } from "../../state/useRoomNotice";
 import type { RoomFailure } from "../RoomMapEditor";
 import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
@@ -34,8 +35,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
 // The plan stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
-  RoomMapEditor: ({ doc, onApplyTemplate, roomFailure, lampFamilies }: { lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => (
+  RoomMapEditor: ({ doc, notice, onApplyTemplate, roomFailure, lampFamilies }: { notice: RoomNoticeControls; lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => (
     <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined}>
+      <button type="button" data-testid="plan-say" onClick={() => notice.show({ text: "said" })} />
       <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
       <button
         type="button"
@@ -128,6 +130,15 @@ describe("RoomMapSurface — faces", () => {
     act(() => radio("roomMap:face.view").click());
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
     expect(screen.queryByTestId("plan")).toBeNull();
+  });
+
+  it("reads the line over the dock out, and drops it with the face it was said in", async () => {
+    await renderSurface();
+    act(() => radio("roomMap:face.edit").click());
+    act(() => screen.getByTestId("plan-say").click());
+    expect(screen.getByTestId("room-said")).toHaveTextContent("said");
+    act(() => radio("roomMap:face.view").click());
+    expect(screen.getByTestId("room-said")).toBeEmptyDOMElement();
   });
 
   it("carries nothing in View, and a click on a piece there keeps the light", async () => {

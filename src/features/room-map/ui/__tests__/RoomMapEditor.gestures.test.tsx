@@ -1455,3 +1455,45 @@ describe("RoomMapEditor — turning by the keys", () => {
     expect(angle()).toBe(0);
   });
 });
+
+describe("RoomMapEditor — the line over the dock", () => {
+  const under = (id: string, label: string) => ({ ...SOFA, id, label, x: 4, y: 3 });
+  const line = () => screen.queryByTestId("room-notice");
+  const said = () => screen.getByTestId("room-said").textContent;
+
+  async function cutToL(furniture: RoomMapConfig["furniture"]) {
+    stored({ furniture });
+    const view = await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    // The cut opens in the corner the pieces stand in.
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.L" })));
+    return view;
+  }
+  const outside = [under("a", "Grandpa"), SOFA, under("b", "Lamp")];
+
+  it("counts the pieces a new shape leaves outside, once, and Show picks the first", async () => {
+    const { root } = await cutToL(outside);
+    expect(line()).toHaveTextContent("roomMap:notice.outside");
+    expect(said()).toBe("roomMap:notice.outside");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "roomMap:notice.show" })));
+    expect(said()).toBe("");
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Grandpa");
+    expect(document.activeElement).toBe(root);
+  });
+
+  it("says nothing when every piece is still inside", async () => {
+    await cutToL([SOFA]);
+    expect(said()).toBe("");
+  });
+
+  it("goes at an undo, and a rectangle again says nothing", async () => {
+    const { root } = await cutToL(outside);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(said()).toBe("");
+    fireEvent.keyDown(root, { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    await flush();
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.rect" })));
+    expect(said()).toBe("");
+  });
+});

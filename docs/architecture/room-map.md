@@ -98,6 +98,15 @@ change ends it at once, and reduced motion skips it. The walls and the room's si
 a wall is not a piece that lifts. The editor marks such a change with `morphKey`, so an ordinary
 edit never morphs.
 
+**One line over the dock says what just happened, with at most one press.** `useRoomNotice` holds it in
+the surface and `RoomNotice` draws it in either face, where the key hints stand; while it is up the
+hints wait. A newer line takes its place. It goes at its press, at the user's next edit, undo or redo,
+at a pick, and at a change of face or stage — never on a timer, which a slow reader misses. It follows
+`editSeq`, not `saveSeq`: the bridge's lights land through `adopt` a moment after a room opens, and are
+nothing the user did. The surface's own live region reads it out, since a region that mounts with its
+text says nothing. Its first use is a new shape that leaves pieces past the walls: how many, and
+**Show** picks the first (`outsidePieces`, the test the cards say "Outside" by).
+
 **View changes every light at once, never one.** The corner's lights button (`view/RoomLights.tsx`)
 opens `QuickLights` — the column the tray window draws — in a popover: mode, brightness, Solid's
 colour and white, the effect. It writes through the same lighting control as Lights, so the room's
