@@ -199,7 +199,7 @@ another, for a moved target too. `supervised/policy.rs` is the rule alone, with 
   looked at every ten seconds without asking for it. Where an open could raise the system's own
   question (macOS), nobody's absence may fill the screen with it: two opens in an outage, at 2 and 30
   seconds, and then the user's press. A stop the user made from the macOS menu bar is theirs: only a
-  press starts it again. `StartedBy` says whether a person is there: a press, the launch, or nobody (a
+  press starts it again, whatever another display, a dock or a lock changes meanwhile (`barred`). `StartedBy` says whether a person is there: a press, the launch, or nobody (a
   settings refresh, a strip that joins, a return).
 - **Who opens.** One thread, there only while something is wrong, decides; each open has a thread of its
   own, because a system call that never returns would otherwise hold the next try, and with it an Off.

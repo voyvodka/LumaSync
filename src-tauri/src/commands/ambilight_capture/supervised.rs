@@ -197,6 +197,8 @@ const NOT_FOUND: AmbilightCaptureError =
     AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
 const PERMISSION_DENIED: AmbilightCaptureError =
     AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_PERMISSION_DENIED");
+const STOPPED_BY_USER: AmbilightCaptureError =
+    AmbilightCaptureError::InvalidFrame(super::reasons::STOPPED_BY_USER);
 
 /// Black, for a start that has no picture to hold.
 fn black() -> CapturedFrame {
@@ -321,6 +323,17 @@ impl Shared {
                 .frames
                 .picture()
                 .is_some_and(|frame| !frame.held && frame.seq > session.before)
+    }
+
+    /// Why nothing may be opened for `started_by`, whatever else changed. A press lifts the first.
+    fn barred(&self, started_by: StartedBy) -> Option<AmbilightCaptureError> {
+        if self.watch.is_stopped_by_user() {
+            Some(STOPPED_BY_USER)
+        } else if started_by == StartedBy::Unattended && !self.opener.has_consent() {
+            Some(PERMISSION_DENIED)
+        } else {
+            None
+        }
     }
 
     /// Lets go of what is open. The platforms never wait for the end of a capture they drop.
@@ -623,15 +636,13 @@ impl Shared {
         };
         let before = self.newest_seq();
         let writer = self.frames.begin_session();
-        if started_by == StartedBy::Unattended {
-            if !self.opener.has_consent() {
-                writer.fail(PERMISSION_DENIED);
-                self.failed(care, PERMISSION_DENIED, now);
-                return;
-            }
-            if self.opener.can_ask() {
-                care.policy.note_open_that_could_ask();
-            }
+        if let Some(error) = self.barred(started_by) {
+            writer.fail(error.clone());
+            self.failed(care, error, now);
+            return;
+        }
+        if started_by == StartedBy::Unattended && self.opener.can_ask() {
+            care.policy.note_open_that_could_ask();
         }
         let order = OpenOrder {
             target,
@@ -875,14 +886,8 @@ impl SupervisedSource {
         let waits = target == CaptureTarget::Waiting;
         let refused = if waits {
             Some(NOT_FOUND)
-        } else if shared.watch.is_stopped_by_user() {
-            Some(AmbilightCaptureError::InvalidFrame(
-                super::reasons::STOPPED_BY_USER,
-            ))
-        } else if started_by == StartedBy::Unattended && !opener.has_consent() {
-            Some(PERMISSION_DENIED)
         } else {
-            None
+            shared.barred(started_by)
         };
         let writer = shared.frames.begin_session();
         let opened = match refused {
@@ -1472,6 +1477,57 @@ mod tests {
         drop(source);
         bench.start(StartedBy::Unattended).expect("starts");
         assert_eq!(bench.opens(), 3, "the stop is forgotten");
+    }
+
+    /// Docked, another resolution, or the main display standing in: no reason to capture a screen
+    /// again whose capture the user ended.
+    #[test]
+    fn a_stop_by_the_user_holds_through_a_change_of_display() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        dies(&bench, &mut source, reasons::STOPPED_BY_USER);
+        let stopped = Some(StoppedCapture {
+            reason: reasons::STOPPED_BY_USER.into(),
+            recovery: CaptureRecovery::NeedsUser,
+        });
+        for target in [tv(2), CaptureTarget::Waiting, tv(3)] {
+            let waits = target == CaptureTarget::Waiting;
+            bench.target.set(target);
+            bench.watch.changed();
+            bench.settled(&source);
+            bench.later(&source, secs(60.0));
+            assert_eq!(bench.opens(), 1);
+            // A display that is not there has a line of its own.
+            assert_eq!(bench.watch.stopped(), stopped.clone().filter(|_| !waits));
+        }
+
+        assert!(source.retry_now());
+        wait_until("the press did not bring it back", || {
+            level(&mut source) == Ok(200)
+        });
+        assert_eq!(bench.platform.asked().last(), Some(&(tv(3), INTERVAL)));
+    }
+
+    /// Where an open can ask, every outage ends with a picture here, so nothing else bounds them.
+    #[test]
+    fn one_that_keeps_stopping_is_asked_for_slowly_where_an_open_can_ask_too() {
+        let bench = Bench::new();
+        bench.platform.ask_at_opens();
+        let mut source = bench.running();
+        for stop in 1..=5 {
+            wait_until("not settled", || !source.shared.care().tended);
+            dies(&bench, &mut source, reasons::STREAM_STOPPED);
+            if stop < 5 {
+                bench.later(&source, secs(2.0));
+                wait_until("not back", || level(&mut source) == Ok(200));
+            }
+        }
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::KeepsStopping));
+        let opens = bench.opens();
+        bench.later(&source, secs(59.0));
+        assert_eq!(bench.opens(), opens);
+        bench.later(&source, secs(1.0));
+        wait_until("it never ends", || bench.opens() == opens + 1);
     }
 
     #[test]
