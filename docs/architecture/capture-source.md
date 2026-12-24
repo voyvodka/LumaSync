@@ -79,6 +79,18 @@ only, and `select_display` on the capture start path is the *single* caller allo
 UI that gated the start on the preflight answer would short-circuit before the request ever ran,
 and a first-run user would never be asked at all. That ordering is load-bearing, not stylistic.
 
+**The display list is Tauri's, joined with what the system knows of each monitor.** Tauri says where
+a display is and calls it `\\.\DISPLAY1` or `Monitor #41057`; the name on its bezel, whether it is a
+laptop's own panel and which monitor it is come from the system (`displays/list_{windows,macos,linux}.rs`,
+joined in `listing.rs` by GDI name, origin and output name). A display the system says nothing of stays
+in the list, without a name. Three things the join has to know:
+- Windows refuses `QueryDisplayConfig` in a remote session, so the names and identities are gone there
+  and the displays are not.
+- One display can be several monitors: a duplicated desktop on Windows, a mirrored one on macOS, whose
+  mirror Tauri leaves out of its list.
+- AppKit names screens on the main thread only, so macOS notes them whenever it is there
+  (`note_names`) and a listing on another thread reads the last ones.
+
 **A saved display that no longer resolves falls back to the primary, and says nothing.**
 `read_displays` builds each id as `<name>:<x>:<y>` from Tauri's monitor API, which no capture API
 can match whole, so each platform keys on the part it can see. Windows keys on the

@@ -25,6 +25,7 @@ export default {
     back: "Back to {{name}}",
     displayLabel: "Captured screen",
     displayMain: "Main display",
+    displayBuiltIn: "Built-in display",
     displayN: "Display {{n}}",
     help: "How it works",
     helpNumbers: "Point at an edge: − + change it, or click the number and type",

@@ -28,6 +28,7 @@ const calibration: Catalogue<typeof enCalibration> = {
     back: "{{name}} sayfasına dön",
     displayLabel: "Yakalanan ekran",
     displayMain: "Ana ekran",
+    displayBuiltIn: "Dahili ekran",
     displayN: "Ekran {{n}}",
     help: "Nasıl çalışır?",
     helpNumbers: "Bir kenara gel: − + ile değiştir ya da sayıya tıklayıp yaz",
