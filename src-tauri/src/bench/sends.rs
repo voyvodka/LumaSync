@@ -36,8 +36,9 @@ const ROUND: Duration = Duration::from_secs(3);
 const DDP_HEADER_BYTES: usize = 10;
 const DARK: u8 = 10;
 const LIGHT: u8 = 230;
-/// What tells one from the other on any output, colour correction included.
-const LIT_BYTE: u8 = 90;
+/// What tells one from the other on any output. Low, because the correction's gamma takes most of a
+/// half-bright white, which is what a display in HDR mode is captured as.
+const LIT_BYTE: u8 = 30;
 
 /// When the picture turned, and to what.
 #[derive(Clone, Copy, Debug)]
@@ -163,17 +164,19 @@ pub(super) struct Ran {
     lasted: Duration,
 }
 
-/// Milliseconds from each turn to the first packet after it that shows it. A turn the next one
-/// overtook has none, nor has the last, which the end may have cut off.
+/// Milliseconds from each turn to the packet that is the first to show it. A turn the next one
+/// overtook has none, nor has the last, which the end may have cut off, nor any while the output
+/// shows the same all the time: a packet that already showed what the picture turned to says nothing.
 pub(super) fn delays(ran: &Ran) -> Vec<f64> {
     ran.turns
         .windows(2)
-        .filter_map(|pair| {
-            let shown = ran
-                .shown
-                .iter()
-                .find(|shown| shown.at >= pair[0].at && shown.lit == pair[0].lit)?;
-            (shown.at < pair[1].at).then(|| (shown.at - pair[0].at).as_secs_f64() * 1000.0)
+        .filter_map(|turns| {
+            let (turn, next) = (turns[0], turns[1]);
+            let change = ran.shown.windows(2).find(|packets| {
+                packets[1].at >= turn.at && packets[0].lit != turn.lit && packets[1].lit == turn.lit
+            })?;
+            let at = change[1].at;
+            (at < next.at).then(|| (at - turn.at).as_secs_f64() * 1000.0)
         })
         .collect()
 }
@@ -372,6 +375,13 @@ mod tests {
             lasted: Duration::from_secs(1),
         };
         assert_eq!(delays(&ran), [20.0, 50.0]);
+
+        // An output that never saw a turn: half of them are what it shows anyway.
+        let blind = Ran {
+            shown: (0..100).map(|index| packet(index * 10, true)).collect(),
+            ..ran
+        };
+        assert!(delays(&blind).is_empty());
     }
 
     /// Whatever the machine does meanwhile, every output comes to show the picture that stays.
