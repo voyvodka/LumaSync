@@ -1761,6 +1761,69 @@ mod tests {
         }
     }
 
+    /// The displays are looked at again half a second after a return. With nothing new there it is no
+    /// second reason to try.
+    #[tokio::test(start_paused = true)]
+    async fn a_return_to_the_same_displays_makes_three_opens_where_one_can_ask() {
+        use crate::commands::displays::{
+            user_is_back, watching, DisplayInfoPayload, DisplayState, TestDisplays,
+        };
+        use crate::commands::lighting_mode::LightingRuntimeState;
+        use crate::commands::shell_state::ShellStateStore;
+        use tauri::Manager;
+
+        let app = tauri::test::mock_app();
+        app.manage(TestDisplays::new(vec![DisplayInfoPayload {
+            id: "tv".into(),
+            label: "TV".into(),
+            built_in: false,
+            width: 1920,
+            height: 1080,
+            x: 0,
+            y: 0,
+            scale_factor: 1.0,
+            is_primary: true,
+        }]));
+        app.manage(DisplayState::default());
+        app.manage(LightingRuntimeState::default());
+        app.manage(ShellStateStore::in_memory());
+        let bench = Bench {
+            watch: Arc::clone(&app.state::<LightingRuntimeState>().capture_watch),
+            ..Bench::new()
+        };
+        bench.platform.ask_at_opens();
+        let source = bench.running();
+        let looks_are_over = || tokio::time::sleep(secs(600.0));
+
+        let user = async {
+            looks_are_over().await;
+            bench.watch.leave();
+            bench.platform.refuse(Some(LOST));
+            source.shared.lost(&mut source.shared.care(), code(LOST));
+            bench.later(&source, secs(3600.0));
+            assert_eq!(bench.opens(), 1, "nobody looks");
+
+            user_is_back(app.handle());
+            bench.watch.come_back();
+            bench.answered(&source, 2, "at once");
+            looks_are_over().await;
+            bench.settled(&source);
+            assert_eq!(bench.opens(), 2, "the same displays are no news");
+            for (pause, opens) in [(2.0, 3), (28.0, 4)] {
+                bench.later(&source, secs(pause - 0.1));
+                assert_eq!(bench.opens(), opens - 1, "before {pause} s");
+                bench.later(&source, secs(0.1));
+                bench.answered(&source, opens, "a pause is over");
+            }
+            bench.later(&source, secs(3600.0));
+            assert_eq!(bench.opens(), 4, "and then the user's press");
+        };
+        tokio::select! {
+            () = watching(app.handle().clone()) => unreachable!("it has no end"),
+            () = user => {}
+        }
+    }
+
     /// Pressed while all was well, an hour before the capture stops.
     #[test]
     fn an_old_press_takes_nothing_off_the_pause_of_a_new_outage() {

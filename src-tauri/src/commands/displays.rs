@@ -146,7 +146,7 @@ pub struct DisplayState {
     /// A change was heard of that no look has begun after.
     changed: AtomicBool,
     /// Where `watch` hears of a change.
-    changes: OnceLock<UnboundedSender<()>>,
+    changes: OnceLock<UnboundedSender<watch::Heard>>,
     /// `settle_after` is on its way.
     timed: AtomicBool,
     known: Mutex<Known>,
@@ -509,7 +509,8 @@ fn settle_after<R: Runtime>(app: &AppHandle<R>, wait: Duration) {
 }
 
 /// The user is back from a lock, a sleep or a dark display. A display that slept too may be listed
-/// anew, or not yet: one that is still waited for gets its whole time from now on.
+/// anew, or not yet: one that is still waited for gets its whole time from now on. The capture hears of
+/// the return by itself.
 pub(crate) fn user_is_back<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<DisplayState>() else {
         return;
@@ -517,7 +518,7 @@ pub(crate) fn user_is_back<R: Runtime>(app: &AppHandle<R>) {
     if let Some(missing) = state.known().missing.as_mut() {
         missing.since = Instant::now();
     }
-    watch::changed(app);
+    watch::look(app);
 }
 
 /// `true` when that is another one than before.
@@ -604,6 +605,17 @@ fn look_again<R: Runtime>(app: &AppHandle<R>, reported: bool) -> Seen {
         (true, true) => Seen::WithoutTheChosen,
         (true, false) => Seen::Whole,
     }
+}
+
+/// `watch::start` on the clock of the test that waits for it. Has no end.
+#[cfg(test)]
+pub(crate) async fn watching<R: Runtime>(app: AppHandle<R>) {
+    let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+    assert!(app.state::<DisplayState>().changes.set(report).is_ok());
+    watch::listen(changes, |reported| {
+        std::future::ready(look_again(&app, reported))
+    })
+    .await;
 }
 
 /// Before a capture starts: what it is told to open follows the choice as saved now, on a list no

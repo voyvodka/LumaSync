@@ -32,6 +32,15 @@ const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
     Duration::from_secs(30),
 ];
 
+/// Why the displays are looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Heard {
+    /// The system reported a change, or something that may be one.
+    Change,
+    /// The user is back. The list is likely the one from before, and that is no news.
+    Return,
+}
+
 /// What a look came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seen {
@@ -74,17 +83,26 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
 
 /// Something about the displays changed, or may have. From any thread; never waits.
 pub(crate) fn changed<R: Runtime>(app: &AppHandle<R>) {
+    tell(app, Heard::Change);
+}
+
+/// The displays are worth a look, with no change reported. As `changed`.
+pub(super) fn look<R: Runtime>(app: &AppHandle<R>) {
+    tell(app, Heard::Return);
+}
+
+fn tell<R: Runtime>(app: &AppHandle<R>, heard: Heard) {
     if let Some(state) = app.try_state::<DisplayState>() {
         state.outdated();
         if let Some(changes) = state.changes.get() {
-            let _ = changes.send(());
+            let _ = changes.send(heard);
         }
     }
 }
 
 /// Looks once, after every change, and a few times more where a look came to less than it should.
-/// `look` is told whether it follows a change. Ends with the sender.
-pub(super) async fn listen<L, F>(mut changes: UnboundedReceiver<()>, mut look: L)
+/// `look` is told whether it follows a change the system reported. Ends with the sender.
+pub(super) async fn listen<L, F>(mut changes: UnboundedReceiver<Heard>, mut look: L)
 where
     L: FnMut(bool) -> F,
     F: Future<Output = Seen>,
@@ -104,16 +122,17 @@ where
             },
             None => changes.recv().await,
         };
-        if heard.is_none() {
+        let Some(heard) = heard else {
             return;
-        }
+        };
+        reported = heard == Heard::Change;
         while let Ok(more) = timeout(SETTLES_IN, changes.recv()).await {
-            if more.is_none() {
+            let Some(more) = more else {
                 return;
-            }
+            };
+            reported |= more == Heard::Change;
         }
         looks = 0;
-        reported = true;
     }
 }
 
@@ -170,7 +189,7 @@ mod tests {
     fn listening(
         seen: impl Fn(usize) -> Seen,
     ) -> (
-        UnboundedSender<()>,
+        UnboundedSender<Heard>,
         Arc<Mutex<Vec<u64>>>,
         impl Future<Output = ()>,
     ) {
@@ -192,7 +211,7 @@ mod tests {
         let user = async move {
             sleep(Duration::from_secs(10)).await;
             for _ in 0..10 {
-                report.send(()).unwrap();
+                report.send(Heard::Change).unwrap();
                 sleep(Duration::from_millis(100)).await;
             }
             sleep(Duration::from_secs(60)).await;
@@ -207,7 +226,7 @@ mod tests {
         let (report, looks, listener) = listening(|_| Seen::Partly);
         let user = async move {
             sleep(Duration::from_secs(600)).await;
-            report.send(()).unwrap();
+            report.send(Heard::Change).unwrap();
             sleep(Duration::from_secs(600)).await;
         };
         tokio::join!(listener, user);
@@ -228,12 +247,33 @@ mod tests {
         });
         let user = async move {
             sleep(Duration::from_secs(60)).await;
-            report.send(()).unwrap();
+            report.send(Heard::Change).unwrap();
             sleep(Duration::from_secs(60)).await;
         };
         tokio::join!(listener, user);
         let first = [false; 4];
         assert_eq!(told, [&first[..], &[true, false, false, false]].concat());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_return_is_no_report_unless_one_comes_with_it() {
+        let (report, changes) = unbounded_channel();
+        let mut told = Vec::new();
+        let listener = listen(changes, |reported| {
+            told.push(reported);
+            std::future::ready(Seen::Whole)
+        });
+        let user = async move {
+            for heard in [&[Heard::Return][..], &[Heard::Return, Heard::Change]] {
+                sleep(Duration::from_secs(60)).await;
+                for &heard in heard {
+                    report.send(heard).unwrap();
+                }
+            }
+            sleep(Duration::from_secs(60)).await;
+        };
+        tokio::join!(listener, user);
+        assert_eq!(told, [false, false, true]);
     }
 
     /// A minute of looking at growing gaps, then only a change.
@@ -270,7 +310,7 @@ mod tests {
         let user = async move {
             // Between the readings one and three seconds in, and settled before the second.
             sleep(Duration::from_millis(1_200)).await;
-            report.send(()).unwrap();
+            report.send(Heard::Change).unwrap();
             sleep(Duration::from_secs(60)).await;
         };
         tokio::join!(listener, user);
