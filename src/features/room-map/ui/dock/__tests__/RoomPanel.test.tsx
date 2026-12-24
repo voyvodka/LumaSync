@@ -1,6 +1,6 @@
 // Room height drives Hue's vertical sampling, every metre readout on a Hue
 // channel, and the TV's "above the ceiling" check — and had no field at all.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,7 +105,7 @@ describe("RoomPanel — room height", () => {
   it("keeps the keys in the panel when Esc leaves a field, so the next Esc closes it", () => {
     const { onClose } = renderPanel();
     const input = screen.getByLabelText("roomMap:settings.roomHeight");
-    input.focus();
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "3" } });
     fireEvent.keyDown(input, { key: "Escape" });
     expect(input).toHaveValue(DEFAULT_ROOM_DIMENSIONS.heightMeters.toFixed(2));
