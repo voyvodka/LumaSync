@@ -7,7 +7,7 @@ from is in [`capture-source.md`](capture-source.md), when a colour is sent in
 in.
 
 Implementation in `src-tauri/src/commands/lighting_mode/frame_pipeline.rs` and the files it calls:
-`sampling.rs`, `smoothing.rs` and `effects/` beside it, `ambilight_capture/borders.rs`,
+`sampling.rs` and `sampling/`, `smoothing.rs` and `effects/` beside it, `ambilight_capture/borders.rs`,
 `ambilight_scene.rs`, `led_calibration.rs` and `led_output/correction.rs`.
 
 ## Decisions
@@ -23,15 +23,14 @@ lengths rarely share a step, so `send_fps` reads close to their sum), and
 reports the slowest strip's cost. Until the fan-out lands the mode apply hands it one strip, so one
 strip runs byte for byte as before; an effect draws on the first stage only, and the twin shows it.
 
-**Every sampler crops the same black borders.** `BlackBorderCache` re-detects letterbox and
-pillarbox bars at most every 0.5 s, and the strip, the scene stage and Hue all sample inside those
-insets: `sample_frame_within_insets` maps each LED onto the picture rectangle and keeps its window
-out of the bars, so on a 2.39:1 film the top and bottom LEDs take the picture's edge instead of
-black. `AmbilightFramePipeline::sample` is where the cache is refreshed, because it is the
-first thing the pipeline sees of a frame; the consumers therefore read one answer per frame, however
-many strips sample it (`two_strips_share_one_border_detection_per_frame`).
-From the per-LED sampler in 1.4.0 until this was fixed the strip sampled the whole frame while Hue
-was cropped. These edges are deliberate:
+**Every sampler crops the same black borders.** `BlackBorderCache` re-detects letterbox and pillarbox bars
+at most every 0.5 s, and the strip, the scene stage and Hue all sample inside those insets: `FrameSampler`
+keeps every LED's and every lamp's window out of the bars, so on a 2.39:1 film the top and bottom LEDs
+take the picture's edge instead of black. `AmbilightFramePipeline::sample` is where the cache is
+refreshed, because it is the first thing the pipeline sees of a frame; the consumers therefore read one
+answer per frame, however many strips sample it (`two_strips_share_one_border_detection_per_frame`). From
+the per-LED sampler in 1.4.0 until this was fixed the strip sampled the whole frame while Hue was cropped.
+These edges are deliberate:
 
 - The detector reads what real films put in the bars, not only clean black
   (`detect_black_borders`). A black frame — a fade, a cut through black — measures nothing
@@ -69,6 +68,31 @@ was cropped. These edges are deliberate:
   only because `start_led_test_pattern` builds its payload from `AmbilightPayload::default()`,
   which leaves detection off.
 
+**What a light samples is a mean of light.** `lighting_mode/sampling.rs` and `sampling/`. A code is not
+an amount of light: half white and half black is half the light, and the mean of the codes says a
+fifth. So every pixel is decoded first (`light_of_bytes`, `code^2.2`) and means are taken after that.
+Ordinary pictures gain a little by it, white on black a lot: a tenth in white went from 5 to 38 L\*.
+
+- *A strip reads each edge of the picture as one band* (`sampling/edges.rs`). Every column of it is
+  reduced to one light, the very edge counting most and falling to nothing 6 % in, and the columns are
+  summed along the edge, so an LED's part is one subtraction however many LEDs there are, and a second
+  strip on the same frame costs nothing but its subtractions. The sums are `f64`: a dark part beside a
+  bright one is the small difference of two large ones.
+- *An LED takes its whole pitch*, and at least 5 % of the edge. With a fixed window ten LEDs on a side
+  left more than half of it unseen, and a small thing moving along it blinked.
+- *A Hue lamp takes 30 % of the picture each way* round its place, every fourth pixel.
+- *What is painted for the LEDs keeps the narrow box* (`SampleWindow::Box`), so a test pattern arrives
+  byte for byte, and a strip without a layout the box that is the whole picture.
+
+**Text is not light.** `sampling/text.rs`. With a mean of light a line of subtitles over a dark scene
+would lift the lamp below it by 31 L\*; with a mean of codes it was 11. Letters are looked for in the
+lowest quarter of the frame, away from the sides, and every pixel within two of one belongs to them,
+because most of a thin letter is a half covered pixel. They count for nothing, until so much of a region
+is white and so much of that is solid that it is an area and no writing — a page, a panel — and then in
+full, with a fade between. What thin strokes leave behind is held to twice what most of the region
+shows. Letters are white, or the yellow of subtitles. The known price: a small white light low in the
+picture, under a third of a lamp's part, loses some of its light.
+
 **Strip geometry is one answer, pinned on both sides.** Where each LED sits in strip order
 (`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos` /
 `ledScreenPosition`) are held to one fixture,
@@ -84,7 +108,7 @@ one-LED edge samples the middle of its edge, where LED Setup draws it: its lone 
 edge, and it used to take the edge's start corner, which is a colour from a neighbouring edge's end. A
 strip with no layout on record runs as one LED (the legacy single-zone path), and since it shows one
 colour for the whole strip it samples the whole picture inside any black bars (`WHOLE_FRAME_SAMPLE_WINDOW`
-via `sample_window_for`: a window that reaches the whole content rectangle from the LED's place). It once
+via `sample_window_for`: a box that reaches the whole content rectangle from the LED's place). It once
 took the top-left corner, so a red corner tile lit a strip whose screen was blue. With neither a layout
 nor a strip output (Hue alone) there is no strip at all (`strip_for_worker`): the fallback LED there was
 sampled every frame for nothing and stood in an effect's bounds as a light that does not exist. The twin's
@@ -320,7 +344,7 @@ encoder on a clock of its own: grey fades and near-neutral tones in the dark, cu
 corner, pans, a still picture under compression noise, hard edges, areas part white, a film with
 subtitles. It reads bytes back as light (L\*, Oklab) and copies nothing of the pipeline, unlike the
 `*_matches_reference_*` tests, which say that nothing changed and not whether it was good. Every limit
-is a ratchet, lowered by the change that earns it; a comment beside it says where it has to arrive.
+is a ratchet, lowered by the change that earns it.
 
 What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a second:
 
@@ -332,14 +356,14 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8°, now 91 %, 0.7° | 90 %, 2° |
 | Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,130 and 960 ms, now 280, 140 | 400 |
 | Cut, 16 to 200 | 165 ms, now 170 | 200 |
-| Flash on 2 % of the screen | 760 ms, now 230 | 300 |
+| Flash on 2 % of the screen | 760 ms, now 235 | 300 |
 | Pan at 200 and 800 px/s: behind the picture | 275, 154 ms, now 209, 77 | 240, 100 |
 | Whole picture flickering between 124 and 132 (3.21 L\* on the screen): step from frame to frame | 0.11 L\* | |
-| Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74, now 0.02, 0.05 | 0.05, 0.05 |
-| Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 %, now 74 %, 74 % | 70 %, 70 to 80 % |
-| Area part white: light off by | 0.28 | 0.01 |
-| Small thing moving along a side of 10 LEDs: variation | 0.77 | 0.2 |
+| Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74, now 0.02, 0.003 | 0.05, 0.05 |
+| Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 %, now 75 %, 74 % | 70 %, 70 to 80 % |
+| Area part white: light off by | 0.28, now 0.002 | 0.01 |
+| Small thing moving along a side of 10 LEDs: variation | 0.77, now 0.07 | 0.2 |
 | Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5°, now 0.000, 0.0° | 0.002, 0.5° |
 | Two subtitle lines in the bar: rows the crop moves | 32, now 0 | 0 |
-| Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\* | +1, +5 |
+| Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\*, now 0, 0 | +1, +5 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

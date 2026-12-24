@@ -4,7 +4,7 @@
 //! it judges a change to one that a reference written beside it cannot.
 //!
 //! Every limit is a ratchet, a few percent past the reading: it is lowered by the change that earns
-//! it and never raised. One still short of where it has to arrive says so. `cargo test picture_quality -- --nocapture`
+//! it and never raised. `cargo test picture_quality -- --nocapture`
 //! prints the readings.
 
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,7 @@ use super::frame_pipeline::{
     StripStageConfig,
 };
 use super::live::RoomGeometryLive;
-use super::sampling::{BlackBorderCache, LIVE_SAMPLE_WINDOW, SYNTHETIC_SAMPLE_WINDOW};
+use super::sampling::{BlackBorderCache, SampleWindow, SYNTHETIC_SAMPLE_WINDOW};
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
@@ -340,9 +340,9 @@ impl Rig {
                 led_sequence: build_led_sequence(&setup.layout),
                 strip_shape: StripShape::of(&setup.layout),
                 sample_window: if setup.painted {
-                    SYNTHETIC_SAMPLE_WINDOW
+                    SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)
                 } else {
-                    LIVE_SAMPLE_WINDOW
+                    SampleWindow::Edge
                 },
                 topology: strip_topology_for(Some(&setup.layout)),
             }],
@@ -360,6 +360,7 @@ impl Rig {
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
             color_correction: ColorCorrectionConfig::default(),
+            painted: setup.painted,
             effect: None,
         });
         Self {
@@ -844,8 +845,8 @@ fn unrest(grey: f32) -> (f32, f32) {
 #[test]
 fn a_still_picture_is_still() {
     let (step, changes) = unrest(60.0);
-    at_most("still noisy grey 60, rms step in L*", step, 0.02);
-    at_most("still noisy grey 60, byte changes", changes, 0.05);
+    at_most("still noisy grey 60, rms step in L*", step, 0.0165);
+    at_most("still noisy grey 60, byte changes", changes, 0.004);
     let (_, changes) = unrest(25.0);
     at_most("still noisy grey 25, byte changes", changes, 0.002);
 }
@@ -866,8 +867,8 @@ fn edge_kept(dark: u8, bright: u8) -> f32 {
 
 #[test]
 fn an_edge_in_the_picture_is_an_edge_on_the_wall() {
-    at_least("edge 20 | 60, contrast kept", edge_kept(20, 60), 0.72);
-    at_least("edge 60 | 120, contrast kept", edge_kept(60, 120), 0.76);
+    at_least("edge 20 | 60, contrast kept", edge_kept(20, 60), 0.735);
+    at_least("edge 60 | 120, contrast kept", edge_kept(60, 120), 0.775);
     let bright = edge_kept(180, 240);
     at_least("edge 180 | 240, contrast kept", bright, 0.7);
     at_most("edge 180 | 240, contrast kept", bright, 0.8);
@@ -877,24 +878,22 @@ fn an_edge_in_the_picture_is_an_edge_on_the_wall() {
 fn a_region_part_white_is_as_bright_as_its_white() {
     let mut worst: f32 = 0.0;
     for share in [0.02f32, 0.05, 0.1, 0.25, 0.5, 0.75] {
-        let mut random = Random(5);
-        let white: Vec<bool> = (0..W * H / 4).map(|_| random.next() < share).collect();
+        // Dots of two by two, spread as evenly as their number allows.
+        let white = |x: usize, y: usize| {
+            let at = (x / 2) as f32 * 0.754_877_7 + (y / 2) as f32 * 0.569_840_3;
+            at.fract() < share
+        };
         let shown = Rig::new(Setup {
             scene: false,
             smoothing: false,
             ..Setup::default()
         })
-        .shows(&picture(|x, y| {
-            [if white[(y / 2) * (W / 2) + x / 2] {
-                255
-            } else {
-                0
-            }; 3]
-        }));
-        worst = worst.max((mean_colour(shown.light.iter().copied())[1] - share).abs());
+        .shows(&picture(|x, y| [if white(x, y) { 255 } else { 0 }; 3]));
+        // Not the bottom, where a few white pixels are letters.
+        let sides = shown.light[..82].iter().chain(&shown.light[132..]);
+        worst = worst.max((mean_colour(sides.copied())[1] - share).abs());
     }
-    // At most 0.01.
-    at_most("share of white, light off by", worst, 0.29);
+    at_most("share of white, light off by", worst, 0.0025);
 }
 
 /// A small bright thing moving down a side lights the wall as much between two LEDs as at one.
@@ -921,11 +920,10 @@ fn a_thing_moving_along_a_side_with_few_leds_does_not_blink() {
         })
         .collect();
     let middle = mean(&totals);
-    // At most 0.2.
     at_most(
         "thing along a side of 10 LEDs, variation",
         rms(totals.iter().map(|t| t - middle)) / middle,
-        0.78,
+        0.08,
     );
 }
 
@@ -1032,13 +1030,71 @@ fn a_subtitle_does_not_light_the_lamp_below_it() {
     };
     for under in [[12; 3], [40; 3], [60, 30, 15]] {
         let clean = lamp(&picture(|_, _| under));
-        // At most 1 and 5.
-        for (tops, limit) in [(&[322][..], 11.7), (&[310, 332][..], 17.9)] {
+        for tops in [&[322][..], &[310, 332][..]] {
             at_most(
                 &format!("{} line(s) over {under:?}, lift in L*", tops.len()),
                 lamp(&subtitled(|_, _| under, tops)) - clean,
-                limit,
+                0.01,
             );
         }
     }
+}
+
+/// A line that stands in the strip's own part of the picture, at the very bottom.
+#[test]
+fn a_subtitle_does_not_light_the_leds_below_it() {
+    let bottom = |frame: &CapturedFrame| {
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            ..Setup::default()
+        });
+        let shown = rig.shows(frame);
+        shown.light[82..132]
+            .iter()
+            .map(|&rgb| lightness(rgb))
+            .fold(0.0, f32::max)
+    };
+    for under in [[12; 3], [40; 3], [60, 30, 15]] {
+        let clean = bottom(&picture(|_, _| under));
+        for top in [336, 342, 346] {
+            at_most(
+                &format!("line at row {top} over {under:?}, most lit LED, lift in L*"),
+                bottom(&subtitled(|_, _| under, &[top])) - clean,
+                0.01,
+            );
+        }
+    }
+}
+
+/// White that is no text low in the picture keeps its light: a page, a panel, a lamp in the scene.
+#[test]
+fn a_white_area_low_in_the_picture_is_light() {
+    let lamp = |frame: &CapturedFrame| {
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            lamp: Some((0.0, -1.0)),
+            ..Setup::default()
+        });
+        let shown = rig.shows(frame);
+        let bottom = mean_colour(shown.light[92..122].iter().copied());
+        (lightness(shown.lamp), lightness(bottom))
+    };
+    let panel = |rows: usize| picture(move |_, y| [if y >= H - rows { 250 } else { 30 }; 3]);
+    let (page, strip) = lamp(&panel(54));
+    at_least("white panel, the lowest 15 %, lamp", page, 97.0);
+    at_least("white panel, the lowest 15 %, strip", strip, 97.0);
+    let warm = lamp(&picture(|x, y| {
+        if (320..347).contains(&y) && (267..347).contains(&x) {
+            [255, 190, 90]
+        } else {
+            [30; 3]
+        }
+    }));
+    at_least("warm light low in the picture, lamp", warm.0, 42.5);
+    // A third of the lamp's part, as white as letters: it loses a little of its light, the strip none.
+    let (thin, strip) = lamp(&panel(18));
+    at_least("white panel, the lowest 5 %, lamp", thin, 61.5);
+    at_least("white panel, the lowest 5 %, strip", strip, 96.5);
 }

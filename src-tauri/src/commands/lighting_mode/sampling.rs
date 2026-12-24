@@ -10,13 +10,19 @@ use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead}
 use crate::commands::ambilight_capture::{
     BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
 };
-use crate::commands::ambilight_scene::{hue_default_screen_affinity, LightTopology};
+use crate::commands::ambilight_scene::{hue_default_screen_affinity, luminance, LightTopology};
 use crate::commands::led_calibration::{
-    build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
+    build_led_sequence, LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem,
+    StripShape,
 };
-use crate::commands::led_output::correction::light_of_code;
+use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
+use edges::Edges;
+use text::{median_of, Region, TextGuard, Under};
+
+mod edges;
+mod text;
 
 #[cfg(test)]
 thread_local! {
@@ -177,88 +183,134 @@ impl BlackBorderCache {
 
 /// The picture inside the black-border bars as half-open `(rows, cols)` pixel
 /// ranges — what [`BlackBorderInsets::content_bounds`] returns.
-pub(super) type ContentBounds = (Range<usize>, Range<usize>);
+pub(crate) type ContentBounds = (Range<usize>, Range<usize>);
 
-/// Continuous position-based colour sampling for Hue entertainment channels:
-/// the light of the picture there, unrounded.
-///
-/// Instead of mapping to 5 discrete regions (Top/Bottom/Left/Right/Center),
-/// this uses the channel's exact (x, y) position to define a sampling window
-/// on the screen. Channels at different positions always sample different areas,
-/// even when positions are close together.
-///
-/// Coordinate system:
-///   x: -1.0 (left edge) ... +1.0 (right edge)
-///   y: -1.0 (bottom edge) ... +1.0 (top edge)
-///
-/// The sampling window is 30% of content area dimensions, centered on the
-/// position. Sub-sampled a [`scan_step`] of the longer edge apart for speed.
-///
-/// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
-/// caller computes it once per frame and hands it to every channel, rather
-/// than each channel re-deriving the same rectangle from the insets.
-pub(super) fn sample_screen_position_avg(
-    frame: &CapturedFrame,
-    pos_x: f32,
-    pos_y: f32,
-    content: &ContentBounds,
-) -> [f32; 3] {
-    let w = frame.width as usize;
-    let h = frame.height as usize;
-    if w == 0 || h == 0 || frame.pixels_rgb.is_empty() {
-        return [0.0; 3];
-    }
+/// Reads along the longer edge of a frame for a lamp's window: every fourth pixel of 640.
+const LAMP_READS: usize = 160;
 
-    const WINDOW_FRAC: f32 = 0.30; // 30% of content dimension
-    let step = scan_step(w.max(h));
-
-    let (rows, cols) = content;
-    let (ct, cb, cl, cr) = (rows.start, rows.end, cols.start, cols.end);
-    let cw = (cr - cl) as f32;
-    let ch = (cb - ct) as f32;
-
-    // Map Hue position [-1, +1] to content area.
-    // x: -1 → left edge, +1 → right edge
-    // y: +1 → top edge (screen row 0), -1 → bottom edge
-    let norm_x = (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0; // [0, 1]
-    let norm_y = (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0; // [0, 1], flipped for screen coords
-
-    let center_col = cl as f32 + norm_x * cw;
-    let center_row = ct as f32 + norm_y * ch;
-
-    let half_w = (cw * WINDOW_FRAC / 2.0).max(1.0);
-    let half_h = (ch * WINDOW_FRAC / 2.0).max(1.0);
-
-    let row_start = (center_row - half_h).max(ct as f32) as usize;
-    let row_end = (center_row + half_h).min(cb as f32) as usize;
-    let col_start = (center_col - half_w).max(cl as f32) as usize;
-    let col_end = (center_col + half_w).min(cr as f32) as usize;
-
-    let mut sum_r = 0u32;
-    let mut sum_g = 0u32;
-    let mut sum_b = 0u32;
-    let mut count = 0u32;
-
-    let mut row = row_start;
-    while row < row_end {
-        let mut col = col_start;
-        while col < col_end {
-            if let Some(pixel) = frame.pixels_rgb.get(row * w + col) {
-                sum_r += u32::from(pixel[0]);
-                sum_g += u32::from(pixel[1]);
-                sum_b += u32::from(pixel[2]);
-                count += 1;
-            }
-            col += step;
-        }
-        row += step;
-    }
-
-    [sum_r, sum_g, sum_b].map(|sum| light_of_code(sum as f32 / count.max(1) as f32))
+/// What a frame shows at each light: the light of a part of the picture, meant as light and not as
+/// codes, unrounded. A tenth of white in black is a tenth of the light, and its mean code says a
+/// two-hundredth.
+#[derive(Default)]
+pub(super) struct FrameSampler {
+    text: TextGuard,
+    edges: Edges,
+    scratch: Vec<f32>,
 }
 
-/// Sampling box for live capture — deliberately wide so screen noise averages out.
-pub const LIVE_SAMPLE_WINDOW: f32 = 0.05;
+impl FrameSampler {
+    /// Reads what the lights below ask for of the picture inside `content`: the edges `used` by strips,
+    /// and where letters stand under the lamps. `painted` for the lights, there are no letters in it.
+    pub(super) fn read(
+        &mut self,
+        frame: &CapturedFrame,
+        content: &ContentBounds,
+        painted: bool,
+        lamps: bool,
+        used: impl Fn(LedSegment) -> bool,
+    ) {
+        let strips = LedSegment::ORDER.into_iter().any(&used);
+        let under_lamps = frame.height as usize * 3 / 4;
+        let from_row = if lamps {
+            under_lamps
+        } else {
+            edges::bottom_rows(&content.0).start.max(under_lamps)
+        };
+        if painted || !(lamps || used(LedSegment::Bottom)) {
+            self.text.clear();
+        } else {
+            self.text.read(frame, content, from_row);
+        }
+        if strips {
+            self.edges.read(frame, content, &self.text, used);
+        }
+    }
+
+    /// The light of every LED of a strip, `read` before, into `out`.
+    pub(super) fn strip(
+        &mut self,
+        sequence: &[LedSequenceItem],
+        shape: &StripShape,
+        out: &mut Vec<[f32; 3]>,
+    ) {
+        self.edges.strip(sequence, shape, out);
+    }
+
+    /// The light of the picture where a Hue channel sits, `read` before. Channels at different
+    /// positions always sample different areas, even when they are close together.
+    ///
+    /// Coordinate system:
+    ///   x: -1.0 (left edge) ... +1.0 (right edge)
+    ///   y: -1.0 (bottom edge) ... +1.0 (top edge)
+    ///
+    /// The window is 30 % of the content's size, centred on the position.
+    ///
+    /// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
+    /// caller computes it once per frame and hands it to every channel, rather
+    /// than each channel re-deriving the same rectangle from the insets.
+    pub(super) fn lamp(
+        &mut self,
+        frame: &CapturedFrame,
+        pos_x: f32,
+        pos_y: f32,
+        content: &ContentBounds,
+    ) -> [f32; 3] {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        if w == 0 || h == 0 || frame.pixels_rgb.len() < w * h {
+            return [0.0; 3];
+        }
+
+        const WINDOW_FRAC: f32 = 0.30;
+        let step = ((w.max(h) + LAMP_READS / 2) / LAMP_READS).max(1);
+
+        // Map Hue position [-1, +1] to content area.
+        // x: -1 → left edge, +1 → right edge
+        // y: +1 → top edge (screen row 0), -1 → bottom edge
+        let window = |range: &Range<usize>, at: f32| {
+            let (start, end) = (range.start as f32, range.end as f32);
+            let middle = start + at * range.len() as f32;
+            let half = (range.len() as f32 * WINDOW_FRAC / 2.0).max(1.0);
+            (middle - half).max(start) as usize..(middle + half).min(end) as usize
+        };
+        let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
+        let cols = window(&content.1, (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0);
+
+        let light_of = light_of_bytes();
+        let letters = self.text.found();
+        let mut region = Region::default();
+        for row in rows.clone().step_by(step) {
+            for col in cols.clone().step_by(step) {
+                let light = frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]);
+                let under = if letters {
+                    self.text.at(row, col)
+                } else {
+                    Under::Picture
+                };
+                region.add(light, 1.0, under);
+            }
+        }
+        region.light(|| {
+            self.scratch.clear();
+            for row in rows.step_by(step) {
+                let pixels = cols.clone().step_by(step).map(|col| {
+                    luminance(frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]))
+                });
+                self.scratch.extend(pixels);
+            }
+            median_of(&mut self.scratch)
+        })
+    }
+}
+
+/// What part of a frame one LED of a strip takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SampleWindow {
+    /// The edge of the picture beside it (`edges.rs`): anything captured.
+    Edge,
+    /// A box round its place, this share of the picture each way, every pixel of it counting alike.
+    Box(f32),
+}
+
 /// Sampling box for synthetic test frames. Must stay NARROWER than one LED's
 /// pitch or neighbouring LEDs blend into each other and no LED can reach the
 /// intensity the pattern asked for.
@@ -304,17 +356,21 @@ pub(super) fn strip_for_worker(
     )
 }
 
-/// Which box the strip samples with. A synthetic test paints exact per-LED blocks; a strip with no
-/// layout takes the whole picture; anything else the live box. Without a strip output (Hue only)
-/// the strip sample is thrown away, so it keeps the cheap live box rather than averaging the frame
-/// for nothing.
-pub(super) fn sample_window_for(synthetic: bool, has_layout: bool, has_strip: bool) -> f32 {
+/// What each LED of the strip samples. A synthetic test paints exact per-LED blocks; a strip with no
+/// layout takes the whole picture; anything else the picture's edge. Without a strip output (Hue
+/// only) the strip sample is thrown away, so it keeps to the edge rather than averaging the frame for
+/// nothing.
+pub(super) fn sample_window_for(
+    synthetic: bool,
+    has_layout: bool,
+    has_strip: bool,
+) -> SampleWindow {
     if synthetic {
-        SYNTHETIC_SAMPLE_WINDOW
+        SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)
     } else if !has_layout && has_strip {
-        WHOLE_FRAME_SAMPLE_WINDOW
+        SampleWindow::Box(WHOLE_FRAME_SAMPLE_WINDOW)
     } else {
-        LIVE_SAMPLE_WINDOW
+        SampleWindow::Edge
     }
 }
 

@@ -113,7 +113,7 @@ fn moved(before: &Levels, of_before: u32, now: &Levels, of_now: u32) -> f32 {
     channels.map(|(b, n)| channel(b, n)).fold(0.0, f32::max)
 }
 
-fn luminance([r, g, b]: [f32; 3]) -> f32 {
+pub(crate) fn luminance([r, g, b]: [f32; 3]) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 

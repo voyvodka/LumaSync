@@ -19,7 +19,9 @@ use crate::commands::lighting_mode::frame_pipeline::{
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
 use crate::commands::lighting_mode::output_profile::OutputProfile;
 use crate::commands::lighting_mode::pacing::StripPace;
-use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
+use crate::commands::lighting_mode::sampling::{
+    sample_window_for, strip_for_worker, FrameSampler, SampleWindow,
+};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::usb_output::{ActiveUsbSink, UsbOutputPlan};
 use crate::commands::lighting_mode::AMBILIGHT_FRAME_ATTEMPTS;
@@ -100,11 +102,14 @@ pub(super) struct OpenedStrips {
     pub(super) outputs: Vec<StripOutput>,
 }
 
-/// A test pattern and the latency scene reach the strip byte for byte as painted. A picture, and an
-/// effect, are light that neighbours share.
+/// A test pattern and the latency scene: they reach the strip byte for byte as painted.
+fn is_painted(pacing: &WorkerPacing) -> bool {
+    pacing.synthetic && pacing.effect.is_none() || pacing.latency.is_some()
+}
+
+/// A picture, and an effect, are light that neighbours share.
 fn rounding_for(pacing: &WorkerPacing, neighbours: bool) -> Rounding {
-    let painted = pacing.synthetic && pacing.effect.is_none();
-    if painted || pacing.latency.is_some() {
+    if is_painted(pacing) {
         Rounding::Drawn
     } else if neighbours {
         Rounding::Shared
@@ -124,9 +129,15 @@ pub(super) fn open_strips(
     let mut stages = Vec::with_capacity(strips.len());
     let mut initial_sampled = Vec::with_capacity(strips.len());
     let mut outputs: Vec<StripOutput> = Vec::new();
+    // No border detection for the initial warmup frame — detection runs in the worker loop.
+    let whole = BlackBorderInsets::default();
+    let mut sampler = FrameSampler::default();
+    let size = (initial_frame.width as usize, initial_frame.height as usize);
+    let content = whole.content_bounds(size.0, size.1);
+    sampler.read(initial_frame, &content, is_painted(pacing), false, |_| true);
     for (stage, spec) in strips.iter().enumerate() {
         // Per-LED calibration: build the strip sequence once at worker start. Each iteration calls
-        // sample_frame_within_insets to produce per-LED colours from edge regions of the captured frame.
+        // the sampler to produce per-LED colours from edge regions of the captured frame.
         let (led_sequence, strip_shape, total_leds) =
             strip_for_worker(spec.layout.as_ref(), spec.plan.is_some());
         info!(
@@ -134,25 +145,24 @@ pub(super) fn open_strips(
             led_sequence.len(),
             spec.layout.is_some()
         );
-        // A synthetic test paints exact per-LED blocks; the live 0.05 box is wider
+        // A synthetic test paints exact per-LED blocks; the live window is wider
         // than the whole comet, so it averaged in unlit screen and dimmed the head.
         let sample_window =
             sample_window_for(synthetic, spec.layout.is_some(), spec.plan.is_some());
         info!(
-            "[start_ambilight_worker] sample_window={sample_window} synthetic={synthetic} calibration_present={} strip_output={}",
+            "[start_ambilight_worker] sample_window={sample_window:?} synthetic={synthetic} calibration_present={} strip_output={}",
             spec.layout.is_some(),
             spec.plan.is_some()
         );
-        // No border detection for the initial warmup frame — detection runs in the worker loop.
         let mut sampled = Vec::with_capacity(led_sequence.len());
-        sample_frame_within_insets(
-            initial_frame,
-            &led_sequence,
-            &strip_shape,
-            sample_window,
-            &BlackBorderInsets::default(),
-            &mut sampled,
-        );
+        let (leds, shape) = (&led_sequence, &strip_shape);
+        match sample_window {
+            SampleWindow::Edge => sampler.strip(leds, shape, &mut sampled),
+            SampleWindow::Box(share) => {
+                let out = &mut sampled;
+                sample_frame_within_insets(initial_frame, leds, shape, share, &whole, out);
+            }
+        }
         initial_sampled.push(sampled);
         stages.push(StripStageConfig {
             led_sequence,
@@ -240,6 +250,7 @@ pub(super) fn build_pipeline(
             .first()
             .map(|spec| spec.correction.clone())
             .unwrap_or_default(),
+        painted: is_painted(pacing),
         effect: pacing.effect.clone(),
     })
 }

@@ -14,7 +14,7 @@ use log::info;
 use super::effects::{EffectDraw, EffectStage};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{
-    hue_sample_table, sample_screen_position_avg, BlackBorderCache, HueSampleTable,
+    hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow,
 };
 use super::smoothing::{Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use crate::commands::ambilight_capture::CapturedFrame;
@@ -56,7 +56,7 @@ fn light_of_all(codes: &[[f32; 3]], out: &mut Vec<[f32; 3]>) {
 pub(super) struct StripStageConfig {
     pub led_sequence: Vec<LedSequenceItem>,
     pub strip_shape: StripShape,
-    pub sample_window: f32,
+    pub sample_window: SampleWindow,
     pub topology: LightTopology,
 }
 
@@ -76,6 +76,9 @@ pub(super) struct FramePipelineConfig {
     pub room_geometry: Arc<RoomGeometryLive>,
     pub black_border_detection: bool,
     pub color_correction: ColorCorrectionConfig,
+    /// The frames are drawn to be shown as they are, a test pattern or the latency scene: what looks
+    /// like letters in one is none.
+    pub painted: bool,
     /// An effect drawn per light instead of a frame sampled.
     pub effect: Option<EffectDraw>,
 }
@@ -106,7 +109,7 @@ impl FrameSettings {
 struct StripStage {
     led_sequence: Vec<LedSequenceItem>,
     strip_shape: StripShape,
-    sample_window: f32,
+    sample_window: SampleWindow,
     topology: LightTopology,
     scene_state: LightSetState,
     smoother: TimeSmoother,
@@ -136,6 +139,8 @@ pub(super) struct AmbilightFramePipeline {
     scene: SceneAnalyzer,
     scene_frame_count: u32,
     border_cache: BlackBorderCache,
+    sampler: FrameSampler,
+    painted: bool,
     hue_channels: Option<Vec<HueAreaChannel>>,
     room_geometry: Arc<RoomGeometryLive>,
     room_generation: u64,
@@ -169,6 +174,8 @@ impl AmbilightFramePipeline {
             scene: SceneAnalyzer::new(),
             scene_frame_count: 0,
             border_cache: BlackBorderCache::new(config.black_border_detection),
+            sampler: FrameSampler::default(),
+            painted: config.painted,
             hue_channels: config.hue_channels,
             room_geometry: config.room_geometry,
             room_generation,
@@ -228,15 +235,25 @@ impl AmbilightFramePipeline {
         }
         self.border_cache.update_if_due(frame);
         let insets = self.border_cache.insets();
+        let content = insets.content_bounds(frame.width as usize, frame.height as usize);
+        let lamps = self.hue_channels.as_ref().is_some_and(|c| !c.is_empty());
+        let stages = &self.stages;
+        self.sampler
+            .read(frame, &content, self.painted, lamps, |segment| {
+                stages.iter().any(|stage| {
+                    stage.sample_window == SampleWindow::Edge
+                        && stage.strip_shape.pitches(segment) > 0
+                })
+            });
         for stage in &mut self.stages {
-            sample_frame_within_insets(
-                frame,
-                &stage.led_sequence,
-                &stage.strip_shape,
-                stage.sample_window,
-                insets,
-                &mut stage.sampled,
-            );
+            let (leds, shape) = (&stage.led_sequence, &stage.strip_shape);
+            match stage.sample_window {
+                SampleWindow::Edge => self.sampler.strip(leds, shape, &mut stage.sampled),
+                SampleWindow::Box(share) => {
+                    let out = &mut stage.sampled;
+                    sample_frame_within_insets(frame, leds, shape, share, insets, out);
+                }
+            }
         }
     }
 
@@ -363,15 +380,10 @@ impl AmbilightFramePipeline {
             .insets()
             .content_bounds(raw_frame.width as usize, raw_frame.height as usize);
         self.hue_scene_scratch.clear();
-        self.hue_scene_scratch
-            .extend(
-                self.hue_table
-                    .sample_points
-                    .iter()
-                    .map(|&(sample_x, sample_y)| {
-                        sample_screen_position_avg(raw_frame, sample_x, sample_y, &content)
-                    }),
-            );
+        for &(x, y) in &self.hue_table.sample_points {
+            let light = self.sampler.lamp(raw_frame, x, y, &content);
+            self.hue_scene_scratch.push(light);
+        }
         if self.scene_enabled {
             self.scene.process(
                 &mut self.hue_scene_scratch,

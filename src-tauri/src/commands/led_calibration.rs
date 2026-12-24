@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::commands::ambilight_capture::BlackBorderInsets;
-use crate::commands::led_output::correction::light_of_code;
+use crate::commands::led_output::correction::light_of_bytes;
 
 // ---------------------------------------------------------------------------
 // LED segment counts
@@ -410,12 +410,10 @@ pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f3
 // Full pixel-averaging sequencer
 // ---------------------------------------------------------------------------
 
-/// The light of the picture at every LED in the sequence, into `out`: the mean of a small window of
-/// pixels from `frame` at the LED's normalised screen position, not rounded — the fraction is what
-/// keeps a dark scene from moving in steps.
-///
-/// `window_frac` — fraction of frame dimension used as the half-window; 0.05
-/// (5%) is a reasonable default that covers ~32 px on a 640-wide frame.
+/// The light at every LED in the sequence, into `out`: the mean of a box of pixels from `frame` at the
+/// LED's normalised screen position, `window_frac` of the picture wide and high. For a frame painted
+/// for the LEDs, and for a strip that shows the whole picture; what is captured is read along its
+/// edges (`lighting_mode/sampling/edges.rs`).
 ///
 /// Only the picture inside the black-border `insets` counts: an LED keeps its
 /// place on the screen, one beside a bar takes the picture's nearest edge, and
@@ -440,6 +438,7 @@ pub fn sample_frame_within_insets(
     let (rows, cols) = insets.content_bounds(w, h);
     let (content_w, content_h) = (cols.len(), rows.len());
 
+    let light_of = light_of_bytes();
     let half_w = ((content_w as f32 * window_frac) / 2.0).max(1.0) as usize;
     let half_h = ((content_h as f32 * window_frac) / 2.0).max(1.0) as usize;
     // Stride 4 left ~24 samples per LED at 640×360 (half the window is off-frame
@@ -460,9 +459,7 @@ pub fn sample_frame_within_insets(
         let col_start = cx.saturating_sub(half_w).max(cols.start);
         let col_end = (cx + half_w + 1).min(cols.end);
 
-        let mut sum_r = 0u32;
-        let mut sum_g = 0u32;
-        let mut sum_b = 0u32;
+        let mut sum = [0.0f64; 3];
         let mut count = 0u32;
 
         let mut row = row_start;
@@ -470,9 +467,9 @@ pub fn sample_frame_within_insets(
             let mut col = col_start;
             while col < col_end {
                 if let Some(px) = frame.pixels_rgb.get(row * w + col) {
-                    sum_r += px[0] as u32;
-                    sum_g += px[1] as u32;
-                    sum_b += px[2] as u32;
+                    for c in 0..3 {
+                        sum[c] += f64::from(light_of[px[c] as usize]);
+                    }
                     count += 1;
                 }
                 col += STEP;
@@ -480,7 +477,7 @@ pub fn sample_frame_within_insets(
             row += STEP;
         }
 
-        [sum_r, sum_g, sum_b].map(|sum| light_of_code(sum as f32 / count.max(1) as f32))
+        sum.map(|sum| (sum / f64::from(count.max(1))) as f32)
     }));
 }
 

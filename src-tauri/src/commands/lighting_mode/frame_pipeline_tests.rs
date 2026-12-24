@@ -13,9 +13,9 @@ use super::frame_pipeline::{
 };
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{
-    border_detections_on_this_thread, hue_sample_table, sample_screen_position_avg,
-    sample_window_for, strip_for_worker, BlackBorderCache, HueSampleTable, LIVE_SAMPLE_WINDOW,
-    SYNTHETIC_SAMPLE_WINDOW, WHOLE_FRAME_SAMPLE_WINDOW,
+    border_detections_on_this_thread, hue_sample_table, sample_window_for, strip_for_worker,
+    BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, SYNTHETIC_SAMPLE_WINDOW,
+    WHOLE_FRAME_SAMPLE_WINDOW,
 };
 use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
@@ -37,7 +37,7 @@ use crate::commands::led_calibration::{
     build_led_sequence, sample_frame_for_sequence, sample_frame_within_insets,
     LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem, StripShape,
 };
-use crate::commands::led_output::correction::light_of_codes;
+use crate::commands::led_output::correction::light_of_code;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType, LedColorOrder,
@@ -328,19 +328,36 @@ fn sampled_within(
     shape: &StripShape,
     insets: &BlackBorderInsets,
 ) -> Vec<[f32; 3]> {
-    sampled_through(frame, sequence, shape, LIVE_SAMPLE_WINDOW, insets)
+    let content = insets.content_bounds(frame.width as usize, frame.height as usize);
+    let (mut sampler, mut lights) = (FrameSampler::default(), Vec::new());
+    sampler.read(frame, &content, false, true, |_| true);
+    sampler.strip(sequence, shape, &mut lights);
+    lights
 }
 
-fn sampled_through(
+fn boxed(
     frame: &CapturedFrame,
     sequence: &[LedSequenceItem],
     shape: &StripShape,
-    window: f32,
+    share: f32,
     insets: &BlackBorderInsets,
 ) -> Vec<[f32; 3]> {
     let mut lights = Vec::new();
-    sample_frame_within_insets(frame, sequence, shape, window, insets, &mut lights);
+    sample_frame_within_insets(frame, sequence, shape, share, insets, &mut lights);
     lights
+}
+
+/// The light at each of Hue's sample points, the crop given.
+fn lamps_within(
+    frame: &CapturedFrame,
+    points: &[(f32, f32)],
+    insets: &BlackBorderInsets,
+) -> Vec<[f32; 3]> {
+    let content = insets.content_bounds(frame.width as usize, frame.height as usize);
+    let mut sampler = FrameSampler::default();
+    sampler.read(frame, &content, false, true, |_| false);
+    let lamp = |&(x, y): &(f32, f32)| sampler.lamp(frame, x, y, &content);
+    points.iter().map(lamp).collect()
 }
 
 fn in_oklab(lights: &[[f32; 3]]) -> Vec<Oklab> {
@@ -495,24 +512,11 @@ impl ReferenceLoop {
                 self.room_generation = seen;
                 self.hue_table = hue_sample_table(&self.hue_channels, geometry.as_ref());
             }
-            self.hue_scene_scratch.clear();
-            self.hue_scene_scratch
-                .extend(
-                    self.hue_table
-                        .sample_points
-                        .iter()
-                        .map(|&(sample_x, sample_y)| {
-                            sample_screen_position_avg(
-                                raw_frame,
-                                sample_x,
-                                sample_y,
-                                &self.border_cache.insets().content_bounds(
-                                    raw_frame.width as usize,
-                                    raw_frame.height as usize,
-                                ),
-                            )
-                        }),
-                );
+            self.hue_scene_scratch = lamps_within(
+                raw_frame,
+                &self.hue_table.sample_points,
+                self.border_cache.insets(),
+            );
             if self.scene_enabled {
                 self.scene.process(
                     &mut self.hue_scene_scratch,
@@ -774,7 +778,7 @@ impl PipelineRun {
             strips: vec![StripStageConfig {
                 led_sequence: led_sequence.clone(),
                 strip_shape: StripShape::of(led_calibration),
-                sample_window: LIVE_SAMPLE_WINDOW,
+                sample_window: SampleWindow::Edge,
                 topology: strip_topology_for(Some(led_calibration)),
             }],
             scene_enabled: true,
@@ -782,6 +786,7 @@ impl PipelineRun {
             room_geometry,
             black_border_detection: live_settings.read_black_border_detection(),
             color_correction: correction.clone(),
+            painted: false,
             effect: None,
         });
         Self {
@@ -1231,7 +1236,7 @@ fn first_strip_frame(
         led_calibration,
         black_border_detection,
         frame,
-        LIVE_SAMPLE_WINDOW,
+        SampleWindow::Edge,
         None,
     )
     .0
@@ -1242,7 +1247,7 @@ fn first_outputs(
     led_calibration: &LedCalibrationConfig,
     black_border_detection: bool,
     frame: &CapturedFrame,
-    sample_window: f32,
+    sample_window: SampleWindow,
     hue_channels: Option<Vec<HueAreaChannel>>,
 ) -> (Vec<[u8; 3]>, Option<Vec<HueRgb>>) {
     let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
@@ -1257,6 +1262,7 @@ fn first_outputs(
         room_geometry: RoomGeometryLive::new(None),
         black_border_detection,
         color_correction: ColorCorrectionConfig::default(),
+        painted: false,
         effect: None,
     });
     let now = Instant::now();
@@ -1402,7 +1408,7 @@ fn black_border_detection_never_crops_a_test_pattern() {
             &led_calibration,
             detection,
             &frame,
-            SYNTHETIC_SAMPLE_WINDOW,
+            SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
             Some(hue_channels()),
         )
     };
@@ -1433,7 +1439,7 @@ fn live_saturation_reaches_hue() {
             strips: vec![StripStageConfig {
                 led_sequence: build_led_sequence(&calibration),
                 strip_shape: StripShape::of(&calibration),
-                sample_window: LIVE_SAMPLE_WINDOW,
+                sample_window: SampleWindow::Edge,
                 topology: strip_topology_for(Some(&calibration)),
             }],
             scene_enabled: false,
@@ -1441,6 +1447,7 @@ fn live_saturation_reaches_hue() {
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
             color_correction: color_correction(),
+            painted: false,
             effect: None,
         });
         let now = Instant::now();
@@ -1458,15 +1465,9 @@ fn live_saturation_reaches_hue() {
     let plan = EncoderPlan::new(&color_correction());
     let table = hue_sample_table(&hue_channels(), None);
     let expected = |saturation: f32| -> Vec<HueRgb> {
-        table
-            .sample_points
-            .iter()
-            .map(|&(x, y)| {
-                let content = BlackBorderInsets::default()
-                    .content_bounds(frame.width as usize, frame.height as usize);
-                let light = sample_screen_position_avg(&frame, x, y, &content);
-                plan.light(Oklab::of_light(light), saturation)
-            })
+        lamps_within(&frame, &table.sample_points, &BlackBorderInsets::default())
+            .into_iter()
+            .map(|light| plan.light(Oklab::of_light(light), saturation))
             .collect()
     };
     let plain = hue_at(1.0);
@@ -1913,6 +1914,20 @@ fn print_timing(label: &str, timing: &Timing) {
     );
 }
 
+/// Two lines of white strokes over the lower part of `frame`.
+fn with_letters(frame: &CapturedFrame) -> CapturedFrame {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut pixels = frame.pixels_rgb.clone();
+    for (i, px) in pixels.iter_mut().enumerate() {
+        let (x, y) = (i % w, i / w * 360 / h);
+        let line = (300..313).contains(&y) || (320..333).contains(&y);
+        if line && (w / 4..w * 3 / 4).contains(&x) && x % 6 < 2 {
+            *px = [235; 3];
+        }
+    }
+    CapturedFrame::new(frame.width, frame.height, pixels)
+}
+
 fn report_scenario(
     led_calibration: &LedCalibrationConfig,
     (width, height): (u32, u32),
@@ -1960,18 +1975,23 @@ fn report_scenario(
 
     let sequence = build_led_sequence(led_calibration);
     let insets = detect_black_borders(frame_at(0), BLACK_BORDER_THRESHOLD).unwrap_or_default();
-    let mut lights = Vec::new();
+    let shape = StripShape::of(led_calibration);
+    let content = insets.content_bounds(width as usize, height as usize);
+    let (mut sampler, mut lights) = (FrameSampler::default(), Vec::new());
     print_timing(
         "  strip sampling (inside the border insets)",
         &time_calls(ITERATIONS, |i| {
-            sample_frame_within_insets(
-                frame_at(i),
-                &sequence,
-                &StripShape::of(led_calibration),
-                LIVE_SAMPLE_WINDOW,
-                &insets,
-                &mut lights,
-            );
+            sampler.read(frame_at(i), &content, false, true, |_| true);
+            sampler.strip(&sequence, &shape, &mut lights);
+            std::hint::black_box(&lights);
+        }),
+    );
+    let subtitled = with_letters(frame_at(0));
+    print_timing(
+        "  strip sampling, letters in the picture",
+        &time_calls(ITERATIONS, |_| {
+            sampler.read(&subtitled, &content, false, true, |_| true);
+            sampler.strip(&sequence, &shape, &mut lights);
             std::hint::black_box(&lights);
         }),
     );
@@ -1988,7 +2008,6 @@ fn report_scenario(
             scene.observe_frame(frame_at(i), &insets, 0.35);
         }),
     );
-    let shape = StripShape::of(led_calibration);
     let sampled = sampled_within(frame_at(0), &sequence, &shape, &Default::default());
     let topology = strip_topology_for(Some(led_calibration));
     let mut strip_state = LightSetState::default();
@@ -2004,10 +2023,8 @@ fn report_scenario(
     print_timing(
         "  Hue sampling (room-aware sample points)",
         &time_calls(ITERATIONS, |i| {
-            let frame = frame_at(i);
-            let content = insets.content_bounds(frame.width as usize, frame.height as usize);
             for &(x, y) in &table.sample_points {
-                std::hint::black_box(sample_screen_position_avg(frame, x, y, &content));
+                std::hint::black_box(sampler.lamp(frame_at(i), x, y, &content));
             }
         }),
     );
@@ -2094,7 +2111,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
             strips: vec![StripStageConfig {
                 led_sequence: build_led_sequence(&led_calibration),
                 strip_shape: StripShape::of(&led_calibration),
-                sample_window: SYNTHETIC_SAMPLE_WINDOW,
+                sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
                 topology: strip_topology_for(Some(&led_calibration)),
             }],
             scene_enabled: false,
@@ -2102,6 +2119,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
             color_correction: ColorCorrectionConfig::default(),
+            painted: false,
             effect: Some(EffectDraw {
                 live: Arc::new(Mutex::new(super::config::normalize_effect(
                     super::EffectPayload {
@@ -2162,7 +2180,7 @@ fn a_steady_effect_step_allocates_nothing() {
             strips: vec![StripStageConfig {
                 led_sequence: build_led_sequence(&led_calibration),
                 strip_shape: StripShape::of(&led_calibration),
-                sample_window: SYNTHETIC_SAMPLE_WINDOW,
+                sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
                 topology: strip_topology_for(Some(&led_calibration)),
             }],
             scene_enabled: false,
@@ -2170,6 +2188,7 @@ fn a_steady_effect_step_allocates_nothing() {
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
             color_correction: ColorCorrectionConfig::default(),
+            painted: false,
             effect: Some(EffectDraw {
                 live: Arc::new(Mutex::new(super::EffectPayload {
                     id,
@@ -2296,17 +2315,25 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
     let (sequence, shape) = layoutless_strip();
     let frame = halves_between_bars();
 
-    let full = sampled_through(
+    let full = boxed(
         &frame,
         &sequence,
         &shape,
         WHOLE_FRAME_SAMPLE_WINDOW,
         &BlackBorderInsets::default(),
     );
-    // A third of the sampled rows are bars; the rest split evenly between red and blue.
-    assert_eq!(full, vec![light_of_codes([200.0 / 3.0, 0.0, 200.0 / 3.0])]);
+    // A third of the sampled rows are bars; the rest split evenly between red and blue. It is their
+    // light that is shared out, not their codes.
+    let share = |part: f32| [200.0, 0.0, 200.0].map(|code| light_of_code(code) * part);
+    let close = |is: &[[f32; 3]], should: [f32; 3]| {
+        assert_eq!(is.len(), 1);
+        for (is, should) in is[0].iter().zip(should) {
+            assert!((is - should).abs() < 1e-5, "{is} for {should}");
+        }
+    };
+    close(&full, share(1.0 / 3.0));
 
-    let inside = sampled_through(
+    let inside = boxed(
         &frame,
         &sequence,
         &shape,
@@ -2318,36 +2345,32 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
             right: 0.0,
         },
     );
-    assert_eq!(
-        inside,
-        vec![light_of_codes([100.0, 0.0, 100.0])],
-        "the bars stay out of the mean"
-    );
+    close(&inside, share(0.5)); // The bars stay out of the mean.
 
-    let corner = sampled_through(
-        &frame,
-        &sequence,
-        &shape,
-        LIVE_SAMPLE_WINDOW,
-        &BlackBorderInsets::default(),
-    );
-    assert_eq!(
-        corner,
-        vec![[0.0; 3]],
-        "the live box on the top edge sees only the bar"
-    );
+    let edge = sampled_within(&frame, &sequence, &shape, &BlackBorderInsets::default());
+    assert_eq!(edge, vec![[0.0; 3]], "the top edge is only the bar");
 }
 
 #[test]
 fn the_sample_window_follows_the_frame_kind_and_the_strip() {
     for (synthetic, has_layout, has_strip, expected) in [
-        (true, true, true, SYNTHETIC_SAMPLE_WINDOW),
-        (true, false, true, SYNTHETIC_SAMPLE_WINDOW),
-        (false, true, true, LIVE_SAMPLE_WINDOW),
-        (false, false, true, WHOLE_FRAME_SAMPLE_WINDOW),
+        (true, true, true, SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)),
+        (
+            true,
+            false,
+            true,
+            SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
+        ),
+        (false, true, true, SampleWindow::Edge),
+        (
+            false,
+            false,
+            true,
+            SampleWindow::Box(WHOLE_FRAME_SAMPLE_WINDOW),
+        ),
         // Hue only: the strip sample is discarded, so it is not worth a whole-frame mean.
-        (false, false, false, LIVE_SAMPLE_WINDOW),
-        (false, true, false, LIVE_SAMPLE_WINDOW),
+        (false, false, false, SampleWindow::Edge),
+        (false, true, false, SampleWindow::Edge),
     ] {
         assert_eq!(
             sample_window_for(synthetic, has_layout, has_strip),
@@ -2452,7 +2475,7 @@ fn stage(led_calibration: &LedCalibrationConfig) -> StripStageConfig {
     StripStageConfig {
         led_sequence: build_led_sequence(led_calibration),
         strip_shape: StripShape::of(led_calibration),
-        sample_window: LIVE_SAMPLE_WINDOW,
+        sample_window: SampleWindow::Edge,
         topology: strip_topology_for(Some(led_calibration)),
     }
 }
@@ -2468,6 +2491,7 @@ fn staged_pipeline(
         room_geometry: RoomGeometryLive::new(None),
         black_border_detection: true,
         color_correction: color_correction(),
+        painted: false,
         effect: None,
     })
 }
