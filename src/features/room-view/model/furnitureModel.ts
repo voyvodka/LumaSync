@@ -2,11 +2,15 @@
 // "Auto" reads as without loading the 3D view.
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 import {
+  DESK_LEGS,
+  DESK_SHAPES,
+  type DeskStyle,
   FURNITURE_VARIANTS,
   type FurniturePlacement,
   type FurnitureTone,
   type FurnitureVariant,
   type RoomMapConfig,
+  resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
   resolveFurnitureType,
@@ -19,7 +23,21 @@ import {
   type ScreenKind,
 } from "@/shared/contracts/roomMap";
 
+import { coveredRects, deskPlan, type LocalRect, pieceOf } from "./deskPlan";
+import { deskHangs } from "./deskWall";
 import { tvMountHeight } from "./roomSpace";
+
+/** A desk whose shape, legs or leg colour was picked, as it is drawn: a wall one with no wall behind it stands
+ *  on the steel frame (`loose`), and a straight one with its front to the wall, or to the back of a screen, has
+ *  its drawers at the other side (`flipped`). */
+export interface DeskLook extends DeskStyle {
+  loose?: true;
+  flipped?: true;
+  /** The screen stands on the wing, so the keyboard is not laid behind it on the run. */
+  screenOnWing?: true;
+  /** The computers its legs keep clear of, in its own frame as it is drawn. */
+  beneath?: readonly LocalRect[];
+}
 
 /** How a piece is drawn. The stored type says little on its own — a "table" is a desk under the
  *  screen and a coffee table in front of a sofa, a "sofa" 0.8 m wide is an armchair — so unless the
@@ -30,8 +48,9 @@ export type FurnitureModel =
   | { kind: "diningChair" }
   | { kind: "officeChair" }
   | { kind: "bench" }
-  /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. */
-  | { kind: "desk"; screenX: number | null }
+  /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. Without a `look`
+   *  it is the straight one on a steel frame every room had. */
+  | { kind: "desk"; screenX: number | null; look?: DeskLook }
   | { kind: "coffeeTable" }
   | { kind: "sideTable"; round: boolean }
   | { kind: "diningTable" }
@@ -106,10 +125,16 @@ function toLocal(item: FurniturePlacement, px: number, py: number): { x: number;
   return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
-function covers(item: FurniturePlacement, px: number, py: number): boolean {
+/** The rectangle of what the piece covers that a plan point is over, given `dx` and `dy` more room; or none. */
+function rectUnder(item: FurniturePlacement, px: number, py: number, dx = 0, dy = 0): LocalRect | undefined {
   const at = toLocal(item, px, py);
-  return Math.abs(at.x) <= item.width / 2 && Math.abs(at.y) <= item.height / 2;
+  const rects = coveredRects(item);
+  // A corner desk's two meet at a line a rounded sum can fall beside.
+  const seam = rects.length > 1 ? 1e-9 : 0;
+  return rects.find((r) => Math.abs(at.x - r.x) <= r.hw + dx + seam && Math.abs(at.y - r.y) <= r.hd + dy + seam);
 }
+
+const covers = (item: FurniturePlacement, px: number, py: number): boolean => rectUnder(item, px, py) !== undefined;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -159,11 +184,48 @@ function screenSpot(config: RoomMapConfig): ScreenSpot | null {
 /** True when the screen stands over this table — monitor height above it, its centre over the top. */
 function screenOver(table: FurniturePlacement, screen: ScreenSpot | null, monitor: boolean): number | null {
   if (!screen || (!monitor && screen.bottom < MONITOR_MIN_BOTTOM)) return null;
-  const local = toLocal(table, screen.x, screen.y);
-  if (Math.abs(local.x) <= table.width / 2 + 0.05 && Math.abs(local.y) <= table.height / 2 + 0.3) {
-    return clamp(local.x, -table.width / 2, table.width / 2);
+  if (!rectUnder(table, screen.x, screen.y, 0.05, 0.3)) return null;
+  return clamp(toLocal(table, screen.x, screen.y).x, -table.width / 2, table.width / 2);
+}
+
+/** The part of a desk a screen at that point stands on, as a piece of its own: a corner desk's run or its wing. */
+export function deskPartUnder(desk: FurniturePlacement, x: number, y: number): FurniturePlacement {
+  const rects = coveredRects(desk);
+  return rects.length === 1 ? desk : pieceOf(desk, rectUnder(desk, x, y) ?? rectUnder(desk, x, y, 0.05, 0.3) ?? rects[0]!);
+}
+
+function computersBeneath(desk: FurniturePlacement, items: readonly FurniturePlacement[]): LocalRect[] {
+  const top = resolveFurnitureTop(desk) ?? DESK_TOP;
+  return items.flatMap((item) => {
+    const c = centreOf(item);
+    if (resolveFurnitureVariant(item) !== FURNITURE_VARIANTS.COMPUTER || computerHeight(item) > top - TOP_THICKNESS || !covers(desk, c.x, c.y)) return [];
+    const at = toLocal(desk, c.x, c.y);
+    const { x0, x1, y0, y1 } = boundsOf({ ...item, rotation: (item.rotation ?? 0) - (desk.rotation ?? 0) });
+    return [{ ...at, hw: (x1 - x0) / 2, hd: (y1 - y0) / 2 }];
+  });
+}
+
+function deskModel(item: FurniturePlacement, screenX: number | null, screen: ScreenSpot | null, config: RoomMapConfig): FurnitureModel {
+  const style = resolveDeskStyle(item);
+  if (!style) return { kind: "desk", screenX };
+  const look: DeskLook = { ...style, shape: deskPlan(item.width, item.height, style.shape).shape };
+  if (style.legs === DESK_LEGS.WALL) {
+    const edge = deskHangs(item, look.shape, config);
+    if (edge === null) Object.assign(look, { legs: DESK_LEGS.FRAME, loose: true });
+    else if (edge === "front") look.flipped = true;
   }
-  return null;
+  if (look.legs !== DESK_LEGS.WALL) {
+    // The screen faces the room however the desk is turned, so that is the side its sitter is on.
+    const turned = Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6;
+    if (look.shape === DESK_SHAPES.STRAIGHT && screenX !== null && turned) look.flipped = true;
+    const beneath = look.legs === DESK_LEGS.LIFT || look.legs === DESK_LEGS.DRAWERS ? computersBeneath(item, config.furniture) : [];
+    if (beneath.length > 0) look.beneath = look.flipped ? beneath.map((b) => ({ ...b, x: -b.x, y: -b.y })) : beneath;
+  }
+  if (screenX !== null && screen) {
+    const [run, wing] = coveredRects(item);
+    if (wing && toLocal(item, screen.x, screen.y).y > run!.y + run!.hd + 0.3) look.screenOnWing = true;
+  }
+  return { kind: "desk", screenX, look };
 }
 
 /** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
@@ -189,8 +251,9 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
   const desks: FurniturePlacement[] = [];
   const tables = typed.filter(({ type }) => type === "table");
   for (const { item, variant } of tables) {
-    if (variant === FURNITURE_VARIANTS.DESK) {
-      models.set(item.id, { kind: "desk", screenX: screenOver(item, screen, true) });
+    // A shape or legs of its own say desk by themselves, with the screen over it or gone from there.
+    if (variant === FURNITURE_VARIANTS.DESK || resolveDeskStyle(item)) {
+      models.set(item.id, deskModel(item, screenOver(item, screen, true), screen, config));
       desks.push(item);
     } else if (variant === FURNITURE_VARIANTS.COFFEE) {
       models.set(item.id, { kind: "coffeeTable" });
@@ -204,14 +267,14 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
     if (models.has(item.id)) continue;
     const screenX = screenOver(item, screen, monitor);
     if (screenX !== null) {
-      models.set(item.id, { kind: "desk", screenX });
+      models.set(item.id, deskModel(item, screenX, screen, config));
       desks.push(item);
     }
   }
   for (const { item } of tables) {
     if (models.has(item.id)) continue;
     if (desks.some((desk) => gapBetween(boundsOf(item), boundsOf(desk)) <= DESK_RETURN_GAP)) {
-      models.set(item.id, { kind: "desk", screenX: null });
+      models.set(item.id, deskModel(item, null, screen, config));
       desks.push(item);
     }
   }
@@ -274,8 +337,10 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
 
 /** A desk's or a table's legs leave room under it; anything else reaches the floor. */
 const OPEN_BELOW = new Set<FurnitureModel["kind"]>(["desk", "diningTable"]);
-/** A desk's top and what hangs under it. */
+/** A desk's top and what hangs under it: one on the wall has a shallow body there. */
 const TOP_THICKNESS = 0.03;
+const HUNG_THICKNESS = 0.13;
+const computerHeight = (item: FurniturePlacement) => resolveFurnitureTop(item) ?? COMPUTER_HEIGHT;
 
 /** A computer goes on the floor under a desk it fits beneath, else on what is there; a speaker always on it. */
 function standingModel(item: FurniturePlacement, variant: FurnitureVariant, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): FurnitureModel {
@@ -286,8 +351,9 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   const on = seat ? furnitureObjectId(seat.item.id) : onUnit ? TV_ANCHOR_OBJECT_ID : null;
   const base = seat?.top ?? (onUnit ? TV_UNIT_HEIGHT : 0);
   if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
-  const tall = resolveFurnitureTop(item) ?? COMPUTER_HEIGHT;
-  const beneath = seat !== null && OPEN_BELOW.has(models.get(seat.item.id)!.kind) && tall <= seat.top - TOP_THICKNESS;
+  const over = seat && models.get(seat.item.id)!;
+  const hung = over?.kind === "desk" && over.look?.legs === DESK_LEGS.WALL;
+  const beneath = seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : TOP_THICKNESS);
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 
@@ -617,6 +683,8 @@ export function contactShade(model: FurnitureModel): number {
       return 0.2;
     case "rug":
       return 0.12;
+    case "desk":
+      return model.look?.legs === DESK_LEGS.WALL ? 0.14 : 0.26;
     default:
       return 0.26;
   }
