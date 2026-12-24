@@ -409,11 +409,17 @@ under the light to its ceiling, on the card's own height field, so both move as 
 the same way. It is a slider to a reader and to the keys. The view reports where the selection stands
 after each frame it draws (`onSpot`, `standingSpot.ts`), and the stick writes its transform straight to
 its element: no loop of its own, no render while the camera turns, nothing at all while the room is
-still. It is read against the room, so its thumb is level with the light: a zone that holds the light
+still. It is read against the room, so its thumb is level with the light, except where the room draws
+the light at a height of its own (a ceiling light at the ceiling, a table lamp on its table): the thumb
+is then the stored height, which the stream samples, and the amber box stands where the light will be
+drawn, by the fixture's own rules (`lampFixture`). A light whose height is not known reads as the
+screen's, where the room draws it and the stream samples it. A zone that holds the light
 to a part of the height marks that part on it, and where the top row or the dock cuts it short it
 keeps the scale and a drag goes on past its end. Only a room too small on screen for a hand to stop a
 centimetre in is spread over a stick of its own length. Escape or a lost pointer mid-drag puts the
-height back, as with a carried piece, and a drag brought back to its start leaves no undo step. It
+height back, as with a carried piece, and a drag brought back to its start leaves no undo step. A stick
+that goes under the hand drops what its card only held, and one that goes with the focus on it hands the
+keys back to the editor. It
 changes sides at the window's edge and goes while the light is carried or out of sight. It is drawn
 outside the dock through a context, not props: a card fading out keeps the props it had, and its
 stick would have stood beside the next light. A strip has none, since its height is drawing-only. It is a chunk
@@ -453,8 +459,9 @@ light's card in the editor's parts, with Blink, how it stands now, and the way t
 a light (offline, no port) comes before how bright it is, since a narrow card cuts the line's end.
 Edit's Hue card has the same Blink from the same answer (`view/hueBlink.ts`): a running stream blinks its own
 lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and while another
-light blinks, as on the Devices page: two at once would not tell which is which. What a stream
-cannot reach is said after the press, whole: beside the name in View, over the dock in Edit.
+light blinks, as on the Devices page: two at once would not tell which is which. Until the area's channels
+have been read it says that instead of calling the light unmatched. What a stream cannot reach, or a key the
+bridge refuses, is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks through the Devices page's
 flash instead, sized by the layout of the strip on its port. Until the live feed reaches the view, the
@@ -597,8 +604,8 @@ enough. A frame counts however long it took: a limit of half a second, meant for
 left the slowest computers on the full room for good. Then it is lean for as long as the app runs, and never judged back: the lighter room is fast by
 being lighter, and the two would swap for ever. Smoothed edges are fixed when a context is made, so the
 swap opens a new view over the old one, which stays up until the new one has drawn; it waits for the
-room to be at rest, nothing held, and the camera not lent to a light, and asks again when a hand lets
-go, since a turn that had already stopped draws nothing more. The new view lies over the old and takes
+room to be at rest, nothing held on the canvas or by a field of the dock, and the camera not lent to a
+light, and asks again when a hand lets go, since a turn that had already stopped draws nothing more. The new view lies over the old and takes
 the pointer from the start, sized and aimed before it can draw, so a click or a turn in that second counts. Nothing is stored, so each start
 finds out again. Measured on 2026-12-24 in headless Chrome on a Ryzen 5 5600 and an RTX 4060 Ti, dev build,
 1200 × 860, a 300 px turn, median / 95th percentile in ms; "no GPU" is `--disable-gpu`, which draws in
@@ -743,7 +750,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **A monitor stands on its desk.** With no mount height of its own, a monitor over a desk is drawn
   on the desk's top (its stored height, else `DESK_TOP`) on its stand, near the desk's back —
   the room's 40% default sank a wide monitor into the top and floated a small one on a pole. A set
-  height is kept but never goes through the top. This is drawing only: room-aware sampling still
+  height is kept but never goes through the top. The card reads the same two heights (`monitorOnDesk`),
+  as its empty value and as the lowest it goes. This is drawing only: room-aware sampling still
   reads `tvMountHeight`, so a monitor's light zones can sit a few centimetres off the drawn screen.
 - **A user's pick overrides the reading; it never replaces it.** `FurniturePlacement.variant` (a
   table's desk/coffee/dining/side, a chair's dining/office/armchair/bench/stool/beanbag, a sofa's
@@ -808,8 +816,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **Surfaces reflect the room's own sky and floor, not an environment map.** Metal and lacquer had
   nothing to reflect and drew black. `REFLECTION` in `scene/finishes.ts` reads the hemisphere light, so
   a mood carries it, and adds a soft band where a window would be: no texture, no extra draw. The
-  Lambert form, which nothing switches on yet, has neither this nor the grain; it keeps the colours, the
-  shapes and the floor's seams. A floor has no reflection and a softer sheen: it lies face up to every
+  Lambert form, which the lighter room draws with, has neither this nor the grain; it keeps the colours, the
+  shapes and the floor's seams, so a changed finish has to be looked at in both drawings. A floor has no reflection and a softer sheen: it lies face up to every
   light, and walnut and terracotta drew greyer than their swatches. `shaderEdits.test.ts` checks that
   every line these edits replace is still in three's shaders, since a missing one fails without a word.
 - **A pool or wash texture is written as data, never drawn.** three uploads a canvas with straight
