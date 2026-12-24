@@ -105,6 +105,12 @@ impl CaptureWatch {
         self.running()?.stopped()
     }
 
+    /// A capture is on, and opens nothing for want of its display.
+    pub fn waits_for_display(&self) -> bool {
+        self.running()
+            .is_some_and(|capture| capture.waits_for_display())
+    }
+
     /// Why the launch has shown nothing so far; `None` once it has, or the user has asked since.
     pub fn launch_without_a_picture(&self) -> Option<String> {
         self.launch_waits.load(Ordering::SeqCst).then(|| {
