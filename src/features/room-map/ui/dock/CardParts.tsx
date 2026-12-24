@@ -185,7 +185,7 @@ export function Cell({ field, width, compact = false, tip = false }: { field: Fi
 }
 
 /** Who it is, on the cells' own two lines: how it stands over its name, which is pressed to rename. */
-export function Identity({ card }: { card: Pick<Card, "mark" | "wideMark" | "name" | "onRename" | "status" | "roomy"> }) {
+export function Identity({ card }: { card: Pick<Card, "mark" | "wideMark" | "name" | "shortName" | "onRename" | "status" | "roomy"> }) {
   const { t } = useTranslation();
   const { status } = card;
   return (
@@ -205,7 +205,14 @@ export function Identity({ card }: { card: Pick<Card, "mark" | "wideMark" | "nam
           </span>
         ) : (
           <span className={styles.nameFixed} title={card.name} data-testid="dock-card-name">
-            {card.name}
+            {card.shortName === undefined ? (
+              card.name
+            ) : (
+              <>
+                <span className={styles.long}>{card.name}</span>
+                <span className={styles.short}>{card.shortName}</span>
+              </>
+            )}
           </span>
         )}
       </span>

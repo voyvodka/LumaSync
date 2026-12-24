@@ -63,6 +63,30 @@ describe("pickObject", () => {
     expect(pickObject(down(0.5, 0.5), [bent], 0.05)).toBeNull();
   });
 
+  it("picks a strip up a door's side and over it, not through the doorway", () => {
+    const door: Pickable = {
+      id: "usb-door",
+      kind: "light",
+      centre: { x: 0, y: 1.05, z: -1 },
+      half: [0.5, 1.05, 0],
+      angle: 0,
+      line: true,
+      legs: [
+        { centre: { x: -0.5, y: 1.05, z: -1 }, half: [1.05, 0.006, 0.002], angle: 0, tilt: Math.PI / 2 },
+        { centre: { x: 0, y: 2.1, z: -1 }, half: [0.5, 0.006, 0.002], angle: 0 },
+        // A slope the other way, turned to run along z.
+        { centre: { x: 2, y: 1, z: 0 }, half: [Math.SQRT2, 0.006, 0.002], angle: Math.PI / 2, tilt: -Math.PI / 4 },
+      ],
+    };
+    const fromFront = (x: number, y: number): PickRay => ({ origin: { x, y, z: 10 }, direction: { x: 0, y: 0, z: -1 } });
+    const fromSide = (y: number, z: number): PickRay => ({ origin: { x: 10, y, z }, direction: { x: -1, y: 0, z: 0 } });
+    expect(pickObject(fromFront(-0.5, 0.3), [door], 0.05)).toBe("usb-door");
+    expect(pickObject(fromFront(0.2, 2.1), [door], 0.05)).toBe("usb-door");
+    expect(pickObject(fromFront(0, 1), [door], 0.05)).toBeNull();
+    expect(pickObject(fromSide(1.7, -0.7), [door], 0.05)).toBe("usb-door");
+    expect(pickObject(fromSide(0.3, -0.7), [door], 0.05)).toBeNull();
+  });
+
   // Grown to a lamp's target size, a strip along the wall took every press on the cabinet before it.
   it("picks the cabinet in front of a strip, and the strip where nothing stands before it", () => {
     const strip: Pickable = { id: "usb-wall", kind: "light", centre: { x: 0, y: 0.5, z: -1 }, half: [2, 0.005, 0.005], angle: 0, line: true };

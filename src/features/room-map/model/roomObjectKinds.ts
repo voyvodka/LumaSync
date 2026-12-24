@@ -67,7 +67,7 @@ function besideOriginal<T>(at: (step: number) => T, offset: number, taken: (copy
   return at(offset);
 }
 
-const worldStep = ({ x, y, coarse }: NudgeDirection) => {
+export const worldStep = ({ x, y, coarse }: NudgeDirection) => {
   const metres = coarse ? 1.0 : 0.1;
   return { dx: x * metres, dy: y * metres };
 };

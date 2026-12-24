@@ -3,6 +3,7 @@ import {
   resolveRoomFootprint,
   resolveStripCorners,
   resolveStripMountHeight,
+  resolveStripRises,
   type RoomMapConfig,
   translateStrip,
   type UsbStripPlacement,
@@ -100,7 +101,7 @@ function sizedSince<T extends UsbStripPlacement>(strip: T, room: Pick<RoomMapCon
  * too many, the other way round a strip's place.
  */
 export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions" | "footprint" | "usbStrips">): boolean {
-  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripMountHeight(strip) !== undefined) return false;
+  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripRises(strip) || resolveStripMountHeight(strip) !== undefined) return false;
   const connects = room.usbStrips.length + 1;
   const first = connectPlaces({ dimensions: DEFAULT_ROOM_DIMENSIONS }, connects);
   return [...connectPlaces(room, connects), ...first, ...first.map((place) => sizedSince(place, room))].some((place) => sameRun(place, strip));
@@ -112,6 +113,8 @@ export function liesAsHeld(strip: UsbStripPlacement, held: UsbStripPlacement, ro
   if (!strip.portName || strip.portName !== held.portName || resolveStripMountHeight(strip) !== resolveStripMountHeight(held)) return false;
   const brought = sizedSince(keepStripInside(held, roomBoxOf({ dimensions: DEFAULT_ROOM_DIMENSIONS })), room);
   const [mine, theirs] = [resolveStripCorners(strip), resolveStripCorners(brought)];
+  const [myRises, theirRises] = [resolveStripRises(strip) ?? [], resolveStripRises(held) ?? []];
   const near = (a: number, b: number) => Math.abs(a - b) <= SAME_PLACE_M;
+  if (myRises.length !== theirRises.length || myRises.some((rise, i) => !near(rise, theirRises[i]!))) return false;
   return sameRun(strip, brought) && mine.length === theirs.length && mine.every((corner, i) => near(corner.x, theirs[i]!.x) && near(corner.y, theirs[i]!.y));
 }

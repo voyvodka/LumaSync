@@ -58,7 +58,7 @@ import { zoneMarks } from "../model/zoneMarks";
 import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } from "../model/zoneCube";
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
-import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { updateWallItem, wallItemNames, wallItemObjectId, wallItems, windowAt } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
@@ -84,7 +84,10 @@ import {
 import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
 import { planBacklight } from "../model/planBacklight";
 import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
+import { lastPoint, stepPoint, stripStartHeight } from "../model/stripPath";
+import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
@@ -486,11 +489,33 @@ export function RoomMapEditor({
     },
     [planFor, select, selectHueZone],
   );
-  // One step back: an object to the zone it was picked over, a zone to the palette.
+  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
+    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
+  const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, a group, and this one again later, start on the strip
+  useEffect(() => setPickedPoint(null), [selectedId, grouped]);
+  // On the plan alone, where it is marked, and never on the strip behind the screen, drawn there as its
+  // tape. A strip whose corners changed since numbers its points anew. In a group the keys are the group's.
+  const shapedStrip = inRoom ? undefined : config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId);
+  const pointStrip = pickedPoint && shapedStrip?.stripId === pickedPoint.stripId ? shapedStrip : undefined;
+  const stripPoint = !grouped && pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
+  const pickStripPoint = useCallback((stripId: string, point: number, of: number) => setPickedPoint({ stripId, point, of }), []);
+  /** Into the strip and along its points, `by` 1 or -1; Escape is the way back out. */
+  const stepStripPoint = useCallback(
+    (by: 1 | -1) => {
+      if (!shapedStrip || shapedStrip.locked) return;
+      const last = lastPoint(shapedStrip);
+      const from = stripPoint ?? (by > 0 ? last : 0);
+      pickStripPoint(shapedStrip.stripId, (from + by + last + 1) % (last + 1), last);
+    },
+    [shapedStrip, stripPoint, pickStripPoint],
+  );
+  // One step back: a strip's point to the strip, an object to the zone it was picked over, a zone to the palette.
   const popSelection = useCallback(() => {
-    if (selectedId !== null) select(null);
+    if (stripPoint !== null) setPickedPoint(null);
+    else if (selectedId !== null) select(null);
     else if (activeHueZoneId !== null) selectHueZone(null);
-  }, [selectedId, activeHueZoneId, select, selectHueZone]);
+  }, [stripPoint, selectedId, activeHueZoneId, select, selectHueZone]);
 
   // Canvas objects are memoised, so every callback they receive has to be
   // stable: an inline closure would re-render all of them on a pan commit.
@@ -529,19 +554,14 @@ export function RoomMapEditor({
     (updated: UsbStripPlacement) => {
       // Put down still behind the screen, its tape is drawn where it was: stored, the place was an undo step that showed nothing.
       if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
-      apply((cfg) => ({
-        // A new LED count on tape of a known density is a new length.
-        usbStrips: cfg.usbStrips.map((s) =>
-          s.stripId !== updated.stripId ? s : keepStripInside(refitRetapedStrip(s, updated, cfg), roomBoxOf(cfg)),
-        ),
-      }));
+      // As it was put down, which is in the room: slid inside here as well, one point dragged of a strip
+      // longer than the room took the others along.
+      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? updated : s)) }));
     },
     [apply, tapeId, screenPlaced],
   );
   const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
   const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
-  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
-    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   const handleFurnitureSelect = useCallback(
     (id: string, additive = false) => pick(furnitureObjectId(id), additive || shiftHeld.current),
     [pick, shiftHeld],
@@ -556,7 +576,33 @@ export function RoomMapEditor({
     [apply],
   );
   const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
-  const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
+  const handleUsbStripSelect = useCallback(
+    (id: string) => {
+      setPickedPoint(null);
+      pick(usbStripObjectId(id), shiftHeld.current);
+    },
+    [pick, shiftHeld],
+  );
+  /** With a point picked the key is about it: a corner goes, an end stays. */
+  const deletePicked = useCallback(() => {
+    if (stripPoint === null || !pointStrip) return handleDeleteSelection();
+    if (pointStrip.locked || stripPoint === 0 || stripPoint === lastPoint(pointStrip)) return;
+    handleUsbStripChange(removeStripCorner(pointStrip, stripPoint - 1));
+  }, [stripPoint, pointStrip, handleDeleteSelection, handleUsbStripChange]);
+  const nudgePoint = useCallback(
+    (arrow: Arrow, coarse: boolean, held: boolean) => {
+      if (stripPoint === null || !pointStrip || pointStrip.locked) return;
+      const { stripId } = pointStrip;
+      const { dx, dy } = worldStep({ ...arrow, coarse });
+      apply(
+        (cfg) => ({
+          usbStrips: cfg.usbStrips.map((s) => (s.stripId === stripId ? stepPoint(s, stripPoint, dx, dy, roomBoxOf(cfg)) : s)),
+        }),
+        { gesture: `nudge:${stripId}:${stripPoint}`, continued: held },
+      );
+    },
+    [stripPoint, pointStrip, apply],
+  );
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
   const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
@@ -663,7 +709,14 @@ export function RoomMapEditor({
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
-        handleDeleteSelection();
+        // Held, it went on from the corner it took out to the whole strip.
+        if (!e.repeat) deletePicked();
+      } else if (e.key === "Enter" && shapedStrip && !grouped) {
+        e.preventDefault();
+        stepStripPoint(e.shiftKey ? -1 : 1);
+      } else if (stripPoint !== null && ARROW_DIRECTIONS[e.key]) {
+        e.preventDefault();
+        nudgePoint(ARROW_DIRECTIONS[e.key]!, e.shiftKey, e.repeat);
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
         handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
       } else if (selectedId) {
@@ -676,7 +729,7 @@ export function RoomMapEditor({
         handleArrowPan(e);
       }
     },
-    [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [deletePicked, shapedStrip, grouped, stepStripPoint, stripPoint, nudgePoint, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
@@ -720,6 +773,8 @@ export function RoomMapEditor({
     () => resolveRoomFootprint({ dimensions: config.dimensions, footprint: config.footprint }),
     [config.dimensions, config.footprint],
   );
+  const { structures, dimensions, footprint } = config;
+  const openings = useMemo(() => wallOpenings({ structures, dimensions, footprint }), [structures, dimensions, footprint]);
   const planGhostRef = useRef<PlanDropGhostHandle | null>(null);
   const libraryDrop = useLibraryDrop({
     rootRef,
@@ -872,15 +927,19 @@ export function RoomMapEditor({
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateUsbStrip: (stripId, patch, held) => {
-      // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
-      // under a corner on the way does not drop it for good.
+      // A scrubbed LED count or density refits from the strip as the scrub found it: run out to the wall
+      // and back, its start had moved.
       const retape = "ledCount" in patch || "ledsPerMeter" in patch;
       apply(
         (cfg, base) => ({
           usbStrips: cfg.usbStrips.map((s) => {
             if (s.stripId !== stripId) return s;
             const from = (retape && base.usbStrips.find((b) => b.stripId === stripId)) || s;
-            return keepStripInside(refitRetapedStrip(from, { ...from, ...patch }, cfg), roomBoxOf(cfg));
+            const edited = { ...from, ...patch };
+            const fitted = refitRetapedStrip(from, edited, cfg);
+            // One already longer than the room is left where its points were put, unless it is a new length.
+            const box = roomBoxOf(cfg);
+            return fitted === edited && keepStripInside(from, box) !== from ? edited : keepStripInside(fitted, box);
           }),
         }),
         fieldGesture(`usb:${stripId}`, patch, held),
@@ -964,6 +1023,7 @@ export function RoomMapEditor({
     // Deep-links to Devices: no window may call `disconnect_serial_port` until the Devices page
     // carries a strip's Disconnect.
     onManageUsb: onNavigateToDevices,
+    onPickStripPoint: inRoom ? undefined : pickStripPoint,
     onOpenLedSetup,
   };
 
@@ -1110,11 +1170,15 @@ export function RoomMapEditor({
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
                 room={roomBox}
+                openings={openings}
                 bendable={strip.stripId !== backlightId}
                 behind={strip.stripId === behind?.stripId ? behind : null}
                 stops={stops}
+                startHeight={stripStartHeight(config, strip)}
+                point={strip === pointStrip ? stripPoint : null}
                 onSelect={handleUsbStripSelect}
                 onChange={handleUsbStripChange}
+                onPickPoint={strip.stripId === backlightId ? undefined : pickStripPoint}
               />
             ))}
 
@@ -1340,6 +1404,7 @@ export function RoomMapEditor({
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
           savedStrips={doc.savedStrips}
+          stripPoint={stripPoint}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{

@@ -679,7 +679,8 @@ A selected TV is named under the frame, as furniture is, and drags to the same l
 In Edit's 3D room only the selected object is carried (`pressStartsCarry` in
 `room-view/model/carryIntent.ts`); a drag that starts on anything else turns the room. Carrying from
 any press made turning the room from over the sofa move the sofa — most of the view is furniture.
-The cost is one click before a move, and the camera hint says so. Furniture, the TV, a strip and a
+The cost is one click before a move, and the camera hint says so. ⇧ carries a light, the TV, a picture
+or a whole strip up and down instead. Furniture, the TV, a strip and a
 Hue light can all be carried; the selected one is taken wherever the press lands on it, even behind
 something nearer (the TV's backlight strip covers the TV). It is dragged across the level it stands
 at, so a pendant follows the pointer rather than the floor under it, and it lands through
@@ -854,12 +855,15 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   it is drawn at the screen. The tape is drawn at its real size, 12 × 4 mm, flat against its wall or
   the floor. "Onto the wall" (`stickStripToWall`) lays a strip along its nearest wall 1 cm inside it,
   at its length and running the way it ran. A template moves the strip to its own placement, so the
-  height goes with the old place.
+  heights go with the old place.
 - **LEDs per metre make the length; the length never makes the count.** `ledsPerMeter` (1–300,
   `resolveStripDensity`) is the tape's, so a template carries it with the linked strip's LED count.
-  With it set, an LED count or density committed in the card or on the canvas refits the run
+  With it set, an LED count or density committed in the card refits a straight level run
   (`fitStripLength`, then `keepStripInside`): 90 LEDs at 60 a metre is 1.5 m, the end moved along the
-  way the strip runs. Dragging an end changes the run, never `ledCount`, and LED Setup's count sync
+  way the strip runs. One with corners or heights (`isShapedStrip`) keeps its points: typed after the
+  shape was made, which is the natural order, a density grew a desk's last leg through the wall and slid
+  the whole U across the room, or took a door frame's right side away. The card says what is missing or
+  over, and "Fit to … m" is there to press where the longer run stays in the room. Dragging an end changes the run, never `ledCount`, and LED Setup's count sync
   writes `ledCount` alone — refitting there would write the geometry the editor writes and lose a
   drag to last-writer-wins — so a run that no longer matches shows "Fit to … m" in the card instead.
   A refit happens when the count or density *changes*, not when a patch names them: "Onto the wall"
@@ -867,7 +871,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   backlight never refits and is offered no fit — its LED count is the screen's perimeter, and the
   run grown to it carried the strip's middle off the screen, so it stopped being the backlight. A
   fit longer than the room is not cut: `keepStripInside` only slides, so the strip starts at its near
-  wall and runs out past the far one.
+  wall and runs out past the far one. A point dragged or stepped on such a strip moves alone; slid whole
+  after every drag, its start sprang back from where it was put.
 - **A strip bends at its `corners`, absolute room points between its start and end.** Optional,
   drawing-only and at most eight (`MAX_STRIP_CORNERS`); `resolveStripCorners` reads any bad entry as
   a straight strip rather than a half-bent one. The array is one value: a patch replaces it whole
@@ -875,12 +880,71 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   move goes through `translateStrip`, which carries the corners — moving only the ends once left a
   strip's corners where it had been. Versions before corners do exactly that, and draw a bent strip
   straight from start to end. The run, its centre (the middle of the box round its points) and the
-  density fit all walk the legs: a fit grows the last leg, or drops the corners past its new end.
+  length all walk the legs: "Fit to … m" grows the last leg, or drops the corners past its new end.
+  A press on the line of a picked strip comes ahead of the wall it lies along: a double-click for a
+  corner there cut a notch into the room.
   On the plan a double-click on a leg adds a corner there and one on a corner removes it; corners
   snap level or plumb with their neighbours like the ends. In the 3D room each leg is its own tape
   with the LEDs shared out by length, so the pitch holds round a corner, and the strip stays one
   pickable whose legs are what a click hits and what the selection frames. "Onto the wall" is not
   offered for a bent strip; its corners are where the user put it.
+- **Each point of a strip has a height, `rises`** (`model/stripPath.ts`): up a wall and across, round a
+  door, along a shelf, down a desk's side. One number per point after the start — every corner, then the
+  end — in metres over the start, drawing-only. It stands beside `corners` and not in them because a build
+  that knows corners alone writes each back as `{x, y}` on any move; a field beside them passes through
+  whole. Such a build draws the strip flat at its start's height and keeps its LEDs, density and port.
+  Relative to the start, one edit of `mountHeightMeters` in any build moves the whole shape. A list that is
+  not one finite number per later point reads as level (`resolveStripRises`): the older build takes a corner
+  out and leaves the list one too long. Whoever changes the number of points here writes the list anew
+  through `storedStripRises`, or a stale one would fit again with each height on the wrong point; a strip
+  that never had heights gets no field.
+  - `withPointHeight` lifts one point and leaves the rest. The first bend writes the start's own height too:
+    the skirting-or-floor default is read from where the strip lies and would have changed under the shape.
+    With heights there is no default to go back to, so the card's field has none. A strip on a port that is
+    given heights counts as put where it lies, like one bent or moved (`placedByHand`), and none with heights
+    is guessed as the screen's.
+  - Every length counts up and down: the run, the fit, the LEDs' share per leg. A fit stops the end at the
+    floor or the ceiling and is not offered where they are in its way. Drawn, a point is held between the
+    two (`drawnStripPath`), the stored number kept, and the card measures the run as drawn. A point is put
+    no higher than it is drawn, a tape's width under the ceiling: lifted to the ceiling itself, a door frame
+    that fitted was 2 cm over. Setting one point's height, or fitting the strip, stores every other as it is
+    drawn too (`heldInRoom`): one left over the ceiling kept the tape from ever fitting.
+  - **A strip with corners or heights is drawn by its tape, `layTape`.** With a density its LEDs keep their
+    spacing: a run more than a centimetre too long stays bare at its end, dashed amber, and tape left over is
+    folded beside the end, lit like the rest since those LEDs are. It is folded away from the strip, or to
+    the other side where the ceiling, the floor or the skirting would hide it. The card says how much is missing or over, "More" the whole sentence. A straight level strip still spreads
+    its LEDs over its run whatever its density says; its card says the difference all the same.
+  - In the 3D room (`scene/strips.ts`) a leg is pitched along its slope, then turned. One straight up has no
+    way of its own on the plan: it lies flat on the wall within 25 cm, else in the plane of the legs beside
+    it. Walls stand 10 cm over the highest point such a strip has on one, up to the 85 % windows get; a
+    door's top ran on over the cut wall. Each leg is picked and framed with its `tilt`.
+  - A leg on a wall goes with it when the wall is cut away, drawing and pick box both, like a picture: the
+    lit frame of a door hung in the air before the desk. This holds for a straight level strip too, whenever
+    it was saved. One low enough for the cut wall's stub stays, and a selected strip keeps its amber outline,
+    as a picture does. A leg that furniture carries stays with it (`onAnyPiece`): most of its length within
+    5 cm of a piece's plan and no more than 5 cm over its top, or the desk stood there without the strip on
+    its back edge. A bed counts as high as its headboard only at its head, and a plant or a rug carries nothing.
+  - What stands proud of a wall would hide a tape 1 cm off it, so the strip's legs on that wall lie on its
+    face: a door's or a window's frame (`wallFrames`), or the skirting for a leg lower than 7 cm. A level leg
+    between the two faces of a window's sill board (`sillBoards`) runs on the board's front edge, 9 cm out;
+    under the board the room, seen from above, showed none of it. No longer than the board, it goes out alone
+    and the legs up the window's sides end on the board; a longer one takes the strip's other legs on that
+    wall with it. A leg furniture carries is not moved.
+  - On the plan two points can fall on one spot. The spot says the height there, a press takes the highest
+    point, or the corner where both are level, and a second click the other; so a double-click takes no
+    corner out there, "Remove this corner" and Delete do. A point is picked on a strip that is picked
+    already. While one is, the card's height is that point's, Delete takes the corner and leaves an end
+    alone, and Escape goes back to the strip. In a group no point is picked, since the keys are the group's.
+    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. The 3D
+    room marks no point yet, so none is picked there, and "Add a corner" is only under "More": the new corner
+    changes nothing to be seen in the room. A corner brought within 6 cm of its neighbour lands on it, or the
+    run between them would lean.
+  - "Add a corner" goes on from the picked point (`continueStrip`). From the end, the end becomes the corner
+    and a new end runs 30 cm on inside the room's outline, or back, taken hold of: up a shelf's side and
+    back along the next board has both points on one spot of the plan, where the button bent the lower run
+    instead.
+  - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
+    over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
   arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
