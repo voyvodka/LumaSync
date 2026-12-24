@@ -814,14 +814,14 @@ export function RoomMapEditor({
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
     onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
-    onUpdateHueChannel: (channelIndex, patch, worldZ) => {
+    onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       const next = { ...target, ...patch };
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
-        fieldGesture(`hue:${channelIndex}`, patch),
+        fieldGesture(`hue:${channelIndex}`, patch, held),
       );
     },
     onUpdateDecorLight: (structureId, patch) => {

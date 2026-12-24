@@ -139,7 +139,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         placeholder: String(autoHueFacing(channel, config)),
         disabled: locked,
         onCommit: (next, held) => {
-          if (!held || !turn.hold({ facing: next })) actions.onUpdateHueChannel(channelIndex, { facing: next });
+          if (!held || !turn.hold({ facing: next })) actions.onUpdateHueChannel(channelIndex, { facing: next }, undefined, held);
         },
         onScrubEnd: turn.release,
       }

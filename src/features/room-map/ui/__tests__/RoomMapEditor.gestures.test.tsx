@@ -121,7 +121,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-beforeAll(() => Promise.all([fetchHueCards(), import("../dock/RoomPanel"), import("../dock/ObjectsPopover")]));
+beforeAll(() => Promise.all([fetchHueCards(), import("../dock/RoomPanel"), import("../dock/ObjectsPopover"), import("../objects/ImageLayerCard")]));
 
 describe("RoomMapEditor — a drag is one undo step and one save", () => {
   it("commits a twenty-move drag once, and one undo puts it back", async () => {
@@ -926,7 +926,7 @@ async function scrubField(field: () => HTMLElement, ...stops: number[]) {
   fireEvent.pointerUp(box(), { pointerId: 2 });
 }
 const pressOnPlan = (id: string) => {
-  const piece = document.querySelector(`[data-object-id="${id}"] line`) ?? document.querySelector(`[data-object-id="${id}"]`)!;
+  const piece = document.querySelector(`[data-object-id="${id}"] :is(line, [role="button"])`) ?? document.querySelector(`[data-object-id="${id}"]`)!;
   fireEvent.pointerDown(piece, { button: 0, pointerId: 1 });
   fireEvent.pointerUp(piece, { button: 0, pointerId: 1 });
   fireEvent.click(piece, { detail: 1 });
@@ -1055,20 +1055,69 @@ describe("RoomMapEditor — a size dragged up against a wall and back", () => {
   });
 });
 
+const pickFromList = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
+  // Not `findBy`, which waits on the faked `setTimeout`.
+  await flush();
+  fireEvent.click(within(screen.getByRole("dialog", { name: "roomMap:dock.objects" })).getByRole("button", { name }));
+  await flush();
+};
+
+describe("RoomMapEditor — a size dragged past a limit and back", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+
+  // A 1 m cube with its base 1 m up in a 2.5 m high room, and a light at its top.
+  const zone = { id: "z", name: "Nook", entertainmentAreaId: "a", centerX: 0, centerY: 0, centerZ: 0.2, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [0] };
+  const light = { channelIndex: 0, x: 0, y: 0, z: 0, zoneId: "z", zoneRelativePosition: { x: 0, y: 0, z: 1 }, entertainmentAreaId: "a" };
+  const picture = { id: "p", kind: "picture" as const, label: "Poster", x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+  const image = { id: "img", path: "/plan.png", label: "Sketch", offsetX: 0, offsetY: 0, scale: 1, scaleX: 2, scaleY: 1 };
+  const pictureField = () => screen.getByRole("spinbutton", { name: "roomMap:wallItem.pictureTall" });
+
+  // Each step was worked out from the last one, which the ceiling had pushed down or the least scale evened out.
+  it.each([
+    { what: "a Hue zone", name: "Nook, roomMap:view.lightCount", field: () => screen.getByTestId("hue-zone-size-input"), far: 20, map: { furniture: [SOFA], zones: [zone], hueChannels: [light] }, at: (map: RoomMapConfig) => map.zones[0]! },
+    { what: "a picture", name: "Poster", field: pictureField, far: 20, map: { structures: [picture] }, at: (map: RoomMapConfig) => map.structures![0]! },
+    { what: "a floor plan", name: "Sketch", field: numberField("imageScaleLabel"), far: -39, map: { imageLayers: [image] }, at: (map: RoomMapConfig) => map.imageLayers[0]! },
+  ])("puts $what back as it was with nothing to undo, or undoes the drag whole", async ({ name, field, far, map, at }) => {
+    stored(map, { lastHueAreaId: "a" });
+    const { root } = await renderEditor();
+    await flush();
+    await pickFromList(name);
+    const start = at({ ...DEFAULT_ROOM_MAP, ...map } as RoomMapConfig);
+
+    await scrubField(field, far / 2, far, 0);
+    expect(at(lastSave()!)).toEqual(start);
+    const saves = roomMapSaves().length;
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(roomMapSaves()).toHaveLength(saves);
+
+    await scrubField(field, far / 2, far, far / 2);
+    expect(at(lastSave()!)).not.toEqual(start);
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(at(lastSave()!)).toEqual(start);
+  });
+});
+
 describe("RoomMapEditor — a number dragged across, a pause included", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
 
   const strip = { stripId: "s1", startX: 1, startY: 2, endX: 3, endY: 2, ledCount: 60 };
+  const picture = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+  const playBar = { channelIndex: 0, x: 0, y: 0, z: -1, fixture: "playBar" as const, facing: 15 };
   it.each([
     { what: "a piece's place", id: "furniture-sofa", name: "xLabel", map: { furniture: [SOFA] }, at: (map: RoomMapConfig) => map.furniture[0]!.x },
     { what: "a piece's angle", id: "furniture-sofa", name: "furnitureRotationLabel", map: { furniture: [{ ...SOFA, rotation: 10 }] }, at: (map: RoomMapConfig) => map.furniture[0]!.rotation },
     { what: "a strip's place", id: "usb-s1", name: "xLabel", map: { usbStrips: [strip] }, at: (map: RoomMapConfig) => map.usbStrips[0]!.startX },
     { what: "a strip's LED count", id: "usb-s1", name: "usbLedCountLabel", map: { usbStrips: [strip] }, at: (map: RoomMapConfig) => map.usbStrips[0]!.ledCount },
+    { what: "a picture's width", id: "picture-p", name: "widthLabel", map: { structures: [picture] }, at: (map: RoomMapConfig) => (map.structures![0] as typeof picture).width },
+    { what: "a Hue light's facing", id: "hue-0", name: "hueFacingLabel", map: { furniture: [SOFA], hueChannels: [playBar] }, at: (map: RoomMapConfig) => map.hueChannels[0]!.facing },
   ])("is one undo step for $what, and the next drag another", async ({ id, name, map, at }) => {
     stored(map);
     const { root } = await renderEditor();
     pressOnPlan(id);
-    if (name === "xLabel") fireEvent.click(screen.getByTestId("dock-more"));
+    if (name === "xLabel" || name === "hueFacingLabel") fireEvent.click(screen.getByTestId("dock-more"));
     const undo = async () => {
       undoKey(root);
       await pause(GESTURE_COALESCE_MS);

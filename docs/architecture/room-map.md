@@ -205,8 +205,10 @@ may carry a gesture key: consecutive applies under the same key within `GESTURE_
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider and wheel, the dock's number fields and the plan's walls use it.
-A size or a place is worked out from the map as the gesture found it, never from the last step, which the walls
-had already cut or moved: a room taken in and let out again kept its cut sofa. So a step's patch names
+A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
+walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start
+is the map as the gesture found it, which `apply` hands to a function patch, or in a card the piece itself
+(`state/useDragStart.ts`: a Hue zone, a picture, a floor plan's scale, the room's shape). So a step's patch names
 everything any step of the drag may have changed, back where it began included. A new press begins a new
 gesture, or two drags across one field were one undo step. Any other pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM

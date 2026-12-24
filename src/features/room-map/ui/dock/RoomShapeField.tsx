@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RoomDimensions } from "@/shared/contracts/roomMap";
@@ -15,6 +14,7 @@ import {
   type FootprintShape,
   type FootprintSide,
 } from "../../model/roomFootprint";
+import { useDragStart } from "../../state/useDragStart";
 import { DecimalField } from "../DecimalField";
 import { GlyphDepth, GlyphOffset, GlyphWidth } from "../objects/fieldGlyphs";
 import styles from "./RoomShapeField.module.css";
@@ -83,15 +83,9 @@ export function RoomShapeField({
   const { t } = useTranslation();
   const kind = shape.kind === "custom" ? null : shape.kind;
   // A wider notch pushes itself along its wall, so a drag's steps are told from the shape it began on.
-  const began = useRef<FootprintShape | null>(null);
-  const resize = (size: { width?: number; depth?: number; offset?: number }, held?: boolean) => {
-    const from = began.current ?? shape;
-    if (held) began.current = from;
-    onChange({ ...from, ...size } as FootprintShape, held);
-  };
-  const endScrub = () => {
-    began.current = null;
-  };
+  const drag = useDragStart(shape);
+  const resize = (size: { width?: number; depth?: number; offset?: number }, held?: boolean) =>
+    onChange({ ...drag.from(held), ...size } as FootprintShape, held);
 
   return (
     <div className={styles.field}>
@@ -142,7 +136,7 @@ export function RoomShapeField({
               unit="m"
               testId="room-shape-width"
               onCommit={(width, held) => resize({ width }, held)}
-              onScrubEnd={endScrub}
+              onScrubEnd={drag.end}
             />
             <DecimalField
               label={t("roomMap:shape.cutDepth")}
@@ -152,7 +146,7 @@ export function RoomShapeField({
               unit="m"
               testId="room-shape-depth"
               onCommit={(depth, held) => resize({ depth }, held)}
-              onScrubEnd={endScrub}
+              onScrubEnd={drag.end}
             />
           </div>
         </>
@@ -190,7 +184,7 @@ export function RoomShapeField({
               unit="m"
               testId="room-shape-width"
               onCommit={(width, held) => resize({ width }, held)}
-              onScrubEnd={endScrub}
+              onScrubEnd={drag.end}
             />
             <DecimalField
               label={shape.kind === "U" ? t("roomMap:shape.notchDepth") : t("roomMap:shape.stemDepth")}
@@ -200,7 +194,7 @@ export function RoomShapeField({
               unit="m"
               testId="room-shape-depth"
               onCommit={(depth, held) => resize({ depth }, held)}
-              onScrubEnd={endScrub}
+              onScrubEnd={drag.end}
             />
             <DecimalField
               label={t("roomMap:shape.offset")}
@@ -210,7 +204,7 @@ export function RoomShapeField({
               unit="m"
               testId="room-shape-offset"
               onCommit={(offset, held) => resize({ offset }, held)}
-              onScrubEnd={endScrub}
+              onScrubEnd={drag.end}
             />
           </div>
         </>

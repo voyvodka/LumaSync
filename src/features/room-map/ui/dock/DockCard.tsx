@@ -59,7 +59,7 @@ export interface CardActions {
   /** A typed position, in the kind's own units: a strip by its start point, a Hue channel in the cube. */
   onMoveObject: (objectId: string, x: number, y: number, held?: boolean) => void;
   onHueChannelHeightChange: (channelIndex: number, worldZ: number, held?: boolean) => void;
-  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number) => void;
+  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;
@@ -70,7 +70,7 @@ export interface CardActions {
   onDuplicate: (objectId: string) => void;
   onDelete: (objectId: string) => void;
   onRotate: () => void;
-  onUpdateHueZone: (zoneId: string, patch: Partial<HueZone>) => void;
+  onUpdateHueZone: (zoneId: string, patch: Partial<HueZone>, held?: boolean) => void;
   /** Shows a zone dragged in the card's fields without saving it; false when no room view can. */
   onPreviewHueZone: (zoneId: string, zone: HueZone | null) => boolean;
   /** The same for a light: `channel` as its dragged fields would leave it. */

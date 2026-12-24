@@ -5,6 +5,7 @@ import { IconImage } from "@/shared/ui/icons";
 
 import { imageLayerObjectId } from "../../model/objectId";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
+import { useDragStart } from "../../state/useDragStart";
 import { ROOM_MAP_PX_PER_METER } from "../../state/useRoomMapViewport";
 import type { CardRender, NumberField } from "../dock/card";
 import { deleteVerb, lockParts, positionFields } from "../dock/cardFields";
@@ -23,6 +24,7 @@ export function ImageLayerCard({ layer, source, children }: { layer: ImageLayer;
   const update = (patch: Partial<ImageLayer>, held?: boolean) => actions.onUpdateImageLayer(layer.id, patch, held);
   const sx = layer.scaleX ?? layer.scale;
   const sy = layer.scaleY ?? layer.scale;
+  const drag = useDragStart({ sx, sy });
   const aspectLocked = layer.aspectLocked !== false;
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const scale = (key: string, label: string, value: number, to: (next: number, held?: boolean) => void): NumberField => ({
@@ -36,6 +38,7 @@ export function ImageLayerCard({ layer, source, children }: { layer: ImageLayer;
     max: MAX_SCALE,
     value,
     disabled: locked,
+    onScrubEnd: drag.end,
     onCommit: (next, held) => next !== undefined && to(next, held),
   });
 
@@ -53,7 +56,12 @@ export function ImageLayerCard({ layer, source, children }: { layer: ImageLayer;
     quick: [
       ...(aspectLocked
         ? // Keeps the current proportions, as the canvas handles do.
-          [scale("scale", t("roomMap:inspector.imageScaleLabel"), sx, (next, held) => update({ scaleX: next, scaleY: Math.max(MIN_SCALE, next * (sx > 0 ? sy / sx : 1)) }, held))]
+          [
+            scale("scale", t("roomMap:inspector.imageScaleLabel"), sx, (next, held) => {
+              const from = drag.from(held);
+              update({ scaleX: next, scaleY: Math.max(MIN_SCALE, next * (from.sx > 0 ? from.sy / from.sx : 1)) }, held);
+            }),
+          ]
         : [
             scale("scaleX", t("roomMap:inspector.imageScaleXLabel"), sx, (next, held) => update({ scaleX: next, scaleY: sy }, held)),
             scale("scaleY", t("roomMap:inspector.imageScaleYLabel"), sy, (next, held) => update({ scaleX: sx, scaleY: next }, held)),

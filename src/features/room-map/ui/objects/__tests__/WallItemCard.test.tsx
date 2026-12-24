@@ -63,7 +63,7 @@ describe("WallItemCard — a picture", () => {
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:furniture.tone.oak" }));
     expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(picture, { tone: "oak" });
     type(field("roomMap:wallItem.pictureTall"), "0.4");
-    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(picture, { heightMeters: 0.4, bottomMeters: 1.3 });
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(picture, { heightMeters: 0.4, bottomMeters: 1.3 }, false);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
     expect(actions.onDuplicate).toHaveBeenCalledWith("picture-p");
     fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));

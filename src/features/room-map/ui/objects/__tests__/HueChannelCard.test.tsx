@@ -270,7 +270,7 @@ describe("HueChannelCard — model and facing", () => {
     expect(facing()!.value).toBe("");
     expect(Number(facing()!.placeholder)).toBeGreaterThanOrEqual(0);
     type(facing()!, "90");
-    expect(actions.onUpdateHueChannel).toHaveBeenCalledWith(0, { facing: 90 });
+    expect(actions.onUpdateHueChannel).toHaveBeenCalledWith(0, { facing: 90 }, undefined, false);
   });
 
   it("says a light that lights all round has no facing, unless its model is one-sided", () => {

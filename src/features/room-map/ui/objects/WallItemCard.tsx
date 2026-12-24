@@ -5,6 +5,7 @@ import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, PICTURE_TONES, type P
 
 import { pictureObjectId, windowObjectId } from "../../model/objectId";
 import { pictureBottom, picturesUpTo, type WallItem, wallItemNames } from "../../model/wallItems";
+import { useDragStart } from "../../state/useDragStart";
 import type { CardRender, Field } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
@@ -84,8 +85,8 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
   const roomHeight = config.dimensions.heightMeters;
   const top = picturesUpTo(roomHeight);
   const half = item.heightMeters / 2;
-  const middle = item.bottomMeters + half;
-  const size = (key: "width" | "heightMeters", label: string, max: number, onCommit: (next: number) => void): Field => ({
+  const drag = useDragStart(item);
+  const size = (key: "width" | "heightMeters", label: string, max: number, onCommit: (next: number, held?: boolean) => void): Field => ({
     key,
     label,
     kind: "number",
@@ -97,7 +98,8 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
     max,
     value: item[key],
     disabled: locked,
-    onCommit: (next) => next !== undefined && onCommit(next),
+    onScrubEnd: drag.end,
+    onCommit: (next, held) => next !== undefined && onCommit(next, held),
   });
   return children({
     id,
@@ -116,7 +118,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
         narrow: 3,
         wide: 5,
         rank: 1,
-        value: middle,
+        value: item.bottomMeters + half,
         min: half,
         max: Math.max(top - half, half),
         disabled: locked,
@@ -130,11 +132,13 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
         rank: 1,
         node: <TonePicker value={item.tone} tones={PICTURE_TONES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
       },
-      size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width) => actions.onUpdateWallItem(item, { width })),
+      size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width, held) => actions.onUpdateWallItem(item, { width }, held)),
       // About its middle, where the height is read.
-      size("heightMeters", t("roomMap:wallItem.pictureTall"), top, (heightMeters) =>
-        actions.onUpdateWallItem(item, { heightMeters, bottomMeters: mm(pictureBottom({ heightMeters }, middle, roomHeight)) }),
-      ),
+      size("heightMeters", t("roomMap:wallItem.pictureTall"), top, (heightMeters, held) => {
+        const from = drag.from(held);
+        const middle = from.bottomMeters + from.heightMeters / 2;
+        actions.onUpdateWallItem(item, { heightMeters, bottomMeters: mm(pictureBottom({ heightMeters }, middle, roomHeight)) }, held);
+      }),
     ],
     more: [],
     verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
