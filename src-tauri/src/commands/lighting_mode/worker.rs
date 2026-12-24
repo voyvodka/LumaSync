@@ -19,8 +19,9 @@ use super::effects::EffectDraw;
 use super::frame_pipeline::{AmbilightFramePipeline, FrameSettings};
 use super::latency::{frame_level, LatencyMeter, LatencySink};
 use super::live::AmbilightLiveSettings;
-use super::pacing::AmbilightWorkerQualityState;
-use super::{AMBILIGHT_CAPTURE_ATTEMPTS, AMBILIGHT_FRAME_ATTEMPTS};
+use super::pacing::StripPace;
+use super::schedule::OutputSchedule;
+use super::AMBILIGHT_CAPTURE_ATTEMPTS;
 use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame, Seen};
 use crate::commands::hue::frame::HueMotion;
 use crate::commands::runtime_quality::SendBeat;
@@ -40,6 +41,10 @@ use twin::TwinOutput;
 
 /// No single wait is longer, so a stop is seen within this long where nothing wakes the loop.
 const MAX_WAIT: Duration = Duration::from_millis(50);
+
+/// The longest wait while nothing moves. What changes then pokes; a change that forgot to is still
+/// seen after this long.
+const MAX_WAIT_AT_REST: Duration = Duration::from_millis(500);
 
 /// Where the smoothing reads time. Waits and send pacing read `WorkerTime`; a
 /// test swaps this one alone to make the smoothing reproducible.
@@ -122,15 +127,6 @@ pub(super) fn is_logged_failure(count: u32) -> bool {
     count <= 5 || count.is_multiple_of(50)
 }
 
-/// Sync live-tunable settings from shared atomic state (zero-cost on hot path).
-fn read_frame_settings(live_settings: &AmbilightLiveSettings) -> FrameSettings {
-    FrameSettings {
-        black_border_detection: live_settings.read_black_border_detection(),
-        alpha_ceiling: live_settings.read_smoothing_alpha(),
-        saturation: live_settings.read_saturation(),
-    }
-}
-
 /// What the outputs are given on one output step.
 struct OutputStep {
     now: Instant,
@@ -140,6 +136,23 @@ struct OutputStep {
     retuned: bool,
     brightness: f32,
     frame_age_ms: u128,
+}
+
+/// What the start hands the loop.
+struct WorkerParts {
+    cancel: Arc<AtomicBool>,
+    frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
+    frame_signal: Option<Arc<LatestFrame>>,
+    source_watch: SourceWatch,
+    live_settings: Arc<AmbilightLiveSettings>,
+    pipeline: AmbilightFramePipeline,
+    outputs: Vec<StripOutput>,
+    schedule: OutputSchedule,
+    hue_output: Option<HueOutputFollower>,
+    twin: TwinOutput,
+    pacing: WorkerPacing,
+    telemetry_snapshot: SharedRuntimeTelemetry,
+    telemetry_window: RuntimeTelemetryWindow,
 }
 
 /// The worker thread's state, and one method per step of its loop.
@@ -152,11 +165,10 @@ struct WorkerLoop {
     time: Arc<dyn WorkerTime>,
     pipeline: AmbilightFramePipeline,
     outputs: Vec<StripOutput>,
-    hue_only_gate: Option<AmbilightWorkerQualityState>,
+    schedule: OutputSchedule,
     hue_output: Option<HueOutputFollower>,
     hue_motion: HueMotion,
     hue_send_count: u32,
-    hue_beat: SendBeat,
     twin: TwinOutput,
     latency_meter: Option<LatencyMeter>,
     source_watch: SourceWatch,
@@ -182,6 +194,56 @@ struct WorkerLoop {
 }
 
 impl WorkerLoop {
+    fn new(parts: WorkerParts) -> Self {
+        let WorkerParts {
+            cancel,
+            frame_source,
+            frame_signal,
+            source_watch,
+            live_settings,
+            pipeline,
+            outputs,
+            schedule,
+            hue_output,
+            twin,
+            pacing,
+            telemetry_snapshot,
+            telemetry_window,
+        } = parts;
+        let measuring = pacing.latency.is_some();
+        Self {
+            cancel,
+            frame_source,
+            frame_signal,
+            live_settings,
+            time: Arc::clone(&pacing.time),
+            pipeline,
+            outputs,
+            schedule,
+            hue_output,
+            // A test pattern is painted exactly and must reach the lamps that way.
+            hue_motion: if pacing.synthetic || measuring {
+                HueMotion::Snap
+            } else {
+                HueMotion::Ease
+            },
+            hue_send_count: 0,
+            twin,
+            latency_meter: measuring.then(LatencyMeter::default),
+            source_watch,
+            seen_seq: 0,
+            last_frame: None,
+            analyzed_with: None,
+            reanalyze: false,
+            last_poll: None,
+            capture_beat: SendBeat::default(),
+            unsent_frame: false,
+            pacing,
+            telemetry_snapshot,
+            telemetry_window,
+        }
+    }
+
     fn run(mut self) {
         while !self.cancelled() {
             // Before anything a poke stands for is read, so one that comes after ends the wait.
@@ -205,7 +267,7 @@ impl WorkerLoop {
 
         // Stop every strip's sink cleanly before the worker thread exits.
         for output in &mut self.outputs {
-            let _ = output.sink.stop();
+            output.stop();
         }
     }
 
@@ -213,31 +275,23 @@ impl WorkerLoop {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    /// When the first strip is due, or with none the next target for Hue.
-    fn output_due(&self, now: Instant) -> Instant {
-        self.outputs
-            .iter()
-            .map(|output| output.gate.next_send_at(now))
-            .min()
-            .unwrap_or_else(|| self.hue_beat.due(now))
+    fn paces(&self) -> impl Iterator<Item = &StripPace> {
+        self.outputs.iter().map(|output| &output.pace)
     }
 
-    /// When whatever is due first is due. Each of them takes its turn on the step that follows, or
-    /// the loop would come straight back.
+    /// When whatever is due first is due.
     fn next_step(&self) -> Instant {
-        let now = self.time.now();
-        let mut next = self.output_due(now);
-        if self
+        let hue_streams = self
             .hue_output
             .as_ref()
-            .is_some_and(|hue| hue.context.is_some())
-        {
-            next = next.min(self.hue_beat.due(now));
-        }
-        if self.twin.subscribed() {
-            next = next.min(self.twin.beat.due(now));
-        }
-        next
+            .is_some_and(|hue| hue.context.is_some());
+        let next = self.schedule.next(
+            self.paces(),
+            hue_streams,
+            self.twin.subscribed(),
+            self.time.now(),
+        );
+        self.pipeline.next_due().map_or(next, |due| next.min(due))
     }
 
     /// Sleeps until there is a frame to capture or the next output step is due. `true` when the
@@ -246,7 +300,12 @@ impl WorkerLoop {
         let now = self.time.now();
         match &self.frame_signal {
             Some(signal) => {
-                let until = next_step.min(now + MAX_WAIT);
+                let longest = if self.pipeline.at_rest() {
+                    MAX_WAIT_AT_REST
+                } else {
+                    MAX_WAIT
+                };
+                let until = next_step.min(now + longest);
                 let seen = Seen {
                     seq: self.seen_seq,
                     pokes,
@@ -270,7 +329,7 @@ impl WorkerLoop {
                 // output is due rather than at the screen's rate.
                 let poll_due = self.last_poll.map_or(now, |at| {
                     if self.pacing.synthetic {
-                        self.output_due(now)
+                        self.schedule.frame_due(self.paces(), now)
                     } else {
                         at + self.pacing.capture_interval
                     }
@@ -314,7 +373,7 @@ impl WorkerLoop {
             meter.observe_frame(frame_level(&frame), frame.captured_at);
         }
         self.source_watch.saw(&frame);
-        self.analyze(&frame, read_frame_settings(&self.live_settings));
+        self.analyze(&frame, FrameSettings::read(&self.live_settings));
         // Unique frames of the screen only: this is what capture fps reports.
         if !frame.held {
             self.telemetry_window.record_capture();
@@ -339,7 +398,7 @@ impl WorkerLoop {
         let Some(frame) = self.last_frame.as_ref() else {
             return false;
         };
-        let settings = read_frame_settings(&self.live_settings);
+        let settings = FrameSettings::read(&self.live_settings);
         if !self.reanalyze
             && self.analyzed_with == Some(settings)
             && !self.pipeline.hue_resample_due()
@@ -369,66 +428,56 @@ impl WorkerLoop {
         let twin_subscribed = self.twin.subscribed();
         self.push_hue(&step, twin_subscribed);
         if let Some(capture_ms) = capture_ms {
-            for output in &mut self.outputs {
-                output
-                    .gate
-                    .observe_capture_and_send_cost(capture_ms, output.send_ms);
-            }
-            if let Some(gate) = self.hue_only_gate.as_mut() {
-                gate.observe_capture_and_send_cost(capture_ms, 0.0);
-            }
-            self.telemetry_window
-                .record_latency(observed_cost_ms(&self.outputs, self.hue_only_gate.as_ref()));
+            self.schedule.note_frame(
+                self.outputs.iter_mut().map(|output| &mut output.pace),
+                capture_ms,
+            );
+            let cost_ms = self.schedule.cost_ms(self.paces());
+            self.telemetry_window.record_latency(cost_ms);
         }
         self.flush_telemetry();
         // With no twin subscribed this is skipped whole.
-        if twin_subscribed {
-            self.twin
-                .feed(self.time.now(), &self.pipeline, step.brightness);
+        if twin_subscribed && self.schedule.take_twin_turn(self.time.now()) {
+            self.feed_twin(&step);
         }
     }
 
     fn send_strips(&mut self, step: &OutputStep) {
-        let color_order = self.live_settings.read_color_order();
         let frame_age_ms = step.frame_age_ms;
         let send_started = self.time.now();
         let mut sent = false;
+        let mut last_byte_at = None;
         for output in &mut self.outputs {
-            output.send_ms = 0.0;
-            if !output.gate.should_send_now(send_started) {
+            output.pace.send_ms = 0.0;
+            if !output.pace.take_turn(send_started) {
                 continue;
             }
             let output_started = self.time.now();
-            output.sink.set_brightness(step.brightness);
-            output
-                .sink
-                .set_color_order(output.color_order.unwrap_or(color_order));
-            AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
-            let strip = self.pipeline.strip_frame(output.stage);
-            match output.sink.send_frame(strip) {
+            match output.send(&self.pipeline, &self.live_settings, step.brightness) {
                 Ok(()) => {
                     sent = true;
-                    output.send_count += 1;
-                    let count = output.send_count;
+                    last_byte_at = last_byte_at.max(output.last_byte_at());
+                    output.pace.sent += 1;
+                    let count = output.pace.sent;
                     if count <= 3 || count.is_multiple_of(200) {
                         info!(
                             "[ambilight-worker] usb update #{count} — strip={} led_count={} frame_age_ms={frame_age_ms}",
                             output.stage,
-                            strip.len()
+                            output.leds
                         );
                     }
-                    output.send_ms = ms_between(output_started, self.time.now());
+                    output.pace.send_ms = ms_between(output_started, self.time.now());
                 }
                 Err(e) => {
                     // Every one kept for telemetry; the log keeps the first few and a
                     // sample after, as for capture, so a dead strip does not flood it.
-                    output.fail_count += 1;
+                    output.pace.failed += 1;
                     self.telemetry_window
                         .record_output_error(&e, self.time.now());
-                    if is_logged_failure(output.fail_count) {
+                    if is_logged_failure(output.pace.failed) {
                         warn!(
                             "[ambilight-worker] strip {} send failed #{}: {e}",
-                            output.stage, output.fail_count
+                            output.stage, output.pace.failed
                         );
                     }
                 }
@@ -436,18 +485,19 @@ impl WorkerLoop {
         }
         // One send per step, however many strips took it.
         if sent {
-            self.record_sent();
+            self.record_sent(last_byte_at);
         }
     }
 
-    /// A step's frame went out: to a strip, or to Hue when there is none.
-    fn record_sent(&mut self) {
+    /// A step's frame went out: to a strip, or to Hue when there is none. `last_byte_at` where a
+    /// link still carries it.
+    fn record_sent(&mut self, last_byte_at: Option<Instant>) {
         self.telemetry_window.record_send();
         self.unsent_frame = false;
         report_latency(
             &mut self.latency_meter,
             self.pacing.latency.as_ref(),
-            self.time.now(),
+            last_byte_at.unwrap_or_else(|| self.time.now()),
         );
     }
 
@@ -460,19 +510,6 @@ impl WorkerLoop {
 
 fn ms_between(from: Instant, to: Instant) -> f32 {
     to.saturating_duration_since(from).as_secs_f32() * 1000.0
-}
-
-/// What the latency telemetry reports: the slowest strip's capture and send cost, or the Hue-only
-/// gate's with no strip.
-fn observed_cost_ms(
-    outputs: &[StripOutput],
-    hue_only_gate: Option<&AmbilightWorkerQualityState>,
-) -> f32 {
-    outputs
-        .iter()
-        .map(|output| output.gate.observed_cost_ms())
-        .chain(hue_only_gate.map(AmbilightWorkerQualityState::observed_cost_ms))
-        .fold(0.0, f32::max)
 }
 
 /// An output just went out: the latency scene's sample ends here, if one began.

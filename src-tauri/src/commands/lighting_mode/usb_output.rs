@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::config::{LightingModeConfig, SolidColorPayload};
 use super::strip_set::StripSpec;
@@ -54,6 +54,14 @@ impl ActiveUsbSink {
         match self {
             Self::Serial(s) => s.send_frame(colors),
             Self::Wled(s) => s.send_frame(colors),
+        }
+    }
+
+    /// `StripOutput::last_byte_at`.
+    pub(super) fn last_byte_at(&self) -> Option<Instant> {
+        match self {
+            Self::Serial(s) => s.last_byte_at(),
+            Self::Wled(_) => None,
         }
     }
 

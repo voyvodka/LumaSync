@@ -2,7 +2,6 @@
 //! handed.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use log::info;
 
@@ -11,10 +10,6 @@ use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::hue::state_store::{
     apply_hue_channels_with_context, HueActiveOutputContext, HueOutputLive,
 };
-
-/// Hue is handed its target at twice the sender's 50 ms rate, so the one it
-/// picks up is never more than half a tick old.
-const HUE_TARGET_INTERVAL: Duration = Duration::from_millis(25);
 
 /// The worker's copy of the Hue runtime's live output. Its sender clone is the
 /// only one the worker holds, and it is replaced or dropped within a frame of
@@ -94,13 +89,9 @@ impl WorkerLoop {
     /// on hand — on every new frame and at least every half tick.
     pub(super) fn push_hue(&mut self, step: &OutputStep, twin_subscribed: bool) {
         let new_frame = step.capture_ms.is_some();
-        let mut due = self
-            .hue_beat
-            .take(step.now, HUE_TARGET_INTERVAL, HUE_TARGET_INTERVAL / 2);
-        if !due && (new_frame || step.retuned) {
-            self.hue_beat.restart(step.now, HUE_TARGET_INTERVAL);
-            due = true;
-        }
+        let due = self
+            .schedule
+            .take_hue_turn(step.now, new_frame || step.retuned);
         let context = self.hue_output.as_ref().and_then(|f| f.context.as_ref());
         let (true, Some(context), Some(colors)) = (due, context, self.pipeline.hue_colors()) else {
             return;
@@ -131,7 +122,7 @@ impl WorkerLoop {
         // Ends at the hand-off to the stream, which sends on its own
         // 50 ms beat; the popup says so.
         if new_frame && self.outputs.is_empty() {
-            self.record_sent();
+            self.record_sent(None);
         }
     }
 }

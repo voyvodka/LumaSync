@@ -10,24 +10,20 @@ use log::info;
 
 use super::hue_push::{log_hue_output, HueOutputFollower};
 use super::source_watch::SourceWatch;
-use super::strips::{open_strips, send_first_frame, OpenedStrips};
+use super::strips::{build_pipeline, open_strips, send_first_frame, OpenedStrips};
 use super::twin::TwinOutput;
-use super::{ms_between, observed_cost_ms, WorkerLoop, WorkerPacing};
+use super::{ms_between, WorkerLoop, WorkerPacing, WorkerParts};
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
 };
-use crate::commands::hue::frame::HueMotion;
 use crate::commands::hue::state_store::HueOutputLive;
-use crate::commands::led_output::{LedOutputBridge, StripWire};
-use crate::commands::lighting_mode::frame_pipeline::{AmbilightFramePipeline, FramePipelineConfig};
-use crate::commands::lighting_mode::latency::LatencyMeter;
+use crate::commands::led_output::LedOutputBridge;
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
-use crate::commands::lighting_mode::pacing::{resolve_quality_config, AmbilightWorkerQualityState};
 use crate::commands::lighting_mode::preview::{PreviewEmitContext, TwinFrameSink};
 use crate::commands::lighting_mode::runtime::LightingWorkerRuntime;
+use crate::commands::lighting_mode::schedule::OutputSchedule;
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::{ACTIVE_AMBILIGHT_WORKERS, AMBILIGHT_CAPTURE_ATTEMPTS};
-use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
 
 /// A running worker in `ACTIVE_AMBILIGHT_WORKERS`, counted out when it drops:
@@ -108,29 +104,26 @@ pub(in super::super) fn start_ambilight_worker(
 
     let OpenedStrips {
         stages,
-        initial_sampled,
+        warm_up,
         mut outputs,
     } = open_strips(
         &strips,
         &output_bridge,
         &live_settings,
         &initial_frame,
-        pacing.synthetic,
+        &pacing,
     )?;
     telemetry_window.record_capture();
-    // With no strip output, a Hue-only gate keeps the capture cost for the latency report.
-    let mut hue_only_gate = outputs.is_empty().then(|| {
-        AmbilightWorkerQualityState::new(resolve_quality_config(&None, 0, StripWire::default()).0)
-    });
+    let mut schedule = OutputSchedule::new(!outputs.is_empty());
 
     let send_started = time.now();
-    let warmed = send_first_frame(&mut outputs, &initial_sampled, &live_settings, send_started)?;
+    let warmed = send_first_frame(&mut outputs, &warm_up, &live_settings, send_started)?;
     // The strips whose outputs run, by their place in `strips`.
     let started: Vec<usize> = outputs.iter().map(|output| output.stage).collect();
     // The link the slowest strip that runs leaves: what the telemetry reports for the run.
     let slowest = outputs
         .iter()
-        .filter_map(|output| output.link)
+        .filter_map(|output| output.pace.link())
         .min_by(|one, other| one.max_fps.total_cmp(&other.max_fps));
     if let Some(link) = slowest {
         telemetry_window.set_link_budget(link.max_fps, link.constrained, link.baud);
@@ -140,13 +133,8 @@ pub(in super::super) fn start_ambilight_worker(
     }
     // Hue-only: no initial USB send needed, just apply Hue from capture
     let warmup_ms = ms_between(send_started, time.now());
-    for output in &mut outputs {
-        output.gate.observe_capture_and_send_cost(0.0, warmup_ms);
-    }
-    if let Some(gate) = hue_only_gate.as_mut() {
-        gate.observe_capture_and_send_cost(0.0, warmup_ms);
-    }
-    telemetry_window.record_latency(observed_cost_ms(&outputs, hue_only_gate.as_ref()));
+    schedule.note_warm_up(outputs.iter_mut().map(|output| &mut output.pace), warmup_ms);
+    telemetry_window.record_latency(schedule.cost_ms(outputs.iter().map(|output| &output.pace)));
     telemetry_window.flush_if_due(time.now(), &telemetry_snapshot)?;
 
     let cancel = Arc::new(AtomicBool::new(false));
@@ -179,65 +167,30 @@ pub(in super::super) fn start_ambilight_worker(
         if initial_hue.is_some() {
             log_hue_output(initial_hue);
         }
-        // Scene-adaptive stage (docs/architecture/capture-and-pipeline.md). Off
-        // for synthetic test frames, which must reach the strip exactly as
-        // painted, and under LUMASYNC_AMBILIGHT_LEGACY=1 for A/B bisecting.
-        // Off for the latency scene too: its adaptive smoothing would hold a
-        // flip back, and the flip reaching the output is what it measures.
-        let measuring = pacing.latency.is_some();
-        let scene_enabled = !pacing.synthetic
-            && !measuring
-            && std::env::var("LUMASYNC_AMBILIGHT_LEGACY").map_or(true, |v| v != "1");
-        let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: stages,
-            scene_enabled,
-            hue_channels: initial_hue.map(|ctx| ctx.channels.clone()),
+        let mut pipeline = build_pipeline(
+            stages,
+            &strips,
+            &live_settings,
+            &pacing,
+            initial_hue.map(|ctx| ctx.channels.clone()),
             room_geometry,
-            black_border_detection: live_settings.read_black_border_detection(),
-            // Hue and the twin take the first strip's correction, as they took the one strip's.
-            color_correction: strips
-                .first()
-                .map(|spec| spec.correction.clone())
-                .unwrap_or_default(),
-            effect: pacing.effect.clone(),
-        });
-        pipeline.seed_strips(&initial_sampled, seeded_at);
-        info!(
-            "[ambilight-worker] scene-adaptive stage {}",
-            if scene_enabled { "on" } else { "off" }
         );
-        WorkerLoop {
+        warm_up.seed(&mut pipeline, seeded_at);
+        WorkerLoop::new(WorkerParts {
             cancel: cancel_flag,
             frame_source: worker_source,
             frame_signal,
+            source_watch: SourceWatch::new(time.now()),
             live_settings,
             pipeline,
             outputs,
-            hue_only_gate,
+            schedule,
             hue_output,
-            // A test pattern is painted exactly and must reach the lamps that way.
-            hue_motion: if pacing.synthetic || measuring {
-                HueMotion::Snap
-            } else {
-                HueMotion::Ease
-            },
-            hue_send_count: 0,
-            hue_beat: SendBeat::default(),
             twin: TwinOutput::new(twin_sink, preview),
-            latency_meter: measuring.then(LatencyMeter::default),
-            source_watch: SourceWatch::new(time.now()),
-            seen_seq: 0,
-            last_frame: None,
-            analyzed_with: None,
-            reanalyze: false,
-            last_poll: None,
-            capture_beat: SendBeat::default(),
-            time,
-            unsent_frame: false,
             pacing,
             telemetry_snapshot,
             telemetry_window,
-        }
+        })
         .run();
     });
 

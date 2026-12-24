@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
+use super::output_profile::OutputLimits;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
@@ -44,6 +45,68 @@ impl AmbilightWorkerQualityState {
 
     pub(super) fn next_send_at(&self, now: Instant) -> Instant {
         self.controller.next_send_at(now)
+    }
+}
+
+/// One strip's place in the schedule: when it is served, over which link, and how its sends went.
+pub(super) struct StripPace {
+    gate: AmbilightWorkerQualityState,
+    /// `None` for WLED, which rides no serial link.
+    link: Option<SerialLink>,
+    limits: OutputLimits,
+    /// This output step's send time, for its gate's cost on a new frame.
+    pub(super) send_ms: f32,
+    pub(super) sent: u32,
+    pub(super) failed: u32,
+}
+
+impl StripPace {
+    pub(super) fn of(plan: &UsbOutputPlan, total_leds: u16, wire: StripWire) -> Self {
+        // Deliberately gated on the budget, not on the plan -- a WLED-only
+        // session must report `link_max_fps: 0.0` / unconstrained, the same as
+        // a Hue-only session (see contract note on `RuntimeTelemetrySnapshot`).
+        let (config, budget) = resolve_quality_config(&Some(plan.clone()), total_leds, wire);
+        let interval = Duration::from_millis(config.base_interval_ms);
+        Self {
+            limits: OutputLimits {
+                interval,
+                min_gap: Duration::from_millis(config.closest_ms),
+                // A still picture goes out at the beat of a moving one.
+                refresh: interval,
+                delay: Duration::ZERO,
+            },
+            gate: AmbilightWorkerQualityState::new(config),
+            link: budget.map(SerialSendBudget::link),
+            send_ms: 0.0,
+            sent: 0,
+            failed: 0,
+        }
+    }
+
+    pub(super) fn limits(&self) -> OutputLimits {
+        self.limits
+    }
+
+    pub(super) fn link(&self) -> Option<SerialLink> {
+        self.link
+    }
+
+    /// When its next turn comes, `now` before the first.
+    pub(super) fn due(&self, now: Instant) -> Instant {
+        self.gate.next_send_at(now)
+    }
+
+    /// `true` when its turn has come, which is then taken.
+    pub(super) fn take_turn(&mut self, now: Instant) -> bool {
+        self.gate.should_send_now(now)
+    }
+
+    pub(super) fn note_cost(&mut self, capture_ms: f32, send_ms: f32) {
+        self.gate.observe_capture_and_send_cost(capture_ms, send_ms);
+    }
+
+    pub(super) fn cost_ms(&self) -> f32 {
+        self.gate.observed_cost_ms()
     }
 }
 

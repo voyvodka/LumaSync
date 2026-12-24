@@ -75,6 +75,11 @@ impl SerialSink {
         self.brightness = brightness.clamp(0.0, 1.0);
     }
 
+    /// When the last byte of the newest packet is out, once the writer knows.
+    pub fn last_byte_at(&self) -> Option<std::time::Instant> {
+        self.bridge.last_byte_at(self.port_name.as_deref()?)
+    }
+
     /// Retune the colour order in place, next to `set_brightness`.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
         self.plan.set_color_order(order);

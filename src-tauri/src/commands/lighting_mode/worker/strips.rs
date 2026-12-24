@@ -1,45 +1,90 @@
 //! Opening the strips' outputs, and their first frame.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Instant;
 
 use log::{info, warn};
 
+use super::WorkerPacing;
 use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::sample_frame_for_sequence;
 use crate::commands::led_output::{LedColorOrder, LedOutputBridge, SerialSink};
-use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, StripStageConfig};
-use crate::commands::lighting_mode::live::AmbilightLiveSettings;
-use crate::commands::lighting_mode::pacing::{
-    resolve_quality_config, AmbilightWorkerQualityState, SerialLink, SerialSendBudget,
+use crate::commands::lighting_mode::frame_pipeline::{
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, StripStageConfig,
 };
+use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
+use crate::commands::lighting_mode::output_profile::OutputProfile;
+use crate::commands::lighting_mode::pacing::StripPace;
 use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::usb_output::{ActiveUsbSink, UsbOutputPlan};
 use crate::commands::lighting_mode::AMBILIGHT_FRAME_ATTEMPTS;
 use crate::commands::wled_sink::CorrectedWledSink;
 
-/// One strip's output: the sink, the gate that paces its sends, and its counts for the log.
+/// One strip's output. The loop decides when it is served, by its `pace`; `send` decides what it
+/// gets.
 pub(super) struct StripOutput {
     /// The pipeline stage it sends.
     pub(super) stage: usize,
-    pub(super) sink: ActiveUsbSink,
+    pub(super) leds: usize,
+    pub(super) pace: StripPace,
+    sink: ActiveUsbSink,
     /// Its own colour order, or `None` to follow the live one.
-    pub(super) color_order: Option<LedColorOrder>,
-    /// `None` for WLED, which rides no serial link.
-    pub(super) link: Option<SerialLink>,
-    pub(super) gate: AmbilightWorkerQualityState,
-    /// This output step's send time, for its gate's cost on a new frame.
-    pub(super) send_ms: f32,
-    pub(super) send_count: u32,
-    pub(super) fail_count: u32,
+    color_order: Option<LedColorOrder>,
 }
 
-/// Every strip's pipeline stage and its warm-up colours, by its place in `strips`, and the outputs
-/// that opened.
+impl StripOutput {
+    pub(super) fn send(
+        &mut self,
+        pipeline: &AmbilightFramePipeline,
+        live_settings: &AmbilightLiveSettings,
+        brightness: f32,
+    ) -> Result<(), String> {
+        self.send_colours(pipeline.strip_frame(self.stage), live_settings, brightness)
+    }
+
+    fn send_colours(
+        &mut self,
+        colours: &[[u8; 3]],
+        live_settings: &AmbilightLiveSettings,
+        brightness: f32,
+    ) -> Result<(), String> {
+        self.sink.set_brightness(brightness);
+        self.sink.set_color_order(
+            self.color_order
+                .unwrap_or_else(|| live_settings.read_color_order()),
+        );
+        AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
+        self.sink.send_frame(colours)
+    }
+
+    /// When the last byte of what was sent last is out, for a link that knows: `None` means it was
+    /// out when `send` returned, or that nobody measured it.
+    pub(super) fn last_byte_at(&self) -> Option<Instant> {
+        self.sink.last_byte_at()
+    }
+
+    pub(super) fn stop(&mut self) {
+        let _ = self.sink.stop();
+    }
+}
+
+/// The strips' first colours, by their place in `strips`: sent before the pipeline exists, which then
+/// starts from them.
+pub(super) struct WarmUp(Vec<Vec<[u8; 3]>>);
+
+impl WarmUp {
+    pub(super) fn seed(&self, pipeline: &mut AmbilightFramePipeline, now: Instant) {
+        pipeline.seed_strips(&self.0, now);
+    }
+}
+
+/// Every strip's pipeline stage by its place in `strips`, and the outputs that opened.
 pub(super) struct OpenedStrips {
     pub(super) stages: Vec<StripStageConfig>,
-    pub(super) initial_sampled: Vec<Vec<[u8; 3]>>,
+    pub(super) warm_up: WarmUp,
     pub(super) outputs: Vec<StripOutput>,
 }
 
@@ -48,8 +93,9 @@ pub(super) fn open_strips(
     output_bridge: &LedOutputBridge,
     live_settings: &AmbilightLiveSettings,
     initial_frame: &CapturedFrame,
-    synthetic: bool,
+    pacing: &WorkerPacing,
 ) -> Result<OpenedStrips, String> {
+    let synthetic = pacing.synthetic;
     let mut stages = Vec::with_capacity(strips.len());
     let mut initial_sampled = Vec::with_capacity(strips.len());
     let mut outputs: Vec<StripOutput> = Vec::new();
@@ -88,11 +134,8 @@ pub(super) fn open_strips(
         let Some(plan) = spec.plan.as_ref() else {
             continue;
         };
-        let (quality_config, serial_budget) =
-            resolve_quality_config(&spec.plan, total_leds, spec.wire);
-        // Deliberately gated on `serial_budget`, not on the plan -- a WLED-only
-        // session must report `link_max_fps: 0.0` / unconstrained, the same as
-        // a Hue-only session (see contract note on `RuntimeTelemetrySnapshot`).
+        let pace = StripPace::of(plan, total_leds, spec.wire);
+        let profile = OutputProfile::of_strip(spec, total_leds, pace.limits());
 
         // Built once at worker start; brightness and colour order are synced each
         // output step via `set_brightness` / `set_color_order` before `send_frame`.
@@ -102,11 +145,12 @@ pub(super) fn open_strips(
                 Some(port.clone()),
                 live_settings.read_brightness(),
                 spec.wire,
-                &spec.correction,
+                &profile.colour.correction,
             )),
-            UsbOutputPlan::Wled(cfg) => {
-                ActiveUsbSink::Wled(CorrectedWledSink::new(cfg.build(), spec.correction.clone()))
-            }
+            UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(CorrectedWledSink::new(
+                cfg.build(),
+                profile.colour.correction,
+            )),
         };
         if let Err(reason) = sink.start() {
             if stage == 0 {
@@ -117,19 +161,52 @@ pub(super) fn open_strips(
         }
         outputs.push(StripOutput {
             stage,
+            leds: stages[stage].led_sequence.len(),
+            pace,
             sink,
             color_order: spec.color_order,
-            link: serial_budget.map(SerialSendBudget::link),
-            gate: AmbilightWorkerQualityState::new(quality_config),
-            send_ms: 0.0,
-            send_count: 0,
-            fail_count: 0,
         });
     }
     Ok(OpenedStrips {
         stages,
-        initial_sampled,
+        warm_up: WarmUp(initial_sampled),
         outputs,
+    })
+}
+
+/// The computation behind these strips, and behind Hue's `hue_channels`.
+pub(super) fn build_pipeline(
+    stages: Vec<StripStageConfig>,
+    strips: &[StripSpec],
+    live_settings: &AmbilightLiveSettings,
+    pacing: &WorkerPacing,
+    hue_channels: Option<Vec<HueAreaChannel>>,
+    room_geometry: Arc<RoomGeometryLive>,
+) -> AmbilightFramePipeline {
+    // Scene-adaptive stage (docs/architecture/capture-and-pipeline.md). Off
+    // for synthetic test frames, which must reach the strip exactly as
+    // painted, and under LUMASYNC_AMBILIGHT_LEGACY=1 for A/B bisecting.
+    // Off for the latency scene too: its adaptive smoothing would hold a
+    // flip back, and the flip reaching the output is what it measures.
+    let scene_enabled = !pacing.synthetic
+        && pacing.latency.is_none()
+        && std::env::var("LUMASYNC_AMBILIGHT_LEGACY").map_or(true, |v| v != "1");
+    info!(
+        "[ambilight-worker] scene-adaptive stage {}",
+        if scene_enabled { "on" } else { "off" }
+    );
+    AmbilightFramePipeline::new(FramePipelineConfig {
+        strips: stages,
+        scene_enabled,
+        hue_channels,
+        room_geometry,
+        black_border_detection: live_settings.read_black_border_detection(),
+        // Hue and the twin take the first strip's correction, as they took the one strip's.
+        color_correction: strips
+            .first()
+            .map(|spec| spec.correction.clone())
+            .unwrap_or_default(),
+        effect: pacing.effect.clone(),
     })
 }
 
@@ -137,22 +214,16 @@ pub(super) fn open_strips(
 /// strip took its frame.
 pub(super) fn send_first_frame(
     outputs: &mut Vec<StripOutput>,
-    initial_sampled: &[Vec<[u8; 3]>],
+    warm_up: &WarmUp,
     live_settings: &AmbilightLiveSettings,
     now: Instant,
 ) -> Result<bool, String> {
     let mut warmed = false;
     let mut first_frame_failed = Vec::new();
     for (index, output) in outputs.iter_mut().enumerate() {
-        output.sink.set_brightness(live_settings.read_brightness());
-        output.sink.set_color_order(
-            output
-                .color_order
-                .unwrap_or_else(|| live_settings.read_color_order()),
-        );
-        if output.gate.should_send_now(now) {
-            AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
-            match output.sink.send_frame(&initial_sampled[output.stage]) {
+        if output.pace.take_turn(now) {
+            let colours = &warm_up.0[output.stage];
+            match output.send_colours(colours, live_settings, live_settings.read_brightness()) {
                 Ok(()) => warmed = true,
                 Err(reason) if output.stage == 0 => return Err(reason),
                 Err(reason) => {
@@ -166,8 +237,7 @@ pub(super) fn send_first_frame(
         }
     }
     for index in first_frame_failed.into_iter().rev() {
-        let mut dropped = outputs.remove(index);
-        let _ = dropped.sink.stop();
+        outputs.remove(index).stop();
     }
     Ok(warmed)
 }

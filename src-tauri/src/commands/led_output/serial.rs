@@ -62,6 +62,11 @@ pub trait LedPacketSender: Send + Sync {
     /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
     /// and again whenever it may have changed.
     fn set_speed(&self, _port_name: &str, _baud: u32) {}
+    /// When the newest packet given to `port_name`'s writer is off the wire. `None` while nobody
+    /// says.
+    fn last_byte_at(&self, _port_name: &str) -> Option<Instant> {
+        None
+    }
     /// Block until everything queued for `port_name` has been handled.
     #[cfg(test)]
     fn wait_idle(&self, _port_name: &str) {}
@@ -640,6 +645,11 @@ impl LedOutputBridge {
     /// `LedPacketSender::set_speed`. The serial writer opens every port at one speed still.
     pub fn set_speed(&self, port_name: &str, baud: u32) {
         self.sender.set_speed(port_name, baud);
+    }
+
+    /// `LedPacketSender::last_byte_at`.
+    pub fn last_byte_at(&self, port_name: &str) -> Option<Instant> {
+        self.sender.last_byte_at(port_name)
     }
 
     /// Write `packet` to the port `status` names as connected. Test-only convenience over

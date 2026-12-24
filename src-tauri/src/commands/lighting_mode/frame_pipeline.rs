@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use log::info;
 
 use super::effects::{EffectDraw, EffectStage};
-use super::live::RoomGeometryLive;
+use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{
     hue_sample_table, sample_screen_position_avg, BlackBorderCache, HueSampleTable,
 };
@@ -86,6 +86,17 @@ pub(super) struct FrameSettings {
     pub black_border_detection: bool,
     pub alpha_ceiling: f32,
     pub saturation: f32,
+}
+
+impl FrameSettings {
+    /// Sync live-tunable settings from shared atomic state (zero-cost on hot path).
+    pub(super) fn read(live_settings: &AmbilightLiveSettings) -> Self {
+        Self {
+            black_border_detection: live_settings.read_black_border_detection(),
+            alpha_ceiling: live_settings.read_smoothing_alpha(),
+            saturation: live_settings.read_saturation(),
+        }
+    }
 }
 
 /// One strip's share of the pipeline. The scene stage's frame-wide view is
@@ -431,6 +442,18 @@ impl AmbilightFramePipeline {
         }
         self.hue
             .advance(dt, self.hue_alpha.unwrap_or(self.frame_alpha));
+    }
+
+    /// When something held back is due, on the clock frames are stamped with: the loop steps the
+    /// outputs then, though nothing else is due. `None` while nothing is held back.
+    pub(super) fn next_due(&self) -> Option<Instant> {
+        None
+    }
+
+    /// Every light has arrived at its last target and none is on its way, so the loop need not look
+    /// for another step. Never, until the smoothers say when they have arrived.
+    pub(super) fn at_rest(&self) -> bool {
+        false
     }
 
     /// Move every smoother to `now` — by the time that passed, not by the

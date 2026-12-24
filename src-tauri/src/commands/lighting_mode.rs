@@ -10,8 +10,8 @@
 //! - `transition` — `apply_mode_change` and the mode commands
 //! - `runtime`, `strip_records`, `live` — the managed state, the strips it writes and holds, and
 //!   the settings a worker re-reads
-//! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `pacing`, `usb_output`
-//!   — the ambilight worker and what it drives
+//! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `schedule`, `pacing`,
+//!   `output_profile`, `usb_output` — the ambilight worker and what it drives
 //! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
 //! - `outputs`, `snapshot`, `tuning`, `hue_driver` — the lighting transaction
 
@@ -27,12 +27,14 @@ mod hydrate;
 pub mod latency;
 pub mod led_test_pattern;
 mod live;
+pub(crate) mod output_profile;
 pub mod outputs;
 mod pacing;
 pub mod preview;
 pub mod preview_scene;
 mod runtime;
 mod sampling;
+mod schedule;
 pub(crate) mod smoothing;
 pub mod snapshot;
 mod strip_records;
