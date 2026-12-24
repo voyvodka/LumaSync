@@ -215,8 +215,8 @@ export interface LightingTuning {
   solid?: SolidColorPayload | null;
   ambilight?: AmbilightPayload | null;
   effect?: EffectPayload | null;
-  /** The one correction every light shares. Clamped, never refused, and not saved by a retune. Rust
-   * does not apply it yet, and alone it answers `RETUNE_NOT_RUNNING`. */
+  /** The one correction every light shares. Clamped, never refused, and not saved by a retune: save it
+   * once the drag rests. Alone it reaches whatever mode runs; beside a payload, only that kind. */
   colorCorrection?: ColorCorrectionConfig | null;
 }
 

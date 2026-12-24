@@ -121,6 +121,9 @@ mod config_tests;
 mod live_tests;
 
 #[cfg(test)]
+mod correction_live_tests;
+
+#[cfg(test)]
 mod pacing_tests;
 
 #[cfg(test)]

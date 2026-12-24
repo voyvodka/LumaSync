@@ -250,7 +250,7 @@ pub struct CorrectedWledSink {
 }
 
 impl CorrectedWledSink {
-    /// Wrap a `WledUdpSink` with the shared correction pipeline, built once
+    /// Wrap a `WledUdpSink` with the shared correction pipeline, built
     /// from `corrections`.
     pub fn new(inner: WledUdpSink, corrections: ColorCorrectionConfig) -> Self {
         Self {
@@ -266,6 +266,11 @@ impl CorrectedWledSink {
     /// sink kinds uniformly.
     pub fn set_brightness(&mut self, brightness: f32) {
         self.brightness = brightness.clamp(0.0, 1.0);
+    }
+
+    /// Corrects as `corrected` does from the next frame on.
+    pub fn follow(&mut self, corrected: &EncoderPlan) {
+        self.plan.follow(corrected);
     }
 }
 

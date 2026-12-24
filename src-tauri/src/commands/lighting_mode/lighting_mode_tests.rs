@@ -1225,7 +1225,8 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
     let accepting = Accepting::Solid {
         usb: None,
         hue: Some(Arc::clone(&slot)),
-        hue_correction: ColorCorrectionConfig::default(),
+        correction: Arc::clone(&owner.correction),
+        running: super::config::DEFAULT_SOLID,
     };
     block_on(tuning.commit(Some(accepting), 0, true));
 

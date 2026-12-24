@@ -565,7 +565,6 @@ fn record(port: &str, leds: usize) -> ActiveStrip {
         led_count: leds,
         wire: Default::default(),
         color_order: LedColorOrder::default(),
-        correction: Default::default(),
     }
 }
 

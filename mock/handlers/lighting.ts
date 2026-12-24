@@ -396,7 +396,7 @@ export const lightingRuntimeHandlers = {
         : args.tuning.effect
           ? "effect"
           : null;
-    // The shared correction alone reaches whatever runs. Rust takes it only once the outputs read it live.
+    // The shared correction alone reaches whatever runs.
     const correction = args.tuning.colorCorrection ?? null;
     if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };

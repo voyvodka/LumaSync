@@ -23,7 +23,9 @@ use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
 use crate::commands::hue::commands::GiveUp;
-use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
+use crate::commands::hue::frame::{
+    HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
+};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     status_with, HueActiveOutputContext, HueOutputLive, HueRuntimeCommandResult, HueRuntimeState,
@@ -427,6 +429,12 @@ impl FakeHue {
         receivers
             .last()
             .is_some_and(|rx| rx.recv_timeout(wait).is_ok())
+    }
+
+    /// The newest colours handed to the live stream since the last look, if any.
+    pub(crate) fn newest_target(&self) -> Option<HueColorUpdate> {
+        let receivers = self.receivers.lock().unwrap();
+        receivers.last()?.try_recv().ok()
     }
 
     /// Answers from the script, once the gate lets it through.

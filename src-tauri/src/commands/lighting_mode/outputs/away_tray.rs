@@ -139,6 +139,9 @@ pub fn note_settings_saved<'k, R: Runtime>(
     if read.contains(&"selectedDisplayId") {
         state.outputs.display_chosen.store(true, Ordering::SeqCst);
     }
+    if read.contains(&"colorCorrection") {
+        state.tuning.correction_saved();
+    }
     for key in &read {
         let named = match *key {
             "ledCalibration" => continue,

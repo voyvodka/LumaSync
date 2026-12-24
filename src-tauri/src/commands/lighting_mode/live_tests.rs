@@ -84,10 +84,13 @@ fn lighting_smoothing_preset_field_propagates_through_normalize() {
 
 #[test]
 fn a_worker_starts_with_the_payloads_preset_and_delay_and_a_retune_without_them_keeps_both() {
-    use super::live::{retune_ambilight_live, AmbilightLiveSettings};
+    use super::live::{retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive};
     use crate::commands::hue_intensity::LightingSmoothingPreset;
     let ms = std::time::Duration::from_millis;
-    let live = AmbilightLiveSettings::for_payload(&AmbilightPayload {
+    let started = |payload: &AmbilightPayload| {
+        AmbilightLiveSettings::for_payload(payload, ColorCorrectionLive::new(Default::default()))
+    };
+    let live = started(&AmbilightPayload {
         smoothing_alpha: Some(0.9),
         saturation: Some(1.4),
         lighting_smoothing_preset: Some(LightingSmoothingPreset::Subtle),
@@ -107,7 +110,7 @@ fn a_worker_starts_with_the_payloads_preset_and_delay_and_a_retune_without_them_
     assert_eq!(live.read_saturation(), 1.4);
     assert_eq!(live.read_output_delay(), ms(120));
 
-    let none = AmbilightLiveSettings::for_payload(&AmbilightPayload::default());
+    let none = started(&AmbilightPayload::default());
     assert_eq!(none.read_output_delay(), ms(0));
     assert_eq!(
         (none.read_smoothing_alpha(), none.read_saturation()),

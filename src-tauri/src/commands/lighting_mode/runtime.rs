@@ -11,7 +11,7 @@ use log::{error, info};
 use super::config::LightingModeConfig;
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
 use super::effects::EffectClockSlot;
-use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
@@ -24,7 +24,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
-use crate::commands::led_output::LedOutputBridge;
+use crate::commands::led_output::{ColorCorrectionConfig, LedOutputBridge};
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{
     create_synthetic_frame_source, TestPatternConfig, TestPatternLiveSlot,
@@ -155,6 +155,9 @@ pub(crate) struct LightingRuntimeOwner {
     /// Shared settings for the currently running ambilight worker.
     /// Updated in-place when only ambilight settings change, avoiding worker restart.
     pub(super) ambilight_live: Option<Arc<AmbilightLiveSettings>>,
+    /// The correction the running mode shows, for whatever runs: written by an apply and by a retune,
+    /// which takes no runtime lock, so `active_mode`'s copy may be older.
+    pub(super) correction: Arc<ColorCorrectionLive>,
     /// Room geometry cell of the running ambilight worker; fresh per worker.
     pub(super) room_geometry_live: Option<Arc<RoomGeometryLive>>,
     /// The running effect's payload cell, which its source re-reads per frame.
@@ -179,6 +182,7 @@ impl Default for LightingRuntimeOwner {
             hue_solid_hold: None,
             worker: None,
             ambilight_live: None,
+            correction: ColorCorrectionLive::new(ColorCorrectionConfig::default()),
             room_geometry_live: None,
             effect_live: None,
             effect_clock: EffectClockSlot::default(),

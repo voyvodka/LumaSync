@@ -28,9 +28,8 @@ pub struct SerialSink {
     port_name: Option<String>,
     brightness: f32,
     wire: StripWire,
-    // Corrections never change under a running sink — a new config restarts
-    // the worker, which builds a new sink — so the plan is built exactly once.
-    // Only its colour order is patched live, via `set_color_order`.
+    // Never built per frame. A running sink is handed a new correction as a plan
+    // already built, and its colour order is patched in place.
     plan: EncoderPlan,
 }
 
@@ -83,6 +82,11 @@ impl SerialSink {
     /// Retune the colour order in place, next to `set_brightness`.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
         self.plan.set_color_order(order);
+    }
+
+    /// Corrects as `corrected` does from the next frame on.
+    pub fn follow(&mut self, corrected: &EncoderPlan) {
+        self.plan.follow(corrected);
     }
 
     #[cfg(test)]

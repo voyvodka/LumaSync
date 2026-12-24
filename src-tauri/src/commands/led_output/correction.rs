@@ -318,6 +318,11 @@ impl EncoderPlan {
         self.color_order = order;
     }
 
+    /// The corrections of `corrected` from here on, in the wire order this one has.
+    pub fn follow(&mut self, corrected: &EncoderPlan) {
+        *self = corrected.clone().with_color_order(self.color_order);
+    }
+
     /// Corrected pixel in wire slot order. `Rgb` returns `correct` unchanged.
     #[inline(always)]
     pub(super) fn wire_rgb(&self, pixel: [u8; 3]) -> [u8; 3] {

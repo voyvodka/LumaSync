@@ -162,7 +162,10 @@ impl LightingRuntimeState {
             let targets = owner.active_mode.targets.as_deref().unwrap_or_default();
             TwinModeView {
                 layout: owner.active_mode.led_calibration.clone(),
-                still: owner.worker.is_none().then(|| owner.active_mode.clone()),
+                still: owner.worker.is_none().then(|| LightingModeConfig {
+                    color_correction: Some(owner.correction.snapshot().1),
+                    ..owner.active_mode.clone()
+                }),
                 drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
                     && targets.iter().any(|t| t == "hue"),
                 room_geometry: owner

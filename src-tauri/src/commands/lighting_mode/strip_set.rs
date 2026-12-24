@@ -27,6 +27,8 @@ pub(super) struct StripSpec {
     pub plan: Option<UsbOutputPlan>,
     pub layout: Option<LedCalibrationConfig>,
     pub wire: StripWire,
+    /// What it starts with; the worker follows the live one from there. A strip's own saved copy is
+    /// not read yet (contracts/strips.ts).
     pub correction: ColorCorrectionConfig,
     /// A strip's own saved colour order, fixed for the run; `None` follows the live setting, as
     /// the strip the mode is for does.
@@ -41,9 +43,6 @@ pub(crate) struct DrivenStrip {
     pub strip_id: Option<String>,
     /// The saved strip's own setup; `None` for a port no saved strip names.
     pub saved: Option<SavedSetup>,
-    /// Every strip is corrected by the one top-level colour correction, clamped as the mode's
-    /// own is: a strip's own copy is not read yet (contracts/strips.ts).
-    pub correction: ColorCorrectionConfig,
 }
 
 /// What a saved strip says about itself, decoded the way the primary strip's readers decode it.
@@ -273,13 +272,7 @@ pub(crate) fn strips_from(
 ) -> Result<StripSet, String> {
     let connected = registry.connected_outputs_checked()?;
     let strips = saved.map(PersistedShellState::strips).unwrap_or_default();
-    let mut set = resolve_strips(&strips, connected);
-    if let Some(correction) = saved.and_then(PersistedShellState::color_correction) {
-        for strip in &mut set.driven {
-            strip.correction = correction.clone();
-        }
-    }
-    Ok(set)
+    Ok(resolve_strips(&strips, connected))
 }
 
 fn wled_ip(sink: &Value) -> Option<Ipv4Addr> {
@@ -330,7 +323,6 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
             output,
             strip_id: strip.map(|strip| strip.id.clone()),
             saved: strip.map(SavedSetup::of),
-            correction: ColorCorrectionConfig::default(),
         })
         .collect();
     StripSet {

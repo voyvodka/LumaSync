@@ -87,46 +87,6 @@ fn normalize_mode_config_absent_fields_stay_none() {
 }
 
 #[test]
-fn fast_path_guard_triggers_restart_on_color_correction_change() {
-    // Verify that changing color_correction bypasses the live-update fast path
-    // (forces a worker restart instead of in-place atomic update).
-    let base = LightingModeConfig {
-        effect: None,
-        kind: LightingModeKind::Ambilight,
-        solid: None,
-        ambilight: Some(AmbilightPayload {
-            brightness: 0.8,
-            ..Default::default()
-        }),
-        targets: None,
-        display_id: None,
-        led_calibration: None,
-        color_correction: Some(ColorCorrectionConfig::default()),
-        firmware_profile: None,
-        chip_type: None,
-        color_order: None,
-        room_geometry: None,
-        ..LightingModeConfig::default()
-    };
-
-    let changed = LightingModeConfig {
-        color_correction: Some(ColorCorrectionConfig {
-            kelvin: 3200,
-            ..ColorCorrectionConfig::default()
-        }),
-        ..base.clone()
-    };
-
-    // Equality on the two configs must differ — fast-path guard fails
-    let base_normalized = normalize_mode_config(base);
-    let changed_normalized = normalize_mode_config(changed);
-    assert_ne!(
-        base_normalized.color_correction, changed_normalized.color_correction,
-        "different color_correction must break fast-path equality"
-    );
-}
-
-#[test]
 fn color_order_round_trips_as_color_order_and_is_omitted_when_absent() {
     let parsed: LightingModeConfig =
         serde_json::from_str(r#"{"kind":"ambilight","colorOrder":"grb"}"#).expect("parse");

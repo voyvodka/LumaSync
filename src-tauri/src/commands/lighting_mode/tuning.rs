@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::config::{normalize_effect, unix_ms_now, EffectId, DEFAULT_SOLID};
 use super::config_check::clamp_color_correction;
 use super::effect_source::{effect_ambilight, EffectLiveSlot};
-use super::live::{retune_ambilight_live, AmbilightLiveSettings};
+use super::live::{retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive};
 use super::runtime::LightingRuntimeOwner;
 use super::snapshot::SnapshotSink;
 use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
@@ -43,8 +43,8 @@ pub struct LightingTuning {
     pub ambilight: Option<AmbilightPayload>,
     #[serde(default)]
     pub effect: Option<EffectPayload>,
-    /// The one correction every light shares. Not applied yet: a retune with nothing else reaches
-    /// no kind.
+    /// The one correction every light shares: alone it reaches whatever runs, beside a payload only
+    /// that payload's kind.
     #[serde(default)]
     pub color_correction: Option<ColorCorrectionConfig>,
 }
@@ -110,7 +110,9 @@ pub(crate) enum Accepting {
     Solid {
         usb: Option<SolidUsbOutput>,
         hue: Option<Arc<HueOutputLive>>,
-        hue_correction: ColorCorrectionConfig,
+        correction: Arc<ColorCorrectionLive>,
+        /// The colour it was started with, for a correction that comes before any was stored.
+        running: SolidColorPayload,
     },
 }
 
@@ -124,34 +126,45 @@ impl Accepting {
         }
     }
 
-    /// Pushes whichever payload matches; `false` when this is the wrong kind.
-    fn apply(
-        &self,
-        solid: Option<&SolidColorPayload>,
-        ambilight: Option<&AmbilightPayload>,
-        effect: Option<&EffectPayload>,
-    ) -> bool {
-        if let (Accepting::Effect { slot, live }, Some(effect)) = (self, effect) {
-            retune_ambilight_live(live, &effect_ambilight(effect));
-            *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = effect.clone();
-            return true;
-        }
-        match (self, solid, ambilight) {
-            (Accepting::Ambilight(live), _, Some(cfg)) => {
-                retune_ambilight_live(live, cfg);
-                true
+    /// Pushes the correction and whichever payload matches; `false` when nothing in it was for this
+    /// kind.
+    fn apply(&self, tuning: &LightingTuning) -> bool {
+        let correction = tuning.color_correction.as_ref();
+        match self {
+            Accepting::Ambilight(live) => {
+                if let Some(correction) = correction {
+                    live.correction().publish_changed(correction);
+                }
+                if let Some(cfg) = &tuning.ambilight {
+                    retune_ambilight_live(live, cfg);
+                }
+                correction.is_some() || tuning.ambilight.is_some()
             }
-            (
-                Accepting::Solid {
-                    usb,
-                    hue,
-                    hue_correction,
-                },
-                Some(payload),
-                _,
-            ) => {
+            Accepting::Effect { slot, live } => {
+                if let Some(correction) = correction {
+                    live.correction().publish_changed(correction);
+                }
+                if let Some(effect) = &tuning.effect {
+                    retune_ambilight_live(live, &effect_ambilight(effect));
+                    *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = effect.clone();
+                }
+                correction.is_some() || tuning.effect.is_some()
+            }
+            Accepting::Solid {
+                usb,
+                hue,
+                correction: live,
+                running,
+            } => {
+                if let Some(correction) = correction {
+                    live.publish_changed(correction);
+                } else if tuning.solid.is_none() {
+                    return false;
+                }
+                let payload = tuning.solid.as_ref().unwrap_or(running);
+                let (_, correction) = live.snapshot();
                 if let Some(usb) = usb {
-                    if let Err(reason) = usb.send(payload) {
+                    if let Err(reason) = usb.send(payload, &correction) {
                         warn!("[retune] solid USB send failed — {reason}");
                     }
                 }
@@ -159,7 +172,7 @@ impl Accepting {
                     let sent = live.hold_solid(HueSolidColor::corrected(
                         [payload.r, payload.g, payload.b],
                         payload.brightness,
-                        hue_correction,
+                        &correction,
                     ));
                     match sent {
                         // Between streams: the next one is sent this colour.
@@ -169,7 +182,6 @@ impl Accepting {
                 }
                 true
             }
-            _ => false,
         }
     }
 }
@@ -183,6 +195,10 @@ pub(crate) struct StoredTuning {
     /// The one brightness every mode runs at. A payload's own field is the
     /// value it was chosen with; this is what wins (`stamped`).
     pub(crate) brightness: Option<f32>,
+    /// The newest correction a retune carried, until a save takes it over.
+    color_correction: Option<ColorCorrectionConfig>,
+    /// The file holds a correction at least as new, so only the replay of a commit still wants ours.
+    correction_saved: bool,
     pub(crate) generation: u64,
 }
 
@@ -203,12 +219,21 @@ impl StoredTuning {
         self
     }
 
-    fn apply_to(&self, accepting: &Accepting) {
-        accepting.apply(
-            self.solid.as_ref(),
-            self.ambilight.as_ref(),
-            self.effect.as_ref(),
-        );
+    /// A correction the lights show and no save has named yet: it runs in place of the saved one.
+    pub(crate) fn unsaved_correction(&self) -> Option<ColorCorrectionConfig> {
+        self.color_correction
+            .clone()
+            .filter(|_| !self.correction_saved)
+    }
+
+    /// All of it at once, for the commit's replay.
+    fn into_tuning(self) -> LightingTuning {
+        LightingTuning {
+            solid: self.solid,
+            ambilight: self.ambilight,
+            effect: self.effect,
+            color_correction: self.color_correction,
+        }
     }
 }
 
@@ -350,6 +375,17 @@ impl TuningCell {
         self.lock().applied = None;
     }
 
+    /// A save named the colour correction, so the file is as new as anything retuned. A start in
+    /// flight may have read the file before that and still owes its lights the retuned one.
+    pub(crate) fn correction_saved(&self) {
+        let mut inner = self.lock();
+        if inner.accepting.is_none() && inner.awaiting.is_some() {
+            inner.stored.correction_saved = true;
+        } else {
+            inner.stored.color_correction = None;
+        }
+    }
+
     /// Before a transaction's first stop: nothing reaches the outputs again
     /// until it commits. `awaiting` is the kind it is bringing up.
     pub(crate) async fn close(&self, awaiting: Option<LightingModeKind>) {
@@ -381,7 +417,7 @@ impl TuningCell {
         if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let _turn = turn;
-                stored.apply_to(&accepting);
+                accepting.apply(&stored);
             })
             .await;
         }
@@ -397,7 +433,7 @@ impl TuningCell {
     ) {
         let _turn = self.turn.blocking_lock();
         if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
-            stored.apply_to(&accepting);
+            accepting.apply(&stored);
         }
     }
 
@@ -407,7 +443,7 @@ impl TuningCell {
         accepting: Option<Accepting>,
         applied_generation: u64,
         carried: bool,
-    ) -> Option<(Arc<Accepting>, StoredTuning)> {
+    ) -> Option<(Arc<Accepting>, LightingTuning)> {
         let mut inner = self.lock();
         inner.awaiting = None;
         inner.accepting = accepting.map(Arc::new);
@@ -416,13 +452,17 @@ impl TuningCell {
         }
         let moved = inner.stored.generation != applied_generation;
         let owed = inner.owed_solid.take();
+        let mut stored = inner.stored.clone();
+        if inner.stored.correction_saved {
+            inner.stored.color_correction = None;
+            inner.stored.correction_saved = false;
+        }
         let accepting = inner
             .accepting
             .clone()
             .filter(|_| moved || owed.is_some())?;
-        let mut stored = inner.stored.clone();
         stored.solid = stored.solid.or(owed);
-        Some((accepting, stored.stamped()))
+        Some((accepting, stored.stamped().into_tuning()))
     }
 
     /// Writes the Solid colour once more, for a strip that came back dark; `running` is what runs
@@ -443,51 +483,64 @@ impl TuningCell {
         };
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let _turn = turn;
-            accepting.apply(solid.as_ref(), None, None);
+            accepting.apply(&LightingTuning {
+                solid,
+                ..LightingTuning::default()
+            });
         })
         .await;
     }
 
     pub(crate) async fn retune(&self, mut tuning: LightingTuning) -> RetuneOutcome {
-        let Some(kind) = tuning.kind() else {
+        let kind = tuning.kind();
+        if kind.is_none() && tuning.color_correction.is_none() {
             return RetuneOutcome::NotRunning;
-        };
+        }
         let brightness = tuning.brightness();
         let turn = Arc::clone(&self.turn).lock_owned().await;
-        let (accepting, awaiting) = {
+        let (accepting, reaches) = {
             let mut inner = self.lock();
             match kind {
-                LightingModeKind::Solid => inner.stored.solid = tuning.solid.clone(),
-                LightingModeKind::Effect => inner.stored.effect = tuning.effect.clone(),
-                _ => {
+                None => {}
+                Some(LightingModeKind::Solid) => inner.stored.solid = tuning.solid.clone(),
+                Some(LightingModeKind::Effect) => inner.stored.effect = tuning.effect.clone(),
+                Some(_) => {
                     if let Some(ambilight) = tuning.ambilight.as_mut() {
                         ambilight.inherit_delay(inner.stored.ambilight.as_ref());
                     }
                     inner.stored.ambilight = tuning.ambilight.clone();
                 }
             }
+            if let Some(correction) = &tuning.color_correction {
+                inner.stored.color_correction = Some(correction.clone());
+                inner.stored.correction_saved = false;
+            }
             // The shared brightness moves for a retune that reaches the mode or
             // the one coming up, never for another kind — and with the
             // generation, so a transaction reading the store between the two
             // cannot record this generation at the old brightness.
-            let reaches = match inner.accepting.as_deref() {
-                Some(accepting) => accepting.kind() == kind,
-                None => inner.awaiting == Some(kind),
+            let lit = match inner.accepting.as_deref() {
+                Some(accepting) => Some(accepting.kind()),
+                None => inner.awaiting,
             };
+            let reaches = lit.is_some_and(|lit| kind.is_none_or(|kind| kind == lit));
             if reaches {
                 inner.stored.brightness = brightness.or(inner.stored.brightness);
             }
             inner.stored.generation += 1;
-            (inner.accepting.clone(), inner.awaiting)
+            if kind.is_none() && lit == Some(LightingModeKind::Solid) {
+                // A still colour is sent once, so a new correction means sending it again.
+                tuning.solid = inner.stored.clone().stamped().solid;
+            }
+            (inner.accepting.clone(), reaches)
         };
+        if !reaches {
+            return RetuneOutcome::NotRunning;
+        }
         if let Some(accepting) = accepting {
             let applied = tauri::async_runtime::spawn_blocking(move || {
                 let _turn = turn;
-                accepting.apply(
-                    tuning.solid.as_ref(),
-                    tuning.ambilight.as_ref(),
-                    tuning.effect.as_ref(),
-                )
+                accepting.apply(&tuning)
             })
             .await
             .unwrap_or(false);
@@ -498,11 +551,7 @@ impl TuningCell {
             }
             return RetuneOutcome::NotRunning;
         }
-        if awaiting == Some(kind) {
-            RetuneOutcome::Deferred
-        } else {
-            RetuneOutcome::NotRunning
-        }
+        RetuneOutcome::Deferred
     }
 
     #[cfg(test)]
@@ -548,11 +597,8 @@ pub(crate) fn accepting_for_running<R: Runtime>(
                     .filter(|_| needs_usb)
                     .map(|plan| solid_output_for(&owner, plan)),
                 hue: targets.iter().any(|t| t == "hue").then_some(hue_output),
-                hue_correction: owner
-                    .active_mode
-                    .color_correction
-                    .clone()
-                    .unwrap_or_default(),
+                correction: Arc::clone(&owner.correction),
+                running: owner.active_mode.solid.clone().unwrap_or(DEFAULT_SOLID),
             })
         }
     }
@@ -586,6 +632,8 @@ pub async fn retune_lighting<R: Runtime>(
         });
     }
     let mut tuning = tuning.normalized();
+    // The correction is a setting: the page that moves it saves it, and nothing here does.
+    let chose_a_look = tuning.kind().is_some();
     let outcome = state.tuning.retune(tuning.clone()).await;
     let status = match outcome {
         RetuneOutcome::Applied => {
@@ -606,13 +654,20 @@ pub async fn retune_lighting<R: Runtime>(
                 if tuning.effect.is_some() && snapshot.mode.kind == LightingModeKind::Effect {
                     snapshot.mode.effect = tuning.effect.clone();
                 }
+                if tuning.color_correction.is_some() {
+                    snapshot.mode.color_correction = tuning.color_correction.clone();
+                }
             });
-            schedule_persist(&app);
+            if chose_a_look {
+                schedule_persist(&app);
+            }
             crate::commands::preview::feed::refresh(&app);
             retune_status("RETUNE_APPLIED", "The running lighting mode was retuned.")
         }
         RetuneOutcome::Deferred => {
-            schedule_persist(&app);
+            if chose_a_look {
+                schedule_persist(&app);
+            }
             retune_status(
                 "RETUNE_DEFERRED",
                 "Stored; the lighting change in progress applies it when it lands.",

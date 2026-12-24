@@ -477,21 +477,6 @@ fn a_saved_strip_carries_its_own_decoded_setup() {
         .is_none());
 }
 
-#[test]
-fn every_strip_is_corrected_by_the_one_saved_correction() {
-    let registry = LocalOutputRegistry::default();
-    connect(&registry, "COM3");
-    let state = PersistedShellState::from_file_json(
-        &json!({ "shell-state": { "colorCorrection": { "gammaR": 2.4, "gammaG": 2.4, "gammaB": 2.4, "kelvin": 5000, "saturation": 1.1 } } })
-            .to_string(),
-    );
-    let set = strips_from(&registry, state.as_ref()).expect("plans");
-    assert_eq!(
-        set.driven[0].correction,
-        state.unwrap().color_correction().unwrap()
-    );
-}
-
 /// Whichever strip takes the mode brings its own speed: the saved primary's says nothing about
 /// another controller, and a port no strip names has none.
 #[test]

@@ -137,6 +137,9 @@ pub(in super::super) fn start_ambilight_worker(
     telemetry_window.record_latency(schedule.cost_ms(outputs.iter().map(|output| &output.pace)));
     telemetry_window.flush_if_due(time.now(), &telemetry_snapshot)?;
 
+    // Read here, where no retune can reach the worker yet: one that comes before its thread runs is
+    // then newer than what the strips were opened with.
+    let correction_seen = live_settings.correction().generation();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::clone(&cancel);
 
@@ -182,6 +185,7 @@ pub(in super::super) fn start_ambilight_worker(
             frame_signal,
             source_watch: SourceWatch::new(time.now()),
             live_settings,
+            correction_seen,
             pipeline,
             outputs,
             schedule,

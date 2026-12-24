@@ -95,7 +95,6 @@ fn planned_extras(
                 layout: Some(layout),
                 wire: setup.wire(),
                 color_order: setup.color_order,
-                correction: strip.correction.clone(),
             })
         })
         .collect()
@@ -123,7 +122,6 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         display_id,
         // Each is read only when the encoder is built, so retuning atomics ignores them.
         led_calibration,
-        color_correction,
         firmware_profile,
         chip_type,
         saved_hardware,
@@ -135,6 +133,8 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // The worker re-reads it from `ambilight_live` every frame, and a restart would re-open
         // capture for what is a byte shuffle.
         color_order: _,
+        // The worker re-reads it when its cell moves: a tint cannot be judged through restarts.
+        color_correction: _,
         // No worker reads it.
         solid: _,
     } = mode;
@@ -149,7 +149,6 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         targets,
         display_id,
         led_calibration,
-        color_correction,
         firmware_profile,
         chip_type,
         hardware,
@@ -332,6 +331,7 @@ fn apply_mode_change_inner(
         preview_gate,
     } = request;
     let normalized_next = normalize_mode_config(mode);
+    let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
     // Universal calibration diagnostic — dump the led_calibration shape
     // visible to apply_mode_change for both Solid and Ambilight. The
@@ -491,6 +491,9 @@ fn apply_mode_change_inner(
             // Unconditional: the atomic is the worker's only copy, so it must
             // follow every apply, including one that returns to the default.
             live.store_color_order(normalized_next.color_order.unwrap_or_default());
+            if owner.correction.publish_changed(&correction) {
+                info!("[ambilight-live-update] colour correction updated");
+            }
             if normalized_next.room_geometry != owner.active_mode.room_geometry {
                 if let Some(cell) = &owner.room_geometry_live {
                     log::info!(
@@ -535,6 +538,10 @@ fn apply_mode_change_inner(
     );
     let continues_a_test = owner.preview.active_test_pattern.is_some();
     stop_previous(owner, &mut trace);
+    if normalized_next.kind != LightingModeKind::Off {
+        // After the stop, so the run that ends never shows it.
+        owner.correction.publish_changed(&correction);
+    }
 
     match normalized_next.kind {
         LightingModeKind::Off => {
@@ -582,13 +589,11 @@ fn apply_mode_change_inner(
                 // "LED #0 is dark even though I picked a bright colour" —
                 // exposes brightness clamps, gamma surprises, kelvin tints,
                 // and saturation math without firing up a USB sniffer.
-                let (corrected_r, corrected_g, corrected_b) = apply_color_correction_rgb(
-                    (payload.r, payload.g, payload.b),
-                    &output.corrections,
-                );
+                let (corrected_r, corrected_g, corrected_b) =
+                    apply_color_correction_rgb((payload.r, payload.g, payload.b), &correction);
                 let brightness_byte = (payload.brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
 
-                if let Err(reason) = output.send(&payload) {
+                if let Err(reason) = output.send(&payload, &correction) {
                     warn!(
                         "[apply_mode_change] solid USB send FAILED — sink={plan:?} led_count={solid_led_count} reason={reason}"
                     );
@@ -611,12 +616,7 @@ fn apply_mode_change_inner(
                 );
 
                 if let UsbOutputPlan::Wled(cfg) = &plan {
-                    match SolidHold::start(
-                        cfg,
-                        output.corrections.clone(),
-                        solid_led_count,
-                        &payload,
-                    ) {
+                    match SolidHold::start(cfg, correction.clone(), solid_led_count, &payload) {
                         Ok(hold) => owner.solid_hold = Some(hold),
                         Err(reason) => warn!(
                             "[apply_mode_change] solid colour on WLED is not held past its realtime timeout — {reason}"
@@ -641,13 +641,11 @@ fn apply_mode_change_inner(
             if needs_hue {
                 let sent = match hue_output.as_ref() {
                     Some(live) => {
-                        let hue_corrections =
-                            normalized_next.color_correction.clone().unwrap_or_default();
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
                         live.hold_solid(HueSolidColor::corrected(
                             [payload.r, payload.g, payload.b],
                             payload.brightness,
-                            &hue_corrections,
+                            &correction,
                         ))
                     }
                     None => Err(HUE_OUTPUT_CONTEXT_MISSING),
@@ -688,7 +686,8 @@ fn apply_mode_change_inner(
 
             let ambilight_cfg =
                 worker_ambilight(effect.as_ref(), normalized_next.ambilight.as_ref());
-            let live_settings = AmbilightLiveSettings::for_payload(&ambilight_cfg);
+            let live_settings =
+                AmbilightLiveSettings::for_payload(&ambilight_cfg, Arc::clone(&owner.correction));
             live_settings.store_color_order(normalized_next.color_order.unwrap_or_default());
 
             info!("[apply_mode_change] starting ambilight — needs_usb={needs_usb} needs_hue={needs_hue} hue_output={}", hue_context.is_some());
@@ -768,7 +767,6 @@ fn apply_mode_change_inner(
                 None
             };
 
-            let corrections = normalized_next.color_correction.clone().unwrap_or_default();
             let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
@@ -778,10 +776,14 @@ fn apply_mode_change_inner(
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
                 wire: normalized_next.wire(),
-                correction: corrections,
+                correction: correction.clone(),
                 color_order: None,
             }];
-            strips.extend(next_extras.iter().map(ActiveStrip::spec));
+            strips.extend(
+                next_extras
+                    .iter()
+                    .map(|strip| strip.spec(correction.clone())),
+            );
             match start_ambilight_worker(
                 owner.output_bridge.clone(),
                 strips,

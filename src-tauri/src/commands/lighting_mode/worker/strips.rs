@@ -10,7 +10,7 @@ use super::WorkerPacing;
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::sample_frame_for_sequence;
-use crate::commands::led_output::{LedColorOrder, LedOutputBridge, SerialSink};
+use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{
     strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, StripStageConfig,
 };
@@ -58,6 +58,10 @@ impl StripOutput {
         );
         AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
         self.sink.send_frame(colours)
+    }
+
+    pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
+        self.sink.follow_correction(corrected);
     }
 
     /// When the last byte of what was sent last is out, for a link that knows: `None` means it was
@@ -138,7 +142,8 @@ pub(super) fn open_strips(
         let profile = OutputProfile::of_strip(spec, total_leds, pace.limits());
 
         // Built once at worker start; brightness and colour order are synced each
-        // output step via `set_brightness` / `set_color_order` before `send_frame`.
+        // output step via `set_brightness` / `set_color_order` before `send_frame`,
+        // the correction when it moves.
         let mut sink = match plan {
             UsbOutputPlan::Serial(port) => ActiveUsbSink::Serial(SerialSink::on_wire(
                 output_bridge.clone(),

@@ -62,7 +62,8 @@ pub(super) struct StripStageConfig {
 
 /// Everything fixed for a worker's lifetime. A change to any of it restarts
 /// the worker (see the fast-path guard in `apply_mode_change`), except the
-/// room geometry, which arrives live through its cell.
+/// room geometry, which arrives live through its cell, and the colour
+/// correction, which `follow_correction` replaces.
 pub(super) struct FramePipelineConfig {
     /// One stage per strip, in the order the worker sends them. The frame, the
     /// scene stage's view of it and Hue are shared; each strip samples, adapts
@@ -185,8 +186,6 @@ impl AmbilightFramePipeline {
             hue_table,
             hue_scene_state: LightSetState::default(),
             hue_scene_scratch: Vec::new(),
-            // Built once: color_correction is fixed for the worker's lifetime
-            // (any change forces a restart, guard at apply_mode_change).
             plan: EncoderPlan::new(&config.color_correction),
             frame_alpha: 1.0,
             last_analysis: None,
@@ -211,6 +210,11 @@ impl AmbilightFramePipeline {
         if let Some(effect) = self.effect.as_mut() {
             effect.invalidate();
         }
+    }
+
+    /// Hue and the twin are corrected as `corrected` does from the next `advance` on.
+    pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
+        self.plan.follow(corrected);
     }
 
     /// A room-map change moved where the Hue channels sample since the last

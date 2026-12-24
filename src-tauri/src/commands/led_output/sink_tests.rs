@@ -381,6 +381,36 @@ fn v1_ws2812b_serial_sink_applies_the_user_gamma() {
     assert_eq!(&at_default[5..8], &[56, 56, 56], "gamma 2.2 maps 128 to 56");
 }
 
+/// A running sink that takes over a correction writes what one opened with it would, in its own order.
+#[test]
+fn a_sink_that_follows_a_correction_writes_as_one_opened_with_it() {
+    for (profile, chip) in ENCODERS {
+        let sender = Arc::new(FakeSender::successful());
+        let open = |corrections: &ColorCorrectionConfig| {
+            let mut sink = SerialSink::on_wire(
+                LedOutputBridge::from_sender(sender.clone()),
+                Some("COM9".into()),
+                1.0,
+                StripWire::of(profile, chip),
+                corrections,
+            );
+            sink.set_color_order(LedColorOrder::Bgr);
+            sink
+        };
+        let mut running = open(&ColorCorrectionConfig::default());
+        running.send_frame(&GOLDEN_FRAME).unwrap();
+        running.follow(&EncoderPlan::new(&custom_corrections()));
+        running.send_frame(&GOLDEN_FRAME).unwrap();
+        open(&custom_corrections())
+            .send_frame(&GOLDEN_FRAME)
+            .unwrap();
+
+        let writes = sender.writes();
+        assert_ne!(writes[1].1, writes[0].1, "{profile:?} + {chip:?}");
+        assert_eq!(writes[1].1, writes[2].1, "{profile:?} + {chip:?}");
+    }
+}
+
 #[test]
 fn serial_sink_builds_its_gamma_lut_once_not_per_frame() {
     for (profile, chip) in ENCODERS {

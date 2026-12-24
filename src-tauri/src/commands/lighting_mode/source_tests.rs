@@ -18,7 +18,8 @@ use crate::commands::ambilight_capture::{
     AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen,
 };
 use crate::commands::led_output::{
-    FirmwareProfile, LedChipType, LedOutputBridge, StripWire, LED_FRAME_HEADER_BYTES,
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, StripWire,
+    LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
@@ -141,6 +142,16 @@ fn whatever_the_worker_reads_besides_frames_pokes_it_when_it_changes() {
     pokes("a retune", &|| {
         let tuning = LightingTuning {
             ambilight: Some(AmbilightPayload::default()),
+            ..LightingTuning::default()
+        };
+        block_on(retune_lighting(rig.handle(), tuning)).expect("retunes");
+    });
+    pokes("a colour correction", &|| {
+        let tuning = LightingTuning {
+            color_correction: Some(ColorCorrectionConfig {
+                kelvin: 3200,
+                ..ColorCorrectionConfig::default()
+            }),
             ..LightingTuning::default()
         };
         block_on(retune_lighting(rig.handle(), tuning)).expect("retunes");

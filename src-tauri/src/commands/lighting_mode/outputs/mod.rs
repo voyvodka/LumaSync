@@ -1085,6 +1085,8 @@ fn payload_for(
         display_id: persisted
             .and_then(PersistedShellState::selected_display_id)
             .filter(|id| !id.is_empty()),
+        // Unsaved it is the newer one; else the apply fills in the saved one.
+        color_correction: stored.unsaved_correction(),
         ..LightingModeConfig::default()
     };
     match kind {

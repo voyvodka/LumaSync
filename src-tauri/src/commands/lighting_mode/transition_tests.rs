@@ -307,7 +307,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         kelvin: None,
     };
     solid_output_for(&owner, UsbOutputPlan::Wled(config))
-        .send(&blue)
+        .send(&blue, &Default::default())
         .expect("the retune's own frame");
 
     // DRGB: protocol byte, timeout byte, then RGB per LED.
@@ -1126,7 +1126,6 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
     assert!(changed(
         &|m| m.led_calibration = Some(ambilight_calibration_with_total_leds(30))
     ));
-    assert!(changed(&|m| m.color_correction = Some(Default::default())));
     assert!(changed(&|m| m.firmware_profile = Some(Default::default())));
     assert!(changed(&|m| m.chip_type = Some(Default::default())));
 
@@ -1149,6 +1148,7 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
     assert!(!changed(&|m| m.ambilight = None));
     assert!(!changed(&|m| m.effect = Some(super::config::DEFAULT_EFFECT)));
     assert!(!changed(&|m| m.color_order = Some(Default::default())));
+    assert!(!changed(&|m| m.color_correction = Some(Default::default())));
 }
 
 /// A worker that never starts names the effect, not Ambilight, and leaves no

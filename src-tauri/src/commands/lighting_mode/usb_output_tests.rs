@@ -79,11 +79,35 @@ fn a_published_colour_is_what_the_next_resend_carries() {
     .unwrap();
     let red = next(&socket);
 
-    hold.handle().publish(&colour(0, 0, 255));
+    hold.handle()
+        .publish(&colour(0, 0, 255), &ColorCorrectionConfig::default());
 
     let blue = (0..10)
         .map(|_| next(&socket))
         .find(|frame| *frame != red)
         .expect("the published colour within a few ticks");
     assert_eq!(next(&socket), blue, "the new colour keeps being resent");
+}
+
+#[test]
+fn a_published_correction_is_what_the_next_resend_carries() {
+    let (socket, config) = receiver();
+    let grey = colour(128, 128, 128);
+    let hold =
+        SolidHold::start_every(&config, ColorCorrectionConfig::default(), 4, &grey, TICK).unwrap();
+    // DRGB: a protocol byte and a timeout byte, then the pixels.
+    assert_eq!(next(&socket)[2..], [56; 12]);
+
+    let linear = ColorCorrectionConfig {
+        gamma_r: 1.0,
+        gamma_g: 1.0,
+        gamma_b: 1.0,
+        ..ColorCorrectionConfig::default()
+    };
+    hold.handle().publish(&grey, &linear);
+
+    (0..10)
+        .find(|_| next(&socket)[2..] == [128; 12])
+        .expect("the published correction within a few resends");
+    assert_eq!(next(&socket)[2..], [128; 12], "and it stays");
 }

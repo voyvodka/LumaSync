@@ -42,6 +42,13 @@ impl ActiveUsbSink {
         }
     }
 
+    pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
+        match self {
+            Self::Serial(s) => s.follow(corrected),
+            Self::Wled(s) => s.follow(corrected),
+        }
+    }
+
     /// WLED owns its colour order on the device, so only serial reorders.
     pub(super) fn set_color_order(&mut self, order: LedColorOrder) {
         match self {
@@ -75,7 +82,8 @@ impl ActiveUsbSink {
 
 /// One strip a run drives, as it was set up when the run started: what an Off paints black with,
 /// what a release blanks before it lets the port go, and what a retune compares to decide whether
-/// the run can stay.
+/// the run can stay. Not the colour correction: every strip shares the one, and it moves while they
+/// run.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ActiveStrip {
     pub(super) plan: UsbOutputPlan,
@@ -84,7 +92,6 @@ pub(super) struct ActiveStrip {
     pub(super) led_count: usize,
     pub(super) wire: StripWire,
     pub(super) color_order: LedColorOrder,
-    pub(super) correction: ColorCorrectionConfig,
 }
 
 impl ActiveStrip {
@@ -96,17 +103,16 @@ impl ActiveStrip {
             led_count: mode_led_count(mode),
             wire: mode.wire(),
             color_order: mode.color_order.unwrap_or_default(),
-            correction: mode.color_correction.clone().unwrap_or_default(),
         }
     }
 
     /// The strip as the worker drives it beside the mode's: its own colour order, fixed for the run.
-    pub(super) fn spec(&self) -> StripSpec {
+    pub(super) fn spec(&self, correction: ColorCorrectionConfig) -> StripSpec {
         StripSpec {
             plan: Some(self.plan.clone()),
             layout: self.layout.clone(),
             wire: self.wire,
-            correction: self.correction.clone(),
+            correction,
             color_order: Some(self.color_order),
         }
     }
@@ -124,12 +130,12 @@ fn mode_led_count(mode: &LightingModeConfig) -> usize {
 
 /// A solid frame's destination on the "usb" channel and how that strip wants
 /// it encoded — taken from the mode when it starts, so a colour retune can
-/// repaint the strip without the runtime lock.
+/// repaint the strip without the runtime lock. The correction is the sender's to
+/// give, since a retune moves it.
 #[derive(Clone)]
 pub(crate) struct SolidUsbOutput {
     bridge: LedOutputBridge,
     plan: UsbOutputPlan,
-    pub(super) corrections: ColorCorrectionConfig,
     wire: StripWire,
     color_order: LedColorOrder,
     pub(super) led_count: usize,
@@ -156,7 +162,6 @@ impl SolidUsbOutput {
         Self {
             bridge: bridge.clone(),
             plan: strip.plan.clone(),
-            corrections: strip.correction.clone(),
             wire: strip.wire,
             color_order: strip.color_order,
             led_count: strip.led_count,
@@ -168,16 +173,22 @@ impl SolidUsbOutput {
     /// brightness rather than a zero brightness byte: a firmware may treat
     /// brightness 0 as "unchanged", never a black pixel as anything but off.
     pub(super) fn blank(&self) -> Result<(), String> {
-        self.send(&SolidColorPayload {
+        let black = SolidColorPayload {
             r: 0,
             g: 0,
             b: 0,
             brightness: 1.0,
             kelvin: None,
-        })
+        };
+        // Black stays black whatever the correction.
+        self.send(&black, &ColorCorrectionConfig::default())
     }
 
-    pub(super) fn send(&self, payload: &SolidColorPayload) -> Result<(), String> {
+    pub(super) fn send(
+        &self,
+        payload: &SolidColorPayload,
+        correction: &ColorCorrectionConfig,
+    ) -> Result<(), String> {
         let triplets: Vec<[u8; 3]> = vec![[payload.r, payload.g, payload.b]; self.led_count];
         // WLED has no on-wire brightness field, so `CorrectedWledSink`
         // scales it into the RGB values host-side; the serial path
@@ -190,7 +201,7 @@ impl SolidUsbOutput {
                     self.wire.chip,
                     payload.brightness,
                     &triplets,
-                    &EncoderPlan::new(&self.corrections).with_color_order(self.color_order),
+                    &EncoderPlan::new(correction).with_color_order(self.color_order),
                 );
                 // A cached session can be dead after an unplug and replug: its write fails and the
                 // sender drops it, so one more try opens the port afresh. Once, and only for this
@@ -217,9 +228,9 @@ impl SolidUsbOutput {
                 // Published before this write: the hold sends under the same lock, so a
                 // resend can never land after it carrying the old colour.
                 if let Some(hold) = &self.hold {
-                    hold.publish(payload);
+                    hold.publish(payload, correction);
                 }
-                let mut sink = CorrectedWledSink::new(cfg.build(), self.corrections.clone());
+                let mut sink = CorrectedWledSink::new(cfg.build(), correction.clone());
                 sink.set_brightness(payload.brightness);
                 let result = sink.start().and_then(|_| sink.send_frame(&triplets));
                 let _ = sink.stop();
@@ -238,6 +249,7 @@ const SOLID_HOLD_INTERVAL: Duration = Duration::from_millis(500);
 
 struct HoldState {
     payload: SolidColorPayload,
+    correction: ColorCorrectionConfig,
     stopped: bool,
 }
 
@@ -248,11 +260,11 @@ type HoldCell = Arc<(Mutex<HoldState>, Condvar)>;
 pub(crate) struct SolidHoldHandle(HoldCell);
 
 impl SolidHoldHandle {
-    pub(super) fn publish(&self, payload: &SolidColorPayload) {
+    pub(super) fn publish(&self, payload: &SolidColorPayload, correction: &ColorCorrectionConfig) {
         let (lock, _) = &*self.0;
-        lock.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .payload = payload.clone();
+        let mut held = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        held.payload = payload.clone();
+        held.correction = correction.clone();
     }
 }
 
@@ -283,11 +295,12 @@ impl SolidHold {
         payload: &SolidColorPayload,
         interval: Duration,
     ) -> Result<Self, String> {
-        let mut sink = CorrectedWledSink::new(cfg.build(), corrections);
+        let mut sink = CorrectedWledSink::new(cfg.build(), corrections.clone());
         sink.start()?;
         let cell: HoldCell = Arc::new((
             Mutex::new(HoldState {
                 payload: payload.clone(),
+                correction: corrections.clone(),
                 stopped: false,
             }),
             Condvar::new(),
@@ -299,6 +312,7 @@ impl SolidHold {
                 let (lock, wake) = &*thread_cell;
                 let mut frame = vec![[0u8; 3]; led_count];
                 let mut failing = false;
+                let mut corrected = corrections;
                 loop {
                     let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     let (guard, _) = wake
@@ -310,6 +324,10 @@ impl SolidHold {
                     let held = &guard.payload;
                     frame.fill([held.r, held.g, held.b]);
                     sink.set_brightness(held.brightness);
+                    if guard.correction != corrected {
+                        corrected.clone_from(&guard.correction);
+                        sink.follow(&EncoderPlan::new(&corrected));
+                    }
                     match sink.send_frame(&frame) {
                         Ok(()) if failing => {
                             failing = false;

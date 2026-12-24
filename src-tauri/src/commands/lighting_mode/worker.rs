@@ -24,6 +24,7 @@ use super::schedule::OutputSchedule;
 use super::AMBILIGHT_CAPTURE_ATTEMPTS;
 use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame, Seen};
 use crate::commands::hue::frame::HueMotion;
+use crate::commands::led_output::EncoderPlan;
 use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
 
@@ -145,6 +146,8 @@ struct WorkerParts {
     frame_signal: Option<Arc<LatestFrame>>,
     source_watch: SourceWatch,
     live_settings: Arc<AmbilightLiveSettings>,
+    /// The generation of the correction the outputs were opened with.
+    correction_seen: u64,
     pipeline: AmbilightFramePipeline,
     outputs: Vec<StripOutput>,
     schedule: OutputSchedule,
@@ -161,6 +164,7 @@ struct WorkerLoop {
     frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
     frame_signal: Option<Arc<LatestFrame>>,
     live_settings: Arc<AmbilightLiveSettings>,
+    correction_seen: u64,
     pacing: WorkerPacing,
     time: Arc<dyn WorkerTime>,
     pipeline: AmbilightFramePipeline,
@@ -201,6 +205,7 @@ impl WorkerLoop {
             frame_signal,
             source_watch,
             live_settings,
+            correction_seen,
             pipeline,
             outputs,
             schedule,
@@ -216,6 +221,7 @@ impl WorkerLoop {
             frame_source,
             frame_signal,
             live_settings,
+            correction_seen,
             time: Arc::clone(&pacing.time),
             pipeline,
             outputs,
@@ -414,6 +420,7 @@ impl WorkerLoop {
     /// One output step: every smoother moves by the time that passed,
     /// then each sink takes its share.
     fn step_outputs(&mut self, now: Instant, capture_ms: Option<f32>, retuned: bool) {
+        self.follow_correction();
         self.pipeline.advance((self.pacing.clock)());
         let step = OutputStep {
             now,
@@ -439,6 +446,22 @@ impl WorkerLoop {
         // With no twin subscribed this is skipped whole.
         if twin_subscribed && self.schedule.take_twin_turn(self.time.now()) {
             self.feed_twin(&step);
+        }
+    }
+
+    /// Takes over a correction that moved, for every strip, Hue and the preview between the same two
+    /// steps, so no light shows it before another. Its tables are built once for all of them.
+    fn follow_correction(&mut self) {
+        let live = self.live_settings.correction();
+        if live.generation() == self.correction_seen {
+            return;
+        }
+        let (seen, correction) = live.snapshot();
+        self.correction_seen = seen;
+        let corrected = EncoderPlan::new(&correction);
+        self.pipeline.follow_correction(&corrected);
+        for output in &mut self.outputs {
+            output.follow_correction(&corrected);
         }
     }
 
