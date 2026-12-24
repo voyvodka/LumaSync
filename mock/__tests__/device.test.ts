@@ -425,6 +425,19 @@ describe("a health check that listens at a speed", () => {
     const heard = await check(500000);
     expect(heard.steps[heard.steps.length - 1]?.code).toBe("SERIAL_SPEED_CONFIRMED");
   });
+
+  it("fails a board that answers no handshake, and passes it at a speed", async () => {
+    mutate((w) => {
+      w.serial.ports.find((port) => port.name === w.serial.connectedPort)!.firmwareProfile = null;
+    });
+    const asked = await check();
+    expect(asked).toMatchObject({ pass: false, firmwareVersion: null });
+    expect(asked.steps[asked.steps.length - 1]).toMatchObject({ step: "HANDSHAKE", code: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT" });
+
+    const listened = await check(500000);
+    expect(listened).toMatchObject({ pass: true, firmwareVersion: null });
+    expect(listened.steps[listened.steps.length - 1]?.step).toBe("SPEED");
+  });
 });
 
 describe("the runtime health", () => {
