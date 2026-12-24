@@ -4,7 +4,7 @@
  * gesture costs: undo entries and `shellStore.save` calls.
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -14,6 +14,7 @@ import { FurnitureObject } from "../objects/FurnitureObject";
 import { TvAnchorObject } from "../objects/TvAnchorObject";
 import { UsbStripObject } from "../objects/UsbStripObject";
 import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
+import { fetchHueCards } from "../dock/DockCard";
 
 const RoomMapEditor = () => {
   __openOnPlanForTests();
@@ -116,6 +117,8 @@ afterEach(() => {
   globalThis.ResizeObserver = realResizeObserver;
   vi.useRealTimers();
 });
+
+beforeAll(async () => void (await fetchHueCards()));
 
 describe("RoomMapEditor — a drag is one undo step and one save", () => {
   it("commits a twenty-move drag once, and one undo puts it back", async () => {

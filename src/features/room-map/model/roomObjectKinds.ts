@@ -9,6 +9,7 @@ import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope"
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
+import { findWallItem } from "./wallItems";
 
 type Patch = Partial<RoomMapConfig>;
 
@@ -247,6 +248,22 @@ export const ROOM_OBJECT_KINDS = {
     inspect: (config, ref) => {
       const light = findDecorLight(config, ref.structureId);
       return light ? { kind: "decor", light } : null;
+    },
+  },
+  // Picked for its curtains alone: a room's windows come with its template, and nothing moves one.
+  window: {
+    exists: (config, ref) => findWallItem(config, ref.structureId, "window") !== null,
+    isLocked: () => false,
+    toggleLock: () => null,
+    remove: null,
+    duplicate: null,
+    moveTo: () => null,
+    nudge: null,
+    rotateBy: null,
+    rename: null,
+    inspect: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "window");
+      return item ? { kind: "window", item } : null;
     },
   },
   image: {

@@ -38,6 +38,7 @@ describe("TYPE_DOT_COLOR", () => {
       "image",
       "tv",
       "usb",
+      "window",
     ]);
   });
 });

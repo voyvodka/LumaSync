@@ -427,7 +427,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + 0.12 : 0;
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(openingsTop(config), H * WALL_OPENINGS_SHARE)));
-  const build = planStructures(config, edges, finish.walls, standing);
+  const build = planStructures(config, edges, finish.walls, standing, options.accents);
+  for (const list of build.picks.values()) pickables.push(...list);
   for (const column of build.columns) {
     const at = roomToScene(column.x, column.y, 0, dims);
     const place = new Matrix4().makeTranslation(at.x, 0, at.z).multiply(new Matrix4().makeRotationY(-((column.rotation ?? 0) * Math.PI) / 180));
@@ -498,7 +499,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     mesh.receiveShadow = true;
     scene.add(mesh);
     const items = liftables.get(wallItemsId(i));
-    return { mesh, outward: new Vector3(e.outwardX, 0, e.outwardZ), items: items ? spanHider(items.spans) : null, lowered: false };
+    return { mesh, outward: new Vector3(e.outwardX, 0, e.outwardZ), items: items ? spanHider(items.spans) : null, picks: build.picks.get(i) ?? [], lowered: false };
   });
   // A column is cut only in the camera's line to the room: cut for merely being near, it read as a stool.
   const columns = build.columns.map((column) => {
@@ -697,6 +698,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         if (wall.lowered !== lowered) {
           wall.lowered = lowered;
           items?.(lowered);
+          for (const pick of wall.picks) pick.hidden = lowered;
           changed = true;
         }
         return lowered;

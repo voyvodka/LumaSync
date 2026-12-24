@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 
-import { type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
+import { CURTAIN_FOLD, CURTAIN_OUT, curtainRun } from "@/features/room-view/model/curtains";
+import { toneCss } from "@/features/room-view/model/furnitureModel";
+import { FURNITURE_TONES, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { anchorWallItem, type WallAnchor } from "../../model/roomStructures";
@@ -98,6 +100,7 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
             <Line a={ends[0]} b={ends[1]} px={px} stroke="var(--lm-bg)" width={WALL_STROKE * 2.5} />
             <Line a={at(ends[0], outwardUnit, half)} b={at(ends[1], outwardUnit, half)} px={px} stroke={INK} width={1} />
             <Line a={at(ends[0], outwardUnit, -half)} b={at(ends[1], outwardUnit, -half)} px={px} stroke={INK} width={1} />
+            {s.curtains && <Curtains item={s} anchor={anchor} px={px} />}
           </>
         );
       }
@@ -134,6 +137,27 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
       );
     }
   }
+}
+
+/** The cloth in its folds, where the room hangs it: its own colour in a darker line, to read on any floor. */
+function Curtains({ item, anchor, px }: { item: WindowStructure; anchor: WallAnchor; px: (m: number) => number }) {
+  const { centre, width, lo, hi, at, inward, alongX } = anchor;
+  const { panels } = curtainRun(item, width, centre - width / 2 - lo, hi - centre - width / 2);
+  const point = (along: number, out: number) => {
+    const [a, b] = [px(centre + along), px(at + inward * out)];
+    return alongX ? `${a} ${b}` : `${b} ${a}`;
+  };
+  const cloth = panels
+    .map(({ from, to, folds }) =>
+      Array.from({ length: folds * 2 + 1 }, (_, i) => `${i ? "L" : "M"}${point(from + ((to - from) * i) / (folds * 2), CURTAIN_OUT + (i % 2 ? CURTAIN_FOLD : -CURTAIN_FOLD))}`).join(" "),
+    )
+    .join(" ");
+  return (
+    <g fill="none" strokeLinejoin="round" strokeLinecap="round" data-curtains={item.curtains}>
+      <path d={cloth} stroke={INK} strokeWidth={4} />
+      <path d={cloth} stroke={toneCss(item.curtainTone ?? FURNITURE_TONES.CREAM)} strokeWidth={2.5} />
+    </g>
+  );
 }
 
 function wallEnds(anchor: WallAnchor): [Point, Point] {

@@ -1,5 +1,8 @@
 // The models few rooms have, in a chunk of their own that only a room with one of them fetches
 // (`needsAccents`). Nothing is imported here but types; the shapes come in the kit (`accentKit.ts`).
+import type { WindowStructure } from "@/shared/contracts/roomMap";
+
+import type { CurtainRun } from "../../model/curtains";
 import type { ScreenHold } from "../../model/screenHold";
 import type { AccentKit } from "./accentKit";
 import type { Part } from "./parts";
@@ -93,4 +96,30 @@ export function screenStyle(k: AccentKit, hold: ScreenHold, rear: number, curve:
       block(0.1, 0.1, 0.014, 0, mount - 0.05, rear - 0.004, P.metal, 0.006),
     ].map(steel),
   };
+}
+
+const HEM = 0.14;
+
+/** A window's curtains, along x from its middle and out into the room along z: a rod at `rodY` on two
+ *  brackets, and its cloth in folds down to a hand over the floor, or over the `before` that stands there. */
+export function curtains(k: AccentKit, window: WindowStructure, run: CurtainRun, rodY: number, before: number): Part[] {
+  const { PALETTE: P, CURTAIN_FOLD: fold, CURTAIN_OUT: out } = k;
+  const { from, to } = run.rod;
+  const sill = window.sillMeters;
+  const foot = Math.max(Math.min(sill, HEM), Math.min(before + 0.02, sill - 0.05));
+  const top = rodY - 0.012;
+  const parts: Part[] = [steel(k.bar([from, rodY, out], [to, rodY, out], 0.011, 0.011, P.metal, 12))];
+  for (const x of [from, to]) parts.push(steel(k.ball(0.019, x, rodY, out, P.metal, 12)));
+  for (const x of [from + 0.02, to - 0.02]) parts.push(steel(k.block(0.012, 0.03, out, x, rodY - 0.015, out / 2, P.metal, 0.003)));
+  const tone = k.TONES[window.curtainTone ?? "cream"];
+  for (const { from: a, to: b, folds } of run.panels) {
+    const path = Array.from({ length: folds * 2 + 1 }, (_, i) => [a + ((b - a) * i) / (folds * 2), i % 2 ? -fold : fold] as const);
+    const cloth = k.strap(k.rounded(path, fold * 0.9, 3), 0.006, top - foot, 0, tone, 0.002);
+    cloth.geometry.rotateX(-Math.PI / 2);
+    // A fold's depth is in shade: the cloth casts none of its own, and lit evenly it read as a board.
+    const hung = k.shaded(cloth, (_x, _y, z) => 0.62 + 0.38 * Math.min(Math.max((z / fold + 1) / 2, 0), 1));
+    hung.geometry.translate(0, (top + foot) / 2, out);
+    parts.push({ ...hung, finish: "fabric", castShadow: false });
+  }
+  return parts;
 }

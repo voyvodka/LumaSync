@@ -13,6 +13,9 @@ export interface WallAnchor {
   centre: number;
   /** Cut to the wall's length when longer. */
   width: number;
+  /** Where the wall itself runs from and to, on the same axis as `centre`. */
+  lo: number;
+  hi: number;
   /** +1 or -1: which way from the wall the room is, on the axis across it. */
   inward: 1 | -1;
 }
@@ -45,7 +48,7 @@ export function anchorWallItem(item: Pick<WallStructure, "x" | "y" | "width">, c
   const px = best.alongX ? centre : best.at + probe;
   const py = best.alongX ? best.at + probe : centre;
   const inward = inside(px, py, corners) ? 1 : -1;
-  return { edge: best.edge, alongX: best.alongX, at: best.at, centre, width, inward };
+  return { edge: best.edge, alongX: best.alongX, at: best.at, centre, width, lo: best.lo, hi: best.hi, inward };
 }
 
 function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {

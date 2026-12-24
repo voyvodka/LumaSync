@@ -3,6 +3,8 @@
 
 import { clampKelvin } from "./mode";
 import {
+  CURTAIN_STYLES,
+  CURTAIN_TONES,
   DECOR_LIGHT_FIXTURES,
   type DecorLightFixture,
   type RoomMapConfig,
@@ -19,6 +21,9 @@ export function isWallStructure(structure: RoomStructure): structure is WallStru
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => finite(value) && value > 0;
 const atLeastZero = (value: unknown): value is number => finite(value) && value >= 0;
+
+/** `{ [key]: value }` where `value` is one of `known`, else nothing: a newer build's choice reads as absent. */
+const oneOf = (key: string, value: unknown, known: readonly unknown[]) => (known.includes(value) ? { [key]: value } : {});
 
 function structureBase(entry: Record<string, unknown>): StructureBase | null {
   if (typeof entry.id !== "string" || entry.id === "") return null;
@@ -51,7 +56,17 @@ function resolveStructure(entry: Record<string, unknown>): RoomStructure | null 
       return { ...base, kind: STRUCTURE_KINDS.BEAM, x1: e.x1 as number, y1: e.y1 as number, x2: e.x2 as number, y2: e.y2 as number, width: e.width, dropMeters: e.dropMeters };
     case STRUCTURE_KINDS.WINDOW:
       if (!finite(e.x) || !finite(e.y) || !positive(e.width) || !atLeastZero(e.sillMeters) || !positive(e.heightMeters)) return null;
-      return { ...base, kind: STRUCTURE_KINDS.WINDOW, x: e.x, y: e.y, width: e.width, sillMeters: e.sillMeters, heightMeters: e.heightMeters };
+      return {
+        ...base,
+        kind: STRUCTURE_KINDS.WINDOW,
+        x: e.x,
+        y: e.y,
+        width: e.width,
+        sillMeters: e.sillMeters,
+        heightMeters: e.heightMeters,
+        ...oneOf("curtains", e.curtains, Object.values(CURTAIN_STYLES)),
+        ...oneOf("curtainTone", e.curtainTone, CURTAIN_TONES),
+      };
     case STRUCTURE_KINDS.DOOR:
       if (!finite(e.x) || !finite(e.y) || !positive(e.width) || !positive(e.heightMeters)) return null;
       return {

@@ -22,8 +22,7 @@ import {
 } from "./hueChannelPosition";
 import { hangHeight } from "./hueHang";
 import { numberedNames } from "./numberedNames";
-
-type StructuresPatch = Pick<RoomMapConfig, "structures">;
+import { editStructure, type StructuresPatch } from "./storedStructures";
 
 const NAME_KEY = {
   pendant: "roomMap:view.family.pendant",
@@ -57,38 +56,16 @@ export function decorLightHeight(light: Pick<LightStructure, "fixture" | "dropMe
   return hangHeight(light.fixture, ceiling) ?? ceiling;
 }
 
-// By id on the stored array, spreading the stored entry: a newer build's fields and kinds survive.
-function editStored(
-  config: Pick<RoomMapConfig, "structures">,
-  structureId: string,
-  edit: (stored: RoomStructure) => RoomStructure | null,
-): StructuresPatch | null {
-  if (!findDecorLight(config, structureId) || !Array.isArray(config.structures)) return null;
-  let done = false;
-  const structures: RoomStructure[] = [];
-  for (const entry of config.structures) {
-    // The first of a repeated id is the one the resolver draws.
-    if (done || (entry as { id?: unknown }).id !== structureId) {
-      structures.push(entry);
-      continue;
-    }
-    done = true;
-    const next = edit(entry);
-    if (next) structures.push(next);
-  }
-  return { structures };
-}
-
 export function updateDecorLight(
   config: Pick<RoomMapConfig, "structures">,
   structureId: string,
   patch: Partial<Omit<LightStructure, "id" | "kind">>,
 ): StructuresPatch | null {
-  return editStored(config, structureId, (stored) => ({ ...stored, ...patch }) as RoomStructure);
+  return editStructure(config, structureId, STRUCTURE_KINDS.LIGHT, (stored) => ({ ...stored, ...patch }) as RoomStructure);
 }
 
 export function removeDecorLight(config: Pick<RoomMapConfig, "structures">, structureId: string): StructuresPatch | null {
-  return editStored(config, structureId, () => null);
+  return editStructure(config, structureId, STRUCTURE_KINDS.LIGHT, () => null);
 }
 
 export function moveDecorLight(

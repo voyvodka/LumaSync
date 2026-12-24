@@ -3,7 +3,7 @@
 // and the ray is tested against those.
 import type { ScenePoint } from "./roomSpace";
 
-export type PickKind = "light" | "furniture" | "tv";
+export type PickKind = "light" | "furniture" | "tv" | "window";
 
 export interface Pickable {
   /** The room map's object id (`hue-3`, `furniture-sofa`, `tv`). */
@@ -25,6 +25,8 @@ export interface Pickable {
   legs?: readonly PickLeg[];
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */
   around?: string;
+  /** On a wall cut away: drawn nowhere, so not picked either. */
+  hidden?: boolean;
   /** Where it is stored when that is not the box's middle: a one-sided lamp glows off its mount, and
    *  a carry landed at the glow moved it a couple of centimetres every time. */
   stored?: ScenePoint;
@@ -90,6 +92,7 @@ export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHal
   let other: { id: string; t: number } | null = null;
   const hit = new Set<string>();
   for (const item of items) {
+    if (item.hidden) continue;
     const grow = (half: Pickable["half"]) =>
       item.kind === "light" ? (half.map((h) => Math.max(h, minLightHalf)) as [number, number, number]) : half;
     let t: number | null = null;

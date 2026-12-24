@@ -44,6 +44,7 @@ import {
   parseObjectId,
   TV_ANCHOR_OBJECT_ID,
   usbStripObjectId,
+  windowObjectId,
 } from "../model/objectId";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
@@ -56,6 +57,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { updateWallItem, wallItemNames, wallItems, windowAt } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -66,6 +68,7 @@ import { useRoomMood } from "../state/useRoomMood";
 import { PlanDropGhost, type PlanDropGhostHandle } from "./drop/PlanDropGhost";
 import { DecorLightObject } from "./objects/DecorLightObject";
 import { StructurePlan } from "./objects/StructurePlan";
+import { WallItemObject } from "./objects/WallItemObject";
 import { useUsbStripStatus } from "../state/useUsbStripStatus";
 import { FootprintWalls } from "./objects/FootprintWalls";
 import {
@@ -402,6 +405,7 @@ export function RoomMapEditor({
   // One object per size, so the memoised TV and strips do not redraw on every editor render.
   const roomBox = useMemo(() => ({ width: widthMeters, depth: depthMeters }), [widthMeters, depthMeters]);
   const decorNames = useMemo(() => decorLightNames(config, t), [config, t]);
+  const wallNames = useMemo(() => wallItemNames(config, t), [config, t]);
 
   const pxPerMeter = ROOM_MAP_PX_PER_METER;
   const gridStepM = gridStepMetres(widthMeters);
@@ -832,6 +836,10 @@ export function RoomMapEditor({
       const next = updateDecorLight(docConfig, structureId, patch);
       if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
     },
+    onUpdateWallItem: (item, patch, held) => {
+      const next = updateWallItem(docConfig, item, patch);
+      if (next) apply(next, { gesture: `wall:${item.id}:${Object.keys(patch).sort().join(",")}`, continued: held });
+    },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
         height === undefined ? updateDecorLight(docConfig, structureId, { dropMeters: undefined }) : setDecorLightHeight(docConfig, structureId, height);
@@ -975,6 +983,10 @@ export function RoomMapEditor({
               onShapeChange={(shape, gesture) =>
                 apply({ footprint: buildFootprint(shape, config.dimensions) }, gesture ? { gesture } : undefined)
               }
+              onPress={(at) => {
+                const under = windowAt(config, at.x, at.y);
+                if (under) select(windowObjectId(under.id));
+              }}
             />
 
             <StructurePlan config={config} pxPerMeter={pxPerMeter} />
@@ -991,6 +1003,20 @@ export function RoomMapEditor({
                 panMode={spaceHeld}
                 onSelect={handleDecorSelect}
                 onMove={handleUpdatePosition}
+              />
+            ))}
+
+            {wallItems(config).map((item) => (
+              <WallItemObject
+                key={item.id}
+                item={item}
+                config={config}
+                name={wallNames.get(item.id) ?? item.id}
+                pxPerMeter={pxPerMeter}
+                zoom={zoom}
+                selected={selectedId === windowObjectId(item.id)}
+                panMode={spaceHeld}
+                onSelect={select}
               />
             ))}
 

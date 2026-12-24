@@ -331,6 +331,15 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       cyan: "Camgöbeği",
     },
   },
+  wallItem: {
+    window: "Pencere",
+    curtains: "Perde",
+    curtain: {
+      none: "Yok",
+      open: "Açık",
+      closed: "Kapalı",
+    },
+  },
   objectPanel: {
     empty: "Henüz nesne eklenmedi.",
     tvLabel: "TV",

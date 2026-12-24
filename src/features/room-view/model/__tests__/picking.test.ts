@@ -100,4 +100,10 @@ describe("lightPickHalf", () => {
     expect(pickObject(down(0.2, 0), [bulb])).toBeNull();
     expect(pickObject(down(0.2, 0), [bulb], lightPickHalf(50))).toBe("hue-2");
   });
+
+  it("does not pick what is on a wall cut away", () => {
+    const window_: Pickable = { id: "window-w", kind: "window", centre: { x: 0, y: 1.5, z: 0 }, half: [0.6, 0.6, 0.04], angle: 0 };
+    expect(pickObject(down(0, 0), [sofa, window_])).toBe("window-w");
+    expect(pickObject(down(0, 0), [sofa, { ...window_, hidden: true }])).toBe("furniture-sofa");
+  });
 });

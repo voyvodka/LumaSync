@@ -1,12 +1,12 @@
 // The height is stored in Hue's [-1, 1] and shown in metres; both the slider and the typed number
 // are metres, and `aria-valuetext` names where in the room that is.
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { Blink } from "../../view/hueBlink";
-import type { CardSource } from "../../dock/DockCard";
+import { type CardSource, fetchHueCards } from "../../dock/DockCard";
 import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
@@ -59,6 +59,8 @@ const drag = (input: HTMLInputElement, by: number, release = true) => {
   return box;
 };
 const held = () => ({ ...cardActions(), onPreviewHueChannel: vi.fn<(index: number, next: HueChannelPlacement | null) => boolean>(() => true) });
+
+beforeAll(async () => void (await fetchHueCards()));
 
 describe("HueChannelCard — height", () => {
   it("is announced in metres with the part of the room it is in, never as the stored value", () => {

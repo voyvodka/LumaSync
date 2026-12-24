@@ -19,6 +19,7 @@ const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
   const onResizeStart = vi.fn<(side: FootprintSide) => void>();
   const onResize = vi.fn<(side: FootprintSide, delta: number, gesture: string) => void>();
   const onShapeChange = vi.fn<(shape: FootprintShape, gesture?: string) => void>();
+  const onPress = vi.fn<(at: RoomCorner) => void>();
   render(
     <FootprintWalls
       corners={corners}
@@ -32,9 +33,10 @@ const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
       onResizeStart={onResizeStart}
       onResize={onResize}
       onShapeChange={onShapeChange}
+      onPress={onPress}
     />,
   );
-  return { onMove, onNotch, onResizeStart, onResize, onShapeChange };
+  return { onMove, onNotch, onResizeStart, onResize, onShapeChange, onPress };
 };
 
 describe("FootprintWalls", () => {
@@ -122,5 +124,22 @@ describe("FootprintWalls", () => {
     fireEvent.doubleClick(bottom, { clientX: 200, clientY: 10 });
     expect(onNotch).toHaveBeenCalledTimes(1);
     expect(onNotch.mock.calls[0]![0]).toContainEqual({ x: 0.7, y: 3.6 });
+  });
+
+  // A window's glass is on the wall's own line: the wall keeps the drag, and tells of a press that was none.
+  it("says where a wall was pressed and let go, and not where it was dragged", () => {
+    const { onPress, onResize } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+    const left = screen.getByTestId("room-wall-left");
+    vi.spyOn(left, "getBoundingClientRect").mockReturnValue(new DOMRect(94, 100, 12, 800));
+    fireEvent.pointerDown(left, { button: 0, clientX: 100, clientY: 500, pointerId: 1 });
+    fireEvent.pointerUp(left, { clientX: 101, clientY: 500, pointerId: 1 });
+    fireEvent.click(left, { clientX: 101, clientY: 500 });
+    expect(onPress).toHaveBeenCalledWith({ x: 0, y: 2 });
+    fireEvent.pointerDown(left, { button: 0, clientX: 100, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(left, { clientX: 60, clientY: 500, pointerId: 1 });
+    fireEvent.pointerUp(left, { clientX: 60, clientY: 500, pointerId: 1 });
+    fireEvent.click(left, { clientX: 60, clientY: 500 });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalled();
   });
 });

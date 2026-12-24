@@ -5,11 +5,12 @@
  * palette's six, and its lights join and leave from their chips.
  */
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
 import { cardActions, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { fetchHueCards } from "../../dock/DockCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -90,6 +91,8 @@ function drag(input: HTMLInputElement, toX: number) {
   fireEvent.pointerMove(box, { clientX: 100 + toX, pointerId: 1 });
   fireEvent.pointerUp(box, { pointerId: 1 });
 }
+
+beforeAll(async () => void (await fetchHueCards()));
 
 describe("HueZoneCard — a drag across a field", () => {
   it("is shown held while it lasts and saved once, when let go", () => {

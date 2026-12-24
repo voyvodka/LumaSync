@@ -31,6 +31,7 @@ export const TYPE_DOT_COLOR: Record<RoomObjectKind, string> = {
   hue: "var(--lm-ink-dim)",
   image: "var(--lm-ink-faint)",
   decor: "var(--lm-ink-dim)",
+  window: "var(--lm-ink-faint)",
 };
 
 /** Hex for what cannot read a CSS variable; anything unrecognised is the `index`th swatch. */

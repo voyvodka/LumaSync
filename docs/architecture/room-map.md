@@ -949,7 +949,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stands in front of, else the nearest by its ends, moved in so its width fits), so a reshaped room
   keeps it on a wall. A resize puts it back on the wall it was on: shifted with the room alone, an
   item on a wall pulled 3 m out was nearer the TV wall and jumped to it. A template lays out its own structures and Reset clears them, and a room with one
-  is no longer empty. This pass draws them only; nothing picks, moves or adds one yet. In 3D, after
+  is no longer empty. Of these a window can be picked, for its curtains; nothing adds or moves one yet. In 3D, after
   the reference: a door is a real gap in its wall, with a lintel to the wall's top, a casing and a
   wooden leaf 30° open — at 12° and in slate it read as a shut door, the same dark as a pane — and
   the skirting and the foot shade stop at its jambs, a sill across it staying when the wall is cut;
@@ -986,6 +986,18 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   ceiling light's diffuser stands proud of its rim, which hid it from a camera always above. The
   readers live in `contracts/roomStructureResolver.ts`, apart from the types: `roomMap.ts` is in the
   entry chunk, and only the lazy room map and 3D view read structures.
+- **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
+  window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
+  and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out
+  of reach while the wall is cut (`Pickable.hidden`), and a drag on it turns the room; View reads a press
+  on one as a press on nothing. On the plan the wall under the glass keeps its drag and its double-click:
+  what takes a window's press lies on the room's side of the wall, off the wall's 12 px handle and under
+  the furniture, and the handle passes on a press that pulled nothing (`FootprintWalls`' `onPress`). The
+  plan and the room hang the cloth by one reading (`room-view/model/curtains.ts`): a rod 32 cm past the
+  glass, less where the wall ends, 12 cm off the wall to clear the sill. The cloth stops a hand over the
+  floor, or over a piece standing before the window. Its parts join the window's in the wall's own list, so they go with a cut wall. They
+  cast no shadow, since a two metre band along a wall laid a bar on the floor, and the folds are shaded
+  point by point instead.
 - **The running mode sets the room's mood.** `roomMood` (`room-view/model/roomMood.ts`) reads what
   runs from the lighting control state: Off leaves the lamps dark — the rig falls to the unlit room (below),
   the bulbs to frosted glass, the TV to dark glass and its backlight out; Solid lights every lamp in

@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useRef } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RoomCorner, RoomDimensions } from "@/shared/contracts/roomMap";
@@ -12,6 +12,7 @@ import {
   notchAt,
   shapeGrip,
 } from "../../model/roomFootprint";
+import { pastSlop } from "./dragIntent";
 import styles from "./FootprintWalls.module.css";
 
 /** Thick enough to grab at any zoom, in screen pixels. */
@@ -34,6 +35,8 @@ export interface FootprintWallsProps {
   onResize: (side: FootprintSide, delta: number, gesture: string) => void;
   /** The shape moved by its grip, or removed (`rect`). */
   onShapeChange: (shape: FootprintShape, gesture?: string) => void;
+  /** A press on a wall that pulled nothing, where it fell on the wall's line in metres. */
+  onPress?: (at: RoomCorner) => void;
 }
 
 type Drag =
@@ -68,6 +71,7 @@ export function FootprintWalls({
   onResizeStart,
   onResize,
   onShapeChange,
+  onPress,
 }: FootprintWallsProps) {
   const { t } = useTranslation();
   const drag = useRef<Drag | null>(null);
@@ -75,8 +79,20 @@ export function FootprintWalls({
   const grab = GRAB_PX / zoom;
   const ppm = pxPerMeter * zoom;
 
+  // A drag ends in a click too, on the wall it moved.
+  const pressed = useRef<{ x: number; y: number } | null>(null);
+  const click = (event: MouseEvent<HTMLElement>, wall: { alongX: boolean; at: number; from: number }) => {
+    event.stopPropagation();
+    const from = pressed.current;
+    pressed.current = null;
+    if (!from || pastSlop(from.x, from.y, event.clientX, event.clientY)) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const along = wall.from + (wall.alongX ? event.clientX - box.left : event.clientY - box.top) / ppm;
+    onPress?.(wall.alongX ? { x: along, y: wall.at } : { x: wall.at, y: along });
+  };
   const capture = (event: PointerEvent<HTMLElement>) => {
     if (panMode || event.button !== 0) return false;
+    pressed.current = { x: event.clientX, y: event.clientY };
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drags.current += 1;
@@ -148,7 +164,10 @@ export function FootprintWalls({
             onResizeStart(s.side);
           }}
           {...handlers}
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            const alongX = s.side === "top" || s.side === "bottom";
+            click(event, { alongX, at: s.side === "bottom" ? h : s.side === "right" ? w : 0, from: 0 });
+          }}
           onDoubleClick={(event) => {
             if (panMode || !plain) return;
             event.stopPropagation();
@@ -187,7 +206,14 @@ export function FootprintWalls({
               };
             }}
             {...handlers}
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) =>
+              click(
+                event,
+                wall.axis === "y"
+                  ? { alongX: true, at: wall.a.y, from: Math.min(wall.a.x, wall.b.x) }
+                  : { alongX: false, at: wall.a.x, from: Math.min(wall.a.y, wall.b.y) },
+              )
+            }
           />
         );
       })}

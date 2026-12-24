@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
 import { roomEdges } from "../../../model/roomOutline";
+import * as accents from "../accents";
 import { floorParts, openRuns, wallFootShade } from "../environment";
 import { PALETTE } from "../palette";
 import { decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "../structures";
@@ -141,5 +142,63 @@ describe("a door's gap at the wall's foot", () => {
     expect(box.max.x).toBeCloseTo(0.45);
     expect(box.max.z).toBeCloseTo(-2);
     expect(box.min.z).toBeCloseTo(-2.1);
+  });
+});
+
+describe("a window's curtains", () => {
+  const boxOf = (geometry: BufferGeometry) => new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute);
+  const hung = (over: Partial<Extract<RoomStructure, { kind: "window" }>>, config: Partial<RoomMapConfig> = {}, standing = 2.25) => {
+    const item = { ...window_, curtains: "open" as const, ...over } as RoomStructure;
+    const plan = (s: RoomStructure) => [...planStructures({ ...room([s]), ...config }, edges, "warmWhite", standing, accents).wallParts.values()].flat();
+    const bare = plan({ ...item, curtains: undefined } as RoomStructure);
+    return { bare, parts: plan(item).slice(bare.length) };
+  };
+  const cloth = (parts: ReturnType<typeof hung>["parts"]) => parts.filter((part) => part.finish === "fabric").map((part) => boxOf(part.geometry));
+
+  it("adds them after the window's own parts, which stay as they were", () => {
+    const { bare, parts } = hung({});
+    const alone = [...planStructures(room([window_]), edges, "warmWhite", 2.25).wallParts.values()].flat();
+    expect(bare.map((part) => part.geometry.getAttribute("position").count)).toEqual(alone.map((part) => part.geometry.getAttribute("position").count));
+    expect(cloth(parts)).toHaveLength(2);
+  });
+
+  it("hangs them inside the room from any wall, under the walls' top and over the floor", () => {
+    for (const at of [{ x: 0, y: 2 }, { x: 5, y: 2 }, { x: 2.5, y: 0 }, { x: 2.5, y: 4 }]) {
+      for (const curtains of ["open", "closed"] as const) {
+        const all = new Box3();
+        for (const part of hung({ ...at, curtains }).parts) all.union(boxOf(part.geometry));
+        expect(all.min.x).toBeGreaterThanOrEqual(-2.5 - 1e-6);
+        expect(all.max.x).toBeLessThanOrEqual(2.5 + 1e-6);
+        expect(all.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
+        expect(all.max.z).toBeLessThanOrEqual(2 + 1e-6);
+        expect(all.max.y).toBeLessThan(2.25);
+        expect(all.min.y).toBeCloseTo(0.14, 2);
+      }
+    }
+  });
+
+  it("stops the rod where the wall ends, the knob with it, on the side that is short", () => {
+    const all = new Box3();
+    for (const part of hung({ y: 0.7 }).parts) all.union(boxOf(part.geometry));
+    expect(all.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
+    expect(all.min.z).toBeLessThan(-1.95);
+    expect(all.max.z).toBeCloseTo(-2 + 0.7 + 0.6 + 0.32 + 0.02, 1);
+  });
+
+  it("leaves the glass clear when open and covers it when closed", () => {
+    const [a, b] = cloth(hung({}).parts).sort((p, q) => p.min.z - q.min.z);
+    expect(b!.min.z - a!.max.z).toBeGreaterThan(1.1);
+    const [c, d] = cloth(hung({ curtains: "closed" }).parts).sort((p, q) => p.min.z - q.min.z);
+    expect(d!.min.z).toBeLessThanOrEqual(c!.max.z);
+  });
+
+  it("stops the cloth over a piece standing before the window, and lets it fall past one that is not", () => {
+    const sofa = (x: number) => ({ furniture: [{ id: "s", type: "sofa" as const, x, y: 1, width: 0.6, height: 2 }] });
+    expect(Math.min(...cloth(hung({}, sofa(0)).parts).map((box) => box.min.y))).toBeGreaterThan(0.75);
+    expect(Math.min(...cloth(hung({}, sofa(1.5)).parts).map((box) => box.min.y))).toBeCloseTo(0.14, 2);
+  });
+
+  it("casts no shadow, which laid a bar along the floor", () => {
+    expect(hung({}).parts.filter((part) => part.finish === "fabric").every((part) => part.castShadow === false)).toBe(true);
   });
 });

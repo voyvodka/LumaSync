@@ -108,6 +108,22 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("offers a window to a click while its wall stands, and marks it on the wall", () => {
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [{ id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] }, OPTIONS);
+    const from = (x: number) => ({ origin: { x, y: 1.5, z: 0 }, direction: { x: -1, y: 0, z: 0 } });
+    room.cutWalls(new Vector3(1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBe("window-w");
+    expect(room.select("window-w")).toBe(true);
+    const mark = meshes(room.scene).find((mesh) => mesh.geometry.name === "floorBand")!;
+    const box = new Box3().setFromObject(mark);
+    expect(box.max.x - box.min.x).toBeLessThan(0.01);
+    expect(box.min.x).toBeGreaterThan(-2.5);
+    expect(box.max.z - box.min.z).toBeGreaterThan(1.2);
+    room.cutWalls(new Vector3(-1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBeNull();
+    disposeScene(room.scene);
+  });
+
   it("eases a wall down and up as the camera turns, its window gone for the whole way", () => {
     const room = buildRoomScene(built, OPTIONS);
     const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;

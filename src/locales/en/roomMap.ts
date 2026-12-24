@@ -328,6 +328,15 @@ export default {
       cyan: "Cyan",
     },
   },
+  wallItem: {
+    window: "Window",
+    curtains: "Curtains",
+    curtain: {
+      none: "None",
+      open: "Open",
+      closed: "Closed",
+    },
+  },
   objectPanel: {
     empty: "No objects placed yet.",
     tvLabel: "TV",

@@ -35,6 +35,16 @@ describe("resolveRoomStructures", () => {
     expect(resolveRoomStructures({ structures: "x" as never })).toEqual([]);
   });
 
+  it("reads a window's curtains and their colour, and one it does not know as none", () => {
+    const hung = (curtains: unknown, curtainTone?: unknown) =>
+      resolveRoomStructures({ structures: [{ id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains, curtainTone } as never] })[0];
+    const bare = { id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
+    expect(hung("open", "sage")).toEqual({ ...bare, curtains: "open", curtainTone: "sage" });
+    expect(hung("closed")).toEqual({ ...bare, curtains: "closed" });
+    expect(hung("roman", "walnut")).toEqual(bare);
+    expect(hung(undefined)).toEqual(bare);
+  });
+
   it("reads a ceiling light of each fixture, clamps its white and skips a fixture it does not know", () => {
     const structures = resolveRoomStructures({
       structures: [

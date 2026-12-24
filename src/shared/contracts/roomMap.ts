@@ -1085,10 +1085,24 @@ interface WallItemBase extends StructureBase {
   width: number;
 }
 
+export const CURTAIN_STYLES = {
+  /** Gathered at both sides of the glass. */
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;
+export type CurtainStyle = (typeof CURTAIN_STYLES)[keyof typeof CURTAIN_STYLES];
+
+/** What curtains come in. */
+export const CURTAIN_TONES: readonly FurnitureTone[] = FABRIC_TONES;
+
 export interface WindowStructure extends WallItemBase {
   kind: typeof STRUCTURE_KINDS.WINDOW;
   sillMeters: number;
   heightMeters: number;
+  /** Absent, or a style this build does not know (kept as stored) ⇒ none. */
+  curtains?: CurtainStyle;
+  /** Absent, or a tone curtains do not come in ⇒ cream. */
+  curtainTone?: FurnitureTone;
 }
 
 export interface DoorStructure extends WallItemBase {

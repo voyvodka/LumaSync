@@ -10,10 +10,12 @@ import {
   imageLayerObjectId,
   TV_ANCHOR_OBJECT_ID,
   usbStripObjectId,
+  windowObjectId,
   type RoomObjectKind,
 } from "./objectId";
 import { hueChannelName } from "./hueChannelLabel";
 import { screenName } from "./screenName";
+import { wallItemNames, wallItems } from "./wallItems";
 
 export interface ObjectRowEntry {
   id: string;
@@ -69,6 +71,8 @@ export function buildObjectList(
       locked: light.locked,
     });
   }
+  const wallNames = wallItemNames(config, t);
+  for (const item of wallItems(config)) rows.push({ id: windowObjectId(item.id), type: item.kind, label: wallNames.get(item.id)!, locked: item.locked });
   for (const ch of config.hueChannels) {
     rows.push({
       id: hueChannelObjectId(ch.channelIndex),

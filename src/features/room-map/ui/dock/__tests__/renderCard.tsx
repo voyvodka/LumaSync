@@ -21,6 +21,7 @@ export const cardActions = () => ({
   onUpdateDecorLight: vi.fn<CardActions["onUpdateDecorLight"]>(),
   onDecorLightHeightChange: vi.fn<CardActions["onDecorLightHeightChange"]>(),
   onDriveDecorWithHue: vi.fn<CardActions["onDriveDecorWithHue"]>(),
+  onUpdateWallItem: vi.fn<CardActions["onUpdateWallItem"]>(),
   onRename: vi.fn<CardActions["onRename"]>(),
   onToggleLock: vi.fn<CardActions["onToggleLock"]>(),
   onDuplicate: vi.fn<CardActions["onDuplicate"]>(),

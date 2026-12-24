@@ -13,10 +13,11 @@ import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
+import { wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
-import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard } from "./DockCard";
+import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
@@ -98,6 +99,9 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
+    // Named by what it is, unless the user named it.
+    case "window":
+      return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":
       return say(t("roomMap:inspector.typeHueZone"), target.zone.name);
   }
@@ -120,6 +124,11 @@ export function RoomDock(props: RoomDockProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const objectsRef = useRef<HTMLButtonElement | null>(null);
   const roomRef = useRef<HTMLButtonElement | null>(null);
+  const hasHue = config.hueChannels.length > 0 || zones.length > 0;
+  useEffect(() => {
+    // A pick asks again, and says so if it fails.
+    if (hasHue) fetchHueCards().catch(() => {});
+  }, [hasHue]);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
