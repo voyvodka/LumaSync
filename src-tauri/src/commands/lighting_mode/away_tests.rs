@@ -395,6 +395,35 @@ fn a_strip_that_never_comes_back_is_said_once_the_wait_is_over() {
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
 
+/// Another program holds the port: reconnecting the strip would not help.
+#[test]
+fn a_strip_that_is_there_and_never_started_is_not_called_unplugged() {
+    let rig = on_the_strip(&[Usb]);
+    let wait = std::time::Duration::from_millis(20);
+    rig.state().outputs.set_output_retry_wait(wait);
+    rig.fail_usb_writes(usize::MAX);
+    away(&rig, AwayEdge::Return);
+    let since = || rig.state().outputs.waits_for_a_strip_since();
+    let first = since().expect("it is waited for");
+    wait_until("it was not asked again", || {
+        since().is_some_and(|since| since != first)
+            && rig.state().snapshot.read().phase == LightingPhase::Idle
+    });
+
+    let last = since().expect("it is waited for");
+    lapse_return_wait(&rig.handle(), last);
+
+    assert_eq!(held_out(&rig), None);
+    let outcome = last_outcome(&rig);
+    assert_eq!(outcome["origin"], json!("boot"));
+    assert_eq!(outcome["requestId"], json!(last));
+    assert_eq!(outcome["status"]["code"], json!("OUTPUTS_START_FAILED"));
+    let apply = &outcome["outcome"]["applyStatus"];
+    assert_eq!(apply["code"], json!("AMBILIGHT_MODE_START_FAILED"));
+    let reason = apply["details"].as_str().expect("a reason");
+    assert!(reason.starts_with("LED_OUTPUT_WRITE_FAILED"), "{reason}");
+}
+
 /// Locked again before the hub was awake.
 #[test]
 fn a_lock_during_the_wait_keeps_the_mode_for_the_next_return() {

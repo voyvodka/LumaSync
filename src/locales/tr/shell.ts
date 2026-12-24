@@ -98,6 +98,7 @@ const shell: Catalogue<typeof enShell> = {
         transient: "Aydınlatma başlamadı — ekran yakalama hazır değildi",
         unsupported: "Aydınlatma başlamadı — ekran yakalama burada desteklenmiyor",
         output: "Aydınlatma başlamadı — bağlı LED şerit yok",
+        outputUnresponsive: "Aydınlatma başlamadı — LED şerit yanıt vermedi",
         refused: "Aydınlatma başlamadı — Windows ekran yakalamayı reddetti",
         stoppedByUser: "Aydınlatma başlamadı — ekran yakalama macOS'ten durduruldu",
         internal: "Aydınlatma başlamadı — ekran yakalama başarısız ({{reason}})",

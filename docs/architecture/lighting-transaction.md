@@ -186,8 +186,9 @@ The tray has no window to read a reply, and the main window never saw the popup'
 without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing
 anyone could see. Each `user`, `popup` and `tray` transaction that runs to an end publishes its
 answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
-others only a launch that ran and never saw the screen publishes one, with origin `boot` (below, "A
-launch without a picture"). Every later publish carries it along unchanged.
+others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
+never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
+started. Every later publish carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
@@ -311,12 +312,15 @@ and a return that ran before it used to end Off for good: the user came back to 
 nothing said. The return now waits for it as a launch does, for two minutes
 (`RETURN_SINK_WAIT_WINDOW`): the first strip or WLED device that connects gets the mode back, or joins
 the Hue it already runs on. A strip that is listed and does not start is asked once more a moment
-later, for one that only answered too early. Nothing is said while it waits; if nobody came, the end of the wait says so. Anything the
-user chooses, and leaving again, ends it.
+later, for one that only answered too early. Nothing is said while it waits. Its end says that the strip
+is unplugged, or, where it is still listed, why its start failed: another program can hold the port, and
+plugging the strip in again is no advice for that. Anything the user chooses, and leaving again, ends
+the wait.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
-(`LAUNCH_PICTURE_WAIT`), or is waiting for the user, the mode ends as a start that failed would have
+(`LAUNCH_PICTURE_WAIT`, counted anew by every turn that carries it on, a lock and an unlock among them),
+or is waiting for the user, the mode ends as a start that failed would have
 (`TxKind::NoPicture`), and why is said the way a choice's answer is.
 
 **Effects** run through the transaction like any mode: `payload_for` takes the newest effect from

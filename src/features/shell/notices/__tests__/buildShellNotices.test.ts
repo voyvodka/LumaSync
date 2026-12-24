@@ -120,6 +120,18 @@ describe("buildShellNotices", () => {
       expect(byId({ startFailure: { bucket, reason: "X" } }, SHELL_NOTICE_IDS.START_FAILED).message).toBe(key);
     });
 
+    it.each([
+      "LED_OUTPUT_PORT_OPEN_FAILED: Access is denied.",
+      "LED_OUTPUT_WRITE_FAILED: Broken pipe",
+      "LED_OUTPUT_FLUSH_FAILED",
+    ])("does not call a strip that is there and failed unconnected: %s", (reason) => {
+      const notice = byId(
+        { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason } },
+        SHELL_NOTICE_IDS.START_FAILED,
+      );
+      expect(notice.message).toBe("shell:notices.messages.startFailed.outputUnresponsive");
+    });
+
     it("sends a vanished display to LED setup, where the copy says to pick another", () => {
       const handlers = makeHandlers();
       byId(

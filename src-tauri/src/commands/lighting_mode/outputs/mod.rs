@@ -180,7 +180,8 @@ pub struct ApplyOutputsOutcome {
 
 /// A choice's answer as the snapshot carries it, so a surface that did not
 /// make the choice — the main window for the tray and the popup — can say
-/// what happened. Only choices publish one; a superseded one publishes none.
+/// what happened. Choices publish one, and two endings nobody waits for any more: a launch without a
+/// picture and a return whose strip never started. A superseded choice publishes none.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightingOutcome {
@@ -207,6 +208,15 @@ fn outputs_status(code: &str, message: &str, details: Option<String>) -> Command
         message: message.to_string(),
         details,
     }
+}
+
+/// `apply` is what the mode's own start answered.
+fn start_failed_status(apply: Option<&CommandStatus>) -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_START_FAILED",
+        "The lighting mode could not start, and nothing is running.",
+        apply.and_then(|status| status.details.clone()),
+    )
 }
 
 fn nothing_running_status() -> CommandStatus {
@@ -408,7 +418,7 @@ struct BootRetry {
 
 /// A launch restore, or a return, that left the local output out because no strip or WLED
 /// panel was there yet. Answered by the first one to connect before `deadline`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct BootSinkWait {
     kind: LightingModeKind,
     /// The ticket of the launch restore or the return that waits.
@@ -416,6 +426,8 @@ struct BootSinkWait {
     deadline: Instant,
     /// The mode ran before the user went away: it comes back as one that goes on, not as a launch.
     returning: bool,
+    /// How the mode's start failed on an output that is listed and would not open.
+    failure: Option<CommandStatus>,
 }
 
 /// What going away put out.
@@ -795,7 +807,7 @@ impl OutputsState {
         };
         let area = locked(&self.boot_retry).as_ref().map(|retry| retry.plan);
         let bridge = *locked(&self.boot_hue_parked);
-        let strip = *locked(&self.boot_sink_wait);
+        let strip = locked(&self.boot_sink_wait).clone();
         area.and_then(resumed)
             .or_else(|| bridge.and_then(resumed))
             .or_else(|| {
@@ -816,7 +828,7 @@ impl OutputsState {
     /// The ticket of the turn that waits for a strip.
     #[cfg(test)]
     pub(crate) fn waits_for_a_strip_since(&self) -> Option<u64> {
-        locked(&self.boot_sink_wait).map(|wait| wait.since)
+        locked(&self.boot_sink_wait).as_ref().map(|wait| wait.since)
     }
 
     fn launch_picture_wait(&self) -> Duration {

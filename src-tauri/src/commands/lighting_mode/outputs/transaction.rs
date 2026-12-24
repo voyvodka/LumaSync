@@ -206,8 +206,8 @@ pub(super) struct Transaction<'a, R: Runtime> {
     hue_start_details: Option<String>,
     /// The launch restore or the return left the strip out because none was there yet.
     boot_sink_missing: bool,
-    /// The same for one that is listed and would not start.
-    returning_sink_failed: bool,
+    /// The same for one that is listed and would not start: what the mode's start answered.
+    returning_sink_failed: Option<CommandStatus>,
     waits_for_sink: bool,
     /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
     aimed_at: Option<UsbOutputPlan>,
@@ -228,7 +228,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             held_out: None,
             hue_start_details: None,
             boot_sink_missing: false,
-            returning_sink_failed: false,
+            returning_sink_failed: None,
             waits_for_sink: false,
             aimed_at: None,
             failed_outputs: Vec::new(),
@@ -515,13 +515,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let returning = self.kind.returns_until(&self.state.outputs);
         self.waits_for_sink = self.boot_sink_missing
-            || self.returning_sink_failed
+            || self.returning_sink_failed.is_some()
             || (self.outcome.mode_ended && returning.is_some());
         if self.waits_for_sink {
-            let listed = match self.kind {
-                _ if !self.returning_sink_failed => Listed::Answers,
-                TxKind::BootSinkRetry { .. } => Listed::FailedAgain,
-                _ => Listed::Failed,
+            let listed = match (self.returning_sink_failed.take(), &self.kind) {
+                (None, _) => Listed::Answers,
+                (Some(failure), TxKind::BootSinkRetry { .. }) => Listed::FailedAgain(failure),
+                (Some(failure), _) => Listed::Failed(failure),
             };
             wait_for_local_sink(self.app, self.ticket, intent.kind, returning, listed);
         }
@@ -870,7 +870,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     "[outputs] #{} the strip is not awake yet: {:?}",
                     self.ticket, result.status.details
                 );
-                self.returning_sink_failed = true;
+                self.returning_sink_failed = Some(result.status.clone());
                 return self.end_mode(&result.mode, hue_ran_before).await;
             }
             running_after = result.mode;
@@ -1342,14 +1342,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 Some(reason),
             ),
             Ending::NothingRunning => nothing_running_status(),
-            Ending::StartFailed => outputs_status(
-                "OUTPUTS_START_FAILED",
-                "The lighting mode could not start, and nothing is running.",
-                self.outcome
-                    .apply_status
-                    .as_ref()
-                    .and_then(|s| s.details.clone()),
-            ),
+            Ending::StartFailed => start_failed_status(self.outcome.apply_status.as_ref()),
             Ending::Applied
                 if self.outcome.hue_left_out.is_some()
                     || !self.outcome.stop_failed.is_empty()

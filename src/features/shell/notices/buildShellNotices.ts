@@ -16,6 +16,7 @@ import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { UpdateCheckFailure } from "@/features/updater/useUpdateCheckFailedNotice";
 import {
+  AMBILIGHT_CAPTURE_REASON,
   CAPTURE_FAILURE_BUCKET,
   type CaptureFailureBucket,
   type CaptureFailureNotice,
@@ -25,6 +26,7 @@ import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import { PREVIEW_STATUS } from "@/shared/contracts/preview";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
+import { parseCommandError } from "@/shared/contracts/status";
 import { CAPTURE_RECOVERY, type CaptureRecovery } from "@/shared/contracts/telemetry";
 
 import {
@@ -188,6 +190,13 @@ export function localOutputName(transport: LocalSink["transport"] | null, t: TFu
   return transport === "wled" ? t("common:hotplug.wledLabel") : t("common:hotplug.targetLabel.usb");
 }
 
+/** The strip is there and its start failed on the way to it. */
+const UNRESPONSIVE_OUTPUT: ReadonlySet<string | null> = new Set([
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_PORT_OPEN_FAILED,
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_WRITE_FAILED,
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_FLUSH_FAILED,
+]);
+
 export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction): string {
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION) return t("shell:notices.messages.capturePermission");
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.INTERNAL) {
@@ -195,6 +204,12 @@ export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction)
     return failure.reason
       ? t("shell:notices.messages.startFailed.internal", { reason: failure.reason })
       : t("shell:notices.messages.startFailed.internalNoReason");
+  }
+  if (
+    failure.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT &&
+    UNRESPONSIVE_OUTPUT.has(parseCommandError(failure.reason).code)
+  ) {
+    return t("shell:notices.messages.startFailed.outputUnresponsive");
   }
   return t(START_FAILED_MESSAGE[failure.bucket]);
 }
