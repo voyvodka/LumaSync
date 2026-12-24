@@ -362,6 +362,21 @@ describe("FurnitureCard — a desk", () => {
     expect(tv()).toEqual({ ...tvAnchor, mountHeightMeters: 1.3 });
   });
 
+  it("shows a corner too small for its wing as the straight desk it is drawn as, and makes it one again when picked", () => {
+    const { shape, piece } = live([{ ...desk, deskShape: "cornerLeft" }]);
+    expect(screen.getByTestId("desk-shape")).toHaveTextContent(shapeOf("straight"));
+    expect(shape(shapeOf("cornerLeft"))).toMatchObject({ deskShape: "cornerLeft", height: 1.4 });
+    expect(screen.getByTestId("desk-shape")).toHaveTextContent(shapeOf("cornerLeft"));
+    shape(shapeOf("straight"));
+    expect(piece("t")).toMatchObject({ width: 1.4, height: 0.7 });
+  });
+
+  it("takes a typed size a shrunk corner is drawn at", () => {
+    const { onUpdateFurniture } = show({ ...desk, deskShape: "cornerLeft" });
+    type(field("roomMap:inspector.depthLabel"), "0.75");
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { height: 0.75 }, false);
+  });
+
   it("says on the option that a Hue light would lose the top it stands on", () => {
     const light = { channelIndex: 0, x: (1.7 / 5) * 2 - 1, y: 1 - (0.85 / 4) * 2, z: (0.8 / 2.5) * 2 - 1, zOrigin: "user" as const };
     show({ ...desk, height: 1 }, { furniture: [{ ...desk, height: 1 }], hueChannels: [light] });

@@ -83,7 +83,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     : least
       ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: least[0].toFixed(2), depth: least[1].toFixed(2) }) }
       : null;
-  const [leastWidth, leastDepth] = style ? DESK_MIN[style.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
+  // One an older build made too small for its shape is a straight one, and is typed as that.
+  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
   const side = (key: "width" | "height", label: string): Field => ({
     key,
     label,

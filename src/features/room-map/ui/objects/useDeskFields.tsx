@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { drawnShape } from "@/features/room-view/model/deskPlan";
 import { deskHangs } from "@/features/room-view/model/deskWall";
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
 import { DESK_LEGS, DESK_SHAPES, type DeskLegs, type DeskShape, FURNITURE_VARIANTS, type FurniturePlacement, resolveDeskStyle, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -46,13 +47,15 @@ export function useDeskFields(item: FurniturePlacement, model: Extract<Furniture
   if (!model) return [];
 
   const locked = !!item.locked;
-  const { shape, legs } = resolveDeskStyle(item) ?? { shape: DESK_SHAPES.STRAIGHT, legs: DESK_LEGS.FRAME };
+  // As it is drawn: a corner an older build made too small for its wing is a straight desk until it is picked again.
+  const shape = drawnShape(item);
+  const legs = resolveDeskStyle(item)?.legs ?? DESK_LEGS.FRAME;
   const kept = looking && samePlace(looking.after, item) ? looking : null;
   const before: FurniturePlacement = kept ? { ...item, ...placeOf(kept.before) } : item;
   const was = kept?.beside ?? [];
   // The room as it was before the first of them, which every shape is worked out from.
   const from: RoomMapConfig = kept ? { ...config, ...(kept.screen && config.tvAnchor && { tvAnchor: { ...config.tvAnchor, ...kept.screen } }), furniture: [...config.furniture.filter((f) => !was.some((w) => w.id === f.id)).map((f) => (f.id === item.id ? before : f)), ...was] } : config;
-  const beforeShape = resolveDeskStyle(before)?.shape ?? DESK_SHAPES.STRAIGHT;
+  const beforeShape = drawnShape(before);
 
   const back: Reshaped = { patch: { variant: FURNITURE_VARIANTS.DESK, ...placeOf(before) }, joined: null, moved: [], screen: null, strands: false };
   const made = new Map(SHAPES.map((value) => [value, value === beforeShape || value === shape ? back : reshapeDesk(from, before, value)]));

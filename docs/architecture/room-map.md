@@ -850,7 +850,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   slid, since it is where the real one is: the option says that it is left in the air ("Köşe, sağ · üstündeki ışık boşta
   kalır"), and a desk with one on such a strip is not taken in.
 - **Looking through a desk's shapes costs nothing.** While the card is up every shape is worked out from the desk as it was before the first,
-  so Straight gives back its exact size, the desk it took in and what was slid along; later it keeps the run and the whole width. Shape
+  so Straight gives back its exact size, the desk it took in and what was slid along, the screen too; later it keeps the run and the whole width.
+  The card names the shape that is drawn: a corner an older build made too small for its wing reads Straight, and picking the corner builds it again. Shape
   and legs are an undo step for each press, never joined as a run of swatches is. A desk that stops being one drops
   its wing with the three fields.
 - **A desk's legs give way to the computer under it** (`deskStand`), worked out as the room is read, so it holds
