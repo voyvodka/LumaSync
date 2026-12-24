@@ -21,7 +21,7 @@ export interface UseDeviceConnectionResult extends DeviceConnectionControllerSta
   isConnected: boolean;
   selectPort: (portName: string | null) => void;
   connectSelectedPort: () => Promise<boolean>;
-  runHealthCheck: (baudRate?: SerialBaud) => Promise<void>;
+  runHealthCheck: (madeWith: string, baudRate?: SerialBaud) => Promise<void>;
 }
 
 export function useDeviceConnection(): UseDeviceConnectionResult {
@@ -122,8 +122,8 @@ export function useDeviceConnection(): UseDeviceConnectionResult {
     async () => (await controllerRef.current?.connectSelectedPort()) ?? false,
     [],
   );
-  const runHealthCheck = useCallback(async (baudRate?: SerialBaud) => {
-    await controllerRef.current?.runHealthCheck(baudRate);
+  const runHealthCheck = useCallback(async (madeWith: string, baudRate?: SerialBaud) => {
+    await controllerRef.current?.runHealthCheck(madeWith, baudRate);
   }, []);
 
   return {

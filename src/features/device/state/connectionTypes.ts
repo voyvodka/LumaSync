@@ -27,6 +27,12 @@ export interface DeviceStatusCard {
   details?: string;
 }
 
+/** Kept here and not in the page, which is gone as soon as another device's opens. */
+export interface PortHealthCheck extends HealthCheckView {
+  /** `checkSetupOf` the strip as it was checked. */
+  madeWith: string;
+}
+
 export interface DeviceConnectionControllerState {
   status: DeviceStatus;
   ports: DevicePort[];
@@ -41,7 +47,7 @@ export interface DeviceConnectionControllerState {
   /** The port being checked, while one is. */
   healthCheckingPort: string | null;
   /** The last check of each port. */
-  healthChecks: Readonly<Partial<Record<string, HealthCheckView>>>;
+  healthChecks: Readonly<Partial<Record<string, PortHealthCheck>>>;
 }
 
 export interface DeviceConnectionControllerDeps {
@@ -81,8 +87,8 @@ export interface DeviceConnectionController {
   selectPort: (portName: string | null) => void;
   /** `true` only when this call left the port connected. */
   connectSelectedPort: () => Promise<boolean>;
-  /** At `baudRate` when one is given, else at the default speed. */
-  runHealthCheck: (baudRate?: SerialBaud) => Promise<void>;
+  /** At `baudRate` when one is given, else at the default speed. `madeWith` is kept with the result. */
+  runHealthCheck: (madeWith: string, baudRate?: SerialBaud) => Promise<void>;
   /**
    * Stop following the registry and the port watcher. Called by the React hook cleanup so a
    * dismounted controller no longer applies what Rust announces. Tests may call it for tear-down.

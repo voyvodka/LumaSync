@@ -66,10 +66,11 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck(921600);
+    await controller.runHealthCheck("adalight 921600", 921600);
 
     expect(runSerialHealthCheck).toHaveBeenCalledWith("COM4", 921600);
     expect(controller.getState().healthChecks.COM4?.pass).toBe(true);
+    expect(controller.getState().healthChecks.COM4?.madeWith).toBe("adalight 921600");
     expect(controller.getState().statusCard).toMatchObject({ variant: "info", code: "HEALTH_CHECK_UNCONFIRMED" });
   });
 
@@ -93,7 +94,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     expect(runSerialHealthCheck).toHaveBeenCalledWith("COM4");
     expect(controller.getState().healthChecks.COM4?.pass).toBe(true);
@@ -125,7 +126,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     expect(controller.getState().healthChecks.COM4?.pass).toBe(false);
     expect(controller.getState().statusCard?.code).toBe("HEALTH_CHECK_FAIL");
@@ -155,9 +156,9 @@ describe("health check flow", () => {
     await controller.initialize();
 
     controller.selectPort("COM4");
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
     controller.selectPort("COM5");
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     const { healthChecks, healthCheckingPort } = controller.getState();
     expect(healthChecks.COM4?.pass).toBe(true);
@@ -192,7 +193,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    const pendingHealth = controller.runHealthCheck();
+    const pendingHealth = controller.runHealthCheck("adalight 115200");
     await controller.connectSelectedPort();
 
     expect(connectSerialPort).not.toHaveBeenCalled();
@@ -233,7 +234,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     expect(emit).toHaveBeenCalledWith({
       portName: "COM4",
@@ -264,7 +265,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     expect(emit).toHaveBeenCalledWith({
       portName: "COM4",
@@ -295,7 +296,7 @@ describe("health check flow", () => {
     }));
 
     await controller.initialize();
-    await controller.runHealthCheck();
+    await controller.runHealthCheck("adalight 115200");
 
     expect(emit).not.toHaveBeenCalled();
   });

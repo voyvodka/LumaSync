@@ -19,7 +19,7 @@ import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
-import { serialBaudOf } from "@/features/strips/model/stripSelectors";
+import { checkSetupOf, serialBaudOf } from "@/features/strips/model/stripSelectors";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
@@ -219,9 +219,9 @@ export function StripPage({
 
   const baud = serialBaudOf(strip.hardware);
   // A check speaks for the firmware and the speed it was made with, and for no other.
-  const checkable = `${profile} ${baud}`;
-  const [checkedAs, setCheckedAs] = useState<string | null>(null);
-  const health = (checkedAs === null || checkedAs === checkable ? device.healthChecks[port] : null) ?? null;
+  const setup = checkSetupOf(strip.hardware);
+  const lastCheck = device.healthChecks[port] ?? null;
+  const health = lastCheck?.madeWith === setup ? lastCheck : null;
   const checking = useHeldFlag(device.healthCheckingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
   const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
@@ -233,9 +233,8 @@ export function StripPage({
       setAskedInUse(true);
       return;
     }
-    setCheckedAs(checkable);
     device.selectPort(port);
-    void device.runHealthCheck(baudRate);
+    void device.runHealthCheck(setup, baudRate);
   };
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   // Adalight has no answer to give: its silence, or the greeting some sketches repeat, is no fault.

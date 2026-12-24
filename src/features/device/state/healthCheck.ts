@@ -12,7 +12,7 @@ import { isSpeedUnconfirmed } from "../deviceStatusCard";
 import { parseCommandError } from "@/shared/contracts/status";
 
 export interface HealthCheck {
-  runHealthCheck(baudRate?: SerialBaud): Promise<void>;
+  runHealthCheck(madeWith: string, baudRate?: SerialBaud): Promise<void>;
 }
 
 export function createHealthCheck(
@@ -40,7 +40,7 @@ export function createHealthCheck(
       ],
     }));
 
-  const runHealthCheck = async (baudRate?: SerialBaud) => {
+  const runHealthCheck = async (madeWith: string, baudRate?: SerialBaud) => {
     const state = store.getState();
     if (!state.selectedPort || state.isScanning || state.isConnecting) {
       return;
@@ -76,7 +76,7 @@ export function createHealthCheck(
       store.setState((prev) => ({
         ...prev,
         status: result.pass ? prev.status : DEVICE_STATUS.ERROR,
-        healthChecks: { ...prev.healthChecks, [targetPort]: result },
+        healthChecks: { ...prev.healthChecks, [targetPort]: { ...result, madeWith } },
         statusCard: isSpeedUnconfirmed(result)
           ? {
               variant: "info",

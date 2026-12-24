@@ -56,6 +56,11 @@ export function serialBaudOf(hardware: StripHardware): SerialBaud {
   return SERIAL_BAUD_RATES.find((rate) => rate === hardware.serialBaud) ?? DEFAULT_SERIAL_BAUD;
 }
 
+/** What a health check is made with: it speaks for this firmware and this speed, and for no other. */
+export function checkSetupOf(hardware: StripHardware): string {
+  return `${hardware.firmwareProfile ?? FIRMWARE_PROFILE.LUMASYNC_V1} ${serialBaudOf(hardware)}`;
+}
+
 /** The colour of the strip's white LEDs; one this build does not know reads as neutral. */
 export function whiteToneOf(hardware: StripHardware): LedWhiteTone {
   return Object.values(LED_WHITE_TONE).find((tone) => tone === hardware.whiteTone) ?? LED_WHITE_TONE.NEUTRAL;
