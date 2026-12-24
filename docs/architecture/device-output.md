@@ -322,7 +322,9 @@ makes one responder silently miss replies on macOS. `discover_wled_devices` prob
 typed, for a network that drops multicast. A search ends with a
 word: nothing found, or that it could not run, each with "type its address" and Search again
 (`useWledBrowse`'s `ended`). The row used to vanish with the search, a few seconds in. A strip whose
-device does not answer offers the address row on its own page, since a router can give it another one.
+device does not answer offers the address row on its own page, since a router can give it another one:
+after a connect that failed, and while the device is bound but leaves its probes unanswered
+(`reachable`), since a send over UDP never unbinds a device that moved.
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after the

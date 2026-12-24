@@ -176,6 +176,7 @@ export const mockDeviceConnection = {
 export const mockWledSink = {
   useActiveWledSink: () => ({
     activeWledIp: env.activeWledIp,
+    activeWledReachable: true,
     savedSink: null,
     restoreOutcome: null,
     ready: true,

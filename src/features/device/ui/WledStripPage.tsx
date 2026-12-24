@@ -29,7 +29,7 @@ export interface WledStripPageProps {
   isActive: boolean;
   strip: LedStrip & { transport: WledTransport };
   name: string;
-  wled: Pick<ActiveWledSink, "activeWledIp" | "restore" | "markConnected" | "forget">;
+  wled: Pick<ActiveWledSink, "activeWledIp" | "activeWledReachable" | "restore" | "markConnected" | "forget">;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
@@ -78,7 +78,7 @@ export function WledStripPage({
 
   // The device may be on under another address. Recorded on the strip a write with no strip named
   // lands on, which is this one while it is enabled.
-  const asksAddress = strip.enabled && !bound && shownFailure !== null;
+  const asksAddress = strip.enabled && (bound ? !wled.activeWledReachable : shownFailure !== null);
 
   const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
   const [checkRunning, setChecking] = useState(false);

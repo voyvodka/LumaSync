@@ -75,6 +75,7 @@ vi.mock("@/features/device/useWledSink", () => ({
     wledSinkDepsMock(deps);
     return {
       activeWledIp: activeWledIpMock,
+      activeWledReachable: true,
       savedSink: null,
       restore: null,
       ready: true,

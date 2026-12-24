@@ -38,6 +38,7 @@ const strip = {
 function wled(overrides: Partial<WledStripPageProps["wled"]> = {}): WledStripPageProps["wled"] {
   return {
     activeWledIp: null,
+    activeWledReachable: true,
     restore: null,
     markConnected: vi.fn<(device: WledDeviceInfo) => Promise<void>>(async () => {}),
     forget: vi.fn<(ip: string) => Promise<WledCommandStatus>>(async () => ok(WLED_STATUS.FORGET_OK)),
@@ -124,6 +125,24 @@ describe("WledStripPage", () => {
     const moved: WledDeviceInfo = { ip: "192.168.1.77", ledCount: 120, name: "Panel" };
     vi.mocked(deps.discover).mockResolvedValue({ status: ok(WLED_STATUS.DISCOVERY_OK), devices: [moved] });
     fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: "192.168.1.77" } });
+    fireEvent.click(within(row).getByTestId("wled-address-add"));
+    await waitFor(() => expect(sink.markConnected).toHaveBeenCalledWith(moved));
+  });
+
+  // UDP never fails the binding, so a device that moved while the app runs stays bound to its old address.
+  it("a bound device that stopped answering can be given its new address too", async () => {
+    const moved: WledDeviceInfo = { ip: "192.168.1.77", ledCount: 120, name: "Panel" };
+    const deps = connectDeps(ok(WLED_STATUS.DISCOVERY_OK));
+    vi.mocked(deps.discover).mockResolvedValue({ status: ok(WLED_STATUS.DISCOVERY_OK), devices: [moved] });
+    const sink = wled({ activeWledIp: IP });
+    const { rerender } = renderPage({ wled: sink, connectDeps: deps });
+    expect(screen.queryByTestId("wled-address")).toBeNull();
+
+    rerender(
+      <WledStripPage isActive strip={strip} name="Panel" wled={{ ...sink, activeWledReachable: false }} connectDeps={deps} />,
+    );
+    const row = screen.getByTestId("wled-address");
+    fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: moved.ip } });
     fireEvent.click(within(row).getByTestId("wled-address-add"));
     await waitFor(() => expect(sink.markConnected).toHaveBeenCalledWith(moved));
   });
