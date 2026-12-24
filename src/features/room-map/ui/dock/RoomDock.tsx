@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import type { FurnitureType, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
@@ -12,6 +12,7 @@ import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
+import { screenName } from "../../model/screenName";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
@@ -35,7 +36,8 @@ export interface DockTemplates {
 }
 
 export interface DockAdd {
-  hasTv: boolean;
+  /** The screen the room has, as it is drawn; null without one. */
+  screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
@@ -74,7 +76,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
   const say = (type: string, name: string) => t("roomMap:dock.selected", { type, name });
   switch (target.kind) {
     case "tv":
-      return t("roomMap:objectPanel.tvLabel");
+      return screenName(config, t);
     case "furniture":
       return say(t("roomMap:inspector.typeFurniture"), furnitureName(target.item, t));
     case "usb":
@@ -356,7 +358,7 @@ export function RoomDock(props: RoomDockProps) {
       >
         {target.kind === "empty" ? (
           <DockPalette
-            hasTv={add.hasTv}
+            screen={add.screen}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}

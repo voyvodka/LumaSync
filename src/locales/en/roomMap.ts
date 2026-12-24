@@ -29,6 +29,7 @@ export default {
     label: "Add to the room",
     add: "Add {{name}}",
     selectTv: "Select the TV",
+    selectMonitor: "Select the monitor",
     strip: "LED strip",
     zone: "Zone",
     addZone: "Add Hue zone",

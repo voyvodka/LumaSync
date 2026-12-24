@@ -65,7 +65,7 @@ function Harness({
     group,
     followSpot,
     add: {
-      hasTv: false,
+      screen: null,
       onAddFurniture: (type) => {
         spies.onAddFurniture(type);
         setSelectedId("furniture-sofa");

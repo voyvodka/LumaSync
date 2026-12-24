@@ -3,7 +3,7 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { autoScreenKind, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { hueFacings } from "../model/hueFacing";
@@ -843,7 +843,7 @@ export function RoomMapEditor({
   };
 
   // The dock shows the room as it is: a preview is the stage's alone.
-  const hasTv = !!docConfig.tvAnchor;
+  const screenShown = docConfig.tvAnchor ? screenKindOf(docConfig) : null;
   const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.length > 0 || hueZones.length > 0;
   const freeHeight = Math.max(0, canvasSize.h - ROOM_MAP_FIT_INSETS.top - ROOM_MAP_FIT_INSETS.bottom);
 
@@ -1161,7 +1161,7 @@ export function RoomMapEditor({
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
-            hasTv,
+            screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,

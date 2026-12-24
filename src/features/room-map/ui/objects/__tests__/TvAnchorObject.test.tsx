@@ -85,6 +85,13 @@ describe("TvAnchorObject", () => {
     expect(kindOf({ ...tv, screenKind: "tv" }, "monitor")).toBe("tv");
   });
 
+  it("is named as the kind it is drawn as", () => {
+    const { container } = render(
+      <TvAnchorObject placement={{ ...tv, screenKind: "monitor" }} pxPerMeter={80} selected={false} gridStepPx={40} snapEnabled onSelect={() => {}} onChange={() => {}} />,
+    );
+    expect(container.textContent).toBe("roomMap:inspector.screenKind.monitor");
+  });
+
   describe("its selection frame", () => {
     const renderSelected = (placement: TvAnchorPlacement = tv, zoom = 1) => {
       const onChange = vi.fn<(updated: TvAnchorPlacement) => void>();
