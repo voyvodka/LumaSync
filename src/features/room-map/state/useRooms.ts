@@ -165,7 +165,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
   const onSwitch = useCallback((id: string) => move((kept, room, strips) => switchRoom(kept, room, id, strips, newStripId)), [move]);
 
   const edit = useCallback(
-    (about: string, next: RoomListEdit) => {
+    (next: RoomListEdit) => {
       const run = () => {
         clear();
         setSaid(false);
@@ -173,7 +173,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
           const edited = next(kept, room);
           return edited && keepRoomNumbers(kept, room, edited, room, t);
         };
-        void editLayouts(about, numbered).then((ok) => {
+        void editLayouts(numbered).then((ok) => {
           if (!ok) failedLine(t("roomMap:rooms.changeFailed"), run);
         });
       };
@@ -181,11 +181,11 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
     },
     [clear, editLayouts, failedLine, t],
   );
-  const onRename = useCallback((id: string, name: string) => edit(id, (kept) => renameRoom(kept, id, name)), [edit]);
+  const onRename = useCallback((id: string, name: string) => edit((kept) => renameRoom(kept, id, name)), [edit]);
   const onDelete = useCallback(
     (id: string) => {
       if (id === latest.current.state.roomId) move((kept, room, strips) => (kept.activeId === id ? deleteOpenRoom(kept, room, strips, newStripId) : null));
-      else edit(id, (kept) => deleteRoom(kept, id));
+      else edit((kept) => deleteRoom(kept, id));
     },
     [edit, move],
   );
