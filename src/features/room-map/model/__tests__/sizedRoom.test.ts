@@ -172,11 +172,12 @@ describe("a rug, a turned piece and a locked one", () => {
   });
 });
 
+const dims = { widthMeters: 6, depthMeters: 5, heightMeters: 2.5 };
+const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2.4, depth: 2 }, dims)!;
+const U = buildFootprint({ kind: "U", side: "bottom", width: 1.6, depth: 2, offset: 2.2 }, dims)!;
+const T = buildFootprint({ kind: "T", side: "bottom", width: 2.4, depth: 2, offset: 1.8 }, dims)!;
+
 describe("a room that is no rectangle", () => {
-  const dims = { widthMeters: 6, depthMeters: 5, heightMeters: 2.5 };
-  const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2.4, depth: 2 }, dims)!;
-  const U = buildFootprint({ kind: "U", side: "bottom", width: 1.6, depth: 2, offset: 2.2 }, dims)!;
-  const T = buildFootprint({ kind: "T", side: "bottom", width: 2.4, depth: 2, offset: 1.8 }, dims)!;
 
   it.each([
     ["an L", L, [box("inner", 2.6, 4.4, 1, 0.6), box("step", 4, 2.6, 1, 0.4), box("far", 5, 0, 1, 0.6)]],
@@ -189,6 +190,18 @@ describe("a room that is no rectangle", () => {
       expect(touched).toBeGreaterThanOrEqual(5);
       expect(found, `${dw} ${dd}`).toEqual({ lost: [], outside: [], newOverlaps: [] });
     }
+  });
+
+  // Between the outer walls both ways, its shares took it past the inner corner though each fits alone.
+  it("keeps a piece that stands free near an inner corner out of the wall", () => {
+    const room: RoomMapConfig = {
+      ...PLAIN,
+      dimensions: { widthMeters: 4.31, depthMeters: 5.42, heightMeters: 2.5 },
+      footprint: [{ x: 0, y: 0 }, { x: 4.31, y: 0 }, { x: 4.31, y: 3.817 }, { x: 3.097, y: 3.817 }, { x: 3.097, y: 5.42 }, { x: 0, y: 5.42 }],
+      furniture: [box("chair", 2.49, 3.13, 0.51, 0.68)],
+    };
+    expect(measure(room, room).outside).toEqual([]);
+    for (let by = 0.1; by <= 3; by += 0.1) expect(measure(room, sized(room, by, by)).outside, `${by}`).toEqual([]);
   });
 
   it("holds a piece left past the walls by an earlier cut inside the room's box", () => {
@@ -261,6 +274,48 @@ describe("strips", () => {
     const round = strip([[0.01, 2], [0.01, 0.01], [3.99, 0.01], [3.99, 2]]);
     expect(run(round, 1, 0)).toEqual([[0.01, 2], [0.01, 0.01], [3.99, 0.01], [3.99, 2]]);
     expect(run(round, -1, 0)).toEqual([[0.01, 2], [0.01, 0.01], [2.99, 0.01], [2.99, 2]]);
+  });
+
+  const shaped = (footprint: RoomMapConfig["footprint"]) => ({ dimensions: dims, footprint });
+  /** Points of the run that are more than 3 mm past the outline. */
+  const pastWalls = (own: UsbStripPlacement, room: RoomMapConfig): string[] => {
+    const [points, outline] = [stripPoints(own), resolveRoomFootprint(room)];
+    const holds = ({ x, y }: { x: number; y: number }) =>
+      [-0.003, 0.003].some((dx) => [-0.003, 0.003].some((dy) => isInside({ id: "", x0: x + dx, x1: x + dx, y0: y + dy, y1: y + dy }, outline)));
+    return points.slice(1).flatMap((b, i) => {
+      const a = points[i]!;
+      return Array.from({ length: 101 }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / 100, y: a.y + ((b.y - a.y) * k) / 100 })).filter((p) => !holds(p)).map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`);
+    });
+  };
+
+  // The box round such a run stands between the outer walls, while the inner corner goes by half the growth.
+  it.each<[string, [number, number][], number, number, [number, number][]]>([
+    ["along the back wall and round it", [[1, 4.99], [3.59, 4.99], [3.59, 2.99], [5.5, 2.99]], 1, 0, [[1.5, 4.99], [4.09, 4.99], [4.09, 2.99], [6, 2.99]]],
+    ["down the right wall and round it", [[5.99, 0.5], [5.99, 2.99], [3.59, 2.99], [3.59, 4.9]], 1, 0.6, [[6.49, 0.8], [6.49, 3.29], [4.09, 3.29], [4.09, 5.2]]],
+    ["down its side, with room to go less far", [[0.3, 4.5], [3.59, 4.5], [3.59, 2.5], [4.6, 2.5]], 1, 0, [[0.8, 4.5], [4.09, 4.5], [4.09, 2.5], [5.1, 2.5]]],
+    ["round it alone", [[3.59, 4], [3.59, 2.99], [5, 2.99]], 1, 0.6, [[4.09, 4.3], [4.09, 3.29], [5.5, 3.29]]],
+    ["round it alone, in a smaller room", [[3.59, 4], [3.59, 2.99], [5, 2.99]], -0.6, -0.4, [[3.29, 3.8], [3.29, 2.79], [4.7, 2.79]]],
+  ])("keeps one on the inner corner of an L: %s", (_name, points, dw, dd, to) => {
+    expect(run(strip(points), dw, dd, shaped(L))).toEqual(to);
+  });
+
+  const alongTheWalls: [string, RoomMapConfig["footprint"], [number, number][]][] = [
+    ["an L, from the left wall to the right", L, [[0.01, 4.99], [3.59, 4.99], [3.59, 2.99], [5.99, 2.99]]],
+    ["an L, clear of its walls", L, [[2.5, 4.5], [3.4, 4.5], [3.4, 2.8], [5.7, 2.8]]],
+    ["a U, round its notch", U, [[1, 4.99], [2.19, 4.99], [2.19, 2.99], [3.81, 2.99], [3.81, 4.5]]],
+    ["a U, one side of its notch and the wall", U, [[0.01, 1], [0.01, 4.99], [2.19, 4.99], [2.19, 2.99]]],
+    ["a T, down its stem", T, [[0.5, 2.99], [1.81, 2.99], [1.81, 4.99], [4.19, 4.99]]],
+    ["a T, both its corners", T, [[0.01, 2.99], [1.81, 2.99], [1.81, 4.5], [4.19, 4.5], [4.19, 2.99], [5.5, 2.99]]],
+    ["a T, across it", T, [[0.2, 2.9], [5.8, 2.9]]],
+  ];
+  it.each(alongTheWalls)("runs through no wall of %s as it grows", (_name, footprint, points) => {
+    const own = strip(points);
+    const room: RoomMapConfig = { ...PLAIN, ...shaped(footprint), usbStrips: [own] };
+    expect(pastWalls(own, room)).toEqual([]);
+    for (const [dw, dd] of [[0.05, 0], [0.5, 0], [0, 0.5], [1, 0.6], [2, 1.5], [3, 0.5], [0.5, 3]] as const) {
+      const now = sized(room, dw, dd);
+      expect(pastWalls(now.usbStrips[0]!, now), `${dw} ${dd}`).toEqual([]);
+    }
   });
 
   it("goes with the piece it lies along", () => {

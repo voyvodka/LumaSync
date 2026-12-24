@@ -1,9 +1,10 @@
 // How the pieces of a room keep together, and to their walls, when a typed size moves the walls.
 import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
+import { boxInside, heldInside } from "./insideWalls";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
 import { coveredHalf } from "./pieceGeometry";
-import { inside, sameWalls } from "./roomStructures";
+import { sameWalls } from "./roomStructures";
 
 export interface Box {
   x0: number;
@@ -76,7 +77,7 @@ export function sizedWalls(before: Outline, after: Outline): SizedWalls {
 }
 
 /** The nearest wall past that side of the box which runs along it, or -1. */
-function wallBeside(box: Box, side: Side, corners: readonly RoomCorner[]): number {
+export function wallBeside(box: Box, side: Side, corners: readonly RoomCorner[]): number {
   const axis = side[0] as Axis;
   const [low, high] = SIDES_OF[axis === "x" ? "y" : "x"];
   const other = axis === "x" ? "y" : "x";
@@ -166,10 +167,11 @@ function united<T>(items: readonly T[], joined: (a: T, b: T) => boolean): T[][] 
   return [...sets.values()];
 }
 
-function isInside(box: Box, corners: readonly RoomCorner[]): boolean {
-  const inset = (at: number, middle: number) => at + Math.sign(middle - at) * Math.min(SLACK_M, Math.abs(middle - at));
-  const [mx, my] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
-  return [box.x0, box.x1].every((x) => [box.y0, box.y1].every((y) => inside(inset(x, mx), inset(y, my), corners)));
+/** The boxes placed by `by`, held inside the walls: an axis on which it stands against a wall gives way last. */
+function heldBoxes(boxes: readonly Box[], by: Shift, touches: Record<Axis, boolean>, walls: SizedWalls): Shift {
+  const inside = boxes.filter((box) => boxInside(box, walls.from));
+  const kept = (at: Shift) => AXES.filter((axis) => touches[axis] && at[axis] === by[axis]).length;
+  return heldInside(by, walls, inside.length > 0, (at) => inside.every((box) => boxInside(moved(box, at), walls.to)), kept);
 }
 
 /** Whether every box still touches the walls it touched, and none has left the room. `whole`: the group is as
@@ -179,7 +181,7 @@ function keepsWalls(boxes: readonly Box[], at: Placing, { from, to }: SizedWalls
     at.fits &&
     boxes.every((box) => {
       const now = moved(box, at);
-      if (!isInside(now, to) && isInside(box, from)) return false;
+      if (!boxInside(now, to) && boxInside(box, from)) return false;
       return SIDES.every((side) => {
         const wall = wallBeside(box, side, from);
         if (wall < 0 || (whole && at.spare.has(side))) return true;
@@ -209,7 +211,8 @@ export function settleBodies(bodies: readonly Body[], walls: SizedWalls): Map<st
       for (const part of reach === null ? group.map((unit) => [unit]) : united(group, within(reach))) settle(part, null);
       return;
     }
-    for (const { id } of group.flat()) shifts.set(id, { x: mm(at.x), y: mm(at.y) });
+    const by = heldBoxes(boxes, at, at.touches, walls);
+    for (const { id } of group.flat()) shifts.set(id, { x: mm(by.x), y: mm(by.y) });
   };
   for (const group of united(units, within(NEAR_M))) settle(group, CLOSER_M);
   for (const rug of bodies) {
@@ -224,8 +227,8 @@ export function settleBodies(bodies: readonly Body[], walls: SizedWalls): Map<st
  *  itself. With no piece, by its own share. */
 export function goingAlong(box: Box, host: Shift | null | undefined, walls: SizedWalls, touch = TOUCH_M): Shift {
   const own = placeBox(box, walls, touch);
-  if (!host) return { x: own.x, y: own.y };
-  return { x: own.touches.x ? own.x : host.x, y: own.touches.y ? own.y : host.y };
+  const by = { x: own.touches.x || !host ? own.x : host.x, y: own.touches.y || !host ? own.y : host.y };
+  return heldBoxes([box], by, own.touches, walls);
 }
 
 export const pointBox = ({ x, y }: { x: number; y: number }): Box => ({ x0: x, x1: x, y0: y, y1: y });
