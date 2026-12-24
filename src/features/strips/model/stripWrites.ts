@@ -137,8 +137,20 @@ export function withSerialTransport(state: ShellState, portName: string, firmwar
   return { ledStrips: strips.map((strip, at) => (at === index ? patchHardware(strip, { firmwareProfile: firmware }) : strip)) };
 }
 
+/**
+ * A strip that leaves its port with no profile ran as LumaSync v1. Only the port said so, so it is
+ * written down here: a silent controller added later must not pass for the strip's first.
+ */
 export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): StripsPatch {
-  return withTransport(state, { kind: "wled", sink });
+  const strips = stripsOf(state);
+  const before = strips[targetIndex(strips)];
+  const patch = withTransport(state, { kind: "wled", sink });
+  if (before?.transport?.kind !== "serial" || before.hardware.firmwareProfile != null) return patch;
+  return {
+    ledStrips: patch.ledStrips!.map((strip) =>
+      strip.id === before.id ? patchHardware(strip, { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1 }) : strip,
+    ),
+  };
 }
 
 /**

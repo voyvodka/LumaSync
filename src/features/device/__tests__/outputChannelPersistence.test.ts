@@ -50,7 +50,7 @@ describe("output-channel persistence is mutually exclusive", () => {
         id: "strip-1",
         enabled: true,
         transport: { kind: "wled", sink: SINK },
-        hardware: {},
+        hardware: { firmwareProfile: "lumasync-v1" },
         layout: { totalLeds: 60 },
       },
     ]);
@@ -103,6 +103,23 @@ describe("output-channel persistence is mutually exclusive", () => {
 
     expect(store.current().ledStrips).toEqual([saved]);
     expect(firmwareAssumed("COM5")).toBe(false);
+  });
+
+  // An older sketch runs LumaSync v1 and never answers: the detour over WLED must not make it "new".
+  it("keeps a strip that ran on LumaSync v1 on it when it comes back from WLED", async () => {
+    const store = storeWith({
+      ...DEFAULT_SHELL_STATE,
+      ledStrips: [{ id: "strip-1", enabled: true, transport: { kind: "serial", portName: "COM6" }, hardware: {} }],
+    });
+
+    await persistWledSink(store.update, () => SINK);
+    await persistSerialPort(store.update, "COM6", undefined);
+
+    expect(store.current().ledStrips?.[0]).toMatchObject({
+      transport: { kind: "serial", portName: "COM6" },
+      hardware: { firmwareProfile: "lumasync-v1" },
+    });
+    expect(firmwareAssumed("COM6")).toBe(false);
   });
 
   it("hands the WLED sink builder the device saved before", async () => {

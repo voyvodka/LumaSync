@@ -107,9 +107,18 @@ describe("transports", () => {
       ],
     });
     expect(withWledTransport(current, SINK).ledStrips).toEqual([
-      strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT }),
+      strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT, hardware: { firmwareProfile: "lumasync-v1" } }),
       strip("c", { enabled: false }),
     ]);
+  });
+
+  it("names LumaSync v1 only for a strip that leaves a port with no profile", () => {
+    const wled = { kind: "wled", sink: SINK } as const;
+    const adalight = strip("a", { transport: { kind: "serial", portName: "COM3" }, hardware: { firmwareProfile: "adalight" } });
+    expect(withWledTransport(state({ ledStrips: [adalight] }), SINK).ledStrips?.[0]?.hardware).toEqual({ firmwareProfile: "adalight" });
+    for (const before of [strip("a"), strip("a", { transport: wled })]) {
+      expect(withWledTransport(state({ ledStrips: [before] }), SINK).ledStrips).toEqual([strip("a", { transport: wled })]);
+    }
   });
 });
 
