@@ -160,7 +160,10 @@ not read, so a press that changed nothing changed nothing on screen either:
   "Hue joins once it lets go" would be false.
 - A strip-only choice with no strip is refused as before, and the main window now says so (the
   output bucket of the start-failure notice). One that also named Hue runs there and raises
-  `usbLeftOut` instead, since "lighting didn't start" would be false.
+  `usbLeftOut` instead, since "lighting didn't start" would be false. Only a strip that was ever
+  added is missing (`strip_ever_added`): `usb` is a fresh install's default, and someone with Hue
+  alone was told on every start that a strip they never had is not connected. It leaves the session
+  without a word then, and a first Hue setup selects Hue alone (`useHueTargetAutoAdd`).
 
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
 The tray has no window to read a reply, and the main window never saw the popup's; a tray Ambilight

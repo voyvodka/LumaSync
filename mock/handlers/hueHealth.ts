@@ -31,8 +31,9 @@ function verdict(): HueBridgeVerdict | null {
 }
 
 function snapshot(): Omit<HueHealthSnapshot, "revision"> {
-  const { hue } = getWorld();
-  const configured = hue.appKey !== null && hue.selectedAreaId !== null;
+  const { hue, shellState } = getWorld();
+  const areaId = shellState?.lastHueAreaId ?? hue.selectedAreaId;
+  const configured = hue.appKey !== null && areaId !== null;
   const stream = hueHandlers[HUE_COMMANDS.GET_STREAM_STATUS]();
   const readiness = configured
     ? (hueHandlers[HUE_COMMANDS.CHECK_STREAM_READINESS]() as HueStreamReadinessResponse)
@@ -41,9 +42,9 @@ function snapshot(): Omit<HueHealthSnapshot, "revision"> {
     configured,
     bridge: { verdict: configured ? verdict() : null, probing: false, gaveUp: false },
     area:
-      configured && readiness && hue.selectedAreaId
+      configured && readiness && areaId
         ? {
-            areaId: hue.selectedAreaId,
+            areaId,
             status: readiness.status,
             readiness: readiness.readiness,
             checkedAtMs: Date.now(),

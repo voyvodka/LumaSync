@@ -336,6 +336,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       w.hue.bridges = [BRIDGE];
       w.hue.selectedBridgeId = BRIDGE.id;
       w.hue.linkButtonPressesRemaining = 3;
+      w.hue.areas = AREAS;
+      w.hue.channels = CHANNELS;
       return { ...w, scenario: "hue-link-button" };
     },
   },

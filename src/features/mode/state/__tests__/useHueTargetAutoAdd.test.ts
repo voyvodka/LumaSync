@@ -10,6 +10,7 @@ function mount(initial: Partial<HueTargetAutoAddInput> = {}) {
     ready: true,
     hueConfigured: false,
     selectedOutputTargets: ["usb"],
+    stripKnown: true,
     onSelectTargets,
     ...initial,
   };
@@ -26,6 +27,15 @@ describe("useHueTargetAutoAdd", () => {
     view.rerender({ ...input, hueConfigured: true });
 
     expect(onSelectTargets).toHaveBeenCalledExactlyOnceWith(["usb", "hue"]);
+  });
+
+  // `usb` is only a fresh install's default: kept, each start said a strip they never had is missing.
+  it("selects Hue alone for someone who never had a strip", () => {
+    const { view, input, onSelectTargets } = mount({ stripKnown: false });
+
+    view.rerender({ ...input, hueConfigured: true });
+
+    expect(onSelectTargets).toHaveBeenCalledExactlyOnceWith(["hue"]);
   });
 
   it("leaves a Hue that was set up at launch as the saved selection has it", () => {
