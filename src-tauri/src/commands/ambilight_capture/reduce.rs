@@ -215,25 +215,37 @@ impl Reducer {
             );
         }
 
+        Ok(self.filled((out_w, out_h), captured_at, |pixels_rgb| {
+            shrink_rgb(picture, stride, pixels_rgb);
+        }))
+    }
+
+    /// A small frame of `size` with what `fill` writes, in a block that is free again.
+    pub(super) fn filled(
+        &mut self,
+        size: (u32, u32),
+        captured_at: Instant,
+        fill: impl FnOnce(&mut Vec<[u8; 3]>),
+    ) -> Arc<CapturedFrame> {
         for block in &mut self.blocks {
             if let Some(frame) = Arc::get_mut(block) {
-                (frame.width, frame.height) = (out_w, out_h);
-                shrink_rgb(picture, stride, &mut frame.pixels_rgb);
+                (frame.width, frame.height) = size;
+                fill(&mut frame.pixels_rgb);
                 frame.held = false;
                 frame.restamp();
                 frame.captured_at = captured_at;
-                return Ok(Arc::clone(block));
+                return Arc::clone(block);
             }
         }
-        let mut pixels_rgb = Vec::with_capacity(out_w as usize * out_h as usize);
-        shrink_rgb(picture, stride, &mut pixels_rgb);
-        let mut frame = CapturedFrame::new(out_w, out_h, pixels_rgb);
+        let mut pixels_rgb = Vec::with_capacity(size.0 as usize * size.1 as usize);
+        fill(&mut pixels_rgb);
+        let mut frame = CapturedFrame::new(size.0, size.1, pixels_rgb);
         frame.captured_at = captured_at;
         let frame = Arc::new(frame);
         if self.blocks.len() < KEPT_BLOCKS {
             self.blocks.push(Arc::clone(&frame));
         }
-        Ok(frame)
+        frame
     }
 }
 

@@ -12,11 +12,14 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM,
+    DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_SAMPLE_DESC,
 };
 
 use super::super::reduce::{NativePicture, Reducer};
+use super::super::start_order::Settled;
 use super::super::{reasons, CapturedFrame};
+use super::tone::{tone, WIDE_PIXEL};
 
 /// The picture read back is the smallest halving of the screen whose longer edge has this many
 /// pixels.
@@ -25,15 +28,26 @@ const SMALLEST_LONG_EDGE: u32 = 480;
 /// And never more bytes than this, whatever the shape of the screen.
 const MOST_COPIED: usize = 2_000_000;
 
-fn bytes_of(width: u32, height: u32) -> usize {
-    width as usize * height as usize * 4
+/// The picture of a display in HDR: light as it is, 1.0 for 80 nits.
+pub(super) const WIDE: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
+
+fn pixel_bytes(format: DXGI_FORMAT) -> usize {
+    if format == WIDE {
+        WIDE_PIXEL
+    } else {
+        4
+    }
+}
+
+fn bytes_of(width: u32, height: u32, format: DXGI_FORMAT) -> usize {
+    width as usize * height as usize * pixel_bytes(format)
 }
 
 /// How often the screen is halved, 0 for one that is small as it is.
-fn level_for(width: u32, height: u32) -> u32 {
+fn level_for(width: u32, height: u32, format: DXGI_FORMAT) -> u32 {
     let mut level = 0;
     while (width.max(height) >> (level + 1)) >= SMALLEST_LONG_EDGE
-        || bytes_of(width >> level, height >> level) > MOST_COPIED
+        || bytes_of(width >> level, height >> level, format) > MOST_COPIED
     {
         level += 1;
     }
@@ -147,6 +161,11 @@ impl Kept {
 pub(super) struct Card {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
+    /// The light of an ordinary white in a `WIDE` picture.
+    pub(super) white: f32,
+    /// Told when this card cannot use such a picture. The processor would have to be handed 66 MB a
+    /// frame for it, so the next capture is in 8 bits instead.
+    settled: &'static Settled,
     /// `false` once it failed: the rest of the capture is made small by the processor.
     shrinks: bool,
     kept: Option<Kept>,
@@ -158,10 +177,16 @@ pub(super) struct Card {
 }
 
 impl Card {
-    pub(super) fn new(device: &ID3D11Device, context: &ID3D11DeviceContext) -> Self {
+    pub(super) fn new(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        settled: &'static Settled,
+    ) -> Self {
         Self {
             device: device.clone(),
             context: context.clone(),
+            white: 1.0,
+            settled,
             shrinks: true,
             kept: None,
             readback: Readback::default(),
@@ -183,6 +208,11 @@ impl Card {
         desc: &D3D11_TEXTURE2D_DESC,
         captured_at: Instant,
     ) -> std::result::Result<Arc<CapturedFrame>, &'static str> {
+        // Kept also where nothing is averaged: the slider for its white can ask for it again.
+        if desc.Format == WIDE {
+            self.keep(texture, desc)?;
+            return self.read_kept(captured_at);
+        }
         if self.makes_levels(desc)? {
             self.copy_to_kept(texture);
             return self.read_kept(captured_at);
@@ -203,16 +233,26 @@ impl Card {
         texture: &ID3D11Texture2D,
         desc: &D3D11_TEXTURE2D_DESC,
     ) -> std::result::Result<(), &'static str> {
+        self.make_room(desc)?;
+        self.copy_to_kept(texture);
+        Ok(())
+    }
+
+    /// The texture that frames like `desc` are kept in, tried where the card makes them small.
+    pub(super) fn make_room(
+        &mut self,
+        desc: &D3D11_TEXTURE2D_DESC,
+    ) -> std::result::Result<(), &'static str> {
         if !self.makes_levels(desc)? && !self.kept.as_ref().is_some_and(|kept| kept.fits(desc)) {
             self.kept = Some(Kept {
-                texture: texture_for(&self.device, desc, 1).map_err(|_| self.failure())?,
+                texture: texture_for(&self.device, desc, 1)
+                    .map_err(|_| self.failure(desc.Format))?,
                 width: desc.Width,
                 height: desc.Height,
                 format: read_as_light(desc.Format),
                 levels: None,
             });
         }
-        self.copy_to_kept(texture);
         Ok(())
     }
 
@@ -232,7 +272,7 @@ impl Card {
                     self.kept = Some(kept);
                     return frame;
                 }
-                Err(_) => self.fall_back("the small picture could not be read")?,
+                Err(_) => self.fall_back("the small picture could not be read", kept.format)?,
             }
         }
         let frame = self.reduced(&kept.whole(), self.fault.without_the_shrink(), captured_at);
@@ -254,22 +294,38 @@ impl Card {
             context,
             readback,
             reducer,
+            white,
             ..
         } = self;
+        let (width, height) = (source.width, source.height);
         readback
-            .read(device, context, source, fault, |picture| {
-                reducer.reduce(picture, captured_at)
+            .read(device, context, source, fault, |rows| {
+                if source.format == WIDE {
+                    return Ok(reducer.filled((width, height), captured_at, |pixels| {
+                        tone(rows, width, height, *white, pixels);
+                    }));
+                }
+                let picture = NativePicture {
+                    bytes: rows.bytes,
+                    width,
+                    height,
+                    pitch: rows.pitch,
+                    blue_first: false,
+                };
+                reducer.reduce(&picture, captured_at)
             })
-            .map_err(|_| self.failure())
+            .map_err(|_| self.failure(source.format))
     }
 
     /// Why a call failed that every card answers.
-    fn failure(&self) -> &'static str {
+    fn failure(&self, format: DXGI_FORMAT) -> &'static str {
         if self.is_lost() {
-            reasons::DEVICE_LOST
-        } else {
-            "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"
+            return reasons::DEVICE_LOST;
         }
+        if format == WIDE {
+            self.settled.refuse_wide();
+        }
+        "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"
     }
 
     /// Whether the device is gone, after a driver update or a reset: every call fails then.
@@ -298,8 +354,9 @@ impl Card {
         &mut self,
         desc: &D3D11_TEXTURE2D_DESC,
     ) -> std::result::Result<bool, &'static str> {
-        let read = level_for(desc.Width, desc.Height);
-        if !self.shrinks || read == 0 || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM {
+        let read = level_for(desc.Width, desc.Height, desc.Format);
+        let averages = [DXGI_FORMAT_R8G8B8A8_UNORM, WIDE].contains(&desc.Format);
+        if !self.shrinks || read == 0 || !averages {
             return Ok(false);
         }
         if self.kept.as_ref().is_some_and(|kept| kept.fits(desc)) {
@@ -318,16 +375,28 @@ impl Card {
                 self.kept = Some(kept);
                 return Ok(true);
             }
-            Ok(None) => self.fall_back("it does not average in light")?,
-            Err(error) => self.fall_back(&error.to_string())?,
+            Ok(None) => self.fall_back("it does not average in light", desc.Format)?,
+            Err(error) => self.fall_back(&error.to_string(), desc.Format)?,
         }
         Ok(false)
     }
 
-    /// Fails where the device is gone, which says nothing about what its card can do.
-    fn fall_back(&mut self, why: &str) -> std::result::Result<(), &'static str> {
+    /// Fails where the device is gone, which says nothing about what its card can do, and for a
+    /// `WIDE` picture, which only the card makes small.
+    fn fall_back(
+        &mut self,
+        why: &str,
+        format: DXGI_FORMAT,
+    ) -> std::result::Result<(), &'static str> {
         if self.is_lost() {
             return Err(reasons::DEVICE_LOST);
+        }
+        if format == WIDE {
+            log::warn!(
+                "[ambilight-capture/windows] the graphics card cannot make an HDR picture small \
+                 ({why}); captures are in 8 bits from here on"
+            );
+            return Err(self.failure(format));
         }
         self.shrinks = false;
         #[cfg(test)]
@@ -374,8 +443,21 @@ impl Card {
     /// the light of white is code 188, half its code 128, and nothing at all leaves what was there.
     fn averages_light(&self, kept: &Kept, levels: &Levels) -> Result<bool> {
         let edge = (4 << levels.read).min(kept.width).min(kept.height);
-        let board: Vec<[u8; 4]> = (0..edge * edge)
-            .map(|at| [((at / edge + at % edge) % 2) as u8 * 255, 255, 0, 255])
+        let is_wide = kept.format == WIDE;
+        // Red is the board, green and blue are flat. In HDR all three are out of an 8-bit picture's
+        // range: 4.0 and nothing, 4.0, and -0.5.
+        let board: Vec<u8> = (0..edge * edge)
+            .flat_map(|at| {
+                let lit = (at / edge + at % edge) % 2 == 1;
+                if is_wide {
+                    [if lit { 0x4400_u16 } else { 0 }, 0x4400, 0xb800, 0x3c00]
+                        .map(u16::to_le_bytes)
+                        .as_flattened()
+                        .to_vec()
+                } else {
+                    vec![u8::from(lit) * 255, 255, 0, 255]
+                }
+            })
             .collect();
         let corner = D3D11_BOX {
             left: 0,
@@ -393,7 +475,7 @@ impl Card {
                 0,
                 Some(&corner),
                 board.as_ptr().cast(),
-                edge * 4,
+                edge * pixel_bytes(kept.format) as u32,
                 0,
             );
             if !self.fault.hits(Call::Average) {
@@ -412,17 +494,31 @@ impl Card {
             &self.context,
             &small,
             Fault::default(),
-            |picture| {
+            |rows| {
                 (0..cells as usize).all(|row| {
-                    picture.bytes[row * picture.pitch..][..cells as usize * 4]
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .all(|[r, g, b, _]| (180..=195).contains(r) && *g >= 253 && *b <= 2)
+                    let row = &rows.bytes[row * rows.pitch..]
+                        [..cells as usize * pixel_bytes(kept.format)];
+                    if is_wide {
+                        row.as_chunks::<WIDE_PIXEL>().0.iter().all(is_half_of_four)
+                    } else {
+                        row.as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|[r, g, b, _]| (180..=195).contains(r) && *g >= 253 && *b <= 2)
+                    }
                 })
             },
         )
     }
+}
+
+/// Whether a small pixel of the board in HDR is 2.0, 4.0 and -0.5, each within a few of its 1024
+/// steps.
+fn is_half_of_four(pixel: &[u8; WIDE_PIXEL]) -> bool {
+    [0x4000_u16, 0x4400, 0xb800]
+        .into_iter()
+        .zip(pixel.as_chunks::<2>().0)
+        .all(|(expected, bytes)| u16::from_le_bytes(*bytes).abs_diff(expected) <= 32)
 }
 
 /// A texture on the card with `levels` halvings, the first among them.
@@ -479,15 +575,21 @@ pub(super) struct Readback {
     pub(super) reads: usize,
 }
 
+/// A picture in memory, each row `pitch` bytes after the one before.
+pub(super) struct Rows<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) pitch: usize,
+}
+
 impl Readback {
-    /// `source`, of a four-byte format, as `read` finds it in memory.
+    /// `source` as `read` finds it in memory.
     fn read<T>(
         &mut self,
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         source: &Source,
         fault: Fault,
-        read: impl FnOnce(&NativePicture) -> T,
+        read: impl FnOnce(&Rows) -> T,
     ) -> Result<T> {
         fault.pass(Call::MakeStaging)?;
         let staging = match self.staging.take_if(|kept| matches(kept, source)) {
@@ -502,7 +604,7 @@ impl Readback {
         };
         #[cfg(test)]
         {
-            self.copied += bytes_of(source.width, source.height);
+            self.copied += bytes_of(source.width, source.height, source.format);
             self.reads += 1;
         }
         let part = D3D11_BOX {
@@ -530,7 +632,7 @@ impl Readback {
         fault.pass(Call::Map)?;
         let answer = {
             let mapped = Mapped::new(context, &staging)?;
-            read(&mapped.picture(source))
+            read(&mapped.rows(source))
         };
         self.staging = Some(staging);
         Ok(answer)
@@ -584,18 +686,15 @@ impl<'a> Mapped<'a> {
         })
     }
 
-    fn picture(&self, source: &Source) -> NativePicture<'_> {
+    fn rows(&self, source: &Source) -> Rows<'_> {
         let pitch = self.memory.RowPitch as usize;
         let rows = (source.height as usize).saturating_sub(1);
         // The last row is only promised as far as its pixels go.
-        let len = pitch * rows + source.width as usize * 4;
-        NativePicture {
+        let len = pitch * rows + source.width as usize * pixel_bytes(source.format);
+        Rows {
             // SAFETY: `Map` maps every row of the texture until `Unmap`, which waits for `self`.
             bytes: unsafe { std::slice::from_raw_parts(self.memory.pData.cast(), len) },
-            width: source.width,
-            height: source.height,
             pitch,
-            blue_first: false,
         }
     }
 }

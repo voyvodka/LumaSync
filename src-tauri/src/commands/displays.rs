@@ -25,7 +25,7 @@ mod list_linux;
 #[cfg(target_os = "macos")]
 mod list_macos;
 #[cfg(target_os = "windows")]
-mod list_windows;
+pub(crate) mod list_windows;
 mod listing;
 mod moved_id;
 pub(crate) mod watch;

@@ -11,12 +11,13 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows_sys::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
-    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER,
     DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO,
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY, QDC_ONLY_ACTIVE_PATHS,
+    DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_DEVICE_NAME, DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY, QDC_ONLY_ACTIVE_PATHS,
 };
 use windows_sys::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, INVALID_HANDLE_VALUE, LPARAM, RECT,
@@ -108,21 +109,13 @@ fn active_targets() -> Result<Vec<Target>, u32> {
     Ok(paths
         .iter()
         .filter_map(|path| {
-            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
-            source.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-            source.header.size = size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
-            source.header.adapterId = path.sourceInfo.adapterId;
-            source.header.id = path.sourceInfo.id;
-            // SAFETY: the header names the struct it opens and its size.
-            if unsafe { DisplayConfigGetDeviceInfo(&raw mut source.header) } != 0 {
-                return None;
-            }
+            let gdi_name = gdi_name_of(path)?;
             let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
             target.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
             target.header.size = size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
             target.header.adapterId = path.targetInfo.adapterId;
             target.header.id = path.targetInfo.id;
-            // SAFETY: as above.
+            // SAFETY: the header names the struct it opens and its size.
             let named = unsafe { DisplayConfigGetDeviceInfo(&raw mut target.header) } == 0;
             let device_path = text_of(&target.monitorDevicePath);
             let edid = (named && !device_path.is_empty())
@@ -131,7 +124,7 @@ fn active_targets() -> Result<Vec<Target>, u32> {
                 .and_then(|bytes| Edid::parse(&bytes));
             let friendly = text_of(&target.monitorFriendlyDeviceName);
             Some(Target {
-                gdi_name: text_of(&source.viewGdiDeviceName),
+                gdi_name,
                 name: Some(friendly.trim().to_string())
                     .filter(|name| !name.is_empty())
                     .or_else(|| edid.as_ref().and_then(|edid| edid.name.clone())),
@@ -144,6 +137,51 @@ fn active_targets() -> Result<Vec<Target>, u32> {
             })
         })
         .collect())
+}
+
+fn gdi_name_of(path: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
+    let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+    source.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    source.header.size = size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+    source.header.adapterId = path.sourceInfo.adapterId;
+    source.header.id = path.sourceInfo.id;
+    // SAFETY: the header names the struct it opens and its size.
+    let asked = unsafe { DisplayConfigGetDeviceInfo(&raw mut source.header) };
+    (asked == 0).then(|| text_of(&source.viewGdiDeviceName))
+}
+
+/// How brightly Windows shows ordinary white on one display in HDR: the slider "SDR content
+/// brightness". Found once, then asked in some microseconds.
+pub(crate) struct WhiteLevel(DISPLAYCONFIG_DEVICE_INFO_HEADER);
+
+impl WhiteLevel {
+    /// `None` in a remote session, and for a display that has just gone.
+    pub(crate) fn of(monitor: isize) -> Option<Self> {
+        let (name, _) = monitor_handles()
+            .into_iter()
+            .find(|&(_, handle)| handle == monitor)?;
+        let path = active_paths()
+            .ok()?
+            .into_iter()
+            .find(|path| gdi_name_of(path).as_ref() == Some(&name))?;
+        Some(Self(DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+            size: size_of::<DISPLAYCONFIG_SDR_WHITE_LEVEL>() as u32,
+            adapterId: path.targetInfo.adapterId,
+            id: path.targetInfo.id,
+        }))
+    }
+
+    /// In units of 80 nits, which is how Windows composes a desktop in HDR.
+    pub(crate) fn read(&self) -> Option<f32> {
+        let mut level = DISPLAYCONFIG_SDR_WHITE_LEVEL {
+            header: self.0,
+            SDRWhiteLevel: 0,
+        };
+        // SAFETY: the header names the struct it opens and its size.
+        let asked = unsafe { DisplayConfigGetDeviceInfo(&raw mut level.header) };
+        (asked == 0 && level.SDRWhiteLevel > 0).then_some(level.SDRWhiteLevel as f32 / 1000.0)
+    }
 }
 
 fn active_paths() -> Result<Vec<DISPLAYCONFIG_PATH_INFO>, u32> {
@@ -269,6 +307,17 @@ mod tests {
         );
         assert_eq!(key_of("something else"), Some("something else"));
         assert_eq!(key_of(""), None);
+    }
+
+    /// Asked of this machine, in HDR or not: 80 nits is the slider's lower end.
+    #[test]
+    fn the_white_of_a_display_is_no_darker_than_windows_lets_it_be() {
+        for (name, handle) in monitor_handles() {
+            if let Some(white) = WhiteLevel::of(handle).and_then(|level| level.read()) {
+                assert!((1.0..=125.0).contains(&white), "{name}: {white}");
+            }
+        }
+        assert!(WhiteLevel::of(1).is_none(), "a handle that names nothing");
     }
 
     /// Asked of the machine the test runs on, whatever it has: a CI runner's display may have no

@@ -12,6 +12,8 @@ pub(super) struct StartSettings {
     pub paced: bool,
     /// Without the pointer in the picture, where it lights the edge it is parked at.
     pub pointerless: bool,
+    /// In floating point, which keeps what is brighter than white: for a display in HDR.
+    pub wide: bool,
 }
 
 impl StartSettings {
@@ -23,6 +25,30 @@ impl StartSettings {
             borderless: self.borderless && left.borderless,
             paced: self.paced && left.paced,
             pointerless: self.pointerless && left.pointerless,
+            wide: self.wide && left.wide,
+        }
+    }
+
+    /// Without what `refusal` names.
+    fn without(self, refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Borderless => Self {
+                borderless: false,
+                ..self
+            },
+            Refusal::Pacing => Self {
+                paced: false,
+                ..self
+            },
+            Refusal::Pointer => Self {
+                pointerless: false,
+                ..self
+            },
+            Refusal::Wide => Self {
+                wide: false,
+                ..self
+            },
+            Refusal::Unnamed | Refusal::Final => self,
         }
     }
 }
@@ -36,33 +62,40 @@ pub(super) enum Refusal {
     Pacing,
     /// This Windows cannot leave the pointer out.
     Pointer,
+    /// This graphics card cannot make a floating-point picture small.
+    Wide,
     /// Windows refused something and did not say what.
     Unnamed,
     /// No other settings would help: a refused display, a lost graphics device.
     Final,
 }
 
-/// Tried in this order, each without what is known to be refused.
+/// Tried in this order, each without what is known to be refused. In 8 bits: floating point is asked
+/// for once, ahead of them.
 const IN_ORDER: [StartSettings; 5] = [
     StartSettings {
         borderless: true,
         paced: true,
         pointerless: true,
+        wide: false,
     },
     StartSettings {
         borderless: false,
         paced: true,
         pointerless: true,
+        wide: false,
     },
     StartSettings {
         borderless: true,
         paced: false,
         pointerless: true,
+        wide: false,
     },
     StartSettings {
         borderless: false,
         paced: false,
         pointerless: true,
+        wide: false,
     },
     // Last and once, as every Windows takes it: a start that nothing can save leaves its graphics
     // memory behind at every try, and no Windows is known to refuse the pointer's setting.
@@ -70,6 +103,7 @@ const IN_ORDER: [StartSettings; 5] = [
         borderless: false,
         paced: false,
         pointerless: false,
+        wide: false,
     },
 ];
 
@@ -83,12 +117,15 @@ struct Known {
     settled: Option<StartSettings>,
     /// The last start was refused with all of them, so the settings are not what is wrong.
     none_worked: bool,
+    /// Floating point was refused, or brought no picture that could be used.
+    wide_refused: bool,
 }
 
 impl Known {
     const NOTHING: Self = Self {
         settled: None,
         none_worked: false,
+        wide_refused: false,
     };
 }
 
@@ -106,6 +143,16 @@ impl Settled {
     /// The next start asks for everything again.
     pub(super) fn forget(&self) {
         *self.lock() = Known::NOTHING;
+    }
+
+    /// The starts from here on are in 8 bits.
+    pub(super) fn refuse_wide(&self) {
+        self.lock().wide_refused = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn refuses_wide(&self) -> bool {
+        self.lock().wide_refused
     }
 
     fn within(&self, supported: StartSettings) -> StartSettings {
@@ -135,7 +182,10 @@ pub(super) fn left_out(supported: bool, used: bool) -> Option<LeftOut> {
 /// Starts with the best settings Windows accepts. A refusal is remembered only
 /// once other settings have worked: a start that fails altogether says nothing
 /// about its settings. After one of those an `unattended` start asks for the best
-/// settings alone.
+/// settings alone, in 8 bits.
+///
+/// Floating point is asked for with the best settings only. If Windows refuses that without a name,
+/// it is what is given up first, so a display in HDR costs one start more than another at most.
 pub(super) fn start_in_order<T, E>(
     settled: &Settled,
     supported: StartSettings,
@@ -145,6 +195,29 @@ pub(super) fn start_in_order<T, E>(
 ) -> Result<(T, StartSettings), E> {
     let mut left = settled.within(supported);
     let once = unattended && settled.lock().none_worked;
+    let mut wide_refused = false;
+    if supported.wide && !once && !settled.lock().wide_refused {
+        let mut wide = StartSettings { wide: true, ..left };
+        while wide.wide {
+            let error = match start(wide) {
+                Ok(started) => {
+                    settled.lock().none_worked = false;
+                    return Ok((started, wide));
+                }
+                Err(error) => error,
+            };
+            let next = match refusal(&error) {
+                Refusal::Final => return Err(error),
+                named => wide.without(named),
+            };
+            wide_refused = next == wide || !next.wide;
+            wide = StartSettings {
+                wide: !wide_refused,
+                ..next
+            };
+        }
+        left = wide;
+    }
     let mut tried: Vec<StartSettings> = Vec::new();
     let mut refused_unnamed = false;
     let mut last_error = None;
@@ -164,6 +237,7 @@ pub(super) fn start_in_order<T, E>(
             Ok(started) => {
                 let mut known = settled.lock();
                 known.none_worked = false;
+                known.wide_refused |= wide_refused;
                 if refused_unnamed {
                     known.settled = Some(settings);
                 }
@@ -172,15 +246,13 @@ pub(super) fn start_in_order<T, E>(
             Err(error) => error,
         };
         match refusal(&error) {
-            Refusal::Borderless => left.borderless = false,
-            Refusal::Pacing => left.paced = false,
-            Refusal::Pointer => left.pointerless = false,
             Refusal::Unnamed if once => return Err(error),
             Refusal::Unnamed => {
                 refused_unnamed = true;
                 lines.next();
             }
             Refusal::Final => return Err(error),
+            named => left = left.without(named),
         }
         last_error = Some(error);
     }
@@ -231,7 +303,7 @@ mod tests {
     const PLAIN: StartSettings = StartSettings {
         borderless: false,
         paced: false,
-        pointerless: true,
+        ..ALL
     };
     const BARE: StartSettings = StartSettings {
         pointerless: false,
@@ -241,6 +313,7 @@ mod tests {
         pointerless: false,
         ..ALL
     };
+    const WIDE: StartSettings = StartSettings { wide: true, ..ALL };
 
     /// A Windows that accepts some settings and answers the rest with `refuses`.
     struct Script {
@@ -391,6 +464,123 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_display_in_hdr_is_asked_for_in_floating_point_once_and_then_as_any_other() {
+        type Row = (
+            &'static str,
+            StartSettings,
+            fn(StartSettings) -> Option<Refusal>,
+            Outcome,
+            &'static [StartSettings],
+            // Tried by the next start.
+            &'static [StartSettings],
+        );
+        const PLAIN_WIDE: StartSettings = StartSettings {
+            wide: true,
+            ..PLAIN
+        };
+        const FRAMED_WIDE: StartSettings = StartSettings {
+            wide: true,
+            ..FRAMED
+        };
+        let rows: [Row; 8] = [
+            (
+                "nothing refused",
+                WIDE,
+                |_| None,
+                Ok(WIDE),
+                &[WIDE],
+                &[WIDE],
+            ),
+            (
+                "Windows 10 lacks the other settings and not this one",
+                PLAIN_WIDE,
+                |_| None,
+                Ok(PLAIN_WIDE),
+                &[PLAIN_WIDE],
+                &[PLAIN_WIDE],
+            ),
+            (
+                "the card cannot make it small",
+                WIDE,
+                |s| s.wide.then_some(Refusal::Wide),
+                Ok(ALL),
+                &[WIDE, ALL],
+                &[ALL],
+            ),
+            (
+                "refused without a name",
+                WIDE,
+                |s| s.wide.then_some(Refusal::Unnamed),
+                Ok(ALL),
+                &[WIDE, ALL],
+                &[ALL],
+            ),
+            (
+                "another setting refused by its name costs that one alone",
+                WIDE,
+                |s| s.borderless.then_some(Refusal::Borderless),
+                Ok(FRAMED_WIDE),
+                &[WIDE, FRAMED_WIDE],
+                &[WIDE, FRAMED_WIDE],
+            ),
+            (
+                "another setting refused without its name",
+                WIDE,
+                |s| s.borderless.then_some(Refusal::Unnamed),
+                Ok(FRAMED),
+                &[WIDE, ALL, FRAMED],
+                &[FRAMED],
+            ),
+            (
+                "every start refused says nothing about it",
+                WIDE,
+                |_| Some(Refusal::Unnamed),
+                Err(Refusal::Unnamed),
+                &[WIDE, ALL, FRAMED, UNPACED, PLAIN, BARE],
+                &[WIDE, ALL, FRAMED, UNPACED, PLAIN, BARE],
+            ),
+            (
+                "a refused display is asked for once",
+                WIDE,
+                |_| Some(Refusal::Final),
+                Err(Refusal::Final),
+                &[WIDE],
+                &[WIDE],
+            ),
+        ];
+        for (name, supported, refuses, outcome, tried, tried_next) in rows {
+            let script = Script { supported, refuses };
+            let settled = Settled::new();
+            assert_eq!(
+                script.run_after(&settled),
+                (outcome, tried.to_vec()),
+                "{name}"
+            );
+            assert_eq!(
+                script.run_after(&settled),
+                (outcome, tried_next.to_vec()),
+                "{name}, the next start"
+            );
+            settled.forget();
+            assert_eq!(script.run_after(&settled).1, tried, "{name}, forgotten");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_could_not_be_used_leaves_the_next_starts_in_8_bits() {
+        let healthy = Script {
+            supported: WIDE,
+            refuses: |_| None,
+        };
+        let settled = Settled::new();
+        settled.refuse_wide();
+        assert!(settled.refuses_wide());
+        assert_eq!(healthy.run_after(&settled), (Ok(ALL), vec![ALL]));
+        settled.forget();
+        assert_eq!(healthy.run_after(&settled), (Ok(WIDE), vec![WIDE]));
+    }
+
     /// The graphics device is lost during one start and back for the next: the
     /// failure is reported as it is, and the frame is not left on the screen.
     #[test]
@@ -514,6 +704,12 @@ mod tests {
 
         settled.forget();
         assert_eq!(refusing.run_for(&settled, true), refused(&every));
+
+        let in_hdr = Script {
+            supported: WIDE,
+            ..refusing
+        };
+        assert_eq!(in_hdr.run_for(&settled, true), refused(&[ALL]));
     }
 
     #[test]

@@ -38,7 +38,7 @@ const DDP_HEADER_BYTES: usize = 10;
 const DARK: u8 = 10;
 const LIGHT: u8 = 230;
 /// What tells one from the other on any output. Low, because the correction's gamma takes most of a
-/// half-bright white, which is what a display in HDR mode is captured as.
+/// half-bright white, which one display's white was captured as.
 const LIT_BYTE: u8 = 30;
 
 /// When the picture turned, and to what.

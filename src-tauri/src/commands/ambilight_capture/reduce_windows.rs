@@ -1,5 +1,6 @@
 //! The frames Windows hands over, made small and published.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,15 +9,18 @@ use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
 };
+use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 use windows_capture::frame::Frame;
 
 use super::slot::SessionWriter;
+use super::start_order::Settled;
 use super::AmbilightCaptureError;
-use card::Card;
+use card::{Card, WIDE};
 
 mod card;
 #[cfg(test)]
 mod tests;
+mod tone;
 
 /// How long after its turn a frame on the card waits for a newer one: longer than a screen of 60 Hz
 /// takes to bring it, so that this only ever reads the last frame before the picture stopped.
@@ -31,20 +35,26 @@ const LAST_FRAME_WAIT: Duration = Duration::from_millis(20);
 pub(super) struct FrameReducer {
     /// The gap asked for between two frames.
     interval: Duration,
+    /// Frames come in floating point, from a display in HDR.
+    is_wide: bool,
     shared: Arc<Shared>,
     last_frame_reader: Option<thread::JoinHandle<()>>,
 }
 
 struct Shared {
     frames: SessionWriter,
+    settled: &'static Settled,
+    /// A frame in floating point came and was read.
+    showed_wide: AtomicBool,
     state: Mutex<State>,
     /// Rung for a reader that is idle: a frame waits on the card, or the capture is over.
     bell: Condvar,
 }
 
-#[derive(Default)]
 struct State {
     card: Option<Card>,
+    /// The light of an ordinary white, in the unit of a frame in floating point.
+    white: f32,
     /// When the frame read last was taken.
     last_read: Option<Instant>,
     /// When the frame that waits on the card was taken.
@@ -53,9 +63,39 @@ struct State {
     is_over: bool,
 }
 
+/// What a capture's owner may ask of its reducer, which lives on the capture's thread.
+pub(super) struct ReducerHandle(Arc<Shared>);
+
+impl ReducerHandle {
+    /// For a capture in floating point: the user moved the slider for the brightness of ordinary
+    /// content. The last frame is read once more, since a still screen may bring no other.
+    pub(super) fn set_white(&self, white: f32) {
+        let mut state = self.0.lock();
+        state.white = white;
+        let Some(card) = state.card.as_mut() else {
+            return;
+        };
+        card.white = white;
+        if state.last_read.is_some() && state.waiting.is_none() {
+            state.waiting = Some(Instant::now());
+            self.0.bell.notify_all();
+        }
+    }
+
+    pub(super) fn showed_wide(&self) -> bool {
+        self.0.showed_wide.load(Ordering::Relaxed)
+    }
+}
+
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn card_on(&self, device: &ID3D11Device, context: &ID3D11DeviceContext, white: f32) -> Card {
+        let mut card = Card::new(device, context, self.settled);
+        card.white = white;
+        card
     }
 
     /// Until the capture is over: reads the frame left on the card, `wait` after the one before it.
@@ -90,16 +130,68 @@ impl Shared {
 }
 
 impl FrameReducer {
-    pub(super) fn new(frames: SessionWriter, interval: Duration) -> Self {
+    /// `white` for frames in floating point: the light of an ordinary white in them. A card that
+    /// cannot use those is told to `settled`.
+    pub(super) fn new(
+        frames: SessionWriter,
+        interval: Duration,
+        white: Option<f32>,
+        settled: &'static Settled,
+    ) -> Self {
         Self {
             interval,
+            is_wide: white.is_some(),
             shared: Arc::new(Shared {
                 frames,
-                state: Mutex::default(),
+                settled,
+                showed_wide: AtomicBool::new(false),
+                state: Mutex::new(State {
+                    card: None,
+                    white: white.unwrap_or(1.0),
+                    last_read: None,
+                    waiting: None,
+                    reader_is_idle: false,
+                    is_over: false,
+                }),
                 bell: Condvar::new(),
             }),
             last_frame_reader: None,
         }
+    }
+
+    pub(super) fn handle(&self) -> ReducerHandle {
+        ReducerHandle(Arc::clone(&self.shared))
+    }
+
+    /// Before the first frame of a capture in floating point, of a display of `size`: whether this
+    /// card can use such frames. Fails the start where it cannot, while another can still be made.
+    pub(super) fn prepare(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        size: (u32, u32),
+    ) -> Result<(), &'static str> {
+        if !self.is_wide {
+            return Ok(());
+        }
+        let shared = Arc::clone(&self.shared);
+        let mut state = shared.lock();
+        let state = &mut *state;
+        state
+            .card
+            .insert(shared.card_on(device, context, state.white))
+            .make_room(&D3D11_TEXTURE2D_DESC {
+                Width: size.0,
+                Height: size.1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: WIDE,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                ..Default::default()
+            })
     }
 
     pub(super) fn take(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
@@ -128,7 +220,13 @@ impl FrameReducer {
             .last_read
             .is_some_and(|at| taken < at + self.interval - self.interval / 8);
         let state = &mut *state;
-        let card = state.card.get_or_insert_with(|| Card::new(device, context));
+        let card = state
+            .card
+            .get_or_insert_with(|| shared.card_on(device, context, state.white));
+        if self.is_wide {
+            // For the slider, which can ask for the last frame at any time.
+            self.reads_last_frames(card);
+        }
         if is_early && self.reads_last_frames(card) && card.keep(texture, desc).is_ok() {
             state.waiting = Some(taken);
             if state.reader_is_idle {
@@ -139,6 +237,9 @@ impl FrameReducer {
         state.waiting = None;
         state.last_read = Some(taken);
         shared.frames.publish(card.read(texture, desc, taken)?);
+        if self.is_wide {
+            shared.showed_wide.store(true, Ordering::Relaxed);
+        }
         Ok(())
     }
 

@@ -4,7 +4,8 @@
 //! - `target` — which display a capture is told to open
 //! - `supervised` — the capture a worker holds, above the platform's
 //! - `open_windows`, `open_macos`, `open_linux` — the capture itself;
-//!   `start_order` holds the settings a Windows one starts with
+//!   `start_order` holds the settings a Windows one starts with,
+//!   `hdr_windows` what its display is in
 //! - `reduce`, `reduce_windows`, `grab_linux` — a native frame made small
 //! - `slot` — where a callback leaves its newest frame
 //! - `borders`, `picture_black` — what a picture shows
@@ -16,6 +17,8 @@ use std::time::{Duration, Instant};
 pub(crate) mod borders;
 #[cfg(target_os = "linux")]
 mod grab_linux;
+#[cfg(target_os = "windows")]
+mod hdr_windows;
 #[cfg(target_os = "linux")]
 mod open_linux;
 #[cfg(target_os = "macos")]

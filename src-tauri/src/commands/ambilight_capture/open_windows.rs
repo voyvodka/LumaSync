@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows_capture::capture::{
@@ -20,7 +20,8 @@ use windows_capture::settings::{
 };
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
 
-use super::reduce_windows::FrameReducer;
+use super::hdr_windows::{Change, HdrWatch};
+use super::reduce_windows::{FrameReducer, ReducerHandle};
 use super::slot::SessionWriter;
 use super::start_order::{
     is_device_loss, left_out, start_in_order, LeftOut, Refusal, StartSettings, SETTLED,
@@ -90,14 +91,19 @@ fn start_session(
     frames: &SessionWriter,
 ) -> Result<WindowsCaptureSession, AmbilightCaptureError> {
     let monitor = monitor_of(&order.target)?;
+    let hdr = HdrWatch::of(monitor.as_raw_hmonitor() as isize);
+    let size = size_of_display(monitor);
     // The rate the output plan asks for (20 or 30 Hz), same as macOS.
     //
     // `Default` leaves the WGC interval alone, which means `on_frame_arrived`
     // fires at the compositor's rate — 60, 144, 240 Hz. Where the setting is
     // missing, `FrameReducer` copies one frame in each gap by itself, but every
     // call still wakes this thread.
-    let device = Arc::new(OnceLock::new());
     let start = |settings: StartSettings| {
+        let white = hdr.white().filter(|_| settings.wide);
+        let reducer = FrameReducer::new(frames.clone(), order.interval, white, &SETTLED);
+        let handle = reducer.handle();
+        let device = Arc::new(OnceLock::new());
         let refused = Arc::new(AtomicI32::new(0));
         let item = AskedMonitor {
             monitor,
@@ -122,9 +128,19 @@ fn start_session(
                 MinimumUpdateIntervalSettings::Default
             },
             DirtyRegionSettings::Default,
-            ColorFormat::Rgba8,
-            (frames.clone(), order.interval, Arc::clone(&device)),
+            if settings.wide {
+                ColorFormat::Rgba16F
+            } else {
+                ColorFormat::Rgba8
+            },
+            HandlerParts {
+                frames: frames.clone(),
+                reducer,
+                size,
+                device: Arc::clone(&device),
+            },
         ))
+        .map(|control| (control, handle, device))
         .map_err(|error| StartError::new(error, refused.load(Ordering::SeqCst)))
         .inspect_err(|StartError { error, system }| {
             log::warn!(
@@ -139,8 +155,9 @@ fn start_session(
         borderless: GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false),
         paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
         pointerless: GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false),
+        wide: hdr.white().is_some() && size.is_some(),
     };
-    let (capture_control, settings) = start_in_order(
+    let ((capture_control, reducer, device), settings) = start_in_order(
         &SETTLED,
         supported,
         order.started_by == StartedBy::Unattended,
@@ -171,12 +188,40 @@ fn start_session(
     if let Some(left_out) = left_out(supported.pointerless, settings.pointerless) {
         log::info!("[ambilight-capture/windows] the pointer stays in the picture: {left_out:?}");
     }
+    if let Some(white) = hdr.white() {
+        log::info!(
+            "[ambilight-capture/windows] the display is in HDR, its white at {:.0} nits; captured in {}",
+            white * 80.0,
+            if settings.wide {
+                "floating point"
+            } else {
+                "8 bits, so the lights are off in brightness and colour"
+            }
+        );
+    }
 
     Ok(WindowsCaptureSession {
         capture_control: Some(capture_control),
         monitor,
         device,
+        hdr,
+        reducer,
+        is_wide: settings.wide,
+        opened: Instant::now(),
     })
+}
+
+fn size_of_display(monitor: Monitor) -> Option<(u32, u32)> {
+    // SAFETY: fills the struct it is given; a handle that names no display any more fails it.
+    let area = unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        (GetMonitorInfoW(monitor.as_raw_hmonitor(), &mut info) != 0).then_some(info.rcMonitor)
+    }?;
+    Some((
+        area.right.abs_diff(area.left),
+        area.bottom.abs_diff(area.top),
+    ))
 }
 
 /// The display a start asks for. Keeps Windows' own answer when it hands none out:
@@ -231,8 +276,13 @@ impl StartError {
     }
 
     fn refusal(&self) -> Refusal {
-        let GraphicsCaptureApiError::GraphicsCaptureApiError(session) = &self.error else {
-            return Refusal::Final;
+        let session = match &self.error {
+            GraphicsCaptureApiError::GraphicsCaptureApiError(session) => session,
+            // `FrameReducer::prepare`, the one thing the handler can fail at.
+            GraphicsCaptureApiError::NewHandlerError(code) if *code != reasons::DEVICE_LOST => {
+                return Refusal::Wide;
+            }
+            _ => return Refusal::Final,
         };
         match session {
             CaptureApiError::BorderConfigUnsupported => Refusal::Borderless,
@@ -292,13 +342,27 @@ struct WindowsCaptureSession {
     capture_control: Option<CaptureControl<WindowsLiveCaptureHandler, &'static str>>,
     monitor: Monitor,
     device: CaptureDevice,
+    hdr: HdrWatch,
+    reducer: ReducerHandle,
+    is_wide: bool,
+    opened: Instant,
 }
+
+/// How long a start waits for its first frame. One in floating point that brought none by then is not
+/// asked for again: a display in HDR would stay dark where 8 bits still light it.
+const SILENT_AFTER: Duration = Duration::from_secs(1);
 
 /// The graphics device of a capture, which it hands to its handler alone.
 type CaptureDevice = Arc<OnceLock<ID3D11Device>>;
 
 impl Drop for WindowsCaptureSession {
     fn drop(&mut self) {
+        if self.is_wide && !self.reducer.showed_wide() && self.opened.elapsed() >= SILENT_AFTER {
+            log::warn!(
+                "[ambilight-capture/windows] no picture came in floating point; captures are in 8 bits from here on"
+            );
+            SETTLED.refuse_wide();
+        }
         // stop() joins the WGC thread; detach so this Drop stays
         // non-blocking. See docs/architecture/capture-and-pipeline.md.
         if let Some(capture_control) = self.capture_control.take() {
@@ -332,19 +396,29 @@ impl CaptureSession for WindowsCaptureSession {
             .then_some(AmbilightCaptureError::InvalidFrame(reasons::STREAM_STOPPED))
     }
 
-    fn display_size(&self) -> Option<(u32, u32)> {
-        // SAFETY: fills the struct it is given; a handle that names no display any more fails it.
-        let area = unsafe {
-            let mut info: MONITORINFO = std::mem::zeroed();
-            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-            (GetMonitorInfoW(self.monitor.as_raw_hmonitor(), &mut info) != 0)
-                .then_some(info.rcMonitor)
-        }?;
-        Some((
-            area.right.abs_diff(area.left),
-            area.bottom.abs_diff(area.top),
-        ))
+    fn is_outdated(&mut self) -> bool {
+        match self.hdr.look() {
+            Some(Change::Mode) => true,
+            Some(Change::White(white)) => {
+                if self.is_wide {
+                    self.reducer.set_white(white);
+                }
+                false
+            }
+            None => false,
+        }
     }
+
+    fn display_size(&self) -> Option<(u32, u32)> {
+        size_of_display(self.monitor)
+    }
+}
+
+struct HandlerParts {
+    frames: SessionWriter,
+    reducer: FrameReducer,
+    size: Option<(u32, u32)>,
+    device: CaptureDevice,
 }
 
 struct WindowsLiveCaptureHandler {
@@ -353,16 +427,21 @@ struct WindowsLiveCaptureHandler {
 }
 
 impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-    type Flags = (SessionWriter, Duration, CaptureDevice);
+    type Flags = HandlerParts;
     type Error = &'static str;
 
     fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
-        let (frames, interval, device) = ctx.flags;
-        let _ = device.set(ctx.device);
-        Ok(Self {
-            reducer: FrameReducer::new(frames.clone(), interval),
+        let HandlerParts {
             frames,
-        })
+            mut reducer,
+            size,
+            device,
+        } = ctx.flags;
+        if let Some(size) = size {
+            reducer.prepare(&ctx.device, &ctx.device_context, size)?;
+        }
+        let _ = device.set(ctx.device);
+        Ok(Self { reducer, frames })
     }
 
     /// An `Err` ends the capture thread, and `windows-capture` hands it back
@@ -451,6 +530,13 @@ mod tests {
             StartError::new(Failure::ItemConvertFailed, ACCESS_DENIED.cast_signed()).refusal(),
             Refusal::Final
         );
+        // The graphics card said no to an HDR picture, or was gone when it was asked.
+        let handler = |code| StartError::new(Failure::NewHandlerError(code), 0).refusal();
+        assert_eq!(
+            handler("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"),
+            Refusal::Wide
+        );
+        assert_eq!(handler(reasons::DEVICE_LOST), Refusal::Final);
     }
 
     #[test]
@@ -512,13 +598,38 @@ mod tests {
         assert_eq!(error.reason(), "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
     }
 
+    /// An HDR display that lights nothing in floating point is captured in 8 bits the next time.
+    #[test]
+    fn a_silent_capture_in_floating_point_is_the_last_of_its_kind() {
+        let slot = LatestFrame::new();
+        let closed = |is_wide, ago| {
+            SETTLED.forget();
+            let gap = Duration::from_millis(33);
+            let reducer = FrameReducer::new(slot.begin_session(), gap, Some(2.5), &SETTLED);
+            drop(WindowsCaptureSession {
+                capture_control: None,
+                monitor: Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)),
+                device: Arc::default(),
+                hdr: HdrWatch::of(1),
+                reducer: reducer.handle(),
+                is_wide,
+                opened: Instant::now().checked_sub(ago).expect("a moment ago"),
+            });
+            SETTLED.refuses_wide()
+        };
+        assert!(closed(true, SILENT_AFTER));
+        assert!(!closed(true, Duration::ZERO), "an Off right after it");
+        assert!(!closed(false, SILENT_AFTER));
+        SETTLED.forget();
+    }
+
     #[test]
     fn a_closed_display_fails_the_frame_slot() {
         let latest_frame = LatestFrame::new();
         let frames = latest_frame.begin_session();
         frames.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
         let mut handler = WindowsLiveCaptureHandler {
-            reducer: FrameReducer::new(frames.clone(), Duration::from_millis(33)),
+            reducer: FrameReducer::new(frames.clone(), Duration::from_millis(33), None, &SETTLED),
             frames,
         };
 

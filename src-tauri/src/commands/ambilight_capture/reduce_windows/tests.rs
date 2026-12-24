@@ -4,14 +4,18 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
     D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_USAGE_DEFAULT,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+};
 
 use super::super::reduce::{NativePicture, Reducer};
 use super::super::slot::Seen;
+use super::super::start_order::Settled;
 use super::super::{
     detect_black_borders, reasons, CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD,
 };
 use super::card::{Call, Fault};
+use super::tone::half_of;
 use super::*;
 
 /// The usual screens, a portrait one, 8K, and sizes that do not halve evenly.
@@ -73,13 +77,38 @@ impl Device {
         self.texture(screen, &pixels(screen, paint))
     }
 
-    fn texture(&self, (width, height): (u32, u32), pixels: &[[u8; 4]]) -> Texture {
+    fn texture(&self, screen: (u32, u32), pixels: &[[u8; 4]]) -> Texture {
+        self.texture_of(screen, DXGI_FORMAT_R8G8B8A8_UNORM, pixels)
+    }
+
+    /// The same of a display in HDR, painted in light: 1.0 for 80 nits.
+    fn wide_frame(
+        &self,
+        (width, height): (u32, u32),
+        paint: impl Fn(u32, u32) -> [f32; 3],
+    ) -> Texture {
+        let pixels: Vec<[u16; 4]> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let [r, g, b] = paint(x, y).map(half_of);
+                [r, g, b, half_of(1.0)]
+            })
+            .collect();
+        self.texture_of((width, height), WIDE, &pixels)
+    }
+
+    fn texture_of<P>(
+        &self,
+        (width, height): (u32, u32),
+        format: DXGI_FORMAT,
+        pixels: &[P],
+    ) -> Texture {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: width,
             Height: height,
             MipLevels: 1,
             ArraySize: 1,
-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            Format: format,
             SampleDesc: DXGI_SAMPLE_DESC {
                 Count: 1,
                 Quality: 0,
@@ -91,7 +120,7 @@ impl Device {
         };
         let data = D3D11_SUBRESOURCE_DATA {
             pSysMem: pixels.as_ptr().cast(),
-            SysMemPitch: width * 4,
+            SysMemPitch: width * size_of::<P>() as u32,
             SysMemSlicePitch: 0,
         };
         let mut texture = None;
@@ -108,7 +137,11 @@ impl Device {
     }
 
     fn card(&self) -> Card {
-        Card::new(&self.device, &self.context)
+        self.card_told_to(Box::leak(Box::new(Settled::new())))
+    }
+
+    fn card_told_to(&self, settled: &'static Settled) -> Card {
+        Card::new(&self.device, &self.context, settled)
     }
 
     fn take(&self, reducer: &mut FrameReducer, frame: &Texture, taken: Instant) {
@@ -371,6 +404,11 @@ fn frames_of_one_size_share_the_textures_they_go_through() {
 
 const GAP: Duration = Duration::from_millis(33);
 
+fn reducer(slot: &Arc<LatestFrame>) -> FrameReducer {
+    let settled = Box::leak(Box::new(Settled::new()));
+    FrameReducer::new(slot.begin_session(), GAP, None, settled)
+}
+
 fn reads(reducer: &FrameReducer) -> usize {
     reducer
         .shared
@@ -384,7 +422,7 @@ fn reads(reducer: &FrameReducer) -> usize {
 fn frames_that_come_at_the_asked_pace_are_each_read_as_they_come() {
     let device = Device::software();
     let slot = LatestFrame::new();
-    let mut reducer = FrameReducer::new(slot.begin_session(), GAP);
+    let mut reducer = reducer(&slot);
     let start = Instant::now();
     let mut taken = start;
     // At 60, 75 and 165 Hz, and with a stamp a little early.
@@ -415,7 +453,7 @@ fn the_last_frame_of_a_burst_always_arrives() {
     for fault in [None, Some(Call::MakeLevels), Some(Call::Map)] {
         for length in [1, 2, 5, 6, 7, 30] {
             let slot = LatestFrame::new();
-            let mut reducer = FrameReducer::new(slot.begin_session(), GAP);
+            let mut reducer = reducer(&slot);
             let mut card = device.card();
             card.fault = failing(fault);
             reducer.shared.lock().card = Some(card);
@@ -451,7 +489,7 @@ fn the_last_frame_of_a_burst_always_arrives() {
 fn a_burst_is_copied_to_memory_once_in_each_gap() {
     let device = Device::software();
     let slot = LatestFrame::new();
-    let mut reducer = FrameReducer::new(slot.begin_session(), GAP);
+    let mut reducer = reducer(&slot);
     let frame = device.frame((960, 540), flat(1));
     let start = Instant::now() + Duration::from_secs(3600);
     for n in 0..144 {
@@ -469,7 +507,7 @@ fn a_burst_is_copied_to_memory_once_in_each_gap() {
 fn a_capture_that_ends_takes_its_thread_with_it() {
     let device = Device::software();
     let slot = LatestFrame::new();
-    let mut reducer = FrameReducer::new(slot.begin_session(), GAP);
+    let mut reducer = reducer(&slot);
     let frame = device.frame((960, 540), flat(1));
     let start = Instant::now() + Duration::from_secs(3600);
     device.take(&mut reducer, &frame, start);
@@ -499,6 +537,201 @@ fn a_stamp_is_a_moment_of_our_own_clock() {
     assert!(captured_at(system_relative_now() - 200_000) < at);
 }
 
+/// 200 nits, where the slider usually is.
+const WHITE: f32 = 2.5;
+
+fn light_of(code: u8) -> f32 {
+    let code = f32::from(code) / 255.0;
+    if code <= 0.04045 {
+        code / 12.92
+    } else {
+        ((code + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn wide_card(device: &Device) -> Card {
+    let mut card = device.card();
+    card.white = WHITE;
+    card
+}
+
+/// What HDR is captured for: a desktop drives the lights as it does without it.
+#[test]
+fn a_desktop_reads_the_same_in_hdr_and_out_of_it() {
+    let device = Device::software();
+    // One that is halved, one that is small as it is, and a portrait one.
+    for screen @ (width, height) in [(1920, 1080), (900, 600), (1080, 1920)] {
+        // Up to three quarters of the light of white.
+        let slope = |at: u32, of: u32| (at * 225 / of) as u8;
+        let paint = |x, y| [slope(x, width), slope(y, height), 224 - slope(x, width)];
+        let as_ever = read(&mut device.card(), &device.frame(screen, paint));
+        let wide = read(
+            &mut wide_card(&device),
+            &device.wide_frame(screen, |x, y| {
+                paint(x, y).map(|code| light_of(code) * WHITE)
+            }),
+        );
+        assert_eq!(
+            (wide.width, wide.height),
+            (as_ever.width, as_ever.height),
+            "{screen:?}"
+        );
+        for (one, other) in wide.pixels_rgb.iter().zip(&as_ever.pixels_rgb) {
+            for (one, other) in one.iter().zip(other) {
+                assert!(one.abs_diff(*other) <= 2, "{screen:?}: {one} and {other}");
+            }
+        }
+    }
+}
+
+/// The highlight is averaged as the light it is, and only then taken down to what a code can say.
+#[test]
+fn light_beyond_white_survives_the_card() {
+    let device = Device::software();
+    let frame = device.wide_frame((1920, 1080), |x, y| {
+        if x < 960 {
+            // One pixel in sixteen of 2000 nits.
+            [if x % 4 == 0 && y % 4 == 0 { 25.0 } else { 0.0 }; 3]
+        } else {
+            [WHITE; 3]
+        }
+    });
+    let small = read(&mut wide_card(&device), &frame);
+    // 25 / 16 of the picture's unit is 0.625 of white.
+    let expected = (1.055 * 0.625f32.powf(1.0 / 2.4) - 0.055) * 255.0;
+    for channel in small.pixels_rgb[0] {
+        assert!((f32::from(channel) - expected).abs() <= 1.0, "{channel}");
+    }
+    assert!((243..=245).contains(&small.pixels_rgb[479][0]));
+}
+
+#[test]
+fn an_hdr_frame_stays_within_two_megabytes_too() {
+    let device = Device::software();
+    let mut sizes = Vec::new();
+    for screen in SCREENS {
+        // The card keeps the frame, so an 8K one costs a quarter of a gigabyte here.
+        if screen.0 > 4000 {
+            continue;
+        }
+        let mut card = wide_card(&device);
+        let small = read(
+            &mut card,
+            &device.wide_frame(screen, |_, _| [0.5, 0.0, 1.0]),
+        );
+        assert!(card.readback.copied <= 2_000_000, "{screen:?}");
+        sizes.push((small.width, small.height));
+    }
+    assert_eq!(
+        sizes,
+        [
+            (480, 270),
+            (640, 360),
+            (430, 180),
+            (480, 270),
+            (480, 300),
+            (270, 480),
+            (341, 192),
+            (475, 300),
+        ]
+    );
+}
+
+#[test]
+fn a_card_that_cannot_use_an_hdr_frame_has_the_next_capture_in_8_bits() {
+    let device = Device::software();
+    let frame = device.wide_frame((1920, 1080), |_, _| [1.0; 3]);
+    for call in [
+        Call::MakeLevels,
+        Call::MakeView,
+        Call::Average,
+        Call::MakeStaging,
+        Call::Map,
+    ] {
+        let settled: &'static Settled = Box::leak(Box::new(Settled::new()));
+        let mut card = device.card_told_to(settled);
+        assert!(!settled.refuses_wide());
+        card.fault = failing(Some(call));
+        assert_eq!(
+            card.read(&frame.texture, &frame.desc, Instant::now()),
+            Err("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"),
+            "{call:?}"
+        );
+        assert!(settled.refuses_wide(), "{call:?}");
+        assert_eq!(card.fallbacks, 0, "{call:?}: 66 MB a frame are no way back");
+    }
+
+    let settled: &'static Settled = Box::leak(Box::new(Settled::new()));
+    let mut card = device.card_told_to(settled);
+    card.fault = Fault {
+        at: None,
+        lost: true,
+    };
+    assert_eq!(
+        card.read(&frame.texture, &frame.desc, Instant::now()),
+        Err(reasons::DEVICE_LOST)
+    );
+    assert!(!settled.refuses_wide(), "a lost device says nothing of it");
+}
+
+/// Found while the start can still be made in 8 bits, and before Windows makes anything for it.
+#[test]
+fn a_start_in_hdr_asks_the_card_before_the_first_frame() {
+    let device = Device::software();
+    let slot = LatestFrame::new();
+    let prepared = |white, fault| {
+        let settled: &'static Settled = Box::leak(Box::new(Settled::new()));
+        let mut reducer = FrameReducer::new(slot.begin_session(), GAP, white, settled);
+        // A size no card has a texture of.
+        let size = if fault {
+            (40_000, 40_000)
+        } else {
+            (1920, 1080)
+        };
+        let answer = reducer.prepare(&device.device, &device.context, size);
+        let made = reducer.shared.lock().card.is_some();
+        (answer, made, settled.refuses_wide())
+    };
+    assert_eq!(prepared(Some(WHITE), false), (Ok(()), true, false));
+    assert_eq!(
+        prepared(Some(WHITE), true),
+        (Err("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"), true, true)
+    );
+    // Without HDR nothing is asked.
+    assert_eq!(prepared(None, true), (Ok(()), false, false));
+}
+
+/// The slider for the brightness of ordinary content, on a screen that stands still.
+#[test]
+fn a_moved_white_reaches_the_lights_without_a_new_frame() {
+    let device = Device::software();
+    let slot = LatestFrame::new();
+    let settled = Box::leak(Box::new(Settled::new()));
+    let mut reducer = FrameReducer::new(slot.begin_session(), GAP, Some(5.0), settled);
+    let handle = reducer.handle();
+    // Before the first frame there is nothing to read again.
+    handle.set_white(WHITE);
+    assert!(!handle.showed_wide());
+    let frame = device.wide_frame((1280, 720), |_, _| [WHITE / 2.0; 3]);
+    device.take(&mut reducer, &frame, Instant::now());
+    assert!(handle.showed_wide());
+    let first = slot.latest().expect("a frame");
+    assert_eq!(first.pixels_rgb[0], [188; 3]);
+
+    handle.set_white(WHITE * 2.0);
+    let seen = Seen {
+        seq: Some(first.seq),
+        pokes: slot.pokes(),
+    };
+    assert!(
+        slot.wait_beyond(seen, Duration::from_secs(20)),
+        "the picture was not read again"
+    );
+    let second = slot.latest().expect("a frame");
+    assert_eq!(second.pixels_rgb[0], [137; 3]);
+    assert!(second.captured_at > first.captured_at);
+}
+
 /// What a frame costs on this machine's graphics card, the two ways taken in turn. Release only:
 /// `cargo test --release report_cost_of_a_frame -- --ignored --nocapture`.
 #[test]
@@ -525,5 +758,18 @@ fn report_cost_of_a_frame() {
             (times[150], times[285])
         });
         println!("{screen:?}: median and 95th, on the card {small:.2?}, copied whole {whole:.2?}");
+
+        // Half of it brighter than what the curve leaves alone.
+        let frame = device.wide_frame(*screen, |x, _| [WHITE * 2.0 * x as f32 / 4000.0, 0.2, 0.1]);
+        let mut wide = wide_card(&device);
+        let mut times: Vec<_> = (0..300)
+            .map(|_| {
+                let started = Instant::now();
+                read(&mut wide, &frame);
+                started.elapsed()
+            })
+            .collect();
+        times.sort_unstable();
+        println!("  in HDR {:.2?}, {:.2?}", times[150], times[285]);
     }
 }
