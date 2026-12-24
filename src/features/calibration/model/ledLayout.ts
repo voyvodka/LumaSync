@@ -74,7 +74,7 @@ export function keyForEdge(draft: LayoutDraft, edge: LedSegmentKey): CountKey {
 }
 
 /** `display`, or 16:9 when it is missing or has no area. */
-export function aspectOf(display: DisplayAspect | undefined): DisplayAspect {
+export function aspectOf(display: DisplayAspect | null | undefined): DisplayAspect {
   return display && display.width > 0 && display.height > 0 ? display : { width: 16, height: 9 };
 }
 

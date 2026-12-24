@@ -27,6 +27,10 @@ export default {
     displayMain: "Main display",
     displayBuiltIn: "Built-in display",
     displayN: "Display {{n}}",
+    displayFollowMain: "Main display (follows the system)",
+    displayMissing: "not connected",
+    displayUnsure: "choose which one",
+    displayUnnamed: "Chosen screen",
     help: "How it works",
     helpNumbers: "Point at an edge: − + change it, or click the number and type",
     helpFlow: "The amber line: LED #1 and the way the light runs",
@@ -105,6 +109,7 @@ export default {
     noDisplays: "No displays detected.",
     errors: {
       overlayNoDisplay: "No display is available for the test overlay.",
+      overlayDisplayGone: "That display is no longer connected.",
       overlayOpenFailed: "The test overlay could not open on this display.",
       testPatternBlocked: "The test did not start because the overlay could not open.",
       testPatternNoCalibration: "Set the LED counts for at least one edge before running a test.",

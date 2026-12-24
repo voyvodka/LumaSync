@@ -30,6 +30,10 @@ const calibration: Catalogue<typeof enCalibration> = {
     displayMain: "Ana ekran",
     displayBuiltIn: "Dahili ekran",
     displayN: "Ekran {{n}}",
+    displayFollowMain: "Ana ekran (sistemi izler)",
+    displayMissing: "bağlı değil",
+    displayUnsure: "hangisi olduğunu seç",
+    displayUnnamed: "Seçilen ekran",
     help: "Nasıl çalışır?",
     helpNumbers: "Bir kenara gel: − + ile değiştir ya da sayıya tıklayıp yaz",
     helpFlow: "Turuncu çizgi: 1. LED ve ışığın aktığı yön",
@@ -108,6 +112,7 @@ const calibration: Catalogue<typeof enCalibration> = {
     noDisplays: "Ekran bulunamadı.",
     errors: {
       overlayNoDisplay: "Test kaplaması için kullanılabilir ekran yok.",
+      overlayDisplayGone: "O ekran artık bağlı değil.",
       overlayOpenFailed: "Test kaplaması bu ekranda açılamadı.",
       testPatternBlocked: "Kaplama açılamadığı için test başlamadı.",
       testPatternNoCalibration: "Test çalıştırmadan önce en az bir kenarın LED sayısını gir.",

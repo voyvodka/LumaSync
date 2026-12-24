@@ -16,8 +16,10 @@ import type * as modeApiModule from "@/features/mode/modeApi";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
 import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import {
+  CAPTURE_DISPLAY_STATE,
   CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
+  type CaptureDisplayState,
   type ChooseCaptureDisplayResult,
   type DisplayInfo,
   type DisplayOverlayCommandResult,
@@ -281,8 +283,10 @@ describe("CalibrationPage — a display that comes and goes while the page is op
 
     act(() => announce(displaySnapshot([...DISPLAYS, third], null, 2)));
     await user.click(monitorMenu());
-    expect(screen.getAllByRole("option")).toHaveLength(3);
-    expect(screen.getByRole("option", { name: /Display 1/ })).toHaveAttribute("aria-selected", "true");
+    // The main display's own row leads the connected ones.
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    expect(screen.getByRole("option", { name: "calibration:setup.displayFollowMain" })).toHaveAttribute("aria-selected", "true");
+    expect(monitorMenu()).toHaveTextContent("Display 1");
   });
 
   it("follows the light to the display that stands in, and back to the chosen one, with the test", async () => {
@@ -334,8 +338,77 @@ describe("CalibrationPage — a display that comes and goes while the page is op
   });
 });
 
+describe("CalibrationPage — while the chosen display is not there", () => {
+  /** Rust's answer with an ultrawide TV chosen and not connected. */
+  function without(
+    state: CaptureDisplayState,
+    displays: DisplayInfo[] = [DISPLAYS[0]!],
+    revision = 1,
+  ): DisplaySnapshot {
+    const standIn = state === CAPTURE_DISPLAY_STATE.MISSING ? (displays[0]?.id ?? null) : null;
+    return { revision, displays, capture: { state, displayId: standIn, name: "TV", width: 3440, height: 1440 } };
+  }
+
+  it.each([
+    [CAPTURE_DISPLAY_STATE.WAITING, [], "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.WAITING, DISPLAYS, "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.MISSING, [DISPLAYS[0]!], "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.UNSURE, DISPLAYS, "calibration:setup.displayUnsure"],
+  ])("keeps its name as the title (%s)", async (state, displays, says) => {
+    shown = without(state, displays);
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    expect(await screen.findByText("TV")).toBeInTheDocument();
+    expect(screen.getByText(says)).toBeInTheDocument();
+  });
+
+  it("offers the one that is connected, and nothing in the list is marked", async () => {
+    shown = without(CAPTURE_DISPLAY_STATE.MISSING);
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("TV");
+    await user.click(monitorMenu());
+    for (const option of screen.getAllByRole("option")) expect(option).toHaveAttribute("aria-selected", "false");
+
+    await user.click(screen.getByRole("option", { name: /Display 1/ }));
+
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
+    await waitFor(() => expect(screen.queryByText("TV")).toBeNull());
+  });
+
+  it("tries the strip without the overlay, and opens that once the display is back", async () => {
+    shown = without(CAPTURE_DISPLAY_STATE.MISSING);
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("TV");
+
+    await user.click(runButton());
+    await waitFor(() => expect(startCount).toBe(1));
+    expect(openedOn).toEqual([]);
+    await screen.findByRole("button", { name: "calibration:setup.stop" });
+
+    const tv = { ...DISPLAYS[1]!, id: "tv", label: "TV", width: 3440 };
+    act(() => announce(displaySnapshot([DISPLAYS[0]!, tv], "tv", 2)));
+    await waitFor(() => expect(openedOn).toEqual(["tv"]));
+    await act(async () => finishOpening());
+    expect(startCount).toBe(1);
+  });
+
+  it("takes the overlay of a running test down with its display and leaves the test running", async () => {
+    await startTestWithOverlayOpening();
+    await act(async () => finishOpening());
+    await screen.findByRole("button", { name: "calibration:setup.stop" });
+
+    act(() => announce(without(CAPTURE_DISPLAY_STATE.WAITING, [DISPLAYS[1]!], 2)));
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("close_display_overlay", { displayId: "display-1" }));
+    expect(screen.getByRole("button", { name: "calibration:setup.stop" })).toBeInTheDocument();
+    expect(openedOn).toEqual(["display-1"]);
+  });
+});
+
 describe("CalibrationPage — the monitor picker", () => {
   it("is a listbox whose selected option is the selected monitor, and a pick is saved once it lands", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-1");
     const user = userEvent.setup();
     render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
     await screen.findByText("Display 1");
@@ -364,6 +437,20 @@ describe("CalibrationPage — the monitor picker", () => {
     shown = displaySnapshot(DISPLAYS, "gone");
     render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
     await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 1"));
+  });
+
+  it("follows the main display again when its row is picked", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+
+    await pickMonitor(user, "calibration:setup.displayFollowMain");
+
+    await waitFor(() => expect(chosen).toEqual([null]));
+    expect(monitorMenu()).toHaveTextContent("Display 1");
+    await user.click(monitorMenu());
+    expect(screen.getByRole("option", { name: "calibration:setup.displayFollowMain" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("goes back to what is connected when the pick was unplugged meanwhile", async () => {

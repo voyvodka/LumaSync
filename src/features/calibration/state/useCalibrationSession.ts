@@ -82,8 +82,12 @@ import {
 } from "./testPatternFlow";
 import { createDisplayTargetState, type DisplayTargetSnapshot, type DisplayTargetState } from "./displayTargetState";
 import { editedStripFacts, noteDisplays, peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "./ledSetupSource";
+import { missingChoice, type MissingChoice } from "../model/missingChoice";
 import {
+  CAPTURE_DISPLAY_STATE,
   CHOOSE_CAPTURE_DISPLAY_STATUS,
+  DISPLAY_OVERLAY_STATUS,
+  type CaptureDisplayStatus,
   type DisplayId,
   type DisplayInfo,
   type DisplaySnapshot,
@@ -148,7 +152,7 @@ function selectCaptured(
 function withReportedTotal(
   state: CalibrationEditorState,
   reported: number | null,
-  display: DisplayInfo | undefined,
+  display: DisplayAspect | undefined,
 ): CalibrationEditorState {
   if (reported === null || state.current.totalLeds !== 0) return state;
   const { patch } = distributedPatch(state.current, layoutUiFrom(state.current), reported, aspectOf(display));
@@ -192,6 +196,11 @@ export function useCalibrationSession({
   const [displayTarget, setDisplayTarget] = useState<DisplayTargetSnapshot>(() =>
     cached ? selectCaptured(displayTargetRef.current, cached) : displayTargetRef.current.getSnapshot(),
   );
+  const [capture, setCapture] = useState<CaptureDisplayStatus | null>(cached?.capture ?? null);
+  const missing = useMemo(() => missingChoice(capture), [capture]);
+  // Read by handlers that outlive a render.
+  const missingRef = useRef<MissingChoice | null>(missing);
+  missingRef.current = missing;
   /** How many displays were picked on this visit. */
   const picksRef = useRef(0);
   /** Picks Rust has not answered yet. */
@@ -201,7 +210,11 @@ export function useCalibrationSession({
   const [editorState, setEditorState] = useState<CalibrationEditorState>(() => {
     const opened = createCalibrationEditorState(initialConfig ?? resetToManual());
     return cached
-      ? withReportedTotal(opened, reportedStripTotal(cachedFacts?.wledLedCount), selectedOf(displayTarget))
+      ? withReportedTotal(
+          opened,
+          reportedStripTotal(cachedFacts?.wledLedCount),
+          missing?.shape ?? selectedOf(displayTarget),
+        )
       : opened;
   });
   const hasSavedLayout = initialConfig !== undefined && sumSegmentCounts(initialConfig.counts) > 0;
@@ -241,9 +254,13 @@ export function useCalibrationSession({
             ? displayTargetRef.current.setDisplays(source.displays)
             : selectCaptured(displayTargetRef.current, source);
         setDisplayTarget(selected);
+        if (picksRef.current === 0) setCapture(source.capture);
         const reported = reportedStripTotal(facts.wledLedCount);
         setKnownTotal(reported);
-        setEditorState((prev) => withReportedTotal(prev, reported, selectedOf(selected)));
+        const shape =
+          (picksRef.current === 0 ? missingChoice(source.capture)?.shape : missingRef.current?.shape) ??
+          selectedOf(selected);
+        setEditorState((prev) => withReportedTotal(prev, reported, shape));
         setLoaded(true);
       })
       .catch((error) => {
@@ -333,7 +350,8 @@ export function useCalibrationSession({
 
   const runPreviewToggle = useCallback(async (shouldEnable: boolean) => {
     try {
-      if (shouldEnable) {
+      // The strip can be tried without its display; the overlay has nowhere to be.
+      if (shouldEnable && missing === null) {
         if (displayTarget.blocked) {
           setTestPatternError({
             key: CALIBRATION_NOTICE_KEYS.testPatternBlocked,
@@ -394,7 +412,7 @@ export function useCalibrationSession({
         console.debug(`[LumaSync] Overlay close after failure did not complete: ${parseCommandError(rollbackError).message}`);
       }
     }
-  }, [displayTarget, overlayPreviewPayload, beginDisplaySwitch]);
+  }, [displayTarget, missing, overlayPreviewPayload, beginDisplaySwitch]);
 
   // Raised for the whole run of a press — the switch, the start or stop (seconds
   // on Hue), and the overlay close after it. The ref is the guard; the state
@@ -528,15 +546,34 @@ export function useCalibrationSession({
     }
   }, [hasSavedLayout, layoutUi, overlayPreviewPayload, beginDisplaySwitch]);
 
-  const handleSelectDisplay = useCallback(async (display: DisplayInfo) => {
+  const closeOverlay = useCallback(async () => {
+    try {
+      setDisplayTarget(await displayTargetRef.current.closeActiveDisplay());
+    } catch (error) {
+      console.error("[LumaSync] LED Setup could not close the overlay of a display that is gone:", error);
+    }
+  }, []);
+
+  /** `null` follows the main display, whichever that is. */
+  const handleSelectDisplay = useCallback(async (picked: DisplayInfo | null) => {
     // A pick mid-switch would be saved as the capture source while the overlay
     // lands on the display the switch was already heading for. Mid-toggle the
     // same: a start opens the overlay on the display selected when it began.
     if (previewToggleRunningRef.current || displayTargetRef.current.getSnapshot().isSwitching) return;
+    const { displays, selectedDisplayId } = displayTargetRef.current.getSnapshot();
+    const display = picked ?? displays.find((candidate) => candidate.isPrimary) ?? displays[0];
+    if (display === undefined) return;
     // The captured display again: saved all the same, which is how a capture that died starts over.
-    const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
+    const again = display.id === selectedDisplayId && missingRef.current === null;
     const selected = displayTargetRef.current.selectDisplay(display.id);
     setDisplayTarget(selected);
+    setCapture({
+      state: picked === null ? CAPTURE_DISPLAY_STATE.MAIN : CAPTURE_DISPLAY_STATE.CHOSEN,
+      displayId: display.id,
+      name: picked?.label ?? null,
+      width: picked?.width ?? null,
+      height: picked?.height ?? null,
+    });
     // The choice is what moves a running capture (lighting-transaction.md, "Settings refresh").
     picksRef.current += 1;
     const pick = picksRef.current;
@@ -545,11 +582,16 @@ export function useCalibrationSession({
       if (picksRef.current !== pick) return;
       const kept = selectCaptured(displayTargetRef.current, captured);
       setDisplayTarget(kept);
+      setCapture(captured.capture);
+      if (missingChoice(captured.capture) !== null) {
+        void closeOverlay();
+        return;
+      }
       const back = selectedOf(kept);
       if (back && back.id !== display.id) void followDisplay(back);
     };
     pendingPicksRef.current += 1;
-    void chooseCaptureDisplay(display.id)
+    void chooseCaptureDisplay(picked?.id ?? null)
       .finally(() => {
         pendingPicksRef.current -= 1;
       })
@@ -564,7 +606,7 @@ export function useCalibrationSession({
         if (captured) putBack(captured);
       });
     if (!again) await followDisplay(display);
-  }, [followDisplay]);
+  }, [followDisplay, closeOverlay]);
 
   // A display that came, went or changed while the page is open. The page shows the one the light
   // comes from now, and what follows the display follows this too.
@@ -575,9 +617,18 @@ export function useCalibrationSession({
     // A pick on its way to Rust stays picked: this was announced before it was heard.
     const keepsPick = pendingPicksRef.current > 0 || shown.capture.displayId === before?.id;
     const next = keepsPick ? target.setDisplays(shown.displays) : selectCaptured(target, shown);
-    setDisplayTarget(next);
+    setDisplayTarget(next.blockedCode === DISPLAY_OVERLAY_STATUS.DISPLAY_NOT_FOUND ? target.clearBlockedState() : next);
+    const wasMissing = missingRef.current !== null;
+    if (pendingPicksRef.current === 0) {
+      setCapture(shown.capture);
+      // The layout keeps the shape of the display it was made for, and the test goes on without its overlay.
+      if (missingChoice(shown.capture) !== null) {
+        if (!previewToggleRunningRef.current) void closeOverlay();
+        return;
+      }
+    }
     const now = selectedOf(next);
-    const same = before?.id === now?.id && before?.width === now?.width && before?.height === now?.height;
+    const same = !wasMissing && before?.id === now?.id && before?.width === now?.width && before?.height === now?.height;
     if (now && !same && !previewToggleRunningRef.current) void followDisplay(now);
   });
   useEffect(() => {
@@ -595,7 +646,7 @@ export function useCalibrationSession({
   }, []);
 
   const displayAspect = useCallback((): DisplayAspect => {
-    return aspectOf(selectedOf(displayTargetRef.current.getSnapshot()));
+    return aspectOf(missingRef.current?.shape ?? selectedOf(displayTargetRef.current.getSnapshot()));
   }, []);
 
   /** Lets a save tell whether the page was edited while its write was in flight. */
@@ -761,6 +812,8 @@ export function useCalibrationSession({
     loaded,
     isTogglingTestPattern,
     displayTarget,
+    followsMain: capture?.state === CAPTURE_DISPLAY_STATE.MAIN,
+    missing,
     overlayBlocked,
     validationErrors,
     testPatternError,
