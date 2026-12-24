@@ -67,8 +67,10 @@ byte is out says so through `last_byte_at`; none does yet.
 setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
 reads now pokes the slot it waits on: the live settings, the room map, the Hue stream coming or going,
 the preview's gate, a stop. A bare notify would be lost between the loop's reading and its wait, so
-`poke` raises a counter under the slot's lock; the loop notes it *before* it reads anything, and the
-wait ends when it differs. The writers hold the way there as a `WorkerWake`, because they are made
+`poke` raises a counter under the slot's lock; the loop notes it *before* it reads anything, the stop
+included, and the wait ends when it differs. The wait for an early frame's turn hears pokes too, and
+nothing else (`Seen::seq` is `None`): that frame is in the slot already, and another would end it at
+every refresh. The writers hold the way there as a `WorkerWake`, because they are made
 before the slot is or outlive it. A poke moves no beat: a strip is still sent on its own, only a Hue
 target or a new analysis comes sooner. A worker that fetches its frames (X11, an effect) has no slot;
 it looks at its settings before every fetch.

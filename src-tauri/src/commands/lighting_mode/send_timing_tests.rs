@@ -222,7 +222,7 @@ impl WorkerTime for TestTime {
             return false;
         }
         let mut wake = until.saturating_duration_since(self.started);
-        if frames.is_some() {
+        if frames.is_some_and(|(_, seen)| seen.seq.is_some()) {
             wake = script.arrivals.front().map_or(wake, |next| wake.min(*next));
         }
         if wake > script.now {

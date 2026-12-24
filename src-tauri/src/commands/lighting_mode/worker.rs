@@ -56,7 +56,12 @@ pub(super) type SmoothingClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub(super) trait WorkerTime: Send + Sync {
     fn now(&self) -> Instant;
 
-    /// Until `until`, or until the slot holds a frame newer than `Seen` (`true`) or was poked
+    /// `slot`'s pokes so far, for the turn of the loop that starts here.
+    fn listen(&self, slot: &LatestFrame) -> u64 {
+        slot.pokes()
+    }
+
+    /// Until `until`, or until the slot holds a frame that is news to `Seen` (`true`) or was poked
     /// since (`false`).
     fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool;
 }
@@ -251,9 +256,16 @@ impl WorkerLoop {
     }
 
     fn run(mut self) {
-        while !self.cancelled() {
-            // Before anything a poke stands for is read, so one that comes after ends the wait.
-            let pokes = self.frame_signal.as_ref().map_or(0, |slot| slot.pokes());
+        loop {
+            // Before anything a poke stands for is read, the stop included, so one that comes after
+            // ends the wait.
+            let pokes = self
+                .frame_signal
+                .as_ref()
+                .map_or(0, |slot| self.time.listen(slot));
+            if self.cancelled() {
+                break;
+            }
             self.follow_hue_stream();
             self.watch_source(self.time.now());
             let next_step = self.next_step();
@@ -313,7 +325,7 @@ impl WorkerLoop {
                 };
                 let until = next_step.min(now + longest);
                 let seen = Seen {
-                    seq: self.seen_seq,
+                    seq: Some(self.seen_seq),
                     pokes,
                 };
                 if self.time.wait_until(until, Some((signal, seen))) {
@@ -321,7 +333,8 @@ impl WorkerLoop {
                     // screen is never the one passed over.
                     let due = self.capture_beat.due(now);
                     if self.time.now() < due {
-                        self.time.wait_until(until.min(due), None);
+                        let seen = Seen { seq: None, pokes };
+                        self.time.wait_until(until.min(due), Some((signal, seen)));
                     }
                     return self.time.now() >= due;
                 }

@@ -13,6 +13,8 @@ use super::{AmbilightCaptureError, CapturedFrame};
 pub struct LatestFrame {
     slot: Mutex<Slot>,
     ready: Condvar,
+    /// Beside `ready`, so a wait that no frame ends sleeps through every frame.
+    poked: Condvar,
     /// Raised by `poke`, under the slot's lock.
     pokes: AtomicU64,
 }
@@ -53,8 +55,9 @@ impl Slot {
 /// What a reader has already dealt with, for a wait that ends at anything newer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seen {
-    /// `CapturedFrame::seq` of the frame on hand.
-    pub seq: u64,
+    /// `CapturedFrame::seq` of the frame on hand; `None` where no frame is news, as while the one in
+    /// the slot waits for its turn: then only a poke ends the wait.
+    pub seq: Option<u64>,
     /// `LatestFrame::pokes`, read before the settings were.
     pub pokes: u64,
 }
@@ -123,6 +126,7 @@ impl LatestFrame {
         self.pokes.fetch_add(1, Ordering::Release);
         drop(slot);
         self.ready.notify_all();
+        self.poked.notify_all();
     }
 
     /// How often it was poked. Read it before the settings a poke stands for: a change made after
@@ -136,17 +140,22 @@ impl LatestFrame {
     /// looping on this keeps waiting instead of spinning on a frame `latest` no longer hands out.
     pub fn wait_beyond(&self, seen: Seen, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
+        let bell = match seen.seq {
+            Some(_) => &self.ready,
+            None => &self.poked,
+        };
         let mut slot = self.lock();
         loop {
-            if slot.shown().is_some_and(|frame| frame.seq != seen.seq) {
-                return true;
+            if let (Some(seq), Some(frame)) = (seen.seq, slot.shown()) {
+                if frame.seq != seq {
+                    return true;
+                }
             }
             let now = Instant::now();
             if self.pokes() != seen.pokes || now >= deadline {
                 return false;
             }
-            slot = self
-                .ready
+            slot = bell
                 .wait_timeout(slot, deadline - now)
                 .unwrap_or_else(|err| err.into_inner())
                 .0;
@@ -199,7 +208,11 @@ impl LatestFrame {
 
     pub fn wait_newer(&self, seq: u64, timeout: Duration) -> bool {
         let pokes = self.pokes();
-        self.wait_beyond(Seen { seq, pokes }, timeout)
+        let seen = Seen {
+            seq: Some(seq),
+            pokes,
+        };
+        self.wait_beyond(seen, timeout)
     }
 }
 
@@ -344,7 +357,7 @@ mod tests {
         let session = slot.begin_session();
         session.publish(grey(1));
         let seen = Seen {
-            seq: slot.latest().unwrap().seq,
+            seq: Some(slot.latest().unwrap().seq),
             pokes: slot.pokes(),
         };
         // The reader has read its settings; the change lands before it waits.
@@ -355,13 +368,38 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_that_no_frame_ends_is_ended_by_a_poke() {
+        let slot = LatestFrame::new();
+        let session = slot.begin_session();
+        let seen = Seen {
+            seq: None,
+            pokes: slot.pokes(),
+        };
+        session.publish(grey(1));
+        assert!(
+            !slot.wait_beyond(seen, Duration::ZERO),
+            "a frame is no news"
+        );
+
+        let (done, ended) = channel();
+        let waiting = Arc::clone(&slot);
+        let reader = std::thread::spawn(move || {
+            waiting.wait_beyond(seen, LONG);
+            done.send(()).unwrap();
+        });
+        slot.poke();
+        ended.recv_timeout(LONG / 2).expect("the poke was heard");
+        reader.join().unwrap();
+    }
+
+    #[test]
     fn a_poke_ends_a_wait_that_has_begun() {
         let slot = LatestFrame::new();
         let wake = WorkerWake::default();
         wake.poke();
         wake.attach(Some(&slot));
         let seen = Seen {
-            seq: 0,
+            seq: Some(0),
             pokes: slot.pokes(),
         };
         let (done, ended) = channel();

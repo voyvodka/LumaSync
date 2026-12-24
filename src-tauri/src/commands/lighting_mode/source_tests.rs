@@ -1,7 +1,8 @@
 //! A mode over a capture the test scripts, through the production path between the two.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::async_runtime::block_on;
@@ -9,6 +10,7 @@ use tauri::Manager;
 
 use super::gone_output_tests::{choose, light_a_test, wait_until};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::runtime::LightingWorkerRuntime;
 use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, PushSource, Rig, RigSetup, Watchdog};
 use super::tuning::{retune_lighting, LightingTuning};
@@ -194,14 +196,9 @@ impl WorkerTime for RestlessTime {
     }
 }
 
-#[test]
-fn a_change_between_the_loops_reading_and_its_wait_ends_that_wait() {
-    let _watchdog = Watchdog::arm("a_change_between", Duration::from_secs(60));
-    let _guard = worker_test_guard();
-    let source = PushSource::holding(picture(200));
-    let slot = Arc::clone(&source.slot);
-    let (heard, waits) = channel();
-    let worker = start_ambilight_worker(
+/// A worker over `source` that lives on `time`, with no output to serve.
+fn worker_on(source: PushSource, time: Arc<dyn WorkerTime>) -> LightingWorkerRuntime {
+    start_ambilight_worker(
         LedOutputBridge::default(),
         vec![StripSpec {
             plan: None,
@@ -218,12 +215,118 @@ fn a_change_between_the_loops_reading_and_its_wait_ends_that_wait() {
         None,
         RoomGeometryLive::new(None),
         WorkerPacing {
-            time: Arc::new(RestlessTime { slot, heard }),
+            time,
             ..WorkerPacing::live(Duration::from_millis(33))
         },
     )
-    .expect("worker starts");
+    .expect("worker starts")
+}
+
+#[test]
+fn a_change_between_the_loops_reading_and_its_wait_ends_that_wait() {
+    let _watchdog = Watchdog::arm("a_change_between", Duration::from_secs(60));
+    let _guard = worker_test_guard();
+    let source = PushSource::holding(picture(200));
+    let slot = Arc::clone(&source.slot);
+    let (heard, waits) = channel();
+    let worker = worker_on(source, Arc::new(RestlessTime { slot, heard }));
     let heard: Vec<bool> = waits.iter().take(50).collect();
     worker.stop();
     assert_eq!(heard, vec![true; 50]);
+}
+
+/// The screen brings a frame at every refresh, far sooner than the worker takes one, so it waits
+/// for that frame's turn. Something changes during each such wait.
+struct UnpacedTime {
+    slot: Arc<LatestFrame>,
+    heard: Sender<bool>,
+}
+
+impl WorkerTime for UnpacedTime {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait_until(&self, _until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        self.slot.publish(picture(200));
+        if frames.is_some_and(|(slot, seen)| slot.wait_beyond(seen, Duration::ZERO)) {
+            return true;
+        }
+        self.slot.poke();
+        let _ = self
+            .heard
+            .send(frames.is_some_and(|(slot, seen)| slot.pokes() != seen.pokes));
+        std::thread::yield_now();
+        false
+    }
+}
+
+#[test]
+fn a_change_while_a_frame_waits_for_its_turn_ends_that_wait() {
+    let _watchdog = Watchdog::arm("a_change_while_a_frame_waits", Duration::from_secs(60));
+    let _guard = worker_test_guard();
+    let source = PushSource::holding(picture(200));
+    let slot = Arc::clone(&source.slot);
+    let (heard, waits) = channel();
+    let worker = worker_on(source, Arc::new(UnpacedTime { slot, heard }));
+    let heard: Vec<bool> = waits.iter().take(50).collect();
+    worker.stop();
+    assert_eq!(heard, vec![true; 50]);
+}
+
+/// A stop comes just as the loop notes the pokes so far.
+struct StoppedTime {
+    slot: Arc<LatestFrame>,
+    cancel: OnceLock<Arc<AtomicBool>>,
+    /// Whether a wait that began after the stop has the stop's own poke still to hear.
+    heard: Sender<bool>,
+}
+
+impl WorkerTime for StoppedTime {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn listen(&self, slot: &LatestFrame) -> u64 {
+        if let Some(cancel) = self.cancel.get() {
+            cancel.store(true, Ordering::Relaxed);
+            self.slot.poke();
+        }
+        slot.pokes()
+    }
+
+    fn wait_until(&self, _until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        let stopped = self
+            .cancel
+            .get()
+            .is_some_and(|cancel| cancel.load(Ordering::Relaxed));
+        if stopped {
+            let _ = self
+                .heard
+                .send(frames.is_some_and(|(slot, seen)| slot.pokes() != seen.pokes));
+        }
+        std::thread::yield_now();
+        false
+    }
+}
+
+#[test]
+fn a_stop_while_the_loop_notes_the_pokes_is_never_slept_through() {
+    let _watchdog = Watchdog::arm("a_stop_while_the_loop_notes", Duration::from_secs(60));
+    let _guard = worker_test_guard();
+    let source = PushSource::holding(picture(200));
+    let slot = Arc::clone(&source.slot);
+    let (heard, waits) = channel();
+    let time = Arc::new(StoppedTime {
+        slot,
+        cancel: OnceLock::new(),
+        heard,
+    });
+    let worker = worker_on(source, time.clone());
+    time.cancel
+        .set(Arc::clone(&worker.cancel))
+        .expect("set once");
+    worker.handle.join().expect("no panic");
+    let deaf = waits.try_iter().filter(|heard| !heard).count();
+    assert_eq!(deaf, 0, "it waits with nothing left to end the wait");
 }
