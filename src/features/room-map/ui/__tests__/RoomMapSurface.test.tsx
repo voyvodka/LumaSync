@@ -190,7 +190,7 @@ describe("RoomMapSurface — faces", () => {
     expect(screen.getByTestId("templates")).toBeInTheDocument();
   });
 
-  it("opens the plan when a blank room is picked on an untouched map, where nothing changes", async () => {
+  it("opens the editor when a blank room is picked on an untouched map, where nothing changes", async () => {
     stored({});
     await renderSurface();
     await act(async () => fireEvent.click(screen.getByTestId("template-blank")));

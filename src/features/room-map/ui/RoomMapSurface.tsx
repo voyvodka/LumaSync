@@ -5,7 +5,7 @@ import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachabil
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
-import { preloadableComponent } from "@/shared/lib/preloadableComponent";
+import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
@@ -21,12 +21,28 @@ export type RoomFace = (typeof ROOM_FACES)[keyof typeof ROOM_FACES];
 
 // The map opens on the room, so the plan and its tools are read as Edit is reached, and the templates
 // by a map with nothing in it.
-const { Component: RoomMapEditor, preload: preloadEditor } = preloadableComponent("RoomMapEditor", () =>
-  import("./RoomMapEditor").then((m) => m.RoomMapEditor),
+const { Component: RoomMapEditor, preload: preloadEditor } = preloadableComponent(
+  "RoomMapEditor",
+  () => import("./RoomMapEditor").then((m) => m.RoomMapEditor),
+  PartUnloaded,
 );
-const { Component: TemplateSelector, preload: preloadTemplates } = preloadableComponent("TemplateSelector", () =>
-  import("./TemplateSelector").then((m) => m.TemplateSelector),
+const { Component: TemplateSelector, preload: preloadTemplates } = preloadableComponent(
+  "TemplateSelector",
+  () => import("./TemplateSelector").then((m) => m.TemplateSelector),
+  PartUnloaded,
 );
+
+/** Said in the part's place, so the switch above it still leads back to the room. */
+function PartUnloaded({ onRetry }: UnloadedProps) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: onRetry }}>
+        {t("roomMap:partUnloaded")}
+      </Callout>
+    </div>
+  );
+}
 
 // Kept for the session: a machine with no WebGL has none a moment later either, so the map opens on
 // the plan until the user asks for the room again. `from` is the face to bring back.
@@ -225,7 +241,7 @@ export function RoomMapSurface({
   );
 }
 
-/** A blank room opens on the plan, so it is read while the templates are being looked at. */
+/** A blank room opens in Edit, so the editor is read while the templates are being looked at. */
 function PlanAhead() {
   useEffect(preloadEditor, []);
   return null;

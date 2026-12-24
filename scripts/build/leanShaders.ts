@@ -30,7 +30,7 @@ export const LEFT_OUT = {
 
 /** What would need one of them. Named in `src/`, it fails the build, since dev and the tests still have the shader. */
 export const NEEDS_LEFT_OUT =
-  /\b(?:Mesh(?:Phong|Toon|Matcap|Normal|Physical)Material|PointsMaterial|ShadowMaterial|Sprite(?:Material)?|LightProbeGrid|BatchedMesh|SkinnedMesh|morphAttributes|setMorphAt|clippingPlanes|alphaHash|bumpMap|displacementMap)\b/;
+  /\b(?:Mesh(?:Phong|Toon|Matcap|Normal|Physical)Material|PointsMaterial|new Points|ShadowMaterial|Sprite(?:Material)?|LightProbeGrid|BatchedMesh|SkinnedMesh|morphAttributes|setMorphAt|clippingPlanes|alphaHash|bumpMap|displacementMap)\b/;
 
 /** `glsl` without what the compiler skips: comments, indentation and the spaces around punctuation. A
  *  directive keeps its spaces, since `#define A (b)` and `#define A(b)` differ. */

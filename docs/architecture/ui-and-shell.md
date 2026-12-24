@@ -69,7 +69,9 @@ kept ~120 MB in its GPU process until something else collected the canvas. Its l
 inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
 fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
 back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
-window's error boundary.
+window's error boundary. An editor or template chunk that
+cannot be read says so in its own place, with a retry, and leaves the switch above it: the window's
+error boundary would take the room down with it.
 
 **Shell state reaches sections through stores.** `App.tsx` used to hand `SettingsLayout` every
 lighting value, the navigation state and the updater's, two of them as fresh closures, so the

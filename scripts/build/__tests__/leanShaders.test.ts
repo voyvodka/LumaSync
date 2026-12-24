@@ -77,6 +77,8 @@ describe("the shaders the build ships", () => {
   it("stop the build when the app names what needs one", () => {
     const app = "C:/app/src/features/room-view/ui/roomScene.ts";
     expect(build('import { MeshPhysicalMaterial } from "three";', app).errors[0]).toContain("MeshPhysicalMaterial");
+    // Its material is a default of three's own.
+    expect(build("scene.add(new Points(geometry));", app).errors[0]).toContain("Points");
     expect(build('import { MeshStandardMaterial } from "three";', app).errors).toEqual([]);
   });
 });

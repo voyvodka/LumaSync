@@ -1,6 +1,7 @@
 export default {
   loading: "Loading room map…",
   loadError: "The room map could not be read. Nothing was changed.",
+  partUnloaded: "This part could not be opened. Your room is as you left it.",
   toolbar: {
     undo: "Undo",
     redo: "Redo",

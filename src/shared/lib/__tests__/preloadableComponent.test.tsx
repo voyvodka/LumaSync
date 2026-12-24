@@ -92,4 +92,23 @@ describe("preloadableComponent", () => {
     expect(consoleError).toHaveBeenCalledWith("[LumaSync] preloading the Broken chunk failed:", error);
     consoleError.mockRestore();
   });
+
+  it("reads the chunk again at the render after a preload that failed", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const load = vi.fn<() => Promise<() => string>>().mockRejectedValueOnce(new Error("chunk missing")).mockResolvedValue(() => "here");
+    const Late = preloadableComponent("Late", load);
+
+    Late.preload();
+    await act(async () => {});
+    render(
+      <Suspense fallback="wait">
+        <Late.Component />
+      </Suspense>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByText("here")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
+  });
 });

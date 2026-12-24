@@ -30,6 +30,17 @@ interface Chunk {
   arrive: () => Promise<void>;
 }
 
+/** A chunk that cannot be read until the test mends it. */
+function brokenChunk(path: string, module: object) {
+  const made = { reads: 0, mended: false };
+  vi.doMock(path, () => {
+    made.reads += 1;
+    if (!made.mended) throw new Error("chunk missing");
+    return module;
+  });
+  return made;
+}
+
 /** Stands a module in for a chunk that comes when the test says so. */
 function chunk(path: string, module: object): Chunk {
   let open = () => {};
@@ -119,6 +130,32 @@ describe("RoomMapSurface — a face still being read", () => {
     await plan.arrive();
     expect(screen.getByTestId("plan")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:loading")).toBeNull();
+  });
+
+  it("says in the editor's place that it could not be read, and reads it again on a press", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = brokenChunk("../RoomMapEditor", { RoomMapEditor: () => <div data-testid="plan" /> });
+    await open(DRAWN);
+    // Pointed at first: a failed preload must not be the last word.
+    fireEvent.pointerEnter(radio("roomMap:face.edit").closest('[role="radiogroup"]')!.parentElement!);
+    await act(() => vi.dynamicImportSettled());
+    await act(async () => radio("roomMap:face.edit").click());
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByText("roomMap:partUnloaded")).toBeInTheDocument();
+
+    await act(async () => radio("roomMap:face.view").click());
+    expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
+
+    await act(async () => radio("roomMap:face.edit").click());
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByText("roomMap:partUnloaded")).toBeInTheDocument();
+    broken.mended = true;
+    const before = broken.reads;
+    await act(async () => screen.getByRole("button", { name: "roomMap:persistRetry" }).click());
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    expect(broken.reads).toBeGreaterThan(before);
+    expect(before).toBeLessThan(6);
   });
 
   it("keeps the map's own line up until an empty map's templates are in, and reads the plan behind them", async () => {
