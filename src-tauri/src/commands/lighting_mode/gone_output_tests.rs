@@ -9,7 +9,7 @@ use serde_json::json;
 use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
-use super::led_test_pattern::apply_and_broadcast;
+use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
 use super::outputs::{
     apply_outputs_with, drop_local_output, output_connected, refresh_running_with,
     ApplyOutputsRequest, ConnectedBy, Gone, LightingOrigin,
@@ -306,6 +306,25 @@ fn a_port_connected_again_by_the_time_it_is_called_lost_is_still_written() {
     wait_until("the strip is written again", || {
         held.load(Ordering::SeqCst) == 1
     });
+}
+
+fn last_packet_is_black(rig: &Rig) -> bool {
+    let packets = rig.log.packets();
+    packets
+        .last()
+        .is_some_and(|(_, packet)| packet.iter().skip(5).take(3).all(|byte| *byte == 0))
+}
+
+/// The strip holds the last frame it was sent, and with the mode Off nothing sends another.
+#[test]
+fn a_test_that_ends_over_off_leaves_the_strip_dark() {
+    let rig = Rig::new(RigSetup::default());
+    light_a_test(&rig);
+    wait_until("the strip is lit", || !rig.log.packets().is_empty());
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    assert!(last_packet_is_black(&rig));
 }
 
 // ---------------------------------------------------------------------------

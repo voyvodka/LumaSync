@@ -8,22 +8,20 @@ use std::sync::Arc;
 use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::config::{LightingModeConfig, LightingModeKind};
+use super::config::LightingModeConfig;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
-    accept_retunes_after_restore, apply_and_broadcast, is_ambilight_start_ok,
+    accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
     restore_mode_after_test,
 };
 use super::live::retune_ambilight_live;
-use super::outputs::{ambilight_payload_for, join_local_sink, power_off_left_wled_blocking};
+use super::outputs::{ambilight_payload_for, join_local_sink};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
-use super::transition::{
-    apply_mode_change, blank_usb_after_off, note_applied_mode, run_mode_transition, ApplyRequest,
-};
+use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -260,17 +258,7 @@ fn restore_interrupted<R: Runtime>(
         SceneRestore::Restored
     };
     accept_retunes_after_restore(app, stored.generation);
-    let lights_off = runtime_state
-        .runtime
-        .lock()
-        .is_ok_and(|owner| owner.active_mode.kind == LightingModeKind::Off);
-    if lights_off {
-        if let Some(off) = blank_usb_after_off(app, &scene_mode) {
-            if let Some(wled) = off.wled {
-                power_off_left_wled_blocking(app, wled.ip);
-            }
-        }
-    }
+    darken_after_restore(app, &scene_mode);
     join_local_sink(app);
     Ok(outcome)
 }

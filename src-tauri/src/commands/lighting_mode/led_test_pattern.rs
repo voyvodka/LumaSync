@@ -11,13 +11,14 @@ use super::config::{
     AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
 };
 use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration, stamp_stand_in};
-use super::outputs::{join_local_sink, restore_payload_for};
+use super::outputs::{join_local_sink, power_off_left_wled_blocking, restore_payload_for};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot;
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
-    apply_mode_change, command_status, note_applied_mode, run_mode_transition, ApplyRequest,
+    apply_mode_change, blank_usb_after_off, command_status, note_applied_mode, run_mode_transition,
+    ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
 use crate::commands::displays::list_displays;
@@ -390,6 +391,22 @@ pub(super) fn accept_retunes_after_restore<R: Runtime>(app: &AppHandle<R>, gener
         .commit_blocking(accepting, generation, false);
 }
 
+/// Back at Off, the strip `ended` drove is painted black and a WLED panel switched off, as a user's Off
+/// does: the last frame of the test or scene would otherwise stay on it.
+pub(super) fn darken_after_restore<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
+    let lights_off = app
+        .state::<LightingRuntimeState>()
+        .runtime
+        .lock()
+        .is_ok_and(|owner| owner.active_mode.kind == LightingModeKind::Off);
+    if !lights_off {
+        return;
+    }
+    if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
+        power_off_left_wled_blocking(app, wled.ip);
+    }
+}
+
 /// Stop the running LED test pattern and restore the mode that was active
 /// before it started (or force `Off` if that restore itself gets gated by a
 /// disconnected sink, so the synthetic worker never gets stranded running).
@@ -411,7 +428,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         &app.state::<LocalOutputRegistry>(),
         shell_state::persisted(app).as_ref(),
     )?;
-    let prior = {
+    let (prior, test_mode) = {
         let mut owner = runtime_state.lock_owner()?;
         let prior = owner.preview.test_prior.take();
         // A user's choice that superseded the test dropped its prior and runs
@@ -428,7 +445,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
                 ),
             });
         }
-        prior
+        (prior, owner.active_mode.clone())
     };
     let stored = runtime_state.tuning.stored();
     let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
@@ -463,6 +480,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         )?;
     }
     accept_retunes_after_restore(app, stored.generation);
+    darken_after_restore(app, &test_mode);
     join_local_sink(app);
 
     Ok(LedTestPatternResult {
