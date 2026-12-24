@@ -661,7 +661,10 @@ fn off_does_not_wait_for_a_capture_that_hangs() {
     let opens = stage.screen.hold_opens();
     stage.dies(LOST);
     stage.time.advance(Duration::from_secs(1));
-    opens.entered.recv().expect("an open is under way");
+    opens
+        .entered
+        .recv_timeout(Duration::from_secs(20))
+        .expect("an open is under way");
     stage
         .rig
         .state()

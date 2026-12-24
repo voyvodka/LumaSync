@@ -1293,6 +1293,28 @@ mod tests {
     }
 
     #[test]
+    fn our_own_fade_is_no_picture_of_a_silent_capture() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(START_FAILED));
+        dies(&bench, &mut source, LOST);
+        for by in [0.5, 1.0, 2.0] {
+            bench.later(&source, secs(by));
+        }
+        bench.platform.refuse(None);
+        bench.platform.stay_silent(true);
+        bench.later(&source, secs(4.0));
+        wait_until("no try", || bench.platform.running() == 1);
+
+        // The fade begins while that one still has time for its first frame.
+        bench.later(&source, secs(2.9));
+        assert!(matches!(level(&mut source), Ok(level) if level < 200));
+        bench.later(&source, secs(0.2));
+        wait_until("the silent one was kept", || bench.platform.running() == 0);
+        assert!(bench.watch.stopped().is_some());
+    }
+
+    #[test]
     fn a_short_loss_is_kept_from_the_user() {
         let bench = Bench::new();
         let mut source = bench.running();
@@ -1483,12 +1505,18 @@ mod tests {
         dies(&bench, &mut source, LOST);
         let opens = bench.platform.hold_opens();
         bench.time.advance(secs(0.5));
-        opens.entered.recv().expect("the open is under way");
+        opens
+            .entered
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the open is under way");
         bench.target.set(tv(2));
         bench.watch.changed();
         opens.go_on.send(()).expect("the open waits");
 
-        opens.entered.recv().expect("and another one follows it");
+        opens
+            .entered
+            .recv_timeout(Duration::from_secs(20))
+            .expect("and another one follows it");
         assert_eq!(bench.platform.running(), 0, "the first was let go of");
         opens.go_on.send(()).expect("the open waits");
         wait_until("no picture", || level(&mut source) == Ok(200));
@@ -1543,7 +1571,10 @@ mod tests {
         dies(&bench, &mut source, LOST);
         let opens = bench.platform.hold_opens();
         bench.time.advance(secs(0.5));
-        opens.entered.recv().expect("the open is under way");
+        opens
+            .entered
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the open is under way");
         bench.target.set(tv(2));
         bench.watch.changed();
 
