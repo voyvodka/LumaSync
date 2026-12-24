@@ -47,6 +47,8 @@ use crate::commands::led_output::{
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
 
+mod stages;
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -2220,6 +2222,7 @@ fn frame_budget_report() {
             );
         }
     }
+    stages::report_ten_lights();
 }
 
 /// What reaches the Hue wire on a two-bulb area, after the engine, the smoother and the correction:
