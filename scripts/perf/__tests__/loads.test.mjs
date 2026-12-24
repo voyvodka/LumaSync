@@ -4,7 +4,7 @@ import { normalizeLedCalibrationConfig } from "@/features/calibration/model/cont
 import { readStoredStrips } from "@/features/strips/model/storedStrips";
 import { SHELL_STATE_SCHEMA_VERSION, SHELL_STORE_KEY } from "@/shared/contracts/shell";
 
-import { argumentsFor, LOADS, settingsFor } from "../lib/loads.mjs";
+import { argumentsFor, LOADS, movesLights, settingsFor } from "../lib/loads.mjs";
 
 describe("the settings a measured app starts with", () => {
   it.each(Object.entries(LOADS))("%s names its light, its window and one strip that is this computer", (_name, load) => {
@@ -28,6 +28,11 @@ describe("the settings a measured app starts with", () => {
   it("goes on running after its window is closed only where that is measured", () => {
     expect(settingsFor(LOADS["off-closed"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("tray");
     expect(settingsFor(LOADS["off-full"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("quit");
+  });
+
+  it("waits for changing lights only where the screen moves under them", () => {
+    const moving = Object.keys(LOADS).filter((name) => movesLights(LOADS[name]));
+    expect(moving).toEqual(["ambilight-page", "ambilight-film", "preview-open", "preview-closed"]);
   });
 
   it("starts in the tray only where no window is asked for", () => {

@@ -41,6 +41,22 @@ function details() {
   return { graphics: (ask("lspci", []) ?? "").split("\n").filter((line) => / VGA | 3D /.test(line)) };
 }
 
+/** Processor seconds of the whole machine since it started. */
+export function processorTimes(processors = os.cpus()) {
+  const sum = (part) => processors.reduce((total, { times }) => total + part(times), 0) / 1000;
+  // On Windows `irq` is part of `sys`.
+  return { processors: processors.length, busy: sum(({ user, nice, sys }) => user + nice + sys), idle: sum(({ idle }) => idle) };
+}
+
+/** What everybody but us used between two readings of the machine, as a share of all processors. We
+ *  used `cpu` seconds in `seconds`, which were not read at quite the same moments. */
+export function othersShare(from, to, { cpu, seconds }) {
+  const busy = to.busy - from.busy;
+  const all = busy + to.idle - from.idle;
+  const lasted = all / to.processors;
+  return Math.max(0, (busy - (cpu * lasted) / seconds) / all);
+}
+
 export function describeMachine() {
   const processors = os.cpus();
   return {

@@ -72,10 +72,18 @@ for its memory: lights off in the compact window, the full window, the tray, and
 window was closed; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
 colour; the LED preview open, and closed again. For each it prints the processor time, graphics time,
 context switches, private memory and handles of the program and of its page, and the packets a second
-the strip got. `--only ambilight-film` runs one. The 3D room has no row while release builds leave it out.
+the strip got. `--only ambilight-film` runs one. A `+` behind the context switches says that a thread
+ended meanwhile and took its count along, so there were at least that many. The 3D room
+has no row yet.
 
-**It takes over the screen**, so it runs only when told that nobody is there. The display has to be on:
-a screen that is off gives the capture nothing.
+**It takes over the screen**, so it runs only when told that nobody is there. It keeps the display on
+from before the build to its end: a screen that is off gives the capture nothing, and the strip would
+go on getting the last colours. Where the screen moves the light has to move too, so a load whose light
+stood still for ten seconds is no row but a failure.
+
+**Leave the computer to it.** When everybody else used more than a tenth of the processors while a load
+was held, its row says `NOISY`, the table ends in `NOISY, no verdict`, and the script ends with 1. Those
+numbers settle nothing: run it again with no build beside it.
 
 **It cannot reach the installed app's settings.** `src-tauri/tauri.bench.conf.json` gives the build an
 identifier of its own, and with it another settings folder, log, page folder, running instance and

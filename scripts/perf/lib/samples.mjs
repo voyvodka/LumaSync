@@ -4,6 +4,9 @@
 const STEADY = 1.2;
 const OTHERS = 0.1;
 
+/** Why a run beside others who used `share` of the processors means nothing; `null` when it does. */
+export const crowded = (share) => (share > OTHERS ? `other processes used ${(share * 100).toFixed(0)} % of the processors` : null);
+
 export function spread(samples) {
   if (samples.length === 0) throw new Error("nothing was measured");
   const sorted = [...samples].sort((a, b) => a - b);
@@ -34,7 +37,7 @@ export function noise(reports) {
   }
   const shares = reports.map((report) => report.othersShare).filter((share) => share !== null);
   const others = shares.reduce((sum, share) => sum + share, 0) / shares.length;
-  if (others > OTHERS) why.push(`other processes used ${(others * 100).toFixed(0)} % of the processors`);
+  if (crowded(others) !== null) why.push(crowded(others));
   if (reports.some((report) => report.profile !== "release")) why.push("not a release build");
   return why;
 }

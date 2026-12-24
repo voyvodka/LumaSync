@@ -16,8 +16,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { startBrowser } from "./lib/browser.mjs";
-import { startFakeWled } from "./lib/fakeWled.mjs";
+import { browsersOf, startBrowser } from "./lib/browser.mjs";
+import { holdDisplay } from "./lib/display.mjs";
+import { longestStill, startFakeWled } from "./lib/fakeWled.mjs";
 import {
   BENCH_CONFIG,
   BENCH_IDENTIFIER,
@@ -29,10 +30,11 @@ import {
   refuseRealFolder,
   refuseSharedIdentity,
 } from "./lib/identity.mjs";
-import { argumentsFor, LOADS, settingsFile, settingsFor } from "./lib/loads.mjs";
-import { describeCommit, describeMachine } from "./lib/machine.mjs";
+import { argumentsFor, LOADS, movesLights, settingsFile, settingsFor } from "./lib/loads.mjs";
+import { noiseOf, table } from "./lib/loadTable.mjs";
+import { describeCommit, describeMachine, othersShare, processorTimes } from "./lib/machine.mjs";
 import { invoke } from "./lib/page.mjs";
-import { readProcesses, summary, treeOf, usage } from "./lib/processTree.mjs";
+import { readProcesses, spentBy, summary, treeOf, usage } from "./lib/processTree.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
@@ -44,6 +46,8 @@ const ANOTHER_BUILD = 3;
  *  in the tray has been asked for its memory (`REST_AFTER` in window_visibility.rs). */
 const SETTLE_MS = 75_000;
 const START_MS = 60_000;
+/** Lights that follow a moving picture stand still for less: the film cuts every four seconds. */
+const STILL_MS = 10_000;
 const READY = /STARTUP_READY_MARKER = "([^"]+)"/.exec(
   readFileSync(path.join(REPO_ROOT, "src", "features", "shell", "windowLifecycle.ts"), "utf8"),
 )[1];
@@ -113,7 +117,7 @@ async function waitFor(what, child, ms, found) {
   }
 }
 
-async function measure(program, name, strip) {
+async function measure(program, name, strip, display) {
   const load = LOADS[name];
   refuseRealFolder(bench.data, { bench: bench.data, real: real.data });
   mkdirSync(bench.data, { recursive: true });
@@ -147,16 +151,27 @@ async function measure(program, name, strip) {
     }
     await sleep(SETTLE_MS);
 
-    const packets = strip.packets();
-    const before = treeOf(readProcesses(), app.pid);
+    const allBefore = await readProcesses();
+    const before = treeOf(allBefore, app.pid);
+    const [from, packets, machineBefore] = [Date.now(), strip.packets(), processorTimes()];
     await sleep(seconds * 1000);
-    const after = treeOf(readProcesses(), app.pid);
+    const [to, packetsAfter, machineAfter] = [Date.now(), strip.packets(), processorTimes()];
+    const allAfter = await readProcesses();
+    const after = treeOf(allAfter, app.pid);
     if (app.exitCode !== null) throw new Error(`the app ended with ${app.exitCode} while it was measured`);
     const lasted = after[0].at - before[0].at;
     const rows = usage(before, after);
-    const packetsPerSecond = (strip.packets() - packets) / lasted;
+    const packetsPerSecond = (packetsAfter - packets) / ((to - from) / 1000);
     if ((packetsPerSecond > 0) !== (load.mode !== "off")) throw new Error(`the strip got ${packetsPerSecond.toFixed(1)} packets a second`);
-    return { name, ...load, seconds: lasted, packetsPerSecond, ...summary(rows, PROGRAM), processes: rows };
+    if (!display.holds()) throw new Error("nothing kept the display on");
+    const still = longestStill(strip.changes(), from, to);
+    if (movesLights(load) && still > STILL_MS) {
+      throw new Error(`the lights stood still for ${(still / 1000).toFixed(0)} s under a moving picture; is the display on?`);
+    }
+    // The browser on its own: started by an administrator it is no child of this script.
+    const ours = [process.pid, ...browsersOf(screen.profile).map(Number)];
+    const share = othersShare(machineBefore, machineAfter, { cpu: spentBy(ours, allBefore, allAfter), seconds: lasted });
+    return { name, ...load, seconds: lasted, packetsPerSecond, othersShare: share, ...summary(rows, PROGRAM), processes: rows };
   } finally {
     end(app);
     screen?.end();
@@ -164,41 +179,27 @@ async function measure(program, name, strip) {
   }
 }
 
-const cell = (value, digits) => (value === null ? "-" : value.toFixed(digits)).padStart(9);
-function table(results) {
-  const heads = ["cpu %", "gpu %", "wakes/s", "MB", "handles"].map((head) => head.padStart(9)).join("");
-  const line = (label, part) =>
-    `${label.padEnd(28)}${cell(part.cpuPercentOfOneCore, 2)}${cell(part.gpuPercent, 2)}${cell(part.switchesPerSecond, 0)}${cell(part.privateMb, 0)}${cell(part.handles, 0)}`;
-  return [
-    `${"".padEnd(28)}${heads}   cpu: of one core; wakes: context switches`,
-    ...results.flatMap((result) =>
-      result.failed === undefined
-        ? [
-            `${line(result.name, result.program)}   ${result.packetsPerSecond.toFixed(1)} packets/s`,
-            line(`  page, ${result.page.processes} processes`, result.page),
-          ]
-        : [`${result.name.padEnd(28)}not measured: ${result.failed}`],
-    ),
-  ].join("\n");
-}
-
 refuseSharedIdentity();
 refuseRealFolder(bench.data, { bench: bench.data, real: real.data });
-if (readProcesses().some(({ name }) => name.toLowerCase() === PROGRAM)) {
+if ((await readProcesses()).some(({ name }) => name.toLowerCase() === PROGRAM)) {
   throw new Error("LumaSync is running. Quit it first: it would light its own strips and be measured beside this one");
 }
 
 const work = mkdtempSync(path.join(os.tmpdir(), "lumasync-load-"));
 const realBefore = fingerprint(settingsFile(real.data));
 const results = [];
-const strip = await startFakeWled(LEDS);
-strip.seen = 0;
+let display = null;
+let strip = null;
 try {
+  // From before the build, which takes longer than many a power plan waits.
+  display = await holdDisplay();
+  strip = await startFakeWled(LEDS);
+  strip.seen = 0;
   const program = build();
   for (const name of options.only) {
     console.error(`[app-load] ${name}`);
     try {
-      results.push(await measure(program, name, strip));
+      results.push(await measure(program, name, strip, display));
     } catch (error) {
       // A refusal ends the run; anything else costs one load.
       if (error.message.startsWith("refused")) throw error;
@@ -206,7 +207,8 @@ try {
     }
   }
 } finally {
-  await strip.stop();
+  await strip?.stop();
+  await display?.release();
   // The browser lets go of its profile a moment after it ended.
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   if (!isUntouched(realBefore, fingerprint(settingsFile(real.data)))) {
@@ -218,8 +220,10 @@ try {
 const machine = describeMachine();
 const commit = describeCommit(REPO_ROOT);
 console.log(`${JSON.stringify(machine, null, 1)}\n${commit}\n\n${table(results)}`);
+const noisy = results.filter((result) => result.failed === undefined && noiseOf(result) !== null);
+if (noisy.length > 0) console.log(`\nNOISY, no verdict: ${noisy.map(({ name }) => name).join(", ")}`);
 if (options.out !== undefined) {
   mkdirSync(options.out, { recursive: true });
   writeFileSync(path.join(options.out, "app-load.json"), `${JSON.stringify({ machine, commit, results }, null, 2)}\n`);
 }
-if (results.some((result) => result.failed !== undefined)) process.exitCode = 1;
+if (noisy.length > 0 || results.some((result) => result.failed !== undefined)) process.exitCode = 1;

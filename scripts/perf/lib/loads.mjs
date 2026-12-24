@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { STATE_FILE } from "./identity.mjs";
 
-const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bench-state.json");
+const read = (file) => JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", file), "utf8"));
 
 /**
  * `mode` is the light it starts with, `ui` the window it opens or `null` for the tray, `screen` what
@@ -28,9 +28,12 @@ export const LOADS = {
   "preview-closed": { mode: "ambilight", ui: "compact", screen: "film", act: [["open_preview"], ["close_preview"]] },
 };
 
+/** Whether the light has to keep changing, because what it follows does. */
+export const movesLights = (load) => load.mode === "ambilight" && load.screen !== "still";
+
 /** The settings file for `load`, whose one strip is the WLED device at `address`. */
 export function settingsFor(load, address) {
-  const file = JSON.parse(readFileSync(TEMPLATE, "utf8"));
+  const file = read("bench-state.json");
   const [state] = Object.values(file);
   state.uiMode = load.ui ?? "compact";
   state.lightingMode.kind = load.mode;
