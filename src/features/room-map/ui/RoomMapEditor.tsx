@@ -37,6 +37,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
+import { movedLights } from "../model/movedLights";
 import {
   decorLightObjectId,
   furnitureObjectId,
@@ -712,7 +713,8 @@ export function RoomMapEditor({
       const half = (pxPerMeter * zoom) / 2;
       setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
-      sizeTyped.current = true;
+      // A height moves nothing, so it has nothing to say.
+      sizeTyped.current = d.widthMeters !== savedWidth || d.depthMeters !== savedDepth;
       apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true, fromFirstSize: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
@@ -745,7 +747,7 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   // A shape cut under pieces leaves them where they stand, past the new walls: said, or a sofa in the
-  // dark outside went unseen. So is what a smaller size had no room for.
+  // dark outside went unseen. So is what a smaller size had no room for, and a light the bridge now has elsewhere.
   const shapeEdited = useRef(false);
   const applyShape = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {
@@ -764,11 +766,14 @@ export function RoomMapEditor({
     shownFootprint.current = docConfig.footprint;
     const outside = edited || before ? outsidePieces(docConfig) : [];
     const [first, ...others] = before && outside.length === 0 ? newlyOverlapping(before, docConfig) : outside;
-    if (!first) return;
-    notice.show({
-      text: t(outside.length > 0 ? "roomMap:notice.outside" : "roomMap:notice.overlap", { count: others.length + 1 }),
-      action: { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) },
-    });
+    const lights = before ? movedLights(before.hueChannels, visibleHueChannels) : 0;
+    const said = [
+      ...(first ? [t(outside.length > 0 ? "roomMap:notice.outside" : "roomMap:notice.overlap", { count: others.length + 1 })] : []),
+      ...(lights > 0 ? [t("roomMap:notice.lights", { count: lights })] : []),
+    ];
+    if (said.length === 0) return;
+    const toDevices = onNavigateToDevices && { label: t("roomMap:notice.openDevices"), onPress: onNavigateToDevices };
+    notice.show({ text: said.join(". "), action: first ? { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) } : toDevices });
   }, [docConfig]);
   const handleShapeChange = useCallback(
     (shape: FootprintShape, held?: boolean) =>

@@ -503,6 +503,9 @@ export default {
     outside_other: "{{count}} pieces are outside the room",
     overlap_one: "{{count}} piece overlaps another",
     overlap_other: "{{count}} pieces overlap",
+    lights_one: "{{count}} Hue light moved; save its place to the bridge in Devices",
+    lights_other: "{{count}} Hue lights moved; save their places to the bridge in Devices",
+    openDevices: "Open Devices",
     show: "Show",
   },
   alignGuide: {
