@@ -86,23 +86,26 @@ describe("ledSetupSource", () => {
     // macOS names a display after its model, so the missing one's twin carries the same name.
     describe("on macOS", () => {
       const NAME = "Monitor #41042";
-      const display = (x: number, scaleFactor: number): DisplayInfo =>
-        ({ ...DISPLAY, id: `${NAME}:${x / scaleFactor}:0`, label: NAME, x, scaleFactor, isPrimary: false });
-      const TWIN_A = display(3024, 2);
-      const TWIN_B = display(7296, 2);
+      /** A 4K monitor at 2x, 1920 points wide, whose left edge is at `left` points. */
+      const twin = (left: number): DisplayInfo =>
+        ({ ...DISPLAY, id: `${NAME}:${left}:0`, label: NAME, x: left * 2, width: 3840, height: 2160, scaleFactor: 2, isPrimary: false });
       beforeEach(() => {
         vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
       });
       afterEach(() => vi.restoreAllMocks());
 
       it("does not become its twin while it is unplugged", async () => {
-        expect(await read([MAIN, TWIN_A], TWIN_B.id)).toBe(TWIN_B.id);
+        // Right of a 1512 point screen, then right and left of a 1920 point one, where the twin that
+        // is there stands at the physical position the missing one has in points.
+        for (const [here, gone] of [[1512, 3432], [1920, 3840], [-1920, -3840]] as const) {
+          expect(await read([MAIN, twin(here)], twin(gone).id)).toBe(twin(gone).id);
+        }
         expect(saveMock).not.toHaveBeenCalled();
       });
 
       it("is found by the physical position 1.5.4 saved, beside its twin too", async () => {
-        expect(await read([MAIN, TWIN_A, TWIN_B], `${NAME}:7296:0`)).toBe(TWIN_B.id);
-        expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: TWIN_B.id });
+        expect(await read([MAIN, twin(1512), twin(3432)], `${NAME}:3024:0`)).toBe(twin(1512).id);
+        expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: twin(1512).id });
       });
     });
 

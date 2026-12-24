@@ -251,12 +251,15 @@ sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scal
 `displays.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
 silently got the primary. Keying on `CGDirectDisplayID` instead would survive a rearrangement, but
 changes the contract shape. 1.5.4 stored physical pixels, so its id for a second display on a scaled
-screen matches none; the display standing at that physical position is it, and its new id is saved when
-the displays are next read for LED Setup or a strip's page (`currentDisplayId`, `ledSetupSource.ts`).
-On Windows and Linux the only display with the saved name is followed the same way, since capture goes
-by the name there too. Not on macOS: `tao` names a display after its model there, so while one of two
-equal monitors is unplugged its twin has the only match, and saving that would keep the twin captured
-after the other came back. All three then go through
+screen matches none. The new id is saved when the displays are next read for LED Setup or a strip's
+page (`currentDisplayId`, `ledSetupSource.ts`): on Windows and Linux that of the only display with the
+saved name, since capture goes by the name there too; on macOS that of the display standing at the
+saved physical position. macOS cannot go by the name, which is the model: with one of two equal
+monitors unplugged, its twin would be saved in its place and stay captured after the other came back.
+The position can mislead the same way, since beside a 1920-point screen the first of two 4K monitors
+at 2x has the physical `x` the second has in points. So it counts only where a twin at the saved
+position would overlap the display; a 1.5.4 choice left of the main screen, or one of the layout just
+named, has to be made again. All three then go through
 `select_display_index`: the exact id, else the primary, else the first display. The fallback is
 what stops a replug failing the start. It is also silent, with no log line and no status code, so
 a user can end up capturing the wrong monitor with nothing saying so. Keep the fallback, and

@@ -41,18 +41,26 @@ export function editedStripFacts(source: LedSetupSource, stripId?: string): Edit
 const nameIn = (displayId: string) => displayId.replace(/:[^:]*:[^:]*$/, "");
 
 /**
- * The saved display's id as it is now, saved again when it changed. 1.5.4 put the physical position in
- * the id, so on a scaled screen it matched nothing: macOS captured the main screen, and this page
- * opened on the first one. Windows and Linux capture by the name, so there the only display with it is
- * the saved one wherever it was moved to. macOS names a display after its model, so there a missing
- * one's twin would take its place for good.
+ * Whether `saved` is the id 1.5.4 gave this display, with its physical position. An unplugged twin's id
+ * can read the same, so only where the twin would have overlapped this display.
+ */
+function isOldIdOf({ label, x, y, width, height, scaleFactor }: DisplayInfo, saved: string): boolean {
+  const overlaps = (at: number, size: number) => Math.abs(at - at / scaleFactor) < size / scaleFactor;
+  return `${label}:${x}:${y}` === saved && overlaps(x, width) && overlaps(y, height);
+}
+
+/**
+ * The saved display's id as it is now, saved again when it changed: 1.5.4's matched nothing on a scaled
+ * screen, so macOS captured the main screen and this page opened on the first one. Windows and Linux
+ * capture by the name, so there the only display with it is the saved one wherever it was moved to.
+ * macOS names a display after its model, so by name a missing one's twin would take its place for good.
  */
 function currentDisplayId(saved: string | undefined, displays: readonly DisplayInfo[]): string | null {
   if (!saved || displays.some((display) => display.id === saved)) return saved ?? null;
-  let same = displays.filter((display) => `${display.label}:${display.x}:${display.y}` === saved);
-  if (same.length === 0 && detectOsName() !== "macOS") {
-    same = displays.filter((display) => nameIn(display.id) === nameIn(saved));
-  }
+  const byName = detectOsName() !== "macOS";
+  const same = displays.filter((display) =>
+    byName ? nameIn(display.id) === nameIn(saved) : isOldIdOf(display, saved),
+  );
   if (same.length !== 1) return saved;
   const { id } = same[0]!;
   console.info("[LumaSync] the saved display has a new id; keeping it chosen");
