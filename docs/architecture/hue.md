@@ -648,7 +648,11 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   it is held. A retune while no stream is up is held the same way. Letting go matters as much: the
   lighting runtime's `HueSolidHold` releases it in `stop_previous`, so Off and every other mode or
   target set end it, and `stop_hue_runtime` releases it with the stream. A `Failed` runtime and a
-  restart keep it: the mode still runs, and the retry has to bring its colour back.
+  restart keep it: the mode still runs, and the retry has to bring its colour back. The HTTP fallback
+  has no stream to lose, so a network drop reaches it as a light PUT nobody answered
+  (`LightPutOutcome::Unanswered`): the light stays owed and is sent again, at a pace that widens while
+  the silence lasts. It used to count as sent, and the lamp kept its old colour. A PUT the bridge
+  refused on its merits still counts as sent.
 - **The sender streams the newest frame, never an older one.** The worker hands frames to the
   sender through a newest-wins mailbox (`HueFrameMailbox` in `frame.rs`): a put replaces a frame
   the sender has not taken yet. It replaced a two-slot `sync_channel`, whose `try_send` dropped the
