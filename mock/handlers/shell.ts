@@ -76,7 +76,8 @@ function ensureSeeded(): void {
   const w = getWorld();
   if (seededGeneration === w.generation) return;
   seededGeneration = w.generation;
-  shellStateBacking = w.shellState ? { ...w.shellState } : null;
+  // An empty one is no file, as on a first launch.
+  shellStateBacking = w.shellState && Object.keys(w.shellState).length > 0 ? { ...w.shellState } : null;
   shellStateRevision = 0;
 }
 

@@ -21,6 +21,7 @@ import {
   updateShellState,
   type ShellStateSavedListener,
 } from "./windowShellState";
+import { getShellState } from "./shellStateApi";
 import type { ShellState } from "@/shared/contracts/shell";
 import { DEFAULT_SHELL_STATE } from "@/shared/contracts/shell";
 
@@ -35,6 +36,11 @@ export const shellStore = {
    */
   async load(): Promise<ShellState> {
     return loadShellState();
+  },
+
+  /** Whether nothing has ever been saved: a new install, before its first write. */
+  async isFirstLaunch(): Promise<boolean> {
+    return (await getShellState()).state === null;
   },
 
   /**

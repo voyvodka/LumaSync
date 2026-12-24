@@ -32,7 +32,7 @@ const hue: Catalogue<typeof enHue> = {
   pairing: {
     errors: {
       LINK_BUTTON_NOT_PRESSED: {
-        description: "Hue Bridge'in üstündeki düğmeye bas ve 30 saniye içinde tekrar dene.",
+        description: "Hue Bridge'in üstündeki düğmeye bas, sonra bir dakika içinde tekrar dene.",
       },
       DEVICETYPE_INVALID: {
         description: "Hue Bridge eşleştirme isteğinin biçimini reddetti. Tekrar dene; sürerse bize bildir.",
@@ -55,7 +55,7 @@ const hue: Catalogue<typeof enHue> = {
   areas: {
     selectLabel: "Eğlence alanı seç",
     hint: "Eğlence alanı, Hue uygulamasında Ayarlar → Eğlence alanları altında oluşturulan bir Hue ışık grubudur. LumaSync burada seçileni yakar.",
-    empty: "Eğlence alanı bulunamadı. Önce Hue uygulamasından bir tane oluştur.",
+    empty: "Eğlence alanı bulunamadı. Hue uygulamasında Ayarlar → Eğlence alanları bölümünden bir tane oluştur.",
     channels: "{{count}} kanal",
     activeStreamer: "Aktif",
   },
@@ -260,7 +260,7 @@ const hue: Catalogue<typeof enHue> = {
     searching: "Aranıyor…",
   },
   row: {
-    bridge: "Hue Bridge",
+    bridge: "Bridge",
     area: "Alan",
     channels: "Kanallar",
     address: "Adres",

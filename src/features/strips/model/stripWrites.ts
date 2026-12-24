@@ -1,4 +1,4 @@
-import type { ColorCorrectionConfig, WledUdpSinkConfig } from "@/shared/contracts/device";
+import { FIRMWARE_PROFILE, type ColorCorrectionConfig, type FirmwareProfile, type WledUdpSinkConfig } from "@/shared/contracts/device";
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { ShellState } from "@/shared/contracts/shell";
 import { FIRST_STRIP_ID, type LedStrip, type StripHardware, type StripTransport } from "@/shared/contracts/strips";
@@ -117,12 +117,40 @@ function withTransport(state: ShellState, transport: StripTransport, portName?: 
   };
 }
 
-export function withSerialTransport(state: ShellState, portName: string): StripsPatch {
-  return withTransport(state, { kind: "serial", portName }, portName);
+/**
+ * Whether a serial controller connected now is this strip's first, so its firmware is still open. A
+ * strip that has a port and no profile runs as LumaSync v1 and may be lit by it: it is never switched.
+ */
+export function awaitsSerialFirmware(state: ShellState): boolean {
+  const strips = stripsOf(state);
+  const target = strips[targetIndex(strips)];
+  return target === undefined || (target.transport?.kind !== "serial" && target.hardware.firmwareProfile == null);
 }
 
+/** `firmware` is what the controller is taken to run; a strip that is set up keeps its own. */
+export function withSerialTransport(state: ShellState, portName: string, firmware?: FirmwareProfile): StripsPatch {
+  const patch = withTransport(state, { kind: "serial", portName }, portName);
+  // LumaSync v1 is what an absent profile means, and stays unsaved.
+  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state)) return patch;
+  const strips = patch.ledStrips!;
+  const index = targetIndex(strips);
+  return { ledStrips: strips.map((strip, at) => (at === index ? patchHardware(strip, { firmwareProfile: firmware }) : strip)) };
+}
+
+/**
+ * A strip that leaves its port with no profile ran as LumaSync v1. Only the port said so, so it is
+ * written down here: a silent controller added later must not pass for the strip's first.
+ */
 export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): StripsPatch {
-  return withTransport(state, { kind: "wled", sink });
+  const strips = stripsOf(state);
+  const before = strips[targetIndex(strips)];
+  const patch = withTransport(state, { kind: "wled", sink });
+  if (before?.transport?.kind !== "serial" || before.hardware.firmwareProfile != null) return patch;
+  return {
+    ledStrips: patch.ledStrips!.map((strip) =>
+      strip.id === before.id ? patchHardware(strip, { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1 }) : strip,
+    ),
+  };
 }
 
 /**

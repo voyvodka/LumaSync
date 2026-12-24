@@ -13,7 +13,7 @@ decisions around it.
 
 **USB serial is gated by a 9-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
 `commands/device_connection.rs`: CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
-PL2303, CH341, CP2104, FT232H. Every port is enumerated and returned with `isSupported` so the user
+PL2303, CH341, CP2105, FT232H. Every port is enumerated and returned with `isSupported` so the user
 can see what was found; connecting to anything outside the list is refused with `PORT_UNSUPPORTED`.
 
 The allowlist exists because a serial port is not self-describing — opening an arbitrary one and
@@ -133,6 +133,22 @@ scene, a latency run) paints the strips beside it black but keeps their sessions
 it hands back to finds them warm instead of reopening each port and resetting its board; a Solid
 lets them go. Known gap, older than the fan-out: a switch from a serial strip to a WLED device or to
 Hue alone keeps the old serial sessions held.
+
+**A new strip's firmware.** No LumaSync firmware is published, and most ready-made controllers and
+sketches run Adalight, which cannot answer the handshake. New strips used to start on LumaSync v1, so
+the common controller stayed dark on its first blink, with the reason third in a list. A strip added
+now starts on what its controller says it runs, and on Adalight when it says nothing
+(`persistSerialPort`, `withSerialTransport`); the strip's page says so in one line under Firmware until
+the strip lights or the user picks another (`state/assumedFirmware.ts`, for the session). Silence is
+only taken as an answer after 2 s of PINGs (`NEW_STRIP_HANDSHAKE_WINDOW`), so a board that resets on
+the open and boots slowly is still heard; one slower than that shows as a firmware mismatch at its next
+connect. A port that fails while it is asked has said nothing either way, so that connect fails and no
+strip is made of it; the next Add asks again (`Asking::NewStrip`). The add is finished — saved, and the
+other outputs let go of — even when the user left Devices before the port answered. Only a strip
+whose first serial controller this is, with no profile chosen, is set (`awaitsSerialFirmware`): one that has a port keeps
+what it runs on, also when it moves to another port, or to a WLED device and back (`withWledTransport`
+writes down the LumaSync v1 it ran on). Because Adalight never answers, the page's health check counts
+its silence, or a greeting it repeats, as "The port works" rather than a fault.
 
 **One registry holds what is connected: `LocalOutputRegistry` (`local_outputs.rs`).** It keeps a
 status per serial port that passed admission (connected, failed, lost, let go of) and the bound WLED
@@ -307,8 +323,12 @@ it is deliberately not called a round trip.
 advertise and naming a public address would have the app fetch from it unasked. It attaches to the
 shared registry in `network/mdns.rs`, as the Hue browse does — a second mDNS daemon in the process
 makes one responder silently miss replies on macOS. `discover_wled_devices` probes the one address
-typed, for a network that drops multicast. A browse that could not run is logged, not shown: the
-address row is always there.
+typed, for a network that drops multicast. A search ends with a
+word: nothing found, or that it could not run, each with "type its address" and Search again
+(`useWledBrowse`'s `ended`). The row used to vanish with the search, a few seconds in. A strip whose
+device does not answer offers the address row on its own page, since a router can give it another one:
+after a connect that failed, and while the device is bound but leaves its probes unanswered
+(`reachable`), since a send over UDP never unbinds a device that moved.
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after the
@@ -421,7 +441,7 @@ address.
   **One exception: `channelProbe` pins the identity colour order.** It lights a single wire slot pure red, green or blue so the user can report which colour that slot shows, and the answer is only meaningful when nothing reorders the slots — under a saved order the probe would confirm the saved order instead of measuring the firmware. Only the order is overridden (set on the test config, and hydration is caller-wins); chip type, profile and correction still apply. A slot above 2 is refused with `LED_TEST_PATTERN_INVALID_PARAMS`.
 - **Every serial encoder corrects pixels through one `EncoderPlan`** (`led_output/correction.rs`), built from the colour correction when a `SerialSink` is constructed and once per Solid write — never per frame, because a gamma other than 2.2 costs 768 `powf`s to tabulate. A colour correction change restarts the worker, so a running sink never needs to rebuild it. The colour order is the one field patched in place (`SerialSink::set_color_order`), which touches nothing else in the plan. Before the plan existed each encoder derived its own corrections, and the default one (LumaSync v1 + WS2812B) quietly hardcoded gamma 2.2, so the gamma sliders did nothing on the most common setup. A new per-pixel stage belongs in the plan, not in one encoder.
 - **Adalight carries no brightness, so the host scales the pixels.** Third-party Adalight firmware has no brightness input, so the Adalight encoder multiplies the corrected pixels by brightness, the same way `CorrectedWledSink` does. Only LumaSync v1 frames carry a brightness byte. The slider used to do nothing under Adalight.
-- **An absent `firmwareProfile` is LumaSync v1, and nothing detects otherwise.** The `FIRMWARE_PROFILE` JSDoc in `device.ts` describes an auto-detect (v1 when the handshake answers, else Adalight) that is not implemented: the picker is the only writer, and Rust resolves an absent value with `unwrap_or_default()`. A stock Adalight sketch stays dark until the user switches profile, which is why LumaSync is never described as plainly "Adalight-compatible".
+- **An absent `firmwareProfile` is LumaSync v1**, in Rust (`unwrap_or_default()`) and on the strip's page. A strip saved before new strips were started on Adalight has none and may be lit by exactly that, so nothing fills it in later ("A new strip's firmware", above). A profile that disagrees with what the controller answers is shown as a mismatch, never switched.
 - **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the 115 200-baud budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
 - **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds one drops the other (`stripWrites.ts`).** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above), and the user's own connect lets the other go. If both were persisted, the launch would connect both — the WLED device first, the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Keeping one of them in the persisted state is what keeps the restore honest; there is no separate "which family is active" flag to drift.
 - **A WLED restore probes before it connects, because `connect_wled_sink` cannot fail for an absent device.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind restore reports `WLED_CONNECT_OK` for a device that is powered off. `bring_wled_back` asks `/json/info` first and only registers the sink once the device has answered. `test_wled_bridge` would prove reachability too, but it sends a red-ramp frame — not something to do to someone's lights at every launch.

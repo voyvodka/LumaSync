@@ -395,7 +395,7 @@ export default {
     tvMountHeightHint: "Screen centre above the floor. Leave empty to use 40% of the room height ({{metres}} m).",
     tvMountHeightDeskHint: "Screen centre above the floor. Leave empty to stand it on the desk ({{metres}} m).",
     tvMountHeightAboveCeiling: "Above the ceiling. Room-aware sampling is off until this is at or below the room height.",
-    usbHint: "The LED count reaches the strip the next time it connects.",
+    usbHint: "Only the drawing: the strip's own LEDs are set in LED setup.",
     usbLedCountLabel: "LEDs",
     usbConnectedFallback: "Online",
     usbConnectionDisconnected: "Offline",

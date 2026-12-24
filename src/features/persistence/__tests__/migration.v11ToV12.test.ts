@@ -60,6 +60,33 @@ describe("migrateV11ToV12 — a zone is a cube in metres", () => {
     expect(resolveHueChannelWorld(out.hueChannels[1]!, out.zones).x).toBeCloseTo(resolveHueChannelWorld(near, [wide]).x);
   });
 
+  it("sends every light a resize moved back to the bridge, in the area where one landed outside", () => {
+    const at = (channelIndex: number, x: number, y: number, more: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
+      channelIndex, x, y, z: 0.2, entertainmentAreaId: "area", ...more,
+    });
+    const room = {
+      ...DEFAULT_ROOM_MAP,
+      hueChannels: [
+        at(0, 0.7, 1.6),
+        at(1, -0.3, 0.2, { label: "Shelf", locked: true }),
+        // A region choice 5 → 6 folded, after the resize.
+        at(2, -1, 0),
+        at(0, 0.4, 0.4, { entertainmentAreaId: "other" }),
+      ],
+    };
+    const before = {
+      ...makeBaseState({ schemaVersion: 11 }),
+      roomMap: room,
+      roomLayouts: { activeId: "room-1", rooms: [{ id: "room-1" }, { id: "room-2", config: room }] },
+    } as ShellState;
+    const out = migrateShellState(before, 12);
+
+    expect(out.roomMap!.hueChannels.map(({ x, y }) => Math.abs(x) > 1 || Math.abs(y) > 1)).toEqual([true, true, false, false]);
+    expect(out.roomMap!.hueChannels[1]).toMatchObject({ label: "Shelf", locked: true, z: 0.2 });
+    expect(out.roomMap!.hueChannels.slice(2)).toEqual(room.hueChannels.slice(2));
+    expect(out.roomLayouts!.rooms[1]!.config!.hueChannels).toEqual(out.roomMap!.hueChannels);
+  });
+
   it("is a no-op the second time and on a state with no room map", () => {
     const once = migrateShellState({ ...makeBaseState({ schemaVersion: 11 }), roomMap: { ...DEFAULT_ROOM_MAP, zones: [zone] } } as ShellState, 12);
     expect(migrateShellState(once, 12)).toBe(once);

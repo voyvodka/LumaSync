@@ -5,6 +5,9 @@ inputs:
   shared-key:
     description: Which Rust build cache the job reads and writes.
     required: true
+  save-cache:
+    description: Whether the job may save that cache. "false" only restores it.
+    default: "true"
 
 runs:
   using: composite
@@ -49,4 +52,4 @@ runs:
         shared-key: ${{ inputs.shared-key }}
         # Nothing can restore a tag's cache, and next to nothing a Dependabot PR's; each set
         # is gigabytes that push main's caches out of the repository's 10 GB.
-        save-if: ${{ !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        save-if: ${{ inputs.save-cache == 'true' && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.user.login != 'dependabot[bot]' }}

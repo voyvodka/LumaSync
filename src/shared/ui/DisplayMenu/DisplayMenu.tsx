@@ -11,6 +11,8 @@ interface DisplayMenuProps {
   selectedId: string | null | undefined;
   /** A switch or test toggle in flight: the menu still opens, a pick is ignored by the session. */
   busy: boolean;
+  /** `box` frames the value, among other settings; `bar` leaves it plain, as a page's title. */
+  look?: "bar" | "box";
   onSelect: (display: DisplayInfo) => void;
 }
 
@@ -23,7 +25,7 @@ function DisplayGlyph({ display }: { display: DisplayInfo }) {
 }
 
 /** The captured display: its name as a title, and a pick list when there is more than one. */
-export function DisplayMenu({ displays, selectedId, busy, onSelect }: DisplayMenuProps) {
+export function DisplayMenu({ displays, selectedId, busy, look = "bar", onSelect }: DisplayMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -62,6 +64,8 @@ export function DisplayMenu({ displays, selectedId, busy, onSelect }: DisplayMen
         aria-busy={busy || undefined}
         onClick={() => setOpen((v) => !v)}
         className={styles.trigger}
+        data-look={look}
+        data-testid="captured-display"
       >
         {title}
         <svg aria-hidden viewBox="0 0 12 12" className={open ? `${styles.chevron} ${styles.isOpen}` : styles.chevron}>

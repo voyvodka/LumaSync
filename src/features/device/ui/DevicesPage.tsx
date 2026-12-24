@@ -24,6 +24,7 @@ import {
 import { railItem, stripName } from "./deviceRailRows";
 import { AddStripPage, FoundPortPage } from "./AddStripPage";
 import type { AddedOutput } from "./AddStripRows";
+import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripPage } from "./StripPage";
 import { WledStripPage } from "./WledStripPage";
 import { useDeviceConnection } from "../useDeviceConnection";
@@ -380,6 +381,7 @@ export function DevicesPage({
           onNavigateToRoomMap={onNavigateToRoomMap}
           onStopHue={onStopHueOutput}
           onRestartHue={onRestartHueOutput}
+          colorRow={<ColorCorrectionRow />}
           offBehavior={hueOffBehavior}
           onOffBehaviorChange={chooseHueOffBehavior}
         />

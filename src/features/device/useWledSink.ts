@@ -24,6 +24,8 @@ import { savedWledSink } from "@/features/strips/model/stripSelectors";
 export interface ActiveWledSink {
   /** IP Rust actually has bound, or null, from the local-output registry. Drives the picker's active-card highlight. */
   activeWledIp: string | null;
+  /** `false` while the bound device leaves its probe unanswered; it stays bound, since UDP never fails. */
+  activeWledReachable: boolean;
   /** The device a launch binds, whether or not this one could. */
   savedSink: WledUdpSinkConfig | null;
   /** How the launch's bind of the saved device stands, from the registry. */
@@ -66,6 +68,7 @@ export function useActiveWledSink(
 
   useEffect(() => outputs.start(), [outputs]);
   const activeWledIp = useStoreSelector(outputs.store, (state) => wledOutput(state.snapshot)?.ip ?? null);
+  const activeWledReachable = useStoreSelector(outputs.store, (state) => wledOutput(state.snapshot)?.reachable !== false);
   const restore = useStoreSelector(outputs.store, (state) => state.snapshot?.wledRestore ?? null);
   const [savedSink, setSavedSink] = useState<WledUdpSinkConfig | null>(null);
   const [ready, setReady] = useState(false);
@@ -133,5 +136,5 @@ export function useActiveWledSink(
     [forgetDevice, refresh],
   );
 
-  return { activeWledIp, savedSink, restore, ready, markConnected, forget };
+  return { activeWledIp, activeWledReachable, savedSink, restore, ready, markConnected, forget };
 }

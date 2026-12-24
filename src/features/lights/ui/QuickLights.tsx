@@ -22,7 +22,6 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { useLightsModel } from "./useLightsModel";
 
 const selectCompactHue = (status: HueShellStatus) => ({
   hueConfigured: status.configured,
@@ -46,7 +45,6 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   const { lightingMode, outputTargets, localOutputConnected, bootstrapDone, isModeTransitioning, modeLockReason } =
     useLightingControlState(selectCompactLighting, shallowEqual);
   const { changeMode } = useLightingActions();
-  const { brightnessLocked, brightnessTitle } = useLightsModel();
   const lastLit = usePreference("lastLitKind");
   const { goToSection } = useNavigationActions();
   // Devices is a full-window section: going there opens the full window.
@@ -96,8 +94,6 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
         dense
         mode={mode}
         disabled={nonOffLocked}
-        brightnessLocked={brightnessLocked}
-        brightnessTitle={brightnessTitle}
         onModeChange={change}
         lastLit={lastLit}
         onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}

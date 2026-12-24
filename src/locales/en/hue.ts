@@ -29,7 +29,7 @@ export default {
   pairing: {
     errors: {
       LINK_BUTTON_NOT_PRESSED: {
-        description: "Press the bridge link button and retry within 30 seconds.",
+        description: "Press the button on top of the bridge, then try again within a minute.",
       },
       DEVICETYPE_INVALID: {
         description: "The bridge rejected the format of the pairing request. Try again; if it keeps happening, please report it.",
@@ -52,7 +52,7 @@ export default {
   areas: {
     selectLabel: "Select entertainment area",
     hint: "An entertainment area is a group of Hue lights made in the Hue app, under Settings → Entertainment areas. LumaSync lights the one chosen here.",
-    empty: "No entertainment areas found. Create one in the Hue app first.",
+    empty: "No entertainment areas found. Make one in the Hue app, under Settings → Entertainment areas.",
     channels: "{{count}} channels",
     activeStreamer: "Active",
   },

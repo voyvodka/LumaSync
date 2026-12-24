@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DisplayInfo } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
@@ -7,7 +7,10 @@ const listDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplayInfo[]>>())
 const loadMock = vi.hoisted(() => vi.fn<() => Promise<Record<string, unknown>>>());
 
 vi.mock("../../calibrationApi", () => ({ listDisplays: () => listDisplaysMock() }));
-vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
+const saveMock = vi.hoisted(() => vi.fn<(partial: unknown) => Promise<void>>(() => Promise.resolve()));
+vi.mock("@/features/persistence/shellStore", () => ({
+  shellStore: { load: () => loadMock(), save: (partial: unknown) => saveMock(partial) },
+}));
 
 import {
   __resetLedSetupSourceForTests,
@@ -54,6 +57,62 @@ describe("ledSetupSource", () => {
     expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", wledLedCount: undefined });
     expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 90 });
     expect(editedStripFacts(source, "gone")).toEqual({ chipType: null, wledLedCount: undefined });
+  });
+
+  // 1.5.4 put physical pixels in the id, and any build's id changes when the display is moved.
+  describe("a saved display whose id no display has", () => {
+    const at = (id: string, isPrimary = false): DisplayInfo => ({ ...DISPLAY, id, label: id, isPrimary });
+    const MAIN = at("\\\\.\\DISPLAY1:0:0", true);
+    const SECOND = at("\\\\.\\DISPLAY2:1707:0");
+
+    async function read(displays: DisplayInfo[], selectedDisplayId: string) {
+      listDisplaysMock.mockResolvedValue(displays);
+      loadMock.mockResolvedValue({ selectedDisplayId });
+      return (await readLedSetupSource()).selectedDisplayId;
+    }
+
+    it("is the one display with its name, and its new id is saved", async () => {
+      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY2:2560:0")).toBe(SECOND.id);
+      expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: SECOND.id });
+    });
+
+    it("stays as saved when two displays share the name, or none has it", async () => {
+      const twin = "\\\\.\\DISPLAY2:3414:0";
+      expect(await read([MAIN, SECOND, at(twin)], "\\\\.\\DISPLAY2:2560:0")).toBe("\\\\.\\DISPLAY2:2560:0");
+      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY3:0:0")).toBe("\\\\.\\DISPLAY3:0:0");
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    // macOS names a display after its model, so the missing one's twin carries the same name.
+    describe("on macOS", () => {
+      const NAME = "Monitor #41042";
+      /** A 4K monitor at 2x, 1920 points wide, whose left edge is at `left` points. */
+      const twin = (left: number): DisplayInfo =>
+        ({ ...DISPLAY, id: `${NAME}:${left}:0`, label: NAME, x: left * 2, width: 3840, height: 2160, scaleFactor: 2, isPrimary: false });
+      beforeEach(() => {
+        vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
+      });
+      afterEach(() => vi.restoreAllMocks());
+
+      it("does not become its twin while it is unplugged", async () => {
+        // Right of a 1512 point screen, then right and left of a 1920 point one, where the twin that
+        // is there stands at the physical position the missing one has in points.
+        for (const [here, gone] of [[1512, 3432], [1920, 3840], [-1920, -3840]] as const) {
+          expect(await read([MAIN, twin(here)], twin(gone).id)).toBe(twin(gone).id);
+        }
+        expect(saveMock).not.toHaveBeenCalled();
+      });
+
+      it("is found by the physical position 1.5.4 saved, beside its twin too", async () => {
+        expect(await read([MAIN, twin(1512), twin(3432)], `${NAME}:3024:0`)).toBe(twin(1512).id);
+        expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: twin(1512).id });
+      });
+    });
+
+    it("writes nothing when the saved id is there", async () => {
+      expect(await read([MAIN, SECOND], SECOND.id)).toBe(SECOND.id);
+      expect(saveMock).not.toHaveBeenCalled();
+    });
   });
 
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {

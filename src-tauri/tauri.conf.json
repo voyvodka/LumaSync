@@ -36,8 +36,8 @@
     "createUpdaterArtifacts": true,
     "publisher": "voyvodka",
     "homepage": "https://lumasync.app",
-    "shortDescription": "Screen-synced ambient lighting for WS2812B LED strips and Philips Hue.",
-    "longDescription": "LumaSync mirrors your screen to WS2812B LED strips, WLED devices and Philips Hue entertainment areas in real time. A single calibrated room map drives per-edge LED layouts and Hue channel placement; all processing stays on your machine, with no account and no telemetry.",
+    "shortDescription": "Screen-synced ambient lighting for LED strips, WLED and Philips Hue.",
+    "longDescription": "LumaSync mirrors your screen to WS2812B LED strips, WLED devices and Philips Hue entertainment areas in real time. Your screen is processed on your computer, with no account and no telemetry.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -59,6 +59,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4OEFBNjlEOTBEODlBNDYKUldSR210aVFuYWFLdUF4R1U5VDQ3enRuV1NPdHAzaGY0cmhSR0t1YUFIZ2JSbmhxZnRrMmduV24K",
+      "requireSignedVersion": true,
       "endpoints": [
         "https://github.com/voyvodka/LumaSync/releases/latest/download/latest.json"
       ]

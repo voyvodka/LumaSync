@@ -398,7 +398,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     tvMountHeightHint: "Ekran merkezinin yerden yüksekliği. Boş bırakılırsa oda yüksekliğinin %40'ı ({{metres}} m) kullanılır.",
     tvMountHeightDeskHint: "Ekran merkezinin yerden yüksekliği. Boş bırakılırsa masanın üstünde durur ({{metres}} m).",
     tvMountHeightAboveCeiling: "Tavanın üstünde. Bu değer oda yüksekliğine inene kadar odaya duyarlı örnekleme kapalı kalır.",
-    usbHint: "LED sayısı şeride bir sonraki bağlantıda iletilir.",
+    usbHint: "Yalnızca çizim: şeridin LED'leri LED kurulumunda ayarlanır.",
     usbLedCountLabel: "LED sayısı",
     usbConnectedFallback: "Bağlı",
     usbConnectionDisconnected: "Bağlı değil",

@@ -32,7 +32,7 @@ use super::snapshot::{
     LIGHTING_RUNTIME_CHANGED_EVENT,
 };
 use super::strip_set::StripSet;
-use super::test_support::{Rig, RigSetup, Watchdog};
+use super::test_support::{calibration, Rig, RigSetup, Watchdog};
 use super::transition::{set_lighting_mode_blocking, stop_lighting};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::{
@@ -120,6 +120,17 @@ fn spawn_apply(
 /// The strip every rig connects.
 fn strip() -> UsbOutputPlan {
     UsbOutputPlan::Serial(super::TEST_PORT.to_string())
+}
+
+/// That strip as saved: one that is not connected is missing, rather than never added.
+fn strip_saved() -> serde_json::Value {
+    json!({ "ledStrips": [{
+        "id": "strip-1",
+        "enabled": true,
+        "transport": { "kind": "serial", "portName": super::TEST_PORT },
+        "hardware": {},
+        "layout": calibration(),
+    }] })
 }
 
 /// The watcher's half of a cable pulled, once the registry holds no other output.
@@ -504,6 +515,7 @@ fn a_choice_about_the_strip_does_not_save_a_hue_the_session_took_up() {
 fn a_strip_a_choice_found_missing_joins_when_it_connects() {
     let rig = Rig::new(RigSetup {
         serial_connected: false,
+        state: strip_saved(),
         ..RigSetup::default()
     });
     let chosen = apply(&rig, user(Some(solid(1)), Some(&[Usb, Hue])));
@@ -1211,7 +1223,10 @@ fn a_stream_this_start_opened_is_released_when_the_mode_never_ran() {
 /// there, on the stream it already had.
 #[test]
 fn a_choice_the_strip_cannot_take_keeps_the_stream_the_running_mode_uses() {
-    let rig = Rig::new(RigSetup::default());
+    let rig = Rig::new(RigSetup {
+        state: strip_saved(),
+        ..RigSetup::default()
+    });
     running(&rig, solid(1), &[Hue]);
     rig.set_serial_connected(false);
 
@@ -3540,10 +3555,39 @@ fn a_move_the_new_area_refuses_leaves_the_mode_on_the_strip() {
 // A refused choice says why
 // ---------------------------------------------------------------------------
 
+/// A fresh install selects `usb`, and pairing Hue used to keep it: every start then told someone who
+/// never had a strip that it is not connected.
+#[test]
+fn a_strip_nobody_ever_added_is_left_out_without_a_word() {
+    for strips in [
+        json!([]),
+        json!([{ "id": "strip-1", "enabled": true, "transport": null, "hardware": {} }]),
+    ] {
+        let rig = Rig::new(RigSetup {
+            serial_connected: false,
+            state: json!({ "ledStrips": strips, "lastOutputTargets": ["usb", "hue"] }),
+            ..RigSetup::default()
+        });
+
+        let result = apply(&rig, user(Some(solid(1)), None));
+
+        assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+        assert_eq!(result.snapshot.active_targets, vec![Hue]);
+        assert!(result.outcome.dropped_targets.is_empty());
+        assert_eq!(result.snapshot.selected_targets, vec![Hue]);
+
+        plug_in(&rig);
+        wait_until("a strip added later never joined", || {
+            rig.state().snapshot.read().active_targets == vec![Usb, Hue]
+        });
+    }
+}
+
 #[test]
 fn a_choice_with_the_strip_missing_runs_on_hue_and_drops_the_strip() {
     let rig = Rig::new(RigSetup {
         serial_connected: false,
+        state: strip_saved(),
         ..RigSetup::default()
     });
 

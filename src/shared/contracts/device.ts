@@ -62,7 +62,7 @@ export const SUPPORTED_CONTROLLER_IDS = [
   "2341:0001", // Arduino Uno (original USB ID)
   "067B:2303", // PL2303 (Prolific)
   "1A86:5523", // CH341 (WinChipHead)
-  "10C4:EA70", // CP2104 (Silicon Labs)
+  "10C4:EA70", // CP2105 (Silicon Labs)
   "0403:6014", // FT232H (FTDI Hi-Speed)
 ] as const;
 
@@ -177,9 +177,9 @@ export type DeviceHealthStep = (typeof DEVICE_HEALTH_STEPS)[keyof typeof DEVICE_
  * - `lumasync-v1`: LumaSync's native protocol (handshake + framed payload)
  *   that unlocks health-check round-trip metrics and per-frame telemetry.
  *
- * Stored under `ShellState.firmwareProfile`. Absent ⇒ treat as
- * `LUMASYNC_V1` when the handshake succeeds; fall back to `ADALIGHT`
- * when the handshake fails so plain Adalight sketches still light up.
+ * Stored as the strip's `hardware.firmwareProfile`. Absent ⇒ `LUMASYNC_V1`, in Rust and here. A new
+ * strip whose controller does not answer the handshake is saved with `ADALIGHT`
+ * (`outputChannelPersistence.ts`); a strip that is set up is never switched.
  */
 export const FIRMWARE_PROFILE = {
   ADALIGHT: "adalight",

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WledDiscoveryResponse } from "@/shared/contracts/device";
@@ -113,7 +113,7 @@ describe("AddStripPage", () => {
     browse.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await renderPage([], [], null, device, "10.0.0.7");
     expect(browse).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("wled-browse-searching")).toHaveTextContent("device:strip.add.searching");
+    expect(screen.getByTestId("wled-browse")).toHaveTextContent("device:strip.add.searching");
 
     await act(async () => answer(browsed("10.0.0.5", "10.0.0.7")));
     const rows = await screen.findAllByTestId("found-wled");
@@ -122,27 +122,46 @@ describe("AddStripPage", () => {
     expect(screen.getByTestId("wled-address-input")).toBeInTheDocument();
   });
 
-  // "Searching…" with no end read as stuck; after a while it says what to do instead.
-  it("says none were found once the browse has run a while with nothing", async () => {
-    vi.useFakeTimers();
-    let answer: (found: WledDiscoveryResponse) => void = () => {};
-    browse.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  // Rust ends a search after a few seconds. The row used to vanish with it, and said nothing.
+  it("a search that found nothing says so, what to do instead, and searches again when asked", async () => {
     await renderPage([], []);
-    expect(screen.getByTestId("wled-browse-searching")).toHaveTextContent("device:strip.add.searching");
-    await act(async () => vi.advanceTimersByTime(8000));
-    expect(screen.getByTestId("wled-browse-searching")).toHaveTextContent("device:strip.add.noneFound");
-    // Ends the browse, which the next test would otherwise join.
-    await act(async () => answer(browsed()));
-    vi.useRealTimers();
+    const row = screen.getByTestId("wled-browse");
+    await waitFor(() => expect(row).toHaveTextContent("device:strip.add.noneFound"));
+    expect(within(row).getByRole("status")).toHaveTextContent("device:strip.add.typeAddress");
+    expect(screen.getByTestId("wled-address-input")).toBeInTheDocument();
+
+    browse.mockResolvedValue(browsed("10.0.0.5"));
+    fireEvent.click(within(row).getByRole("button", { name: "device:strip.add.searchAgain" }));
+    expect(await screen.findByTestId("found-wled")).toHaveTextContent("WLED 10.0.0.5");
+    expect(browse).toHaveBeenCalledTimes(2);
   });
 
-  it("a browse that could not run leaves only the address row", async () => {
+  it("keeps the focus on Search again while it searches, and asks once", async () => {
+    await renderPage([], []);
+    const again = await screen.findByTestId("wled-browse-again");
+    let answer: (found: WledDiscoveryResponse) => void = () => {};
+    browse.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.getByTestId("wled-browse")).toHaveTextContent("device:strip.add.searching"));
+    expect(again).toHaveFocus();
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(again);
+    expect(browse).toHaveBeenCalledTimes(2);
+
+    await act(async () => answer(browsed()));
+    await waitFor(() => expect(again).not.toHaveAttribute("aria-disabled"));
+    expect(again).toHaveFocus();
+  });
+
+  it("a search that could not run says that, not that nothing is there", async () => {
     browse.mockResolvedValue({ status: { code: "WLED_BROWSE_UNSUPPORTED", message: "", details: null }, devices: [] });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await renderPage([], []);
-    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    const row = screen.getByTestId("wled-browse");
+    await waitFor(() => expect(row).toHaveTextContent("device:strip.add.searchFailed"));
+    expect(within(row).getByRole("status")).toHaveTextContent("device:strip.add.typeAddress");
     expect(screen.queryByTestId("found-wled")).toBeNull();
-    expect(screen.getByTestId("wled-address-input")).toBeInTheDocument();
     warn.mockRestore();
   });
 

@@ -13,15 +13,49 @@
       "expected": null
     },
     {
-      "name": "an absolute position passes through unclamped",
+      "name": "an absolute position outside the room is none, so the bridge's stands",
       "roomMap": {
         "hueChannels": [
-          { "channelIndex": 0, "channelId": 3, "entertainmentAreaId": "area-1", "x": 1.5, "y": -0.25, "z": 0.4 }
+          { "channelIndex": 0, "channelId": 3, "entertainmentAreaId": "area-1", "x": 1.5, "y": -0.25, "z": 0.4 },
+          { "channelIndex": 1, "channelId": 4, "entertainmentAreaId": "area-1", "x": 0.2, "y": -1.1, "z": 0 },
+          { "channelIndex": 2, "channelId": 5, "entertainmentAreaId": "area-1", "x": 1, "y": -1, "z": 0 }
         ],
         "zones": []
       },
       "areaId": "area-1",
-      "expected": [{ "channelId": 3, "positionX": 1.5, "positionY": -0.25 }]
+      "expected": [{ "channelId": 5, "positionX": 1, "positionY": -1 }]
+    },
+    {
+      "name": "a zone-bound channel keeps its zone's position whatever its stale absolute pair says",
+      "roomMap": {
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 3,
+            "x": 1.7,
+            "y": 1.6,
+            "z": 0,
+            "zoneId": "zone-1",
+            "zoneRelativePosition": { "x": 0.5, "y": 0, "z": 0 }
+          }
+        ],
+        "zones": [
+          {
+            "id": "zone-1",
+            "name": "Couch",
+            "entertainmentAreaId": "area-1",
+            "centerX": 0,
+            "centerY": 0.5,
+            "centerZ": 0,
+            "scaleX": 0.5,
+            "scaleY": 0.5,
+            "scaleZ": 0.5,
+            "channelIndices": [0]
+          }
+        ]
+      },
+      "areaId": "area-1",
+      "expected": [{ "channelId": 3, "positionX": 0.25, "positionY": 0.5 }]
     },
     {
       "name": "the area filter keeps channels scoped to no area",

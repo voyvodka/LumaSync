@@ -457,6 +457,10 @@ describe("SettingsPage", () => {
       expect(url.searchParams.get("body")).toContain(`- App version: ${APP_VERSION}`);
       expect(issue).toHaveAttribute("target", "_blank");
 
+      expect(screen.getByTestId("guides-link")).toHaveAttribute(
+        "href",
+        "https://github.com/voyvodka/LumaSync/blob/main/docs/guide/README.md",
+      );
       const discussions = screen.getByTestId("discussions-link");
       expect(discussions).toHaveAttribute("href", "https://github.com/voyvodka/LumaSync/discussions");
       expect(discussions).toHaveAttribute("target", "_blank");

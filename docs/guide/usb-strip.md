@@ -1,0 +1,53 @@
+# USB LED strip
+
+## What you need
+
+- A strip whose LEDs are set one by one: WS2812B or WS2811. A strip with one colour for its whole length cannot follow the
+  screen.
+- A controller with a supported USB chip (below), running **Adalight** firmware at 115200 baud.
+- For an SK6812 RGBW strip, Adalight is not enough: it shows wrong colours. It needs firmware you write yourself from the
+  [LumaSync serial protocol](../architecture/serial-protocol.md); LumaSync has none to download yet.
+- A supply of its own for the strip. A WS2812B LED draws up to 60 mA at 5 V in full white, so 100 LEDs need 6 A. LED Setup
+  shows the most your strip can draw. Do not run a long strip from the USB port.
+
+Connect the supply's ground to the controller's ground, and the controller's data pin to the end of the strip marked
+**DIN**. The arrows on the strip point away from that end.
+
+| USB chip | ID |
+|---|---|
+| CH340, CH341 | `1A86:7523`, `1A86:5523` |
+| CP2102, CP2104 | `10C4:EA60` |
+| CP2105 | `10C4:EA70` |
+| FTDI FT232R, FT232H | `0403:6001`, `0403:6014` |
+| Prolific PL2303 | `067B:2303` |
+| Arduino Uno | `2341:0043`, `2341:0001` |
+
+A board that connects by USB without one of these chips, as many ESP32-S3 and Raspberry Pi Pico boards do, is listed under
+**Other ports** and cannot be added. Put [WLED](wled.md) on an ESP32 board and connect it over the network instead, or
+[ask for the board](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md).
+
+## Add it
+
+1. Plug the controller in, open **Devices** and press **Add** beside it. LumaSync asks the controller what it runs, which takes
+   a few seconds.
+2. The strip blinks white; answer whether it did.
+3. Press **Set up** and continue with [First light](first-light.md).
+
+A controller that does not answer starts on **Adalight**, which most ready-made controllers run and which cannot answer. The
+strip's page says so under **Firmware**, where you can change it.
+
+## Settings on the strip's page
+
+| Row | Use it when |
+|---|---|
+| Firmware | The strip stays dark although it is connected |
+| LED chip | Your strip has a separate white LED: choose SK6812 RGBW. It needs LumaSync v1 firmware |
+| Colour order | Red shows as green or blue. **Find order** works it out in three steps |
+| Colour | The colours do not match your other lights. It applies to every light |
+| Health check | You want to know which step fails. With Adalight it checks the port alone, because Adalight does not answer |
+
+## Long strips
+
+USB at 115200 baud carries about 23 pictures a second to 164 LEDs, and fewer to a longer strip. For a long strip, use WLED.
+
+The app uses one strip at a time, USB or WLED, together with Hue.

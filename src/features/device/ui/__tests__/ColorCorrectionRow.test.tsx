@@ -28,11 +28,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-import { StripColorRow } from "../StripColorRow";
+import { ColorCorrectionRow } from "../ColorCorrectionRow";
 
 const warm: ColorCorrectionConfig = { ...DEFAULT_COLOR_CORRECTION, kelvin: 5200 };
 
-describe("StripColorRow", () => {
+describe("ColorCorrectionRow", () => {
   beforeEach(() => {
     stored.state = {};
     savedListeners.length = 0;
@@ -42,7 +42,7 @@ describe("StripColorRow", () => {
   // Nothing is shown before the store answers, so no default slides to the real value.
   it("opens on the stored correction", async () => {
     stored.state = { colorCorrection: warm };
-    render(<StripColorRow />);
+    render(<ColorCorrectionRow />);
     expect(screen.getByTestId("strip-color-value")).toHaveTextContent("");
     await waitFor(() =>
       expect(screen.getByTestId("strip-color-value")).toHaveTextContent("device:strip.color.summary:5200"),
@@ -50,14 +50,14 @@ describe("StripColorRow", () => {
   });
 
   it("reads Default when nothing was changed", async () => {
-    render(<StripColorRow />);
+    render(<ColorCorrectionRow />);
     await waitFor(() => expect(screen.getByTestId("strip-color-value")).toHaveTextContent("device:strip.color.default"));
   });
 
   it("saves an edit after the drag settles, and can put it back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stored.state = { colorCorrection: warm };
-    render(<StripColorRow />);
+    render(<ColorCorrectionRow />);
     await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("strip-color-edit"));
     const saturation = screen.getByTestId("strip-color-saturation");
@@ -81,7 +81,7 @@ describe("StripColorRow", () => {
   it("still saves an edit made just before the page is left", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stored.state = { colorCorrection: warm };
-    const view = render(<StripColorRow />);
+    const view = render(<ColorCorrectionRow />);
     await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("strip-color-edit"));
     fireEvent.change(screen.getByTestId("strip-color-saturation"), { target: { value: "1.25" } });
@@ -96,7 +96,7 @@ describe("StripColorRow", () => {
   it("does not put the slider back when an older write's echo arrives", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stored.state = { colorCorrection: warm };
-    render(<StripColorRow />);
+    render(<ColorCorrectionRow />);
     await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("strip-color-edit"));
     fireEvent.change(screen.getByTestId("strip-color-saturation"), { target: { value: "1.5" } });

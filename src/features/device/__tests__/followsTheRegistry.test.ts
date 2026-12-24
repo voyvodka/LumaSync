@@ -181,7 +181,7 @@ describe("the registry decides what is connected", () => {
     expect(await controller.connectSelectedPort()).toBe(true);
 
     expect(controller.getState().connectedPort).toBe("COM4");
-    expect(persistLastSuccessfulPort).toHaveBeenCalledWith("COM4");
+    expect(persistLastSuccessfulPort).toHaveBeenCalledWith("COM4", undefined);
     expect(registry.snapshot().driven).toEqual({ kind: "serial", portName: "COM4" });
   });
 

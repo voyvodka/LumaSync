@@ -176,7 +176,7 @@ const lights: Catalogue<typeof enLights> = {
   signal: {
     linkBudget: {
       constrained: "USB bağlantı sınırı — 115.200 baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
-      hint: "Daha akıcı bir efekt için şeridi kısalt, iki denetleyiciye böl ya da çıkışı WLED üzerinden ver.",
+      hint: "Daha akıcı bir efekt için şeridi kısalt ya da çıkışı WLED üzerinden ver.",
     },
     profile: {
       brightness: "Parlaklık",
@@ -208,7 +208,7 @@ const lights: Catalogue<typeof enLights> = {
       wledSub: "{{count}} LED · <b>UDP</b>",
       wledSubSilent: "{{count}} LED · <b>yanıt vermiyor</b>",
       hueName: "Hue",
-      hueType: "ışıklar",
+      hueType: "ışıkları",
       hueSubStreaming: "Hue Bridge · <b>canlı · {{hz}} Hz</b>",
       hueSubIdle: "Hue Bridge · <b>hazır</b>",
       hueSubReconnecting: "Hue Bridge · <b>yeniden bağlanıyor</b>",
@@ -231,8 +231,8 @@ const lights: Catalogue<typeof enLights> = {
     },
     chipType: {
       sk6812AdalightWarning: "SK6812 RGBW, Adalight profili ile desteklenmez. WS2812B kodlamasına dönülüyor.",
-      firmwareExpectsRgb: "Bağlı denetleyici LED başına 3 bayt bekliyor. WS2812B'yi seç ya da RGBW sürümünü yükle.",
-      firmwareExpectsRgbw: "Bağlı denetleyici LED başına 4 bayt bekliyor. SK6812 RGBW'yi seç ya da RGB sürümünü yükle.",
+      firmwareExpectsRgb: "Bağlı denetleyici LED başına 3 bayt bekliyor. WS2812B'yi seç.",
+      firmwareExpectsRgbw: "Bağlı denetleyici LED başına 4 bayt bekliyor. SK6812 RGBW'yi seç.",
     },
     colorOrder: {
       currentAria: "Geçerli renk sırası: {{order}}",
@@ -271,7 +271,6 @@ const lights: Catalogue<typeof enLights> = {
     firmwareProfile: {
       lumasyncV1Label: "LumaSync v1",
       adalightLabel: "Adalight",
-      brightnessDisabledTooltip: "Adalight profili: parlaklık bellenim tarafından kontrol edilir",
     },
   },
 };

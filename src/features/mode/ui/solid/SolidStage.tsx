@@ -22,8 +22,6 @@ interface SolidStageProps {
   /** The compact window: the colour opens in a popover from its swatch. */
   dense?: boolean;
   disabled?: boolean;
-  brightnessLocked?: boolean;
-  brightnessTitle?: string;
   onCommit: (solid: SolidDraft) => void;
 }
 
@@ -32,8 +30,6 @@ export function SolidStage({
   solid,
   dense = false,
   disabled = false,
-  brightnessLocked = false,
-  brightnessTitle,
   onCommit,
 }: SolidStageProps) {
   const { t } = useTranslation();
@@ -121,10 +117,7 @@ export function SolidStage({
           max={100}
           step={1}
           value={brightness}
-          disabled={disabled || brightnessLocked}
-          title={brightnessTitle}
-          // Said under the slider, not only on hover: a locked slider with no word read as broken.
-          note={brightnessLocked ? brightnessTitle : undefined}
+          disabled={disabled}
           onChange={(v) => setBrightness(v / 100)}
           testId="solid-brightness"
         />

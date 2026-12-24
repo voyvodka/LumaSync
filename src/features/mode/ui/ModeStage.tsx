@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePresence } from "@/shared/lib/usePresence";
@@ -25,9 +26,9 @@ interface ModeStageProps {
   /** The compact window's stages: fewer settings, a denser surface. */
   dense?: boolean;
   disabled: boolean;
-  brightnessLocked: boolean;
-  brightnessTitle?: string;
   linkNote?: string | null;
+  /** The row that picks the captured screen, on Ambilight's stage. */
+  screenRow?: ReactNode;
   onModeChange: (next: LightingModeConfig) => void;
   /** The mode shown, dimmed, while the lights are off: what the power button brings back. */
   lastLit: LitModeKind;
@@ -49,9 +50,8 @@ export function ModeStage({
   mode,
   dense = false,
   disabled,
-  brightnessLocked,
-  brightnessTitle,
   linkNote = null,
+  screenRow,
   onModeChange,
   lastLit,
   onTurnOn,
@@ -64,7 +64,6 @@ export function ModeStage({
   const veil = usePresence(off, 200);
   // A scene being made or edited is shaped with its settings, not its choice of effect.
   const editingScene = useSceneEdit() !== null;
-  const locks = { disabled, brightnessLocked, brightnessTitle };
   const LitIcon = modeKind(lastLit).Icon;
 
   const stage = (() => {
@@ -72,17 +71,18 @@ export function ModeStage({
       case LIGHTING_MODE_KIND.AMBILIGHT:
         return (
           <AmbilightStage
-            {...locks}
+            disabled={disabled}
             dense={dense}
             ambilight={normalizeAmbilightPayload(mode.ambilight)}
             linkNote={linkNote}
+            screenRow={screenRow}
             onChange={(ambilight) => onModeChange({ kind: LIGHTING_MODE_KIND.AMBILIGHT, ambilight })}
           />
         );
       case LIGHTING_MODE_KIND.SOLID:
         return (
           <SolidStage
-            {...locks}
+            disabled={disabled}
             dense={dense}
             solid={mode.solid ?? DEFAULT_SOLID_COLOR}
             onCommit={(solid) => onModeChange({ kind: LIGHTING_MODE_KIND.SOLID, solid })}
@@ -91,7 +91,7 @@ export function ModeStage({
       default:
         return (
           <EffectControls
-            {...locks}
+            disabled={disabled}
             variant={dense ? "compact" : "full"}
             galleryRow={editingScene}
             effect={normalizeEffectPayload(mode.effect)}

@@ -41,6 +41,7 @@ any time the host opens the port, and must be ready to parse within 2 s of reset
 | Handshake per-read poll | 50 ms | `HANDSHAKE_PORT_READ_TIMEOUT_MS` `device_connection.rs` |
 | Handshake window, health check | 2 000 ms | `HANDSHAKE_ROUND_TRIP_TIMEOUT` `device_connection.rs` |
 | Handshake window, connect | 250 ms | `CONNECT_HANDSHAKE_TIMEOUT` `device_connection.rs` |
+| Handshake window, first connect of a new strip | 2 000 ms, a PING every 250 ms | `NEW_STRIP_HANDSHAKE_WINDOW` `device_connection.rs` |
 | Output frame write | 500 ms | `OUTPUT_TIMEOUT_MS` `led_output/serial.rs` |
 
 ### 1.2 Data frame (host → device)
@@ -203,8 +204,13 @@ connect status's `details` — and keeps sending v1 frames.
   (`CONNECT_HANDSHAKE_TIMEOUT`); a LumaSync firmware answers in about 12 ms. An answer populates
   `SerialConnectionStatus.firmware`. Silence or garbage leaves it absent and connects exactly as a
   device that was never asked — Adalight and older sketches cost the 250 ms and nothing else.
-  A port that itself fails under the PING, as on an unplug, still connects, with the OS error in
-  the status's `details`.
+  On a port no saved strip is on, the PING goes out again every 250 ms for up to 2 s
+  (`probe_until_answered`): the answer picks the new strip's framing
+  ([`device-output.md`](device-output.md), "A new strip's firmware"), a PING sent while the board
+  still boots is lost, and a board that greets first must not pass for one that cannot answer.
+  A saved strip's port that itself fails under the PING, as on an unplug, still connects, with the
+  OS error in the status's `details`. On a port no saved strip is on, that connect fails instead, so
+  no strip is made on a firmware nobody was asked about.
   Connect then closes the handle as before; the output path opens its own (§1.1, DTR).
 - **In the serial health check**, on a freshly opened handle, after the settle delay, with a 2 s
   window — it replaced an open-and-close check that passed a board with nothing flashed. The PING

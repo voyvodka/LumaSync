@@ -354,6 +354,19 @@ describe("the health monitor fixture reads the world the other Hue fixtures read
     expect(snapshot.area?.status.code).toBe(HUE_STATUS.STREAM_READY);
   });
 
+  // The app saves the area it chose after a pairing; the world's own field never hears of it.
+  it("reads the area the app saved after a first pairing", () => {
+    setWorld(SCENARIOS["hue-link-button"].build());
+    mutate((w) => {
+      w.hue.appKey = "mock-application-key";
+      w.shellState = { ...w.shellState, lastHueAreaId: "area-desk" };
+    });
+    const snapshot = health();
+
+    expect(snapshot.configured).toBe(true);
+    expect(snapshot.area?.areaId).toBe("area-desk");
+  });
+
   it("tells a refused key from a bridge that is gone", () => {
     setWorld(SCENARIOS["hue-key-expired"].build());
     expect(health().bridge.verdict).toBe("credentialRejected");

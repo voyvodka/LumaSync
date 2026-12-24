@@ -79,7 +79,11 @@ vi.mock("@/features/room-map/ui/RoomMapSurface", () => ({
 }));
 
 // It reads the displays through IPC; the render counts here are about the shell's stores.
-vi.mock("@/features/calibration/ui/useCapturedDisplayName", () => ({ useCapturedDisplayName: () => null }));
+vi.mock("@/features/calibration/state/useCapturedDisplays", () => ({
+  useCapturedDisplayName: () => null,
+  useCapturedDisplays: () => null,
+  useChooseCapturedDisplay: () => () => {},
+}));
 
 vi.mock("@/features/calibration/ui/CalibrationPage", () => ({
   CalibrationPage: () => {

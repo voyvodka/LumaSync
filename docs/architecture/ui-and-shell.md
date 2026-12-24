@@ -51,7 +51,10 @@ displays it opens on, so even a first visit draws the real monitor rather than f
 chunk: Lights is the page full mode opens on, and neither is big enough to be worth a first-paint
 wait. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
-the EN fallback — key parity is a CI gate, so the fallback is never reached. The label switch lives
+the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
+starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`); an
+older install with no language saved stays in the English it has been in, and nothing but the user
+moves it after that. The label switch lives
 in `main.tsx` alone, and `scripts/verify/window-grants.mjs` follows `import()` as well as static
 imports, or a lazy section would drop out of the main window's required grants. The 3D room view
 (`room-view/ui/RoomView3D`, three.js) is the heaviest chunk and follows stricter rules: it is
@@ -417,7 +420,14 @@ and `initWindowLifecycle` restores the geometry but skips its one `show()`, so t
 opens the window where it was left. The startup marker is still logged. A failed read shows the
 window: an app that never appears is worse than one that opens at login. A second launch carrying
 `--tray` (the autostart entry firing over an instance already running) does not raise the window
-either. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
+either. The entry holds the path of the program that wrote it, so after a change of installer, a
+moved app or a newer AppImage it still started the old one, or nothing, with the switch on. A release
+build whose entry is on and names another path registers itself again at launch (`autostart.rs`); of
+two installed copies, the one started last wins. It writes only on a difference, since macOS
+announces each rewritten login item, and never from a disk image or a translocated app, whose path is
+gone by the next login. On Linux the plugin calls an entry on as long as its file exists, while startup
+tools switch it off with a line inside (`Hidden=true`, `X-GNOME-Autostart-enabled=false`); such a file
+is left alone. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
 tray's Open LumaSync.
 
 **A hard exit bypasses Tauri's plugin `destroy()`, which leaks the single-instance socket.** Every
@@ -554,7 +564,9 @@ the first strip or the bridge. It is the shared `Rail` (`shared/ui/Rail/`), the 
 uses; its tint is placed by measuring, since group headings make the rows uneven.
 
 **A device page is rows, not a card.** The Hue bridge page (`features/hue/ui/HuePage.tsx`) is
-`SettingRow`s: the bridge with its state in a word and a dot, the area, what Off does. A closed table
+`SettingRow`s: the bridge with its state in a word and a dot, the area, the colour correction, what
+Off does. The correction is one for every light and was on the strips' pages alone, so with Hue only
+an old one kept tinting the lights unseen; `DevicesPage` hands the same row to both. A closed table
 (`HUE_STATE_VIEW`) gives each state its word, its note, its one amber action and what sits behind
 "…" (the shared `Menu`), so a state cannot show Validate twice or two amber buttons. The note says
 what happened in a line and keeps the raw code behind an ⓘ at its end. A state change passes the
@@ -572,9 +584,12 @@ Cancel brings it back, key and all — without that it read as unpaired until a 
 waits while Hue runs on the paired bridge, since this page could not stop that stream.
 
 **Devices has no Displays page.** A display is the capture source, not something connected, and
-most machines have one. The captured display is chosen in one place, LED Setup's top bar, where the
-layout is drawn on its shape; a second picker in Devices raised "which one counts?" and showed one
-row on most machines. A strip's Layout row names it in its value ("Built-in · 60 LEDs · 4 edges")
+most machines have one. It is one choice for every light, `selectedDisplayId`, shown where it is
+used: LED Setup's top bar, where the layout is drawn on its shape, and Ambilight's stage on Lights
+(`CapturedScreenRow`), only when there is more than one display. LED Setup alone held it at first, and
+only a strip leads there, so someone with Hue alone could not choose the screen. The compact window
+leaves it to the full one, as it does Ambilight's other fine settings. A picker in Devices stays out:
+it raised "which one counts?" and showed one row on most machines. A strip's Layout row names it in its value ("Built-in · 60 LEDs · 4 edges")
 when there is more than one display to tell apart; with one it would only be noise.
 
 **LED Setup is a strip's layout, not a tab.** The tabs are Lights · Devices · Room · Settings. A
