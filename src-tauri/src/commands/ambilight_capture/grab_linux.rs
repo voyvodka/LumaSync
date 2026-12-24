@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use xcap::Monitor;
 
-use super::reduce::frame_from_rgba;
+use super::reduce::{NativePicture, Reducer};
 use super::slot::SessionWriter;
 use super::supervised::OpenedCapture;
 use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
@@ -18,7 +18,7 @@ pub(super) fn start_grabbing(
 ) -> Result<OpenedCapture, AmbilightCaptureError> {
     Ok(OpenedCapture::Pulled(Box::new(LinuxFrameSource {
         monitor,
-        logged_downscale: None,
+        reducer: Reducer::default(),
     })))
 }
 
@@ -35,7 +35,7 @@ pub(super) fn start_grabbing(
 /// purpose — see `docs/architecture/capture-and-pipeline.md`.
 struct LinuxFrameSource {
     monitor: Monitor,
-    logged_downscale: Option<(u32, u32)>,
+    reducer: Reducer,
 }
 
 impl AmbilightFrameSource for LinuxFrameSource {
@@ -44,17 +44,13 @@ impl AmbilightFrameSource for LinuxFrameSource {
             AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")
         })?;
 
-        let width = image.width();
-        let height = image.height();
-
-        if width == 0 || height == 0 {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID",
-            ));
-        }
-
-        frame_from_rgba(image.as_raw(), width, height, &mut self.logged_downscale)
-            .map(Arc::new)
+        self.reducer
+            .reduce(&NativePicture {
+                bytes: image.as_raw(),
+                width: image.width(),
+                height: image.height(),
+                pitch: image.width() as usize * 4,
+            })
             .map_err(AmbilightCaptureError::InvalidFrame)
     }
 }

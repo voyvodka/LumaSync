@@ -111,6 +111,18 @@ release, the ambience memory, the σ envelope) are rescaled to the real gap betw
 frames, so they mean the same at 20 and 30 Hz. The histogram change signal is not: it compares
 consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
 
+**A frame is fetched into memory that is used again.** On Windows and X11 a frame arrives whole and is
+made small by `Reducer` (`reduce.rs`), which fills the block of an old frame that nobody holds any more
+instead of asking for 0.7 MB a frame; four blocks are kept, as many as the slot and the worker ever hold
+between them. On Windows the copy out of the graphics card goes through one texture for the life of the
+capture (`Readback`, `reduce_windows.rs`), and the rows are read by their pitch, straight from it. The
+library's own way makes a new texture of the screen's size every frame, and packs padded rows into
+another buffer first. Padding is not rare: an NVIDIA card pads the 13,760 bytes of a 3440-pixel row to
+13,824. On an RTX 4060 Ti, in release and taken in turn with the way before, a 3440×1440 frame went from
+8.5 to 3.4 ms, 1080p from 1.7 to 1.6 and 4K from 5.7 to 5.5; the copy itself is what is left. What one
+frame costs in bytes is a test, `a_frame_is_copied_once_and_every_kept_pixel_is_where_it_was`, on
+Windows' software device, so it needs neither a card nor a screen.
+
 **The latency scene measures pipeline delay, and says only that.** The scene flips the whole
 screen between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame
 on the far side of a flip as the start of a sample and the first send after it — the strip's

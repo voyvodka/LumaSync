@@ -2,6 +2,9 @@
 //! the small one the worker reads out.
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
+use std::sync::Arc;
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 use super::CapturedFrame;
 
 /// Longest capture edge after downscale, shared by all three capture paths —
@@ -46,77 +49,106 @@ fn downscale_log_due(
     due
 }
 
-/// Drop the fourth byte of every source pixel, keeping every `stride`-th
-/// pixel on both axes.
+/// A native picture as it lies in memory: four bytes a pixel, red first, and each row `pitch` bytes
+/// after the one before, which a driver may make longer than the row.
 ///
-/// `src` must be exactly `width * height * 4` bytes; callers slice it to that
-/// length after their own buffer-length guard, which is what makes the
-/// indexing below total.
-///
-/// Bytes 0..3 are taken as R, G, B: `xcap` delivers RGBA, and Windows capture
-/// is asked for it (`ColorFormat::Rgba8`).
+/// `xcap` delivers RGBA, and Windows capture is asked for it (`ColorFormat::Rgba8`).
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn subsample_rgb(src: &[u8], width: usize, height: usize, stride: usize) -> Vec<[u8; 3]> {
-    debug_assert_eq!(src.len(), width.saturating_mul(height).saturating_mul(4));
-
-    let (dst_w, dst_h) = downscaled_dimensions(width as u32, height as u32, stride);
-    let mut pixels_rgb = Vec::with_capacity((dst_w as usize).saturating_mul(dst_h as usize));
-
-    // Stride 1 keeps the original tight loop; the strided walk skips rows and
-    // columns so a 3840×2160 frame collapses to ~640×360 on the host CPU.
-    if stride == 1 {
-        for pixel in src.as_chunks::<4>().0 {
-            pixels_rgb.push([pixel[0], pixel[1], pixel[2]]);
-        }
-    } else {
-        let row_bytes = width.saturating_mul(4);
-        for y in (0..height).step_by(stride) {
-            let row_start = y.saturating_mul(row_bytes);
-            for x in (0..width).step_by(stride) {
-                let offset = row_start + x.saturating_mul(4);
-                pixels_rgb.push([src[offset], src[offset + 1], src[offset + 2]]);
-            }
-        }
-    }
-
-    pixels_rgb
+#[derive(Clone, Copy)]
+pub(super) struct NativePicture<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) pitch: usize,
 }
 
-/// A whole native RGBA frame, tightly packed, as the reduced frame the worker
-/// reads. `logged` is the source size the reduction was last logged for.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-pub(super) fn frame_from_rgba(
-    raw: &[u8],
-    width: u32,
-    height: u32,
-    logged: &mut Option<(u32, u32)>,
-) -> Result<CapturedFrame, &'static str> {
-    let expected_len = (width as usize)
-        .saturating_mul(height as usize)
-        .saturating_mul(4);
-    let raw = raw
-        .get(..expected_len)
-        .ok_or("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID")?;
-
-    let stride = downscale_stride(width, height);
-    let (out_w, out_h) = downscaled_dimensions(width, height, stride);
-    if downscale_log_due(logged, width, height, stride) {
-        log::debug!(
-            "[ambilight-capture/{}] downscale active: src={width}x{height} stride={stride} → ~{out_w}x{out_h}",
-            std::env::consts::OS,
-        );
+impl NativePicture<'_> {
+    /// Whether every row is there, which is what makes `subsample_rgb` total.
+    fn is_whole(&self) -> bool {
+        let row = (self.width as usize).saturating_mul(4);
+        let rows = self.height as usize;
+        rows > 0
+            && row > 0
+            && self.pitch >= row
+            && self.bytes.len() >= self.pitch.saturating_mul(rows - 1).saturating_add(row)
     }
+}
 
-    let pixels_rgb = subsample_rgb(raw, width as usize, height as usize, stride);
-    Ok(CapturedFrame::new(out_w, out_h, pixels_rgb))
+/// Keeps every `stride`-th pixel on both axes, without its fourth byte.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn subsample_rgb(picture: &NativePicture, stride: usize, pixels_rgb: &mut Vec<[u8; 3]>) {
+    let row_bytes = picture.width as usize * 4;
+    pixels_rgb.clear();
+    for row in picture
+        .bytes
+        .chunks(picture.pitch)
+        .take(picture.height as usize)
+        .step_by(stride)
+    {
+        let pixels = row[..row_bytes].as_chunks::<4>().0;
+        pixels_rgb.extend(pixels.iter().step_by(stride).map(|&[r, g, b, _]| [r, g, b]));
+    }
+}
+
+/// As many as are ever out at once: the one in the slot, the one the worker analyses, the one it
+/// held before that, and the one being filled.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+const KEPT_BLOCKS: usize = 4;
+
+/// Makes whole native pictures into the small frames the worker reads, one capture's after another.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[derive(Default)]
+pub(super) struct Reducer {
+    /// The source size the reduction was last logged for.
+    logged: Option<(u32, u32)>,
+    /// The frames handed out. One that nobody else holds any more is filled again: a small frame is
+    /// 0.7 MB.
+    blocks: Vec<Arc<CapturedFrame>>,
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+impl Reducer {
+    pub(super) fn reduce(
+        &mut self,
+        picture: &NativePicture,
+    ) -> Result<Arc<CapturedFrame>, &'static str> {
+        if !picture.is_whole() {
+            return Err("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID");
+        }
+        let NativePicture { width, height, .. } = *picture;
+        let stride = downscale_stride(width, height);
+        let (out_w, out_h) = downscaled_dimensions(width, height, stride);
+        if downscale_log_due(&mut self.logged, width, height, stride) {
+            log::debug!(
+                "[ambilight-capture/{}] downscale active: src={width}x{height} stride={stride} → ~{out_w}x{out_h}",
+                std::env::consts::OS,
+            );
+        }
+
+        for block in &mut self.blocks {
+            if let Some(frame) = Arc::get_mut(block) {
+                (frame.width, frame.height) = (out_w, out_h);
+                subsample_rgb(picture, stride, &mut frame.pixels_rgb);
+                frame.held = false;
+                frame.restamp();
+                return Ok(Arc::clone(block));
+            }
+        }
+        let mut pixels_rgb = Vec::with_capacity(out_w as usize * out_h as usize);
+        subsample_rgb(picture, stride, &mut pixels_rgb);
+        let frame = Arc::new(CapturedFrame::new(out_w, out_h, pixels_rgb));
+        if self.blocks.len() < KEPT_BLOCKS {
+            self.blocks.push(Arc::clone(&frame));
+        }
+        Ok(frame)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        downscale_log_due, downscale_stride, downscaled_dimensions, frame_from_rgba, subsample_rgb,
-        MAX_CAPTURE_DIM,
-    };
+    use super::super::LatestFrame;
+    use super::*;
 
     // ------------------------------------------------------------------
     // CPU-side downscale shared by the Windows and Linux capture paths
@@ -132,6 +164,21 @@ mod tests {
             }
         }
         buffer
+    }
+
+    fn packed(bytes: &[u8], width: usize, height: usize) -> NativePicture<'_> {
+        NativePicture {
+            bytes,
+            width: width as u32,
+            height: height as u32,
+            pitch: width * 4,
+        }
+    }
+
+    fn subsampled(picture: &NativePicture, stride: usize) -> Vec<[u8; 3]> {
+        let mut pixels = vec![[9; 3]; 2];
+        subsample_rgb(picture, stride, &mut pixels);
+        pixels
     }
 
     #[test]
@@ -179,7 +226,7 @@ mod tests {
         let height = 3;
         let buffer = coordinate_buffer(width, height);
 
-        let pixels = subsample_rgb(&buffer, width, height, 1);
+        let pixels = subsampled(&packed(&buffer, width, height), 1);
 
         assert_eq!(pixels.len(), width * height);
         assert_eq!(pixels[0], [0, 0, 200]);
@@ -192,7 +239,7 @@ mod tests {
         let height = 4;
         let buffer = coordinate_buffer(width, height);
 
-        let pixels = subsample_rgb(&buffer, width, height, 2);
+        let pixels = subsampled(&packed(&buffer, width, height), 2);
 
         let (dst_w, dst_h) = downscaled_dimensions(width as u32, height as u32, 2);
         assert_eq!((dst_w, dst_h), (4, 2));
@@ -223,7 +270,7 @@ mod tests {
         let stride = 3;
         let buffer = coordinate_buffer(width, height);
 
-        let pixels = subsample_rgb(&buffer, width, height, stride);
+        let pixels = subsampled(&packed(&buffer, width, height), stride);
         let (dst_w, dst_h) = downscaled_dimensions(width as u32, height as u32, stride);
 
         assert_eq!((dst_w, dst_h), (3, 2));
@@ -238,23 +285,114 @@ mod tests {
 
     #[test]
     fn a_native_rgba_frame_comes_out_reduced_with_its_channels_in_order() {
-        let mut logged = None;
+        let mut reducer = Reducer::default();
         let mut raw = [10, 20, 30, 255].repeat(1280 * 720);
         // Rows a driver appends past the picture are not part of it.
         raw.extend_from_slice(&[99; 64]);
 
-        let frame = frame_from_rgba(&raw, 1280, 720, &mut logged).expect("frame");
+        let frame = reducer.reduce(&packed(&raw, 1280, 720)).expect("frame");
 
         assert_eq!((frame.width, frame.height), (640, 360));
         assert_eq!(frame.pixels_rgb, vec![[10, 20, 30]; 640 * 360]);
-        assert_eq!(logged, Some((1280, 720)));
+        assert_eq!(reducer.logged, Some((1280, 720)));
     }
 
     #[test]
     fn a_buffer_shorter_than_its_frame_is_refused() {
-        assert_eq!(
-            frame_from_rgba(&[0; 15], 2, 2, &mut None),
-            Err("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID")
+        let refused = |bytes: &[u8], pitch| {
+            let picture = NativePicture {
+                bytes,
+                width: 2,
+                height: 2,
+                pitch,
+            };
+            Reducer::default().reduce(&picture).err()
+        };
+        let code = Some("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID");
+        assert_eq!(refused(&[0; 15], 8), code);
+        assert_eq!(refused(&[0; 16], 8), None);
+        // The last row may end where its pixels do.
+        assert_eq!(refused(&[0; 24], 16), None);
+        assert_eq!(refused(&[0; 23], 16), code);
+        assert_eq!(refused(&[0; 16], 4), code, "rows shorter than their pixels");
+    }
+
+    /// An ultrawide screen's rows are padded, and once were copied together first.
+    #[test]
+    fn padded_rows_give_the_picture_packed_ones_give() {
+        for (width, height) in [(3440, 1440), (1366, 768), (500, 30)] {
+            let buffer = coordinate_buffer(width, height);
+            let expected = Reducer::default()
+                .reduce(&packed(&buffer, width, height))
+                .expect("packed");
+            let pitch = (width * 4).next_multiple_of(256) + 256;
+            let mut padded = Vec::new();
+            for row in buffer.chunks(width * 4) {
+                padded.extend_from_slice(row);
+                padded.resize(padded.len().next_multiple_of(pitch), 77);
+            }
+            let frame = Reducer::default()
+                .reduce(&NativePicture {
+                    pitch,
+                    ..packed(&padded, width, height)
+                })
+                .expect("padded");
+            assert!(frame.pixels_rgb == expected.pixels_rgb, "{width}x{height}");
+            assert_eq!(
+                (frame.width, frame.height),
+                (expected.width, expected.height)
+            );
+        }
+    }
+
+    /// The worker's side of it is the real slot: it reads the newest frame and holds the one it
+    /// analysed until the next.
+    #[test]
+    fn steady_frames_are_filled_into_the_blocks_of_old_ones() {
+        let (width, height) = (1280, 720);
+        let mut reducer = Reducer::default();
+        let slot = LatestFrame::new();
+        let session = slot.begin_session();
+        let mut worker_holds = None;
+        let mut blocks = Vec::new();
+        for shade in 0..50 {
+            let raw = [shade, 1, 2, 255].repeat(width * height);
+            let frame = reducer.reduce(&packed(&raw, width, height)).expect("frame");
+            blocks.push(frame.pixels_rgb.as_ptr());
+            session.publish(frame);
+            // Every third frame is replaced before it is read.
+            if shade % 3 != 0 {
+                let read = slot.latest().expect("a frame");
+                assert_eq!(read.pixels_rgb[0], [shade, 1, 2]);
+                worker_holds = Some(read);
+            }
+        }
+        assert!(worker_holds.is_some());
+        blocks.sort_unstable();
+        blocks.dedup();
+        assert!(blocks.len() <= KEPT_BLOCKS, "{} blocks", blocks.len());
+    }
+
+    #[test]
+    fn a_frame_somebody_holds_is_never_written_to() {
+        let mut reducer = Reducer::default();
+        let mut reduce = |shade: u8| {
+            let raw = [shade; 4 * 4 * 4];
+            reducer.reduce(&packed(&raw, 4, 4)).expect("frame")
+        };
+        let held: Vec<_> = (0..10).map(&mut reduce).collect();
+        for (shade, frame) in held.iter().enumerate() {
+            assert_eq!(frame.pixels_rgb, vec![[shade as u8; 3]; 16]);
+        }
+        let mut seqs: Vec<u64> = held.iter().map(|frame| frame.seq).collect();
+        drop(held);
+        let mut again = reduce(77);
+        assert!(
+            !seqs.contains(&again.seq),
+            "a refilled block is a new frame"
         );
+        seqs.push(again.seq);
+        assert!(Arc::get_mut(&mut again).is_none(), "the block is kept");
+        assert!(!again.held);
     }
 }

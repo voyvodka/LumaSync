@@ -1,10 +1,16 @@
 //! The picture of a frame Windows hands over, reduced.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use windows::Win32::Graphics::Direct3D11::{
+    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 use windows_capture::frame::Frame;
 
-use super::reduce::frame_from_rgba;
+use super::reduce::{NativePicture, Reducer};
 use super::slot::SessionWriter;
 use super::CapturedFrame;
 
@@ -16,8 +22,8 @@ pub(super) struct FrameReducer {
     // Every frame is read back as it comes, so far.
     #[allow(dead_code)]
     interval: Duration,
-    /// `frame_from_rgba`'s `logged`.
-    logged_downscale: Option<(u32, u32)>,
+    readback: Readback,
+    reducer: Reducer,
 }
 
 impl FrameReducer {
@@ -25,7 +31,8 @@ impl FrameReducer {
         Self {
             frames,
             interval,
-            logged_downscale: None,
+            readback: Readback::default(),
+            reducer: Reducer::default(),
         }
     }
 
@@ -35,21 +42,296 @@ impl FrameReducer {
         Ok(())
     }
 
-    fn reduced(&mut self, frame: &mut Frame) -> Result<CapturedFrame, &'static str> {
-        let width = frame.width();
-        let height = frame.height();
-        let frame_buffer = frame
-            .buffer()
-            .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")?;
-        // windows-capture 2.0: `as_nopadding_buffer` now takes a scratch
-        // `&mut Vec<u8>` the crate may resize+copy into when the source
-        // frame has row padding (and returns the inner slice unchanged
-        // when it does not). The previous 1.5 API returned
-        // `Result<&[u8], _>`; we adopt the new shape with a stack-local
-        // scratch buffer because the no-padding hot path is the common
-        // case and the allocation only happens on padded frames.
-        let mut nopad_scratch: Vec<u8> = Vec::new();
-        let raw_pixels = frame_buffer.as_nopadding_buffer(&mut nopad_scratch);
-        frame_from_rgba(raw_pixels, width, height, &mut self.logged_downscale)
+    fn reduced(&mut self, frame: &Frame) -> Result<Arc<CapturedFrame>, &'static str> {
+        let reducer = &mut self.reducer;
+        self.readback
+            .read(
+                frame.device(),
+                frame.device_context(),
+                frame.as_raw_texture(),
+                frame.desc(),
+                |picture| reducer.reduce(picture),
+            )
+            .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")?
+    }
+}
+
+/// The way of a texture out of the graphics card: copied to one the processor may read, which is
+/// kept for the next frame. `Frame::buffer` makes a new one of the screen's size every time, and
+/// packs padded rows into another buffer.
+#[derive(Default)]
+struct Readback {
+    staging: Option<ID3D11Texture2D>,
+    /// Bytes ordered from the card so far.
+    #[cfg(test)]
+    copied: usize,
+    #[cfg(test)]
+    created: usize,
+}
+
+impl Readback {
+    /// `texture`, of a four-byte format, as `read` finds it in memory.
+    fn read<T>(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        desc: &D3D11_TEXTURE2D_DESC,
+        read: impl FnOnce(&NativePicture) -> T,
+    ) -> windows::core::Result<T> {
+        let staging = match self.staging.take_if(|kept| matches(kept, desc)) {
+            Some(kept) => kept,
+            None => {
+                #[cfg(test)]
+                {
+                    self.created += 1;
+                }
+                staging_for(device, desc)?
+            }
+        };
+        #[cfg(test)]
+        {
+            self.copied += desc.Width as usize * desc.Height as usize * 4;
+        }
+        // SAFETY: both textures are of `device`, whose context this is, and of one size and format;
+        // the staging one is not mapped, since `Mapped` unmaps it before it is kept.
+        unsafe { context.CopyResource(&staging, texture) };
+        let answer = {
+            let mapped = Mapped::new(context, &staging)?;
+            read(&mapped.picture(desc))
+        };
+        self.staging = Some(staging);
+        Ok(answer)
+    }
+}
+
+fn matches(staging: &ID3D11Texture2D, desc: &D3D11_TEXTURE2D_DESC) -> bool {
+    let mut kept = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: fills the struct it is given.
+    unsafe { staging.GetDesc(&mut kept) };
+    (kept.Width, kept.Height, kept.Format) == (desc.Width, desc.Height, desc.Format)
+}
+
+fn staging_for(
+    device: &ID3D11Device,
+    desc: &D3D11_TEXTURE2D_DESC,
+) -> windows::core::Result<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: desc.Width,
+        Height: desc.Height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: desc.Format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_STAGING,
+        BindFlags: 0,
+        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+        MiscFlags: 0,
+    };
+    let mut texture = None;
+    // SAFETY: `desc` is a valid staging texture without initial data.
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }?;
+    texture.ok_or_else(windows::core::Error::empty)
+}
+
+/// A staging texture while the processor reads it. Mapping waits until the card has made the copy.
+struct Mapped<'a> {
+    context: &'a ID3D11DeviceContext,
+    texture: &'a ID3D11Texture2D,
+    memory: D3D11_MAPPED_SUBRESOURCE,
+}
+
+impl<'a> Mapped<'a> {
+    fn new(
+        context: &'a ID3D11DeviceContext,
+        texture: &'a ID3D11Texture2D,
+    ) -> windows::core::Result<Self> {
+        let mut memory = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: a staging texture made for reading, with one subresource.
+        unsafe { context.Map(texture, 0, D3D11_MAP_READ, 0, Some(&mut memory)) }?;
+        Ok(Self {
+            context,
+            texture,
+            memory,
+        })
+    }
+
+    fn picture(&self, desc: &D3D11_TEXTURE2D_DESC) -> NativePicture<'_> {
+        let pitch = self.memory.RowPitch as usize;
+        let rows = (desc.Height as usize).saturating_sub(1);
+        // The last row is only promised as far as its pixels go.
+        let len = pitch * rows + desc.Width as usize * 4;
+        NativePicture {
+            // SAFETY: `Map` maps every row of the texture until `Unmap`, which waits for `self`.
+            bytes: unsafe { std::slice::from_raw_parts(self.memory.pData.cast(), len) },
+            width: desc.Width,
+            height: desc.Height,
+            pitch,
+        }
+    }
+}
+
+impl Drop for Mapped<'_> {
+    fn drop(&mut self) {
+        // SAFETY: mapped in `new`, on the same context.
+        unsafe { self.context.Unmap(self.texture, 0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11CreateDevice, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_USAGE_DEFAULT,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
+
+    use super::*;
+
+    /// Windows' own graphics device in software: no card and no screen is asked for anything.
+    struct SoftwareCard {
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
+    }
+
+    impl SoftwareCard {
+        fn new() -> Self {
+            let (mut device, mut context) = (None, None);
+            // SAFETY: every pointer is to a local that outlives the call.
+            unsafe {
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_WARP,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )
+            }
+            .expect("the software device");
+            Self {
+                device: device.expect("device"),
+                context: context.expect("context"),
+            }
+        }
+
+        /// A frame as the capture hands one over, each pixel saying where it is.
+        fn frame(&self, width: u32, height: u32, blue: u8) -> Texture {
+            let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+            for y in 0..height {
+                for x in 0..width {
+                    pixels.extend_from_slice(&[x as u8, y as u8, blue, 255]);
+                }
+            }
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: width,
+                Height: height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let data = D3D11_SUBRESOURCE_DATA {
+                pSysMem: pixels.as_ptr().cast(),
+                SysMemPitch: width * 4,
+                SysMemSlicePitch: 0,
+            };
+            let mut texture = None;
+            // SAFETY: `data` covers the whole texture and is read before the call returns.
+            unsafe {
+                self.device
+                    .CreateTexture2D(&desc, Some(&data), Some(&mut texture))
+            }
+            .expect("texture");
+            Texture {
+                texture: texture.expect("texture"),
+                desc,
+            }
+        }
+
+        fn reduce(
+            &self,
+            readback: &mut Readback,
+            reducer: &mut Reducer,
+            frame: &Texture,
+        ) -> Arc<CapturedFrame> {
+            readback
+                .read(
+                    &self.device,
+                    &self.context,
+                    &frame.texture,
+                    &frame.desc,
+                    |picture| reducer.reduce(picture),
+                )
+                .expect("the card answers")
+                .expect("the picture is whole")
+        }
+    }
+
+    struct Texture {
+        texture: ID3D11Texture2D,
+        desc: D3D11_TEXTURE2D_DESC,
+    }
+
+    /// What one frame costs to bring out of the card, in bytes, by the size of the screen.
+    const COPIED: [((u32, u32), usize); 5] = [
+        ((1920, 1080), 8_294_400),
+        ((2560, 1440), 14_745_600),
+        ((3440, 1440), 19_814_400),
+        ((5120, 1440), 29_491_200),
+        ((3840, 2160), 33_177_600),
+    ];
+
+    #[test]
+    fn a_frame_is_copied_once_and_every_kept_pixel_is_where_it_was() {
+        let card = SoftwareCard::new();
+        for ((width, height), budget) in COPIED {
+            let (mut readback, mut reducer) = (Readback::default(), Reducer::default());
+            let small = card.reduce(&mut readback, &mut reducer, &card.frame(width, height, 7));
+            assert!(
+                readback.copied <= budget,
+                "{width}x{height}: {} bytes",
+                readback.copied
+            );
+            let stride = width.div_ceil(small.width);
+            for (index, pixel) in small.pixels_rgb.iter().enumerate() {
+                let (x, y) = (
+                    index as u32 % small.width * stride,
+                    index as u32 / small.width * stride,
+                );
+                assert_eq!(*pixel, [x as u8, y as u8, 7], "{width}x{height} at {x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn frames_of_one_size_share_the_texture_they_are_read_through() {
+        let card = SoftwareCard::new();
+        let (mut readback, mut reducer) = (Readback::default(), Reducer::default());
+        for blue in 0..5 {
+            let small = card.reduce(&mut readback, &mut reducer, &card.frame(640, 360, blue));
+            assert_eq!(small.pixels_rgb[0], [0, 0, blue]);
+        }
+        assert_eq!(readback.created, 1);
+        // The display changed its resolution.
+        let small = card.reduce(&mut readback, &mut reducer, &card.frame(500, 300, 9));
+        assert_eq!((small.width, small.height), (500, 300));
+        assert_eq!(small.pixels_rgb[500 * 300 - 1], [243, 43, 9]);
+        assert_eq!(readback.created, 2);
     }
 }
