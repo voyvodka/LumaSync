@@ -4,8 +4,8 @@
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
 import { backlightOf } from "@/features/room-map/model/backlight";
-import { stripShape } from "@/features/strips/model/stripShape";
-import type { LedCalibrationConfig, LedSegmentCounts } from "@/shared/contracts/calibration";
+import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
+import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
@@ -42,7 +42,8 @@ export interface ScreenLayout {
   height: number;
   /** The strip's light on the wall behind, when one lights the screen: where the screen's middle falls
    *  on it, how far off it stands, the strip's run across the screen, 0 its left edge and 1 its right,
-   *  and which edges carry LEDs (top, right, bottom, left): all of them until its layout is known. */
+   *  and how much of each edge its tape runs along (top, right, bottom, left), 0 to 1: all of it until
+   *  its layout is known. */
   backlight: { x: number; y: number; z: number; gap: number; from: number; to: number; edges: readonly [number, number, number, number] } | null;
 }
 
@@ -77,7 +78,7 @@ uniform vec4 lmStrip;
 uniform vec4 lmEdges;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
-  // strip throws the colour whole.
+  // strip throws the colour whole, and none of the water's ripples: they broke its line into bars.
   float fold = p.y + 0.34 * p.x + 0.11 * sin(p.x * 4.2 + 0.6);
   vec3 folds = smoothstep(vec3(0.36, 0.68, 1.0), vec3(0.372, 0.692, 1.012), vec3(fold));
   vec3 card = lmTone[0] * (0.13 + 0.17 * folds.x + 0.24 * folds.y + 0.3 * folds.z - 0.09 * fract((fold - 0.04) / 0.32));
@@ -96,7 +97,7 @@ vec3 lmPicture(vec2 p, float rim) {
   float near = 0.27 + 0.08 * sin(q.x * 4.3 + 2.6) + 0.015 * sin(q.x * 31.0);
   sky = mix(sky, mix(vec3(0.3, 0.1, 0.24), lmTone[0] * 0.2, q.x < 0.66 ? 0.66 - q.x : q.x - 0.66), smoothstep(0.006, -0.006, q.y - far));
   sky = mix(sky, vec3(0.03, 0.02, 0.06), smoothstep(0.006, -0.006, q.y - near));
-  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0));
+  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0) * (1.0 - rim));
   return mix(mix(plain, waves, lmShow.z), sky, lmShow.y);
 }
 `;
@@ -134,13 +135,16 @@ const SPILL = /* glsl */ `
   float away = length((lmAt - clamp(lmAt, vec2(run.x, 0.0), vec2(run.y, 1.0))) * lmSize);
   float reach = wall ? 0.12 + 0.7 * lmStrip.z : 0.12;
   float close = clamp(1.0 - away / vColor.r, 0.0, 1.0);
-  // Of what all four edges would give here, the part of those with LEDs: exactly all of it round a whole
-  // strip, and no ridge where an edge without any begins. Squared distances, top, right, bottom and left.
+  // Of what four whole edges would give here, the part the tape on them does: exactly all of it round a
+  // whole strip, and no ridge where a run ends. Squared distances, top, right, bottom and left, each run
+  // in the middle of its edge.
   vec2 at = (lmAt - 0.5) * lmSize;
   vec2 past = max(abs(at) - 0.5 * lmSize, 0.0);
   vec4 edge = vec4(at.y, at.x, -at.y, -at.x) - 0.5 * lmSize.yxyx;
   vec4 give = 1.0 / (edge * edge + past.xyxy * past.xyxy + reach * reach);
-  float share = wall ? dot(give, lmEdges) / dot(give, vec4(1.0)) : 1.0;
+  vec4 end = max(abs(at).xyxy - 0.5 * lmSize.xyxy * lmEdges, 0.0);
+  vec4 given = step(0.001, lmEdges) / (edge * edge + end * end + reach * reach);
+  float share = wall ? dot(given, vec4(1.0)) / dot(give, vec4(1.0)) : 1.0;
   diffuseColor = vec4(lmLight * share * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
 }
 `;
@@ -169,11 +173,13 @@ const LED = /* glsl */ `
 }
 `;
 
-// Seen through the screen it is never dimmer than half, and grey-white while nothing lights it.
+// Seen through the screen it is never dimmer than half, and grey-white while nothing lights it. Part
+// white: the picture beside it has its colours, and blue on blue did not read as picked.
 const LED_THROUGH = /* glsl */ `
 {
   vec3 light = lmPicture(lmAt, 1.0);
-  light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001))) * max(lmStrip.w, 0.5);
+  light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001)));
+  light = mix(light, vec3(1.0), 0.5) * max(lmStrip.w, 0.5);
   diffuseColor.rgb = mix(vec3(0.7), light, smoothstep(0.0, 0.12, lmStrip.w));
 }
 `;
@@ -346,6 +352,7 @@ export function buildScreen(
 
   const lit = backlightOf(config)?.strip;
   const layout = lit && layoutOf(lit);
+  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
   const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
     lit && toWall <= SPILL_WALL_MAX
@@ -355,7 +362,7 @@ export function buildScreen(
           z: wallZ + 0.012,
           gap: Math.max(toWall + rear, 0.01),
           // Round the whole screen by its layout; without one as far as the strip runs, and never less than a hand of it.
-          ...(layout ? { from: 0, to: 1, edges: litEdges(layout.counts) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
+          ...(shape ? { from: 0, to: 1, edges: tapedEdges(shape, width, height) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
         }
       : null;
   if (backlight) {
@@ -371,8 +378,8 @@ export function buildScreen(
       return glowPass.on ? led.set(rim?.detailed() ? 1 : LINE_GLOW, 0) : led.set(1, UNLIT_LED);
     },
   };
-  const rim: RimTape | null = layout
-    ? rimTape(stripShape(layout, { width, height }, resolveStripDensity(lit)), { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
+  const rim: RimTape | null = shape
+    ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
     : null;
   for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
 
@@ -438,7 +445,17 @@ export function buildScreen(
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
 
-const litEdges = ({ top, right, bottom, left }: LedSegmentCounts) => [top, right, bottom, left].map((leds) => (leds > 0 ? 1 : 0)) as [number, number, number, number];
+const EDGES = ["top", "right", "bottom", "left"] as const satisfies readonly LedSegmentKey[];
+
+/** How much of each edge the tape runs along; the stand's gap counts as run, as it is not told on the wall. */
+function tapedEdges({ runs }: StripShape, width: number, height: number): [number, number, number, number] {
+  return EDGES.map((edge, i) => {
+    const ends = runs.filter((run) => run.edge === edge).flatMap(({ x0, y0, x1, y1 }) => (i % 2 === 0 ? [x0, x1] : [y0, y1]));
+    if (ends.length === 0) return 0;
+    const share = (Math.max(...ends) - Math.min(...ends)) / ((i % 2 === 0 ? width : height) - 2 * TAPE_INSET_M);
+    return share > 0.999 ? 1 : share;
+  }) as [number, number, number, number];
+}
 
 /** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */

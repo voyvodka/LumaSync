@@ -242,6 +242,19 @@ describe("buildScreen — the tape behind it", () => {
     expect(build({}, LAYOUT, { usbStrips: [{ ...strip, endX: 1.8 }] }).layout.backlight).toMatchObject({ from: 0, to: 1 });
   });
 
+  // Twenty LEDs at sixty a metre are a third of a metre in the middle of a TV's top, and the whole edge glowed.
+  it("lights the wall along the tape where its density leaves an edge part bare", () => {
+    const counts = { top: 20, right: 18, bottom: 26, left: 18 };
+    const edges = build({}, { ...LAYOUT, counts }, { usbStrips: [{ ...strip, ledsPerMeter: 60 }] }).layout.backlight!.edges;
+    expect(edges[0]).toBeCloseTo(20 / 60 / (0.6 - 0.032));
+    // The stand's gap is part of its run, and an edge the tape fills is whole.
+    expect(edges[1]).toBeCloseTo(18 / 60 / ((0.6 * 9) / 16 - 0.032));
+    expect(edges[2]).toBeCloseTo(34 / 60 / (0.6 - 0.032));
+    expect(build({}, { ...LAYOUT, counts: { ...counts, top: 60 } }, { usbStrips: [{ ...strip, ledsPerMeter: 60 }] }).layout.backlight!.edges[0]).toBeCloseTo(1);
+    // With none set, one LED is drawn as the whole edge, and lights it.
+    expect(build({}, { ...LAYOUT, counts: { ...counts, top: 1 } }).layout.backlight!.edges[0]).toBeCloseTo(1);
+  });
+
   it("draws none before LED Setup has a layout, or with no strip behind the screen", () => {
     expect(build({}, null).rim).toBeNull();
     expect(build({}, null).layout.backlight).not.toBeNull();
