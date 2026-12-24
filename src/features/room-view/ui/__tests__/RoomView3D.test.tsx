@@ -97,6 +97,7 @@ vi.mock("../roomScene", async (importOriginal) => {
 
 // The glow pass needs a real context; the fake renderer draws the room straight.
 vi.mock("../scene/bloom", () => ({
+  setRoomCurve: () => {},
   BLOOM_LAYER: 1,
   OVERLAY: "overlay",
   createBloom: (renderer: { render: (...args: unknown[]) => void; compileAsync: (...args: unknown[]) => Promise<void> }) => ({
