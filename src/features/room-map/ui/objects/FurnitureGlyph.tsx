@@ -10,6 +10,7 @@ import {
   type FurnitureColours,
   type FurnitureModel,
   hexCss,
+  tvUnitBay,
   wardrobeDoors,
 } from "@/features/room-view/model/furnitureModel";
 import { cx } from "@/shared/lib/cx";
@@ -220,10 +221,15 @@ function diningTable(pen: Pen, w: number, d: number, c: FurnitureColours) {
 }
 
 /** A top seen from above, with the seams of its doors or drawers along the front edge (the top). */
+/** A closed top, a tick at its front for each line between two fronts. */
 function cabinetTop(pen: Pen, w: number, d: number, fill: number, fronts: number) {
+  seamedTop(pen, w, d, fill, Array.from({ length: Math.max(fronts - 1, 0) }, (_, i) => (w * (i + 1)) / fronts));
+}
+
+function seamedTop(pen: Pen, w: number, d: number, fill: number, seams: readonly number[]) {
   pen.rect({ key: "top", fill }, 0, 0, w, d, 0.012);
   const seamD = Math.min(0.06, d * 0.3);
-  for (let i = 1; i < fronts; i++) pen.line(`seam-${i}`, shade(fill, 0.55), (w * i) / fronts, 0, (w * i) / fronts, seamD);
+  seams.forEach((x, i) => pen.line(`seam-${i}`, shade(fill, 0.55), x, 0, x, seamD));
 }
 
 function bookshelf(pen: Pen, w: number, d: number, c: FurnitureColours) {
@@ -368,8 +374,10 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
       return cabinetTop(pen, w, d, c.wood, wardrobeDoors(w));
     case "nightstand":
       return cabinetTop(pen, w, d, c.wood, 1);
-    case "tvUnit":
-      return cabinetTop(pen, w, d, c.wood, Math.max(2, Math.round(w / 0.5)));
+    case "tvUnit": {
+      const bay = tvUnitBay(w);
+      return seamedTop(pen, w, d, c.wood, bay > 0 ? [(w - bay) / 2, (w + bay) / 2] : []);
+    }
     case "bed":
       return bed(pen, w, d, c);
     case "plant":

@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { FurnitureColours, FurnitureModel } from "@/features/room-view/model/furnitureModel";
+import { type FurnitureColours, type FurnitureModel, tvUnitBay } from "@/features/room-view/model/furnitureModel";
 
 import { FurnitureGlyph } from "../FurnitureGlyph";
 
@@ -105,6 +105,20 @@ describe("FurnitureGlyph", () => {
     expect(plan.container.querySelector("svg")?.getAttribute("preserveAspectRatio")).toBe("none");
     const tile = render(<FurnitureGlyph model={model} colours={COLOURS} width={1.6} depth={2.1} fit />);
     expect(tile.container.querySelector("svg")?.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
+  });
+
+  // Four even doors on the plan stood for two wings round an open bay in the room.
+  it("marks a TV unit's bay where the room opens it, and none on a short one", () => {
+    const seams = (width: number) => {
+      const { container, unmount } = render(<FurnitureGlyph model={{ kind: "tvUnit" }} colours={COLOURS} width={width} depth={0.45} />);
+      const at = [...container.querySelectorAll("line")].map((line) => Number(line.getAttribute("x1")));
+      unmount();
+      return at;
+    };
+    const bay = tvUnitBay(2);
+    expect(bay).toBeGreaterThan(0);
+    expect(seams(2)).toEqual([(2 - bay) / 2, (2 + bay) / 2]);
+    expect(seams(1)).toEqual([]);
   });
 
   it("paints the piece in its own colours", () => {
