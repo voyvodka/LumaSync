@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPL section 7: see NOTICE.md.
+
 // LumaSync — tray-first runtime shell. Plugin registration order
 // matters (single-instance first). Shutdown triggers all converge on
 // `shutdown::begin` — see docs/architecture/ui-and-shell.md.

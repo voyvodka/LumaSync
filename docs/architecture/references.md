@@ -5,8 +5,10 @@ index, not a reading list: an entry earns its place by being something a change 
 has to be checked against. Versions are deliberately absent — `src-tauri/Cargo.toml` and
 `package.json` are the truth, and a version quoted here would only drift.
 
-**Reference, never source.** Most of the projects below are GPL-2/3 or EUPL-1.2; LumaSync is MIT.
-A protocol shape is fair to implement; code is never copied, ported, transcribed or translated —
+**Reference, never source.** Most of the projects below are GPL-2/3 or EUPL-1.2. LumaSync is
+GPL-3.0-or-later, and that does not open them as a source: GPL-2.0-only code does not fit it, and
+borrowed code brings its own authors' terms with it. A protocol shape is
+fair to implement; code is never copied, ported, transcribed or translated —
 see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firmware.
 
 ## Philips Hue

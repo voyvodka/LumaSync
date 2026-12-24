@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL, GUIDES_URL, REPO_URL } from "../helpLinks";
+import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL, GUIDES_URL, licenseUrl, REPO_URL } from "../helpLinks";
 
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/131.0";
@@ -56,6 +56,7 @@ describe("help links", () => {
     expect(allowedByOpenerScope(buildIssueReportUrl("1.5.5", "Windows"))).toBe(true);
     expect(allowedByOpenerScope(DISCUSSIONS_URL)).toBe(true);
     expect(allowedByOpenerScope(GUIDES_URL)).toBe(true);
+    expect(allowedByOpenerScope(licenseUrl("2.0.0-rc.1"))).toBe(true);
     expect(allowedByOpenerScope("https://github.com/voyvodka/LumaSync/settings")).toBe(false);
     expect(allowedByOpenerScope("https://github.com/someone-else/repo/issues/new")).toBe(false);
   });
