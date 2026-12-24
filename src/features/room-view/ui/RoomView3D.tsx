@@ -298,10 +298,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     let lost = false;
     const watch = lean ? null : createFrameWatch();
     let slow = false;
+    /** The dock's fields hold a light or a zone in this scene, which another view would know nothing of. */
+    let lent = false;
     let drewAt = 0;
     // At rest, with nothing in the hand and the camera not lent to a light it has to come back from.
     const lighten = () => {
-      if (slow && !closed && !away && frame === 0 && !press && !handling && !carry && !zoneDrag && !home) handlers.slow();
+      if (slow && !closed && !away && frame === 0 && !press && !handling && !carry && !zoneDrag && !lent && !home) handlers.slow();
     };
     // The frame after a drawn one, drawn or not, says how long that one took on the screen, which the
     // time spent here does not: without a GPU the drawing is done elsewhere.
@@ -349,6 +351,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       return item ? standingSpot(item, camera, stage, builtConfig.dimensions.heightMeters, nudged?.id === objectId ? nudged : undefined) : null;
     };
     let away = false;
+    const lend = (holds: boolean, changed: boolean) => {
+      lent = holds;
+      if (changed) request();
+      lighten();
+    };
     const request = () => {
       if (ready && frame === 0 && !closed && !away) frame = requestAnimationFrame(draw);
     };
@@ -1165,6 +1172,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         }
         replaced.push(room.scene);
       }
+      lent = false;
       room = buildRoomScene(config, { shadows, lambert, lampFamilies });
       room.setThrows(editing);
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
@@ -1344,19 +1352,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       holdZone(zoneId, zone) {
         if (!room || !builtConfig) return;
         const { widthMeters, depthMeters } = builtConfig.dimensions;
-        if (room.holdZone(zoneId, zone && zoneRect(zone, widthMeters, depthMeters), zone?.centerZ)) request();
+        lend(zone !== null, room.holdZone(zoneId, zone && zoneRect(zone, widthMeters, depthMeters), zone?.centerZ));
       },
       holdLight(channelIndex, channel) {
         if (!room || !builtConfig) return;
         const { zones, dimensions, tvAnchor } = builtConfig;
         const at = channel && hueChannelScenePoint(channel, zones, dimensions, tvMountHeight(tvAnchor, dimensions));
-        if (room.holdLight(hueChannelObjectId(channelIndex), at, channel ? resolveHueFacing(channel) : undefined)) request();
+        lend(channel !== null, room.holdLight(hueChannelObjectId(channelIndex), at, channel ? resolveHueFacing(channel) : undefined));
       },
       raiseLight(objectId, rise) {
         const item = room?.pickables.find((p) => p.id === objectId && p.kind === "light");
         if (!room || !item) return;
         const from = item.stored ?? item.centre;
-        if (room.holdLight(objectId, rise === null ? null : { x: from.x, y: from.y + rise, z: from.z })) request();
+        lend(rise !== null, room.holdLight(objectId, rise === null ? null : { x: from.x, y: from.y + rise, z: from.z }));
       },
       setMood(mood) {
         const same = (m: RoomMood | null) =>

@@ -721,6 +721,47 @@ describe("RoomView3D", () => {
       expect(gl.renderers).toHaveLength(2);
     });
 
+    // Swapped mid-drag, the new room knew nothing of what the dock held: its box went until the next move.
+    describe("while the dock holds something", () => {
+      const zone = { id: "a", name: "Z", entertainmentAreaId: "x", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [] };
+      const channel = { channelIndex: 0, x: 0.5, y: 0.5, z: 0, zOrigin: "user" as const };
+      const structures = [{ id: "dining", kind: "light" as const, x: 2, y: 2, fixture: "pendant" as const }];
+      const config = { ...DEFAULT_ROOM_MAP, zones: [zone], hueChannels: [channel], structures };
+      const hold = async (take: (view: RoomDropTarget) => void) => {
+        vi.spyOn(console, "info").mockImplementation(() => {});
+        sized();
+        const dropRef: { current: RoomDropTarget | null } = { current: null };
+        const room = (shown: RoomMapConfig) => <RoomView3D config={shown} label="Room" dropRef={dropRef} onFail={() => {}} />;
+        const { rerender } = render(room(config));
+        await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+        drain();
+        take(dropRef.current!);
+        frameMs = 100;
+        move(60);
+        expect(gl.renderers).toHaveLength(1);
+        return { view: dropRef.current!, save: (next: RoomMapConfig) => rerender(room(next)) };
+      };
+
+      it.each([
+        { what: "a light", take: (v: RoomDropTarget) => v.holdLight(0, { ...channel, z: 0.5 }), drop: (v: RoomDropTarget) => v.holdLight(0, null) },
+        { what: "a house light", take: (v: RoomDropTarget) => v.raiseLight("decor-dining", -0.3), drop: (v: RoomDropTarget) => v.raiseLight("decor-dining", null) },
+        { what: "a zone", take: (v: RoomDropTarget) => v.holdZone("a", { ...zone, centerX: 0.3 }), drop: (v: RoomDropTarget) => v.holdZone("a", null) },
+      ])("waits for $what to be put back", async ({ take, drop }) => {
+        const { view } = await hold(take);
+        drop(view);
+        drain();
+        expect(gl.renderers).toHaveLength(2);
+      });
+
+      it("waits for the room it is saved in", async () => {
+        const { save } = await hold((v) => v.holdLight(0, { ...channel, z: 0.5 }));
+        save({ ...config, hueChannels: [{ ...channel, z: 0.5 }] });
+        await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+        drain();
+        expect(gl.renderers).toHaveLength(2);
+      });
+    });
+
     it("keeps the full room where a turn runs at thirty frames a second or better", async () => {
       await open();
       frameMs = 33.4;
