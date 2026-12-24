@@ -11,7 +11,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
-use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, ConnectedBy, Gone};
+use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
+use super::lighting_mode::snapshot::LightingPhase;
+use super::lighting_mode::tuning::LightingTuning;
 use super::lighting_mode::{LightingModeKind, LightingRuntimeState};
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
@@ -208,26 +210,43 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
 
 /// Connected ports a listing missed once. The cable may have been out for a second, and a controller
 /// that lost its power comes back dark. A worker's next frame lights it; a Solid colour was one frame,
-/// so it is sent again. The writer is left alone: a dead one fails the write and is reopened by it, and
-/// after a listing that only missed the port the same frame changes nothing.
+/// so it is sent again.
 pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: Vec<String>) {
     for port in bounced {
         let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(REPLUG_DELAY).await;
-            let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
-                return;
-            };
-            if lighting.snapshot.read().mode.kind != LightingModeKind::Solid
-                || !lighting.drives_serial(&port)
-            {
-                return;
-            }
-            log::info!("[reconnect] {port} was gone for a moment; sending its colour again");
-            if let Err(error) = refresh_running_with(&app).await {
-                log::warn!("[reconnect] {port} did not get its colour again: {error}");
-            }
-        });
+        tauri::async_runtime::spawn(async move { send_solid_again(&app, &port).await });
+    }
+}
+
+/// As a retune to the colour that runs, whose failed write is logged and changes nothing else.
+/// Applying the mode again would end it, Hue with it, on a port that refuses its first open. A dead
+/// session is reopened by the write, and a live one shows what it showed. A retune does not say
+/// whether its write landed, so it is always sent twice.
+async fn send_solid_again<R: Runtime>(app: &AppHandle<R>, port: &str) {
+    let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    for wait in [REPLUG_DELAY, REPLUG_RETRY] {
+        tokio::time::sleep(wait).await;
+        let running = lighting.snapshot.read();
+        let there = app
+            .state::<LocalOutputRegistry>()
+            .connected_serial_ports()
+            .iter()
+            .any(|connected| connected == port);
+        if running.mode.kind != LightingModeKind::Solid || !there || !lighting.drives_serial(port) {
+            return;
+        }
+        // A mode change on its way writes the strip itself, and its new colour must not be replaced.
+        if running.phase != LightingPhase::Idle {
+            continue;
+        }
+        log::info!("[reconnect] {port} was gone for a moment; sending its colour again");
+        let colour = LightingTuning {
+            solid: running.mode.solid,
+            ..LightingTuning::default()
+        };
+        lighting.tuning.retune(colour).await;
     }
 }
 

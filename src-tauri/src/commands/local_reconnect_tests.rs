@@ -814,41 +814,95 @@ fn solid() -> LightingModeConfig {
     .expect("a solid mode")
 }
 
-/// Out and back between two polls: too short for an unplug, long enough for the controller to start
-/// again without a frame. Solid writes one and then nothing.
-#[test]
-fn a_strip_back_after_one_missed_poll_gets_its_solid_colour_again() {
-    let ports = Ports::with(&[FIRST]);
-    let rig = launching(&ports, no_hue());
+/// The strip connected and lit by a Solid colour, on `targets`.
+fn lit_solid(ports: &Arc<Ports>, targets: &[&str]) -> (Rig, SerialWatch) {
+    let rig = launching(ports, json!({}));
     let mut watch = SerialWatch::default();
     tick(&rig, &mut watch);
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
     let request = ApplyOutputsRequest {
         mode: Some(solid()),
-        targets: Some(vec!["usb".to_string()]),
+        targets: Some(targets.iter().map(|name| name.to_string()).collect()),
         origin: LightingOrigin::User,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the request resolves");
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);
+    (rig, watch)
+}
+
+/// Out for one poll, and the cached session dies with the cable: the next `failures` writes fail.
+fn bounce(rig: &Rig, ports: &Ports, watch: &mut SerialWatch, failures: usize) {
+    ports.unplug(FIRST);
+    tick(rig, watch);
+    rig.fail_usb_writes(failures);
+    ports.plug(FIRST);
+    tick(rig, watch);
+}
+
+/// Out and back between two polls: too short for an unplug, long enough for the controller to start
+/// again without a frame. Solid writes one and then nothing.
+#[test]
+fn a_strip_back_after_one_missed_poll_gets_its_solid_colour_again() {
+    let ports = Ports::with(&[FIRST]);
+    let (rig, mut watch) = lit_solid(&ports, &["usb"]);
     let sent = || rig.log.packets().len();
     let colour = rig.log.packets().last().expect("a frame").1.clone();
     let before = sent();
 
-    ports.unplug(FIRST);
-    tick(&rig, &mut watch);
-    // The cached session died with the cable.
-    rig.fail_usb_writes(1);
-    ports.plug(FIRST);
-    tick(&rig, &mut watch);
+    bounce(&rig, &ports, &mut watch, 1);
 
     wait_until("the colour is sent again", || sent() > before);
     assert_eq!(rig.log.packets().last().expect("a frame").1, colour);
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);
     assert_eq!(connected(&rig), [FIRST]);
-    // Once: a port that stays is not written to again.
-    let after = sent();
+    // And once more, for a port that refused the first. A port that stays is then left alone.
+    wait_until("the second try", || sent() == before + 2);
     tick(&rig, &mut watch);
     std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
-    assert_eq!(sent(), after);
+    assert_eq!(sent(), before + 2);
+}
+
+/// The write on the dead session fails, and so does the reopen: a CH340 just listed can refuse its
+/// first open. That is the strip's trouble alone.
+#[test]
+fn a_bounced_strip_that_refuses_its_colour_takes_no_other_light_with_it() {
+    for targets in [&["usb", "hue"][..], &["usb"]] {
+        let ports = Ports::with(&[FIRST]);
+        let (rig, mut watch) = lit_solid(&ports, targets);
+        let lit = shown(&rig).active_targets;
+        let before = rig.log.packets().len();
+
+        bounce(&rig, &ports, &mut watch, 2);
+
+        wait_until("the colour is tried again", || {
+            rig.log.packets().len() > before
+        });
+        assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);
+        assert_eq!(shown(&rig).active_targets, lit);
+        assert_eq!(rig.hue.streaming(), targets.contains(&"hue"));
+        assert_eq!(rig.hue.stop_lights(), []);
+    }
+}
+
+/// A loose cable: back for one poll, and then out for good.
+#[test]
+fn a_strip_that_bounces_and_then_goes_is_told_of_as_unplugged() {
+    let ports = Ports::with(&[FIRST]);
+    let (rig, mut watch) = lit_solid(&ports, &["usb"]);
+
+    bounce(&rig, &ports, &mut watch, usize::MAX);
+    wait_until("the colour was refused", || {
+        rig.log.seq_of("usb:write-failed").is_some()
+    });
+    settle();
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+
+    wait_until("the unplug is said", || {
+        shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
+    });
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
 }
 
 /// The other strip stays lit through it, and is not opened again.

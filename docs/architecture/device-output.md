@@ -198,8 +198,10 @@ cached writer may still hold the port exclusively — unless a connect of it lan
 listing. The watcher never unbinds WLED. A connected
 port that is back after a single miss is no loss, but its cable may have been out and its controller
 restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
-one frame, so `ports_bounced` (`local_reconnect.rs`) has the running mode applied again, whose write
-reopens a dead session and changes nothing on a live one. A cable out for less than one poll is not
+one frame, so `ports_bounced` (`local_reconnect.rs`) sends it again, 0.5 s after the return and 2 s
+after that: the write reopens a dead session and changes nothing on a live one. It goes as a retune,
+not as the mode applied again, because an apply whose write is refused ends the mode, Hue with it, and
+a port that has just come back can refuse its first open. A cable out for less than one poll is not
 seen at all. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
 exclusive handle, so a very fast replug can find the port held once.
 
