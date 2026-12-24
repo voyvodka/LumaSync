@@ -1,0 +1,41 @@
+# Philips Hue
+
+## What you need
+
+- A square Hue Bridge or a Hue Bridge Pro on the same network as your computer. The first, round bridge and lights used over
+  Bluetooth do not work.
+- An **entertainment area** with the lights you want to use. Make it in the Hue app, under **Settings → Entertainment areas**.
+
+## Pair
+
+1. Open **Devices → Add a bridge** and press **Search**. This asks your network, and Philips' service at
+   `discovery.meethue.com`, for bridges.
+2. Press **Pair**, then the button on the bridge within a minute. LumaSync notices it by itself.
+3. LumaSync picks an entertainment area. Press **Change** beside **Area** for another one.
+4. Press **Turn on Ambilight** in the step at the top.
+
+Bridge not found? Type its address under **Address**. The Hue app shows it in the bridge's settings.
+
+## Good to know
+
+- **When off** says what the lights do when you press Off: turn off, or go back to how they were. Quitting LumaSync always
+  puts them back.
+- **Colour** on the bridge's page evens out the lights against each other. It is one setting for Hue and strips alike;
+  **Adjust → Reset to defaults** takes an old one away.
+- With more than one screen, choose the one to follow under **Captured screen**, in Ambilight's settings on the Lights page.
+- One app at a time can use an entertainment area. Stop Hue Sync or a game that uses it.
+- Place your lights in **Room** if they should follow the part of the picture they stand next to.
+- LumaSync keeps the bridge's keys in the system keychain. To take them away, press **…** beside the bridge, then
+  **Forget**. The bridge still lists LumaSync; remove it there at
+  [account.meethue.com/apps](https://account.meethue.com/apps).
+
+## If something goes wrong
+
+| You see | Do this |
+|---|---|
+| No entertainment areas found | Make one in the Hue app, then press **Refresh areas** |
+| Timed out | Press **Try again**, then the button on the bridge within a minute |
+| Area in use | Stop the other app. The page updates by itself |
+| Key refused | Press **Re-pair**, then the button on the bridge |
+| Unreachable | Check the bridge's power and network. If its address changed, type the new one; the pairing stays |
+| A light follows the wrong part of the picture | Check where it stands in **Room**, and which area is chosen |

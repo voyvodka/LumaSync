@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL } from "../helpLinks";
+import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL, GUIDES_URL, REPO_URL } from "../helpLinks";
 
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/131.0";
@@ -42,10 +42,20 @@ describe("help links", () => {
     expect(body).toContain("## Steps to Reproduce");
   });
 
+  // The link names a file of this repository: moved or renamed, it would open a 404.
+  it("points at a guide that exists, and the guide at pages that do", () => {
+    const root = resolve(__dirname, "../../../../../");
+    const index = GUIDES_URL.replace(`${REPO_URL}/blob/main/`, "");
+    const pages = [...readFileSync(resolve(root, index), "utf8").matchAll(/\]\(([\w-]+\.md)\)/g)].map((match) => match[1]!);
+    expect(pages).toContain("troubleshooting.md");
+    for (const page of pages) expect(existsSync(resolve(root, "docs/guide", page)), page).toBe(true);
+  });
+
   // A link outside the scope is refused by the opener with no word to the user.
   it("stays inside the opener scope the main window is granted", () => {
     expect(allowedByOpenerScope(buildIssueReportUrl("1.5.5", "Windows"))).toBe(true);
     expect(allowedByOpenerScope(DISCUSSIONS_URL)).toBe(true);
+    expect(allowedByOpenerScope(GUIDES_URL)).toBe(true);
     expect(allowedByOpenerScope("https://github.com/voyvodka/LumaSync/settings")).toBe(false);
     expect(allowedByOpenerScope("https://github.com/someone-else/repo/issues/new")).toBe(false);
   });
