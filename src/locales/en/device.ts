@@ -40,10 +40,10 @@ export default {
     },
     hint: {
       firmware: "The protocol your controller's firmware speaks. LumaSync v1 answers a handshake and reports its version; Adalight is the one Prismatik, Hyperion and most DIY sketches use.",
-      speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
       chip: "Pick SK6812 RGBW only for a strip with a separate white LED. WS2812B, WS2811 and other three-colour strips use WS2812B.",
+      speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
       colorOrder: "Fixes a strip whose colours come out swapped, such as red showing as green. Find order works it out for you.",
-      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Only LumaSync v1 answers; for Adalight, use Check speed instead.",
+      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Only LumaSync v1 answers, so with Adalight the last step fails.",
       wledHealth: "Checks that the device's LED count matches, sends one test frame and asks the device whether it is showing it.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} edges",
