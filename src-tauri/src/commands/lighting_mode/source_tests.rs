@@ -10,10 +10,11 @@ use tauri::test::MockRuntime;
 use tauri::{AppHandle, Manager};
 
 use super::gone_output_tests::{choose, light_a_test, wait_until};
+use super::led_test_pattern::stop_led_test_pattern;
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs::{
-    apply_outputs_with, away_with, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge,
-    LightingOrigin,
+    apply_outputs_with, away_with, launch_is_answered, ApplyOutputsRequest, ApplyOutputsResult,
+    AwayEdge, LightingOrigin,
 };
 use super::runtime::{frame_sources_over, LightingWorkerRuntime};
 use super::strip_set::StripSpec;
@@ -870,6 +871,36 @@ fn a_launch_that_never_sees_the_screen_ends_and_lets_the_hue_area_go() {
     ends_without_a_picture(&stage.rig, "AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE");
     let saved = stage.rig.saved("lightingMode").expect("still saved");
     assert_eq!(saved["kind"], serde_json::json!("ambilight"));
+}
+
+/// The LED test needs no screen, and the mode it gives back can still end by the same rule.
+#[test]
+fn a_launch_without_a_picture_ends_no_test_that_runs_over_it() {
+    let stage = Stage::set(
+        |rig| rig.push_frames(|| picture(200)),
+        serde_json::json!({ "lightingMode": { "kind": "ambilight" }, "lastOutputTargets": ["usb"] }),
+    );
+    stage.screen.refuse(Some(LOST));
+    let rig = &stage.rig;
+    let handle = rig.handle();
+    let launched = launch(rig);
+    assert_eq!(launched.status.code, "OUTPUTS_APPLIED");
+    let time_is_up = || block_on(launch_is_answered(&handle, launched.request_id));
+    let tests = || {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.preview.active_test_pattern.is_some()
+    };
+
+    light_a_test(rig);
+    assert!(!time_is_up(), "it waits again");
+    assert!(tests(), "the test was ended");
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+
+    block_on(stop_led_test_pattern(rig.handle())).expect("the test ends");
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+    assert!(!tests() && time_is_up());
+    ends_without_a_picture(rig, LOST);
 }
 
 #[test]

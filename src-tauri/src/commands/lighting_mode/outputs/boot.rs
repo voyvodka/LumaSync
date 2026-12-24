@@ -452,24 +452,39 @@ pub(super) fn end_a_launch_without_a_picture<R: Runtime>(app: &AppHandle<R>, sin
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<LightingRuntimeState>();
-        tokio::time::sleep(state.outputs.launch_picture_wait()).await;
-        if state.is_closing() || state.snapshot.read().mode.kind != LightingModeKind::Ambilight {
-            return;
-        }
-        let Some(reason) = state.capture_watch.launch_without_a_picture() else {
-            return;
-        };
-        let Some(ticket) = state
-            .outputs
-            .admit_resume(since, |intent| intent.run(LightingModeKind::Off))
-        else {
-            return;
-        };
-        warn!("[outputs] the launch never saw the screen ({reason}); ending it");
-        if let Err(error) = run_ticketed(&app, ticket, TxKind::NoPicture { reason }).await {
-            warn!("[outputs] the launch without a picture did not end: {error}");
+        loop {
+            tokio::time::sleep(state.outputs.launch_picture_wait()).await;
+            if launch_is_answered(&app, since).await {
+                return;
+            }
         }
     });
+}
+
+/// Ends the launch where it still shows nothing. `false` while an LED test or a preview has the
+/// lights, which needs no screen: what it gives back is asked about again.
+pub(crate) async fn launch_is_answered<R: Runtime>(app: &AppHandle<R>, since: u64) -> bool {
+    let state = app.state::<LightingRuntimeState>();
+    if state.is_closing() || state.snapshot.read().mode.kind != LightingModeKind::Ambilight {
+        return true;
+    }
+    let Some(reason) = state.capture_watch.launch_without_a_picture() else {
+        return true;
+    };
+    if blocking(app, preview_owns_lights).await.unwrap_or(false) {
+        return false;
+    }
+    let Some(ticket) = state
+        .outputs
+        .admit_resume(since, |intent| intent.run(LightingModeKind::Off))
+    else {
+        return true;
+    };
+    warn!("[outputs] the launch never saw the screen ({reason}); ending it");
+    if let Err(error) = run_ticketed(app, ticket, TxKind::NoPicture { reason }).await {
+        warn!("[outputs] the launch without a picture did not end: {error}");
+    }
+    true
 }
 
 /// The launch's wait for a local output, taken: nothing else answers it. `None` once its window has
