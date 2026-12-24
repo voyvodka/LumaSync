@@ -53,6 +53,7 @@ mod macos_window;
 mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
+mod build_identity;
 mod startup_timing;
 
 // Single source for every Tauri event name — see its module doc.
@@ -91,7 +92,7 @@ use commands::hue_onboarding::{
     check_hue_stream_readiness, discover_hue_bridges, list_hue_entertainment_areas,
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials, verify_hue_bridge_ip,
 };
-use commands::launch::{get_launch_context, AUTOSTART_TRAY_ARG};
+use commands::launch::{get_launch_context, launched_to_tray, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
     apply_outputs, get_lighting_runtime, is_tray_choice, release_hue_output, rerun_tray_lighting,
     restart_hue_output, run_tray_lighting, tray_mode_items, TrayLighting, TrayModeItem,
@@ -131,7 +132,9 @@ use commands::shell_state::{
 };
 use commands::updater::{check_for_update, download_and_install_update, PendingUpdate};
 use commands::window_drag::start_window_drag;
-use commands::window_visibility::{get_main_window_visibility, MainWindowVisibilityState};
+use commands::window_visibility::{
+    get_main_window_visibility, MainWindowVisibilityState, PageRest,
+};
 use commands::wled_discovery::{
     browse_wled_devices, connect_wled_sink, discover_wled_devices, forget_wled_device,
     test_wled_bridge,
@@ -493,6 +496,10 @@ pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions, not(feature = "e2e")))]
     macos_window::note_front_app_before_launch();
 
+    let context = app_context();
+    // Before the plugins: a second start would already have reached the running app through one.
+    build_identity::claim(&context.config().identifier);
+
     let mut builder = tauri::Builder::default();
 
     // 1. Single-instance must be registered first. Release-only — debug's
@@ -745,6 +752,13 @@ pub fn run() {
             app.manage(RuntimeTelemetryState::default());
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
+            app.manage(PageRest::default());
+            // Most computers start the app this way, and many never open its window.
+            if launched_to_tray(&app.env().args_os) {
+                if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    commands::window_visibility::rest_unless_shown(&main);
+                }
+            }
             register_runtime_health_emitter(app.handle());
             // After the shell state and the Hue runtime: its first pass reads both.
             // Before the monitor starts, so its first publish is heard.
@@ -765,11 +779,13 @@ pub fn run() {
             #[cfg(debug_assertions)]
             smoke_overlay::spawn_trigger_watcher(app.handle());
 
-            // Both no-op unless their env var is `1` — see smoke_bench.rs.
+            // Each a no-op unless its env var is `1` — see smoke_bench.rs.
             #[cfg(debug_assertions)]
             smoke_bench::spawn_credential_roundtrip();
             #[cfg(debug_assertions)]
             smoke_bench::spawn_capture_probe();
+            #[cfg(all(debug_assertions, target_os = "windows"))]
+            smoke_bench::spawn_routes_probe();
 
             // Build tray icon.
             //
@@ -1003,7 +1019,7 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
         ])
-        .build(app_context())
+        .build(context)
         .expect("error while building tauri application");
 
     // .run() with a callback is the only place that sees RunEvent::Exit on

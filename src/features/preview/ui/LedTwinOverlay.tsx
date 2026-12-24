@@ -11,53 +11,37 @@
  * ordering; the frame's `leds` buffer is in that same order, so `leds[N]` is
  * the colour of the dot at `positions[N]`.
  *
- * Drawn on two canvases: the band, painted again only when the screen changes,
- * and the dots over it, painted per frame.
+ * A frame goes from the channel to the canvas (`TwinPainter`) and to the lamps'
+ * own elements, and renders nothing: React only learns which lamps there are.
  */
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
-import { normalizeLedCalibrationConfig } from "@/features/calibration/model/contracts";
-import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
-import { computeTwinLedPositions } from "../geometry";
-import { EMPTY_PACKED_BUFFER, packLedBuffer, type PackedLedColor } from "../ledColor";
-import { useTwinFeed } from "../state/useTwinFeed";
-import { dotRadius, paintBand, paintDots } from "./twinCanvas";
+import type { TwinLamp } from "@/shared/contracts/preview";
+import { useTwinFeed, type TwinView } from "../state/useTwinFeed";
+import type { Rgb } from "../twinFrame";
+import { TwinPainter } from "./twinPainter";
 import styles from "./LedTwinOverlay.module.css";
 
-interface Viewport {
-  width: number;
-  height: number;
-  scale: number;
-}
+const NO_LAMPS: readonly TwinLamp[] = [];
 
-function readViewport(): Viewport {
-  return { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio || 1 };
-}
-
-/** Sizes the canvas's backing store to the screen's pixels, and its 2D context to CSS pixels. */
-function prepare(canvas: HTMLCanvasElement | null, viewport: Viewport): CanvasRenderingContext2D | null {
-  if (!canvas) return null;
-  const width = Math.round(viewport.width * viewport.scale);
-  const height = Math.round(viewport.height * viewport.scale);
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  ctx?.setTransform(viewport.scale, 0, 0, viewport.scale, 0, 0);
-  return ctx;
+function colourChips(chips: ReadonlyArray<HTMLSpanElement | null>, colours: readonly Rgb[]): void {
+  colours.forEach(([r, g, b], i) => {
+    const chip = chips[i];
+    if (chip) chip.style.background = `rgb(${r}, ${g}, ${b})`;
+  });
 }
 
 export function LedTwinOverlay() {
   const { t } = useTranslation();
-  const { layout, frame } = useTwinFeed();
-  const calibration = useMemo<LedCalibrationConfig | null>(
-    () => (layout?.leds ? (normalizeLedCalibrationConfig(layout.leds) ?? null) : null),
-    [layout],
-  );
-  const [viewport, setViewport] = useState(readViewport);
   const bandRef = useRef<HTMLCanvasElement>(null);
   const dotsRef = useRef<HTMLCanvasElement>(null);
+  const painterRef = useRef<TwinPainter | null>(null);
+  const [lamps, setLamps] = useState(NO_LAMPS);
+  const chipsRef = useRef<Array<HTMLSpanElement | null>>([]);
+  const lampColoursRef = useRef<readonly Rgb[]>([]);
+  const [, setFailure] = useState<null>(null);
 
   // Set the window title from the localized aria label so the overlay is
   // identifiable to AT / window managers even though the visual layer is
@@ -76,34 +60,52 @@ export function LedTwinOverlay() {
     if (root) root.style.background = "transparent";
   }, [t]);
 
-  useEffect(() => {
-    const onResize = () => setViewport(readViewport());
+  useLayoutEffect(() => {
+    if (!bandRef.current || !dotsRef.current) return;
+    const painter = new TwinPainter(bandRef.current, dotsRef.current);
+    painterRef.current = painter;
+    const onResize = () => painter.fit();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const positions = useMemo(() => (calibration ? computeTwinLedPositions(calibration) : []), [calibration]);
-  const radius = useMemo(
-    () => dotRadius(positions, viewport.width, viewport.height),
-    [positions, viewport.width, viewport.height],
-  );
-
-  // Ref-held so an unchanged frame keeps the SAME array reference and the
-  // paint below does not run. Deterministic in (source, previous), so
-  // StrictMode's double render is a no-op rather than a torn value.
-  const packedRef = useRef<readonly PackedLedColor[]>(EMPTY_PACKED_BUFFER);
-  packedRef.current = packLedBuffer(frame?.leds, packedRef.current);
-  const packedLeds = packedRef.current;
-
-  useEffect(() => {
-    const band = prepare(bandRef.current, viewport);
-    if (band) paintBand(band, viewport.width, viewport.height);
-  }, [viewport]);
-
-  useEffect(() => {
-    const dots = prepare(dotsRef.current, viewport);
-    if (dots) paintDots(dots, positions, packedLeds, viewport.width, viewport.height, radius);
-  }, [viewport, positions, packedLeds, radius]);
+  const [view] = useState<TwinView>(() => {
+    // A throw outside a render reaches no error boundary, and the next frame would throw again.
+    const guarded = (draw: () => void) => {
+      try {
+        draw();
+      } catch (error) {
+        setFailure(() => {
+          throw error;
+        });
+      }
+    };
+    let shown = NO_LAMPS;
+    const show = (next: readonly TwinLamp[]) => {
+      if (next === shown) return;
+      shown = next;
+      setLamps(next);
+    };
+    return {
+      layout: (layout) =>
+        guarded(() => {
+          show(NO_LAMPS);
+          painterRef.current?.layout(layout);
+        }),
+      frame: (frame, layout) =>
+        guarded(() => {
+          painterRef.current?.frame(frame.leds);
+          // A frame cut for another set of lamps waits.
+          const fits = frame.lamps.length === layout.lamps.length;
+          lampColoursRef.current = fits ? frame.lamps : [];
+          show(fits ? layout.lamps : NO_LAMPS);
+          colourChips(chipsRef.current, lampColoursRef.current);
+        }),
+    };
+  });
+  useTwinFeed(view);
+  // Chips that have just appeared, coloured before they are seen.
+  useLayoutEffect(() => colourChips(chipsRef.current, lampColoursRef.current));
 
   return (
     <div className={styles.root} aria-hidden="true">
@@ -111,22 +113,18 @@ export function LedTwinOverlay() {
       <canvas ref={dotsRef} className={styles.layer} data-testid="twin-dots" />
 
       {/* Each Hue lamp where the layout puts it: where it samples the screen, or in a row along the
-          bottom when the room map does not place it. A frame cut for another set of lamps waits. */}
-      {frame &&
-        layout &&
-        frame.lamps.length === layout.lamps.length &&
-        frame.lamps.map((c, i) => (
-          <span
-            key={`hue-${layout.lamps[i]!.id}`}
-            className={styles.hueChip}
-            data-testid="twin-lamp"
-            style={{
-              "--lamp-x": `${layout.lamps[i]!.x * 100}%`,
-              "--lamp-y": `${layout.lamps[i]!.y * 100}%`,
-              background: `rgb(${c[0]}, ${c[1]}, ${c[2]})`,
-            } as CSSProperties}
-          />
-        ))}
+          bottom when the room map does not place it. */}
+      {lamps.map((lamp, i) => (
+        <span
+          key={`hue-${lamp.id}`}
+          ref={(chip) => {
+            chipsRef.current[i] = chip;
+          }}
+          className={styles.hueChip}
+          data-testid="twin-lamp"
+          style={{ "--lamp-x": `${lamp.x * 100}%`, "--lamp-y": `${lamp.y * 100}%` } as CSSProperties}
+        />
+      ))}
     </div>
   );
 }

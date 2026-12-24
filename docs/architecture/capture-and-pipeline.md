@@ -69,6 +69,8 @@ rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-align
 pool"), and 1.98.1 no longer does. `rust-toolchain.toml` pins a newer one (1.100.1), so something is
 overriding the pin: `rustup show active-toolchain` names it.
 `CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` also works around it.
+The bench (`testing-and-verification.md`) times the whole loop around the pipeline and compares two
+builds; this report is the one that splits the step into its stages.
 It is a plain test, not `criterion`: the
 pipeline's types are crate-private, which a `benches/` target cannot reach without a public facade
 over the hot path, and criterion adds 16–19 crates to the lockfile for a report CI never runs.

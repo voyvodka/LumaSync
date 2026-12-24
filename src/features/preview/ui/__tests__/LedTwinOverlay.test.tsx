@@ -7,6 +7,7 @@
  */
 
 import { render, act, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TWIN_FRAME, type TwinLayout } from "@/shared/contracts/preview";
@@ -37,6 +38,7 @@ vi.mock("../../previewApi", () => ({
 
 import { listen } from "@tauri-apps/api/event";
 import { LedTwinOverlay } from "../LedTwinOverlay";
+import { TwinErrorBoundary } from "../TwinErrorBoundary";
 
 type ListenCallback = (event: { payload: TwinLayout }) => void;
 
@@ -190,6 +192,71 @@ describe("LedTwinOverlay", () => {
       ["10%", "40%"],
       ["85%", "60%"],
     ]);
+  });
+
+  // A frame used to be React state: up to 60 renders a second beside whatever plays on the screen.
+  it("draws a hundred frames without rendering once", async () => {
+    answeredLayout = { ...LAYOUT, lamps: [{ id: 3, x: 0.1, y: 0.4 }] };
+    const onRender = vi.fn<() => void>();
+    const view = render(
+      <Profiler id="twin" onRender={onRender}>
+        <LedTwinOverlay />
+      </Profiler>,
+    );
+    await waitFor(() => expect(lastPaint()).toHaveLength(CALIBRATION.totalLeds));
+    await act(async () => {
+      send(makeFrame(makeLeds([1, 200, 0]), 1, 1, [[1, 0, 0]]));
+    });
+    const lamp = await view.findByTestId("twin-lamp");
+    expect(lamp.style.background).toBe("rgb(1, 0, 0)");
+    onRender.mockClear();
+    const paints = dotPaints.length;
+
+    for (let i = 2; i <= 101; i++) send(makeFrame(makeLeds([i, 200, 0]), i, 1, [[i, 0, 0]]));
+
+    expect(dotPaints).toHaveLength(paints + 100);
+    expect(lastPaint()[0]).toBe("rgb(101, 200, 0)");
+    expect(lamp.style.background).toBe("rgb(101, 0, 0)");
+    await act(async () => {});
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it("paints the same colours again where the screen changed its size", async () => {
+    await mountWithFirstFrame();
+    const paints = dotPaints.length;
+
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    expect(dotPaints).toHaveLength(paints + 1);
+    expect(lastPaint()[0]).toBe("rgb(110, 120, 130)");
+  });
+
+  // Painting happens outside a render, where no boundary would hear it and every frame would throw.
+  it("goes invisible when painting fails, and is told once", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = render(
+      <TwinErrorBoundary>
+        <LedTwinOverlay />
+      </TwinErrorBoundary>,
+    );
+    await waitFor(() => expect(lastPaint()).toHaveLength(CALIBRATION.totalLeds));
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(() => {
+      throw new Error("no canvas");
+    });
+
+    await act(async () => {
+      send(makeFrame(makeLeds([9, 9, 9]), 1));
+    });
+    const told = logged.mock.calls.length;
+    await act(async () => {
+      send(makeFrame(makeLeds([8, 8, 8]), 2));
+    });
+
+    expect(view.container).toBeEmptyDOMElement();
+    expect(told).toBeGreaterThan(0);
+    expect(logged).toHaveBeenCalledTimes(told);
   });
 
   it("draws no lamp from a frame cut for another set of lamps", async () => {

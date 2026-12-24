@@ -1,9 +1,9 @@
 /**
  * Whether the main window is on screen: the document says visible *and* Rust
- * says the native window is shown and not minimised. WebView2 can keep
- * `document.visibilityState` at "visible" while the window sits hidden in the
- * tray, so a background poll that trusted the document alone kept running for
- * nobody. See docs/architecture/ui-and-shell.md, "Background polls are
+ * says the native window is shown and not minimised. WebView2 keeps
+ * `document.visibilityState` at "visible" for a window that is minimised or
+ * that a launch into the tray never showed, so a background poll that trusted
+ * the document alone would run for nobody. See docs/architecture/ui-and-shell.md, "Background polls are
  * visibility-aware".
  *
  * Main window only: Rust reports the main window, and emits only to it.

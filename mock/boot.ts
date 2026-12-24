@@ -19,6 +19,8 @@
 
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
+import { PREVIEW_COMMANDS } from "@/shared/contracts/preview";
+
 import { dispatch, hasFixture } from "./dispatch";
 import { handleEventPluginCommand, isEventPluginCommand } from "./eventBridge";
 import { reloadWithScenario } from "./reload";
@@ -77,6 +79,8 @@ if (!MOCK_HAS_REAL_IPC) {
     }
     return dispatch(command, args);
   });
+  // A preview's window exists only while the preview is open, and has nothing to show otherwise.
+  if (label !== "main") void dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
 }
 
 console.info(

@@ -188,6 +188,38 @@ describe("RoomView3D", () => {
     rect.mockRestore();
   });
 
+  // An open room that nothing moves in costs the graphics card nothing.
+  it("draws nothing over ten still minutes, its owner's renders included", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const onFail = vi.fn<(error: unknown) => void>();
+    const { rerender, unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    const draw = gl.renderers[0]!.render;
+    expect(draw).toHaveBeenCalled();
+    draw.mockClear();
+    const timers = vi.getTimerCount();
+    // Told at once: ten minutes of a view that never rests would take as long to fail.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(draw).not.toHaveBeenCalled();
+
+    for (let minute = 0; minute < 10; minute++) {
+      rerender(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+    }
+
+    expect(draw).not.toHaveBeenCalled();
+    expect(timers).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    unmount();
+    rect.mockRestore();
+  });
+
   it("closes a parked view once the park time passes", async () => {
     const { unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
     await act(async () => {

@@ -4,5 +4,5 @@
     "types": ["node", "vite/client"],
     "noEmit": true
   },
-  "include": ["mock", "src/shared/contracts"]
+  "include": ["mock", "src/shared/contracts", "src/vite-env.d.ts"]
 }

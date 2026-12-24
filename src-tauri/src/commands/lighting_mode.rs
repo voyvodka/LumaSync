@@ -150,6 +150,10 @@ mod strip_set_tests;
 mod fan_out_tests;
 
 #[cfg(test)]
+#[path = "../bench/mod.rs"]
+mod bench;
+
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 pub(crate) use test_support::{

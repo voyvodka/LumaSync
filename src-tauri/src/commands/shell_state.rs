@@ -2004,6 +2004,27 @@ mod tests {
         assert!(!read("").away_lights_kept());
     }
 
+    /// `scripts/perf/app-load.mjs` starts a measured build from this file: it has to light one WLED
+    /// strip by itself, keep it lit with nobody there, know no bridge, and close for good.
+    #[test]
+    fn the_measured_apps_settings_light_one_strip_and_name_no_bridge() {
+        let raw = include_str!("../../../scripts/perf/bench-state.json");
+        let state = persisted(raw).expect("the settings read");
+        let [strip] = &state.strips()[..] else {
+            panic!("one strip: {:?}", state.strips());
+        };
+        assert!(strip.enabled && matches!(strip.transport, Some(StripTransport::Wled { .. })));
+        assert!(state.saved_wled_ip().is_some());
+        let layout = state.led_calibration().expect("the layout decodes");
+        assert_eq!(layout.validate(), Ok(()));
+        assert_eq!(state.last_output_targets(), Some(vec!["usb".to_string()]));
+
+        let mode = state.lighting_mode().expect("the mode decodes");
+        assert!(mode.ambilight.is_some() && mode.solid.is_some() && mode.effect.is_some());
+        assert!(state.away_lights_kept() && state.close_quits() && state.notifications_off());
+        assert!(!raw.contains("Hue") && !raw.contains("hue"));
+    }
+
     /// What the lighting transaction reads to restore a mode and start Hue.
     #[test]
     fn the_lighting_transaction_reads_its_keys() {
