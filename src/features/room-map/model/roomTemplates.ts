@@ -176,8 +176,7 @@ function deskSetup(): RoomMapConfig {
     tvAnchor: { x: 0.95, y: 0.12, width: 0.71, height: 0.05, mountHeightMeters: 1.05, screenKind: "monitor", backlightStripId: "usb-desk" },
     usbStrips: [{ stripId: "usb-desk", startX: 1.0, startY: 0.1, endX: 1.61, endY: 0.1, ledCount: 30 }],
     furniture: [
-      piece("desk-side", "table", "desk", 0, 0, 0.6, 1.3),
-      piece("desk-main", "table", "desk", 0.6, 0, 1.4, 0.7),
+      { ...piece("desk-main", "table", "desk", 0, 0, 2.0, 1.4), deskShape: "cornerLeft" },
       piece("chair-1", "chair", "office", 1.0, 0.85, 0.6, 0.6),
       piece("bookshelf", "storage", "bookshelf", 2.05, 2.68, 1.0, 0.32),
       piece("armchair", "chair", "armchair", 0.25, 2.0, 0.85, 0.85),

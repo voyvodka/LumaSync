@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
+import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type RoomCorner, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 
 import { ROOM_TEMPLATES } from "../roomTemplates";
@@ -69,9 +70,11 @@ describe.each(ROOM_TEMPLATES.filter((template) => template.id !== "empty").map((
     });
 
     it("keeps its pieces apart, a rug aside", () => {
-      const solid = config.furniture.filter((f) => f.type !== "rug");
+      // A corner desk by its two arms: its chair stands between them.
+      const solid = config.furniture.filter((f) => f.type !== "rug").flatMap(coveredPieces);
       for (const [i, a] of solid.entries()) {
         for (const b of solid.slice(i + 1)) {
+          if (a.id === b.id) continue;
           const overlap = a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS;
           expect(overlap, `${a.id} × ${b.id}`).toBe(false);
         }
@@ -95,6 +98,11 @@ describe.each(ROOM_TEMPLATES.filter((template) => template.id !== "empty").map((
 it("draws the studio flat as an L", () => {
   const studio = ROOM_TEMPLATES.find((template) => template.id === "studio")!.config();
   expect(resolveRoomFootprint(studio)).toHaveLength(6);
+});
+
+it("sets up the L desk as one corner desk, not two pushed together", () => {
+  const { furniture } = ROOM_TEMPLATES.find((t) => t.id === "ldesk")!.config();
+  expect(furniture.filter((f) => f.variant === "desk")).toEqual([expect.objectContaining({ id: "desk-main", deskShape: "cornerLeft", width: 2, height: 1.4 })]);
 });
 
 describe("templateFacts", () => {
