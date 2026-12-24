@@ -63,6 +63,8 @@ impl Noise {
 enum Picture {
     Still,
     Every(f64),
+    /// Every so many milliseconds for half the run, and then no more.
+    Stops(f64),
     /// 24 a second on a 60 Hz screen.
     Film,
     Jittery(f64),
@@ -73,11 +75,15 @@ impl Picture {
         let mut noise = Noise(0x9E37_79B9);
         let mut at = noise.next() * 50.0;
         let mut arrivals = VecDeque::new();
-        while ms(at) < RUN {
+        let last = match self {
+            Self::Stops(_) => RUN / 2,
+            _ => RUN,
+        };
+        while ms(at) < last {
             arrivals.push_back(ms(at));
             at += match self {
                 Self::Still => break,
-                Self::Every(gap) => gap,
+                Self::Every(gap) | Self::Stops(gap) => gap,
                 Self::Film => [50.0, 33.3][arrivals.len() % 2],
                 Self::Jittery(gap) => gap + noise.next() * 10.0 - 5.0,
             };
@@ -104,6 +110,7 @@ struct Script {
     hue: Vec<Duration>,
     twin: Vec<Duration>,
     wakes: usize,
+    pulls: usize,
     finished: Option<Sender<()>>,
 }
 
@@ -184,7 +191,7 @@ impl WorkerTime for TestTime {
     }
 }
 
-/// A screen the worker asks for frames, as on X11: every call brings a new one.
+/// A source the worker asks for frames, as on X11 or a test pattern: every call brings a new one.
 struct Pulled(Arc<TestTime>);
 
 impl AmbilightFrameSource for Pulled {
@@ -192,9 +199,8 @@ impl AmbilightFrameSource for Pulled {
         let mut script = self.0.lock();
         let now = script.now;
         script.unsent_since.get_or_insert(now);
-        script.wakes += 1;
-        let count = script.wakes;
-        Ok(Arc::new(picture_frame(count, self.0.started + now)))
+        script.pulls += 1;
+        Ok(Arc::new(picture_frame(script.pulls, self.0.started + now)))
     }
 }
 
@@ -246,13 +252,23 @@ enum Strip {
     Usb(u16),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    /// The system brings frames.
+    Pushed,
+    /// The worker fetches them at the capture rate.
+    Pulled,
+    /// The app draws them itself.
+    Drawn,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Case {
     strip: Strip,
     hue: bool,
     preview: bool,
     picture: Picture,
-    pulled: bool,
+    source: Source,
     late_up_to: f64,
 }
 
@@ -263,7 +279,7 @@ impl Case {
             hue: false,
             preview: false,
             picture,
-            pulled: false,
+            source: Source::Pushed,
             late_up_to,
         }
     }
@@ -285,6 +301,7 @@ struct Ran {
     hue: Vec<Duration>,
     twin: Vec<Duration>,
     wakes: usize,
+    pulls: usize,
 }
 
 fn budget_of(leds: u16) -> SerialSendBudget {
@@ -309,7 +326,7 @@ fn driving(strip: Strip, device: &UdpSocket) -> (StripSpec, Vec<StripRate>) {
             Some(UsbOutputPlan::Serial(PORT.to_string())),
             Some(leds),
             vec![StripRate::Wire {
-                wire_ms: budget_of(leds).wire_ms,
+                pace_ms: budget_of(leds).pace_ms,
             }],
         ),
     };
@@ -338,10 +355,10 @@ fn run(case: Case) -> Ran {
             now: Duration::ZERO,
             noise: Noise(0x2545_F491),
             late_up_to: ms(case.late_up_to),
-            arrivals: if case.pulled {
-                VecDeque::new()
-            } else {
+            arrivals: if case.source == Source::Pushed {
                 case.picture.arrivals()
+            } else {
+                VecDeque::new()
             },
             unsent_since: None,
             attempts: AMBILIGHT_FRAME_ATTEMPTS.load(Ordering::SeqCst),
@@ -349,6 +366,7 @@ fn run(case: Case) -> Ran {
             hue: Vec::new(),
             twin: Vec::new(),
             wakes: 0,
+            pulls: 0,
             finished: Some(finished),
         }),
     });
@@ -361,10 +379,10 @@ fn run(case: Case) -> Ran {
         LedOutputBridge::from_sender(Arc::new(NoPort)),
         vec![spec],
         AmbilightLiveSettings::new(1.0, false, 0.35, 1.0),
-        if case.pulled {
-            Box::new(Pulled(Arc::clone(&time)))
-        } else {
+        if case.source == Source::Pushed {
             Box::new(source)
+        } else {
+            Box::new(Pulled(Arc::clone(&time)))
         },
         SharedRuntimeTelemetry::default(),
         case.hue.then(|| {
@@ -387,6 +405,7 @@ fn run(case: Case) -> Ran {
         WorkerPacing {
             clock: Arc::new(move || clock.now()),
             time: time.clone(),
+            synthetic: case.source == Source::Drawn,
             ..WorkerPacing::live(capture_interval_for(&rates))
         },
     )
@@ -400,6 +419,7 @@ fn run(case: Case) -> Ran {
         hue: std::mem::take(&mut script.hue),
         twin: std::mem::take(&mut script.twin),
         wakes: script.wakes,
+        pulls: script.pulls,
     }
 }
 
@@ -471,7 +491,6 @@ const PREVIEW_LEAST: f64 = 59.4;
 const HUE_LEAST: f64 = 38.0;
 
 #[test]
-#[should_panic(expected = "WLED was sent")]
 fn a_wled_strip_gets_its_sends_however_late_each_wake_is() {
     for late in LATE {
         for picture in [Picture::Still, Picture::Every(33.3), Picture::Every(36.4)] {
@@ -485,7 +504,6 @@ fn a_wled_strip_gets_its_sends_however_late_each_wake_is() {
 }
 
 #[test]
-#[should_panic(expected = "Hue got")]
 fn hue_gets_a_target_every_half_tick_whatever_it_runs_beside() {
     for late in LATE {
         for strip in [Strip::None, Strip::Wled, Strip::Usb(164)] {
@@ -503,7 +521,6 @@ fn hue_gets_a_target_every_half_tick_whatever_it_runs_beside() {
 }
 
 #[test]
-#[should_panic(expected = "the preview got")]
 fn the_preview_gets_its_frames_whatever_it_runs_beside() {
     for late in LATE {
         for strip in [Strip::None, Strip::Wled, Strip::Usb(164)] {
@@ -522,20 +539,90 @@ fn the_preview_gets_its_frames_whatever_it_runs_beside() {
     }
 }
 
-/// 48.5 ms is what 45 becomes on a 165 Hz screen, 50 on a 60 Hz one.
+/// Frames as close as capture asks for them, and as a 165 and a 60 Hz screen bring them.
 #[test]
-#[should_panic(expected = "a frame waited")]
 fn a_moving_picture_finds_the_wire_of_a_usb_strip_free() {
+    let asked = capture_interval_for(&[StripRate::Wire {
+        pace_ms: budget_of(164).pace_ms,
+    }]);
     for late in [1.0, 3.0] {
-        for gap in [48.5, 50.0] {
+        for gap in [asked.as_secs_f64() * 1000.0, 48.5, 50.0] {
             let ran = run(Case::new(Strip::Usb(164), Picture::Every(gap), late));
-            let [median, most, mean] = frame_waits(&on_the_wire(&ran.strip, wire_pace(164)));
+            let wire = on_the_wire(&ran.strip, wire_pace(164));
+            let [median, most, mean] = frame_waits(&wire);
             assert!(
                 median <= 3.0 && most <= 10.0,
                 "a frame waited {median:.1} ms, {most:.1} at the 95th percentile and {mean:.1} on \
                  average for the wire; frames every {gap} ms, wakes up to {late} ms late"
             );
         }
+    }
+}
+
+/// A strip sent faster than its writer writes would build up a wait there; one sent slower would
+/// leave the wire idle.
+#[test]
+fn a_still_usb_strip_is_sent_at_its_writers_pace() {
+    for late in LATE {
+        for leds in [60, 164, 300] {
+            let ran = run(Case::new(Strip::Usb(leds), Picture::Still, late));
+            let wire = on_the_wire(&ran.strip, wire_pace(leds));
+            assert_eq!(wire.len(), ran.strip.len(), "a packet was replaced unsent");
+            let [_, most, _] = spread(
+                wire.iter()
+                    .zip(&ran.strip)
+                    .map(|(started, queued)| started.at - queued.at),
+            );
+            assert!(
+                most <= 3.0,
+                "{leds} LEDs: a packet waited {most:.1} ms for the writer"
+            );
+            let (sends, link) = (a_second(wire.len()), 1.0 / wire_pace(leds).as_secs_f64());
+            assert!(
+                sends >= link * 0.95,
+                "{leds} LEDs: {sends:.1} packets a second of {link:.1}, wakes up to {late} ms late"
+            );
+        }
+    }
+}
+
+/// The last repeat may wait for a frame that never comes, once.
+#[test]
+fn a_picture_that_stops_leaves_the_strip_at_its_own_beat() {
+    let ran = run(Case::new(Strip::Usb(164), Picture::Stops(48.5), 1.0));
+    let longest = gaps(&ran.strip).fold(0.0, f64::max);
+    assert!(longest <= 60.0, "a pause of {longest:.1} ms");
+    let after = ran.strip.iter().filter(|sent| sent.at > RUN / 2).count();
+    let sends = after as f64 / (RUN / 2).as_secs_f64();
+    assert!(
+        sends >= 21.5,
+        "{sends:.1} packets a second after it stopped"
+    );
+}
+
+/// A test pattern or an effect is drawn for the send that takes it, whatever else is served in
+/// between.
+#[test]
+fn a_drawn_frame_is_made_when_a_strip_is_due() {
+    for strip in [Strip::Wled, Strip::Usb(164)] {
+        let ran = run(Case {
+            source: Source::Drawn,
+            ..Case::new(strip, Picture::Still, 1.0)
+                .with_hue()
+                .with_preview()
+        });
+        let [_, most, _] = frame_waits(&ran.strip);
+        assert!(
+            most <= 0.5,
+            "beside {strip:?} a drawn frame waited {most:.2} ms"
+        );
+        // The warm-up frame, and the one drawn before the strip was due again.
+        assert!(
+            ran.pulls <= ran.strip.len() + 2,
+            "{} frames drawn for {} sends",
+            ran.pulls,
+            ran.strip.len()
+        );
     }
 }
 
@@ -573,29 +660,29 @@ fn send_timing_report() {
     }
     println!("usb: packets started a second; frame to first byte p50/p95/mean ms; longest pause");
     for leds in [60, 126, 164, 200, 300] {
-        for (picture, pulled) in [
-            (Picture::Still, false),
-            (Picture::Every(33.3), false),
-            (Picture::Every(45.5), false),
-            (Picture::Every(48.5), false),
-            (Picture::Every(50.0), false),
-            (Picture::Film, false),
-            (Picture::Jittery(48.5), false),
-            (Picture::Still, true),
+        for (picture, source) in [
+            (Picture::Still, Source::Pushed),
+            (Picture::Every(33.3), Source::Pushed),
+            (Picture::Every(46.0), Source::Pushed),
+            (Picture::Every(48.5), Source::Pushed),
+            (Picture::Every(50.0), Source::Pushed),
+            (Picture::Film, Source::Pushed),
+            (Picture::Jittery(48.5), Source::Pushed),
+            (Picture::Still, Source::Pulled),
         ] {
             for late in [1.0, 3.0] {
                 let ran = run(Case {
-                    pulled,
+                    source,
                     ..Case::new(Strip::Usb(leds), picture, late)
                 });
                 let wire = on_the_wire(&ran.strip, wire_pace(leds));
-                let waits = if matches!(picture, Picture::Still) && !pulled {
+                let waits = if matches!(picture, Picture::Still) && source == Source::Pushed {
                     [0.0; 3]
                 } else {
                     frame_waits(&wire)
                 };
                 println!(
-                    "{leds:3} leds {picture:?} pulled={pulled} late 0-{late}: {:.1} | {:.1}/{:.1}/{:.1} | {:.1}",
+                    "{leds:3} leds {picture:?} {source:?} late 0-{late}: {:.1} | {:.1}/{:.1}/{:.1} | {:.1}",
                     a_second(wire.len()),
                     waits[0],
                     waits[1],

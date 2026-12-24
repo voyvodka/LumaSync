@@ -3,29 +3,33 @@
 use std::time::{Duration, Instant};
 
 use super::pacing::{
-    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripRate,
+    capture_interval_for, repeat_at, AmbilightWorkerQualityState, FrameRhythm, SerialSendBudget,
+    StripRate,
 };
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
-use crate::commands::led_output::{FirmwareProfile, LedChipType};
+use crate::commands::led_output::{link_pacing, FirmwareProfile, LedChipType};
 use crate::commands::runtime_quality::RuntimeQualityConfig;
 
 // -----------------------------------------------------------------------
 // SerialSendBudget — the 115 200-baud clamp
 // -----------------------------------------------------------------------
 
+/// The worker's interval and the writer's wait are one number: a hair faster than
+/// the writer, and every packet waits longer for it than the last.
 #[test]
-fn send_budget_never_sends_faster_than_the_wire() {
+fn send_budget_never_sends_faster_than_the_writer_writes() {
     for leds in [1u16, 30, 60, 100, 200, 320, 1000, 4000] {
         for chip in [LedChipType::Ws2812bGrb, LedChipType::Sk6812Rgbw] {
             let config = SerialSendBudget::for_strip(leds, FirmwareProfile::LumaSyncV1, chip)
                 .into_quality_config();
-            let wire_ms =
-                SerialSendBudget::for_strip(leds, FirmwareProfile::LumaSyncV1, chip).wire_ms;
+            let bytes = SerialSendBudget::for_strip(leds, FirmwareProfile::LumaSyncV1, chip)
+                .bytes_per_frame;
             let controller = AmbilightWorkerQualityState::new(config.clone());
-            let interval = controller.current_send_interval().as_millis() as u64;
+            let interval = controller.current_send_interval();
+            let pace = link_pacing(bytes);
             assert!(
-                interval >= wire_ms,
-                "leds={leds} chip={chip:?}: interval {interval}ms is below the {wire_ms}ms wire floor",
+                interval >= pace,
+                "leds={leds} chip={chip:?}: {interval:?} is below the writer's {pace:?}",
             );
             assert!(
                 config.max_interval_ms >= config.min_interval_ms,
@@ -101,8 +105,8 @@ fn send_budget_lifts_the_default_cap_above_the_wire_floor() {
     let long =
         SerialSendBudget::for_strip(4000, FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb);
     let config = long.into_quality_config();
-    assert_eq!(config.min_interval_ms, 1043);
-    assert_eq!(config.max_interval_ms, 1043);
+    assert_eq!(config.min_interval_ms, 1064);
+    assert_eq!(config.max_interval_ms, 1064);
 
     let short =
         SerialSendBudget::for_strip(60, FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb);
@@ -142,7 +146,7 @@ fn send_budget_floor_holds_when_observed_cost_is_negligible() {
             .into_quality_config(),
     );
     controller.observe_capture_and_send_cost(0.1, 0.1);
-    assert_eq!(controller.current_send_interval().as_millis() as u64, 53);
+    assert_eq!(controller.current_send_interval().as_millis() as u64, 54);
 }
 
 /// The strip's send gate, now that smoothing is out of it: open on the
@@ -153,6 +157,7 @@ fn quality_runtime_gate_opens_once_per_interval() {
         base_interval_ms: 60,
         min_interval_ms: 8,
         max_interval_ms: 120,
+        closest_ms: 8,
         pressure_ewma_alpha: 1.0,
     });
     let base = Instant::now();
@@ -167,6 +172,7 @@ fn quality_runtime_adapts_send_interval_under_high_cost() {
         base_interval_ms: 16,
         min_interval_ms: 8,
         max_interval_ms: 80,
+        closest_ms: 8,
         pressure_ewma_alpha: 1.0,
     });
 
@@ -178,33 +184,81 @@ fn quality_runtime_adapts_send_interval_under_high_cost() {
 }
 
 // -----------------------------------------------------------------------
+// A repeat and the next frame
+// -----------------------------------------------------------------------
+
+#[test]
+fn the_next_frame_is_expected_after_the_shorter_of_the_last_two_gaps() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut rhythm = FrameRhythm::default();
+    assert_eq!(rhythm.next(), None);
+    rhythm.observe(at(0));
+    assert_eq!(rhythm.next(), None, "one frame has no rhythm");
+    for (frame, next) in [(50, 100), (150, 200), (200, 250), (300, 350), (400, 500)] {
+        rhythm.observe(at(frame));
+        assert_eq!(
+            rhythm.next(),
+            Some(at(next)),
+            "after the frame at {frame} ms"
+        );
+    }
+}
+
+#[test]
+fn a_repeat_waits_only_for_a_frame_whose_wire_it_would_take() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let wire = Duration::from_millis(45);
+    // (when the repeat is due, when the next frame is expected, when the repeat goes)
+    for (due, next, goes) in [
+        (45, None, 45),
+        // Off the wire at 90, no later than 5 ms after the frame.
+        (45, Some(85), 45),
+        (45, Some(84), 91),
+        (45, Some(48), 55),
+        (45, Some(39), 46),
+        // The frame is overdue: the picture has stopped.
+        (45, Some(38), 45),
+        (90, Some(48), 90),
+    ] {
+        assert_eq!(
+            repeat_at(at(due), wire, next.map(at)),
+            at(goes),
+            "due at {due}, next frame at {next:?}"
+        );
+    }
+}
+
+// -----------------------------------------------------------------------
 // capture_interval_for — one capture for every strip
 // -----------------------------------------------------------------------
 
-/// The single-strip rule as it stood before strips fanned out, kept as the oracle.
-fn one_strip_interval(serial_wire_ms: Option<Option<u64>>) -> Duration {
+/// The single-strip rule as it stood before strips fanned out, kept as the oracle: it was fed the
+/// wire's own time, and now gets the writer's pace and a millisecond.
+fn one_strip_interval(serial_ms: Option<Option<u64>>) -> Duration {
     const STRIP: Duration = Duration::from_millis(33);
-    match serial_wire_ms {
+    match serial_ms {
         None => DEFAULT_CAPTURE_INTERVAL,
         Some(budget) => budget
             .map(Duration::from_millis)
-            .map_or(STRIP, |wire| wire.max(STRIP))
+            .map_or(STRIP, |serial| serial.max(STRIP))
             .min(DEFAULT_CAPTURE_INTERVAL),
     }
 }
 
 #[test]
-fn one_strip_captures_exactly_as_before() {
+fn one_strip_captures_a_little_slower_than_its_writer_writes() {
     assert_eq!(capture_interval_for(&[]), one_strip_interval(None));
     assert_eq!(
         capture_interval_for(&[StripRate::Unpaced]),
         one_strip_interval(Some(None))
     );
-    for wire_ms in 0..=200 {
+    for pace_ms in 0..=200 {
         assert_eq!(
-            capture_interval_for(&[StripRate::Wire { wire_ms }]),
-            one_strip_interval(Some(Some(wire_ms))),
-            "wire {wire_ms} ms"
+            capture_interval_for(&[StripRate::Wire { pace_ms }]),
+            one_strip_interval(Some(Some(pace_ms + 1))),
+            "pace {pace_ms} ms"
         );
     }
 }
@@ -213,20 +267,20 @@ fn one_strip_captures_exactly_as_before() {
 fn the_fastest_strip_sets_the_pace_and_a_slow_one_does_not_hold_it_back() {
     // A: 54 GRB LEDs on a v1 link, 15 ms on the wire. B: 227 GRB LEDs, about 60 ms.
     let a = StripRate::Wire {
-        wire_ms: SerialSendBudget::for_strip(
+        pace_ms: SerialSendBudget::for_strip(
             54,
             FirmwareProfile::LumaSyncV1,
             LedChipType::Ws2812bGrb,
         )
-        .wire_ms,
+        .pace_ms,
     };
     let b = StripRate::Wire {
-        wire_ms: SerialSendBudget::for_strip(
+        pace_ms: SerialSendBudget::for_strip(
             227,
             FirmwareProfile::LumaSyncV1,
             LedChipType::Ws2812bGrb,
         )
-        .wire_ms,
+        .pace_ms,
     };
     assert_eq!(capture_interval_for(&[a]), Duration::from_millis(33));
     assert_eq!(capture_interval_for(&[b]), Duration::from_millis(50));
@@ -248,10 +302,10 @@ fn two_strips_keep_their_own_send_gates_for_ten_minutes() {
         SerialSendBudget::for_strip(227, FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb);
     let interval = capture_interval_for(&[
         StripRate::Wire {
-            wire_ms: a_budget.wire_ms,
+            pace_ms: a_budget.pace_ms,
         },
         StripRate::Wire {
-            wire_ms: b_budget.wire_ms,
+            pace_ms: b_budget.pace_ms,
         },
     ]);
     let mut gates = [

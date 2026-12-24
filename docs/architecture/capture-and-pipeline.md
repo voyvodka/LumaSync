@@ -163,7 +163,7 @@ lean are its own lights', not the room's) and its own smoother. The frame-wide p
 border cache, the scene stage's view of the frame and its α, Hue and an effect — so a second strip
 adds its sampling and smoothing and nothing else, and each strip runs exactly as it would alone
 (`each_strip_runs_as_it_would_alone`). The worker gives each output its own sink and send gate,
-steps at the fastest gate's interval, counts one send per step however many strips took it, and
+steps when any of them is due, counts one send per step however many strips took it, and
 reports the slowest strip's cost. Until the fan-out lands the mode apply hands it one strip, so one
 strip runs byte for byte as before; an effect draws on the first stage only, and the twin shows it.
 
@@ -285,10 +285,10 @@ captured frame. Now the frame and the output steps are separate:
   macOS stop.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
   stage, live saturation, the smoothing targets for the strip and Hue.
-- **Output steps** (`advance`) run at the strip's send interval, or every 25 ms with Hue alone, and
-  right after each new frame: the smoothers move by the time that passed, the strip is sent
-  through its send gate, and Hue gets the newest target (the sender eases on its own tick —
-  `hue.md`). A still screen therefore keeps the strip refreshed (WLED drops out of realtime mode
+- **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
+  target every 25 ms, the preview's twin every 16 ms while it is open — and
+  right after each new frame: the smoothers move by the time that passed, and each output that is
+  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps the strip refreshed (WLED drops out of realtime mode
   without packets) without re-analysing anything.
 - **A change to what the analysis reads re-analyses the frame on hand** — saturation, the smoothing
   ceiling, border detection, a room-map move, a Hue stream swapped under the worker. A still screen
@@ -297,6 +297,36 @@ captured frame. Now the frame and the output steps are separate:
 - **Telemetry counts unique frames.** `capture_fps` is analysed frames per second, `send_fps` strip
   sends (or, with Hue alone, frames handed to Hue). A replaced frame that never reached an output is
   what queue health counts as an overwrite.
+
+**Every output has its own beat, counted from when it was due.** `SendBeat` (`runtime_quality.rs`)
+moves its next turn on by one interval from the last one, whenever the wake came, and the loop sleeps
+until the earliest turn. It used to walk a fixed grid and then ask each gate whether a whole interval
+had passed since the last *send*: any wake less late than the one before it — half of them — failed
+that by microseconds and waited for the next grid point. WLED got about 42 frames a second instead of
+62, a still 164-LED strip 14 instead of 22, Hue 25 targets instead of 40, the twin 40 frames instead
+of 62. A tolerance in the gate would only move that edge. A turn taken late brings the next one closer,
+never closer than 8 ms for WLED (`RuntimeQualityConfig::closest_ms`), and a long stall is followed by
+one turn, not by all it missed.
+
+A serial strip's interval is the writer's own pace rounded up to a millisecond
+(`SerialSendBudget::pace_ms`, from the writer's `link_pacing`), not the bare wire time: sent a hair
+faster than the writer writes, every packet waits longer for it than the last, up to a whole interval,
+and then one is replaced unsent. The writer alone keeps the promise that no packet starts before the
+wire is free, so a turn may come up to 3 ms closer after a late wake and wait those out in its slot.
+A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
+step that made it.
+
+**A repeat gives way to a frame that is due.** Between frames a strip is sent its smoothed colours
+again, and on a serial link such a repeat holds the wire for a whole interval. On a 164-LED strip that
+is 45 ms, and a frame that comes meanwhile waits: 22 ms on average for a steadily moving picture. So a
+repeat goes only if the wire is free again within 5 ms of when the next frame is expected — the last
+one plus the shorter of the last two gaps — and otherwise waits for that frame, at most 7 ms past its
+time (`repeat_at`, `FrameRhythm`, `lighting_mode/pacing.rs`). A picture that stops therefore delays one
+repeat, once. The median frame then waits half a millisecond. It pays only while frames come slower than the
+strip can take them and evenly: film at 24 a second on a 60 Hz screen (33 and 50 ms in turn), and
+strips past about 185 LEDs, whose pace is slower than the slowest capture rate, still wait half an
+interval on average. WLED takes a frame in under a millisecond, so there a repeat goes when it is due
+and a frame waits at most one 16 ms beat.
 
 **Smoothing is time-based.** `lighting_mode/smoothing.rs`. A step closes `1 − exp(−dt/τ)` of the
 gap to the target, `dt` being the time since the previous step, so a preset gives the same answer
@@ -318,8 +348,10 @@ deprecated alias kept so pre-v1.4 call sites compile.
 
 **Capture rate follows the output plan.** `capture_interval_for` in `lighting_mode/pacing.rs`: 20 Hz with
 Hue alone — the bridge takes 20 frames a second, so more would be read back and thrown away — and
-30 Hz when a strip (serial or WLED) is in the plan, never faster than a serial strip's link takes a
-frame. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
+30 Hz when a strip (serial or WLED) is in the plan, and for a serial strip that is slower than that a
+millisecond slower than its writer writes (never below 20 Hz). At exactly the writer's pace, every
+frame would wait for the wire as long as the first one happened to; the millisecond lets them drift
+into the gap. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
 WLED strip counts as 30 Hz) and a slower serial strip skips frames at its own send gate rather than
 holding the others to its wire — `two_strips_keep_their_own_send_gates_for_ten_minutes` pins it. The link budget the telemetry reports is the slowest strip's,
 and a strip beside the mode's that cannot start is left out rather than failing the run. The capture

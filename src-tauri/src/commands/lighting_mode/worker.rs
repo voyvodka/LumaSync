@@ -18,7 +18,7 @@ use super::frame_pipeline::{
 };
 use super::latency::{frame_level, LatencyMeter, LatencySink};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
-use super::pacing::{resolve_quality_config, AmbilightWorkerQualityState};
+use super::pacing::{repeat_at, resolve_quality_config, AmbilightWorkerQualityState, FrameRhythm};
 use super::preview::{PreviewEmitContext, TwinFrameSink, TWIN_FRAME_INTERVAL_MS};
 use super::runtime::LightingWorkerRuntime;
 use super::sampling::{sample_window_for, strip_for_worker};
@@ -37,12 +37,15 @@ use crate::commands::led_output::{
     scale_brightness, FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, SerialSink,
 };
 use crate::commands::preview::feed::{twin_colour, twin_colour_linear};
+use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
 use crate::commands::wled_sink::CorrectedWledSink;
 
-/// Hue alone: output steps at twice the sender's 50 ms rate, so the target it
+/// Hue is handed its target at twice the sender's 50 ms rate, so the one it
 /// picks up is never more than half a tick old.
-const HUE_ONLY_OUTPUT_INTERVAL: Duration = Duration::from_millis(25);
+const HUE_TARGET_INTERVAL: Duration = Duration::from_millis(25);
+
+const TWIN_FRAME_INTERVAL: Duration = Duration::from_millis(TWIN_FRAME_INTERVAL_MS);
 
 /// No single wait is longer, so a stop is seen within this long.
 const MAX_WAIT: Duration = Duration::from_millis(50);
@@ -212,10 +215,24 @@ struct StripOutput {
     /// A serial link's top frame rate and whether it holds the effect back; `None` for WLED.
     link: Option<(f32, bool)>,
     gate: AmbilightWorkerQualityState,
+    /// It has not been sent the newest analysis yet; without one a send repeats
+    /// the last colours, moved on by the smoothing.
+    has_news: bool,
     /// This output step's send time, for its gate's cost on a new frame.
     send_ms: f32,
     send_count: u32,
     fail_count: u32,
+}
+
+impl StripOutput {
+    fn due(&self, now: Instant, next_frame: Option<Instant>) -> Instant {
+        let due = self.gate.next_send_at(now);
+        // A WLED device takes a frame in under a millisecond, so there a repeat is in nobody's way.
+        if self.has_news || self.link.is_none() {
+            return due;
+        }
+        repeat_at(due, self.gate.current_send_interval(), next_frame)
+    }
 }
 
 /// Sync live-tunable settings from shared atomic state (zero-cost on hot path).
@@ -331,6 +348,7 @@ fn open_strips(
             color_order: spec.color_order,
             link: serial_budget.map(|budget| (budget.link_max_fps, budget.is_link_constrained())),
             gate: AmbilightWorkerQualityState::new(quality_config),
+            has_news: false,
             send_ms: 0.0,
             send_count: 0,
             fail_count: 0,
@@ -532,7 +550,7 @@ pub(super) fn start_ambilight_worker(
                 HueMotion::Ease
             },
             hue_send_count: 0,
-            last_hue_push: None,
+            hue_beat: SendBeat::default(),
             twin: TwinOutput::new(twin_sink, preview),
             latency_meter: measuring.then(LatencyMeter::default),
             capture_fail_count: 0,
@@ -541,7 +559,7 @@ pub(super) fn start_ambilight_worker(
             analyzed_with: None,
             reanalyze: false,
             last_poll: None,
-            next_tick: time.now(),
+            rhythm: FrameRhythm::default(),
             time,
             unsent_frame: false,
             pacing,
@@ -565,7 +583,7 @@ pub(super) fn start_ambilight_worker(
 struct TwinOutput {
     sink: Option<TwinFrameSink>,
     preview: Option<PreviewEmitContext>,
-    last_frame_at: Option<Instant>,
+    beat: SendBeat,
     /// The twin's copy of the Hue lamps' linear colours, kept only while it
     /// is fed — in f32, since a u8 here bands dark scenes once screen-encoded.
     hue_colors: Vec<[f32; 3]>,
@@ -578,7 +596,7 @@ impl TwinOutput {
         Self {
             sink,
             preview,
-            last_frame_at: None,
+            beat: SendBeat::default(),
             hue_colors: Vec::new(),
             leds: Vec::new(),
             lamps: Vec::new(),
@@ -590,15 +608,15 @@ impl TwinOutput {
     }
 
     fn feed(&mut self, now: Instant, pipeline: &AmbilightFramePipeline, brightness: f32) {
+        if !self
+            .beat
+            .take(now, TWIN_FRAME_INTERVAL, TWIN_FRAME_INTERVAL / 2)
+        {
+            return;
+        }
         let Some(sink) = self.sink.as_ref() else {
             return;
         };
-        let due = self.last_frame_at.is_none_or(|prev| {
-            now.duration_since(prev) >= Duration::from_millis(TWIN_FRAME_INTERVAL_MS)
-        });
-        if !due {
-            return;
-        }
         // The light the strip makes: the sink's correction, then
         // brightness, then encoded for a screen. Hue arrives
         // corrected already, so it takes brightness only.
@@ -617,7 +635,6 @@ impl TwinOutput {
                 .map(|&linear| twin_colour_linear(linear.map(|v| v * brightness))),
         );
         sink(&self.leds, &self.lamps);
-        self.last_frame_at = Some(now);
     }
 }
 
@@ -646,7 +663,7 @@ struct WorkerLoop {
     hue_output: Option<HueOutputFollower>,
     hue_motion: HueMotion,
     hue_send_count: u32,
-    last_hue_push: Option<Instant>,
+    hue_beat: SendBeat,
     twin: TwinOutput,
     latency_meter: Option<LatencyMeter>,
     capture_fail_count: u32,
@@ -659,7 +676,7 @@ struct WorkerLoop {
     /// reads is applied by re-analysing the one on hand.
     reanalyze: bool,
     last_poll: Option<Instant>,
-    next_tick: Instant,
+    rhythm: FrameRhythm,
     /// A frame analysed but not yet sent anywhere; a second one replacing
     /// it is the old slot overwrite, for queue health.
     unsent_frame: bool,
@@ -673,8 +690,8 @@ impl WorkerLoop {
     fn run(mut self) {
         while !self.cancelled() {
             self.follow_hue_stream();
-            let output_interval = self.output_interval();
-            let frame_ready = self.wait_for_frame(output_interval);
+            let next_step = self.next_step();
+            let frame_ready = self.wait_for_frame(next_step);
             if self.cancelled() {
                 break;
             }
@@ -682,13 +699,12 @@ impl WorkerLoop {
             let retuned = capture_ms.is_none() && self.reanalyze_if_changed();
 
             let now = self.time.now();
-            if capture_ms.is_none() && !retuned && now < self.next_tick {
+            if capture_ms.is_none() && !retuned && now < next_step {
                 continue;
             }
-            if now >= self.next_tick {
-                self.next_tick += output_interval;
-                if self.next_tick <= now {
-                    self.next_tick = now + output_interval;
+            if capture_ms.is_some() || retuned {
+                for output in &mut self.outputs {
+                    output.has_news = true;
                 }
             }
             self.step_outputs(now, capture_ms, retuned);
@@ -720,22 +736,41 @@ impl WorkerLoop {
         self.reanalyze = true;
     }
 
-    /// The step runs at the fastest output's pace; each gate holds its own back.
-    fn output_interval(&self) -> Duration {
+    /// When the first strip is due, or with none the next target for Hue.
+    fn output_due(&self, now: Instant) -> Instant {
+        let next_frame = self.rhythm.next();
         self.outputs
             .iter()
-            .map(|output| output.gate.current_send_interval())
+            .map(|output| output.due(now, next_frame))
             .min()
-            .unwrap_or(HUE_ONLY_OUTPUT_INTERVAL)
+            .unwrap_or_else(|| self.hue_beat.due(now))
+    }
+
+    /// When whatever is due first is due. Each of them takes its turn on the step that follows, or
+    /// the loop would come straight back.
+    fn next_step(&self) -> Instant {
+        let now = self.time.now();
+        let mut next = self.output_due(now);
+        if self
+            .hue_output
+            .as_ref()
+            .is_some_and(|hue| hue.context.is_some())
+        {
+            next = next.min(self.hue_beat.due(now));
+        }
+        if self.twin.subscribed() {
+            next = next.min(self.twin.beat.due(now));
+        }
+        next
     }
 
     /// Sleeps until there is a frame to capture or the next output step is due. `true` when the
     /// source is to be read.
-    fn wait_for_frame(&self, output_interval: Duration) -> bool {
+    fn wait_for_frame(&self, next_step: Instant) -> bool {
         let now = self.time.now();
         match &self.frame_signal {
             Some(signal) => {
-                let until = self.next_tick.min(now + MAX_WAIT);
+                let until = next_step.min(now + MAX_WAIT);
                 self.time.wait_until(until, Some((signal, self.seen_seq)))
                     || (signal.failed()
                         && self.last_poll.is_none_or(|at| {
@@ -743,15 +778,16 @@ impl WorkerLoop {
                         }))
             }
             None => {
-                // A synthetic pattern animates per call, so it is drawn at the
-                // output rate rather than the screen's.
-                let poll_interval = if self.pacing.synthetic {
-                    output_interval
-                } else {
-                    self.pacing.capture_interval
-                };
-                let poll_due = self.last_poll.map_or(now, |at| at + poll_interval);
-                let until = self.next_tick.min(poll_due).min(now + MAX_WAIT);
+                // A synthetic pattern animates per call, so it is drawn when an
+                // output is due rather than at the screen's rate.
+                let poll_due = self.last_poll.map_or(now, |at| {
+                    if self.pacing.synthetic {
+                        self.output_due(now)
+                    } else {
+                        at + self.pacing.capture_interval
+                    }
+                });
+                let until = next_step.min(poll_due).min(now + MAX_WAIT);
                 self.time.wait_until(until, None);
                 self.time.now() >= poll_due
             }
@@ -784,6 +820,10 @@ impl WorkerLoop {
             }
         };
         self.seen_seq = frame.seq;
+        // A drawn frame comes when an output is due, so none is ever waited for.
+        if !self.pacing.synthetic {
+            self.rhythm.observe(capture_started);
+        }
         if let Some(meter) = self.latency_meter.as_mut() {
             meter.observe_frame(frame_level(&frame), frame.captured_at);
         }
@@ -875,14 +915,18 @@ impl WorkerLoop {
 
     fn send_strips(&mut self, step: &OutputStep) {
         let color_order = self.live_settings.read_color_order();
+        let next_frame = self.rhythm.next();
         let frame_age_ms = step.frame_age_ms;
         let send_started = self.time.now();
         let mut sent = false;
         for output in &mut self.outputs {
             output.send_ms = 0.0;
-            if !output.gate.should_send_now(send_started) {
+            if send_started < output.due(send_started, next_frame)
+                || !output.gate.should_send_now(send_started)
+            {
                 continue;
             }
+            output.has_news = false;
             let output_started = self.time.now();
             output.sink.set_brightness(step.brightness);
             output
@@ -930,11 +974,13 @@ impl WorkerLoop {
     /// on hand — on every new frame and at least every half tick.
     fn push_hue(&mut self, step: &OutputStep, twin_subscribed: bool) {
         let new_frame = step.capture_ms.is_some();
-        let due = new_frame
-            || step.retuned
-            || self.last_hue_push.is_none_or(|at| {
-                step.now.saturating_duration_since(at) >= HUE_ONLY_OUTPUT_INTERVAL
-            });
+        let mut due = self
+            .hue_beat
+            .take(step.now, HUE_TARGET_INTERVAL, HUE_TARGET_INTERVAL / 2);
+        if !due && (new_frame || step.retuned) {
+            self.hue_beat.restart(step.now, HUE_TARGET_INTERVAL);
+            due = true;
+        }
         let context = self.hue_output.as_ref().and_then(|f| f.context.as_ref());
         let (true, Some(context), Some(colors)) = (due, context, self.pipeline.hue_colors()) else {
             return;
@@ -962,7 +1008,6 @@ impl WorkerLoop {
             step.brightness,
             self.hue_motion,
         );
-        self.last_hue_push = Some(step.now);
         // Ends at the hand-off to the stream, which sends on its own
         // 50 ms beat; the popup says so.
         if new_frame && self.outputs.is_empty() {

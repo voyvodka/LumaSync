@@ -238,12 +238,12 @@ frames afterwards.
 
 The host paces frames to what the link can carry, twice. `frame_wire_bytes`, `frame_wire_time_ms`
 and `link_max_fps` (`led_output/wire.rs`) compute it from `SERIAL_LINK_BYTES_PER_SEC`;
-`SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to it and flags a
-strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
+`SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to the
+writer's pace below, rounded up to a millisecond, and flags a strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
 budget; WLED does not (`resolve_quality_config`).
 
 The serial writer thread then paces the bytes themselves: after starting a packet it takes no
-other for `wire_duration(len)` plus 2 % (`link_pacing`, `led_output/serial.rs`), and a packet queued
+other for `wire_duration(len)` plus 2 % (`link_pacing`, `led_output/wire.rs`, which the worker's interval comes from too), and a packet queued
 meanwhile replaces the one waiting. The OS buffer therefore never holds more than the packet in
 flight, so latency cannot grow behind a backlog, and nothing waits for the bytes to drain.
 

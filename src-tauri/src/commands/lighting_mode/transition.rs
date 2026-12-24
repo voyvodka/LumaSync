@@ -718,12 +718,12 @@ fn apply_mode_change_inner(
 
             let strip_rates: Vec<StripRate> = match usb_plan.as_ref().filter(|_| needs_usb) {
                 Some(UsbOutputPlan::Serial(_)) => vec![StripRate::Wire {
-                    wire_ms: SerialSendBudget::for_strip(
+                    pace_ms: SerialSendBudget::for_strip(
                         frame_led_count_for(&normalized_next),
                         normalized_next.firmware_profile.unwrap_or_default(),
                         normalized_next.chip_type.unwrap_or_default(),
                     )
-                    .wire_ms,
+                    .pace_ms,
                 }],
                 Some(UsbOutputPlan::Wled(_)) => vec![StripRate::Unpaced],
                 None => Vec::new(),
@@ -732,12 +732,12 @@ fn apply_mode_change_inner(
                 .into_iter()
                 .chain(next_extras.iter().map(|record| {
                     StripRate::Wire {
-                        wire_ms: SerialSendBudget::for_strip(
+                        pace_ms: SerialSendBudget::for_strip(
                             u16::try_from(record.led_count).unwrap_or(u16::MAX),
                             record.profile,
                             record.chip,
                         )
-                        .wire_ms,
+                        .pace_ms,
                     }
                 }))
                 .collect();

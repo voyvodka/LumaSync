@@ -25,7 +25,7 @@ pub use encode::encode_packet_for_output;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
 pub use wire::{
-    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps,
+    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
     FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout,
 };
 
@@ -33,8 +33,6 @@ pub use wire::{
 pub(crate) use correction::gamma_lut_builds_on_this_thread;
 #[cfg(test)]
 pub(crate) use serial::{LedOutputError, LedPacketSender};
-#[cfg(test)]
-pub(crate) use wire::link_pacing;
 
 #[cfg(test)]
 mod test_support;
