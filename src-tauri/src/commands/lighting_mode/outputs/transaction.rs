@@ -301,10 +301,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.outcome.hue_start_code.as_deref() == Some("HUE_START_NOOP_ALREADY_ACTIVE")
     }
 
-    /// The saved area, when the live stream holds another one. A stream
-    /// opened elsewhere names no area here and is left where it is.
+    /// The saved area, when the stream that is live or being brought back is
+    /// on another one. A stream opened elsewhere names no area here and is
+    /// left where it is.
     fn hue_area_moved(&self) -> Option<StartHueStreamRequest> {
-        let live = self.driver.live_area_id()?;
+        let live = self.driver.stream_area_id()?;
         let request = self.hue_request()?;
         (request.area_id != live).then_some(request)
     }
@@ -554,7 +555,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut hue_ok = !restarting && (self.hue_live() || waive_hue_gate);
         let mut had_config = true;
         let mut hue_moved = false;
-        if want_hue && hue_ok {
+        // Asked of one being brought back too: a start only says it is already
+        // active, whichever area it is on.
+        if want_hue && !restarting {
             if let Some(request) = self.hue_area_moved() {
                 hue_moved = true;
                 hue_ok = self.move_hue(request).await;

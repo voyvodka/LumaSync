@@ -105,7 +105,9 @@ waiting one could publish or start over what the Off had just ended.
    retrying unseen. A live stream on another area than the saved `lastHueAreaId` is *moved*: a
    start on a running stream is a no-op whatever its area, so the old session stops first (its
    lights go back) and the saved area starts after it (`hue_area_moved`, `move_hue`). A stream
-   opened elsewhere names no area here and is left where it is.
+   opened elsewhere names no area here and is left where it is. One that is being brought back counts
+   as live (`stream_area_id`): it returns to the area it was started on, whatever is saved by then, so
+   a mode chosen after the area played on the old area's lamps.
 2. The mode, through the real `apply_mode_change`, on the targets that can run it. A Hue gate
    refusal beside USB runs the mode on USB alone (Hue *left out*, with its reason on the wire as
    `HueLeftOutReason`); a device-gate refusal beside Hue runs on Hue alone — the running mode when

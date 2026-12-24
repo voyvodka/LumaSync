@@ -275,7 +275,7 @@ pub(crate) struct FakeHue {
     starts: Mutex<VecDeque<(&'static str, Option<&'static str>)>>,
     /// The area each start asked for, in order.
     start_areas: Mutex<Vec<String>>,
-    /// The area the live stream holds; `None` for one opened elsewhere.
+    /// The area the live or returning stream is on; `None` for one opened elsewhere.
     live_area: Mutex<Option<String>>,
     stops: Mutex<VecDeque<&'static str>>,
     probes: Mutex<VecDeque<HueAreaVerdict>>,
@@ -572,10 +572,8 @@ impl HueDriver for FakeHue {
         Arc::clone(&self.live)
     }
 
-    fn live_area_id(&self) -> Option<String> {
-        self.live
-            .current()
-            .and_then(|_| self.live_area.lock().unwrap().clone())
+    fn stream_area_id(&self) -> Option<String> {
+        self.live_area().filter(|_| self.runtime_active())
     }
 }
 

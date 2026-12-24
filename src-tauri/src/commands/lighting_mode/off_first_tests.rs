@@ -9,8 +9,8 @@ use tauri::async_runtime::{block_on, spawn, JoinHandle};
 use super::hue_driver::HueAreaVerdict;
 use super::outputs::{
     apply_outputs_with, drop_local_output, note_hue_reachable, output_connected, prepare_away,
-    release_hue_with, restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge,
-    ConnectedBy, Gone, LightingOrigin,
+    refresh_running_with, release_hue_with, restart_hue_with, ApplyOutputsRequest,
+    ApplyOutputsResult, AwayEdge, ConnectedBy, Gone, LightingOrigin,
 };
 use super::runtime::LightingRuntimeOwner;
 use super::snapshot::{
@@ -602,5 +602,30 @@ fn a_choice_during_a_hue_reconnect_keeps_hue() {
             rig.hue.received_frame(Duration::from_secs(2)),
             "the stream that comes back is handed the colour"
         );
+    }
+}
+
+/// The bridge page moved to another area while the old one's stream was coming back: the start said
+/// "already active", and the old area's lamps played the mode under a page that named the new one.
+#[test]
+fn a_mode_or_setting_during_a_reconnect_goes_to_the_area_saved_since() {
+    for by_choice in [true, false] {
+        for outputs in [&[Usb, Hue][..], &[Hue]] {
+            let rig = running(ambilight(), outputs);
+            rig.hue.stream_drops();
+            rig.seed(json!({ "lastHueAreaId": "area-2" }));
+
+            if by_choice {
+                let chosen = answer(send(&rig, user(Some(solid(90)), None)));
+                assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+            } else {
+                block_on(refresh_running_with(&rig.handle())).unwrap();
+            }
+
+            assert_eq!(rig.hue.start_areas(), ["area-1", "area-2"]);
+            assert_eq!(rig.hue.live_area().as_deref(), Some("area-2"));
+            assert_eq!(rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
+            assert_eq!(rig.state().snapshot.read().active_targets, outputs);
+        }
     }
 }
