@@ -165,6 +165,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "windows", test))]
 mod start_order;
+#[cfg(test)]
+pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
 
 pub trait AmbilightFrameSource: Send {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError>;
@@ -332,6 +334,14 @@ fn select_named_monitor<M>(
         ))
 }
 
+/// Called when the user is back from sleep, a lock or a dark display: a setting
+/// Windows refused at an earlier start is asked for again, so one hiccup does
+/// not keep the coloured frame on until the app is restarted.
+pub(crate) fn forget_refused_settings() {
+    #[cfg(any(target_os = "windows", test))]
+    start_order::SETTLED.forget();
+}
+
 /// 20 Hz: the Hue streaming floor, and what capture ran at before the rate
 /// followed the output plan.
 pub const DEFAULT_CAPTURE_INTERVAL: Duration = Duration::from_millis(50);
@@ -451,7 +461,9 @@ mod platform {
         MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
     };
 
-    use super::start_order::{is_device_loss, start_in_order, Refusal, StartSettings};
+    use super::start_order::{
+        is_device_loss, left_out, start_in_order, LeftOut, Refusal, StartSettings, SETTLED,
+    };
     use super::{
         frame_from_rgba, select_named_monitor, AmbilightCaptureError, AmbilightFrameSource,
         CapturedFrame, DisplayCandidate, LatestFrame,
@@ -528,18 +540,26 @@ mod platform {
             paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
         };
         let (capture_control, settings) =
-            start_in_order(supported, start_refusal, start).map_err(map_start_error)?;
+            start_in_order(&SETTLED, supported, start_refusal, start).map_err(map_start_error)?;
         // A build denying the Borderless access windows-capture never requests keeps the frame
         // without an error. See docs/architecture/capture-and-pipeline.md.
-        if !settings.borderless {
-            log::warn!(
+        match left_out(supported.borderless, settings.borderless) {
+            Some(LeftOut::Unsupported) => log::warn!(
                 "[ambilight-capture/windows] this build cannot drop the capture frame; capturing with it"
-            );
+            ),
+            Some(LeftOut::Refused) => log::warn!(
+                "[ambilight-capture/windows] Windows refused to drop the capture frame; capturing with it"
+            ),
+            None => {}
         }
-        if !settings.paced {
-            log::info!(
+        match left_out(supported.paced, settings.paced) {
+            Some(LeftOut::Unsupported) => log::info!(
                 "[ambilight-capture/windows] this build cannot pace a capture; frames come at the screen's rate"
-            );
+            ),
+            Some(LeftOut::Refused) => log::warn!(
+                "[ambilight-capture/windows] Windows refused to pace the capture; frames come at the screen's rate"
+            ),
+            None => {}
         }
 
         Ok(Box::new(WindowsLiveFrameSource {

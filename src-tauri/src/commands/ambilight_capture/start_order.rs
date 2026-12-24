@@ -2,6 +2,8 @@
 //! Windows refuses them. docs/architecture/capture-and-pipeline.md, "A
 //! setting this Windows refuses is left out".
 
+use std::sync::{Mutex, MutexGuard};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct StartSettings {
     /// Without the coloured frame Windows draws around a captured display.
@@ -43,31 +45,105 @@ const PLAIN: StartSettings = StartSettings {
     paced: false,
 };
 
-/// Starts with the best settings Windows accepts. Nothing is remembered between
-/// calls, so one refusal never leaves the next start with a frame it could do
-/// without.
+/// The settings a start settled for after Windows refused better ones without
+/// saying which. Every such refusal leaves the frame pool and graphics device
+/// `windows-capture` made for it behind, so it is not asked for again on the
+/// next start.
+pub(super) struct Settled(Mutex<Option<StartSettings>>);
+
+pub(super) static SETTLED: Settled = Settled::new();
+
+impl Settled {
+    pub(super) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<StartSettings>> {
+        self.0.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// The next start asks for everything again.
+    pub(super) fn forget(&self) {
+        *self.lock() = None;
+    }
+
+    fn within(&self, supported: StartSettings) -> StartSettings {
+        self.lock().map_or(supported, |settled| StartSettings {
+            borderless: supported.borderless && settled.borderless,
+            paced: supported.paced && settled.paced,
+        })
+    }
+}
+
+/// Why a start does without a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LeftOut {
+    /// This Windows does not have it.
+    Unsupported,
+    /// It has it and refused it, now or at an earlier start.
+    Refused,
+}
+
+pub(super) fn left_out(supported: bool, used: bool) -> Option<LeftOut> {
+    match (supported, used) {
+        (_, true) => None,
+        (true, false) => Some(LeftOut::Refused),
+        (false, false) => Some(LeftOut::Unsupported),
+    }
+}
+
+/// Starts with the best settings Windows accepts. A refusal is remembered only
+/// once other settings have worked: a start that fails altogether says nothing
+/// about its settings.
 pub(super) fn start_in_order<T, E>(
+    settled: &Settled,
     supported: StartSettings,
     refusal: impl Fn(&E) -> Refusal,
     mut start: impl FnMut(StartSettings) -> Result<T, E>,
 ) -> Result<(T, StartSettings), E> {
-    let mut left = supported;
+    let mut left = settled.within(supported);
+    let mut refused_unnamed = false;
     for settings in IN_ORDER {
         if (settings.borderless && !left.borderless) || (settings.paced && !left.paced) {
             continue;
         }
         let error = match start(settings) {
-            Ok(started) => return Ok((started, settings)),
+            Ok(started) => {
+                if refused_unnamed {
+                    *settled.lock() = Some(settings);
+                }
+                return Ok((started, settings));
+            }
             Err(error) => error,
         };
         match refusal(&error) {
             Refusal::Borderless => left.borderless = false,
             Refusal::Pacing => left.paced = false,
-            Refusal::Unnamed => {}
+            Refusal::Unnamed => refused_unnamed = true,
             Refusal::Final => return Err(error),
         }
     }
-    start(PLAIN).map(|started| (started, PLAIN))
+    let started = start(PLAIN)?;
+    if refused_unnamed {
+        *settled.lock() = Some(PLAIN);
+    }
+    Ok((started, PLAIN))
+}
+
+/// A capture start on a Windows that refuses borderless capture.
+#[cfg(test)]
+pub(crate) fn start_with_a_refusal() {
+    let _ = start_in_order(
+        &SETTLED,
+        IN_ORDER[0],
+        |()| Refusal::Unnamed,
+        |settings| if settings.borderless { Err(()) } else { Ok(()) },
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn refused_settings_are_known() -> bool {
+    SETTLED.lock().is_some()
 }
 
 /// `DXGI_ERROR_DEVICE_REMOVED`, `_DEVICE_HUNG`, `_DEVICE_RESET` and
@@ -107,8 +183,13 @@ mod tests {
 
     impl Script {
         fn run(&self) -> (Outcome, Vec<StartSettings>) {
+            self.run_after(&Settled::new())
+        }
+
+        fn run_after(&self, settled: &Settled) -> (Outcome, Vec<StartSettings>) {
             let mut tried = Vec::new();
             let outcome = start_in_order(
+                settled,
                 self.supported,
                 |refusal: &Refusal| *refusal,
                 |settings| {
@@ -212,10 +293,12 @@ mod tests {
     /// failure is reported as it is, and the frame is not left on the screen.
     #[test]
     fn a_device_lost_once_does_not_leave_the_frame_on() {
+        let settled = Settled::new();
         let mut healthy = false;
         let mut tried = Vec::new();
         let mut open = || {
             start_in_order(
+                &settled,
                 ALL,
                 |hresult: &i32| {
                     if is_device_loss(*hresult) {
@@ -237,6 +320,74 @@ mod tests {
         assert_eq!(open(), Err(0x887A_0005_u32 as i32));
         assert_eq!(open(), Ok(((), ALL)));
         assert_eq!(tried, [ALL, ALL]);
+    }
+
+    #[test]
+    fn a_refusal_is_asked_for_once_until_it_is_forgotten() {
+        let settled = Settled::new();
+        let framed_only = Script {
+            supported: ALL,
+            refuses: |s| s.borderless.then_some(Refusal::Unnamed),
+        };
+        assert_eq!(
+            framed_only.run_after(&settled),
+            (Ok(FRAMED), vec![ALL, FRAMED])
+        );
+        assert_eq!(framed_only.run_after(&settled), (Ok(FRAMED), vec![FRAMED]));
+
+        // What the first start settled for is refused too: it goes on from there.
+        let nothing = Script {
+            supported: ALL,
+            refuses: |s| (s.borderless || s.paced).then_some(Refusal::Unnamed),
+        };
+        assert_eq!(
+            nothing.run_after(&settled),
+            (Ok(PLAIN), vec![FRAMED, PLAIN])
+        );
+        assert_eq!(nothing.run_after(&settled), (Ok(PLAIN), vec![PLAIN]));
+
+        let healthy = Script {
+            supported: ALL,
+            refuses: |_| None,
+        };
+        assert_eq!(healthy.run_after(&settled), (Ok(PLAIN), vec![PLAIN]));
+        settled.forget();
+        assert_eq!(healthy.run_after(&settled), (Ok(ALL), vec![ALL]));
+    }
+
+    /// A start that failed whatever it was given, and one that lost its device on
+    /// the way, leave the next one to ask for everything.
+    #[test]
+    fn a_start_that_never_worked_is_not_remembered() {
+        for refuses in [
+            (|_| Some(Refusal::Unnamed)) as fn(StartSettings) -> Option<Refusal>,
+            |s| {
+                Some(if s.borderless {
+                    Refusal::Unnamed
+                } else {
+                    Refusal::Final
+                })
+            },
+        ] {
+            let settled = Settled::new();
+            let failing = Script {
+                supported: ALL,
+                refuses,
+            };
+            assert!(failing.run_after(&settled).0.is_err());
+            let healthy = Script {
+                supported: ALL,
+                refuses: |_| None,
+            };
+            assert_eq!(healthy.run_after(&settled), (Ok(ALL), vec![ALL]));
+        }
+    }
+
+    #[test]
+    fn a_setting_left_out_was_refused_only_where_windows_has_it() {
+        assert_eq!(left_out(true, true), None);
+        assert_eq!(left_out(true, false), Some(LeftOut::Refused));
+        assert_eq!(left_out(false, false), Some(LeftOut::Unsupported));
     }
 
     #[test]

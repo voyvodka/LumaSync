@@ -75,6 +75,9 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         "[away] {reason:?} {}: {edge:?}",
         if active { "on" } else { "off" }
     );
+    if matches!(edge, AwayEdge::Return) {
+        crate::commands::ambilight_capture::forget_refused_settings();
+    }
     // Prepared here, in the order the reports arrive; only the lights wait.
     let Some(turn) = prepare_away(app, edge) else {
         return;
@@ -319,8 +322,31 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::{AwayWatch, Reason};
+    use std::sync::Mutex;
+
+    use tauri::Manager;
+
+    use super::{note, AwayWatch, Reason};
+    use crate::commands::ambilight_capture::{refused_settings_are_known, start_with_a_refusal};
     use crate::commands::lighting_mode::outputs::AwayEdge;
+    use crate::commands::lighting_mode::LightingRuntimeState;
+
+    /// With the lights off too: what Windows refused once is asked for again after the user was
+    /// away.
+    #[test]
+    fn a_return_lets_the_capture_ask_for_everything_again() {
+        let app = tauri::test::mock_app();
+        app.manage(LightingRuntimeState::default());
+        app.manage(AwayWatch {
+            reasons: Mutex::new(Reason::Locked.bit() | Reason::Asleep.bit()),
+        });
+        start_with_a_refusal();
+
+        note(app.handle(), Reason::Asleep, false);
+        assert!(refused_settings_are_known(), "still locked");
+        note(app.handle(), Reason::Locked, false);
+        assert!(!refused_settings_are_known());
+    }
 
     #[test]
     fn the_first_reason_leaves_and_the_last_one_returns() {
