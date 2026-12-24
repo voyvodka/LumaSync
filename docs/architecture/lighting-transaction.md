@@ -284,7 +284,10 @@ back.
 With the mode Off there is nothing to put out, but a test pattern or a preview scene can still light the
 strip, and it kept it lit behind the lock and through a sleep. Going away ends it too
 (`end_borrowed_while_away`): asked in the turn, since the snapshot never shows either, the strip is left
-dark, a Hue stream the test had opened is handed back, and nothing is kept for the return.
+dark, a Hue stream the test had opened is handed back, and nothing is kept for the return. Over a mode
+the leave's own Off ends the test, and hands that stream back too (`hand_back_the_test_stream`): an Off
+leaves a leased stream to the window that asked for it, which is behind the lock, and the lamps stayed
+with a stream nothing fed.
 
 Each way of being away is tracked on its own (lock, display off, sleep): the lights go out on the
 first and come back only when none is left, so waking to a lock screen keeps them off until the

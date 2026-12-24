@@ -520,22 +520,26 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 power_off_left_wled(app, wled.ip).await;
             }
         };
-        if stop_hue {
-            if self.superseded() {
-                wled_off.await;
-                return Ok(Ending::Superseded);
-            }
-            self.publish_phase(LightingPhase::Stopping);
-            let _ = tokio::join!(
+        if stop_hue && self.superseded() {
+            wled_off.await;
+            return Ok(Ending::Superseded);
+        }
+        // Read off the intent, as `user_off` is: an unplug can take the leave's turn.
+        let nobody_there = user_off && !intent.persist_mode;
+        let hue_off = async {
+            if stop_hue {
+                self.publish_phase(LightingPhase::Stopping);
                 self.stop_hue_then(
                     releasing.unwrap_or(HueRuntimeTriggerSource::ModeControl),
-                    hue_lights
-                ),
-                wled_off
-            );
-        } else {
-            wled_off.await;
-        }
+                    hue_lights,
+                )
+                .await;
+            }
+            if nobody_there {
+                self.hand_back_the_test_stream().await;
+            }
+        };
+        tokio::join!(hue_off, wled_off);
         if let Some(previous) = self.kind.selection_to_keep() {
             if intent.targets.is_empty() {
                 self.state
@@ -554,6 +558,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
+    }
+
+    /// A test's window cannot hand back the stream it opened from behind the lock, and an Off leaves it
+    /// to that window.
+    async fn hand_back_the_test_stream(&mut self) {
+        let driver = Arc::clone(&self.driver);
+        let released =
+            lease_release(self.app, self.ticket, driver.as_ref(), &mut self.outcome).await;
+        if let Err(error) = released {
+            warn!("[outputs] the stream a test opened was not handed back: {error}");
+        }
     }
 
     async fn reconcile_on(

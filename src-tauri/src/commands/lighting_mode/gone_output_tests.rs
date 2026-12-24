@@ -353,11 +353,8 @@ fn a_lock_ends_a_test_or_a_scene_over_off_and_leaves_the_strip_dark() {
     }
 }
 
-/// LED Setup opened the stream for its test, and the window that would hand it back is behind the lock.
-#[test]
-fn a_lock_hands_back_the_hue_stream_a_test_opened() {
-    let rig = Rig::new(RigSetup::default());
-    rig.app.manage(AwayWatch::default());
+/// What LED Setup asks for before its test starts, on a setup with both outputs.
+fn open_hue_for_a_test(rig: &Rig) {
     let lease = ApplyOutputsRequest {
         mode: None,
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
@@ -365,6 +362,14 @@ fn a_lock_hands_back_the_hue_stream_a_test_opened() {
     };
     block_on(apply_outputs_with(&rig.handle(), lease)).unwrap();
     assert!(rig.hue.streaming());
+}
+
+/// LED Setup opened the stream for its test, and the window that would hand it back is behind the lock.
+#[test]
+fn a_lock_hands_back_the_hue_stream_a_test_opened() {
+    let rig = Rig::new(RigSetup::default());
+    rig.app.manage(AwayWatch::default());
+    open_hue_for_a_test(&rig);
     light_a_test(&rig);
 
     away_changes(&rig, true);
@@ -372,6 +377,31 @@ fn a_lock_hands_back_the_hue_stream_a_test_opened() {
     wait_until("the stream is handed back", || !rig.hue.streaming());
     assert_eq!(rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
     assert!(!rig.state().test_pattern_active());
+}
+
+/// The same with a mode on: its Off left the stream to the test, and the lamps to a stream nothing fed.
+#[test]
+fn a_lock_hands_back_the_hue_stream_a_test_opened_over_a_mode() {
+    let rig = Rig::new(RigSetup::default());
+    rig.app.manage(AwayWatch::default());
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    open_hue_for_a_test(&rig);
+    light_a_test(&rig);
+
+    away_changes(&rig, true);
+
+    wait_until("the stream is handed back", || !rig.hue.streaming());
+    assert_eq!(rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
+    wait_until("the mode is off", || {
+        rig.running().kind == LightingModeKind::Off
+    });
+
+    away_changes(&rig, false);
+    wait_until("the mode is back", || {
+        rig.running().targets == Some(vec!["usb".to_string()])
+    });
+    // The next test borrows the stream afresh.
+    open_hue_for_a_test(&rig);
 }
 
 #[test]
