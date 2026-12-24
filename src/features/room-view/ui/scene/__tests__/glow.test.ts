@@ -1,4 +1,4 @@
-import { Color, type InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
+import { AdditiveBlending, Color, type InstancedMesh, type MeshBasicMaterial, Matrix4, Quaternion, Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildGlow, frostedShade, poolTexture, type WallPlane } from "../glow";
@@ -154,7 +154,30 @@ describe("buildGlow — lit shapes", () => {
   });
 });
 
+describe("buildGlow — what washes a wall", () => {
+  const wall: WallPlane = { normal: new Vector3(0, 0, 1), offset: 0.4, centre: 0, halfLength: 2 };
+  const washed = (radii: [number, number, number], shape: "drum" | "bar") => buildGlow([{ ...lamp(0), radii, shape, litByLight: true }], [wall], 2.5, new Texture())!.objects.filter((mesh) => mesh.geometry.type === "PlaneGeometry").length > 1;
+
+  // A drum shade is as wide as a short bar is long, and got a bar's stripe: two slashes beside the lamp.
+  it("gives a lamp a real light lights a stripe only when it is long one way", () => {
+    expect(washed([0.17, 0.13, 0.17], "drum")).toBe(false);
+    expect(washed([0.69, 0.02, 0.02], "bar")).toBe(true);
+    expect(washed([0.017, 0.125, 0.004], "bar")).toBe(true);
+  });
+});
+
 describe("a lamp that is off", () => {
+  // Faded to a set grey, a dim lamp by day was darker than one switched off.
+  it("adds its light to the frosted shade behind it, so a dim one is never darker than an off one", () => {
+    const glow = buildGlow([{ ...lamp(0), shape: "drum" }], [], 2.5, new Texture())!;
+    const drum = glow.objects.find((mesh) => mesh.geometry.type === "CylinderGeometry") as InstancedMesh;
+    expect((drum.material as MeshBasicMaterial).blending).toBe(AdditiveBlending);
+    const colour = new Color();
+    glow.paint(0x4060ff, 0.02);
+    drum.getColorAt(0, colour);
+    expect(Math.max(colour.r, colour.g, colour.b)).toBeLessThan(0.02);
+  });
+
   // Drawn unlit, an off shade was a navy blob whatever the room's own light.
   it("puts its lit shape away and leaves the frosted one to the room's light, a house light staying lit", () => {
     const shaped = (x: number, own?: boolean) => ({ ...lamp(x), shape: "drum" as const, own });

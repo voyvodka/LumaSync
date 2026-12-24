@@ -113,8 +113,6 @@ function additive(texture: Texture, opacity: number): MeshBasicMaterial {
 }
 
 const WHITE = new Color(0xffffff);
-/** What an all but dark bulb eases to: its own frosted shade, drawn with the room, takes over at off. */
-const UNLIT_BULB = new Color(0x4a4844);
 const FROST = 0xded8cc;
 /** Past 1 on purpose: the bulb burns out to white and feeds the glow pass. */
 const BULB_BRIGHTNESS = 1.6;
@@ -209,7 +207,9 @@ export function buildGlow(
   const colour = new Color();
 
   // Every shape's mesh holds every lamp, the others scaled to nothing: four draws whatever the lamps.
-  const material = new MeshBasicMaterial({ toneMapped: false, vertexColors: true });
+  // Added to the frosted shade behind each, which the room lights: a dim lamp is then its shade and a
+  // little more, never a darker thing than the same lamp off.
+  const material = new MeshBasicMaterial({ toneMapped: false, vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending });
   const shapes = (Object.keys(SHAPES) as LampShape[]).map((shape) => {
     const mesh = new InstancedMesh(shaded(SHAPES[shape](), shape), material, lamps.length);
     mesh.layers.enable(BLOOM_LAYER);
@@ -256,7 +256,9 @@ export function buildGlow(
   const p = new Vector3();
   const vertical = new Vector3(0, 1, 0);
   lamps.forEach((lamp, lampIndex) => {
-    const line = Math.max(...lamp.radii) * 2 >= LINE_SOURCE_M;
+    // Long one way only: a drum shade is as wide as a short bar is long, and drew a bar's stripe.
+    const [thick = 0, long = 0] = [...lamp.radii].sort((a, b) => a - b).slice(1);
+    const line = long * 2 >= LINE_SOURCE_M && long >= thick * 2;
     // A light thrown straight down lights the floor, not the wall beside it: washed, a downlight read as a sconce.
     if (lamp.outside || (lamp.litByLight && !line) || (lamp.beam && lamp.beam.aim.y < -0.9)) return;
     p.set(lamp.at.x, lamp.at.y, lamp.at.z);
@@ -302,7 +304,6 @@ export function buildGlow(
       const gain = lamp.shape === "drum" || lamp.shape === "flare" ? SHADE_BRIGHTNESS : BULB_BRIGHTNESS;
       // Steeper than the level: a dimmed bulb still blew out at a third and bloomed like a full one.
       const burning = colour.set(hue(lamp, i)).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
-      burning.lerp(UNLIT_BULB, (1 - at) ** 6);
       for (const { mesh } of shapes) mesh.setColorAt(i, burning);
       const sideways = lamp.beam !== undefined && lamp.beam.aim.y > -0.9;
       pools.setColorAt(i, colour.set(hue(lamp, i)).multiplyScalar(at * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));

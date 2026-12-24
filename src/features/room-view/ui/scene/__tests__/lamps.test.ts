@@ -78,7 +78,19 @@ describe("lampFixture", () => {
       const { body } = lampFixture(family, { ...at, y: 2.5 }, 0, 2.5);
       expect(body.every((part) => part.castShadow === false)).toBe(true);
     }
-    expect(lampFixture("floorLamp", at, 0, 2.5).body.every((part) => part.castShadow === undefined)).toBe(true);
+    const casts = lampFixture("floorLamp", at, 0, 2.5).body.filter((part) => part.castShadow !== false);
+    expect(bounds(casts).min.y).toBeCloseTo(0, 5);
+    expect(bounds(casts).max.y).toBeGreaterThan(0.7);
+  });
+
+  // Its lit part casts nothing, so a tube's end caps, a shade's spider and a hung spot's head each left a
+  // blot on the wall or floor with nothing joining them.
+  it("casts no shadow from the loose ends of a light that casts none itself", () => {
+    expect(lampFixture("tube", at, 0, 2.5).body.every((part) => part.castShadow === false)).toBe(true);
+    expect(lampFixture("spot", { ...at, y: 2.1 }, 0.75, 2.5).body.every((part) => part.castShadow === false)).toBe(true);
+    expect(lampFixture("spot", at, 0.4, 2.5).body.every((part) => part.castShadow !== false)).toBe(true);
+    const inShade = lampFixture("floorLamp", { ...at, y: 1.5 }, 0, 2.5).body.filter((part) => bounds([part]).min.y > 1.55);
+    expect(inShade.map((part) => part.castShadow)).toEqual([false]);
   });
 
   it("still stands a spot that is not at the ceiling on its surface, aimed up the wall it faces", () => {

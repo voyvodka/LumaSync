@@ -52,7 +52,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
     case "lightstrip":
       return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar" } };
     case "tube":
-      return { body: SIDES.map((side) => block(0.03, 0.05, 0.05, x + side * (half("tube") + 0.014), y - 0.025, z, BAR, 0.012)), glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
+      return { body: shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, x + side * (half("tube") + 0.014), y - 0.025, z, BAR, 0.012), finish: "matte" }))), glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
     case "floorLamp": {
       const shadeY = Math.max(y, 0.6);
       return {
@@ -60,7 +60,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
           turned([[0, 0], [0.15, 0], [0.155, 0.008], [0.14, 0.022], [0.03, 0.028], [0.013, 0.05]], x, 0, z, PALETTE.metal, 32),
           rod(0.011, 0.011, Math.max(shadeY - 0.05, 0.05), x, 0.04, z, PALETTE.metal, 10),
           // The spider that carries the shade, seen through its open top.
-          rod(0.014, 0.014, 0.03, x, shadeY + 0.13, z, PALETTE.metal, 12),
+          ...shadeless([{ ...rod(0.014, 0.014, 0.03, x, shadeY + 0.13, z, PALETTE.metal, 12), finish: "matte" }]),
         ],
         glow: { at: { x, y: shadeY, z }, radii: [0.17, 0.13, 0.17], shape: "drum" },
       };
@@ -81,7 +81,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       // Lit all over though a Cher's dish is opaque: from the camera above, a dark dish read as off.
       const r = radiusOf("pendant");
       return {
-        body: overhead([
+        body: shadeless([
           rod(0.004, 0.004, Math.max(ceiling - shadeY - 0.1, 0.02), x, shadeY + 0.1, z, BAR, 6),
           turned([[r * 0.42, 0], [r * 0.3, 0.018], [0.03, 0.03], [0.022, 0.06], [0, 0.062]], x, shadeY + 0.095, z, PALETTE.metal, 28),
           rod(0.06, 0.06, 0.02, x, ceiling - 0.02, z, CANOPY, 16),
@@ -94,7 +94,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       // The diffuser stands proud of its rim: under a plate, the camera from above saw a grey disc.
       const r = radiusOf("ceiling");
       return {
-        body: overhead([ring(r - 0.02, r, 0.012, x, ceiling - 0.012, z, CANOPY)]),
+        body: shadeless([ring(r - 0.02, r, 0.012, x, ceiling - 0.012, z, CANOPY)]),
         glow: { at: { x, y: ceiling - 0.01, z }, radii: [r - 0.01, 0.012, r - 0.01], shape: "drum" },
         beam: { aim: DOWN.clone(), spread: spreadOf("ceiling") },
       };
@@ -112,7 +112,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       // Set in the ceiling: a trim ring round a lens that throws its light down. The lens stands
       // proud of the trim, since the camera only ever sees the ceiling from above.
       return {
-        body: overhead([ring(0.045, 0.065, 0.01, x, ceiling - 0.01, z, CANOPY)]),
+        body: shadeless([ring(0.045, 0.065, 0.01, x, ceiling - 0.01, z, CANOPY)]),
         glow: { at: { x, y: ceiling - 0.004, z }, radii: [0.05, 0.008, 0.05], shape: "drum" },
         beam: { aim: DOWN.clone(), spread: spreadOf("downlight") },
       };
@@ -124,7 +124,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       const bulbY = ceiling - BULB_DROP;
       const socket = bulbY + BULB_RADIUS * 0.7;
       return {
-        body: overhead([
+        body: shadeless([
           rod(0.022, 0.018, 0.05, x, socket, z, BAR, 12),
           rod(0.004, 0.004, ceiling - socket - 0.065, x, socket + 0.05, z, BAR, 6),
           rod(0.045, 0.045, 0.015, x, ceiling - 0.015, z, CANOPY, 20),
@@ -197,8 +197,9 @@ function oneSided(family: LampFamily, at: ScenePoint, surface: number, ceiling: 
         break;
       }
       // Stood on the desk below, a spot at head height grew a two-metre pole.
+      shadeless(body);
       body.push(
-        ...overhead([
+        ...shadeless([
           rod(0.008, 0.008, Math.max(ceiling - headY - 0.04, 0.02), 0, headY + 0.04, 0, BAR, 6),
           rod(0.035, 0.035, 0.015, 0, ceiling - 0.015, 0, CANOPY, 16),
         ]),
@@ -246,7 +247,8 @@ function throwOf(family: LampFamily | "hungSpot", throwAt: (tilt: number) => Vec
   return light && { aim: throwAt(light.tilt), spread: light.spread };
 }
 
-function overhead(parts: Part[]): Part[] {
+/** What hangs overhead, or is joined only by a lit part, which casts none: its shadow lay loose. */
+function shadeless(parts: Part[]): Part[] {
   for (const part of parts) part.castShadow = false;
   return parts;
 }
