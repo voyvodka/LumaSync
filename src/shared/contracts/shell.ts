@@ -215,7 +215,7 @@ export interface ShellState {
    */
   schemaVersion: number;
   /**
-   * Mode-invariant window center (logical pixels, screen coordinates).
+   * Mode-invariant window center (physical pixels, screen coordinates).
    *
    * Persisted instead of the top-left corner because the boot path always
    * (re)opens the window at compact dimensions (320×480) regardless of the
@@ -485,10 +485,10 @@ export interface ShellState {
   // -------------------------------------------------------------------------
   /**
    * Persisted control-popup window center (logical pixels, screen
-   * coordinates). Mirrors the `windowCenterX`/`windowCenterY` rationale so
-   * the popup re-opens where the user left it. `null` ⇒ no persisted center
-   * (fresh launch / never moved); the shell uses a default placement near
-   * the main window. Absent ⇒ treated as `null`.
+   * coordinates), unlike the physical `windowCenterX`/`windowCenterY`, whose
+   * rationale it shares: the popup re-opens where the user left it. `null` ⇒
+   * no persisted center (fresh launch / never moved); the shell uses a default
+   * placement near the main window. Absent ⇒ treated as `null`.
    */
   ledPreviewPopupCenterX?: number | null;
   ledPreviewPopupCenterY?: number | null;
