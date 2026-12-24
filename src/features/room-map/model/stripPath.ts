@@ -1,14 +1,18 @@
 import {
+  type RoomCorner,
   type RoomMapConfig,
   resolveStripCorners,
   resolveStripDensity,
   resolveStripMountHeight,
+  resolveStripRises,
   storedStripRises,
   type StripPoint,
   stripPath,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
+import { clamp } from "@/shared/lib/math";
 
+import type { RoomBox } from "./pieceGeometry";
 import { ledsPerLeg, legsThrough, type StripLeg } from "./stripCorners";
 import { defaultStripHeight } from "./stripWall";
 
@@ -20,7 +24,8 @@ export const TAPE_WIDTH_M = 0.012;
 const SAME_LENGTH_M = 0.01;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
-const ceilingOf = (room: HeightRoom) => room.dimensions.heightMeters - TAPE_WIDTH_M;
+/** The highest a point is drawn, and so the highest one is put. */
+export const ceilingOf = (room: HeightRoom): number => mm(room.dimensions.heightMeters - TAPE_WIDTH_M);
 
 /** The strip's start over the floor: its own height, or where one without is drawn. */
 export function stripStartHeight(room: HeightRoom, strip: UsbStripPlacement): number {
@@ -40,24 +45,40 @@ export function stripRiseRoom(room: HeightRoom, strip: UsbStripPlacement): { fro
   return { from: -start, to: ceilingOf(room) - start };
 }
 
-/** Where the start can stand with every other point still in the room. */
+/** Where the start can stand with every other point still in the room, and as drawn: stored any higher,
+ *  the points under the ceiling took a little off the run and the tape no longer fitted. */
 export function stripStartRange(room: HeightRoom, strip: UsbStripPlacement): { min: number; max: number } {
   const rises = stripPath(strip).map((p) => p.z);
   const min = mm(Math.max(0, -Math.min(...rises)));
-  return { min, max: Math.max(min, mm(room.dimensions.heightMeters - Math.max(...rises))) };
+  return { min, max: Math.max(min, mm((resolveStripRises(strip) ? ceilingOf(room) : room.dimensions.heightMeters) - Math.max(...rises))) };
 }
 
 /**
- * The strip with its point `index` (0 its start) put `height` over the floor, the others where they were.
+ * The strip with its point `index` (0 its start) put `height` over the floor, or as high as a point is
+ * drawn when that is over it, the others where they were.
  * The start's own height is written with the first one: left to where the strip lies, it could change
  * under the shape.
  */
 export function withPointHeight<T extends UsbStripPlacement>(room: HeightRoom, strip: T, index: number, height: number): T {
   const start = stripStartHeight(room, strip);
   const heights = stripPath(strip).map((p) => start + p.z);
-  heights[index] = height;
-  const [from = height, ...rest] = heights;
+  heights[index] = Math.min(height, ceilingOf(room));
+  const [from = 0, ...rest] = heights;
   return { ...strip, mountHeightMeters: mm(from), ...storedStripRises(strip, rest.map((z) => z - from)) };
+}
+
+/** The strip with its point `index` (0 its start) at `to` on the plan, as high as it was. */
+export function withPointAt<T extends UsbStripPlacement>(strip: T, index: number, to: RoomCorner): T {
+  const corners = resolveStripCorners(strip);
+  if (index === 0) return { ...strip, startX: to.x, startY: to.y };
+  if (index > corners.length) return { ...strip, endX: to.x, endY: to.y };
+  return { ...strip, corners: corners.map((corner, i) => (i === index - 1 ? to : corner)) };
+}
+
+/** Its point `index` moved by `dx`, `dy` on the plan, held in the room; the others stay. */
+export function stepPoint<T extends UsbStripPlacement>(strip: T, index: number, dx: number, dy: number, room: RoomBox): T {
+  const at = stripPath(strip)[index];
+  return at ? withPointAt(strip, index, { x: mm(clamp(at.x + dx, 0, room.width)), y: mm(clamp(at.y + dy, 0, room.depth)) }) : strip;
 }
 
 /** The fields an edit of the strip's shape changes, for a patch: the rest may be another writer's. */

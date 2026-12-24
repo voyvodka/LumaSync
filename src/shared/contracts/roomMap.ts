@@ -238,7 +238,7 @@ export interface UsbStripPlacement {
   /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
   mountHeightMeters?: number | null;
-  /** The tape's LEDs per metre; set, the strip's drawn length follows `ledCount` (`fitStripLength`).
+  /** The tape's LEDs per metre; set, a straight strip's drawn length follows `ledCount` (`fitStripLength`).
    *  Drawing-only, read through `resolveStripDensity`. `null` is none set, by the user's word: the
    *  strip was put where it lies (`placedByHand`). */
   ledsPerMeter?: number | null;

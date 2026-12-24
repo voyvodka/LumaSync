@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, resolveStripRises, stripRunLength, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { addStripCorner, legsThrough, removeStripCorner } from "../stripCorners";
+import { addStripCorner, continueStrip, legsThrough, removeStripCorner } from "../stripCorners";
 import { fitStrip, refitRetapedStrip, stripFitOffer } from "../stripFit";
-import { drawnStripPath, layTape, pointsAt, straightened, stripStartRange, stripTapeGap, withPointHeight } from "../stripPath";
+import { drawnStripPath, layTape, pointsAt, straightened, stripStartRange, stripTapeGap, withPointAt, withPointHeight } from "../stripPath";
 
 const ROOM = { dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters: 5, depthMeters: 4, heightMeters: 2.6 }, usbStrips: [] };
 const strip = (over: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId: "s", ledCount: 60, startX: 1, startY: 2, endX: 3, endY: 2, ...over });
@@ -61,9 +61,47 @@ describe("withPointHeight", () => {
   });
 
   it("takes the whole strip only as far as its lowest and highest points let it", () => {
-    expect(stripStartRange(ROOM, door())).toEqual({ min: 0, max: 0.5 });
-    expect(stripStartRange(ROOM, desk)).toEqual({ min: 0.64, max: 2.6 });
+    expect(stripStartRange(ROOM, door())).toEqual({ min: 0, max: 0.488 });
+    expect(stripStartRange(ROOM, desk)).toEqual({ min: 0.64, max: 2.588 });
     expect(stripStartRange(ROOM, strip())).toEqual({ min: 0, max: 2.6 });
+  });
+});
+
+describe("a strip lifted as far as it goes", () => {
+  // Its top points were stored a tape's width over where they are drawn, so its sides came out short.
+  it("is still as long as its tape", () => {
+    expect(stripTapeGap(ROOM, door())).toBeUndefined();
+    expect(stripTapeGap(ROOM, door({ mountHeightMeters: stripStartRange(ROOM, door()).max }))).toBeUndefined();
+  });
+});
+
+describe("withPointAt", () => {
+  it("puts one point there and leaves the rest and every height", () => {
+    const bent = door();
+    expect(withPointAt(bent, 0, { x: 1.9, y: 0.2 })).toEqual({ ...bent, startX: 1.9, startY: 0.2 });
+    expect(withPointAt(bent, 2, { x: 3.2, y: 0.2 })).toEqual({ ...bent, corners: [{ x: 2, y: 0.01 }, { x: 3.2, y: 0.2 }] });
+    expect(withPointAt(bent, 3, { x: 3.2, y: 0.2 })).toEqual({ ...bent, endX: 3.2, endY: 0.2 });
+  });
+});
+
+describe("continueStrip", () => {
+  const box = { width: 5, depth: 4 };
+  // Two boards of a shelf by hand: along it, up at its end, and on from there.
+  it("turns the picked end into a corner as high as it is and runs on from it", () => {
+    const up = strip({ corners: [{ x: 3, y: 2 }], mountHeightMeters: 0.7, rises: [0, 0.35] });
+    expect(continueStrip(up, 2, box)).toEqual({ strip: { ...up, corners: [{ x: 3, y: 2 }, { x: 3, y: 2 }], endX: 3.3, endY: 2, rises: [0, 0.35, 0.35] }, point: 3 });
+  });
+
+  it("runs back where the room ends, and along the wall from a strip that only stands", () => {
+    expect(continueStrip(strip({ endX: 4.9 }), 1, box)?.strip).toMatchObject({ corners: [{ x: 4.9, y: 2 }], endX: 4.6, endY: 2 });
+    const post = strip({ startX: 0.01, endX: 0.01, mountHeightMeters: 0, rises: [1.8] });
+    expect(continueStrip(post, 1, box)?.strip).toMatchObject({ corners: [{ x: 0.01, y: 2 }], endX: 0.01, endY: 2.3, rises: [1.8, 1.8] });
+  });
+
+  it("puts the next corner after any other picked point, on the way to the one that follows", () => {
+    expect(continueStrip(strip({ corners: [{ x: 3, y: 2 }], endY: 3 }), 1, box)).toMatchObject({ strip: { corners: [{ x: 3, y: 2 }, { x: 3, y: 2.5 }] }, point: 2 });
+    expect(continueStrip(strip(), 0, box)).toMatchObject({ strip: { corners: [{ x: 2, y: 2 }] }, point: 1 });
+    expect(continueStrip(strip({ corners: Array.from({ length: 8 }, () => ({ x: 2, y: 2 })) }), 9, box)).toBeNull();
   });
 });
 
@@ -102,7 +140,11 @@ describe("the fit of a run with heights", () => {
   it("moves the end along the leg it is on, up or down", () => {
     expect(fitStrip(door({ ledCount: 150 }), ROOM)).toMatchObject({ endX: 3, endY: 0.01, rises: [2.1, 2.1, 0.2] });
     expect(stripRunLength(fitStrip(door({ ledCount: 150 }), ROOM))).toBeCloseTo(5, 6);
-    expect(refitRetapedStrip(door(), door({ ledCount: 75 }), ROOM)).toMatchObject({ corners: [{ x: 2, y: 0.01 }], endX: 2.4, rises: [2.1, 2.1] });
+  });
+
+  it("is the user's to ask for: a new LED count leaves every corner and height", () => {
+    const fewer = door({ ledCount: 75 });
+    expect(refitRetapedStrip(door(), fewer, ROOM)).toBe(fewer);
   });
 
   it("stops at the floor and the ceiling, and is not offered where they are in the way", () => {

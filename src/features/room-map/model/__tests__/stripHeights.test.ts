@@ -15,7 +15,7 @@ import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../roomResize";
 import { applyRoomTemplate } from "../roomTemplate";
 import { addStripCorner, removeStripCorner } from "../stripCorners";
-import { withPointHeight } from "../stripPath";
+import { withPointAt, withPointHeight } from "../stripPath";
 import * as before from "./fixtures/stripsBeforeHeights";
 
 /** Up the left of a door, over it and down its right. */
@@ -57,16 +57,17 @@ describe("a strip's heights", () => {
   it("rise and sink together when the strip is carried up in the 3D room, none of them out of it", () => {
     const at = (rise: number, over: Partial<UsbStripPlacement> = {}) => landCarried(room({ usbStrips: [{ ...door, ...over }] }), usbStripObjectId("door"), 2.5, 0.01, 0, { hueAreaId: null }, { rise, centreY: 0 })!.usbStrips![0]!;
     expect(heights(at(0.3))).toEqual([0.3, 2.4, 2.4, 0.3].map((z) => expect.closeTo(z, 9)));
-    expect(at(2).mountHeightMeters).toBe(0.5);
+    expect(at(2).mountHeightMeters).toBe(0.488);
     expect(at(-1).mountHeightMeters).toBe(0);
     // One with no height of its own is raised from where it was drawn: the skirting here.
     expect(at(0.4, { mountHeightMeters: undefined, rises: undefined })).toMatchObject({ mountHeightMeters: 0.48, startX: 2 });
   });
 
-  it("stay when a point is dragged round, which turns the strip", () => {
-    const turned = { ...door, corners: [door.corners![0]!, { x: 2, y: 1.01 }], endX: 2, endY: 1.01 };
-    expect(heights(turned)).toEqual(HEIGHTS);
-    expect(stripRunLength(turned)).toBeCloseTo(5.2, 6);
+  it("stay when a point is put elsewhere, which turns the strip", () => {
+    const loaded = roomMapReducer(initialRoomMapState(), { type: "hydrate", config: room() });
+    const at = { x: 2, y: 1.01 };
+    const turned = roomMapReducer(loaded, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => withPointAt(withPointAt(s, 2, at), 3, at)) }) });
+    expect(kept(turned.config)).toMatchObject({ startX: 2, corners: [door.corners![0]!, at], endX: 2, endY: 1.01 });
   });
 
   it("stay through both ways the room changes size", () => {
