@@ -11,8 +11,9 @@ import { FURNITURE_DEFAULT_SIZE, type NewPiece } from "../model/furnitureKinds";
 import { TV_DEFAULT_FOOTPRINT } from "../model/libraryDrop";
 import { freeSpotFor } from "../model/pieceGeometry";
 import { outsideOutline } from "../model/roomFootprint";
-import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import type { NewPicture } from "../model/wallItems";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
 
@@ -44,6 +45,7 @@ export interface UseRoomMapObjectsReturn {
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }) => void;
   /** Pieces already placed, as one step; the last is selected. `dropped`: put down by hand. */
   handleAddPieces: (pieces: readonly NewPiece[], dropped?: boolean) => void;
+  handleAddPicture: (picture: NewPicture) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
@@ -133,6 +135,16 @@ export function useRoomMapObjects({
       select(furnitureObjectId(last.id));
     },
     [config.furniture, apply, select],
+  );
+
+  const handleAddPicture = useCallback(
+    (picture: NewPicture) => {
+      const id = crypto.randomUUID();
+      apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), { ...picture, id }] });
+      setAddedId(pictureObjectId(id));
+      select(pictureObjectId(id));
+    },
+    [config.structures, apply, select],
   );
 
   const handleAddUsb = useCallback(() => {
@@ -240,6 +252,7 @@ export function useRoomMapObjects({
     handleAddTv,
     handleAddFurniture,
     handleAddPieces,
+    handleAddPicture,
     handleAddUsb,
     isLocked,
     deleteById,

@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
+import type { Pickable } from "../../../model/picking";
 import { roomEdges } from "../../../model/roomOutline";
 import * as accents from "../accents";
 import { floorParts, openRuns, wallFootShade } from "../environment";
 import { PALETTE } from "../palette";
+import type { Part } from "../parts";
 import { decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "../structures";
 
 const room = (structures: RoomStructure[]): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, structures });
@@ -200,5 +202,41 @@ describe("a window's curtains", () => {
 
   it("casts no shadow, which laid a bar along the floor", () => {
     expect(hung({}).parts.filter((part) => part.finish === "fabric").every((part) => part.castShadow === false)).toBe(true);
+  });
+});
+
+describe("a picture", () => {
+  const picture = (over: object = {}): RoomStructure => ({ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6, ...over }) as RoomStructure;
+  const hung = (over: object = {}, standing = 1.95) => {
+    const [[, [one]]] = [...planStructures(room([picture(over)]), edges, "warmWhite", standing, accents).pictures] as [[number, [{ pick: Pickable; parts: Part[] }]]];
+    const box = new Box3();
+    for (const part of one.parts) box.union(new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+    return { ...one, box };
+  };
+
+  it("hangs on the inner face of any wall, inside the size it was given", () => {
+    for (const at of [{ x: 0, y: 2 }, { x: 5, y: 2 }, { x: 2.5, y: 0 }, { x: 2.5, y: 4 }]) {
+      const { box } = hung(at);
+      expect(box.min.x).toBeGreaterThanOrEqual(-2.5 - 1e-6);
+      expect(box.max.x).toBeLessThanOrEqual(2.5 + 1e-6);
+      expect(box.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
+      expect(box.max.z).toBeLessThanOrEqual(2 + 1e-6);
+      const [w, deep] = [box.max.x - box.min.x, box.max.z - box.min.z].sort((a, b) => b - a) as [number, number];
+      expect(w).toBeCloseTo(0.8);
+      expect(deep).toBeLessThan(0.03);
+      expect([box.min.y, box.max.y]).toEqual([expect.closeTo(1.2), expect.closeTo(1.8)]);
+    }
+  });
+
+  it("asks the walls to stand over it, and is hung lower under walls that cannot, never cut", () => {
+    expect(openingsTop(room([picture()]))).toBeCloseTo(1.95);
+    const { box, pick } = hung({ bottomMeters: 1.9 }, 2);
+    expect(box.max.y).toBeLessThan(2);
+    expect(box.max.y - box.min.y).toBeCloseTo(0.6);
+    expect(pick.centre.y).toBeCloseTo((box.min.y + box.max.y) / 2);
+  });
+
+  it("is not there to pick while its model has not been read", () => {
+    expect(planStructures(room([picture()]), edges, "warmWhite", 2).pictures.size).toBe(0);
   });
 });

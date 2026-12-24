@@ -37,6 +37,14 @@ describe("landCarried", () => {
     expect(landCarried({ ...lit, structures: [{ ...lit.structures[0]!, locked: true }] }, "decor-lamp", 2, 3, 0, ctx)).toBeNull();
   });
 
+  it("hangs a picture on the wall nearest where it was let go, and at the height ⇧ left it, under the walls' top", () => {
+    const hung = { ...base, structures: [{ id: "p", kind: "picture" as const, x: 1, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }] };
+    expect(landCarried(hung, "picture-p", 4.7, 2, 90, ctx)?.structures?.[0]).toMatchObject({ x: 5, y: 2, bottomMeters: 1.2 });
+    expect(landCarried(hung, "picture-p", 1, 0.02, 0, ctx, { rise: -0.4, centreY: 1.1 })?.structures?.[0]).toMatchObject({ x: 1, y: 0, bottomMeters: 0.8 });
+    expect(landCarried(hung, "picture-p", 1, 0.02, 0, ctx, { rise: 2, centreY: 3 })?.structures?.[0]).toMatchObject({ bottomMeters: 1.45 });
+    expect(landCarried({ ...hung, structures: [{ ...hung.structures[0]!, locked: true }] }, "picture-p", 4.7, 2, 0, ctx)).toBeNull();
+  });
+
   it("puts a Hue light down at the plan point in the bridge's cube", () => {
     const ch = landCarried(base, "hue-0", 0, 0, 0, ctx)?.hueChannels?.[0];
     // The room's top-left corner is the cube's left wall and TV wall.

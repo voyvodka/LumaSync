@@ -1,14 +1,16 @@
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle } from "@/shared/contracts/roomMap";
+import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 
-import { windowObjectId } from "../../model/objectId";
-import { type WallItem, wallItemNames } from "../../model/wallItems";
-import type { CardRender } from "../dock/card";
+import { pictureObjectId, windowObjectId } from "../../model/objectId";
+import { pictureBottom, picturesUpTo, type WallItem, wallItemNames } from "../../model/wallItems";
+import type { CardRender, Field } from "../dock/card";
+import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { TonePicker } from "../dock/DockSwatches";
+import { PictureGlyph } from "./PictureGlyph";
 
 const NONE = "none";
 
@@ -17,8 +19,13 @@ const CURTAIN_LABEL = {
   closed: "roomMap:wallItem.curtain.closed",
 } as const satisfies Record<CurtainStyle, TranslationKey>;
 
-/** A window's curtains: all of it there is to change, since the window came with the room's template. */
+/** A window or a picture. */
 export function WallItemCard({ item, source, children }: { item: WallItem; source: CardSource; children: CardRender }) {
+  return item.kind === "window" ? <WindowCard item={item} source={source}>{children}</WindowCard> : <PictureCard item={item} source={source}>{children}</PictureCard>;
+}
+
+/** A window's curtains: all of it there is to change, since the window came with the room's template. */
+function WindowCard({ item, source, children }: { item: WindowStructure; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, actions } = source;
   return children({
@@ -60,5 +67,77 @@ export function WallItemCard({ item, source, children }: { item: WallItem; sourc
     more: [],
     verbs: [],
     moreVerbs: [],
+  });
+}
+
+const LEAST_M = 0.2;
+const WIDEST_M = 3;
+const mm = (v: number) => Math.round(v * 1000) / 1000;
+
+/** A picture's height on its wall, its frames' colour and its size. */
+function PictureCard({ item, source, children }: { item: PictureStructure; source: CardSource; children: CardRender }) {
+  const { t } = useTranslation();
+  const { config, actions } = source;
+  const id = pictureObjectId(item.id);
+  const locked = !!item.locked;
+  const lock = lockParts(t, locked, () => actions.onToggleLock(id));
+  const roomHeight = config.dimensions.heightMeters;
+  const top = picturesUpTo(roomHeight);
+  const half = item.heightMeters / 2;
+  const middle = item.bottomMeters + half;
+  const size = (key: "width" | "heightMeters", label: string, max: number, onCommit: (next: number) => void): Field => ({
+    key,
+    label,
+    kind: "number",
+    span: 2,
+    rank: 2,
+    pair: "size",
+    unit: "m",
+    min: LEAST_M,
+    max,
+    value: item[key],
+    disabled: locked,
+    onCommit: (next) => next !== undefined && onCommit(next),
+  });
+  return children({
+    id,
+    mark: <PictureGlyph tone={item.tone} height={18} />,
+    name: wallItemNames(config, t).get(item.id) ?? item.id,
+    onRename: locked ? undefined : (label) => actions.onRename(id, label),
+    status: { text: `${item.width.toFixed(2)} × ${item.heightMeters.toFixed(2)} m` },
+    main: lock.main,
+    quick: [
+      {
+        key: "height",
+        label: t("roomMap:inspector.heightLabel"),
+        hint: t("roomMap:wallItem.pictureHeightHint"),
+        kind: "height",
+        span: 4,
+        narrow: 3,
+        wide: 5,
+        rank: 1,
+        value: middle,
+        min: half,
+        max: Math.max(top - half, half),
+        disabled: locked,
+        onChange: (next, { held }) => actions.onUpdateWallItem(item, { bottomMeters: pictureBottom(item, next, roomHeight) }, held),
+      },
+      {
+        key: "tone",
+        label: t("roomMap:inspector.toneLabel"),
+        kind: "node",
+        span: 1,
+        rank: 1,
+        node: <TonePicker value={item.tone} tones={PICTURE_TONES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
+      },
+      size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width) => actions.onUpdateWallItem(item, { width })),
+      // About its middle, where the height is read.
+      size("heightMeters", t("roomMap:wallItem.pictureTall"), top, (heightMeters) =>
+        actions.onUpdateWallItem(item, { heightMeters, bottomMeters: mm(pictureBottom({ heightMeters }, middle, roomHeight)) }),
+      ),
+    ],
+    more: [],
+    verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
+    moreVerbs: lock.verbs,
   });
 }

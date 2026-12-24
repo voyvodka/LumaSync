@@ -1050,6 +1050,7 @@ export const STRUCTURE_KINDS = {
   DOOR: "door",
   NICHE: "niche",
   LIGHT: "light",
+  PICTURE: "picture",
 } as const;
 
 export interface StructureBase {
@@ -1125,6 +1126,20 @@ export interface NicheStructure extends WallItemBase {
   depth: number;
 }
 
+/** What a picture's frames come in. */
+export const PICTURE_TONES: readonly FurnitureTone[] = WOOD_TONES;
+
+/** Three framed pictures hung as one, `width` × `heightMeters` over all. A build that does not know the
+ *  kind draws nothing and keeps it stored. */
+export interface PictureStructure extends WallItemBase {
+  kind: typeof STRUCTURE_KINDS.PICTURE;
+  /** Their lowest edge over the floor. */
+  bottomMeters: number;
+  heightMeters: number;
+  /** Absent, or a tone frames do not come in ⇒ walnut. */
+  tone?: FurnitureTone;
+}
+
 /** The ceiling's own fixtures a decor light can be: its own set, so a fixture added for Hue lights
  *  does not widen it unseen. */
 export const DECOR_LIGHT_FIXTURES = {
@@ -1149,8 +1164,8 @@ export interface LightStructure extends StructureBase {
 
 export const DECOR_LIGHT_KELVIN = 2700;
 
-export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure;
-export type WallStructure = WindowStructure | DoorStructure | NicheStructure;
+export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;
+export type WallStructure = WindowStructure | DoorStructure | NicheStructure | PictureStructure;
 
 // ---------------------------------------------------------------------------
 // Defaults

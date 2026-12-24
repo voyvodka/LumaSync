@@ -57,7 +57,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
-import { updateWallItem, wallItemNames, wallItems, windowAt } from "../model/wallItems";
+import { updateWallItem, wallItemNames, wallItemObjectId, wallItems, windowAt } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -395,6 +395,7 @@ export function RoomMapEditor({
     handleAddTv,
     handleAddFurniture,
     handleAddPieces,
+    handleAddPicture,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -1021,9 +1022,10 @@ export function RoomMapEditor({
                 name={wallNames.get(item.id) ?? item.id}
                 pxPerMeter={pxPerMeter}
                 zoom={zoom}
-                selected={selectedId === windowObjectId(item.id)}
+                selected={selectedId === wallItemObjectId(item)}
                 panMode={spaceHeld}
-                onSelect={select}
+                onSelect={pick}
+                onMove={handleUpdatePosition}
               />
             ))}
 
@@ -1271,6 +1273,7 @@ export function RoomMapEditor({
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddPieces: handleAddPieces,
+            onAddPicture: handleAddPicture,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,

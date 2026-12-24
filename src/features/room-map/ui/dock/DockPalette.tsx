@@ -7,6 +7,7 @@ import { IconPlus } from "@/shared/ui/icons";
 
 import type { NewPiece } from "../../model/furnitureKinds";
 import type { LibraryDrop } from "../../model/libraryDrop";
+import type { NewPicture } from "../../model/wallItems";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { IconTemplates } from "./dockIcons";
 import styles from "./DockPalette.module.css";
@@ -22,6 +23,7 @@ export interface DockPaletteProps {
   /** What the library places a computer and speakers by. */
   config: RoomMapConfig;
   screen: ScreenKind | null;
+  onAddPicture: (picture: NewPicture, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
   onAddTv: Press;
@@ -37,7 +39,7 @@ export interface DockPaletteProps {
   drop?: LibraryDrop;
 }
 
-export function DockPalette({ config, screen, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -112,6 +114,7 @@ export function DockPalette({ config, screen, onAddPieces, onAddFurniture, onAdd
             id={libraryId}
             config={config}
             screen={screen}
+            onAddPicture={closing(onAddPicture)}
             onAddPieces={closing(onAddPieces)}
             hue={hue}
             drop={drop}

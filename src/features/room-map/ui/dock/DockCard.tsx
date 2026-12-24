@@ -13,9 +13,8 @@ import type {
 } from "@/shared/contracts/roomMap";
 
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
-import type { WallItem } from "../../model/wallItems";
+import type { WallItem, WallItemPatch } from "../../model/wallItems";
 import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
-import { DecorLightCard } from "../objects/DecorLightCard";
 import { FurnitureCard } from "../objects/FurnitureCard";
 import { TvCard } from "../objects/TvCard";
 import { UsbStripCard } from "../objects/UsbStripCard";
@@ -43,8 +42,13 @@ const { card: HueZoneCard, fetch: fetchZoneCard } = fetchedCard(hueCards, (m) =>
 /** For a room that has Hue lights, ahead of the first pick of one. */
 export const fetchHueCards = () => Promise.all([fetchChannelCard(), fetchZoneCard()]);
 
+const houseCards = () => import("../objects/HouseCards");
+const { card: DecorLightCard, fetch: fetchLampCard } = fetchedCard(houseCards, (m) => m.DecorLightCard);
+const { card: WallItemCard, fetch: fetchWallCard } = fetchedCard(houseCards, (m) => m.WallItemCard);
+/** The same for one with windows, pictures or lamps of its own. */
+export const fetchHouseCards = () => Promise.all([fetchLampCard(), fetchWallCard()]);
+
 const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) => ({ default: m.ImageLayerCard })));
-const WallItemCard = lazy(() => import("../objects/WallItemCard").then((m) => ({ default: m.WallItemCard })));
 
 /** Everything a card can do to the map, by object id where the kind has one. */
 export interface CardActions {
@@ -59,7 +63,7 @@ export interface CardActions {
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;
-  onUpdateWallItem: (item: WallItem, patch: Partial<WallItem>, held?: boolean) => void;
+  onUpdateWallItem: (item: WallItem, patch: WallItemPatch, held?: boolean) => void;
   onDriveDecorWithHue: (structureId: string, channelIndex: number) => void;
   onRename: (objectId: string, label: string) => void;
   onToggleLock: (objectId: string) => void;
@@ -121,7 +125,8 @@ export function cardKey(target: CardTarget): string {
     case "decor":
       return `decor:${target.light.id}`;
     case "window":
-      return `window:${target.item.id}`;
+    case "picture":
+      return `${target.kind}:${target.item.id}`;
   }
 }
 
@@ -131,6 +136,7 @@ export function cardLocked(target: CardTarget): boolean {
       return target.tv.locked ?? false;
     case "furniture":
     case "window":
+    case "picture":
       return target.item.locked ?? false;
     case "usb":
       return target.strip.locked ?? false;
@@ -169,8 +175,13 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
         </Suspense>
       );
     case "decor":
-      return <DecorLightCard key={key} light={target.light} source={source}>{children}</DecorLightCard>;
+      return (
+        <Suspense fallback={null}>
+          <DecorLightCard key={key} light={target.light} source={source}>{children}</DecorLightCard>
+        </Suspense>
+      );
     case "window":
+    case "picture":
       return (
         <Suspense fallback={null}>
           <WallItemCard key={key} item={target.item} source={source}>{children}</WallItemCard>

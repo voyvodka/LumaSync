@@ -45,6 +45,14 @@ describe("resolveRoomStructures", () => {
     expect(hung(undefined)).toEqual(bare);
   });
 
+  it("reads a picture, its frames' tone when it is one they come in, and skips one with no height", () => {
+    const stored = { id: "p", kind: "picture", x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+    const read = (over: object) => resolveRoomStructures({ structures: [{ ...stored, ...over } as never] })[0];
+    expect(read({ tone: "oak" })).toEqual({ ...stored, tone: "oak" });
+    expect(read({ tone: "sage", style: "single" })).toEqual(stored);
+    expect(read({ heightMeters: 0 })).toBeUndefined();
+  });
+
   it("reads a ceiling light of each fixture, clamps its white and skips a fixture it does not know", () => {
     const structures = resolveRoomStructures({
       structures: [

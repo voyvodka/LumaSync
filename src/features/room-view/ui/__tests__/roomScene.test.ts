@@ -5,6 +5,7 @@ import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/fe
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { pickObject } from "../../model/picking";
+import * as accents from "../scene/accents";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
@@ -121,6 +122,25 @@ describe("buildRoomScene — structures", () => {
     expect(box.max.z - box.min.z).toBeGreaterThan(1.2);
     room.cutWalls(new Vector3(-1, 0, 0));
     expect(pickObject(from(2), room.pickables)).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it("lifts a picture off its wall alone, and hides it with a cut wall", () => {
+    const room = buildRoomScene(
+      { ...DEFAULT_ROOM_MAP, structures: [{ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }, { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1 }] },
+      { ...OPTIONS, accents },
+    );
+    const from = { origin: { x: 0, y: 1.5, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    room.cutWalls(new Vector3(0, 0, 1));
+    expect(pickObject(from, room.pickables)).toBe("picture-p");
+    const lifted = room.lift("picture-p")!;
+    lifted.moveTo(0, 1);
+    const group = room.scene.children[room.scene.children.length - 1]!;
+    const size = new Box3().setFromObject(group).getSize(new Vector3());
+    expect(size.x).toBeCloseTo(0.8);
+    lifted.restore();
+    room.cutWalls(new Vector3(0, 0, -1));
+    expect(pickObject(from, room.pickables)).toBeNull();
     disposeScene(room.scene);
   });
 

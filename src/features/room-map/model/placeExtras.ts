@@ -1,5 +1,5 @@
 // Where the library puts a computer and speakers, which belong by a screen rather than in the middle of a
-// room. In the library's own chunk: nothing else asks.
+// room, and a picture, which belongs on a wall. In the library's own chunk: nothing else asks.
 import { baseOf, classifyFurniture, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { type FurniturePlacement, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -10,6 +10,8 @@ import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { coveredHalf, freeSpotFor } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
+import type { NewPicture } from "./wallItems";
+import { freeWallSpot } from "./wallSpace";
 
 /** Between the screen's edge and a speaker, and how far out one is moved to clear what stands there. */
 const BESIDE = 0.06;
@@ -129,4 +131,20 @@ export function placeComputer(config: RoomMapConfig): NewPiece {
     }
   }
   return onFloor(config, "computer");
+}
+
+const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
+
+/** Beside the screen on its wall, or on the longest wall in a room with none; on the next wall round where that
+ *  one is full, and in the middle of the longest where they all are. */
+export function placePicture(config: RoomMapConfig): NewPicture {
+  const corners = resolveRoomFootprint(config);
+  const walls = corners.map((a, i) => {
+    const b = corners[(i + 1) % corners.length]!;
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, long: Math.hypot(b.x - a.x, b.y - a.y) };
+  });
+  const { x, y } = walls.reduce((best, wall) => (wall.long > best.long ? wall : best));
+  const tv = config.tvAnchor;
+  const from = tv ? { x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 } : { x, y };
+  return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from) ?? { x, y }) };
 }

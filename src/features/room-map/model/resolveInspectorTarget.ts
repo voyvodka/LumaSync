@@ -4,6 +4,7 @@ import type {
   HueZone,
   ImageLayer,
   LightStructure,
+  PictureStructure,
   RoomMapConfig,
   TvAnchorPlacement,
   UsbStripPlacement,
@@ -34,6 +35,7 @@ export type InspectorTarget =
   | { kind: "image"; layer: ImageLayer }
   | { kind: "decor"; light: LightStructure }
   | { kind: "window"; item: WindowStructure }
+  | { kind: "picture"; item: PictureStructure }
   | { kind: "empty" };
 
 export function resolveInspectorTarget(

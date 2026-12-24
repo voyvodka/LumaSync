@@ -9,6 +9,7 @@ import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
+import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
 /**
  * What the map becomes when the 3D room puts `objectId` down with its middle at (`cx`, `cy`) on the
@@ -73,6 +74,11 @@ export function landCarried(
       if (!moved || !raised) return moved;
       const height = decorLightHeight(light, config.dimensions.heightMeters) + raised.rise;
       return setDecorLightHeight({ ...config, ...moved }, ref.structureId, height);
+    }
+    case "picture": {
+      const item = findWallItem(config, ref.structureId, "picture");
+      if (!item || item.locked) return null;
+      return movePicture(config, item, cx, cy, raised && { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) });
     }
     default:
       return null;

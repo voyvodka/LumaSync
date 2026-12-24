@@ -36,6 +36,7 @@ describe("TYPE_DOT_COLOR", () => {
       "furniture",
       "hue",
       "image",
+      "picture",
       "tv",
       "usb",
       "window",

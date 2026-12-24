@@ -1768,6 +1768,33 @@ describe("RoomView3D", () => {
       expect(ghost.position.y).toBeCloseTo(0.135);
       expect(held()).toBeCloseTo(0);
     });
+
+    it("slides a carried picture along the walls and turns it onto the next one", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number, turn: number) => boolean>(() => true);
+      const structures = [{ id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="picture-p" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", at(2, 0.014)));
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(0.3, 2)));
+      canvas.dispatchEvent(new PointerEvent("pointerup", at(0.3, 2)));
+      const [id, x, z, turn] = moved.mock.calls[0]!;
+      expect(id).toBe("picture-p");
+      expect(x).toBeCloseTo(-2.75, 1);
+      expect(z).toBeCloseTo(2 - 1.75, 1);
+      // From facing down the plan to facing right.
+      expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
+    });
   });
 });
 

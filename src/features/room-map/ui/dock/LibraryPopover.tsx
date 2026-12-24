@@ -12,12 +12,14 @@ import { EXTRAS, type Extra, type NewPiece } from "../../model/furnitureKinds";
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
 import { FURNITURE_TILES, type FurnitureTile, furnitureTile } from "../../model/paletteTiles";
-import { placeComputer, placeSpeakers } from "../../model/placeExtras";
+import { placeComputer, placePicture, placeSpeakers } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
+import type { NewPicture } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
+import { PictureGlyph } from "../objects/PictureGlyph";
 import { ScreenGlyph } from "../objects/ScreenGlyph";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
 import styles from "./LibraryPopover.module.css";
@@ -38,6 +40,7 @@ export interface LibraryPopoverProps {
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   config: RoomMapConfig;
+  onAddPicture: (picture: NewPicture, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
@@ -63,7 +66,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -110,6 +113,13 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           tv,
           ...FURNITURE_TILES.filter((tile) => tile.type !== "other").map((tile) => furnitureCard(tile)),
           ...EXTRAS.map((variant) => furnitureCard(furnitureTile("other", variant), variant)),
+          {
+            id: "picture",
+            name: t("roomMap:wallItem.picture"),
+            label: t("roomMap:palette.add", { name: t("roomMap:wallItem.picture") }),
+            glyph: <PictureGlyph />,
+            onClick: (event) => onAddPicture(placePicture(config), event),
+          },
           furnitureCard(furnitureTile("other")),
         ]
       : [

@@ -4,10 +4,10 @@
 // walls' height with the walls' cap: at the ceiling, over 70% walls, they read as stray planks.
 import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4, PlaneGeometry } from "three";
 
-import { windowObjectId } from "@/features/room-map/model/objectId";
+import { pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
-import { anchorWallItem } from "@/features/room-map/model/roomStructures";
+import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
 import {
   type BeamStructure,
   type ColumnStructure,
@@ -19,6 +19,7 @@ import {
   type RoomMapConfig,
   STRUCTURE_KINDS,
   type WallColor,
+  type WallStructure,
   type WindowStructure,
 } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
@@ -46,6 +47,8 @@ const FRAME_BAR = 0.05;
 const FRAME_PROUD = 0.03;
 /** A window's top stays this far under its wall's: the reference never notches a wall's top. */
 const WINDOW_HEADROOM = 0.15;
+/** Half as deep as a picture stands off its wall. */
+const PICTURE_HALF = 0.014;
 
 export interface StructurePlan {
   /** Door gaps, by edge index. */
@@ -54,6 +57,8 @@ export interface StructurePlan {
   wallParts: Map<number, Part[]>;
   /** What is picked on a wall's face, by edge index; out of reach while the wall is cut. */
   picks: Map<number, Pickable[]>;
+  /** Pictures, by edge index: each picked and lifted by itself. */
+  pictures: Map<number, { pick: Pickable; parts: Part[] }[]>;
   columns: ColumnStructure[];
   beams: BeamStructure[];
 }
@@ -70,7 +75,7 @@ interface Placed {
   width: number;
 }
 
-function place(item: WindowStructure | DoorStructure | NicheStructure, config: RoomMapConfig, edges: readonly OutlineEdge[]): Placed | null {
+function place(item: WallStructure, config: RoomMapConfig, edges: readonly OutlineEdge[]): Placed | null {
   const anchor = anchorWallItem(item, config);
   if (!anchor) return null;
   const { widthMeters: W, depthMeters: D } = config.dimensions;
@@ -224,7 +229,7 @@ export function openingsTop(config: RoomMapConfig): number {
   let top = 0;
   for (const s of resolveRoomStructures(config)) {
     if (s.kind === STRUCTURE_KINDS.WINDOW) top = Math.max(top, s.sillMeters + s.heightMeters + WINDOW_HEADROOM);
-    if (s.kind === STRUCTURE_KINDS.NICHE) top = Math.max(top, s.bottomMeters + s.heightMeters + WINDOW_HEADROOM);
+    if (s.kind === STRUCTURE_KINDS.NICHE || s.kind === STRUCTURE_KINDS.PICTURE) top = Math.max(top, s.bottomMeters + s.heightMeters + WINDOW_HEADROOM);
   }
   return top;
 }
@@ -258,9 +263,6 @@ export function thresholds(gaps: ReadonlyMap<number, readonly WallGap[]>, edges:
   return parts;
 }
 
-/** How a wall item is turned, as a piece's `rotation` in radians: along the wall its x, into the room its z. */
-const facing = ({ alongX, inward }: Placed) => ((alongX ? 1 - inward : 2 + inward) * Math.PI) / 2;
-
 /** The top of what stands against the wall across `half` either side of the item, or 0: curtains stop over it. */
 function standingBefore(p: Placed, half: number, config: RoomMapConfig): number {
   const { widthMeters: W, depthMeters: D } = config.dimensions;
@@ -285,15 +287,37 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   const gaps = doorGaps(config, edges);
   const wallParts = new Map<number, Part[]>();
   const picks: StructurePlan["picks"] = new Map();
+  const pictures: StructurePlan["pictures"] = new Map();
   const top = standing - 0.03;
   for (const s of structures) {
     if (!isWallStructure(s)) continue;
     const p = place(s, config, edges);
     if (!p) continue;
+    if (s.kind === STRUCTURE_KINDS.PICTURE) {
+      if (!accents) continue;
+      const angle = wallFacing(p);
+      // Whole under the walls' top, hung lower or drawn smaller, where it was stored over it.
+      const h = Math.min(s.heightMeters, top - 0.1);
+      const bottom = Math.min(s.bottomMeters, top - h);
+      const [x, z] = p.alongX ? [p.along, p.face] : [p.face, p.along];
+      const hung = accents.picture(KIT, s, p.width, h);
+      transformParts(hung, new Matrix4().makeTranslation(x, bottom, z).multiply(new Matrix4().makeRotationY(-angle)));
+      const out = p.inward * PICTURE_HALF;
+      const pick: Pickable = {
+        id: pictureObjectId(s.id),
+        kind: "picture",
+        centre: { x: p.alongX ? x : x + out, y: bottom + h / 2, z: p.alongX ? z + out : z },
+        half: [p.width / 2, h / 2, PICTURE_HALF],
+        angle,
+        rises: true,
+      };
+      pictures.set(p.edge, [...(pictures.get(p.edge) ?? []), { pick, parts: hung }]);
+      continue;
+    }
     const parts =
       s.kind === STRUCTURE_KINDS.DOOR ? doorParts(p, s, standing, paint) : s.kind === STRUCTURE_KINDS.WINDOW ? windowParts(p, s, top) : nicheParts(p, s, top, paint);
     if (s.kind === STRUCTURE_KINDS.WINDOW && parts.length > 0) {
-      const angle = facing(p);
+      const angle = wallFacing(p);
       const h = Math.min(s.heightMeters, top - s.sillMeters);
       const [x, z] = p.alongX ? [p.along, p.face] : [p.face, p.along];
       // As deep as what hangs before it, so the mark stands in front of the cloth.
@@ -323,6 +347,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   }
   return {
     picks,
+    pictures,
     gaps,
     wallParts,
     columns: structures.filter((s): s is ColumnStructure => s.kind === STRUCTURE_KINDS.COLUMN),

@@ -1,6 +1,6 @@
 // The models few rooms have, in a chunk of their own that only a room with one of them fetches
 // (`needsAccents`). Nothing is imported here but types; the shapes come in the kit (`accentKit.ts`).
-import type { WindowStructure } from "@/shared/contracts/roomMap";
+import type { PictureStructure, WindowStructure } from "@/shared/contracts/roomMap";
 
 import type { CurtainRun } from "../../model/curtains";
 import type { ScreenHold } from "../../model/screenHold";
@@ -173,4 +173,45 @@ export function speaker(k: AccentKit, w: number, d: number, body: number): Part[
     ...cone(h * 0.36, Math.min(w * 0.37, h * 0.25)),
     ...cone(h * 0.77, Math.min(w * 0.19, h * 0.12)),
   ];
+}
+
+/** Whiter than any wall, or the mount was lost on a white one. */
+const SHEET = 0xfffcf5;
+/** What is painted in each frame: its colour, how far up the sheet it starts and how much of that it fills. */
+const ART = [
+  [0x3f679a, 0.08, 0.58],
+  [0xb8892f, 0.24, 0.52],
+  [0xb4513e, 0.36, 0.36],
+] as const;
+
+/** Three framed pictures from the wall out along z, their lowest edge at 0: a tall one and two beside it. */
+export function picture(k: AccentKit, item: PictureStructure, w: number, h: number): Part[] {
+  const { block } = k;
+  const gap = Math.min(0.07, w * 0.1, h * 0.12);
+  const big = (w - gap) * 0.55;
+  const small = w - gap - big;
+  const upper = (h - gap) * 0.56;
+  const frames = [
+    [big / 2 - w / 2, 0, big, h],
+    [w / 2 - small / 2, h - upper, small, upper],
+    [w / 2 - small / 2, 0, small, h - gap - upper],
+  ] as const;
+  const tone = item.tone ?? "walnut";
+  const finish = tone === "white" || tone === "black" ? satin : wood;
+  return frames.flatMap(([x, y, fw, fh], i) => {
+    const [colour, up, tall] = ART[i]!;
+    const rail = Math.min(0.018, fw * 0.08, fh * 0.08);
+    const mount = Math.min(fw, fh) * 0.13;
+    const [iw, ih] = [fw - 2 * rail, fh - 2 * rail];
+    const [aw, ah] = [iw - 2 * mount, ih - 2 * mount];
+    return [
+      finish(block(rail, fh, 0.022, x - (fw - rail) / 2, y, 0.012, k.TONES[tone], 0.003)),
+      finish(block(rail, fh, 0.022, x + (fw - rail) / 2, y, 0.012, k.TONES[tone], 0.003)),
+      finish(block(iw, rail, 0.022, x, y, 0.012, k.TONES[tone], 0.003)),
+      finish(block(iw, rail, 0.022, x, y + fh - rail, 0.012, k.TONES[tone], 0.003)),
+      // The sheet lies a little back in its frame, which then shades it.
+      block(iw, ih, 0.004, x, y + rail, 0.013, SHEET, 0),
+      block(aw, ah * tall, 0.002, x, y + rail + mount + ah * up, 0.0158, colour, 0),
+    ];
+  });
 }

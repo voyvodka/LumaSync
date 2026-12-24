@@ -1004,6 +1004,20 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   unit where its top is full. The computer goes under the free end of the screen's desk, the
   sitter's right first. In a room without a screen they go where any new piece goes. Speakers come as a
   pair, so their card is pressed and not dragged.
+- **A picture is a structure that is hung and carried** (`kind: "picture"`, id `picture-<id>`): three
+  framed sheets as one, `bottomMeters` up its wall. As a window does, it stores a point and is read onto
+  the nearest wall, so a reshaped room keeps it on one, and every move ends on a wall: a drag on the
+  plan, the arrows, and a carry in 3D, where it turns to face the room as it passes a corner and ⇧ raises
+  it. A build that does not know the kind draws nothing there and keeps it stored. The library and
+  Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): from the screen or the
+  original along its wall, then the next walls, the left one first because the room is seen from the
+  other two. Doors, windows with their curtains, niches, other pictures, the screen, lights and pieces
+  that reach its height count as taken. The walls stand over it as they do over a window, and one
+  stored higher than they can is drawn lower, whole. It has its own spans in the merged meshes, apart
+  from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. On the plan
+  `WallItemObject` draws it, since it is dragged, over the piece that stands under it.
+- **A group drag moves what `moveGroup` moves** (`MOVED` in `useGroupSelection`). A house lamp or a picture
+  joins a group to be deleted with it, and stays put while the rest are dragged.
 - **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
   window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
   and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out

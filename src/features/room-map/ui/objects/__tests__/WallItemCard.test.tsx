@@ -1,10 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { RoomStructure } from "@/shared/contracts/roomMap";
-
+import type { WallItem } from "../../../model/wallItems";
 import type { CardTarget } from "../../dock/DockCard";
-import { renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { field, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -15,9 +14,9 @@ vi.mock("react-i18next", () => ({
 const window_ = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
 
 /** The card is a chunk of its own, so it comes a moment after it is asked for. */
-async function show(item: Extract<RoomStructure, { kind: "window" }> = window_) {
+async function show(item: WallItem = window_) {
   cleanup();
-  const view = renderCard({ kind: "window", item } as CardTarget, { config: { ...ROOM, structures: [item] } });
+  const view = renderCard({ kind: item.kind, item } as CardTarget, { config: { ...ROOM, structures: [item] } });
   await screen.findByTestId("dock-card");
   return view;
 }
@@ -52,5 +51,29 @@ describe("WallItemCard — a window", () => {
     await show();
     expect(screen.queryByTestId("dock-more")).toBeNull();
     expect(screen.queryByRole("button", { name: "roomMap:objectPanel.delete" })).toBeNull();
+  });
+});
+
+describe("WallItemCard — a picture", () => {
+  const picture = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+
+  it("offers its frames' colour, its size about its middle, a copy and the bin", async () => {
+    const { actions } = await show(picture);
+    fireEvent.click(screen.getByRole("button", { name: /inspector\.toneLabel/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "roomMap:furniture.tone.oak" }));
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(picture, { tone: "oak" });
+    type(field("roomMap:wallItem.pictureTall"), "0.4");
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(picture, { heightMeters: 0.4, bottomMeters: 1.3 });
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
+    expect(actions.onDuplicate).toHaveBeenCalledWith("picture-p");
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
+    expect(actions.onDelete).toHaveBeenCalledWith("picture-p");
+  });
+
+  it("changes nothing while it is locked", async () => {
+    const { actions } = await show({ ...picture, locked: true });
+    expect(field("roomMap:wallItem.pictureTall")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.unlock" }));
+    expect(actions.onToggleLock).toHaveBeenCalledWith("picture-p");
   });
 });

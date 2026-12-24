@@ -51,6 +51,9 @@ export function anchorWallItem(item: Pick<WallStructure, "x" | "y" | "width">, c
   return { edge: best.edge, alongX: best.alongX, at: best.at, centre, width, lo: best.lo, hi: best.hi, inward };
 }
 
+/** How what hangs on it is turned, as a piece's `rotation` in radians: along the wall its x, into the room its z. */
+export const wallFacing = ({ alongX, inward }: Pick<WallAnchor, "alongX" | "inward">): number => ((alongX ? 1 - inward : 2 + inward) * Math.PI) / 2;
+
 function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {
   let within = false;
   for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
@@ -62,7 +65,7 @@ function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {
 }
 
 const SHIFTED_KEYS = ["x", "y", "x1", "y1", "x2", "y2"] as const;
-const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.NICHE]);
+const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.NICHE, STRUCTURE_KINDS.PICTURE]);
 
 type Outline = Pick<RoomMapConfig, "footprint" | "dimensions">;
 

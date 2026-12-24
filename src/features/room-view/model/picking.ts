@@ -3,7 +3,7 @@
 // and the ray is tested against those.
 import type { ScenePoint } from "./roomSpace";
 
-export type PickKind = "light" | "furniture" | "tv" | "window";
+export type PickKind = "light" | "furniture" | "tv" | "window" | "picture";
 
 export interface Pickable {
   /** The room map's object id (`hue-3`, `furniture-sofa`, `tv`). */
@@ -17,7 +17,7 @@ export interface Pickable {
   angle: number;
   /** A strip: long and a centimetre thick. */
   line?: boolean;
-  /** Carried up and down as well, with ⇧: the TV and a Hue light. */
+  /** Carried up and down as well, with ⇧: the TV, a Hue light and a picture. */
   rises?: boolean;
   /** A one-sided light, which a facing turns. */
   aims?: boolean;

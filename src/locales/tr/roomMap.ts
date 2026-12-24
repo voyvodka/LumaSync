@@ -335,6 +335,9 @@ const roomMap: Catalogue<typeof enRoomMap> = {
   },
   wallItem: {
     window: "Pencere",
+    picture: "Tablo",
+    pictureTall: "Boy",
+    pictureHeightHint: "Tablonun ortasının yerden yüksekliği.",
     curtains: "Perde",
     curtain: {
       none: "Yok",

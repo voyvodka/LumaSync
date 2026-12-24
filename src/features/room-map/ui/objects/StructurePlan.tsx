@@ -82,8 +82,9 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
         />
       );
     }
-    // Drawn by `DecorLightObject`, which can be picked and carried.
+    // Drawn by `DecorLightObject` and `WallItemObject`, which can be picked and carried.
     case STRUCTURE_KINDS.LIGHT:
+    case STRUCTURE_KINDS.PICTURE:
       return null;
     default: {
       const anchor = anchorWallItem(s, config);

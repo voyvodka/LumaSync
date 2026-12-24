@@ -4,6 +4,8 @@ import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
+import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
+import { picturesUpTo } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
@@ -43,7 +45,7 @@ import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
 import { needsAccents } from "../model/accentNeed";
 import { pressStartsCarry } from "../model/carryIntent";
-import { lightPickHalf, pickObject } from "../model/picking";
+import { lightPickHalf, type PickKind, pickObject } from "../model/picking";
 import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
 import { pieceNudge } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../model/roomSpace";
@@ -79,6 +81,9 @@ const LEAN: typeof FULL = { bloom: false, shadows: false, lambert: true, sharpes
 // Decided once, by how long frames took while something moved, and kept while the app runs: judged
 // again on the lighter drawing, the two would swap back and forth.
 let lean = false;
+
+/** What a height stick stands beside. */
+const STICKS: ReadonlySet<PickKind> = new Set<PickKind>(["light", "tv", "picture"]);
 
 /** The models few rooms have, once a room has asked for them; null where they could not be fetched. */
 let accents: typeof Accents | null | undefined;
@@ -364,7 +369,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     /** Where a light or the screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
       if (objectId === null || carry || !room || !builtConfig) return null;
-      const item = room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv"));
+      const item = room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind));
       const stage = { width: host.clientWidth, height: host.clientHeight };
       return item ? standingSpot(item, camera, stage, builtConfig.dimensions.heightMeters, nudged?.id === objectId ? nudged : undefined) : null;
     };
@@ -514,7 +519,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     const focusOn = (objectId: string | null, previous: string | null) => {
       if (!room || objectId === previous) return;
-      const item = objectId ? room.pickables.find((p) => p.id === objectId && (p.kind === "light" || p.kind === "tv")) : undefined;
+      const item = objectId ? room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind)) : undefined;
       if (!item) {
         // A piece picked to be carried leaves the camera where it is, unless the dock hides it; only a
         // cleared pick goes back.
@@ -910,7 +915,24 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (result.snapY !== null && c.kind !== "tv") c.ghost.position.z += result.snapY - dragged.y;
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
+    // A picture stays on a wall, the nearest to where the pointer has it.
+    const hang = (c: NonNullable<typeof carry>) => {
+      const cfg = builtConfig;
+      const { x, z } = c.ghost.position;
+      const on = cfg && anchorWallItem({ x: x + cfg.dimensions.widthMeters / 2, y: z + cfg.dimensions.depthMeters / 2, width: c.foot.w }, cfg);
+      if (!cfg || !on) return;
+      const angle = wallFacing(on);
+      const off = on.at + (on.inward * c.foot.d) / 2;
+      c.ghost.position.x = (on.alongX ? on.centre : off) - cfg.dimensions.widthMeters / 2;
+      c.ghost.position.z = (on.alongX ? off : on.centre) - cfg.dimensions.depthMeters / 2;
+      c.ghost.rotation.y = -angle;
+      c.turn = ((angle - c.angle) * 180) / Math.PI;
+    };
     const placeCarry = (c: NonNullable<typeof carry>, free: boolean) => {
+      if (c.kind === "picture") {
+        hang(c);
+        return;
+      }
       c.snapped = snapCarry(c, free);
       showCarry(c);
     };
@@ -964,7 +986,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       // Measured from where the ghost stands, seat included, so a light lifted off a desk still stops at the ceiling.
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
-      const ceiling = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
       // A ceiling light's lit part is built at the ceiling, whatever its height says.
       const y = Math.min(Math.max(onUpright.y - c.grip, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
       c.rise = y - base;

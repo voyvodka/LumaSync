@@ -7,6 +7,9 @@
     touch-action: none;
   }
 
+  /* Over the piece that stands under it, with the house's lamps; under strips and lights (20). */
+  .picture { z-index: 14; }
+
   .mark {
     position: absolute;
     border-radius: 3px;
@@ -14,6 +17,10 @@
     outline-offset: 2px;
     pointer-events: none;
     transition: outline-color var(--lm-dur-quick);
+  }
+  .picture .mark {
+    border-radius: 1px;
+    box-shadow: 0 0 0 1px var(--lm-ink-dim);
   }
   .item:hover .mark,
   .item[data-selected] .mark { outline-color: var(--lm-amber); }

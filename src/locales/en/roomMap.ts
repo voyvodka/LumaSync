@@ -332,6 +332,9 @@ export default {
   },
   wallItem: {
     window: "Window",
+    picture: "Picture",
+    pictureTall: "Frame height",
+    pictureHeightHint: "The middle of the picture above the floor.",
     curtains: "Curtains",
     curtain: {
       none: "None",

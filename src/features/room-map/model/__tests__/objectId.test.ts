@@ -30,6 +30,7 @@ describe("parseObjectId", () => {
     expect(parseObjectId(hueChannelObjectId(3))).toEqual({ kind: "hue", channelIndex: 3 });
     expect(parseObjectId(imageLayerObjectId("i1"))).toEqual({ kind: "image", layerId: "i1" });
     expect(parseObjectId(decorLightObjectId("living"))).toEqual({ kind: "decor", structureId: "living" });
+    expect(parseObjectId("picture-p1")).toEqual({ kind: "picture", structureId: "p1" });
     expect(parseObjectId(windowObjectId("window-left"))).toEqual({ kind: "window", structureId: "window-left" });
     expect(parseObjectId(TV_ANCHOR_OBJECT_ID)).toEqual({ kind: "tv" });
   });

@@ -15,6 +15,8 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
       return config.tvAnchor && !ROOM_OBJECT_KINDS.tv.isLocked(config) ? "rise" : null;
     case "hue":
       return config.hueChannels.some((ch) => ch.channelIndex === ref.channelIndex) && !ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx) ? "rise" : null;
+    case "picture":
+      return ROOM_OBJECT_KINDS.picture.exists(config, ref) && !ROOM_OBJECT_KINDS.picture.isLocked(config, ref) ? "rise" : null;
     default:
       return null;
   }

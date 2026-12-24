@@ -14,11 +14,11 @@ import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
-import { wallItemNames } from "../../model/wallItems";
+import { type NewPicture, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
-import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHueCards } from "./DockCard";
+import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
@@ -47,6 +47,7 @@ export interface DockAdd {
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
   onAddPieces: (pieces: readonly NewPiece[]) => void;
+  onAddPicture: (picture: NewPicture) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
@@ -103,6 +104,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
     // Named by what it is, unless the user named it.
     case "window":
+    case "picture":
       return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":
       return say(t("roomMap:inspector.typeHueZone"), target.zone.name);
@@ -110,7 +112,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
 }
 
 /** What hangs or is hung at a height of its own, raised and lowered where it is. */
-const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv"]);
+const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv", "picture"]);
 
 /**
  * The editor's one panel, floating over the room's foot at a height that never changes: a rail
@@ -126,11 +128,13 @@ export function RoomDock(props: RoomDockProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const objectsRef = useRef<HTMLButtonElement | null>(null);
   const roomRef = useRef<HTMLButtonElement | null>(null);
+  const hasStructures = (config.structures?.length ?? 0) > 0;
   const hasHue = config.hueChannels.length > 0 || zones.length > 0;
   useEffect(() => {
     // A pick asks again, and says so if it fails.
     if (hasHue) fetchHueCards().catch(() => {});
-  }, [hasHue]);
+    if (hasStructures) fetchHouseCards().catch(() => {});
+  }, [hasHue, hasStructures]);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
@@ -444,6 +448,7 @@ export function RoomDock(props: RoomDockProps) {
             screen={add.screen}
             config={config}
             onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
+            onAddPicture={(picture, event) => fromDock(event, () => add.onAddPicture(picture))}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}

@@ -6,10 +6,12 @@ import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } fr
 import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
-import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
+import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
-import { findWallItem } from "./wallItems";
+import { editStructure } from "./storedStructures";
+import { findWallItem, movePicture, updateWallItem } from "./wallItems";
+import { freeWallSpot } from "./wallSpace";
 
 type Patch = Partial<RoomMapConfig>;
 
@@ -264,6 +266,41 @@ export const ROOM_OBJECT_KINDS = {
     inspect: (config, ref) => {
       const item = findWallItem(config, ref.structureId, "window");
       return item ? { kind: "window", item } : null;
+    },
+  },
+  picture: {
+    exists: (config, ref) => findWallItem(config, ref.structureId, "picture") !== null,
+    isLocked: (config, ref) => !!findWallItem(config, ref.structureId, "picture")?.locked,
+    toggleLock: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item && updateWallItem(config, item, { locked: !item.locked });
+    },
+    remove: (config, ref) => editStructure(config, ref.structureId, "picture", () => null) ?? {},
+    // On the free stretch of wall nearest it; a step down and right of it is off its wall.
+    duplicate: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      if (!item) return null;
+      const id = crypto.randomUUID();
+      const spot = freeWallSpot(config, item, item) ?? { x: item.x, y: item.y };
+      return { patch: { structures: [...(config.structures ?? []), { ...item, ...spot, id }] }, objectId: pictureObjectId(id) };
+    },
+    moveTo: (config, ref, x, y) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item && movePicture(config, item, x, y);
+    },
+    nudge: (cfg, ref, direction) => {
+      const item = findWallItem(cfg, ref.structureId, "picture");
+      const { dx, dy } = worldStep(direction);
+      return (item && movePicture(cfg, item, item.x + dx, item.y + dy)) ?? {};
+    },
+    rotateBy: null,
+    rename: (config, ref, label) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return (item && updateWallItem(config, item, { label })) ?? {};
+    },
+    inspect: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item ? { kind: "picture", item } : null;
     },
   },
   image: {

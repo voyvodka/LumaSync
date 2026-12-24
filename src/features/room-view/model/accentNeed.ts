@@ -6,6 +6,6 @@ export function needsAccents(config: RoomMapConfig): boolean {
   return (
     config.tvAnchor?.screenStyle !== undefined ||
     config.furniture.some((f) => resolveFurnitureType(f.type) === "other" && resolveFurnitureVariant(f) !== undefined) ||
-    resolveRoomStructures(config).some((s) => s.kind === STRUCTURE_KINDS.WINDOW && s.curtains !== undefined)
+    resolveRoomStructures(config).some((s) => s.kind === STRUCTURE_KINDS.PICTURE || (s.kind === STRUCTURE_KINDS.WINDOW && s.curtains !== undefined))
   );
 }

@@ -7,14 +7,16 @@ import type { WallItem } from "../../../model/wallItems";
 import { WallItemObject } from "../WallItemObject";
 
 const renderItem = (over: Partial<WallItem>, { zoom = 1, panMode = false } = {}) => {
-  const onSelect = vi.fn<(objectId: string) => void>();
-  const item: WallItem = { id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, ...over };
+  const onSelect = vi.fn<(objectId: string, additive: boolean) => void>();
+  const onMove = vi.fn<(objectId: string, x: number, y: number) => void>();
+  const item: WallItem = { id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, ...over } as WallItem;
   const { container } = render(
-    <WallItemObject item={item} config={{ dimensions: DEFAULT_ROOM_DIMENSIONS }} name="Window" pxPerMeter={100} zoom={zoom} selected={false} panMode={panMode} onSelect={onSelect} />,
+    <WallItemObject item={item} config={{ dimensions: DEFAULT_ROOM_DIMENSIONS }} name="Window" pxPerMeter={100} zoom={zoom} selected={false} panMode={panMode} onSelect={onSelect} onMove={onMove} />,
   );
-  const element = container.querySelector<HTMLElement>("[data-object-id='window-w']")!;
+  const element = container.querySelector<HTMLElement>("[data-object-id]")!;
+  element.setPointerCapture = () => {};
   const { left, top, width, height } = element.style;
-  return { element, onSelect, box: [left, top, width, height].map(Number.parseFloat) as [number, number, number, number] };
+  return { element, onSelect, onMove, box: [left, top, width, height].map(Number.parseFloat) as [number, number, number, number] };
 };
 
 describe("WallItemObject", () => {
@@ -40,9 +42,27 @@ describe("WallItemObject", () => {
   it("is picked on a press, and not while the plan is being panned", () => {
     const { element, onSelect } = renderItem({});
     fireEvent.pointerDown(element);
-    expect(onSelect).toHaveBeenCalledWith("window-w");
+    expect(onSelect).toHaveBeenCalledWith("window-w", false);
     const panned = renderItem({}, { panMode: true });
     fireEvent.pointerDown(panned.element);
     expect(panned.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("slides a picture along the walls and hangs it where it is let go; a window and a locked one stay", () => {
+    const picture = { kind: "picture", bottomMeters: 1.2, heightMeters: 0.6, width: 0.8 } as Partial<WallItem>;
+    const drag = (over: Partial<WallItem>) => {
+      const { element, onMove } = renderItem(over);
+      fireEvent.pointerDown(element, { clientX: 10, clientY: 200, pointerId: 1 });
+      fireEvent.pointerMove(element, { clientX: 210, clientY: 30, pointerId: 1 });
+      const { top, left } = element.style;
+      fireEvent.pointerUp(element, { clientX: 210, clientY: 30, pointerId: 1 });
+      return { onMove, top, left };
+    };
+    const moved = drag(picture);
+    // On the TV wall while still in the hand: its middle 2 m along it.
+    expect([moved.left, moved.top]).toEqual(["160px", "6px"]);
+    expect(moved.onMove).toHaveBeenCalledWith("picture-w", 2, expect.closeTo(0.3));
+    expect(drag({ ...picture, locked: true }).onMove).not.toHaveBeenCalled();
+    expect(drag({}).onMove).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import {
   CURTAIN_STYLES,
   CURTAIN_TONES,
   DECOR_LIGHT_FIXTURES,
+  PICTURE_TONES,
   type DecorLightFixture,
   type RoomMapConfig,
   type RoomStructure,
@@ -15,7 +16,12 @@ import {
 } from "./roomMap";
 
 export function isWallStructure(structure: RoomStructure): structure is WallStructure {
-  return structure.kind === STRUCTURE_KINDS.WINDOW || structure.kind === STRUCTURE_KINDS.DOOR || structure.kind === STRUCTURE_KINDS.NICHE;
+  return (
+    structure.kind === STRUCTURE_KINDS.WINDOW ||
+    structure.kind === STRUCTURE_KINDS.DOOR ||
+    structure.kind === STRUCTURE_KINDS.NICHE ||
+    structure.kind === STRUCTURE_KINDS.PICTURE
+  );
 }
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -82,6 +88,18 @@ function resolveStructure(entry: Record<string, unknown>): RoomStructure | null 
     case STRUCTURE_KINDS.NICHE:
       if (!finite(e.x) || !finite(e.y) || !positive(e.width) || !atLeastZero(e.bottomMeters) || !positive(e.heightMeters) || !positive(e.depth)) return null;
       return { ...base, kind: STRUCTURE_KINDS.NICHE, x: e.x, y: e.y, width: e.width, bottomMeters: e.bottomMeters, heightMeters: e.heightMeters, depth: e.depth };
+    case STRUCTURE_KINDS.PICTURE:
+      if (!finite(e.x) || !finite(e.y) || !positive(e.width) || !atLeastZero(e.bottomMeters) || !positive(e.heightMeters)) return null;
+      return {
+        ...base,
+        kind: STRUCTURE_KINDS.PICTURE,
+        x: e.x,
+        y: e.y,
+        width: e.width,
+        bottomMeters: e.bottomMeters,
+        heightMeters: e.heightMeters,
+        ...oneOf("tone", e.tone, PICTURE_TONES),
+      };
     case STRUCTURE_KINDS.LIGHT:
       if (!finite(e.x) || !finite(e.y) || !Object.values(DECOR_LIGHT_FIXTURES).includes(e.fixture as DecorLightFixture)) return null;
       return {
