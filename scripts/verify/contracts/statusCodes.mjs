@@ -250,9 +250,10 @@ check(
 // ---------------------------------------------------------------------------
 // Ambilight capture reasons — derived Rust → capture.ts parity
 // ---------------------------------------------------------------------------
-// `lighting_mode.rs` is a module root; the worker under `lighting_mode/` emits reasons too.
+// Both are module roots; the files under them emit reasons too.
 const RUST_CAPTURE_FILES = [
   resolve(ROOT, "src-tauri/src/commands/ambilight_capture.rs"),
+  ...walkRustSourceFiles(resolve(ROOT, "src-tauri/src/commands/ambilight_capture")),
   resolve(ROOT, "src-tauri/src/commands/lighting_mode.rs"),
   ...walkRustSourceFiles(resolve(ROOT, "src-tauri/src/commands/lighting_mode")),
 ];

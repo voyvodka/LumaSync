@@ -53,7 +53,7 @@ impl ScreenCaptureAccess {
 mod imp {
     use super::ScreenCaptureAccess;
 
-    // Declared inline like `main_display_id_ffi` in `ambilight_capture.rs`:
+    // Declared inline like `main_display_id_ffi` in `open_macos.rs`:
     // ScreenCaptureKit already links CoreGraphics, and both symbols are 10.15+.
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;

@@ -45,7 +45,7 @@ updates:
           - patch
     # No package-specific ignores — `windows-capture` was successfully
     # bumped to 2.0.0 in v1.5 after the FrameBuffer::nopadding
-    # API was ported in `ambilight_capture.rs`. Future majors are reviewed
+    # API was ported in `reduce_windows.rs`. Future majors are reviewed
     # individually through Dependabot's default ungrouped-major flow.
 
   # ── Frontend (Tauri webview) ────────────────────────────────────

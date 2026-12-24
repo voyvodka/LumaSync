@@ -565,7 +565,7 @@ proof of parity.
 
 `borders=` is `top,right,bottom,left` as fractions, from the same
 `detect_black_borders` the live worker runs, at the same threshold —
-`BLACK_BORDER_THRESHOLD` lives beside the detector in `ambilight_capture.rs` precisely
+`BLACK_BORDER_THRESHOLD` lives beside the detector in `ambilight_capture/borders.rs` precisely
 so the probe and the worker cannot drift apart and produce incomparable answers. `avg=`
 is the mean RGB over every sampled pixel; on a headless runner it is usually the
 desktop background, and a flat `0,0,0` with no borders detected means the compositor
