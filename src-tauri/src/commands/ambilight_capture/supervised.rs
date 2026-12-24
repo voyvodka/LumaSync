@@ -1745,9 +1745,10 @@ mod tests {
             .expect("and another one follows it");
         assert_eq!(bench.platform.running(), 0, "the first was let go of");
         opens.go_on.send(()).expect("the open waits");
+        // The first one's picture stands until the second opens, so it alone proves nothing.
+        wait_until("the second did not open", || bench.platform.running() == 1);
         wait_until("no picture", || level(&mut source) == Ok(200));
         assert_eq!(bench.platform.asked().last(), Some(&(tv(2), INTERVAL)));
-        assert_eq!(bench.platform.running(), 1);
     }
 
     /// The display went: the picture holds, nothing is opened and nobody is told, since the display
