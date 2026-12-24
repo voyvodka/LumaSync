@@ -24,7 +24,7 @@ import {
   type TvAnchorPlacement,
 } from "../src/shared/contracts/roomMap";
 
-export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio"] as const;
+export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio", "dressed"] as const;
 
 export type RoomMapPresetId = (typeof ROOM_MAP_PRESET_IDS)[number];
 
@@ -273,6 +273,26 @@ function studio(): RoomMapConfig {
   };
 }
 
+/** What few rooms have, all in one: curtains, a picture, a computer, speakers and a framed TV. */
+function dressed(): RoomMapConfig {
+  const base = tvAnchored();
+  const extra = { type: "other" as const, rotation: 180 };
+  return {
+    ...base,
+    tvAnchor: { ...TV_ANCHOR_MOUNTED, screenStyle: "frame" },
+    structures: [
+      { id: "window-left", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains: "open", curtainTone: "sage" },
+      { id: "window-right", kind: "window", x: DIMENSIONS.widthMeters, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains: "closed" },
+      { id: "picture-1", kind: "picture", x: 0, y: 0.6, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6, tone: "oak" },
+    ],
+    furniture: [
+      ...FURNITURE,
+      { ...extra, id: "computer-1", variant: "computer", x: 0.1, y: 0.05, width: 0.22, height: 0.45, tone: "white" },
+      { ...extra, id: "speaker-1", variant: "speaker", x: DIMENSIONS.widthMeters - 0.3, y: 0.05, width: 0.17, height: 0.2 },
+    ],
+  };
+}
+
 export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
   none: {
     id: "none",
@@ -309,5 +329,11 @@ export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
     label: "Open-plan studio",
     summary: "The tv-anchored room widened with a kitchen run, fridge, island, stools, a beanbag and a dresser.",
     build: studio,
+  },
+  dressed: {
+    id: "dressed",
+    label: "Curtains, picture, computer",
+    summary: "The tv-anchored room with curtained windows, a picture, a computer, a speaker and a framed TV: the 3D room's lazy models.",
+    build: dressed,
   },
 };
