@@ -188,6 +188,17 @@ mod tests {
         }
     }
 
+    impl HdrWatch {
+        /// The next look finds that HDR was switched on since the open.
+        pub(in super::super) fn just_switched() -> Self {
+            let desk = Desk::with(SDR);
+            let mut watch = desk.watch();
+            desk.switch(hdr(2.5));
+            assert_eq!(after_a_change(&mut watch), Some(Change::Mode));
+            watch
+        }
+    }
+
     /// A display the test switches, and how often it was asked about.
     struct Desk {
         display: Mutex<Display>,

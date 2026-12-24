@@ -150,6 +150,11 @@ impl Settled {
         self.lock().wide_refused = true;
     }
 
+    /// HDR was switched since, so what was found out about it may be over.
+    pub(super) fn allow_wide(&self) {
+        self.lock().wide_refused = false;
+    }
+
     #[cfg(test)]
     pub(super) fn refuses_wide(&self) -> bool {
         self.lock().wide_refused
@@ -578,6 +583,9 @@ mod tests {
         assert!(settled.refuses_wide());
         assert_eq!(healthy.run_after(&settled), (Ok(ALL), vec![ALL]));
         settled.forget();
+        assert_eq!(healthy.run_after(&settled), (Ok(WIDE), vec![WIDE]));
+        settled.refuse_wide();
+        settled.allow_wide();
         assert_eq!(healthy.run_after(&settled), (Ok(WIDE), vec![WIDE]));
     }
 

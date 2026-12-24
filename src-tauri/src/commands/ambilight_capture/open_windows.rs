@@ -2,7 +2,6 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows_capture::capture::{
@@ -207,7 +206,6 @@ fn start_session(
         hdr,
         reducer,
         is_wide: settings.wide,
-        opened: Instant::now(),
     })
 }
 
@@ -345,24 +343,13 @@ struct WindowsCaptureSession {
     hdr: HdrWatch,
     reducer: ReducerHandle,
     is_wide: bool,
-    opened: Instant,
 }
-
-/// How long a start waits for its first frame. One in floating point that brought none by then is not
-/// asked for again: a display in HDR would stay dark where 8 bits still light it.
-const SILENT_AFTER: Duration = Duration::from_secs(1);
 
 /// The graphics device of a capture, which it hands to its handler alone.
 type CaptureDevice = Arc<OnceLock<ID3D11Device>>;
 
 impl Drop for WindowsCaptureSession {
     fn drop(&mut self) {
-        if self.is_wide && !self.reducer.showed_wide() && self.opened.elapsed() >= SILENT_AFTER {
-            log::warn!(
-                "[ambilight-capture/windows] no picture came in floating point; captures are in 8 bits from here on"
-            );
-            SETTLED.refuse_wide();
-        }
         // stop() joins the WGC thread; detach so this Drop stays
         // non-blocking. See docs/architecture/capture-and-pipeline.md.
         if let Some(capture_control) = self.capture_control.take() {
@@ -398,7 +385,10 @@ impl CaptureSession for WindowsCaptureSession {
 
     fn is_outdated(&mut self) -> bool {
         match self.hdr.look() {
-            Some(Change::Mode) => true,
+            Some(Change::Mode) => {
+                SETTLED.allow_wide();
+                true
+            }
             Some(Change::White(white)) => {
                 if self.is_wide {
                     self.reducer.set_white(white);
@@ -406,6 +396,17 @@ impl CaptureSession for WindowsCaptureSession {
                 false
             }
             None => false,
+        }
+    }
+
+    /// One in floating point is not asked for again: a display in HDR would stay dark where 8 bits
+    /// still light it.
+    fn gave_nothing(&mut self) {
+        if self.is_wide && !self.reducer.showed_wide() {
+            log::warn!(
+                "[ambilight-capture/windows] no picture came in floating point; captures are in 8 bits from here on"
+            );
+            SETTLED.refuse_wide();
         }
     }
 
@@ -469,6 +470,8 @@ impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::super::{CapturedFrame, LatestFrame};
     use super::*;
 
@@ -598,28 +601,45 @@ mod tests {
         assert_eq!(error.reason(), "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
     }
 
-    /// An HDR display that lights nothing in floating point is captured in 8 bits the next time.
+    /// A session with no capture behind it, that has shown nothing yet.
+    fn silent(is_wide: bool, hdr: HdrWatch) -> WindowsCaptureSession {
+        let frames = LatestFrame::new().begin_session();
+        let reducer = FrameReducer::new(frames, Duration::from_millis(33), Some(2.5), &SETTLED);
+        WindowsCaptureSession {
+            capture_control: None,
+            monitor: Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)),
+            device: Arc::default(),
+            hdr,
+            reducer: reducer.handle(),
+            is_wide,
+        }
+    }
+
+    /// An HDR display that lights nothing in floating point is captured in 8 bits the next time. One
+    /// closed for another reason, however long it was silent, proves nothing.
     #[test]
-    fn a_silent_capture_in_floating_point_is_the_last_of_its_kind() {
-        let slot = LatestFrame::new();
-        let closed = |is_wide, ago| {
+    fn a_capture_in_floating_point_that_ends_for_its_silence_is_the_last_of_its_kind() {
+        let refused = |is_wide, for_its_silence| {
             SETTLED.forget();
-            let gap = Duration::from_millis(33);
-            let reducer = FrameReducer::new(slot.begin_session(), gap, Some(2.5), &SETTLED);
-            drop(WindowsCaptureSession {
-                capture_control: None,
-                monitor: Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)),
-                device: Arc::default(),
-                hdr: HdrWatch::of(1),
-                reducer: reducer.handle(),
-                is_wide,
-                opened: Instant::now().checked_sub(ago).expect("a moment ago"),
-            });
+            let mut session = silent(is_wide, HdrWatch::of(1));
+            if for_its_silence {
+                session.gave_nothing();
+            }
+            drop(session);
             SETTLED.refuses_wide()
         };
-        assert!(closed(true, SILENT_AFTER));
-        assert!(!closed(true, Duration::ZERO), "an Off right after it");
-        assert!(!closed(false, SILENT_AFTER));
+        assert!(refused(true, true));
+        assert!(!refused(true, false), "a new display list, or an Off");
+        assert!(!refused(false, true));
+        SETTLED.forget();
+    }
+
+    #[test]
+    fn hdr_switched_on_asks_for_floating_point_again() {
+        SETTLED.forget();
+        SETTLED.refuse_wide();
+        assert!(silent(false, HdrWatch::just_switched()).is_outdated());
+        assert!(!SETTLED.refuses_wide());
         SETTLED.forget();
     }
 

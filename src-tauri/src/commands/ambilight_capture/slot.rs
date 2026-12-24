@@ -194,6 +194,11 @@ impl LatestFrame {
     pub fn failure(&self) -> Option<AmbilightCaptureError> {
         self.lock().failure.clone()
     }
+
+    /// The newest session gave a failure of its own. `failure` can be that of the one before it.
+    pub(super) fn newest_session_failed(&self) -> bool {
+        self.lock().state == SessionState::Failed
+    }
 }
 
 #[cfg(test)]

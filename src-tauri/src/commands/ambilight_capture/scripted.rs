@@ -34,6 +34,8 @@ struct Script {
     can_ask: bool,
     /// What the open capture answers when it is asked whether it is over.
     ended: Option<&'static str>,
+    /// Captures told that they are closed for want of a picture.
+    gave_nothing: usize,
     /// The open capture no longer fits its display. The next one does.
     outdated: bool,
     display_size: Option<(u32, u32)>,
@@ -167,6 +169,10 @@ impl ScriptedCapture {
         self.lock().ended = reason;
     }
 
+    pub(crate) fn gave_nothing(&self) -> usize {
+        self.lock().gave_nothing
+    }
+
     pub(crate) fn outdate(&self) {
         self.lock().outdated = true;
     }
@@ -230,6 +236,10 @@ impl CaptureSession for ScriptedSession {
 
     fn is_outdated(&mut self) -> bool {
         self.script().outdated
+    }
+
+    fn gave_nothing(&mut self) {
+        self.script().gave_nothing += 1;
     }
 
     fn display_size(&self) -> Option<(u32, u32)> {

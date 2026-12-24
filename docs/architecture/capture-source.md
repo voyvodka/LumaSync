@@ -255,9 +255,11 @@ desktop without it". Any other is opened in
   captured it. It is asked for once, with the best settings, ahead of the order below
   (`start_in_order`). The graphics card is tried before Windows makes anything for the capture
   (`FrameReducer::prepare`), so a card that cannot make such a picture small costs no leaked frame pool.
-  A card that fails later ends the capture, which comes back by itself in 8 bits; one that brings no
-  picture within a second is the last of its kind too. It is remembered like the refused settings, until
-  the app ends or the user comes back. A display whose white is not told counts as one without HDR.
+  A card that fails later ends the capture, which comes back by itself in 8 bits; one that is closed
+  because it brought no picture in its time is the last of its kind too (`gave_nothing`), and only that:
+  a silent one closed for another display, a lost device or an Off proves nothing, as the monitor may still
+  be waking. It is remembered like the refused settings, until the app ends, the user comes back or HDR is
+  switched. A press does not lift it: the user pressing a dark mode again would get the same darkness. A display whose white is not told counts as one without HDR.
 
 No display in HDR has been captured yet: the parts are tested with made-up frames on Windows' software
 device and one real card. What rests on Microsoft's pages and on OBS alone: that a capture in floating

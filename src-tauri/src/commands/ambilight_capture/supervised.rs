@@ -180,6 +180,10 @@ pub trait CaptureSession: Send {
         false
     }
 
+    /// It is closed next because it brought no picture in the time it had, and for no other reason: a
+    /// monitor that was still waking, another display or an Off says nothing about the capture.
+    fn gave_nothing(&mut self) {}
+
     /// The size of the display it shows, where a change of it can leave the capture without its next
     /// frame.
     fn display_size(&self) -> Option<(u32, u32)> {
@@ -609,7 +613,18 @@ impl Shared {
                 );
             }
         } else if now.saturating_duration_since(session.began) >= FIRST_FRAME {
+            self.tell_of_its_silence();
             self.lost(care, AmbilightCaptureError::FrameUnavailable);
+        }
+    }
+
+    /// The open capture is given up for want of a first picture, unless it said itself what is wrong.
+    fn tell_of_its_silence(&self) {
+        if self.frames.newest_session_failed() {
+            return;
+        }
+        if let Some(OpenedCapture::Pushed(session)) = self.capture().as_mut() {
+            session.gave_nothing();
         }
     }
 
@@ -931,7 +946,12 @@ impl Shared {
         let Some(session) = care.session.as_mut() else {
             return;
         };
-        if self.started_by != StartedBy::Press && !self.has_shown(session) {
+        if !self.has_shown(session) {
+            if self.started_by == StartedBy::Press {
+                // The one look of a start that waited for its first frame in vain, and fails now.
+                self.tell_of_its_silence();
+                return;
+            }
             // A start nobody pressed does not fail for being slow. The worker warms up on black.
             let since = session.began;
             self.begin_outage(&mut care, since, None);
@@ -1414,6 +1434,61 @@ mod tests {
         bench.later(&source, secs(1.0));
         wait_until("no further try", || level(&mut source) == Ok(200));
         assert_eq!(bench.opens(), 3);
+    }
+
+    /// What a capture is refused for later on rests on it.
+    #[test]
+    fn a_silent_capture_is_told_so_only_where_its_silence_ends_it() {
+        // Silent for two seconds, and then closed for another reason.
+        let endings: [fn(&Bench, SupervisedSource); 3] = [
+            |bench, source| {
+                bench.target.set(tv(2));
+                bench.watch.changed();
+                bench.answered(&source, 2, "another display");
+            },
+            |bench, source| {
+                bench.platform.newest_session().fail(code(LOST));
+                bench.later(&source, secs(1.0));
+                assert_eq!(bench.platform.running(), 0);
+                assert_eq!(source.shared.failure(), Some(code(LOST)));
+            },
+            |_, source| drop(source),
+        ];
+        for ending in endings {
+            let bench = Bench::new();
+            bench.platform.stay_silent(true);
+            let mut source = bench.start(StartedBy::Unattended).expect("the mode is on");
+            bench.time.advance(secs(2.0));
+            source.tick();
+            ending(&bench, source);
+            assert_eq!(bench.platform.gave_nothing(), 0);
+        }
+
+        let bench = Bench::new();
+        bench.platform.stay_silent(true);
+        let mut source = bench.start(StartedBy::Unattended).expect("the mode is on");
+        source.tick();
+        bench.later(&source, FIRST_FRAME);
+        wait_until("the silent one was kept", || bench.platform.running() == 0);
+        assert_eq!(bench.platform.gave_nothing(), 1);
+
+        // The failure of the one before it still stands, and is not its own.
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.stay_silent(true);
+        dies(&bench, &mut source, LOST);
+        bench.later(&source, secs(0.5));
+        bench.answered(&source, 2, "the ladder");
+        bench.later(&source, FIRST_FRAME);
+        wait_until("the silent one was kept", || bench.platform.running() == 0);
+        assert_eq!(bench.platform.gave_nothing(), 1);
+
+        // A press waits for its first frame itself, and gives up after one last look.
+        let bench = Bench::new();
+        bench.platform.stay_silent(true);
+        let mut source = bench.start(StartedBy::Press).expect("it opens");
+        source.tick();
+        assert_eq!(bench.platform.gave_nothing(), 1);
     }
 
     #[test]
