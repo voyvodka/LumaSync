@@ -13,9 +13,15 @@ describe("createFrameWatch", () => {
     expect(run(times(400, 16.7))).toBe(false);
   });
 
-  it("is not moved by one long build, a busy moment or a window put away", () => {
+  // Longer than half a second was read as the window being away, so the slowest computers never got the lighter room.
+  it("calls a room drawn at one or two frames a second slow", () => {
+    expect(run(times(40, 700))).toBe(true);
+    expect(run(times(40, 1500))).toBe(true);
+  });
+
+  it("is not moved by one long build, a busy moment or a gap", () => {
     expect(run([...times(30, 16.7), 220, ...times(10, 90), ...times(30, 16.7)])).toBe(false);
-    expect(run(times(60, 1000))).toBe(false);
+    expect(run([...times(30, 16.7), 60_000, ...times(30, 16.7)])).toBe(false);
   });
 
   it("adds up short movements, leaving out the first frames of each", () => {
