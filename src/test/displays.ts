@@ -21,5 +21,6 @@ export function displaySnapshot(displays: DisplayInfo[], savedId: DisplayId | nu
       width: chosen?.width ?? null,
       height: chosen?.height ?? null,
     },
+    saveFailed: false,
   };
 }

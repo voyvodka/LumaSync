@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import { displaySnapshot } from "@/test/displays";
 
 const getDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplaySnapshot>>());
@@ -24,6 +25,7 @@ const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", builtIn: false, wid
 describe("ledSetupSource", () => {
   afterEach(() => {
     __resetLedSetupSourceForTests();
+    __resetShellStateWriteHealthForTests();
     vi.clearAllMocks();
   });
 
@@ -87,6 +89,22 @@ describe("ledSetupSource", () => {
     expect(peekLedSetupSource()?.displays).toHaveLength(2);
     noteDisplays(displaySnapshot([DISPLAY], "d2", 5));
     expect(peekLedSetupSource()?.capture).toMatchObject({ state: "earlierMissing", displayId: "d1" });
+  });
+
+  // Rust writes a moved display's new id, so the window's own write queue never hears that it failed.
+  it("reports a new id that could not be saved, answered or announced, but not from an outdated snapshot", async () => {
+    loadMock.mockResolvedValue({});
+    getDisplaysMock.mockResolvedValue({ ...displaySnapshot([DISPLAY], "d1", 2), saveFailed: true });
+    await readLedSetupSource();
+    expect(isShellStateWriteFailing()).toBe(true);
+
+    __resetShellStateWriteHealthForTests();
+    noteDisplays(displaySnapshot([DISPLAY], "d1", 3));
+    noteDisplays({ ...displaySnapshot([DISPLAY], "d1", 2), saveFailed: true });
+    expect(isShellStateWriteFailing()).toBe(false);
+
+    noteDisplays({ ...displaySnapshot([DISPLAY], "d1", 4), saveFailed: true });
+    expect(isShellStateWriteFailing()).toBe(true);
   });
 
   it("keeps the last good answer when a later read fails", async () => {

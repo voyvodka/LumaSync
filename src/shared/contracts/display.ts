@@ -104,6 +104,8 @@ export interface DisplaySnapshot {
   revision: number;
   displays: DisplayInfo[];
   capture: CaptureDisplayStatus;
+  /** The chosen display has a new id that could not be saved. The next look tries again. */
+  saveFailed: boolean;
 }
 
 /** `choose_capture_display`'s `status.code`. A failed write rejects with `SHELL_STATE_WRITE_FAILED`. */

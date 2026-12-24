@@ -12,9 +12,9 @@ pub(super) fn current(saved: &str, displays: &[DisplayInfoPayload]) -> Option<St
 /// Whether this system's capture finds a display by the name in its id, wherever it is
 /// (`select_named_monitor`). macOS names a display after its model, so by name a missing one's twin
 /// would take its place for good.
-const BY_NAME: bool = !cfg!(target_os = "macos");
+pub(super) const BY_NAME: bool = !cfg!(target_os = "macos");
 
-fn find(saved: &str, displays: &[DisplayInfoPayload], by_name: bool) -> Option<String> {
+pub(super) fn find(saved: &str, displays: &[DisplayInfoPayload], by_name: bool) -> Option<String> {
     if saved.trim().is_empty() || displays.iter().any(|display| display.id == saved) {
         return None;
     }

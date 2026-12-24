@@ -90,6 +90,8 @@ pub struct DisplaySnapshot {
     pub revision: u64,
     pub displays: Vec<DisplayInfoPayload>,
     pub capture: CaptureDisplayStatus,
+    /// The chosen display has a new id that could not be saved. The next look tries again.
+    pub save_failed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -139,20 +141,21 @@ impl DisplayState {
     fn note(
         &self,
         displays: Vec<DisplayInfoPayload>,
+        save_failed: bool,
         saved: impl FnOnce() -> Option<String>,
     ) -> (DisplaySnapshot, bool) {
         let mut last = self.lock();
-        let capture = capture_status(&displays, saved().as_deref());
-        if let Some(same) = last
-            .as_ref()
-            .filter(|last| last.displays == displays && last.capture == capture)
-        {
+        let capture = capture_status(&displays, saved().as_deref(), moved_id::BY_NAME);
+        if let Some(same) = last.as_ref().filter(|last| {
+            last.displays == displays && last.capture == capture && last.save_failed == save_failed
+        }) {
             return (same.clone(), false);
         }
         let next = DisplaySnapshot {
             revision: last.as_ref().map_or(0, |last| last.revision) + 1,
             displays,
             capture,
+            save_failed,
         };
         *last = Some(next.clone());
         (next, true)
@@ -172,9 +175,17 @@ pub(crate) fn resolve_display(
         .cloned()
 }
 
-fn capture_status(displays: &[DisplayInfoPayload], saved: Option<&str>) -> CaptureDisplayStatus {
+/// `by_name`: whether the capture finds a display by its name (`moved_id::BY_NAME`). Elsewhere an id
+/// that could not be saved anew matches nothing, and the main display is what is captured.
+fn capture_status(
+    displays: &[DisplayInfoPayload],
+    saved: Option<&str>,
+    by_name: bool,
+) -> CaptureDisplayStatus {
     let saved = saved.filter(|id| !id.trim().is_empty());
-    let moved = saved.and_then(|id| moved_id::current(id, displays));
+    let moved = saved
+        .filter(|_| by_name)
+        .and_then(|id| moved_id::find(id, displays, by_name));
     let saved = moved.as_deref().or(saved);
     let resolved = resolve_display(displays, saved);
     let chosen = resolved
@@ -290,13 +301,14 @@ pub(crate) fn read_displays<R: Runtime>(
 }
 
 /// Saves the id the chosen display has now, so that the capture and every later look find it by that.
-fn keep_moved_choice<R: Runtime>(app: &AppHandle<R>, displays: &[DisplayInfoPayload]) {
+/// `false` when it could not be written.
+fn keep_moved_choice<R: Runtime>(app: &AppHandle<R>, displays: &[DisplayInfoPayload]) -> bool {
     let Some(before) = shell_state::persisted(app).and_then(|state| state.selected_display_id())
     else {
-        return;
+        return true;
     };
     let Some(now) = moved_id::current(&before, displays) else {
-        return;
+        return true;
     };
     info!("[displays] the saved display has a new id; keeping it chosen");
     let written = shell_state::update_from_rust(app, |state| {
@@ -310,16 +322,20 @@ fn keep_moved_choice<R: Runtime>(app: &AppHandle<R>, displays: &[DisplayInfoPayl
     match written {
         Ok(Some(_)) => note_settings_saved(app, ["selectedDisplayId"]),
         Ok(None) => {}
-        Err(error) => warn!("[displays] could not save the display's new id: {error}"),
+        Err(error) => {
+            warn!("[displays] could not save the display's new id: {error}");
+            return false;
+        }
     }
+    true
 }
 
 /// The answer for `displays`, told to the main window when it is another one than the last, whoever
 /// found that out: a change kept to the window that asked would never be told, as the next look
 /// finds nothing new.
 fn refresh<R: Runtime>(app: &AppHandle<R>, displays: Vec<DisplayInfoPayload>) -> DisplaySnapshot {
-    keep_moved_choice(app, &displays);
-    let (snapshot, changed) = app.state::<DisplayState>().note(displays, || {
+    let save_failed = !keep_moved_choice(app, &displays);
+    let (snapshot, changed) = app.state::<DisplayState>().note(displays, save_failed, || {
         shell_state::persisted(app).and_then(|state| state.selected_display_id())
     });
     if changed {
@@ -408,10 +424,10 @@ fn choose_now<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_status, choose_now, logical_origin, resolve_display, CaptureDisplayState,
+        capture_status, choose_now, logical_origin, moved_id, resolve_display, CaptureDisplayState,
         DisplayInfoPayload, DisplayState, TestDisplays,
     };
-    use crate::commands::shell_state::ShellStateStore;
+    use crate::commands::shell_state::{persisted, ShellStateStore};
     use tauri::async_runtime::block_on;
     use tauri::Manager;
 
@@ -447,24 +463,24 @@ mod tests {
         let displays = [display("a", false), display("b", true)];
 
         for unchosen in [None, Some(""), Some("  ")] {
-            let main = capture_status(&displays, unchosen);
+            let main = capture_status(&displays, unchosen, true);
             assert_eq!(main.state, CaptureDisplayState::Main);
             assert_eq!(main.display_id.as_deref(), Some("b"));
             assert_eq!((main.name, main.width, main.height), (None, None, None));
         }
 
-        let chosen = capture_status(&displays, Some("a"));
+        let chosen = capture_status(&displays, Some("a"), true);
         assert_eq!(chosen.state, CaptureDisplayState::Chosen);
         assert_eq!(chosen.display_id.as_deref(), Some("a"));
         assert_eq!(chosen.name.as_deref(), Some("Monitor a"));
         assert_eq!((chosen.width, chosen.height), (Some(2560), Some(1440)));
 
-        let gone = capture_status(&displays, Some("gone"));
+        let gone = capture_status(&displays, Some("gone"), true);
         assert_eq!(gone.state, CaptureDisplayState::EarlierMissing);
         assert_eq!(gone.display_id.as_deref(), Some("b"));
         assert_eq!((gone.name, gone.width, gone.height), (None, None, None));
 
-        let none = capture_status(&[], Some("a"));
+        let none = capture_status(&[], Some("a"), true);
         assert_eq!(none.state, CaptureDisplayState::Waiting);
         assert_eq!(none.display_id, None);
     }
@@ -493,20 +509,92 @@ mod tests {
         assert_eq!(shown.capture.state, CaptureDisplayState::Main);
     }
 
+    /// A second screen at 2x, right of a 1512 point one: 1.5.4 saved it as `TV:3024:0`.
+    fn moved_tv() -> DisplayInfoPayload {
+        DisplayInfoPayload {
+            label: "TV".into(),
+            x: 3024,
+            scale_factor: 2.0,
+            ..display("TV:1512:0", false)
+        }
+    }
+
+    #[test]
+    fn an_id_not_saved_yet_names_its_display_only_where_the_capture_goes_by_name() {
+        let displays = [display("a", true), moved_tv()];
+
+        let by_name = capture_status(&displays, Some("TV:3024:0"), true);
+        assert_eq!(by_name.state, CaptureDisplayState::Chosen);
+        assert_eq!(by_name.display_id.as_deref(), Some("TV:1512:0"));
+
+        let by_position = capture_status(&displays, Some("TV:3024:0"), false);
+        assert_eq!(by_position.state, CaptureDisplayState::EarlierMissing);
+        assert_eq!(by_position.display_id.as_deref(), Some("a"));
+        assert_eq!(by_position.name, None);
+    }
+
+    #[test]
+    fn a_new_id_that_cannot_be_written_is_said_until_it_is() {
+        let app = tauri::test::mock_app();
+        app.manage(TestDisplays::new(vec![display("a", true), moved_tv()]));
+        app.manage(DisplayState::default());
+        let folder = std::env::temp_dir().join(format!("lumasync-{}", uuid::Uuid::new_v4()));
+        let store = ShellStateStore::new(folder.join("shell-state.json"));
+        let saved = serde_json::json!({ "selectedDisplayId": "TV:3024:0" });
+        store
+            .patch(
+                saved.as_object().unwrap().clone(),
+                Vec::new(),
+                None,
+                |_, _| {},
+            )
+            .unwrap();
+        app.manage(store);
+        let look = || block_on(super::get_displays(app.handle().clone())).unwrap();
+        let saved = || {
+            persisted(app.handle())
+                .and_then(|state| state.selected_display_id())
+                .unwrap()
+        };
+        // A file stands where the settings folder has to be.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "").unwrap();
+
+        let refused = look();
+
+        std::fs::remove_file(&folder).unwrap();
+        assert_eq!(saved(), "TV:3024:0");
+        assert!(refused.save_failed);
+        let expected = if moved_id::BY_NAME {
+            CaptureDisplayState::Chosen
+        } else {
+            CaptureDisplayState::EarlierMissing
+        };
+        assert_eq!(refused.capture.state, expected);
+
+        let kept = look();
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(saved(), "TV:1512:0");
+        assert!(!kept.save_failed);
+        assert_eq!(kept.capture.state, CaptureDisplayState::Chosen);
+        assert!(kept.revision > refused.revision);
+    }
+
     #[test]
     fn the_revision_grows_only_when_the_answer_differs() {
         let state = DisplayState::default();
         let list = || vec![display("a", false), display("b", true)];
 
-        let (first, changed) = state.note(list(), || None);
+        let (first, changed) = state.note(list(), false, || None);
         assert!(changed);
-        assert_eq!(state.note(list(), || None), (first.clone(), false));
+        assert_eq!(state.note(list(), false, || None), (first.clone(), false));
 
-        let (chosen, changed) = state.note(list(), || Some("a".into()));
+        let (chosen, changed) = state.note(list(), false, || Some("a".into()));
         assert!(changed);
         assert!(chosen.revision > first.revision);
 
-        let (unplugged, changed) = state.note(vec![display("b", true)], || Some("a".into()));
+        let (unplugged, changed) = state.note(vec![display("b", true)], false, || Some("a".into()));
         assert!(changed);
         assert!(unplugged.revision > chosen.revision);
     }

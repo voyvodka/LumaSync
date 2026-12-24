@@ -1,4 +1,5 @@
 import { shellStore } from "@/features/persistence/shellStore";
+import { reportShellStateWrite } from "@/features/persistence/writeHealth";
 import type { LedChipType } from "@/shared/contracts/device";
 import type { CaptureDisplayStatus, DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
@@ -54,7 +55,11 @@ export function peekLedSetupSource(): LedSetupSource | null {
  * is held: events and answers can arrive out of order.
  */
 export function noteDisplays(snapshot: DisplaySnapshot): DisplaySnapshot {
-  if (newest === null || snapshot.revision >= newest.revision) newest = snapshot;
+  if (newest === null || snapshot.revision >= newest.revision) {
+    newest = snapshot;
+    // Rust writes this one, so the window's own write queue never hears that it failed.
+    if (snapshot.saveFailed) reportShellStateWrite(false);
+  }
   if (last !== null) last = { ...last, displays: newest.displays, capture: newest.capture };
   return newest;
 }

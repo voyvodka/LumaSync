@@ -109,8 +109,10 @@ so no window makes up a fallback of its own: a saved id that matches nothing is 
 the main display standing in. The state says which display was matched, never that its capture opened;
 that is `RuntimeHealth`'s. No window shows it yet. Whoever finds an answer that differs from the last
 one, a window that asks included, tells the main window (`displays://changed`), so a page that is
-open beside the one that asked hears of it. A display that was moved is answered, and saved, under its
-new id, so the answer and a capture that goes by name agree.
+open beside the one that asked hears of it. A display that was moved is saved, and answered, under its
+new id. If that write fails, the answer still says what is captured: the moved display where the
+capture goes by name, the main one on macOS. It also carries `saveFailed`, which raises the "settings
+can't be saved" notice, and every later look tries the write again.
 
 **One source per worker, whatever captures come and go behind it.** A worker is given one
 `SupervisedSource` (`ambilight_capture/supervised.rs`) and one frame slot (`LatestFrame`, `slot.rs`)

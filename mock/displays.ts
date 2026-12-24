@@ -49,5 +49,5 @@ function captureStatus(displays: readonly DisplayInfo[]): CaptureDisplayStatus {
 
 export function displaySnapshot(): DisplaySnapshot {
   const displays = displayList();
-  return { revision: getWorld().displaysRevision ?? 1, displays, capture: captureStatus(displays) };
+  return { revision: getWorld().displaysRevision ?? 1, displays, capture: captureStatus(displays), saveFailed: false };
 }
