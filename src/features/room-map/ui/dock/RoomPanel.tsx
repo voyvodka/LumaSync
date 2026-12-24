@@ -43,7 +43,7 @@ export interface RoomSettings {
   onGridStrokeWidthChange: (width: number) => void;
   showHueZones: boolean;
   onShowHueZonesChange: (show: boolean) => void;
-  /** The grid and the zones' outlines are the plan's; the 3D stage hides their switches. */
+  /** The grid is the plan's; the 3D stage hides its switch. */
   onPlan?: boolean;
   /** What the room is finished in; offered only where the 3D room draws it. */
   surfaces?: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
@@ -123,7 +123,7 @@ export function RoomPanel({
 
         {settings.surfaces ? <SurfaceFields {...settings.surfaces} /> : null}
 
-        {/* Both stages carry pieces, so it stays out of the plan's switches below. */}
+        {/* Both stages carry pieces and draw the zones, so these stay out of the plan's switches below. */}
         <label className={styles.toggle}>
           <span>{t("roomMap:settings.snapToObjects")}</span>
           <Toggle
@@ -132,6 +132,17 @@ export function RoomPanel({
             label={t("roomMap:settings.snapToObjects")}
           />
         </label>
+
+        <label className={styles.toggle}>
+          <span>{t("roomMap:settings.showHueZones")}</span>
+          <Toggle
+            checked={settings.showHueZones}
+            onChange={settings.onShowHueZonesChange}
+            label={t("roomMap:settings.showHueZones")}
+            aria-describedby={`${hintId}-zones`}
+          />
+        </label>
+        <FieldHint id={`${hintId}-zones`}>{t("roomMap:settings.showHueZonesHint")}</FieldHint>
 
         {settings.onPlan !== false && (
           <>
@@ -154,17 +165,6 @@ export function RoomPanel({
                 readout={`${settings.gridStrokeWidth.toFixed(1)} px`}
               />
             </div>
-
-            <label className={styles.toggle}>
-              <span>{t("roomMap:settings.showHueZones")}</span>
-              <Toggle
-                checked={settings.showHueZones}
-                onChange={settings.onShowHueZonesChange}
-                label={t("roomMap:settings.showHueZones")}
-                aria-describedby={`${hintId}-zones`}
-              />
-            </label>
-            <FieldHint id={`${hintId}-zones`}>{t("roomMap:settings.showHueZonesHint")}</FieldHint>
           </>
         )}
 
