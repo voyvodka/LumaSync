@@ -26,6 +26,8 @@ export interface ApplyOptions {
   gesture?: string;
   /** The key auto-repeated or the pointer is still down, so it belongs to the open gesture regardless of time. */
   continued?: boolean;
+  /** The room's size or finish, which leave a room laid out from a template as good as untouched. */
+  keepsLaidOut?: boolean;
 }
 
 /** Makes another room the open one: handed the layouts, this room and the saved strips as they are
@@ -367,12 +369,13 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const apply = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {
       if (roomId !== openRoomRef.current) {
-        editLeftRoom(roomId, { type: "apply", patch });
+        editLeftRoom(roomId, { type: "apply", patch, keepsLaidOut: options?.keepsLaidOut });
         return;
       }
       dispatch({
         type: "apply",
         patch,
+        keepsLaidOut: options?.keepsLaidOut,
         gesture: options?.gesture
           ? { key: options.gesture, at: Date.now(), continued: options.continued && !pressedRef.current }
           : undefined,

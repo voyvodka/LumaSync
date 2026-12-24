@@ -66,6 +66,17 @@ describe("a current file an older build saved into", () => {
     for (const retired of ["startupEnabled", "roomMapVersion", "hueChannelRegionOverrides"]) expect(loaded).not.toHaveProperty(retired);
   });
 
+  it("counts its visit as work on a room laid out from a template, and leaves the room its name", async () => {
+    const state = visited();
+    state.roomMap!.laidOut = { template: "bedroom" };
+    state.roomLayouts = { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: { ...state.roomMap!, laidOut: { template: "studio" } } }] };
+    backend.seed(state);
+    const loaded = await loadShellState();
+    expect(loaded.roomMap!.laidOut).toEqual({ template: "bedroom", edited: true });
+    // It never opened the others.
+    expect(loaded.roomLayouts!.rooms[1]!.config!.laidOut).toEqual({ template: "studio" });
+  });
+
   it("leaves what this version wrote as it was", async () => {
     const state = visited();
     const { startupEnabled: _s, roomMapVersion: _r, hueChannelRegionOverrides: _h, ...ours } = state;

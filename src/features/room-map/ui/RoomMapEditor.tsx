@@ -661,7 +661,7 @@ export function RoomMapEditor({
       });
       apply(
         { dimensions: next.dimensions, footprint: next.footprint, ...shiftedContents(start.config, next.shift.x, next.shift.y, next, pxPerMeter) },
-        { gesture, continued: true },
+        { gesture, continued: true, keepsLaidOut: true },
       );
     },
     [apply, zoom, setPanOffset],
@@ -676,7 +676,7 @@ export function RoomMapEditor({
       setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
       // From the room as the gesture found it: each step cut or moved what the last one had.
-      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held });
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
@@ -1357,7 +1357,7 @@ export function RoomMapEditor({
                     // A hand-edited file may hold anything here; only an object is spread.
                     surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
                   }),
-                  { gesture: "room-surfaces" },
+                  { gesture: "room-surfaces", keepsLaidOut: true },
                 ),
             },
           }}

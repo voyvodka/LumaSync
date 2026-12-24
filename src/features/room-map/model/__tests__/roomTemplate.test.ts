@@ -12,7 +12,8 @@ import {
 } from "@/shared/contracts/roomMap";
 
 import { resolveHueChannelWorld } from "../hueChannelPosition";
-import { applyRoomTemplate, isRoomMapEmpty } from "../roomTemplate";
+import { applyRoomTemplate, isRoomMapEmpty, isRoomWorkedOn } from "../roomTemplate";
+import { ROOM_TEMPLATES } from "../roomTemplates";
 import { isCubeZone, zoneEdge } from "../zoneCube";
 
 const PORT = "/dev/cu.usbserial-1420";
@@ -174,5 +175,33 @@ describe("applyRoomTemplate", () => {
     const channel = { channelIndex: 0, x: 1, y: 1, z: 0 } as HueChannelPlacement;
     const next = applyRoomTemplate(map({ hueChannels: [channel] }), TV_TEMPLATE);
     expect(next.hueChannels).toEqual([channel]);
+  });
+});
+
+describe("isRoomWorkedOn", () => {
+  const BED = { id: "b", type: "bed" as const, x: 0, y: 0, width: 1.6, height: 2 };
+  const laid = (patch: Partial<RoomMapConfig> = {}) => map({ furniture: [BED], laidOut: { template: "bedroom" }, ...patch });
+
+  it.each<[string, RoomMapConfig, string | undefined, boolean]>([
+    ["the untouched first map", map(), undefined, false],
+    ["one that holds only its size, a connected strip and the bridge's lights", map({ dimensions: { widthMeters: 7, depthMeters: 3, heightMeters: 2.5 }, usbStrips: [strip({ portName: PORT })], hueChannels: [{ channelIndex: 0, x: 1, y: 1, z: 0 }] }), undefined, false],
+    ["a blank room with a light moved in it", map({ laidOut: { template: "empty", edited: true } }), undefined, false],
+    ["a template as it came", laid(), undefined, false],
+    ["a template changed", laid({ laidOut: { template: "bedroom", edited: true } }), undefined, true],
+    ["a furnished room from before the mark", map({ furniture: [BED] }), undefined, true],
+    ["a mark that cannot be read", laid({ laidOut: { edited: true } as unknown as RoomMapConfig["laidOut"] }), undefined, true],
+    ["an untouched room the user named", laid(), "Salon", true],
+    ["a blank room the user named", map(), "Salon", true],
+  ])("reads %s", (_what, config, name, worked) => {
+    expect(isRoomWorkedOn(config, name)).toBe(worked);
+  });
+
+  it("reads every template as untouched, laid over a furnished room with lights and a strip", () => {
+    const current = map({ furniture: [BED], usbStrips: [strip({ portName: PORT })], hueChannels: [{ channelIndex: 0, x: 1, y: 1, z: 0 }] });
+    for (const template of ROOM_TEMPLATES) {
+      const next = applyRoomTemplate(current, template.config());
+      expect(next.laidOut).toEqual({ template: template.id });
+      expect(isRoomWorkedOn(next, undefined)).toBe(false);
+    }
   });
 });

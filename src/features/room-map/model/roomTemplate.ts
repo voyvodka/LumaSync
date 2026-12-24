@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_DIMENSIONS, type RoomMapConfig, resolveRoomFootprint, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { cubeZones } from "./zoneCube";
@@ -6,26 +6,43 @@ import { cubeZones } from "./zoneCube";
 const SIDES = ["widthMeters", "depthMeters", "heightMeters"] as const;
 
 /**
- * Whether the room map opens on the template picker: nothing the user placed or
- * set would be lost to a template. A strip linked to a port does not count — connecting a
- * controller on Devices → USB writes one, and that must not take the templates
- * away from a first-time USB user. Hue channels do not count either: the
- * bridge sync seeds them a moment after the map opens, so counting them took
- * the picker away under a first-time Hue user's pointer. A template keeps both,
- * and the Hue zones and the room's finish.
- * A strip drawn without a port does count.
+ * Whether nothing the user placed would be lost with this room. A strip linked to a port does not count
+ * — connecting a controller on Devices → USB writes one, and that must not take the templates away from
+ * a first-time USB user. Hue channels do not count either: the bridge sync seeds them a moment after the
+ * map opens, so counting them took the picker away under a first-time Hue user's pointer. A template
+ * keeps both, and the Hue zones and the room's finish. A strip drawn without a port does count.
  */
-export function isRoomMapEmpty(config: RoomMapConfig): boolean {
+export function holdsNothing(config: RoomMapConfig): boolean {
   return (
     // A room drawn into an L is a choice already made, even with nothing in it yet.
     resolveRoomFootprint(config).length === 4 &&
-    SIDES.every((side) => config.dimensions[side] === DEFAULT_ROOM_DIMENSIONS[side]) &&
     config.imageLayers.length === 0 &&
     !config.tvAnchor &&
     config.furniture.length === 0 &&
     !(Array.isArray(config.structures) && config.structures.length > 0) &&
     config.usbStrips.every((strip) => Boolean(strip.portName))
   );
+}
+
+/** Whether the room map opens on the template picker: nothing in the room, and its size not set. */
+export function isRoomMapEmpty(config: RoomMapConfig): boolean {
+  return holdsNothing(config) && SIDES.every((side) => config.dimensions[side] === DEFAULT_ROOM_DIMENSIONS[side]);
+}
+
+/** As its template left it, but for its size and finish. */
+export function isUntouched(config: RoomMapConfig): boolean {
+  const laidOut = resolveLaidOut(config);
+  return laidOut !== undefined && !laidOut.edited;
+}
+
+/**
+ * Whether a template must open beside this room instead of in its place. A name the user typed always
+ * says so. A room that holds nothing never does, since a template keeps the rest of it; and one laid out
+ * from a template only once it was changed, or trying three templates would leave three rooms.
+ */
+export function isRoomWorkedOn(config: RoomMapConfig, name: string | undefined): boolean {
+  if (name !== undefined) return true;
+  return !holdsNothing(config) && !isUntouched(config);
 }
 
 /**

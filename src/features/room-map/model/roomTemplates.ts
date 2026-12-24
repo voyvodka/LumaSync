@@ -305,7 +305,7 @@ function studio(): RoomMapConfig {
   });
 }
 
-export const ROOM_TEMPLATES: RoomTemplate[] = [
+const TEMPLATES: RoomTemplate[] = [
   { id: "tv55", nameKey: "roomMap:templates.tv55.name", descKey: "roomMap:templates.tv55.desc", config: livingRoom, hueSpots: [{ x: 1.45, y: 0.2, heightMeters: 0.75 }, { x: 2.95, y: 0.2, heightMeters: 0.75 }, { x: 0.75, y: 3.5, heightMeters: 1.2 }, { x: 3.55, y: 3.5, heightMeters: 1.2 }, { x: 2.2, y: 1.9, heightMeters: 2.5 }] },
   { id: "ldesk", nameKey: "roomMap:templates.ldesk.name", descKey: "roomMap:templates.ldesk.desc", config: deskSetup, hueSpots: [{ x: 0.85, y: 0.15, heightMeters: 0.95 }, { x: 1.75, y: 0.15, heightMeters: 0.95 }, { x: 2.55, y: 2.8, heightMeters: 1.5 }, { x: 1.6, y: 1.5, heightMeters: 2.4 }] },
   { id: "fullroom", nameKey: "roomMap:templates.fullroom.name", descKey: "roomMap:templates.fullroom.desc", config: fullRoom, hueSpots: [{ x: 1.85, y: 0.25, heightMeters: 0.8 }, { x: 3.65, y: 0.25, heightMeters: 0.8 }, { x: 1.2, y: 4.4, heightMeters: 1.2 }, { x: 4.3, y: 4.4, heightMeters: 1.2 }, { x: 2.75, y: 2.3, heightMeters: 2.6 }] },
@@ -315,3 +315,9 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   { id: "showroom", nameKey: "roomMap:templates.showroom.name", descKey: "roomMap:templates.showroom.desc", config: showroom },
   { id: "empty", nameKey: "roomMap:templates.empty.name", descKey: "roomMap:templates.empty.desc", config: () => DEFAULT_ROOM_MAP },
 ];
+
+/** Each room marked with the template it was laid out from. */
+export const ROOM_TEMPLATES: RoomTemplate[] = TEMPLATES.map((template) => ({
+  ...template,
+  config: () => ({ ...template.config(), laidOut: { template: template.id } }),
+}));
