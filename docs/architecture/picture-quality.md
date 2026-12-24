@@ -442,5 +442,6 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\*, now 0, 0 | +1, +5 |
 | One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.5 | |
 | Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.1 | |
+| Page of small letters scrolling on a 1440p screen, made small as the capture does: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
 | Two seconds after a second's fade to black, the screen still since: a lamp behind the viewer | 13 % of full light, now 0 | 0 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

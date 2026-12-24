@@ -16,7 +16,7 @@ use super::frame_pipeline::{
 };
 use super::live::RoomGeometryLive;
 use super::sampling::{BlackBorderCache, SampleWindow, SYNTHETIC_SAMPLE_WINDOW};
-use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::ambilight_capture::{reduce_native_frame, CapturedFrame};
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
     build_led_sequence, led_to_screen_pos, LedCalibrationConfig, LedSegmentCounts, StripShape,
@@ -1058,6 +1058,68 @@ fn a_still_picture_is_still() {
     at_most("still noisy grey 60, byte changes", changes, 0.004);
     let (_, changes) = unrest(25.0);
     at_most("still noisy grey 25, byte changes", changes, 0.002);
+}
+
+/// A page of small light letters on dark, on a 1440p screen, moving up by three pixels a frame: as
+/// native pictures, red first, four bytes a pixel.
+fn scrolling_page() -> impl Iterator<Item = Vec<u8>> {
+    const ROW: usize = NATIVE_W * 4;
+    let mut random = Random(3);
+    let mut page = Vec::with_capacity(ROW * NATIVE_H);
+    for line in 0..NATIVE_H / 2 {
+        // Letters are strokes two pixels wide; 24 rows of them, then 12 with none.
+        let written = (line * 2 / 12) % 3 != 0;
+        let row: Vec<u8> = (0..NATIVE_W / 2)
+            .flat_map(|_| {
+                let code = if random.next() < 0.18 && written {
+                    240
+                } else {
+                    25
+                };
+                [code; 8]
+            })
+            .collect();
+        page.extend_from_slice(&row);
+        page.extend_from_slice(&row);
+    }
+    (0..40).map(move |n| {
+        let mut moved = page.clone();
+        moved.rotate_left(ROW * 3 * n);
+        moved
+    })
+}
+
+const NATIVE_W: usize = 2560;
+const NATIVE_H: usize = 1440;
+
+/// Fine detail that moves is averaged where the picture is made small. With one pixel read of each
+/// cell the LEDs beside it flickered with whichever part of a letter that pixel fell on.
+#[test]
+fn a_scrolling_page_does_not_flicker() {
+    let unrest = |small: &dyn Fn(&[u8]) -> CapturedFrame| {
+        // What the sampler makes of it alone: smoothing would hide a part.
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            ..Setup::default()
+        });
+        let shown: Vec<Shown> = scrolling_page()
+            .map(|native| rig.shows(&small(&native)))
+            .collect();
+        rms(shown
+            .windows(2)
+            .flat_map(|w| w[0].light[..50].iter().zip(&w[1].light[..50]))
+            .map(|(a, b)| lightness(*b) - lightness(*a)))
+    };
+    let averaged = unrest(&|native| reduce_native_frame(native, NATIVE_W as u32, NATIVE_H as u32));
+    let one_of_each = unrest(&|native| {
+        picture(|x, y| {
+            let at = (y * NATIVE_W + x) * 4 * 4;
+            [native[at], native[at + 1], native[at + 2]]
+        })
+    });
+    println!("scrolling page, one pixel of each cell: {one_of_each:.4}");
+    at_most("scrolling page, rms step in L*", averaged, 2.55);
 }
 
 // ---------------------------------------------------------------------------
