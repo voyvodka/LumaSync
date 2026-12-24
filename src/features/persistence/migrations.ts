@@ -8,7 +8,7 @@
  * helper short-circuits and returns the input unchanged.
  *
  * `1 → 2` folds `hueZones` into `zones` and drops stray `ZoneDefinition`
- * records (never shipped) — see docs/architecture/{hue,contracts-and-state}.md.
+ * records (1.3.0 and 1.4.0 wrote them) — see docs/architecture/{hue,contracts-and-state}.md.
  *
  * `2 → 3` — the corner-anchored window geometry
  * (`windowX` / `windowY` / `windowWidth` / `windowHeight`) is replaced by
