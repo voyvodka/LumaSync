@@ -578,9 +578,8 @@ fn a_strip_a_refresh_went_on_without_is_asked_once_more() {
     choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
     rig.state().tuning.mark_stale();
     rig.seed(json!({ "firmwareProfile": "adalight" }));
-    // The start's one write.
-    rig.fail_usb_writes(1);
     rig.log.clear();
+    rig.fail_usb_writes_until("mode:ambilight:hue");
 
     block_on(refresh_running_with(&rig.handle())).unwrap();
 
