@@ -118,6 +118,12 @@ jobs:
         if: runner.os == 'Linux'
         run: bun run check:rust
 
+      # All three systems at once. The builds below make each system's own file and
+      # stop on the same problems; this one also finds entries nothing needs any more.
+      - name: Third-party notices (Linux only)
+        if: runner.os == 'Linux'
+        run: bun run verify:third-party-notices
+
       - name: Rust fmt check
         working-directory: src-tauri
         run: cargo fmt --all -- --check

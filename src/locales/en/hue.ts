@@ -25,6 +25,7 @@ export default {
     timedOutHint: "Select Try again, then press the button on top of your Hue Bridge within a minute.",
     tryAgain: "Try again",
     promptHint: "Select Pair, then press the button on top of the bridge within a minute. LumaSync notices the press on its own.",
+    safetyNote: "LumaSync is not a Signify app. Fast-changing light can cause discomfort and, in people with photosensitive epilepsy, seizures. If you feel unwell, turn it off at once.",
   },
   pairing: {
     errors: {

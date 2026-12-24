@@ -240,6 +240,12 @@ const note =
   (key: TranslationKey, testId?: string, code?: (ctx: HueContext) => string | null | undefined) =>
   (ctx: HueContext): HueNote => ({ lines: [ctx.t(key)], code: code?.(ctx), testId });
 
+/** A note on the way into Hue, which also says whose app this is and what fast light can do: the
+ *  Hue developer terms ask for both in writing before the lights are used (hue.md). */
+const pairNote =
+  (key: TranslationKey, testId?: string) =>
+  ({ t }: HueContext): HueNote => ({ lines: [t(key), t("hue:pair.safetyNote")], testId });
+
 const pairingErrorNote =
   (testId: string) =>
   ({ t, pairingErrorKey }: HueContext): HueNote | null =>
@@ -412,7 +418,7 @@ export const HUE_STATE_VIEW = {
   pairingLinkButton: {
     word: "hue:state.pairingLinkButton",
     tone: "busy",
-    note: note("hue:pair.linkButtonHint"),
+    note: pairNote("hue:pair.linkButtonHint"),
     primary: null,
     secondary: ["cancel"],
     more: [],
@@ -457,7 +463,7 @@ export const HUE_STATE_VIEW = {
   unpaired: {
     word: "hue:state.unpaired",
     tone: "idle",
-    note: note("hue:pair.promptHint", "hue-pair-prompt"),
+    note: pairNote("hue:pair.promptHint", "hue-pair-prompt"),
     primary: "pairBridge",
     secondary: ["cancel"],
     more: [],

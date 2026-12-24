@@ -62,7 +62,7 @@ describe("AboutCard", () => {
       "https://lumasync.app",
       "https://github.com/voyvodka/LumaSync",
       `https://github.com/voyvodka/LumaSync/releases/tag/v${APP_VERSION}`,
-      `https://github.com/voyvodka/LumaSync/blob/v${APP_VERSION}/LICENSE`,
+      `https://github.com/voyvodka/LumaSync/blob/v${APP_VERSION}/NOTICE.md`,
     ]);
     for (const link of screen.getAllByRole("link")) expect(link).toHaveAttribute("target", "_blank");
   });

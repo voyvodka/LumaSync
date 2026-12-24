@@ -5,7 +5,7 @@
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "bun run build && bun run third-party-notices",
     "frontendDist": "../dist"
   },
   "app": {
@@ -40,7 +40,8 @@
     "longDescription": "LumaSync mirrors your screen to WS2812B LED strips, WLED devices and Philips Hue entertainment areas in real time. Your screen is processed on your computer, with no account and no telemetry.",
     "resources": {
       "../LICENSE": "LICENSE",
-      "../NOTICE.md": "NOTICE.md"
+      "../NOTICE.md": "NOTICE.md",
+      "gen/third-party/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     },
     "icon": [
       "icons/32x32.png",
