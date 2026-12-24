@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { landCarried } from "@/features/room-map/model/carryLanding";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
-import { hueChannelObjectId } from "@/features/room-map/model/objectId";
+import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -1738,6 +1738,35 @@ describe("RoomView3D", () => {
       for (const up of [40, 400, 2000]) canvas.dispatchEvent(new PointerEvent("pointermove", { ...at(1.6, 1.3), clientX, clientY: clientY - up, shiftKey: true }));
       expect(ghost.position.y).toBeLessThanOrEqual(2.5);
       expect(ghost.position.y).toBeGreaterThan(2);
+    });
+
+    it("holds a carried speaker at the height it will stand at, on the desk and off it again", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 3, y: 2.5, width: 0.17, height: 0.2 };
+      const room: RoomMapConfig = { ...config, hueChannels: [], furniture: [desk, speaker] };
+      render(<RoomView3D config={room} label="Room" selectedId={furnitureObjectId("sp")} onPick={() => {}} onMovePiece={() => true} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const scene = builds.scene!;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const lines = scene.getObjectsByProperty("type", "LineSegments").length;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 0, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true, altKey: true };
+      };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", at(3.085, 2.6)));
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(1.6, 1.3)));
+      const ghost = scene.getObjectsByProperty("type", "LineSegments")[lines]!;
+      const held = () => scene.children[scene.children.length - 1]!.children[0]!.position.y;
+      expect(ghost.position.y).toBeCloseTo(0.755 + 0.135);
+      expect(held()).toBeCloseTo(0.755);
+      canvas.dispatchEvent(new PointerEvent("pointermove", at(3, 2.5)));
+      expect(ghost.position.y).toBeCloseTo(0.135);
+      expect(held()).toBeCloseTo(0);
     });
   });
 });

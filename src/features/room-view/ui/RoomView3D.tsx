@@ -642,7 +642,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!c.lifted) return;
       c.lifted.moveTo(c.ghost.position.x, c.ghost.position.z);
       c.lifted.turnTo((c.turn * Math.PI) / 180);
-      if (c.rises || c.seat !== 0) c.lifted.reshape(1, 1, 0, c.rise + c.seat);
+      if (c.rises || c.kind === "furniture") c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
     // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧ the other way);
