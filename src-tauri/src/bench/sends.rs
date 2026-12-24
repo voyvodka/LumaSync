@@ -392,13 +392,20 @@ mod tests {
         for output in Output::ALL {
             let (slot, source) = dark_screen();
             let ran = run(output, source, |shown| {
+                let from = Instant::now();
+                let until_shown = |lit| {
+                    let is_out =
+                        |one: &Shown| one.lit == lit && one.at >= from && one.at < Instant::now();
+                    while !shown.lock().unwrap().iter().any(is_out) {
+                        std::thread::yield_now();
+                    }
+                };
+                // A worker that starts late would find the light picture first, and nothing to turn.
+                until_shown(false);
                 let light = flat(LIGHT);
                 let at = light.captured_at;
                 slot.publish(light);
-                let is_out = |shown: &Shown| shown.lit && shown.at < Instant::now();
-                while !shown.lock().unwrap().iter().any(is_out) {
-                    std::thread::yield_now();
-                }
+                until_shown(true);
                 [(at, true), (Instant::now(), false)]
                     .map(|(at, lit)| Turn { at, lit })
                     .to_vec()
