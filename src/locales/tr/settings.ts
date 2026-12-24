@@ -60,7 +60,7 @@ const settings: Catalogue<typeof enSettings> = {
   },
   about: {
     tagline: "Ekran senkronlu ortam aydınlatması",
-    local: "Ekranın bu bilgisayarda işlenir, hiçbir yere yüklenmez. LumaSync internete yalnızca güncellemeler ve Hue Bridge'i bulmak için bağlanır.",
+    local: "Ekranın bu bilgisayarda işlenir, hiçbir yere yüklenmez. LumaSync internete yalnızca güncellemeler ve Hue Bridge'i bulmak için bağlanır. Philips Hue'nun üreticisi Signify tarafından yapılmadı ve onaylanmadı.",
     copyVersion: "Sürümü kopyala",
     copied: "Kopyalandı",
     site: "Site",

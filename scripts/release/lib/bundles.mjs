@@ -28,6 +28,12 @@ const BUNDLES = [
     keys: ["linux-x86_64", "linux-x86_64-appimage"],
   },
   {
+    // Written by appimage-libraries.mjs. The notes link it, so it is published or nothing is.
+    os: "Linux",
+    from: `${release}/appimage/LumaSync_{v}_amd64.AppImage-libraries.txt`,
+    file: "LumaSync_{v}_amd64.AppImage-libraries.txt",
+  },
+  {
     os: "Linux",
     from: `${release}/deb/LumaSync_{v}_amd64.deb`,
     file: "LumaSync_{v}_amd64.deb",

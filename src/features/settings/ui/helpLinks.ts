@@ -21,7 +21,8 @@ export function releaseNotesUrl(appVersion: string): string {
   return `${REPO_URL}/releases/tag/v${appVersion}`;
 }
 
-/** The licence the running build came with: `main` may carry a later one. */
+/** Copyright, licence, no warranty and where the third-party notices are, as they were for the running
+ *  build: `main` may carry a later version. It links the licence's full text. */
 export function licenseUrl(appVersion: string): string {
-  return `${REPO_URL}/blob/v${appVersion}/LICENSE`;
+  return `${REPO_URL}/blob/v${appVersion}/NOTICE.md`;
 }
