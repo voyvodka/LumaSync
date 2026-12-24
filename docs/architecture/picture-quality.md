@@ -183,6 +183,9 @@ two lights look is a distance in Oklab* (`led_output/correction/oklab.rs`).
   turns off nothing its bytes could show before the rounding below; Hue loses its last glow. The default
   is 0, off. What was drawn and not measured — an effect, a test, Solid — keeps its dark colours
   (`EncoderPlan::for_drawn`).
+- *A slider is judged on the lights, so they follow it.* While one of the colour sliders moves, its value
+  goes out as a retune (`StripColorRow`, one in flight and the newest waiting) and the running outputs take
+  it over with their next step; only what it comes to rest on is saved, and the save restarts nothing.
 
 **One rounding, at the end.** `led_output/output_stage.rs`. A strip's byte is linear in light and the eye
 is not: 8 bits leave five levels between black and code 40, and rounding each channel by itself makes
