@@ -3,7 +3,7 @@ name = "lights"
 version = "0.1.0"
 description = "LumaSync's light drivers: one file per brand, no socket, no clock, no address"
 edition = "2021"
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 
 # What a driver may reach is what stands here. A socket, a port or a HID handle belongs to the app.
