@@ -104,12 +104,17 @@ wherever the monitor is plugged in. Another unit or model under the saved key co
 not the chosen monitor. A monitor with no serial is found by its key, or as the only one of its model
 where its port is empty. `twin` is noted once another monitor that cannot be told from it was connected
 beside it, on every whole list and not only at the choice; from then on only the key is trusted, or
-unplugging the chosen one would hand its place to the other for good. Where nothing decides, the answer
-is `unsure`, never a guess.
+unplugging the chosen one would hand its place to the other for good. `twinKeys` says where the others
+stood then: left there, they are the others and the chosen one is gone; one on another port may be either.
+Where nothing decides, the answer is `unsure`, never a guess.
 
 What a list cannot say changes nothing. With no identities in it (a remote session) the choice goes by
 the old name, and where that is not there either, the last list and the last answer stand; so they do
-when the displays cannot be listed at all. Only a list with identities writes the record.
+when the displays cannot be listed at all. With no list before it, a choice that was told apart once
+waits in the dark (`by_old_name`): sent by its old name alone, a capture would open the main display.
+That ends with the looks at such a list, eight seconds after the last report, since a remote session may
+never name a monitor; from then on the old name decides, until a list names one. Only a list with
+identities writes the record.
 
 `selectedDisplayId` keeps its old form, `<name>:<x>:<y>`, and is written with every record, because an
 older build reads nothing else. A choice of such a build is taken over at the first list that has it
@@ -140,18 +145,22 @@ back, however long that takes: somebody who chose the TV did not ask for the lig
 it. No other display is opened, neither while a mode runs nor by a start or a launch
 (`CaptureTarget::Waiting`). The mode stays on, Hue keeps its area with the lamps dark, and the return is
 one open and nothing else. While it is not there the displays are looked at again after 1, 2, 4, 8, 15
-and 30 seconds, a minute in all, in case the system reports a late monitor in none of its messages; from
-then on its return is found by a report, or by a window that asks.
+and 30 seconds, a minute in all, in case the system reports a late monitor in none of its messages. While
+a mode is dark for it and somebody is there, the looks go on once a minute (`Seen::Awaited`), since not
+every return is reported and nothing else would end the dark. Every start looks afresh too, so Off and on
+again finds a display that is there. A list that says nothing in between ends none of this.
 
 The main display stands in (`CaptureTarget::StandIn`) only where the chosen one is not known to be gone,
 since dark for want of telling would look like a broken app:
 
-- `earlierMissing`: a choice of an older version that was never matched to a monitor.
-- `unsure`: several monitors look like the chosen one, and none is where it was. With one of them left it
-  is `missing`.
+- `earlierMissing`: a choice that no list with identities has ever matched, of an older version or picked
+  in a remote session.
+- `unsure`: a monitor that cannot be told from the chosen one is on a port where neither it nor its like
+  stood. For one that says nothing of itself, any other that says as little and is called the same. Where
+  only its like are left, each on its old port, it is `missing`.
 
 The notices say each state but `waiting`. For a `missing` display they name it and offer the main one in
-its place with one press, which is a new choice; where several are connected they lead to LED Setup too,
+its place with one press, which is a new choice (not by name where the two are called the same); where several are connected they lead to LED Setup too,
 as the other two states do. LED Setup keeps the missing display as its title and lays the strip out at
 its last seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
 connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open overlay and the preview's
@@ -169,7 +178,7 @@ lock; it looks again when a change was heard of since that list.
 **Displays are looked at when the system says they changed.** `displays/watch.rs` looks at the start and
 half a second after the last report of a burst, since one plug is told in several steps. A list that
 could not be read or named no monitor is read again after 1, 2 and 5 seconds, then with the next
-report; nothing polls. `away.rs` hears the reports, as it already listens to the system there:
+report; nothing polls but a mode that is dark for its display. `away.rs` hears the reports, as it already listens to the system there:
 `WM_DISPLAYCHANGE` in its hidden window on Windows, `NSApplicationDidChangeScreenParametersNotification`
 on macOS. X11 has a connection and thread of its own for RandR's. Coming back from away counts as a
 report too: a display that was asleep may be listed anew. LED Setup follows `displays://changed` while
@@ -190,17 +199,22 @@ transaction's turn or starting the smoothing afresh. What the pieces promise:
 - **The failure and the picture are two facts.** A frame put in with `hold` is handed out while the
   failure stays set, so the lights can fade while the capture still reads as lost: while one is shown
   the worker goes on reporting the failure behind it, or the notice would be gone after three seconds
-  (`report_failure_behind_held_frame`). It never covers a
+  (`report_failure_behind_held_frame`), but for a display that is waited for. It never covers a
   live picture, which on a still screen it would do for good, and it counts as no capture in the
   frame rate or the history.
 - **The target sits in a cell with a revision** (`TargetCell`), which changes only for another target.
   A capture compares it with what it opened, so a display that joins while an open is in flight is
   still found. The display list writes it and names the display by the handle its capture opens
   (`NativeDisplay`), so nothing is looked up again. `Saved` is left for a display the system does not
-  know and for a list that could not be read: the platform finds it by the old id's name (macOS by its
-  place) and takes the main one when nothing matches.
+  know, and for lists that say nothing: at once for a choice no list has told apart, and for any other
+  once the looks are over. The platform finds it by the old id's name (macOS by its place) and takes the
+  main one when nothing matches.
 - **The worker looks at its source once a second** (`worker/source_watch.rs`): `tick` for what the
   source does for itself, `state` for how it is doing. A failed read alone says neither.
+- **A wait for a display is no failure** (`SourceState::WaitsForDisplay`). It can last the night, so the
+  worker tells and logs nothing of it, the recovery says when it begins and when the picture is back, and
+  a source that is fetched from is asked twice a second once the lights are dark, not at the capture's
+  rate. What goes wrong afterwards is told two seconds after the display's return, not after its going.
 
 **A capture comes back by itself.** A locked screen, a graphics driver that restarts, a monitor that
 is switched off or changes its resolution each end a capture, and each used to leave the lights on the

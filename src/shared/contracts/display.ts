@@ -133,6 +133,8 @@ export interface SavedDisplay {
   unit?: string;
   /** One just like it was connected together with it: only `key` is trusted. Never unset. */
   twin?: boolean;
+  /** Where such ones stood when last seen beside it. One of them left on another port may be this one. */
+  twinKeys?: DisplayId[];
   name?: string;
   width?: number;
   height?: number;

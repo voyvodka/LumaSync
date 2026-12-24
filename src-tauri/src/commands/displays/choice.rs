@@ -82,14 +82,30 @@ pub(super) fn resolve(saved: &SavedChoice, displays: &[ConnectedDisplay], by_nam
         Match::Missing => moved_id::find(&saved.old_id, displays, by_name, |display| {
             display.identities.is_empty()
         })
-        .map_or(Match::Missing, |display| {
-            Match::Found(Found {
-                display,
-                identity: None,
-            })
-        }),
+        .map_or_else(
+            || missing_or_unsure(record, displays),
+            |display| {
+                Match::Found(Found {
+                    display,
+                    identity: None,
+                })
+            },
+        ),
         answer => answer,
     }
+}
+
+/// A monitor that says nothing of itself is known by its port alone. On another one it is any that says
+/// as little and is called the same.
+fn missing_or_unsure(record: &SavedDisplay, displays: &[ConnectedDisplay]) -> Match {
+    let name = record.name.as_deref().unwrap_or_default();
+    let may_be = |display: &ConnectedDisplay| {
+        display.info.label == name && display.identities.iter().any(|other| other.model.is_none())
+    };
+    if record.model.is_none() && displays.iter().any(may_be) {
+        return Match::Unsure;
+    }
+    Match::Missing
 }
 
 fn by_identity(record: &SavedDisplay, key: &str, displays: &[ConnectedDisplay]) -> Match {
@@ -116,23 +132,35 @@ fn by_identity(record: &SavedDisplay, key: &str, displays: &[ConnectedDisplay]) 
             return Match::Found(found);
         }
     }
-    let alike: Vec<Found> = monitors()
+    let alike: Vec<(Found, &DisplayIdentity)> = monitors()
         .filter(|(_, monitor)| {
             monitor.model.is_some() && monitor.model == record.model && monitor.unit == record.unit
         })
-        .map(|(found, _)| found)
         .collect();
-    let Some(&first) = alike.first() else {
+    let Some(&(first, _)) = alike.first() else {
         return Match::Missing;
     };
     // Without a serial number, another monitor on its port says it was swapped, not moved.
     if record.unit.is_none() && holder.is_some() {
         return Match::Missing;
     }
-    if alike.iter().any(|other| other.display != first.display) {
+    // The ones left of several that cannot be told apart are not the chosen one while they are where they
+    // were beside it. One on another port may be it, moved.
+    if let Some(theirs) = record.twin_keys.as_ref().filter(|_| twin) {
+        let stayed = alike.iter().all(|(_, other)| theirs.contains(&other.key));
+        return if stayed {
+            Match::Missing
+        } else {
+            Match::Unsure
+        };
+    }
+    if alike
+        .iter()
+        .any(|(other, _)| other.display != first.display)
+    {
         return Match::Unsure;
     }
-    // The one left of two that cannot be told apart is not the chosen one: that one had the key.
+    // Where the others stood was not saved yet.
     if twin {
         return Match::Missing;
     }
@@ -167,18 +195,28 @@ pub(super) fn record_of(
     let was_twin = before.is_some_and(|before| {
         before.twin == Some(true) && before.model == model && before.unit == unit
     });
-    let has_twin = model.is_some()
-        && displays
-            .iter()
-            .flat_map(|display| &display.identities)
-            .any(|other| {
-                Some(&other.key) != key.as_ref() && other.model == model && other.unit == unit
-            });
+    let mut twins: Vec<String> = displays
+        .iter()
+        .flat_map(|display| &display.identities)
+        .filter(|other| {
+            model.is_some()
+                && Some(&other.key) != key.as_ref()
+                && other.model == model
+                && other.unit == unit
+        })
+        .map(|other| other.key.clone())
+        .collect();
+    twins.sort();
+    let has_twin = !twins.is_empty();
+    let before_twins = before
+        .filter(|_| was_twin)
+        .and_then(|before| before.twin_keys.clone());
     SavedDisplay {
         key,
         model,
         unit,
         twin: (was_twin || has_twin).then_some(true),
+        twin_keys: has_twin.then_some(twins).or(before_twins),
         name: Some(display.info.label.clone()).filter(|name| !name.is_empty()),
         width: Some(display.info.width),
         height: Some(display.info.height),
@@ -239,6 +277,23 @@ mod tests {
                 ..SavedDisplay::default()
             }),
         }
+    }
+
+    /// Chosen on "p1", with the ones it cannot be told from on `twins`.
+    fn beside(twins: &[&str]) -> SavedChoice {
+        let mut choice = saved("p1", LUMA, None, true);
+        if let Some(record) = choice.record.as_mut() {
+            record.twin_keys = Some(twins.iter().map(|key| key.to_string()).collect());
+        }
+        choice
+    }
+
+    /// As every monitor in these lists is called.
+    fn named(mut choice: SavedChoice, name: &str) -> SavedChoice {
+        if let Some(record) = choice.record.as_mut() {
+            record.name = Some(name.into());
+        }
+        choice
     }
 
     fn old(id: &str) -> SavedChoice {
@@ -398,6 +453,57 @@ mod tests {
                 saved("p1", LUMA, a, true),
                 vec![at("D1:0:0", "p2", LUMA, a), at("D2:0:0", "p3", LUMA, a)],
                 Match::Unsure,
+            ),
+            (
+                "one of two alike is left, where the other one was",
+                beside(&["p2"]),
+                vec![at("D1:0:0", "p2", LUMA, None)],
+                Match::Missing,
+            ),
+            (
+                "one of two alike is left, where neither was",
+                beside(&["p2"]),
+                vec![at("D1:0:0", "p5", LUMA, None)],
+                Match::Unsure,
+            ),
+            (
+                "one of three alike is gone, the others where they were",
+                beside(&["p2", "p3"]),
+                vec![
+                    at("D1:0:0", "p2", LUMA, None),
+                    at("D2:0:0", "p3", LUMA, None),
+                ],
+                Match::Missing,
+            ),
+            (
+                "two alike, the other one where it was",
+                beside(&["p2"]),
+                vec![
+                    at("D1:0:0", "p2", LUMA, None),
+                    at("D2:0:0", "p5", LUMA, None),
+                ],
+                Match::Unsure,
+            ),
+            (
+                "it says nothing of itself, and one that says as little is on another port",
+                named(saved("p1", "", None, false), "Luma 27"),
+                vec![
+                    at("D1:0:0", "p2", OTHER, None),
+                    at("D3:0:0", "p3", "", None),
+                ],
+                Match::Unsure,
+            ),
+            (
+                "it says nothing of itself, and the others are known to be others",
+                named(saved("p1", "", None, false), "Luma 27"),
+                vec![at("D2:0:0", "p2", OTHER, None), at("D3:0:0", "p3", LUMA, a)],
+                Match::Missing,
+            ),
+            (
+                "it says nothing but its name, which no other has",
+                named(saved("p1", "", None, false), "Beam"),
+                vec![at("D3:0:0", "p3", "", None)],
+                Match::Missing,
             ),
             (
                 "the second monitor of one picture",
@@ -566,6 +672,9 @@ mod tests {
             let both = seen(&picked, &[twin.clone(), chosen.clone()]).unwrap();
             assert_eq!(both.key(), Some("p1"));
             assert_eq!(both.record.as_ref().unwrap().twin, Some(true));
+            let twins = |choice: &SavedChoice| choice.record.as_ref().unwrap().twin_keys.clone();
+            assert_eq!(twins(&picked), None);
+            assert_eq!(twins(&both), Some(vec!["p2".to_string()]));
 
             for by_name in [true, false] {
                 let left = std::slice::from_ref(&twin);
@@ -574,6 +683,9 @@ mod tests {
 
             let back = seen(&both, &[chosen]).unwrap();
             assert_eq!(back, both, "the twin is only unplugged");
+            let moved = at("D2:0:0", "p7", LUMA, unit);
+            let moved = seen(&back, &[at("D1:0:0", "p1", LUMA, unit), moved]).unwrap();
+            assert_eq!(twins(&moved), Some(vec!["p7".to_string()]));
         }
     }
 
@@ -610,6 +722,6 @@ mod tests {
             &displays,
             saved("p1", LUMA, None, true).record.as_ref(),
         );
-        assert_eq!(record.twin, None);
+        assert_eq!((record.twin, record.twin_keys), (None, None));
     }
 }
