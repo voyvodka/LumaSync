@@ -242,6 +242,49 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` also runs them inside its Linux container; start it by hand after a change to
 them.
 
+**Every installer carries the notices of the packages in it, made while it is built.** `beforeBuildCommand`
+runs `scripts/release/third-party-notices.mjs`, which writes `THIRD-PARTY-NOTICES.txt` for the system being
+built; `bundle.resources` packs it beside `LICENSE` and `NOTICE.md`. About 690 kB on Windows (256 works), 750 on
+macOS and 1000 on Linux, some 45 kB of it left once packed.
+
+- **It reads what is linked, not what is installed.** Crates come from `cargo tree` for the target, without build
+  scripts and macros, plus the `*-src` crates (OpenSSL) whose C code is linked. npm packages and fonts come from
+  a Vite build of the frontend, held in memory. Rust's own library comes from the notice in the toolchain, cut
+  down to the `lib*.rlib` files the target has: that notice leaves out four crates linked on macOS and Linux.
+- **Notices that stand only in a source file are taken in without a list.** `sourceNotices.mjs` reads the
+  comments of each linked crate and bundled module. A grant that the package's licence files do not say goes in
+  whole (Dmitry Vyukov's queue in `futures-channel`, the W3C's licence in `tao`); a holder they do not name
+  becomes a line; a licence that is only named gets its text. The build stops only when that text is nowhere:
+  then `named` in `entries.json` holds it, as for `brotli-decompressor`. Holders are compared without years and
+  punctuation. Tests, examples, build scripts and mobile code are not read. The X11 and Wayland protocol files
+  have to carry a notice; any other XML may.
+- **A missing notice stops the build.** A package needs a licence file whose text covers the licence it declares.
+  One without a file needs an entry in `scripts/release/third-party/entries.json`, which holds the text and the
+  licence it was written for; if the package changes its licence, the entry no longer counts. The same file
+  names what no package manager knows (the WebView2 loader, the installers' own programs) and what to leave
+  out, and why. A licence notice in our own source has to be listed there under `quoted`.
+- **To add one**: take the text from the project's repository at the version in the lock file, put it into that
+  folder and name it in `entries.json`. `bun run verify:third-party-notices` checks all three systems at once
+  and reports entries nothing needs any more. CI runs it on Linux, and each system's CI build makes its own file.
+- **Why it is not a tracked file**: any dependency update would leave it out of date, and Dependabot cannot
+  write it, so every one of its pull requests would fail until someone ran a script.
+- **Why not `cargo-about`**: it covers crates only. The fonts, the interface, the standard library and the entries
+  above would still need this script, and the tool would run in the job that builds the installers.
+- **Any other build gets a stand-in**, written by `build.rs`: tauri-build stops at a resource that is not there, and
+  `cargo check` runs before anything was made. `scripts/verify/installed-notices.mjs` opens the finished
+  installers of each release and refuses one with a stand-in or with a file missing.
+
+**The AppImage is the one installer that carries system libraries, so it has a list of its own.** linuxdeploy copies
+some 160 files of Ubuntu packages into it, GPL and LGPL ones among them.
+`scripts/release/appimage-libraries.mjs` asks `dpkg` which package and version each came from, on the system that
+built it, and writes them with their Launchpad page and copyright file to a text that is published beside the
+AppImage. A file without a package or a copyright file stops the release. It is not inside the AppImage: the
+libraries are known only after linuxdeploy has packed it.
+
+**The release page says where the source is.** Section 6 of the GPL asks for that beside the installers.
+`release-body.mjs` adds the line to the notes, and the draft is asked for it again before anything is published. The
+updater feed keeps the notes without it, because the update prompt lists each line as a change.
+
 **Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
 jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
 install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.
@@ -253,6 +296,11 @@ can be moved to new code by whoever controls the action's repository; a SHA cann
 Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
 only exposes it to every later step.
+
+**A tool a workflow installs names its version too**: `cargo-audit`, `cargo-deny` and
+`license-checker-rseidelsohn`. The audit runs in the job that makes the installers, before them, and the newest
+release of a tool could also want a newer Rust than the pinned one. `release.test.mjs` refuses one without a
+version. Dependabot does not see these; renew them when the workflow is touched.
 
 **The supply-chain gates, and which job owns each.**
 
@@ -324,19 +372,14 @@ never be offered the next.
 `__tests__/foo.test.ts`), never co-located. Mock the Tauri boundary for deterministic frontend
 tests. Only add or adjust tests for changed behaviour.
 
-**Work lands on `main` through pull requests.** Branch protection requires four checks:
+**Work lands on `main` through pull requests.** Branch protection requires five checks:
 `Build and Check (ubuntu-24.04)`, `Build and Check (macos-latest)`,
-`Build and Check (windows-latest)`, `Analyze (javascript-typescript)`. Renaming a workflow job
+`Build and Check (windows-latest)`, `Analyze (javascript-typescript)`, `Frontend checks`. Renaming a workflow job
 renames its status context, and a required context that no job produces blocks every PR until an
 admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those names.
-
-**`Frontend checks` is meant to be the fifth required check.** Vitest, the type checks and the contract
-checks ran inside the required Ubuntu job until they got a job of their own, so while branch protection
-does not list it, a PR with a red `Frontend checks` can merge. A context can only be required once
-`main` produces it, or every open PR waits for a check that never comes.
-`gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
+must never take one of those names. A context can only be required once `main` produces it, or every
+open PR waits for a check that never comes. `gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
 
 **CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
 `check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
@@ -469,8 +512,8 @@ hoisted linker for a single-package repo, which flattens every transitive depend
 level of `node_modules`. That silently removes the phantom-dependency protection the previous pnpm
 setup gave us: an import of a package we never declared would resolve at runtime and pass CI, then
 break for anyone installing with a different resolver. Isolated keeps the symlinked layout, so only
-the declared dependencies sit at the top level — `ls node_modules | wc -l` should report 17, not
-several hundred. Do not drop the file to "simplify" the install.
+the declared dependencies sit at the top level: a name in `ls node_modules` that `package.json` does
+not list means the setting is not in force. Do not drop the file to "simplify" the install.
 
 **`bun test` is not `bun run test`.** The first is Bun's own runner, which ignores
 `vitest.config.ts` and turns the suite into hundreds of failures that read like a regression.

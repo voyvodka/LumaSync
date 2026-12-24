@@ -77,11 +77,11 @@ export async function initI18n(language: string = I18N_DEFAULT_LANGUAGE): Promis
     // fallbackNS deliberately unset: a missing key must reach missingKeyHandler
     // rather than being silently rescued from a sibling namespace.
 
-    // Missing key handling: log in dev, show English fallback in production
+    // Missing key handling: log in dev, show English fallback in production.
+    // i18next calls the handler only with `saveMissing` on.
+    saveMissing: import.meta.env.DEV,
     missingKeyHandler: (lngs, ns, key) => {
-      if (import.meta.env.DEV) {
-        console.warn(`[i18n] Missing key: ${ns}:${key} for lngs:`, lngs);
-      }
+      console.warn(`[i18n] Missing key: ${ns}:${key} for lngs:`, lngs);
     },
 
     // Disable interpolation escaping — React handles XSS

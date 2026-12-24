@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { releaseNotesProblems } from "./lib/releaseNotes.mjs";
+import { currentRow, rangeCovers } from "./lib/supportedVersions.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => readFileSync(join(repoRoot, rel), "utf8");
@@ -34,7 +35,8 @@ const cargoVersion = read("src-tauri/Cargo.toml").match(/^version = "([^"]+)"/m)
 
 /** `current:` is the one place SECURITY.md names an exact release; the other
  *  rows of the support table are ranges (`1.5.x`, `< 1.4.0`). */
-const securityVersion = read("SECURITY.md").match(/\(current: ([0-9][^)]*)\)/)?.[1];
+const security = currentRow(read("SECURITY.md"));
+const securityVersion = security?.version;
 
 const tauriConf = JSON.parse(read("src-tauri/tauri.conf.json"));
 const wixVersion = tauriConf?.bundle?.windows?.wix?.version;
@@ -70,6 +72,12 @@ for (const [file, value] of sources.slice(0, 3)) {
     value === full ? value : `${value} != ${full}`,
   );
 }
+
+check(
+  "SECURITY.md's supported range holds the version beside it",
+  rangeCovers(security.range, securityVersion),
+  `${security.range} for ${securityVersion}`,
+);
 
 check(
   "wix.version is the core of the tree version",

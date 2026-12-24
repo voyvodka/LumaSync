@@ -71,7 +71,22 @@ const APP_COMMANDS: &[&str] = &[
     "disconnect_serial_port",
 ];
 
+/// `tauri build` writes the third-party notices before it compiles, and git does not keep them.
+/// tauri-build stops at a missing resource, so any other build gets a stand-in, which
+/// `scripts/verify/installed-notices.mjs` refuses in an installer.
+fn ensure_third_party_notices() {
+    let notices = std::path::Path::new("gen/third-party/THIRD-PARTY-NOTICES.txt");
+    if notices.exists() {
+        return;
+    }
+    std::fs::create_dir_all(notices.parent().expect("the path has a folder"))
+        .and_then(|()| std::fs::write(notices, "Not made for this development build.\n"))
+        .expect("failed to write the stand-in for the third-party notices");
+}
+
 fn main() {
+    ensure_third_party_notices();
+
     // tauri-build embeds the app manifest as a bin-only resource, so test binaries
     // get none and die at load on comctl32 v6 imports (STATUS_ENTRYPOINT_NOT_FOUND).
     // Embedding it ourselves below covers every linked target with one manifest.

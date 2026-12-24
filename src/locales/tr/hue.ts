@@ -28,6 +28,7 @@ const hue: Catalogue<typeof enHue> = {
     timedOutHint: "Tekrar dene'yi seç, ardından bir dakika içinde Hue Bridge'in üstündeki düğmeye bas.",
     tryAgain: "Tekrar dene",
     promptHint: "Eşleştir'i seç, ardından bir dakika içinde Hue Bridge'in üstündeki düğmeye bas. LumaSync basışı kendisi fark eder.",
+    safetyNote: "LumaSync bir Signify uygulaması değildir. Hızlı değişen ışık rahatsızlık verebilir, ışığa duyarlı epilepsisi olanlarda nöbete yol açabilir. Kendini kötü hissedersen hemen kapat.",
   },
   pairing: {
     errors: {

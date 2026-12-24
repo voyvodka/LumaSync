@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { leaveFieldIn } from "@/shared/lib/editableTarget";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { cx } from "@/shared/lib/cx";
+import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { focusAnchor } from "./focusAnchor";
 import styles from "./Popover.module.css";
 
@@ -29,6 +30,8 @@ interface PopoverProps {
   id?: string;
   label?: string;
   role?: "dialog" | "listbox";
+  /** The id of the text that says what it is about, for one whose focus lands past that text. */
+  describedBy?: string;
   /**
    * The child is the scroller, reaching over the popover's padding so its scrollbar runs along the
    * border; the popover's own scroll box stands down, or Windows draws a second bar.
@@ -44,13 +47,25 @@ interface PopoverNest {
 }
 const NestContext = createContext<PopoverNest | null>(null);
 
+/** Whether any of `anchor` still shows in the scrollers it sits in. */
+function isInView(anchor: HTMLElement): boolean {
+  const a = anchor.getBoundingClientRect();
+  for (let box = anchor.parentElement; box; box = box.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(box);
+    if (!/auto|scroll/.test(`${overflowX} ${overflowY}`)) continue;
+    const b = box.getBoundingClientRect();
+    if (a.bottom < b.top || a.top > b.bottom || a.right < b.left || a.left > b.right) return false;
+  }
+  return true;
+}
+
 /**
  * A small surface next to its anchor, portalled with a fixed position so no
- * scrolling parent clips it. Outside press, Esc or the anchor scrolling away
- * closes it; Esc hands focus back to the anchor. It rises in and settles out:
+ * scrolling parent clips it, and moved along when the anchor scrolls or the window
+ * is resized. Outside press, Esc or the anchor scrolling away closes it; Esc hands focus back to the anchor. It rises in and settles out:
  * a closed popover stays mounted for its short exit before it goes.
  */
-export function Popover({ open, onClose, anchorRef, side = "above", width = 240, id, label, role, childScrolls = false, children }: PopoverProps) {
+export function Popover({ open, onClose, anchorRef, side = "above", width = 240, id, label, role, describedBy, childScrolls = false, children }: PopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const parent = useContext(NestContext);
   const nested = useRef(new Set<HTMLElement>());
@@ -100,6 +115,11 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
     }, 300);
     return () => clearTimeout(timer);
   }, [closing]);
+
+  const closeWithAnchor = useStableCallback(() => {
+    leaveFieldIn(ref.current);
+    onClose();
+  });
 
   useLayoutEffect(() => {
     if (!open || !anchorRef.current || !ref.current) return;
@@ -151,13 +171,27 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       );
     };
     place();
+    const follow = (event: Event) => {
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      // Its own list, or a scroller the anchor is not in, moves nothing here.
+      if (event.type === "scroll" && event.target instanceof Node && !event.target.contains(anchor)) return;
+      if (isInView(anchor)) place();
+      else closeWithAnchor();
+    };
+    // Captured: a scroll does not bubble.
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    window.addEventListener("resize", follow);
     // Content that grows after opening (Room settings gaining its shape rows) is placed again, or it
     // runs off the window on the side it was first placed for.
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(place);
-    for (const child of Array.from(ref.current.children)) observer.observe(child);
-    return () => observer.disconnect();
-  }, [open, anchorRef, side, width]);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    for (const child of Array.from(ref.current.children)) observer?.observe(child);
+    return () => {
+      document.removeEventListener("scroll", follow, { capture: true });
+      window.removeEventListener("resize", follow);
+      observer?.disconnect();
+    };
+  }, [open, anchorRef, side, width, closeWithAnchor]);
 
   useEffect(() => {
     const node = ref.current;
@@ -197,6 +231,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       role={role}
       aria-modal={role === "dialog" ? false : undefined}
       aria-label={label}
+      aria-describedby={describedBy}
       aria-hidden={closing || undefined}
       // The notch points at the anchor and the popover grows out of it (and settles back into it).
       style={
