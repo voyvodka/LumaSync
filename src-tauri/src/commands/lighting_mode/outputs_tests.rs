@@ -4075,7 +4075,10 @@ mod bridge_wait {
                 assert!(passes < 40, "the restore never resumed");
                 monitor.run_once().await;
                 tokio::time::advance(Duration::from_secs(5)).await;
-                std::thread::sleep(Duration::from_millis(20));
+                if bridge.probes() == 4 {
+                    // Answered. The resume runs on another thread, and one more pass would probe again.
+                    wait_until("the restore never resumed", || resumed_on_hue(&rig));
+                }
                 passes += 1;
             }
             // Two more silent probes, then the one that answered.
