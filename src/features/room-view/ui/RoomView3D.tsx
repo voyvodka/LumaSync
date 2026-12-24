@@ -428,11 +428,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       stopMove();
       const zoom0 = camera.zoom;
       const target0 = orbit.target.clone();
-      const position0 = camera.position.clone();
+      // Round the target, not straight across: a move cut short part-way left the camera nearer the room, and
+      // a held arrow, each repeat cutting the last short, brought it in until the near plane cut the room open.
+      const turn0 = new Spherical().setFromVector3(camera.position.clone().sub(target0));
+      const turn1 = to.position && new Spherical().setFromVector3(to.position.clone().sub(to.target ?? target0));
+      const round = turn1 ? Math.atan2(Math.sin(turn1.theta - turn0.theta), Math.cos(turn1.theta - turn0.theta)) : 0;
+      const turn = new Spherical();
       const apply = (k: number) => {
         camera.zoom = zoom0 + (to.zoom - zoom0) * k;
         if (to.target) orbit.target.lerpVectors(target0, to.target, k);
-        if (to.position) camera.position.lerpVectors(position0, to.position, k);
+        if (turn1) {
+          turn.set(turn0.radius + (turn1.radius - turn0.radius) * k, turn0.phi + (turn1.phi - turn0.phi) * k, turn0.theta + round * k);
+          camera.position.setFromSpherical(turn).add(orbit.target);
+        }
         camera.updateProjectionMatrix();
         steering = true;
         orbit.update();

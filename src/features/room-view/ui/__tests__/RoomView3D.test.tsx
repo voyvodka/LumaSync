@@ -676,6 +676,28 @@ describe("RoomView3D", () => {
     expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4);
   });
 
+  // Each repeat took over from a camera part-way along a straight line, nearer the room than where it set out from,
+  // until the near plane cut the walls and furniture away.
+  it.each(["right", "up", "down"] as const)("stays as far from the room while an arrow is held: %s", async (kind) => {
+    const view = (cameraCommand?: CameraCommand) => <RoomView3D config={DEFAULT_ROOM_MAP} label="Room" cameraCommand={cameraCommand} onFail={() => {}} />;
+    const { rerender } = render(view());
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(500);
+    rerender(view({ kind: "reset", seq: 1 }));
+    await pass(500);
+    const { object, target } = gl.orbits[0]! as unknown as { object: { position: Vector3 }; target: Vector3 };
+    const away = () => object.position.distanceTo(target);
+    const before = away();
+    for (let i = 0; i < 60; i++) {
+      rerender(view({ kind, seq: 2 + i }));
+      await pass(33);
+      expect(away()).toBeCloseTo(before, 5);
+    }
+    rerender(view({ kind: "reset", seq: 99 }));
+    await pass(150);
+    expect(away()).toBeCloseTo(before, 5);
+  });
+
   it("reports a missing WebGL context instead of throwing out of the effect", () => {
     gl.throwOnCreate = true;
     const onFail = vi.fn<(error: unknown) => void>();
