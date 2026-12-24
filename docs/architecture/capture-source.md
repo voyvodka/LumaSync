@@ -203,6 +203,9 @@ another, for a moved target too. `supervised/policy.rs` is the rule alone, with 
   settings refresh, a strip that joins, a return).
 - **Who opens.** One thread, there only while something is wrong, decides; each open has a thread of its
   own, because a system call that never returns would otherwise hold the next try, and with it an Off.
+  A start holds the runtime's lock, so it waits for its first open for a second (`START_WAITS`), whoever
+  asked. One that fails in that time answers a press with its reason; one that has not answered yet
+  leaves the mode on and dark, is told as a capture being tried, and lights the lights when it is done.
   What an open brings back after its turn is over is closed unseen: the slot's session and the target's
   revision say whether it still is what is wanted. Dropping the source waits for neither thread.
 - **What is told.** `CaptureWatch` lasts as long as the runtime and is what a start, `away.rs`, the

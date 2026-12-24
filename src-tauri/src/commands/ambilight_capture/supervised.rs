@@ -32,7 +32,8 @@ pub struct CapturePlan {
 /// Who asked for a capture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StartedBy {
-    /// Someone who reads the answer: a start that fails fails at once.
+    /// Someone who reads the answer: a start that fails fails at once. One whose open only takes long
+    /// goes on in the dark.
     #[default]
     Press,
     /// The app's own start. A failure that may pass keeps the mode on, and one only the user can
@@ -70,9 +71,14 @@ pub trait RecoveryTime: Send + Sync {
     fn nap(&self, left: Duration) -> Duration {
         left
     }
+
+    /// How long a start waits for its open before it goes on without one.
+    fn start_waits(&self) -> Duration {
+        START_WAITS
+    }
 }
 
-pub(super) struct RealTime;
+struct RealTime;
 
 impl RecoveryTime for RealTime {
     fn now(&self) -> Instant {
@@ -176,6 +182,10 @@ pub trait CaptureSession: Send {
     }
 }
 
+/// A start holds the runtime's lock, and with it an Off, for no longer than this: a wedged system can
+/// take half a minute to answer. An open that needs longer lights the lights when it is done.
+const START_WAITS: Duration = Duration::from_secs(1);
+
 /// A first loss is told only after this long: most are over by then.
 const TELL_AFTER: Duration = Duration::from_secs(2);
 
@@ -265,6 +275,34 @@ impl Outage {
     }
 }
 
+/// What an open came to.
+enum Answer {
+    Opened(OpenedCapture),
+    Failed(AmbilightCaptureError),
+    /// Only the user asks for one again.
+    Panicked,
+}
+
+impl Answer {
+    fn failure(&self) -> Option<AmbilightCaptureError> {
+        match self {
+            Self::Opened(_) => None,
+            Self::Failed(error) => Some(error.clone()),
+            Self::Panicked => Some(AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_SESSION_START_FAILED",
+            )),
+        }
+    }
+}
+
+/// The first open of a source, which its start waits for.
+enum FirstOpen {
+    Awaited,
+    Answered(Answer),
+    /// The start has gone on, with the answer or without.
+    Over,
+}
+
 struct Care {
     /// The source is dropped: whatever still opens is let go of.
     closed: bool,
@@ -274,6 +312,7 @@ struct Care {
     session: Option<Session>,
     /// An open is under way on a thread of its own. One source never opens twice at a time.
     opening: bool,
+    first: FirstOpen,
     outage: Option<Outage>,
     /// The recovery thread runs.
     tended: bool,
@@ -616,7 +655,6 @@ impl Shared {
         self.open(care, now);
     }
 
-    /// Opens on a thread of its own, so a start that hangs holds up neither the fade nor an Off.
     fn open(self: &Arc<Self>, care: &mut Care, now: Instant) {
         let (revision, target) = self.plan.target.read();
         care.followed = Some(revision);
@@ -649,61 +687,120 @@ impl Shared {
             interval: self.plan.interval,
             started_by,
         };
+        if let Err(failure) = self.open_beside(care, order, writer.clone(), before) {
+            writer.fail(failure.clone());
+            self.failed(care, failure, now);
+        }
+    }
+
+    /// Opens on a thread of its own, so one that hangs holds up neither the fade nor an Off.
+    fn open_beside(
+        self: &Arc<Self>,
+        care: &mut Care,
+        order: OpenOrder,
+        frames: SessionWriter,
+        before: u64,
+    ) -> Result<(), AmbilightCaptureError> {
         let opening = Arc::clone(self);
-        let frames = writer.clone();
-        let spawned = thread::Builder::new()
+        thread::Builder::new()
             .name("capture-open".into())
             .spawn(move || {
                 let opened = catch_unwind(AssertUnwindSafe(|| {
                     opening.opener.open(&order, frames.clone())
                 }));
-                opening.opened(opened.ok(), frames, before);
-            });
-        match spawned {
-            Ok(_) => care.opening = true,
-            Err(error) => {
-                let failure =
-                    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_THREAD_START_FAILED");
+                let answer = match opened {
+                    Ok(Ok(capture)) => Answer::Opened(capture),
+                    Ok(Err(error)) => Answer::Failed(error),
+                    Err(_) => Answer::Panicked,
+                };
+                opening.opened(answer, frames, before);
+            })
+            .map_err(|error| {
                 warn!("[capture-recovery] no thread to open on: {error}");
-                writer.fail(failure.clone());
-                self.failed(care, failure, now);
-            }
-        }
+                AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_THREAD_START_FAILED")
+            })?;
+        care.opening = true;
+        Ok(())
     }
 
-    /// `None` for an open that panicked, which only the user asks for again.
-    fn opened(
-        self: &Arc<Self>,
-        opened: Option<Result<OpenedCapture, AmbilightCaptureError>>,
-        writer: SessionWriter,
-        before: u64,
-    ) {
+    fn opened(self: &Arc<Self>, answer: Answer, writer: SessionWriter, before: u64) {
         let mut care = self.care();
         care.opening = false;
         if care.closed {
             drop(care);
             // Off came meanwhile. Dropped here: never on the worker's thread, and nobody waits.
-            drop(opened);
+            drop(answer);
             return;
         }
-        let now = self.time.now();
-        match opened {
-            Some(Ok(capture)) => self.install(&mut care, capture, writer, before),
-            Some(Err(error)) => {
-                writer.fail(error.clone());
-                self.failed(&mut care, error, now);
-            }
-            None => {
-                let error =
-                    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_SESSION_START_FAILED");
-                writer.fail(error.clone());
-                self.failed(&mut care, error, now);
-                if let Some(outage) = care.outage.as_mut() {
-                    outage.next = Next::Nothing;
-                }
-            }
+        if matches!(care.first, FirstOpen::Awaited) {
+            care.first = FirstOpen::Answered(answer);
+            self.bell.notify_all();
+            return;
         }
+        self.land(&mut care, answer, writer, before);
         self.tend(&mut care);
+    }
+
+    fn land(&self, care: &mut Care, answer: Answer, writer: SessionWriter, before: u64) {
+        let failure = answer.failure();
+        let panicked = matches!(answer, Answer::Panicked);
+        if let Answer::Opened(capture) = answer {
+            self.install(care, capture, writer.clone(), before);
+        }
+        if let Some(error) = failure {
+            writer.fail(error.clone());
+            self.failed(care, error, self.time.now());
+        }
+        if let Some(outage) = care.outage.as_mut().filter(|_| panicked) {
+            outage.next = Next::Nothing;
+        }
+    }
+
+    /// The first open's answer; `None` once the start has waited long enough. The open then goes on,
+    /// and what it comes to lands like a later one's.
+    fn first_answer(self: &Arc<Self>, order: OpenOrder, writer: &SessionWriter) -> Option<Answer> {
+        let until = self.time.now() + self.time.start_waits();
+        let mut care = self.care();
+        if let Err(error) = self.open_beside(&mut care, order, writer.clone(), 0) {
+            return Some(Answer::Failed(error));
+        }
+        care.first = FirstOpen::Awaited;
+        loop {
+            let left = until.saturating_duration_since(self.time.now());
+            match std::mem::replace(&mut care.first, FirstOpen::Over) {
+                FirstOpen::Answered(answer) => return Some(answer),
+                _ if left.is_zero() => return None,
+                awaited => care.first = awaited,
+            }
+            care = self
+                .bell
+                .wait_timeout(care, self.time.nap(left))
+                .unwrap_or_else(|err| err.into_inner())
+                .0;
+        }
+    }
+
+    /// The start goes on in the dark: `error` is why there is no picture, or that the open has not
+    /// answered.
+    fn start_without_a_picture(
+        self: &Arc<Self>,
+        care: &mut Care,
+        since: Instant,
+        error: AmbilightCaptureError,
+    ) {
+        info!(
+            "[capture-recovery] started without a picture: {}",
+            error.as_reason()
+        );
+        self.frames.hold(black());
+        self.begin_outage(care, since, Some(error));
+        if let Some(outage) = care.outage.as_mut() {
+            // Black already.
+            outage.picture = None;
+            // After an open that is still under way; whatever it comes to says better.
+            outage.next = Next::Open(since);
+        }
+        self.tend(care);
     }
 
     /// The displays changed, or the user is back: what failed before may work now.
@@ -876,6 +973,7 @@ impl SupervisedSource {
                 followed: Some(revision),
                 session: None,
                 opening: false,
+                first: FirstOpen::Over,
                 outage: None,
                 tended: false,
                 grabbed: None,
@@ -890,25 +988,34 @@ impl SupervisedSource {
             shared.barred(started_by)
         };
         let writer = shared.frames.begin_session();
-        let opened = match refused {
-            Some(error) => Err(error),
+        let began = shared.time.now();
+        let answer = match refused {
+            Some(error) => Some(Answer::Failed(error)),
             None => {
                 let order = OpenOrder {
                     target,
                     interval: plan.interval,
                     started_by,
                 };
-                opener.open(&order, writer.clone())
+                shared.first_answer(order, &writer)
             }
         };
-        let pushed = match &opened {
-            Ok(OpenedCapture::Pushed(_)) => true,
-            Ok(OpenedCapture::Pulled(_)) => false,
-            Err(_) => !opener.is_pulled(),
+        let pushed = match &answer {
+            Some(Answer::Opened(OpenedCapture::Pushed(_))) => true,
+            Some(Answer::Opened(OpenedCapture::Pulled(_))) => false,
+            _ => !opener.is_pulled(),
         };
-        match opened {
-            Ok(capture) => shared.install(&mut shared.care(), capture, writer, 0),
-            Err(error) => {
+        let mut care = shared.care();
+        match answer {
+            Some(Answer::Opened(capture)) => shared.install(&mut care, capture, writer, 0),
+            None => {
+                let error = AmbilightCaptureError::FrameUnavailable;
+                shared.start_without_a_picture(&mut care, began, error);
+            }
+            Some(answer) => {
+                let error = answer
+                    .failure()
+                    .unwrap_or(AmbilightCaptureError::FrameUnavailable);
                 let stays = waits
                     || match started_by {
                         StartedBy::Press => false,
@@ -918,29 +1025,19 @@ impl SupervisedSource {
                 if !stays {
                     return Err(error);
                 }
-                info!(
-                    "[capture-recovery] started without a picture: {}",
-                    error.as_reason()
-                );
-                writer.fail(error.clone());
-                shared.frames.hold(black());
-                let mut care = shared.care();
-                let now = shared.time.now();
-                shared.begin_outage(&mut care, now, None);
-                if let Some(outage) = care.outage.as_mut() {
-                    outage.picture = None;
-                    outage.waits_for_display = waits;
-                }
+                shared.start_without_a_picture(&mut care, began, error.clone());
                 if waits {
+                    writer.fail(error);
                     if let Some(outage) = care.outage.as_mut() {
-                        outage.reason = Some(error);
+                        outage.waits_for_display = true;
+                        outage.next = Next::Nothing;
                     }
                 } else {
-                    shared.failed(&mut care, error, now);
+                    shared.land(&mut care, answer, writer, 0);
                 }
-                shared.tend(&mut care);
             }
         }
+        drop(care);
         shared.watch.watches(&shared);
         Ok(Self {
             shared,
@@ -1065,7 +1162,7 @@ mod tests {
     use std::sync::mpsc::channel;
 
     use super::super::reasons;
-    use super::super::scripted::{ManualTime, ScriptedCapture};
+    use super::super::scripted::{HeldOpens, ManualTime, ScriptedCapture};
     use super::super::target::NativeDisplay;
     use super::*;
 
@@ -1650,6 +1747,83 @@ mod tests {
             session() == 1 && bench.platform.running() == 0
         });
         assert_eq!(bench.opens(), 2, "and no other display after it");
+    }
+
+    /// A start whose first open has not answered within its second: it is on, dark and told.
+    fn started_while_the_open_hangs(
+        bench: &Bench,
+        started_by: StartedBy,
+    ) -> (SupervisedSource, HeldOpens) {
+        let opens = bench.platform.hold_opens();
+        let source = thread::scope(|scope| {
+            let start = scope.spawn(|| bench.start(started_by));
+            opens
+                .entered
+                .recv_timeout(Duration::from_secs(20))
+                .expect("the open is under way");
+            bench.time.advance(secs(1.0));
+            start.join().expect("no panic").expect("the mode is on")
+        });
+        assert_eq!(source.state(), SourceState::Retrying);
+        (source, opens)
+    }
+
+    #[test]
+    fn a_start_whose_open_takes_long_is_dark_until_it_answers() {
+        for started_by in [StartedBy::Press, StartedBy::Launch, StartedBy::Unattended] {
+            for bench in [
+                Bench::new(),
+                Bench::over(ScriptedCapture::pulling(|| {
+                    Box::new(Screen(Arc::new(AtomicBool::new(true))))
+                })),
+            ] {
+                let (mut source, opens) = started_while_the_open_hangs(&bench, started_by);
+                assert_eq!(level(&mut source), Ok(0));
+                assert_eq!(bench.watch.stopped(), None, "it is only slow so far");
+                bench.later(&source, secs(1.0));
+                assert_eq!(recovery(&bench), Some(CaptureRecovery::Retrying));
+                bench.later(&source, secs(600.0));
+                assert_eq!(bench.opens(), 1, "one open at a time");
+
+                opens.go_on.send(()).expect("the open waits");
+                wait_until("the late capture did not light", || {
+                    level(&mut source) == Ok(200) && bench.watch.stopped().is_none()
+                });
+                assert_eq!(source.state(), SourceState::Live);
+                assert_eq!(bench.opens(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_start_whose_late_open_fails_goes_on_by_the_ladder_and_follows_its_display() {
+        let bench = Bench::new();
+        bench.platform.refuse(Some(LOST));
+        let (mut source, opens) = started_while_the_open_hangs(&bench, StartedBy::Press);
+        opens.go_on.send(()).expect("the open waits");
+        wait_until("the failure was not taken over", || {
+            source.shared.failure() == Some(code(LOST))
+        });
+        bench.platform.refuse(None);
+        bench.target.set(tv(2));
+        bench.watch.changed();
+        opens.go_on.send(()).expect("the open waits");
+        wait_until("no light", || level(&mut source) == Ok(200));
+        assert_eq!(bench.platform.asked().last(), Some(&(tv(2), INTERVAL)));
+    }
+
+    #[test]
+    fn a_start_whose_open_panics_is_left_to_the_user() {
+        let bench = Bench::new();
+        bench.platform.panic_at_the_next_opens(true);
+        assert_eq!(
+            bench.start(StartedBy::Press).err(),
+            Some(code(START_FAILED))
+        );
+        let source = bench.start(StartedBy::Unattended).expect("the mode is on");
+        assert_eq!(source.state(), SourceState::NeedsUser);
+        bench.later(&source, secs(3600.0));
+        assert_eq!(bench.opens(), 2);
     }
 
     #[test]

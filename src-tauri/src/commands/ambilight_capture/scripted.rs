@@ -84,6 +84,20 @@ impl RecoveryTime for ManualTime {
     }
 }
 
+/// The real clock, for a test that does not script it: a busy machine makes no slow open of one that
+/// answers.
+struct Unhurried;
+
+impl RecoveryTime for Unhurried {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn start_waits(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+}
+
 pub(crate) struct ScriptedCapture {
     shows: Shows,
     script: Arc<Mutex<Script>>,
@@ -290,7 +304,7 @@ impl OpenCapture for ScriptedCapture {
     fn time(&self) -> Arc<dyn RecoveryTime> {
         match &self.lock().time {
             Some(time) => Arc::clone(time) as Arc<dyn RecoveryTime>,
-            None => Arc::new(super::supervised::RealTime),
+            None => Arc::new(Unhurried),
         }
     }
 }

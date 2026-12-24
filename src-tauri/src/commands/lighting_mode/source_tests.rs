@@ -6,7 +6,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::async_runtime::block_on;
-use tauri::Manager;
+use tauri::test::MockRuntime;
+use tauri::{AppHandle, Manager};
 
 use super::gone_output_tests::{choose, light_a_test, wait_until};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
@@ -19,7 +20,7 @@ use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, PushSource, Rig, RigSetup, StillFrame, Watchdog};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
-use super::{AmbilightPayload, LightingModeKind, LightingRuntimeState};
+use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use crate::away::{note, AwayWatch, Reason};
 use crate::commands::ambilight_capture::scripted::{ManualTime, ScriptedCapture};
 use crate::commands::ambilight_capture::target::NativeDisplay;
@@ -678,6 +679,69 @@ fn off_does_not_wait_for_a_capture_that_hangs() {
     assert!(!stage.rig.worker_running());
     opens.go_on.send(()).expect("it still hangs");
     wait_until("what it opened stays open", || stage.screen.running() == 0);
+}
+
+/// The first open of a start hangs, as one can right after a wake, and then the user turns the lights
+/// off.
+fn off_after_a_start_that_hangs(start: impl FnOnce(&AppHandle<MockRuntime>) + Send + 'static) {
+    let _watchdog = Watchdog::arm("off_after_a_start_that_hangs", Duration::from_secs(120));
+    let stage = Stage::pushing();
+    stage.light();
+    block_on(away_with(&stage.rig.handle(), AwayEdge::Leave)).expect("leaves");
+    let opens = stage.screen.hold_opens();
+    let handle = stage.rig.handle();
+    let (done, started) = channel();
+    let starting = std::thread::spawn(move || {
+        start(&handle);
+        let _ = done.send(());
+    });
+    opens
+        .entered
+        .recv_timeout(Duration::from_secs(20))
+        .expect("an open is under way");
+    stage.time.advance(Duration::from_secs(1));
+    let answered = started.recv_timeout(Duration::from_secs(20)).is_ok();
+    if !answered {
+        let _ = opens.go_on.send(());
+    }
+    assert!(answered, "the start waits for the open");
+    starting.join().expect("no panic");
+    assert_eq!(stage.rig.running().kind, LightingModeKind::Ambilight);
+    stage.dark("the lights did not wait in the dark");
+    stage.time.advance(Duration::from_secs(1));
+    wait_until("nobody was told", || {
+        stage.health().capture_recovery == Some(CaptureRecovery::Retrying)
+    });
+
+    choose(&stage.rig, LightingModeKind::Off, &["usb", "hue"]);
+
+    assert_eq!(stage.rig.running().kind, LightingModeKind::Off);
+    assert!(!stage.rig.worker_running());
+    assert_eq!(stage.opens(), 2, "one open at a time");
+    opens.go_on.send(()).expect("it still hangs");
+    wait_until("what it opened stays open", || stage.screen.running() == 0);
+}
+
+#[test]
+fn off_does_not_wait_for_a_return_that_hangs() {
+    off_after_a_start_that_hangs(|handle| {
+        block_on(away_with(handle, AwayEdge::Return)).expect("returns");
+    });
+}
+
+#[test]
+fn off_does_not_wait_for_a_press_that_hangs() {
+    off_after_a_start_that_hangs(|handle| {
+        let request = ApplyOutputsRequest {
+            mode: Some(LightingModeConfig {
+                kind: LightingModeKind::Ambilight,
+                ..LightingModeConfig::default()
+            }),
+            targets: None,
+            origin: LightingOrigin::User,
+        };
+        block_on(apply_outputs_with(handle, request)).expect("the press resolves");
+    });
 }
 
 /// The user wakes the computer; the screen cannot be captured yet.
