@@ -270,11 +270,16 @@ struct ReferenceFrame {
     hue: Option<HueSend>,
 }
 
-/// `state += k · (target − state)` per channel.
+/// `state += k · (target − state)` per channel, and one a sixty-fourth of a code away is there.
 fn reference_step(state: &mut [[f32; 3]], target: &[[f32; 3]], k: f32) {
     for (s, t) in state.iter_mut().zip(target) {
         for c in 0..3 {
-            s[c] += k * (t[c] - s[c]);
+            let left = t[c] - s[c];
+            s[c] = if left.abs() <= 1.0 / 64.0 {
+                t[c]
+            } else {
+                s[c] + k * left
+            };
         }
     }
 }
@@ -2471,6 +2476,53 @@ fn staged_run(
         hue.push(pipeline.hue_colors().map(<[HueRgb]>::to_vec));
     }
     (strip_frames, hue)
+}
+
+/// A still screen comes to rest within a few seconds, on every strip and on Hue, and from there the
+/// outputs are given the same light at every step; the next change wakes it.
+#[test]
+fn a_still_picture_comes_to_rest_and_a_new_one_ends_it() {
+    let second = calibration(20, 10, 20, 10);
+    let mut pipeline = staged_pipeline(&[&strip_164(), &second], Some(hue_channels()));
+    let settings = FrameSettings {
+        black_border_detection: true,
+        alpha_ceiling: 0.35,
+        saturation: 1.0,
+    };
+    let show = |pipeline: &mut AmbilightFramePipeline, n: u32, now: Instant| {
+        let frame = scene_frame(FRAME_W, FRAME_H, n);
+        pipeline.sample(&frame);
+        pipeline.analyze(&frame, settings, now);
+    };
+    let mut shown_at = Instant::now();
+    show(&mut pipeline, 0, shown_at);
+    pipeline.advance(shown_at);
+    for n in [12, 24] {
+        shown_at += Duration::from_secs(60);
+        show(&mut pipeline, n, shown_at);
+        assert!(!pipeline.at_rest(), "a new picture is on its way");
+        let mut steps = 0u32;
+        while !pipeline.at_rest() {
+            steps += 1;
+            pipeline.advance(shown_at + Duration::from_millis(16) * steps);
+        }
+        // Moderate on a still screen settles with a time constant of 341 ms: some ten of them.
+        assert!(
+            (30..320).contains(&steps),
+            "at rest after {steps} steps of 16 ms"
+        );
+        let given = |pipeline: &AmbilightFramePipeline| {
+            (
+                pipeline.strip_light(0).to_vec(),
+                pipeline.strip_light(1).to_vec(),
+                pipeline.hue_colors().expect("hue colours").to_vec(),
+            )
+        };
+        let last = given(&pipeline);
+        pipeline.advance(shown_at + Duration::from_secs(30));
+        assert_eq!(given(&pipeline), last);
+        assert!(pipeline.at_rest());
+    }
 }
 
 #[test]

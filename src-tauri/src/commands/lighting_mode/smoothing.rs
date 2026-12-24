@@ -51,6 +51,11 @@ pub(crate) fn retention_for_interval(retention_at_reference: f32, dt: Duration) 
         .powf(reference_steps(dt))
 }
 
+/// A light this close to its target, in codes, is there. An exponential never arrives by itself, and
+/// this far off no output shows a difference: a thirtieth of a byte step of a strip at the bright end,
+/// where a code is worth most, and a few of Hue's 65,536.
+const ARRIVED: f32 = 1.0 / 64.0;
+
 /// One exponential smoother per light, in the space its targets arrive in
 /// (codes, 0–255). Nothing here is rounded: a `u8` state stalled a few levels
 /// short of the target at low alpha, and a `u8` target moved a fade in steps.
@@ -62,6 +67,8 @@ pub(crate) fn retention_for_interval(retention_at_reference: f32, dt: Duration) 
 pub(crate) struct TimeSmoother {
     state: Vec<[f32; 3]>,
     target: Vec<[f32; 3]>,
+    /// Some light was still on its way at the last step, or was given a new target since.
+    moving: bool,
 }
 
 impl TimeSmoother {
@@ -71,6 +78,7 @@ impl TimeSmoother {
         self.state.extend_from_slice(colors);
         self.target.clear();
         self.target.extend_from_slice(&self.state);
+        self.moving = false;
     }
 
     /// A new frame's colours. A different light count (another strip, an area
@@ -82,6 +90,7 @@ impl TimeSmoother {
         }
         self.target.clear();
         self.target.extend_from_slice(colors);
+        self.moving |= self.state != self.target;
     }
 
     /// Move towards the target by what `dt` is worth at this coefficient.
@@ -90,11 +99,24 @@ impl TimeSmoother {
         if k <= 0.0 {
             return;
         }
+        self.moving = false;
         for (state, target) in self.state.iter_mut().zip(&self.target) {
             for c in 0..3 {
-                state[c] += k * (target[c] - state[c]);
+                let left = target[c] - state[c];
+                let there = left.abs() <= ARRIVED;
+                state[c] = if there {
+                    target[c]
+                } else {
+                    state[c] + k * left
+                };
+                self.moving |= !there;
             }
         }
+    }
+
+    /// Every light is on its target, and another step would change nothing.
+    pub(crate) fn at_rest(&self) -> bool {
+        !self.moving
     }
 
     pub(crate) fn state(&self) -> &[[f32; 3]] {
@@ -191,6 +213,39 @@ mod tests {
             smoother.advance(SMOOTHING_REFERENCE_INTERVAL, 0.105);
         }
         assert_eq!(smoother.state()[0][0].round(), 255.0);
+    }
+
+    /// At rest only once the last step has put every light on its target, to the last bit: what the
+    /// outputs were given then is what they would be given for ever.
+    #[test]
+    fn a_smoother_comes_to_rest_on_its_target() {
+        for alpha in [0.105, 0.35, 0.6, 1.0] {
+            let mut smoother = TimeSmoother::default();
+            smoother.seed(&[[10.0; 3], [20.0, 30.0, 40.0]]);
+            assert!(smoother.at_rest());
+            let target = [[10.0; 3], [20.0, 200.25, 40.0]];
+            smoother.set_target(&target);
+            assert!(!smoother.at_rest(), "one channel of one light has to move");
+            let mut steps = 0;
+            while !smoother.at_rest() {
+                assert_ne!(steps, 1000, "alpha {alpha} never came to rest");
+                smoother.advance(Duration::from_millis(16), alpha);
+                steps += 1;
+            }
+            assert_eq!(smoother.state(), target);
+
+            smoother.set_target(&target);
+            assert!(smoother.at_rest(), "the same picture again moves nothing");
+        }
+    }
+
+    #[test]
+    fn a_step_of_no_time_is_not_an_arrival() {
+        let mut smoother = TimeSmoother::default();
+        smoother.seed(&BLACK);
+        smoother.set_target(&WHITE);
+        smoother.advance(Duration::ZERO, 0.35);
+        assert!(!smoother.at_rest());
     }
 
     #[test]

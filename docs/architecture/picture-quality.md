@@ -112,7 +112,10 @@ and glides. Smoothing state is `f32`; the `u8` state before it rounded every ste
 floor parked a strip a few levels short of the target for good. Its targets are too, from the mean of
 the pixels on: the sampler, the scene stage and the effects hand on codes from 0 to 255 with their
 fraction, and nothing is rounded before the output. Three roundings on the way used to add up to a code
-or more, always downwards at the sampler, which in the dark is a visible step. `HueIntensityPreset` is a
+or more, always downwards at the sampler, which in the dark is a visible step. A light within a
+sixty-fourth of a code of its target is put on it (`ARRIVED`): an exponential never arrives, and only a
+light that has arrived lets the pipeline say `at_rest` — the same light at every step until a frame or
+a setting changes — so that the loop may stop looking. An effect is never at rest. `HueIntensityPreset` is a
 deprecated alias kept so pre-v1.4 call sites compile.
 
 **One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an

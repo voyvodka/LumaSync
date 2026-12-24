@@ -453,9 +453,12 @@ impl AmbilightFramePipeline {
     }
 
     /// Every light has arrived at its last target and none is on its way, so the loop need not look
-    /// for another step. Never, until the smoothers say when they have arrived.
+    /// for another step: until a frame or a setting changes, `advance` gives what it gave last. Never
+    /// under an effect, which is drawn anew each time.
     pub(super) fn at_rest(&self) -> bool {
-        false
+        self.effect.is_none()
+            && self.hue.at_rest()
+            && self.stages.iter().all(|stage| stage.smoother.at_rest())
     }
 
     /// Move every smoother to `now` — by the time that passed, not by the
