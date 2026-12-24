@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEVICE_ERROR_CODES,
+  FIRMWARE_PROFILE,
   SERIAL_CONNECT_STATUS,
   SERIAL_DISCONNECT_STATUS,
   type HealthCheckView,
   type LocalOutputsSnapshot,
 } from "@/shared/contracts/device";
 import type { ShellState } from "@/shared/contracts/shell";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 
 import {
   LightingControlProvider,
@@ -580,6 +581,40 @@ describe("StripPage — health", () => {
     expect(screen.getByTestId("strip-health-unconfirmed")).toHaveTextContent(
       "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint",
     );
+  });
+
+  it.each([
+    ["another speed", { firmwareProfile: FIRMWARE_PROFILE.ADALIGHT, serialBaud: 1_000_000 }],
+    ["another firmware", { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1, serialBaud: 500_000 }],
+  ] as const)("a check says nothing about %s picked after it, or while it ran", async (_, picked) => {
+    registry("connected");
+    const checked = { firmwareProfile: FIRMWARE_PROFILE.ADALIGHT, serialBaud: 500_000 } as const;
+    const heard = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_CONFIRMED", message: "", details: null }],
+    } as unknown as HealthCheckView;
+    const page = (hardware: StripHardware, answered: boolean) => (
+      <StripPage
+        isActive
+        strip={strip({ hardware })}
+        name="Desk strip"
+        device={device({ healthChecks: answered ? { [PORT]: heard } : {} })}
+      />
+    );
+    const { rerender } = render(page(checked, false));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    const value = () => screen.getByTestId("strip-health-value");
+
+    rerender(page(picked, false));
+    rerender(page(picked, true));
+    expect(value()).toHaveTextContent("device:strip.health.never");
+    rerender(page(checked, true));
+    expect(value()).toHaveTextContent("device:strip.health.passed");
+    rerender(page(picked, true));
+    expect(value()).toHaveTextContent("device:strip.health.never");
+    await act(async () => {});
   });
 
   it("a check that heard the board at its speed passed", async () => {

@@ -217,7 +217,11 @@ export function StripPage({
   // Held through a retry: the note stays where it is rather than closing and reopening on the same words.
   const failure = useHeldValue(userFailed ? device.statusCard : entryFailed ? entry.status : null, connecting);
 
-  const health = device.healthChecks[port] ?? null;
+  const baud = serialBaudOf(strip.hardware);
+  // A check speaks for the firmware and the speed it was made with, and for no other.
+  const checkable = `${profile} ${baud}`;
+  const [checkedAs, setCheckedAs] = useState<string | null>(null);
+  const health = (checkedAs === null || checkedAs === checkable ? device.healthChecks[port] : null) ?? null;
   const checking = useHeldFlag(device.healthCheckingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
   const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
@@ -229,10 +233,10 @@ export function StripPage({
       setAskedInUse(true);
       return;
     }
+    setCheckedAs(checkable);
     device.selectPort(port);
     void device.runHealthCheck(baudRate);
   };
-  const baud = serialBaudOf(strip.hardware);
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   // Adalight has no answer to give: its silence, or the greeting some sketches repeat, is no fault.
   const portOnly =

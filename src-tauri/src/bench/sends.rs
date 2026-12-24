@@ -19,7 +19,8 @@ use crate::commands::hue::frame::{HueColorSender, HueFrameRx};
 use crate::commands::hue::sender::{DeactivateToken, DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS};
 use crate::commands::hue::state_store::{HueActiveOutputContext, HueOutputLive};
 use crate::commands::led_output::{
-    wire_duration, FirmwareProfile, LedChipType, LedOutputBridge, StripWire, LED_FRAME_HEADER_BYTES,
+    wire_duration, FirmwareProfile, LedChipType, LedOutputBridge, StripWire, DEFAULT_SERIAL_BAUD,
+    LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::lighting_mode::latency::LatencyResult;
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
@@ -298,7 +299,8 @@ struct WirePort {
 
 impl Write for WirePort {
     fn write(&mut self, packet: &[u8]) -> std::io::Result<usize> {
-        self.free_at = self.free_at.max(Instant::now()) + wire_duration(packet.len());
+        self.free_at =
+            self.free_at.max(Instant::now()) + wire_duration(packet.len(), DEFAULT_SERIAL_BAUD);
         self.shown.lock().unwrap().push(Shown {
             at: self.free_at,
             lit: packet[LED_FRAME_HEADER_BYTES] > LIT_BYTE,

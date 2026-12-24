@@ -1,55 +1,210 @@
-//! The picture of a frame Windows hands over, reduced.
+//! The frames Windows hands over, made small and published.
 
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use windows::core::Interface;
+use windows::Win32::Graphics::Direct3D11::{
+    ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
+};
 use windows_capture::frame::Frame;
 
-use super::reduce::frame_from_rgba;
 use super::slot::SessionWriter;
-use super::CapturedFrame;
+use super::AmbilightCaptureError;
+use card::Card;
+
+mod card;
+#[cfg(test)]
+mod tests;
+
+/// How long after its turn a frame on the card waits for a newer one: longer than a screen of 60 Hz
+/// takes to bring it, so that this only ever reads the last frame before the picture stopped.
+const LAST_FRAME_WAIT: Duration = Duration::from_millis(20);
 
 /// Takes the frames of one capture, on its thread, and publishes the small ones.
+///
+/// Windows before 11 24H2 brings a frame at every refresh, whatever gap it was asked for. Of those
+/// only one in each gap is copied to memory. The others stay on the card, one over the other, and
+/// the last of them is read by a thread of this capture once no newer one comes: it may be what the
+/// screen shows for the next hour.
 pub(super) struct FrameReducer {
-    frames: SessionWriter,
-    /// The gap asked for between two frames. Windows before 11 24H2 cannot keep it and brings one at
-    /// every refresh.
-    // Every frame is read back as it comes, so far.
-    #[allow(dead_code)]
+    /// The gap asked for between two frames.
     interval: Duration,
-    /// `frame_from_rgba`'s `logged`.
-    logged_downscale: Option<(u32, u32)>,
+    shared: Arc<Shared>,
+    last_frame_reader: Option<thread::JoinHandle<()>>,
+}
+
+struct Shared {
+    frames: SessionWriter,
+    state: Mutex<State>,
+    /// Rung for a reader that is idle: a frame waits on the card, or the capture is over.
+    bell: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    card: Option<Card>,
+    /// When the frame read last was taken.
+    last_read: Option<Instant>,
+    /// When the frame that waits on the card was taken.
+    waiting: Option<Instant>,
+    reader_is_idle: bool,
+    is_over: bool,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// Until the capture is over: reads the frame left on the card, `wait` after the one before it.
+    fn read_last_frames(&self, wait: Duration) {
+        let mut state = self.lock();
+        while !state.is_over {
+            let Some(taken) = state.waiting else {
+                state.reader_is_idle = true;
+                state = self.bell.wait(state).unwrap_or_else(|err| err.into_inner());
+                state.reader_is_idle = false;
+                continue;
+            };
+            let due = state.last_read.unwrap_or(taken) + wait;
+            let left = due.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                state = self
+                    .bell
+                    .wait_timeout(state, left)
+                    .unwrap_or_else(|err| err.into_inner())
+                    .0;
+                continue;
+            }
+            state.waiting = None;
+            state.last_read = Some(taken);
+            match state.card.as_mut().map(|card| card.read_kept(taken)) {
+                Some(Ok(frame)) => self.frames.publish(frame),
+                Some(Err(code)) => self.frames.fail(AmbilightCaptureError::InvalidFrame(code)),
+                None => {}
+            }
+        }
+    }
 }
 
 impl FrameReducer {
     pub(super) fn new(frames: SessionWriter, interval: Duration) -> Self {
         Self {
-            frames,
             interval,
-            logged_downscale: None,
+            shared: Arc::new(Shared {
+                frames,
+                state: Mutex::default(),
+                bell: Condvar::new(),
+            }),
+            last_frame_reader: None,
         }
     }
 
     pub(super) fn take(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
-        let reduced = self.reduced(frame)?;
-        self.frames.publish(reduced);
+        // Before the readback, which waits for the card and belongs to the frame's age.
+        let taken = captured_at(frame.timestamp().map_or(0, |stamp| stamp.Duration));
+        self.take_texture(
+            frame.device(),
+            frame.device_context(),
+            frame.as_raw_texture(),
+            frame.desc(),
+            taken,
+        )
+    }
+
+    fn take_texture(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        desc: &D3D11_TEXTURE2D_DESC,
+        taken: Instant,
+    ) -> Result<(), &'static str> {
+        let shared = Arc::clone(&self.shared);
+        let mut state = shared.lock();
+        let is_early = state
+            .last_read
+            .is_some_and(|at| taken < at + self.interval - self.interval / 8);
+        let state = &mut *state;
+        let card = state.card.get_or_insert_with(|| Card::new(device, context));
+        if is_early && self.reads_last_frames(card) && card.keep(texture, desc).is_ok() {
+            state.waiting = Some(taken);
+            if state.reader_is_idle {
+                shared.bell.notify_all();
+            }
+            return Ok(());
+        }
+        state.waiting = None;
+        state.last_read = Some(taken);
+        shared.frames.publish(card.read(texture, desc, taken)?);
         Ok(())
     }
 
-    fn reduced(&mut self, frame: &mut Frame) -> Result<CapturedFrame, &'static str> {
-        let width = frame.width();
-        let height = frame.height();
-        let frame_buffer = frame
-            .buffer()
-            .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")?;
-        // windows-capture 2.0: `as_nopadding_buffer` now takes a scratch
-        // `&mut Vec<u8>` the crate may resize+copy into when the source
-        // frame has row padding (and returns the inner slice unchanged
-        // when it does not). The previous 1.5 API returned
-        // `Result<&[u8], _>`; we adopt the new shape with a stack-local
-        // scratch buffer because the no-padding hot path is the common
-        // case and the allocation only happens on padded frames.
-        let mut nopad_scratch: Vec<u8> = Vec::new();
-        let raw_pixels = frame_buffer.as_nopadding_buffer(&mut nopad_scratch);
-        frame_from_rgba(raw_pixels, width, height, &mut self.logged_downscale)
+    /// Whether somebody reads the frame that is left on the card. The thread for it starts with the
+    /// first one, so a capture that Windows paces has none.
+    fn reads_last_frames(&mut self, card: &Card) -> bool {
+        if self.last_frame_reader.is_some() {
+            return true;
+        }
+        // The capture library and Windows may use the context while the thread does.
+        let Ok(context) = card.context().cast::<ID3D11Multithread>() else {
+            return false;
+        };
+        // SAFETY: a call without conditions, on a context that is alive.
+        let _ = unsafe { context.SetMultithreadProtected(true) };
+        let shared = Arc::clone(&self.shared);
+        let wait = self.interval + LAST_FRAME_WAIT;
+        self.last_frame_reader = thread::Builder::new()
+            .name("last-frame".into())
+            .spawn(move || shared.read_last_frames(wait))
+            .ok();
+        self.last_frame_reader.is_some()
     }
+}
+
+impl Drop for FrameReducer {
+    fn drop(&mut self) {
+        self.shared.lock().is_over = true;
+        self.shared.bell.notify_all();
+    }
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+}
+
+/// The clock a frame is stamped with, in its unit of 100 ns.
+fn system_relative_now() -> i64 {
+    static FREQUENCY: OnceLock<i64> = OnceLock::new();
+    // SAFETY: both fill the integer they are given, and cannot fail since Windows XP.
+    let count = unsafe {
+        let mut count = 0;
+        QueryPerformanceCounter(&mut count);
+        count
+    };
+    let frequency = *FREQUENCY.get_or_init(|| {
+        let mut frequency = 0;
+        // SAFETY: as above.
+        unsafe { QueryPerformanceFrequency(&mut frequency) };
+        frequency.max(1)
+    });
+    (i128::from(count) * 10_000_000 / i128::from(frequency)) as i64
+}
+
+/// When Windows composed the frame it stamped with `stamp` (`SystemRelativeTime`), on our clock.
+fn captured_at(stamp: i64) -> Instant {
+    let age = age_of(stamp, system_relative_now());
+    let arrived = Instant::now();
+    age.and_then(|age| arrived.checked_sub(age))
+        .unwrap_or(arrived)
+}
+
+/// `None` for a stamp that is not in the past, or too far back to be this frame's.
+fn age_of(stamp: i64, now: i64) -> Option<Duration> {
+    let age = Duration::from_nanos(u64::try_from(now - stamp).ok()?.saturating_mul(100));
+    (age < Duration::from_millis(500)).then_some(age)
 }

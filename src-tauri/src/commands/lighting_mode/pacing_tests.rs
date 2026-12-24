@@ -6,38 +6,69 @@ use super::pacing::{
     capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripRate,
 };
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
-use crate::commands::led_output::{link_pacing, FirmwareProfile, LedChipType, StripWire};
+use crate::commands::led_output::{
+    link_pacing, FirmwareProfile, LedChipType, LedWhiteTone, StripWire, SERIAL_BAUD_RATES,
+};
 use crate::commands::runtime_quality::RuntimeQualityConfig;
 
 // -----------------------------------------------------------------------
-// SerialSendBudget — the 115 200-baud clamp
+// SerialSendBudget — the clamp to the link
 // -----------------------------------------------------------------------
 
 /// The worker's interval and the writer's wait are one number: a hair faster than
 /// the writer, and every packet waits longer for it than the last.
 #[test]
 fn send_budget_never_sends_faster_than_the_writer_writes() {
+    let v1 = [LedChipType::Ws2812bGrb, LedChipType::Sk6812Rgbw]
+        .map(|chip| StripWire::of(FirmwareProfile::LumaSyncV1, chip));
+    let adalight = SERIAL_BAUD_RATES.map(|baud| {
+        StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb)
+            .with_saved(Some(baud), LedWhiteTone::default())
+    });
     for leds in [1u16, 30, 60, 100, 200, 320, 1000, 4000] {
-        for chip in [LedChipType::Ws2812bGrb, LedChipType::Sk6812Rgbw] {
-            let config =
-                SerialSendBudget::for_strip(leds, StripWire::of(FirmwareProfile::LumaSyncV1, chip))
-                    .into_quality_config();
-            let bytes =
-                SerialSendBudget::for_strip(leds, StripWire::of(FirmwareProfile::LumaSyncV1, chip))
-                    .bytes_per_frame;
+        for wire in v1.into_iter().chain(adalight) {
+            let budget = SerialSendBudget::for_strip(leds, wire);
+            let config = budget.into_quality_config();
             let controller = AmbilightWorkerQualityState::new(config.clone());
             let interval = controller.current_send_interval();
-            let pace = link_pacing(bytes);
+            let pace = link_pacing(budget.bytes_per_frame, wire.baud);
             assert!(
                 interval >= pace,
-                "leds={leds} chip={chip:?}: {interval:?} is below the writer's {pace:?}",
+                "leds={leds} {wire:?}: {interval:?} is below the writer's {pace:?}",
             );
             assert!(
                 config.max_interval_ms >= config.min_interval_ms,
-                "leds={leds} chip={chip:?}: max cap must never sit below the wire floor",
+                "leds={leds} {wire:?}: max cap must never sit below the wire floor",
             );
         }
     }
+}
+
+/// The strip that ran at 22 frames a second is served at 60, and captured for at 30, and what the
+/// telemetry says is said of the speed it runs at.
+#[test]
+fn a_saved_speed_reaches_the_beat_the_capture_and_the_telemetry() {
+    let at = |baud| {
+        let wire = StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb)
+            .with_saved(Some(baud), LedWhiteTone::default());
+        let budget = SerialSendBudget::for_strip(164, wire);
+        let interval =
+            AmbilightWorkerQualityState::new(budget.into_quality_config()).current_send_interval();
+        let capture = capture_interval_for(&[StripRate::Wire {
+            wire_ms: budget.wire_ms,
+        }]);
+        let link = budget.link();
+        assert_eq!(link.baud, baud);
+        (
+            interval.as_millis(),
+            capture.as_millis(),
+            link.max_fps.round(),
+            link.constrained,
+        )
+    };
+    assert_eq!(at(115_200), (45, 44, 23.0, true));
+    assert_eq!(at(230_400), (28, 33, 37.0, false));
+    assert_eq!(at(500_000), (16, 33, 66.0, false));
 }
 
 #[test]

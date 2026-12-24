@@ -19,7 +19,7 @@ captured frame. Now the frame and the output steps are separate:
 
 - **Push sources wake the worker.** ScreenCaptureKit and WGC publish into a `LatestFrame` (slot plus
   condvar); the worker waits on it with a timeout no longer than its next output step (and never
-  over 50 ms). **Pull sources** — X11 via `xcap`, the synthetic test pattern —
+  over 50 ms). **Pull sources** — X11, the synthetic test pattern —
   are called at the capture rate; the synthetic pattern at the output rate, since it animates per
   call. A frame whose `seq` was already seen is not sampled or analysed again.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
@@ -27,8 +27,8 @@ captured frame. Now the frame and the output steps are separate:
 - **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
   target every 25 ms, the preview's twin every 16 ms while it is open — and
   right after each new frame: the smoothers move by the time that passed, and each output that is
-  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps the strip refreshed (WLED drops out of realtime mode
-  without packets) without re-analysing anything.
+  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps
+  the strip refreshed without re-analysing anything.
 - **A change to what the analysis reads re-analyses the frame on hand** — saturation, the smoothing
   ceiling, border detection, a room-map move, a Hue stream swapped under the worker. A still screen
   brings no new frame, so without this a slider dragged over a paused film would do nothing; the old
@@ -55,13 +55,23 @@ wire is free, so a turn may come up to 3 ms closer after a late wake and wait th
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
 
+**A new picture goes to WLED ahead of the beat.** It waits only until the last send is 8 ms back, or
+until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
+(`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
+95th percentile, for 67 to 75 packets a second instead of 62 while the picture moves. What that buys is
+the quickest colours: with no smoothing a cut shows 2 ms after its frame instead of 8 (`cut_lag_report`).
+With the presets it is even, 72 ms against 71 to half a cut on Moderate, since the packet that leaves
+with a frame carries almost nothing of it. A strip whose LEDs take longer to show than the beat gets
+nothing ahead of it, and keeps the beat, because a controller may drive it over several outputs at once.
+A serial strip has no such turn: its packet would wait for the wire in the writer's slot.
+
 **When an output is served and what it gets are two files each.** The loop (`worker.rs`) asks
 `OutputSchedule` and each strip's `StripPace` whose turn it is and calls `StripOutput::send`,
 `feed_twin` or `push_hue`; those (`worker/strips.rs`, `twin.rs`) know the colours and no clock. The
 numbers an output is served by are in its `OutputProfile` (`output_profile.rs`) as `OutputLimits`, beside
 what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Today each strip
 still runs by the rules in `pacing.rs` and the limits are read off them. A link that knows when its last
-byte is out says so through `last_byte_at`; none does yet.
+byte is out says so through `last_byte_at`; the serial writer does.
 
 **Whatever the worker reads besides frames wakes it.** A still screen brings no frame, so a changed
 setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
@@ -76,7 +86,21 @@ target or a new analysis comes sooner. A worker that fetches its frames (X11, an
 it looks at its settings before every fetch.
 
 The pipeline answers two questions for the loop: `next_due`, when something it holds back is due, and
-`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests.
+`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests; the rules
+below are held to by a script that says so in its place (`WorkerTime::lights_have_arrived`).
+
+**A still screen is sent twice a second.** Once every light has arrived, each strip gets those colours
+three times at its beat (`FINAL_SENDS`: WLED listens on UDP, and a lost last packet must not leave it
+beside them), Hue's sender and the preview once, and then everything goes out again every 500 ms in one
+step (`REST_REFRESH`), so that five outputs wake the worker no more often than one. Not less: WLED leaves
+its live mode without packets, and the original Adalight sketch turns its strip off after 15 seconds.
+The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
+beside it, and send at every beat; it is 2 and 2, over ten still minutes on the test clock
+(`a_still_screen_costs_no_more_than_its_budget`). A new frame, a frame analysed again and every poke put
+all outputs back on their beat (`WorkerLoop::stir`), without asking what changed, so a setting that moves
+no light but what is sent, as the brightness does, shows within one beat. A change that forgot to poke is
+half a second late and never lost. A source that draws is never at rest, and one that is fetched (X11)
+brings a new frame at every fetch, so its outputs keep their beat.
 
 **A strip is sent on its beat whether or not a frame is about to come.** A repeat of the smoothed colours
 holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that
@@ -104,23 +128,91 @@ and a strip beside the mode's that cannot start is left out rather than failing 
 interval is chosen before the strips open, from every strip asked for, so a fast strip that then
 fails to start leaves the capture at its pace until the run is replanned — a few wasted frames, never
 a slower one. 30 rather than 60: with the strip smoothed between frames on every output step, the next
-frame is new information arriving ~8 ms sooner on average, at 1.5 times the capture cost on
-Windows, where every frame is a full-resolution GPU readback. ScreenCaptureKit and WGC are asked
+frame is new information arriving ~8 ms sooner on average, at 1.5 times the capture cost. ScreenCaptureKit
+and WGC are asked
 for the rate; X11 is polled at it. The scene stage's per-frame rates (the change envelope's
 release, the ambience memory, the σ envelope) are rescaled to the real gap between analysed
 frames, so they mean the same at 20 and 30 Hz. The histogram change signal is not: it compares
 consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
 
-**The latency scene measures pipeline delay, and says only that.** The scene flips the whole
-screen between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame
-on the far side of a flip as the start of a sample and the first send after it — the strip's
-write, or with no strip the hand-off to the Hue sender, whose own 50 ms pace is not in the number —
-as its end, and reports the median of the last fifteen to the
-popup on `preview://latency`. A flip whose send has not come within 500 ms, or that the next flip
-overtakes, counts as dropped rather than slow. The scene runs with smoothing off — the alpha at 1 and the saved presets cleared, since a preset
-wins over an alpha in the worker's live settings — no black-border crop, no scene-adaptive stage and Hue snapping, because each would hold the flip back and the
-number would measure them instead. On macOS the frame's time is when the display showed it
-(`SCStreamFrameInfo.displayTime`, host clock), so the compositor's hand-off is inside the number;
-elsewhere it is when the frame reached the app, a few milliseconds later. The strip's own response
-and the display's are outside it: those need a camera or a photodiode, so the popup calls the number
-"pipeline delay" and claims nothing about light.
+**Windows makes the picture small on the graphics card.** A whole frame is 8 MB at 1080p and 33 MB at 4K,
+and all but one pixel in 9 or 36 was thrown away once it had been copied to memory. The frame is now
+copied inside the card into a texture that has its own halvings, the card averages it down
+(`GenerateMips`), and only the smallest halving with a longer edge of at least 480 pixels is copied out
+(`reduce_windows/card.rs`): 480 × 270 for 1080p and 4K, 640 × 360 for 1440p, 860 × 360 for 3440 × 1440.
+No screen costs more than 2 MB a frame (`at_most_two_megabytes_a_frame_leave_the_card`). Everything after
+it reads the size off the frame, so nothing may count in pixels of a 640-pixel picture. The texture is of
+an sRGB format, so the card averages light and not codes.
+
+**A card that cannot is found out before the first frame.** Averaging returns no error, and a driver that
+does nothing, or averages codes, would only make wrong colours. So a checkerboard is drawn into a corner
+of each new texture and read back small: half the light of white is code 188. The first frame itself
+would be no test, because a black one looks the same either way. If that or any call fails, also in the
+middle of a capture, the frame is copied out whole and made small by the processor as on X11, for the
+rest of that capture, with one line in the log. No frame is lost by it. A graphics device that is gone,
+after a driver update or a reset, fails every call as well and says nothing about its card: the capture
+ends with `AMBILIGHT_CAPTURE_DEVICE_LOST` instead, which is worth opening again.
+
+**The last frame of a burst is read though it came too early.** Windows before 11 24H2 brings a frame at
+every refresh whatever it was asked for. Only one in each gap is copied to memory; the others are copied
+inside the card, each over the one before. Dropping them instead would lose the last one, which may be
+what the screen shows for the next hour, so a thread of the capture (`last-frame`) reads it 20 ms after
+its turn if nothing newer has come. The thread starts with the first frame that comes early, so a
+capture that Windows paces has none. Whether a frame is early is told by the stamps of the frames, not by
+when they arrive: a late wake must not hold back a frame that Windows did pace.
+
+**A frame is fetched into memory that is used again.** `Reducer` (`reduce.rs`) fills the block of an old
+frame that nobody holds any more instead of asking for a new one a frame; four blocks are kept, as many as
+the slot and the worker ever hold between them. On Windows the copy out of the card goes through one
+texture for the life of the capture (`Readback`), and the rows are read by their pitch, straight from it:
+a card pads them, an NVIDIA one the 13,760 bytes of a 3440-pixel row to 13,824. The tests of all this run
+on Windows' software device, so they need neither a card nor a screen; `report_cost_of_a_frame` measures
+a real one. On an RTX 4060 Ti, in release and taken in turn, a frame made small on the card took 0.24 ms
+at 1080p, 0.38 at 1440p and 0.38 at 4K, and one copied whole 3.0, 3.9 and 6.8.
+
+**A small pixel is the light of four, not one of its cell.** Where the processor makes the picture small (X11,
+and a Windows card that cannot), `Reducer` takes one pixel for every `stride` × `stride` of the screen, and a single one of them flickered wherever fine detail moved under
+it: a scrolling page of text changed the lights with every line. Four are read, two by two and about
+half a cell apart, decoded to light by a table, averaged and encoded again by another. Averaging the
+codes instead would read a black and white checkerboard as 128, where half the light of white is 188.
+The distance between two of them is odd, or a pattern that alternates by the pixel would be met on one
+colour only. A flat area keeps its exact code, and a screen that is not shrunk keeps every pixel.
+
+**An X11 capture keeps one connection.** `xcap` opens two connections to the X server for every frame,
+and turns every pixel of the whole screen into another order, with three divisions, before all but a few
+are dropped. `Screen` (`grab_linux.rs`) connects once and hands `Reducer` the server's answer as it lies,
+blue first, so only the pixels that count are read. The copy of the whole screen through the socket is
+still there: shrinking on the server (XRender) waits for a number from a real X11 desktop. So does
+asking the server whether anything changed (XDamage): some drivers and compositors do not report what a
+full-screen program draws, and the lights would stand still. A screen whose pixels are not the usual four
+bytes, and a Wayland session, go through `xcap` as before.
+
+**The latency scene measures pipeline delay, and says only that.** The scene flips the whole screen
+between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far
+side of a flip as the start of a sample and the last byte of the first send after it as its end — for
+WLED when the datagrams are sent, with no strip the hand-off to the Hue sender, whose own 50 ms pace is
+not in the number — and reports the median of the last fifteen to the popup on `preview://latency`. A
+serial packet is only queued when `send` returns: its writer starts it when the wire is free, and the
+wire then takes 43 ms for 164 LEDs. The writer therefore says when the last byte is out, expected while
+the packet waits and exact from its start (`WriterSlot::last_byte_at`), and the worker reads that just
+before the strip's next packet. The number of a USB strip once ended at the queueing and left out its
+largest part. A flip whose send has not come within 500 ms, or that the next flip overtakes, counts as
+dropped rather than slow. The scene runs with smoothing off — the alpha at 1 and the saved presets
+cleared, since a preset wins over an alpha in the worker's live settings — no black-border crop, no
+scene-adaptive stage and Hue snapping, because each would hold the flip back and the number would measure
+them instead. On macOS the frame's time is when the display showed it (`SCStreamFrameInfo.displayTime`,
+host clock), and on Windows when the system composed it (`SystemRelativeTime`, the performance counter
+`Instant` reads too), so the compositor's hand-off and the readback are inside the number. A stamp in the
+future, or half a second old, is not this frame's and gives way to when the frame arrived. X11 stamps
+nothing: there it is when the grab began. The strip's own response and the display's are outside it:
+those need a camera or a photodiode, so the popup calls the number "pipeline delay" and claims nothing
+about light.
+
+**The threads that send run ahead of a busy processor.** With every core busy, as in a game that renders
+as fast as it can, Windows ended a wait of 16 ms late by 9 to 17 ms in the middle and by 40 ms one time
+in a hundred; a thread at "above normal" ended it 0.5 ms late (Ryzen 5 5600, both in turn,
+`report_waits_under_full_load`). The worker, the serial writer and Hue's sender ask for that when their
+loops begin (`thread_priority::raise`), and on macOS for the user-interactive class. They mostly sleep,
+so what they take from the game is small. The capture's own thread is left at normal: it waits for the
+graphics card, and what it would cost a game at a raised priority has not been measured. Linux gives no
+program the right to it.

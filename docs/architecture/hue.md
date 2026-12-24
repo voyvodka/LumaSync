@@ -683,6 +683,14 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   the gamma stage, which leaves a dark scene only a few levels to step through. The 50 ms floor is
   untouched — easing changes what a packet carries, never how often one goes out. The HTTP fallback
   does not ease: at its ~10 requests a second per light, a glide would only spend the budget.
+- **A target that changes nothing on the wire is no reason for a packet.** The worker hands over a target
+  every 25 ms while anything may move, and each used to be sent, so a still screen cost the bridge 20
+  packets a second for as long as it stood still. The loop now compares the encoded packet with the last
+  one sent. What the lamps come to rest on goes out three times, 50 ms apart (`FINAL_REPEATS`), because
+  the stream is UDP and a lost last packet would leave them between two colours; after that only the 2 s
+  keep-alive does, which is far inside the ~10 s the bridge waits. A change at rest is sent the moment
+  it arrives. `a_still_screen_costs_the_bridge_so_many_packets` holds ten still minutes to it, on a
+  clock of the test's own (`SenderTime`).
 - **Colour mode.** CLIP v2 reports `color.xy` in both modes, so the mode is read from
   `color_temperature.mirek_valid` (`mirek` is null outside the ct spectrum). An on light gets one PUT
   with `on`, `dimming.brightness` and either `color_temperature.mirek` or `color.xy`, never both. An
@@ -836,7 +844,8 @@ while the room is open (`useHueLampFamilies`).
     request cuts the mailbox wait short, and the loop takes it on every pass: read only when no frame
     waits, it would never be seen under Ambilight. The end is decided when a packet is about to go out,
     so the last one is always the plain picture; under a Solid colour it is what the lamp keeps until
-    the keep-alive.
+    the keep-alive. A blink's packets are written where they repeat the bytes of the one before, too: the
+    first weighs nothing, and it is the one the answer waits for.
   - *Presses.* One pulse at a time in a sender. A newer request, the newest only, starts where the
     running pulse ends, so no run of presses pulses a light faster.
   - *Ending.* The request holds no sender handle, so a stop, a quit, a restart or an area move closes the

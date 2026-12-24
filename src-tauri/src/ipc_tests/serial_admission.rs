@@ -601,9 +601,8 @@ fn a_health_check_lets_go_of_the_writer_the_last_mode_left() {
         .any(|step| step.step == "CONNECT_AND_VERIFY" && step.pass));
 }
 
-/// No window names a speed yet, and one that does gets the same check until a speed is acted on.
 #[test]
-fn a_health_check_answers_the_same_with_a_speed_and_without() {
+fn a_health_check_at_a_speed_listens_in_place_of_the_handshake() {
     let app = connect_app(mac_inventory());
     let webview = main_webview(&app);
     let steps = |args: Value| {
@@ -619,14 +618,20 @@ fn a_health_check_answers_the_same_with_a_speed_and_without() {
 
     let today = steps(json!({ "portName": CALL_OUT }));
     assert_eq!(today.last().unwrap().0, json!("HANDSHAKE"));
+    let mut at_a_speed = today.clone();
+    at_a_speed.pop();
+    at_a_speed.push((json!("SPEED"), json!("SERIAL_SPEED_UNCONFIRMED")));
     assert_eq!(
         steps(json!({ "portName": CALL_OUT, "baudRate": 500_000 })),
-        today
+        at_a_speed
     );
-    assert_eq!(
-        steps(json!({ "portName": CALL_OUT, "baudRate": null })),
-        today
-    );
+    // No speed, and one no strip is offered.
+    for none in [json!(null), json!(12_345)] {
+        assert_eq!(
+            steps(json!({ "portName": CALL_OUT, "baudRate": none })),
+            today
+        );
+    }
 }
 
 /// Polls once, so the call has taken its place in the port's queue, and expects it to wait there.

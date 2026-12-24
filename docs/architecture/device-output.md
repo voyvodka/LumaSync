@@ -38,8 +38,8 @@ The one mirror that exists, `SUPPORTED_CONTROLLER_IDS` in `device.ts`, is held t
 entry and in order by `verify:shell-contracts`, and `allowlist_has_nine_entries` pins the count —
 so adding a chip touches all three, and a half-done edit fails CI instead of a user.
 
-**Serial link is 115200 baud, 8N1 — and on a long strip that, not the software, is the frame-rate
-ceiling.** 11 520 bytes/s against a `6 + N × bpp` frame
+**The serial link runs at 115,200 baud, 8N1, unless a faster one is picked — and on a long strip that, not
+the software, is the frame-rate ceiling.** 11 520 bytes/s against a `6 + N × bpp` frame
 ([`serial-protocol.md`](serial-protocol.md) §1.2) gives `link_max_fps` in
 `led_output/wire.rs`: 23 fps at 164 LEDs in GRB, 17 fps in RGBW. The pacer already clamps to it and
 telemetry already reports it through `linkConstrained` and `linkMaxFps`. Read that number as "the
@@ -48,20 +48,33 @@ from the misreading (splitting the frame across two channels) aim at a bottlenec
 there. Taking the write off the capture thread (below) let the app reach that ceiling; nothing
 host-side takes it past it.
 
-Raising the ceiling means raising the baud, and that is a contract with firmware that is already
-flashed rather than a constant to edit. Every chip on the allowlist supports far more than
-115 200 — but the host and the device have to agree, and the Adalight profile is pinned at 115 200
-by Adalight's own convention, so it could never move. `a_164_led_strip_is_capped_by_the_link_at_23_fps`
-pins the arithmetic so the next person meets the explanation instead of the number alone. Until a
-firmware release negotiates a faster rate ([`serial-protocol.md`](serial-protocol.md) §2.2), the
-answer for a strip the link cannot feed fast enough is WLED.
+Raising the ceiling means raising the baud, and the board has to listen at it. Every chip on the
+allowlist supports far more than 115,200, but the speed is compiled into the sketch, so only the user
+knows it: with Adalight one can be picked, from `SERIAL_BAUD_RATES`. LumaSync v1 stays at 115,200 until
+its firmware negotiates another ([`serial-protocol.md`](serial-protocol.md) §2.2), because a strip at a
+speed its board does not listen at is simply dark. A new strip starts at 115,200 for the same reason.
+`a_164_led_strip_is_capped_by_the_link_at_23_fps` pins the arithmetic at that speed.
+
+| 164 LEDs | On the cable | Frames the strip can show |
+|---|---|---|
+| 115,200 | 43 ms | 23 a second |
+| 230,400 | 22 ms | 37 |
+| 500,000 | 10 ms | 65 |
+| 1,000,000 | 5 ms | 97 |
+
+The beat stops at 60 a second, so past 500,000 this strip gains delay alone. Above 115,200 the pace also
+leaves the board the time it needs to show a frame, 30 µs an LED and 0.3 ms (`deaf_for`,
+`led_output/wire.rs`): a board that drives its strip by software hears nothing meanwhile, and a faster
+link would lose more bytes to it. At 115,200 frames always went back to back, and still do.
 
 **How a strip's frames go out is one value.** `StripWire` (`led_output/strip_wire.rs`) carries the
 firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the
 encoder, the send budget and the port, so none of them can be asked with another strip's. Its speed is
 the effective one (`contracts-and-state.md`, "A strip's saved speed"). `LedOutputBridge::set_speed` tells
-the port before the first frame of every run and before a Solid write. The serial writer does not follow
-it yet: every port is still opened, and every frame paced, at 115 200.
+the port before the first frame of every run and before a Solid write. The serial writer keeps a speed for
+each port (`Sessions::speeds`); another one than before closes the port first, since an open one goes on
+at the speed it was opened at, and the next packet opens it again. That resets the board, about 2 s of
+dark.
 
 **The serial write never blocks the worker.** Each open port gets a writer thread
 (`WriterSession`, `led_output/serial.rs`). `send` copies the packet into a latest-wins slot and
@@ -385,9 +398,12 @@ that await (`connectionLifecycle.ts`, `healthCheck.ts`): a client-side timeout w
 window it cannot see and report a failure on a connect that is about to succeed.
 
 **A check at a picked speed can pass without having heard anything.** `run_serial_health_check` takes
-an optional `baudRate`; no window sends one and Rust does not act on it yet. A check at a speed
-replaces `HANDSHAKE` with `SPEED`, because an Adalight board never answers a PING and running both
-would always fail. Many sketches stay silent, so silence passes, as `SERIAL_SPEED_UNCONFIRMED`. That
+an optional `baudRate`, opens the port at it and listens for three seconds: an Adalight board says `Ada`
+when it starts, which the open makes it do, and once a second while nothing is sent to it. A check at a
+speed replaces `HANDSHAKE` with `SPEED`, because an Adalight board never answers a PING and running both
+would always fail. A speed that is not in `SERIAL_BAUD_RATES` counts as none. The button is beside the
+speed (`StripSpeedRow`), and not for a strip the lights are using: the lights hold its port, and the
+strip itself shows whether the new speed is right. Many sketches stay silent, so silence passes, as `SERIAL_SPEED_UNCONFIRMED`. That
 makes `HealthCheckResult.pass` true for a strip that may be dark, so the strip page and the status card
 ask `isSpeedUnconfirmed` before they read `pass`, and show a third result instead of "passed".
 
@@ -457,7 +473,7 @@ address.
 - **Every serial encoder corrects pixels through one `EncoderPlan`** (`led_output/correction.rs`), built from the colour correction when a `SerialSink` is constructed and once per Solid write — never per frame, because a gamma other than 2.2 costs 768 `powf`s to tabulate. When the correction moves the worker builds one plan and every running sink takes it over (`SerialSink::follow`, `CorrectedWledSink::follow`), each keeping its own colour order. The order is patched in place (`SerialSink::set_color_order`), which touches nothing else in the plan. Before the plan existed each encoder derived its own corrections, and the default one (LumaSync v1 + WS2812B) quietly hardcoded gamma 2.2, so the gamma sliders did nothing on the most common setup. A new per-pixel stage belongs in the plan, not in one encoder.
 - **Adalight carries no brightness, so the host scales the pixels.** Third-party Adalight firmware has no brightness input, so the Adalight encoder multiplies the corrected pixels by brightness, the same way `CorrectedWledSink` does. Only LumaSync v1 frames carry a brightness byte. The slider used to do nothing under Adalight.
 - **An absent `firmwareProfile` is LumaSync v1**, in Rust (`unwrap_or_default()`) and on the strip's page. A strip saved before new strips were started on Adalight has none and may be lit by exactly that, so nothing fills it in later ("A new strip's firmware", above). A profile that disagrees with what the controller answers is shown as a mismatch, never switched.
-- **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the 115 200-baud budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
+- **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the serial budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
 - **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds one drops the other (`stripWrites.ts`).** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above), and the user's own connect lets the other go. If both were persisted, the launch would connect both — the WLED device first, the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Keeping one of them in the persisted state is what keeps the restore honest; there is no separate "which family is active" flag to drift.
 - **A WLED restore probes before it connects, because `connect_wled_sink` cannot fail for an absent device.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind restore reports `WLED_CONNECT_OK` for a device that is powered off. `bring_wled_back` asks `/json/info` first and only registers the sink once the device has answered. `test_wled_bridge` would prove reachability too, but it sends a red-ramp frame — not something to do to someone's lights at every launch.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/hue/hue_config.rs` resolves its zones and Hue lights for the stream — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.

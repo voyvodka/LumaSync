@@ -23,9 +23,9 @@ or a version the handshake gates (1.5), never in place.
 
 | Parameter | Value | Source |
 |---|---|---|
-| Baud rate | 115 200 | `DEFAULT_CONNECT_BAUD_RATE` `commands/device_connection.rs`, `OUTPUT_BAUD_RATE` `commands/led_output/serial.rs` |
+| Baud rate | 115 200; with Adalight also the one picked for the strip | `DEFAULT_CONNECT_BAUD_RATE` `commands/device_connection.rs`; `DEFAULT_SERIAL_BAUD`, `SERIAL_BAUD_RATES`, `effective_serial_baud` `commands/led_output/wire.rs` |
 | Framing | 8 data bits, no parity, 1 stop bit, no flow control | `serialport` builder defaults — `device_connection.rs` (connect and health check), `led_output/serial.rs` |
-| Throughput | 11 520 bytes/s (10 bit-times per byte) | `SERIAL_LINK_BYTES_PER_SEC` `commands/led_output/wire.rs` |
+| Throughput | baud / 10 bytes/s (10 bit-times per byte), 11 520 at 115 200 | `wire_duration` `commands/led_output/wire.rs` |
 | Settle after open | 2 000 ms before the first byte | `BOOTLOADER_SETTLE_DELAY_MS` `device_connection.rs`, `led_output/serial.rs` |
 
 **DTR.** Opening the port asserts DTR, which auto-resets Arduino-class boards. The host therefore
@@ -243,13 +243,13 @@ frames afterwards.
 ### 1.6 Link budget
 
 The host paces frames to what the link can carry, twice. `frame_wire_bytes`, `frame_wire_time_ms`
-and `link_max_fps` (`led_output/wire.rs`) compute it from `SERIAL_LINK_BYTES_PER_SEC`;
+and `link_max_fps` (`led_output/wire.rs`) compute it from the speed of the link;
 `SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to the
 writer's pace below, rounded up to a millisecond, and flags a strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
 budget; WLED does not (`resolve_quality_config`).
 
 The serial writer thread then paces the bytes themselves: after starting a packet it takes no
-other for `wire_duration(len)` plus 2 % (`link_pacing`, `led_output/wire.rs`, which the worker's interval comes from too), and a packet queued
+other for `wire_duration` plus 2 %, and above 115 200 the time the board shows the frame as well (`link_pacing`, `led_output/wire.rs`, which the worker's interval comes from too), and a packet queued
 meanwhile replaces the one waiting. The OS buffer therefore never holds more than the packet in
 flight, so latency cannot grow behind a backlog, and nothing waits for the bytes to drain.
 
@@ -324,9 +324,9 @@ it has answered an INFO_REQ, and only with a verified checksum and a rate it adv
 else the bytes parse as a data frame. INFO_REQ needs no such rule — like PING, its fixed bytes read
 as an impossible LED count.
 
-**Host consequence:** the link budget in 1.6 becomes per-connection — `baud / 10` bytes/s for the
-negotiated rate — instead of the `SERIAL_LINK_BYTES_PER_SEC` constant. The Adalight profile stays at
-115 200 permanently; Adalight has no handshake to negotiate with.
+**Host consequence:** none for the link budget in 1.6, which already follows the speed of the
+connection. Adalight has no handshake to negotiate with; there the user picks the speed the sketch was
+built for ([`device-output.md`](device-output.md)).
 
 **`max_baud` is per microcontroller, not per USB bridge.** Every bridge on the allowlist goes well
 past 1 Mbps; the board's own UART is the limit. A 16 MHz ATmega328P divides exactly to 500 000 and

@@ -32,6 +32,7 @@ const device: Catalogue<typeof enDevice> = {
       controller: "Denetleyici",
       layout: "Düzen",
       firmware: "Bellenim",
+      speed: "Hız",
       chip: "LED çipi",
       colorOrder: "Renk sırası",
       color: "Renk",
@@ -42,6 +43,7 @@ const device: Catalogue<typeof enDevice> = {
     hint: {
       firmware: "Denetleyicinin belleniminin konuştuğu protokol. Hazır denetleyicilerin ve Arduino yazılımlarının çoğu Adalight çalıştırır. LumaSync v1, LumaSync için yazılmış bellenim içindir; bağlanınca kendini tanıtır.",
       chip: "SK6812 RGBW'yi yalnızca ayrı bir beyaz LED'i olan şerit için seç. WS2812B, WS2811 ve diğer üç renkli şeritler WS2812B kullanır.",
+      speed: "Adalight yazılımının derlendiği baud hızı; çoğunda {{usual}}. Şerit başka bir hızda karanlık kalır. Yazılım daha hızlısını destekliyorsa gecikme kısalır, en çok da uzun şeritte.",
       colorOrder: "Renkleri yer değiştiren bir şeridi düzeltir; örneğin kırmızı yeşil görünüyorsa. Sırayı bul, doğrusunu senin için bulur.",
       health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Adalight hiç yanıt vermez; onunla kontrol portta biter.",
       wledHealth: "Cihazın LED sayısının uyduğunu kontrol eder, tek bir test karesi gönderir ve cihaza onu gösterip göstermediğini sorar.",
@@ -62,6 +64,7 @@ const device: Catalogue<typeof enDevice> = {
       check: "Kontrol et",
       checkAgain: "Tekrar kontrol et",
       checking: "Kontrol ediliyor…",
+      checkSpeed: "Hızı kontrol et",
       identify: "Sırayı bul",
       more: "{{name}} için daha fazla",
       add: "Ekle",
@@ -88,6 +91,10 @@ const device: Catalogue<typeof enDevice> = {
       confirm: "Denetleyici {{advertised}} çalıştırdığını söylüyor. Yine de {{chosen}} kullanılsın mı? Bellenimi bunu konuşmuyorsa şerit karanlık kalır.",
       confirmYes: "{{chosen}} kullan",
       cancel: "Vazgeç",
+    },
+    speed: {
+      current: "Hız: {{speed}} baud",
+      inUse: "Işıklar bu şeridi kullanıyor. Şerit yanıyorsa hız doğru.",
     },
     chip: {
       ws2812b: "WS2812B",

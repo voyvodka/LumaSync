@@ -299,7 +299,15 @@ pub fn set_capture_excepted_window(window: Option<u32>) {
 /// The processor's share of making a native frame small, for the bench.
 #[cfg(test)]
 pub(crate) fn reduce_native_frame(rgba: &[u8], width: u32, height: u32) -> CapturedFrame {
-    reduce::frame_from_rgba(rgba, width, height, &mut Some((width, height))).expect("a whole frame")
+    let picture = reduce::NativePicture {
+        bytes: rgba,
+        width,
+        height,
+        pitch: width as usize * 4,
+        blue_first: false,
+    };
+    let frame = reduce::Reducer::default().reduce(&picture, std::time::Instant::now());
+    CapturedFrame::clone(&frame.expect("a whole frame"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]

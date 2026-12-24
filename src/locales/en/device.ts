@@ -30,6 +30,7 @@ export default {
       controller: "Controller",
       layout: "Layout",
       firmware: "Firmware",
+      speed: "Speed",
       chip: "LED chip",
       colorOrder: "Colour order",
       color: "Colour",
@@ -40,6 +41,7 @@ export default {
     hint: {
       firmware: "The protocol your controller's firmware speaks. Adalight is what most ready-made controllers and Arduino sketches run. LumaSync v1 is for firmware written for LumaSync, which says so when it connects.",
       chip: "Pick SK6812 RGBW only for a strip with a separate white LED. WS2812B, WS2811 and other three-colour strips use WS2812B.",
+      speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
       colorOrder: "Fixes a strip whose colours come out swapped, such as red showing as green. Find order works it out for you.",
       health: "Checks that the port is there, is supported and opens, then that the firmware answers. Adalight never answers, so with it the check ends at the port.",
       wledHealth: "Checks that the device's LED count matches, sends one test frame and asks the device whether it is showing it.",
@@ -60,6 +62,7 @@ export default {
       check: "Check",
       checkAgain: "Check again",
       checking: "Checking…",
+      checkSpeed: "Check speed",
       identify: "Find order",
       more: "More for {{name}}",
       add: "Add",
@@ -86,6 +89,10 @@ export default {
       confirm: "The controller says it runs {{advertised}}. Use {{chosen}} anyway? The strip will stay dark unless its firmware speaks it.",
       confirmYes: "Use {{chosen}}",
       cancel: "Cancel",
+    },
+    speed: {
+      current: "Speed: {{speed}} baud",
+      inUse: "The lights are using this strip. If it lights up, the speed is right.",
     },
     chip: {
       ws2812b: "WS2812B",

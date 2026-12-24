@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 use log::{info, warn};
 
 use super::output_profile::OutputLimits;
+use super::schedule::Turn;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
-    StripWire, WirePixelLayout, DEFAULT_SERIAL_BAUD,
+    wire::SHOWS_A_LED_IN, StripWire, WirePixelLayout,
 };
 use crate::commands::runtime_quality::{RuntimeQualityConfig, RuntimeQualityController};
 
@@ -46,6 +47,10 @@ impl AmbilightWorkerQualityState {
     pub(super) fn next_send_at(&self, now: Instant) -> Instant {
         self.controller.next_send_at(now)
     }
+
+    fn sent_early(&mut self, now: Instant) {
+        self.controller.sent_early(now);
+    }
 }
 
 /// One strip's place in the schedule: when it is served, over which link, and how its sends went.
@@ -54,6 +59,14 @@ pub(super) struct StripPace {
     /// `None` for WLED, which rides no serial link.
     link: Option<SerialLink>,
     limits: OutputLimits,
+    /// A new picture has come that this strip was not sent anything of.
+    fresh: bool,
+    /// How soon after the last send a new picture may go, ahead of the beat. `None` where a packet
+    /// ahead of it would only wait for the wire.
+    fresh_gap: Option<Duration>,
+    sent_at: Option<Instant>,
+    /// How often the colours it came to rest on still go out at its beat.
+    finals_left: u32,
     /// This output step's send time, for its gate's cost on a new frame.
     pub(super) send_ms: f32,
     pub(super) sent: u32,
@@ -71,10 +84,17 @@ impl StripPace {
             limits: OutputLimits {
                 interval,
                 min_gap: Duration::from_millis(config.closest_ms),
-                // A still picture goes out at the beat of a moving one.
+                // Not what counts at rest: `OutputSchedule` refreshes every output in one step.
                 refresh: interval,
                 delay: Duration::ZERO,
             },
+            fresh: false,
+            fresh_gap: budget.is_none().then(|| {
+                let shows_in = SHOWS_A_LED_IN * u32::from(total_leds);
+                shows_in.max(Duration::from_millis(config.closest_ms))
+            }),
+            sent_at: None,
+            finals_left: FINAL_SENDS,
             gate: AmbilightWorkerQualityState::new(config),
             link: budget.map(SerialSendBudget::link),
             send_ms: 0.0,
@@ -91,14 +111,54 @@ impl StripPace {
         self.link
     }
 
+    /// The screen has changed, and this strip shows none of it yet.
+    pub(super) fn note_new_picture(&mut self) {
+        self.fresh = true;
+    }
+
     /// When its next turn comes, `now` before the first.
     pub(super) fn due(&self, now: Instant) -> Instant {
-        self.gate.next_send_at(now)
+        let beat = self.gate.next_send_at(now);
+        match (self.fresh, self.fresh_gap, self.sent_at) {
+            (true, Some(gap), Some(sent_at)) => beat.min(sent_at + gap),
+            _ => beat,
+        }
     }
 
     /// `true` when its turn has come, which is then taken.
     pub(super) fn take_turn(&mut self, now: Instant) -> bool {
-        self.gate.should_send_now(now)
+        if now < self.due(now) {
+            return false;
+        }
+        if !self.gate.should_send_now(now) {
+            self.gate.sent_early(now);
+        }
+        self.fresh = false;
+        self.sent_at = Some(now);
+        true
+    }
+
+    /// What this strip is sent has changed, or is about to.
+    pub(super) fn stir(&mut self) {
+        self.finals_left = FINAL_SENDS;
+    }
+
+    /// It has been sent the colours it rests on often enough. Only while nothing moves does it wait
+    /// for the refresh then.
+    pub(super) fn is_quiet(&self) -> bool {
+        self.finals_left == 0
+    }
+
+    /// `take_turn` on a step of the running loop, where a strip at rest is served with all others.
+    pub(super) fn serve(&mut self, now: Instant, turn: Turn) -> bool {
+        if turn.rests && self.is_quiet() && !turn.refreshes {
+            return false;
+        }
+        let due = self.take_turn(now);
+        if due && turn.rests {
+            self.finals_left = self.finals_left.saturating_sub(1);
+        }
+        due
     }
 
     pub(super) fn note_cost(&mut self, capture_ms: f32, send_ms: f32) {
@@ -110,6 +170,10 @@ impl StripPace {
     }
 }
 
+/// WLED is spoken to over UDP, and one lost packet must not leave a strip beside the colour it rests
+/// on.
+const FINAL_SENDS: u32 = 3;
+
 /// Below this many frames per second the ambient effect visibly steps, so the
 /// serial budget is worth surfacing rather than silently absorbing.
 const LINK_CONSTRAINED_FPS: f32 = 30.0;
@@ -119,7 +183,7 @@ const LINK_CONSTRAINED_FPS: f32 = 30.0;
 /// made up there instead of being added to every interval.
 const WRITER_SLOT_WAIT_MS: u64 = 3;
 
-/// Resolved 115 200-baud send budget for one calibrated strip.
+/// Send budget of one calibrated strip at the speed of its link.
 ///
 /// Exists so the clamp arithmetic is unit-testable away from the worker.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,13 +192,14 @@ pub(super) struct SerialSendBudget {
     pub(super) bytes_per_frame: usize,
     /// Interval the LED-count heuristic asks for, before the physical clamp.
     pub(super) requested_ms: u64,
-    /// Time the link physically needs to shift one frame — the hard floor.
+    /// Time one frame keeps the link and its board busy — the hard floor.
     pub(super) wire_ms: u64,
     /// What the serial writer leaves between two frames, rounded up. A strip
     /// sent faster than this has every packet wait a little longer for the
     /// writer than the one before, up to a whole interval.
     pub(super) pace_ms: u64,
     pub(super) link_max_fps: f32,
+    pub(super) baud: u32,
 }
 
 /// What the telemetry says of one strip's serial link, as one value: the frames it carries and the
@@ -152,7 +217,7 @@ impl SerialSendBudget {
         SerialLink {
             max_fps: self.link_max_fps,
             constrained: self.is_link_constrained(),
-            baud: DEFAULT_SERIAL_BAUD,
+            baud: self.baud,
         }
     }
 
@@ -162,10 +227,14 @@ impl SerialSendBudget {
         let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
         Self {
             bytes_per_frame,
-            requested_ms: derive_base_interval_ms_for(total_leds, bytes_per_pixel) as u64,
-            wire_ms: frame_wire_time_ms(total_leds, bytes_per_pixel),
-            pace_ms: link_pacing(bytes_per_frame).as_micros().div_ceil(1000) as u64,
-            link_max_fps: link_max_fps(total_leds, bytes_per_pixel),
+            requested_ms: derive_base_interval_ms_for(total_leds, bytes_per_pixel, wire.baud)
+                as u64,
+            wire_ms: frame_wire_time_ms(total_leds, bytes_per_pixel, wire.baud),
+            pace_ms: link_pacing(bytes_per_frame, wire.baud)
+                .as_micros()
+                .div_ceil(1000) as u64,
+            link_max_fps: link_max_fps(total_leds, bytes_per_pixel, wire.baud),
+            baud: wire.baud,
         }
     }
 
@@ -175,16 +244,16 @@ impl SerialSendBudget {
         self.requested_ms < self.wire_ms
     }
 
-    /// True when the strip is long enough that 115 200 baud materially degrades
+    /// True when the strip is long enough that its link materially degrades
     /// the effect — worth telling the user about, unlike a 1 ms rounding clamp.
-    /// ~126 LEDs on GRB, ~94 on RGBW.
+    /// At 115 200 baud ~126 LEDs on GRB, ~94 on RGBW.
     pub(super) fn is_link_constrained(self) -> bool {
         self.link_max_fps < LINK_CONSTRAINED_FPS
     }
 
     pub(super) fn into_quality_config(self) -> RuntimeQualityConfig {
         // `pace_ms` pins every bound: the 10 fps floor in the derive helper and
-        // the 80 ms default cap each breach the baud budget on a long strip.
+        // the 80 ms default cap each breach the budget on a long strip.
         let default_max_ms = RuntimeQualityConfig::default().max_interval_ms;
         RuntimeQualityConfig {
             base_interval_ms: self.requested_ms.max(self.pace_ms),
@@ -200,7 +269,7 @@ impl SerialSendBudget {
 ///
 /// Pure and side-effect free (besides logging) so the WLED-vs-serial budget
 /// divergence is unit-testable without spinning up a worker thread: only a
-/// real serial link is bound by the 115 200-baud budget; WLED rides UDP and
+/// real serial link is bound by a budget; WLED rides UDP and
 /// gets the same capture-paced defaults as a Hue-only session, and the
 /// returned `SerialSendBudget` is `None` in both non-serial cases so the
 /// caller's telemetry `link_max_fps` stays at its `0.0` "no serial link"
@@ -213,10 +282,15 @@ pub(super) fn resolve_quality_config(
     match usb_plan {
         Some(UsbOutputPlan::Serial(_)) => {
             let budget = SerialSendBudget::for_strip(total_leds, wire);
-            let StripWire { profile, chip, .. } = wire;
+            let StripWire {
+                profile,
+                chip,
+                baud,
+                ..
+            } = wire;
             if budget.is_link_constrained() {
                 warn!(
-                    "[ambilight-worker] strip exceeds the 115 200-baud budget — \
+                    "[ambilight-worker] strip exceeds the {baud}-baud budget — \
                      leds={total_leds} profile={profile:?} chip={chip:?} bytes_per_frame={} \
                      link_max_fps={:.1} (below {LINK_CONSTRAINED_FPS:.0}); \
                      send interval clamped to {}ms. Shorten the strip or split it \
@@ -225,7 +299,7 @@ pub(super) fn resolve_quality_config(
                 );
             } else {
                 info!(
-                    "[ambilight-worker] serial budget — leds={total_leds} profile={profile:?} chip={chip:?} \
+                    "[ambilight-worker] serial budget — baud={baud} leds={total_leds} profile={profile:?} chip={chip:?} \
                      bytes_per_frame={} link_max_fps={:.1} send_interval={}ms clamped={}",
                     budget.bytes_per_frame,
                     budget.link_max_fps,
