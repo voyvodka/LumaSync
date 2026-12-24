@@ -199,6 +199,16 @@ pub fn wire_duration(bytes: usize) -> std::time::Duration {
     )
 }
 
+/// Paces a little under the nominal 11 520 bytes/s, so an adapter that clocks
+/// slightly slow never lets a backlog build in the OS buffer.
+const WRITER_PACING_MARGIN_PERCENT: u32 = 2;
+
+/// How long the serial writer waits, after starting a packet of `bytes`, before
+/// it starts the next one.
+pub fn link_pacing(bytes: usize) -> std::time::Duration {
+    wire_duration(bytes) * (100 + WRITER_PACING_MARGIN_PERCENT) / 100
+}
+
 /// Frames per second the link can physically carry for this strip.
 pub fn link_max_fps(total_leds: u16, bytes_per_pixel: usize) -> f32 {
     SERIAL_LINK_BYTES_PER_SEC as f32 / frame_wire_bytes(total_leds, bytes_per_pixel) as f32

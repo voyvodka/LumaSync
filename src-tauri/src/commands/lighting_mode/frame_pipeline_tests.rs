@@ -542,12 +542,8 @@ fn scripted_clock(served: &Arc<AtomicU32>) -> WorkerPacing {
     let base = Instant::now();
     let served = Arc::clone(served);
     WorkerPacing {
-        synthetic: false,
-        effect: None,
-        preview_scene: false,
-        latency: None,
-        capture_interval: Duration::from_millis(70),
         clock: Arc::new(move || base + FRAME_GAP * served.load(Ordering::SeqCst)),
+        ..WorkerPacing::live(Duration::from_millis(70))
     }
 }
 

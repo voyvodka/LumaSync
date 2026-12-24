@@ -251,17 +251,17 @@ impl AmbilightFramePipeline {
     }
 
     /// One new frame, after `sample`: the scene stage, live saturation, and the
-    /// new smoothing targets for every strip and Hue. Returns when the analysis
-    /// ended, where the worker's capture cost stops. Call once per `sample`;
+    /// new smoothing targets for every strip and Hue. Call once per `sample`;
     /// `now` is the smoothing clock.
     pub(super) fn analyze(
         &mut self,
         raw_frame: &CapturedFrame,
         settings: FrameSettings,
         now: Instant,
-    ) -> Instant {
+    ) {
         if self.effect.is_some() {
-            return self.draw_effect(now);
+            self.draw_effect(now);
+            return;
         }
         // The setting is read after capture, so a toggle reaches the strip at
         // the next `sample_strip`. Switching off clears the insets here, which
@@ -320,7 +320,6 @@ impl AmbilightFramePipeline {
         } else {
             alpha_ceiling
         };
-        let analyzed_at = Instant::now();
         // Live saturation lands on the smoothing target, before the smoother,
         // for every sink alike; the device calibration's own saturation is a
         // stage of `plan` and comes after it.
@@ -329,7 +328,6 @@ impl AmbilightFramePipeline {
             stage.smoother.set_target(&stage.sampled);
         }
         self.retarget_hue(raw_frame, settings.saturation);
-        analyzed_at
     }
 
     /// Runs after the strip, so the scene stage has already observed this
@@ -378,7 +376,7 @@ impl AmbilightFramePipeline {
     /// The effect's step in place of an analysis: every light coloured where
     /// it is, nothing sampled, no scene stage (docs/architecture/
     /// capture-and-pipeline.md, "Effects").
-    fn draw_effect(&mut self, now: Instant) -> Instant {
+    fn draw_effect(&mut self, now: Instant) {
         self.step_smoothers(now);
         self.frame_alpha = 1.0;
         let (generation, geometry) = self.room_geometry.snapshot();
@@ -421,7 +419,6 @@ impl AmbilightFramePipeline {
         {
             self.hue.set_target(drawn.hue);
         }
-        Instant::now()
     }
 
     fn step_smoothers(&mut self, now: Instant) {

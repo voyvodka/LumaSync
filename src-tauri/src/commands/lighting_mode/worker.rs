@@ -52,14 +52,46 @@ const MAX_WAIT: Duration = Duration::from_millis(50);
 /// (`CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`).
 const FAILED_CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Where the smoothing reads time. Waits and send pacing always use the real
-/// clock; a test swaps this one to make the smoothing reproducible.
+/// Where the smoothing reads time. Waits and send pacing read `WorkerTime`; a
+/// test swaps this one alone to make the smoothing reproducible.
 pub(super) type SmoothingClock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+/// The clock of the loop and its one way to wait, together so a test can run
+/// the real loop on time of its own (`send_timing_tests.rs`).
+pub(super) trait WorkerTime: Send + Sync {
+    fn now(&self) -> Instant;
+
+    /// Until `until`, or until the slot holds a frame whose `seq` is not the one
+    /// given: `true` when it does.
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, u64)>) -> bool;
+}
+
+struct RealTime;
+
+impl WorkerTime for RealTime {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, u64)>) -> bool {
+        let wait = until.saturating_duration_since(Instant::now());
+        match frames {
+            Some((slot, seen)) => slot.wait_newer(seen, wait),
+            None => {
+                if !wait.is_zero() {
+                    thread::sleep(wait);
+                }
+                false
+            }
+        }
+    }
+}
 
 pub(super) struct WorkerPacing {
     /// What capture was asked for; a pull source is polled at this rate.
     pub capture_interval: Duration,
     pub clock: SmoothingClock,
+    pub time: Arc<dyn WorkerTime>,
     /// The source draws its frames (an effect or a test pattern) rather than
     /// sampling a screen.
     pub synthetic: bool,
@@ -78,6 +110,7 @@ impl WorkerPacing {
         Self {
             capture_interval,
             clock: Arc::new(Instant::now),
+            time: Arc::new(RealTime),
             synthetic: false,
             effect: None,
             preview_scene: false,
@@ -316,6 +349,7 @@ fn send_first_frame(
     outputs: &mut Vec<StripOutput>,
     initial_sampled: &[Vec<[u8; 3]>],
     live_settings: &AmbilightLiveSettings,
+    now: Instant,
 ) -> Result<bool, String> {
     let mut warmed = false;
     let mut first_frame_failed = Vec::new();
@@ -326,7 +360,7 @@ fn send_first_frame(
                 .color_order
                 .unwrap_or_else(|| live_settings.read_color_order()),
         );
-        if output.gate.should_send_now(Instant::now()) {
+        if output.gate.should_send_now(now) {
             AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
             match output.sink.send_frame(&initial_sampled[output.stage]) {
                 Ok(()) => warmed = true,
@@ -368,7 +402,8 @@ pub(super) fn start_ambilight_worker(
 ) -> Result<LightingWorkerRuntime, String> {
     let initial_frame = first_frame(frame_source.as_mut())?;
     let hue_output = hue_output.map(HueOutputFollower::new);
-    let mut telemetry_window = RuntimeTelemetryWindow::new(Instant::now());
+    let time = Arc::clone(&pacing.time);
+    let mut telemetry_window = RuntimeTelemetryWindow::new(time.now());
     telemetry_window.attach(telemetry_snapshot.clone());
     let telemetry_snapshot_for_stop = telemetry_snapshot.clone();
 
@@ -397,8 +432,8 @@ pub(super) fn start_ambilight_worker(
         )
     });
 
-    let send_started = Instant::now();
-    let warmed = send_first_frame(&mut outputs, &initial_sampled, &live_settings)?;
+    let send_started = time.now();
+    let warmed = send_first_frame(&mut outputs, &initial_sampled, &live_settings, send_started)?;
     // The strips whose outputs run, by their place in `strips`.
     let started: Vec<usize> = outputs.iter().map(|output| output.stage).collect();
     // The link the slowest strip that runs leaves: what the telemetry reports for the run.
@@ -413,7 +448,7 @@ pub(super) fn start_ambilight_worker(
         telemetry_window.record_send();
     }
     // Hue-only: no initial USB send needed, just apply Hue from capture
-    let warmup_ms = send_started.elapsed().as_secs_f32() * 1000.0;
+    let warmup_ms = ms_between(send_started, time.now());
     for output in &mut outputs {
         output.gate.observe_capture_and_send_cost(0.0, warmup_ms);
     }
@@ -421,7 +456,7 @@ pub(super) fn start_ambilight_worker(
         gate.observe_capture_and_send_cost(0.0, warmup_ms);
     }
     telemetry_window.record_latency(observed_cost_ms(&outputs, hue_only_gate.as_ref()));
-    telemetry_window.flush_if_due(Instant::now(), &telemetry_snapshot)?;
+    telemetry_window.flush_if_due(time.now(), &telemetry_snapshot)?;
 
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::clone(&cancel);
@@ -506,7 +541,8 @@ pub(super) fn start_ambilight_worker(
             analyzed_with: None,
             reanalyze: false,
             last_poll: None,
-            next_tick: Instant::now(),
+            next_tick: time.now(),
+            time,
             unsent_frame: false,
             pacing,
             telemetry_snapshot,
@@ -553,11 +589,10 @@ impl TwinOutput {
         self.preview.as_ref().is_some_and(|ctx| ctx.should_enrich())
     }
 
-    fn feed(&mut self, pipeline: &AmbilightFramePipeline, brightness: f32) {
+    fn feed(&mut self, now: Instant, pipeline: &AmbilightFramePipeline, brightness: f32) {
         let Some(sink) = self.sink.as_ref() else {
             return;
         };
-        let now = Instant::now();
         let due = self.last_frame_at.is_none_or(|prev| {
             now.duration_since(prev) >= Duration::from_millis(TWIN_FRAME_INTERVAL_MS)
         });
@@ -604,6 +639,7 @@ struct WorkerLoop {
     frame_signal: Option<Arc<LatestFrame>>,
     live_settings: Arc<AmbilightLiveSettings>,
     pacing: WorkerPacing,
+    time: Arc<dyn WorkerTime>,
     pipeline: AmbilightFramePipeline,
     outputs: Vec<StripOutput>,
     hue_only_gate: Option<AmbilightWorkerQualityState>,
@@ -645,7 +681,7 @@ impl WorkerLoop {
             let capture_ms = if frame_ready { self.capture() } else { None };
             let retuned = capture_ms.is_none() && self.reanalyze_if_changed();
 
-            let now = Instant::now();
+            let now = self.time.now();
             if capture_ms.is_none() && !retuned && now < self.next_tick {
                 continue;
             }
@@ -696,15 +732,15 @@ impl WorkerLoop {
     /// Sleeps until there is a frame to capture or the next output step is due. `true` when the
     /// source is to be read.
     fn wait_for_frame(&self, output_interval: Duration) -> bool {
-        let now = Instant::now();
+        let now = self.time.now();
         match &self.frame_signal {
             Some(signal) => {
-                let wait = self.next_tick.saturating_duration_since(now).min(MAX_WAIT);
-                signal.wait_newer(self.seen_seq, wait)
+                let until = self.next_tick.min(now + MAX_WAIT);
+                self.time.wait_until(until, Some((signal, self.seen_seq)))
                     || (signal.failed()
-                        && self
-                            .last_poll
-                            .is_none_or(|at| at.elapsed() >= FAILED_CAPTURE_INTERVAL))
+                        && self.last_poll.is_none_or(|at| {
+                            self.time.now().saturating_duration_since(at) >= FAILED_CAPTURE_INTERVAL
+                        }))
             }
             None => {
                 // A synthetic pattern animates per call, so it is drawn at the
@@ -715,15 +751,9 @@ impl WorkerLoop {
                     self.pacing.capture_interval
                 };
                 let poll_due = self.last_poll.map_or(now, |at| at + poll_interval);
-                let wait = self
-                    .next_tick
-                    .min(poll_due)
-                    .saturating_duration_since(now)
-                    .min(MAX_WAIT);
-                if !wait.is_zero() {
-                    thread::sleep(wait);
-                }
-                Instant::now() >= poll_due
+                let until = self.next_tick.min(poll_due).min(now + MAX_WAIT);
+                self.time.wait_until(until, None);
+                self.time.now() >= poll_due
             }
         }
     }
@@ -731,7 +761,7 @@ impl WorkerLoop {
     /// Reads the source and analyses what it holds. The time that took for a new frame, `None`
     /// for one already seen or a failed capture.
     fn capture(&mut self) -> Option<f32> {
-        let capture_started = Instant::now();
+        let capture_started = self.time.now();
         self.last_poll = Some(capture_started);
         let captured = match self.frame_source.lock() {
             Ok(mut src) => {
@@ -757,7 +787,7 @@ impl WorkerLoop {
         if let Some(meter) = self.latency_meter.as_mut() {
             meter.observe_frame(frame_level(&frame), frame.captured_at);
         }
-        let analyzed_at = self.analyze(&frame, read_frame_settings(&self.live_settings));
+        self.analyze(&frame, read_frame_settings(&self.live_settings));
         self.last_frame = Some(frame);
         // Unique frames only: this is what capture fps reports.
         self.telemetry_window.record_capture();
@@ -765,12 +795,7 @@ impl WorkerLoop {
             self.telemetry_window.record_slot_overwrite();
         }
         self.unsent_frame = true;
-        Some(
-            analyzed_at
-                .saturating_duration_since(capture_started)
-                .as_secs_f32()
-                * 1000.0,
-        )
+        Some(ms_between(capture_started, self.time.now()))
     }
 
     fn report_capture_failure(&mut self, reason: &str) {
@@ -783,17 +808,15 @@ impl WorkerLoop {
         // this one a sustained outage freezes telemetry at the
         // last good frame.
         self.telemetry_window
-            .record_capture_error(reason, Instant::now());
+            .record_capture_error(reason, self.time.now());
         self.flush_telemetry();
     }
 
-    fn analyze(&mut self, frame: &CapturedFrame, settings: FrameSettings) -> Instant {
-        let analyzed_at = self
-            .pipeline
+    fn analyze(&mut self, frame: &CapturedFrame, settings: FrameSettings) {
+        self.pipeline
             .analyze(frame, settings, (self.pacing.clock)());
         self.analyzed_with = Some(settings);
         self.reanalyze = false;
-        analyzed_at
     }
 
     /// Analyses the frame on hand again when something the analysis reads has changed since.
@@ -845,21 +868,22 @@ impl WorkerLoop {
         self.flush_telemetry();
         // With no twin subscribed this is skipped whole.
         if twin_subscribed {
-            self.twin.feed(&self.pipeline, step.brightness);
+            self.twin
+                .feed(self.time.now(), &self.pipeline, step.brightness);
         }
     }
 
     fn send_strips(&mut self, step: &OutputStep) {
         let color_order = self.live_settings.read_color_order();
         let frame_age_ms = step.frame_age_ms;
-        let send_started = Instant::now();
+        let send_started = self.time.now();
         let mut sent = false;
         for output in &mut self.outputs {
             output.send_ms = 0.0;
             if !output.gate.should_send_now(send_started) {
                 continue;
             }
-            let output_started = Instant::now();
+            let output_started = self.time.now();
             output.sink.set_brightness(step.brightness);
             output
                 .sink
@@ -878,14 +902,14 @@ impl WorkerLoop {
                             strip.len()
                         );
                     }
-                    output.send_ms = output_started.elapsed().as_secs_f32() * 1000.0;
+                    output.send_ms = ms_between(output_started, self.time.now());
                 }
                 Err(e) => {
                     // Every one kept for telemetry; the log keeps the first few and a
                     // sample after, as for capture, so a dead strip does not flood it.
                     output.fail_count += 1;
                     self.telemetry_window
-                        .record_output_error(&e, Instant::now());
+                        .record_output_error(&e, self.time.now());
                     if is_logged_failure(output.fail_count) {
                         warn!(
                             "[ambilight-worker] strip {} send failed #{}: {e}",
@@ -950,14 +974,22 @@ impl WorkerLoop {
     fn record_sent(&mut self) {
         self.telemetry_window.record_send();
         self.unsent_frame = false;
-        report_latency(&mut self.latency_meter, self.pacing.latency.as_ref());
+        report_latency(
+            &mut self.latency_meter,
+            self.pacing.latency.as_ref(),
+            self.time.now(),
+        );
     }
 
     fn flush_telemetry(&mut self) {
         let _ = self
             .telemetry_window
-            .flush_if_due(Instant::now(), &self.telemetry_snapshot);
+            .flush_if_due(self.time.now(), &self.telemetry_snapshot);
     }
+}
+
+fn ms_between(from: Instant, to: Instant) -> f32 {
+    to.saturating_duration_since(from).as_secs_f32() * 1000.0
 }
 
 /// What the latency telemetry reports: the slowest strip's capture and send cost, or the Hue-only
@@ -974,9 +1006,9 @@ fn observed_cost_ms(
 }
 
 /// An output just went out: the latency scene's sample ends here, if one began.
-fn report_latency(meter: &mut Option<LatencyMeter>, sink: Option<&LatencySink>) {
+fn report_latency(meter: &mut Option<LatencyMeter>, sink: Option<&LatencySink>, now: Instant) {
     if let (Some(meter), Some(sink)) = (meter.as_mut(), sink) {
-        if let Some(result) = meter.observe_sent(Instant::now()) {
+        if let Some(result) = meter.observe_sent(now) {
             sink(&result);
         }
     }

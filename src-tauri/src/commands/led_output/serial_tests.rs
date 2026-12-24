@@ -409,12 +409,12 @@ fn the_next_packet_waits_out_the_previous_one_on_the_wire() {
 #[test]
 fn link_pacing_is_the_wire_time_plus_its_margin() {
     // 498 bytes is a 164-LED RGB frame: 43.23 ms at 11 520 bytes/s.
-    let paced = super::serial::link_pacing(498);
+    let paced = super::wire::link_pacing(498);
     assert!(
         paced > Duration::from_micros(44_000) && paced < Duration::from_micros(44_200),
         "got {paced:?}"
     );
-    assert!(super::serial::link_pacing(498) > super::wire::wire_duration(498));
+    assert!(paced > super::wire::wire_duration(498));
 }
 
 #[test]

@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::wire::wire_duration;
+use super::wire::{link_pacing, wire_duration};
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
@@ -76,14 +76,6 @@ type PortFactory = dyn Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError>
 /// How long a writer waits, after starting a packet of this many bytes,
 /// before it starts the next one.
 pub(super) type WriterPacing = fn(usize) -> Duration;
-
-/// Paces a little under the nominal 11 520 bytes/s, so an adapter that clocks
-/// slightly slow never lets a backlog build in the OS buffer.
-const WRITER_PACING_MARGIN_PERCENT: u32 = 2;
-
-pub(super) fn link_pacing(packet_len: usize) -> Duration {
-    wire_duration(packet_len) * (100 + WRITER_PACING_MARGIN_PERCENT) / 100
-}
 
 /// How long dropping a session waits for its writer to exit. A write already
 /// in progress finishes or hits `OUTPUT_TIMEOUT_MS` first; past this bound the
@@ -571,6 +563,20 @@ impl LedOutputBridge {
     {
         Self {
             sender: Arc::new(SerialLedPacketSender::with_port_factory_for_tests(factory)),
+        }
+    }
+
+    /// The production serial writer at its production pace, over injected ports.
+    #[cfg(test)]
+    pub fn with_paced_serial_writer_for_tests<F>(factory: F) -> Self
+    where
+        F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
+    {
+        Self {
+            sender: Arc::new(SerialLedPacketSender::with_pacing_for_tests(
+                factory,
+                link_pacing,
+            )),
         }
     }
 

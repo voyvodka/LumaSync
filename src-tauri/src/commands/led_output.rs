@@ -33,6 +33,8 @@ pub use wire::{
 pub(crate) use correction::gamma_lut_builds_on_this_thread;
 #[cfg(test)]
 pub(crate) use serial::{LedOutputError, LedPacketSender};
+#[cfg(test)]
+pub(crate) use wire::link_pacing;
 
 #[cfg(test)]
 mod test_support;

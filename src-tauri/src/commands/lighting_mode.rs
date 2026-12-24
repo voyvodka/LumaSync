@@ -113,6 +113,9 @@ mod live_tests;
 mod pacing_tests;
 
 #[cfg(test)]
+mod send_timing_tests;
+
+#[cfg(test)]
 mod preview_scene_tests;
 #[cfg(test)]
 mod preview_tests;

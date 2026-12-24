@@ -415,8 +415,7 @@ setting, and it is read once when the worker starts.
 Everything the worker computes after capture is one type, `AmbilightFramePipeline` in
 `src-tauri/src/commands/lighting_mode/frame_pipeline.rs`: per frame the black-border cache, strip
 sampling, the scene stage and the smoothing targets; per output step the smoothers and Hue's colour
-pipeline. Smoothing time is an argument; the pipeline reads the clock only to stamp when an
-analysis finished, which the worker reports as capture time. The worker keeps only the I/O and the
+pipeline. Smoothing time is an argument; the pipeline reads no clock. The worker keeps only the I/O and the
 timing around it — capture, waking, the sends, telemetry, the twin feed. That split is what lets the real
 code be measured with no display and no hardware, from `lighting_mode/frame_pipeline_tests.rs`.
 
@@ -447,6 +446,17 @@ overriding the pin: `rustup show active-toolchain` names it.
 It is a plain test, not `criterion`: the
 pipeline's types are crate-private, which a `benches/` target cannot reach without a public facade
 over the hot path, and criterion adds 16–19 crates to the lockfile for a report CI never runs.
+
+**When things are sent is tested on a clock the test owns.** The worker loop reads time and waits
+through one seam, `WorkerTime`, so `lighting_mode/send_timing_tests.rs` runs the real
+`start_ambilight_worker` for a minute of its own time in under a second: a script says when the
+screen brings frames and how late each wake is, and the test counts the sends of every output and how
+old a frame is when it leaves. Rules tested alone, on a clock whose every wake is on time, say nothing
+about a loop: a test of the send gate passed while the loop around it lost a third of its sends. A new
+wait or clock read in the loop goes through the seam, or the runs stop being repeatable. Two ignored
+reports print tables: `send_timing_report` over strip lengths and pictures on the test's clock, and
+`real_clock_send_report` on the machine's own, with a socket that counts what a WLED device would get
+and the real serial writer.
 
 **The CI guard counts instead of timing**, because wall-clock time on a shared runner is noise.
 `steady_frame_allocations_and_lut_builds_stay_within_budget` runs in the ordinary `cargo test`. The
