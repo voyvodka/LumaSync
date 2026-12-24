@@ -789,7 +789,9 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
 - **The keychain pair is deleted only if it is this bridge's** (`forget_pair_for_bridge`): a pair
   recorded for another bridge id stays; an unscoped or address-owned one is deleted, since it serves
   any bridge and the app keeps one pairing. A store that refuses the delete makes the answer
-  `HUE_FORGET_PARTIAL` rather than a failure — the saved state is already clear. The certificate pin
+  `HUE_FORGET_PARTIAL` rather than a failure — the saved state is already clear. So does a saved id
+  that is no bridge id (mDNS falls back to the end of the advertised name): a recorded owner can
+  never match it, so the pair stays without anyone knowing whose it is. The certificate pin
   is kept: it is not a secret, and it is what refuses an impostor if the same bridge is paired again.
 - **The saved bridge must be the one being forgotten.** If `lastHueBridge` names another bridge id
   the command changes nothing and answers `HUE_FORGET_FAILED`. A card whose bridge has no key (a
