@@ -201,6 +201,18 @@ or holds a non-object under `shell-state` is logged, copied aside to `shell-stat
 for diagnosis, and replaced in memory by `.bak`. If `.bak` is also missing or bad, the state
 starts empty and an error is logged.
 
+**One copy from before the first upgrade, for the way back.** An older build opens a newer file
+without complaint but reads only part of it: 1.5.4 finds no Hue pairing, takes the strip as it was on
+the day of the upgrade, and its Room tab fails on a kind of furniture it does not know. So the
+first write that raises `schemaVersion` first puts the state it replaces in
+`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. The
+file is written once: a later upgrade finds it there and leaves it, so it always holds what the oldest
+build wrote. `hueAppKey` and `hueClientKey` are left out, because nothing ever deletes the copy and a
+key must not outlive its move to the keychain; the bridge has to be paired again after going back. A
+new install's first writes carry no version, and raising that one is not an upgrade
+(`from_earlier_run`). To go back: quit the app, put the copy in the place of `shell-state.json`,
+install the older build.
+
 **The format on disk did not change.** It is `{"shell-state": {...}}`, pretty-printed, exactly
 what `serde_json::to_vec_pretty` of plugin-store's map produced. Any other top-level key is
 carried through untouched. A downgrade to a plugin-store release reads the file as it always did
