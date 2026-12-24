@@ -486,6 +486,7 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.3 | |
 | Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.0 | |
 | Page of small letters scrolling on a 1440p screen, made small as the capture does, at the top: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
+| The same page at the bottom, where the letters count for nothing but now and then a row of them reads as light | 6.6 L\* | 4.2 |
 | White page scrolling past the bottom, letters 21, 42 and 84 pixels high: the same | 1.4, 2.7, 13.0 L\*, now 1.2, 2.3, 2.7 | 4.2 |
 | White thing 6 to 18 pixels wide moving along the bottom: largest step beyond the picture's own | 42 L\*, 50 in the card's picture, now 1.1, 0.8 | |
 | Square or disc 8 to 26 pixels wide, free of the edge, moving sideways or up: the same | 21 L\*, 18 in the card's picture, now 1.3, 0.1 | |

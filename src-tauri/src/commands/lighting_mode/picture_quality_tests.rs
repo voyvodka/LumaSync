@@ -1098,7 +1098,8 @@ const NATIVE_W: usize = 2560;
 const NATIVE_H: usize = 1440;
 
 /// Fine detail that moves is averaged where the picture is made small. With one pixel read of each
-/// cell the LEDs beside it flickered with whichever part of a letter that pixel fell on.
+/// cell the LEDs beside it flickered with whichever part of a letter that pixel fell on. Along the bottom
+/// the letters count for nothing.
 #[test]
 fn a_scrolling_page_does_not_flicker() {
     let unrest = |small: &dyn Fn(&[u8]) -> CapturedFrame| {
@@ -1111,10 +1112,16 @@ fn a_scrolling_page_does_not_flicker() {
         let shown: Vec<Shown> = scrolling_page()
             .map(|native| rig.shows(&small(&native)))
             .collect();
-        rms(shown
-            .windows(2)
-            .flat_map(|w| w[0].light[..50].iter().zip(&w[1].light[..50]))
-            .map(|(a, b)| lightness(*b) - lightness(*a)))
+        [0..50, 82..132].map(|leds| {
+            rms(shown
+                .windows(2)
+                .flat_map(|w| {
+                    w[0].light[leds.clone()]
+                        .iter()
+                        .zip(&w[1].light[leds.clone()])
+                })
+                .map(|(a, b)| lightness(*b) - lightness(*a)))
+        })
     };
     let averaged = unrest(&|native| reduce_native_frame(native, NATIVE_W as u32, NATIVE_H as u32));
     let one_of_each = unrest(&|native| {
@@ -1123,8 +1130,10 @@ fn a_scrolling_page_does_not_flicker() {
             [native[at], native[at + 1], native[at + 2]]
         })
     });
-    println!("scrolling page, one pixel of each cell: {one_of_each:.4}");
-    at_most("scrolling page, rms step in L*", averaged, 2.55);
+    println!("scrolling page, one pixel of each cell: {one_of_each:.4?}");
+    let [top, bottom] = averaged;
+    at_most("scrolling page, at the top, rms step in L*", top, 2.55);
+    at_most("scrolling page, at the bottom", bottom, 6.7);
 }
 
 // ---------------------------------------------------------------------------
