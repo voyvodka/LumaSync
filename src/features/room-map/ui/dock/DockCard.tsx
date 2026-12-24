@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import type {
@@ -18,12 +18,14 @@ import { DecorLightCard } from "../objects/DecorLightCard";
 import { FurnitureCard } from "../objects/FurnitureCard";
 import { HueChannelCard } from "../objects/HueChannelCard";
 import { HueZoneCard } from "../objects/HueZoneCard";
-import { ImageLayerCard } from "../objects/ImageLayerCard";
 import { TvCard } from "../objects/TvCard";
 import { UsbStripCard } from "../objects/UsbStripCard";
 import type { Blink, BlinkTarget } from "../view/hueBlink";
 import type { CardRender } from "./card";
 import { type GroupSelection, GroupCard } from "./GroupCard";
+
+// Few rooms have an image, and the room map's chunk has no room for what few open.
+const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) => ({ default: m.ImageLayerCard })));
 
 /** Everything a card can do to the map, by object id where the kind has one. */
 export interface CardActions {
@@ -138,6 +140,10 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
     case "decor":
       return <DecorLightCard key={key} light={target.light} source={source}>{children}</DecorLightCard>;
     case "image":
-      return <ImageLayerCard key={key} layer={target.layer} source={source}>{children}</ImageLayerCard>;
+      return (
+        <Suspense fallback={null}>
+          <ImageLayerCard key={key} layer={target.layer} source={source}>{children}</ImageLayerCard>
+        </Suspense>
+      );
   }
 }

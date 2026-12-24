@@ -22,11 +22,12 @@ import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
-import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
 import type { RoomSettings } from "./RoomPanel";
 
-// Its own chunk, fetched when its button is reached: the room map's chunk has no room for its fields.
+// Each its own chunk, fetched when its button is reached: the room map's has no room for them.
+const loadObjects = () => import("./ObjectsPopover");
+const ObjectsPopover = lazy(() => loadObjects().then((m) => ({ default: m.ObjectsPopover })));
 const loadRoomPanel = () => import("./RoomPanel");
 const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
 // Only a light or the screen picked in 3D has one.
@@ -120,6 +121,7 @@ export function RoomDock(props: RoomDockProps) {
   const objectsRef = useRef<HTMLButtonElement | null>(null);
   const roomRef = useRef<HTMLButtonElement | null>(null);
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
   const [roomWanted, setRoomWanted] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -171,7 +173,14 @@ export function RoomDock(props: RoomDockProps) {
       return;
     }
     const live = onPage("[data-dock-first], button, input");
-    (live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0])?.focus();
+    const first = live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0];
+    late.current = first ? null : asked;
+    first?.focus();
+  };
+  // A card still being fetched has no field yet: it takes the focus as it comes.
+  const late = useRef<Pending | null>(null);
+  const landLate = () => {
+    if (late.current) land(late.current);
   };
 
   /** Runs a selection the dock asked for and says where focus goes once its card is up. A pick
@@ -210,6 +219,7 @@ export function RoomDock(props: RoomDockProps) {
     const asked = pending.current;
     pending.current = null;
     pressed.current = null;
+    late.current = null;
     if (asked !== null) {
       land(asked);
     } else {
@@ -284,7 +294,11 @@ export function RoomDock(props: RoomDockProps) {
               open={objectsOpen}
               controls={objectsOpen ? objectsId : undefined}
               testId="dock-objects"
-              onClick={() => setObjectsOpen((open) => !open)}
+              onReach={() => void loadObjects()}
+              onClick={() => {
+                setObjectsWanted(true);
+                setObjectsOpen((open) => !open);
+              }}
             />
             <RailButton
               ref={roomRef}
@@ -308,37 +322,41 @@ export function RoomDock(props: RoomDockProps) {
               {announcement}
             </span>
 
-            <ObjectsPopover
-              open={objectsOpen}
-              onClose={() => setObjectsOpen(false)}
-              anchorRef={objectsRef}
-              id={objectsId}
-              config={config}
-              zones={zones}
-              selectedId={selectedId}
-              activeHueZoneId={activeHueZoneId}
-              onSelect={(objectId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelect(objectId);
-                  },
-                  // The object shows over any zone, so dropping the zone changes nothing on screen either.
-                  objectId === selectedId,
-                )
-              }
-              onSelectZone={(zoneId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelectZone(zoneId);
-                  },
-                  zoneId === activeHueZoneId && selectedId === null,
-                )
-              }
-            />
+            {objectsWanted && (
+              <Suspense fallback={null}>
+                <ObjectsPopover
+                  open={objectsOpen}
+                  onClose={() => setObjectsOpen(false)}
+                  anchorRef={objectsRef}
+                  id={objectsId}
+                  config={config}
+                  zones={zones}
+                  selectedId={selectedId}
+                  activeHueZoneId={activeHueZoneId}
+                  onSelect={(objectId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelect(objectId);
+                      },
+                      // The object shows over any zone, so dropping the zone changes nothing on screen either.
+                      objectId === selectedId,
+                    )
+                  }
+                  onSelectZone={(zoneId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelectZone(zoneId);
+                      },
+                      zoneId === activeHueZoneId && selectedId === null,
+                    )
+                  }
+                />
+              </Suspense>
+            )}
             {roomWanted && (
               <Suspense fallback={null}>
                 <RoomPanel
@@ -430,6 +448,7 @@ export function RoomDock(props: RoomDockProps) {
               <>
                 <CardBar card={card} onClose={close} />
                 <Beside card={card} />
+                <Arrival onArrive={landLate} />
               </>
             )}
           </DockCard>
@@ -437,6 +456,12 @@ export function RoomDock(props: RoomDockProps) {
       </DockFrame>
     </BesideContext>
   );
+}
+
+function Arrival({ onArrive }: { onArrive: () => void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the card's arrival is the trigger
+  useLayoutEffect(onArrive, []);
+  return null;
 }
 
 function RailButton({

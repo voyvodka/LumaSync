@@ -292,7 +292,7 @@ describe("RoomMapEditor — the dock and its card show the viewed area only", ()
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
-    const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     expect(list.queryByRole("button", { name: "Lamp A" })).toBeNull();
     fireEvent.click(list.getByRole("button", { name: "Lamp B" }));
     expect(screen.queryByText("Lamp A")).toBeNull();

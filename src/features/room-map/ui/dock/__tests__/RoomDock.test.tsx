@@ -172,10 +172,10 @@ describe("RoomDock", () => {
     expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
   });
 
-  it("picks from the objects list and closes it", () => {
+  it("picks from the objects list and closes it", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
-    const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: "roomMap:objectPanel.ledLabel {\"count\":\"144\"}" }), { detail: 0 });
     expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
     expect(screen.getByRole("button", { name: "roomMap:dock.objects" })).toHaveAttribute("aria-expanded", "false");
@@ -288,12 +288,23 @@ describe("RoomDock", () => {
     });
   });
 
-  it("lands focus at once on a pick of what is already selected", () => {
+  it("lands focus at once on a pick of what is already selected", async () => {
     render(<Harness initial="usb-a" />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
-    const list = within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: 'roomMap:objectPanel.ledLabel {"count":"60"}' }), { detail: 0 });
     expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
+  });
+
+  it("lands a keyboard pick on a card that is still being fetched, once it comes", async () => {
+    const map: { current: (edit: (map: RoomMapConfig) => RoomMapConfig) => void } = { current: () => {} };
+    render(<Harness onMapRef={map} />);
+    act(() => map.current((m) => ({ ...m, imageLayers: [{ id: "plan", path: "/plan.png", label: "Floor plan", offsetX: 0, offsetY: 0, scale: 1 }] })));
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
+    const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
+    fireEvent.click(list.getByRole("button", { name: "Floor plan" }), { detail: 0 });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveFocus());
+    expect(spies.onFocusEditor).not.toHaveBeenCalled();
   });
 
   it("shows no card for a zone of another area, whose lights are not these", () => {
