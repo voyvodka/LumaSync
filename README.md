@@ -13,7 +13,7 @@ online only for updates and to find a Hue Bridge.
 **Website:** [lumasync.app](https://lumasync.app) · **Guides:** [docs/guide](docs/guide/README.md)
 
 <p align="center">
-  <img src="docs/screenshots/full-lights.png" alt="The Lights page: Ambilight running, scenes, and a WLED strip and Hue switched on" width="560" />
+  <img src="docs/screenshots/full-lights.png" alt="The Lights page: Ambilight running, scenes, and a USB strip and Hue switched on" width="560" />
   <img src="docs/screenshots/compact-lights.png" alt="The compact window with the same modes, scenes and brightness" width="220" />
 </p>
 
