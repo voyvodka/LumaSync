@@ -2,8 +2,8 @@
 // 3D room.
 import { CURTAIN_STYLES, type WindowStructure } from "@/shared/contracts/roomMap";
 
-/** How far off the wall they hang: clear of the sill. */
-export const CURTAIN_OUT = 0.12;
+/** How far off the wall they hang: clear of the sill they are given. */
+export const CURTAIN_OUT = 0.085;
 /** Half the depth of a fold. */
 export const CURTAIN_FOLD = 0.026;
 /** How far the rod runs past the window, where the wall does. */

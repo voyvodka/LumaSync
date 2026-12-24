@@ -45,8 +45,8 @@ export interface ScreenBuild {
   /** The panel's face, drawn unlit so it reads as a screen, not a slab. */
   panel: Mesh<BufferGeometry, MeshBasicMaterial>;
   /** The light it throws: the strip's on the wall, held to the wall's `width` and `top`, and the
-   *  picture's own on what the screen stands on. */
-  spill(wall: { width: number; top: number }): Mesh<BufferGeometry, MeshBasicMaterial>;
+   *  picture's own on what the screen stands on. With `hung`, what hangs on the wall stands before it. */
+  spill(wall: { width: number; top: number; hung?: boolean }): Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>;
   /** Shows the running mode in the lamps' colours, and the dark glass while none runs. `film` is how
    *  far the picture is a film's, which Ambilight takes the lights from, 0 to 1; `room` is the light
    *  the glass has to reflect. */
@@ -343,7 +343,17 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         ),
       );
     }
-    const mesh = new Mesh(joined(sheets), pictureMaterial(uniforms, true));
+    const own = sheets[0]!.index!.count;
+    const material = pictureMaterial(uniforms, true);
+    const mesh = new Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>(joined(sheets), material);
+    if (wall.hung && backlight) {
+      // Drawn as if centimetres nearer, the wall's sheet washed over a picture's frame. It clears the wall as it is.
+      const onWall = pictureMaterial(uniforms, true);
+      onWall.polygonOffset = false;
+      mesh.material = [material, onWall];
+      mesh.geometry.addGroup(0, own, 0);
+      mesh.geometry.addGroup(own, mesh.geometry.index!.count - own, 1);
+    }
     // Drawn black in the glow pass, level with a strip on the same wall, it cut that strip's halo.
     mesh.userData[OVERLAY] = true;
     return mesh;

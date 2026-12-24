@@ -13,7 +13,7 @@ import styles from "./ScreenGlyph.module.css";
 const PANEL = hexCss(0x121315);
 const CASE = hexCss(0x2b2d31);
 const FOOT = hexCss(0x5c6168);
-const STEEL = hexCss(0xc4c8cd);
+const STEEL = hexCss(0xa9aeb6);
 const OAK = hexCss(0xb88d63);
 /** Round the frame, or it was lost on a unit of the same oak. */
 const OAK_EDGE = hexCss(0x5a3c28);

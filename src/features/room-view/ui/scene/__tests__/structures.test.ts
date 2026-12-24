@@ -153,11 +153,31 @@ describe("a window's curtains", () => {
     const item = { ...window_, curtains: "open" as const, ...over } as RoomStructure;
     const plan = (s: RoomStructure) => [...planStructures({ ...room([s]), ...config }, edges, "warmWhite", standing, accents).wallParts.values()].flat();
     const bare = plan({ ...item, curtains: undefined } as RoomStructure);
-    return { bare, parts: plan(item).slice(bare.length) };
+    // Closed, they are all there is to see of the window.
+    return { bare, parts: plan(item).slice(over.curtains === "closed" ? 0 : bare.length) };
   };
   const cloth = (parts: ReturnType<typeof hung>["parts"]) => parts.filter((part) => part.finish === "fabric").map((part) => boxOf(part.geometry));
 
-  it("adds them after the window's own parts, which stay as they were", () => {
+  // The view looks down across the corner, so it sees the wall some way over a rod's own height: the frame's
+  // head stood there as a loose white bar, on closed curtains too.
+  it("leaves nothing of the window in sight over the rod, under low walls as well", () => {
+    for (const curtains of ["open", "closed"] as const) {
+      for (const standing of [2.25, 2.21, 2.05]) {
+        const all = [...planStructures(room([{ ...window_, curtains } as RoomStructure]), edges, "warmWhite", standing, accents).wallParts.values()].flat();
+        const rod = all.map((part) => (part.finish === "metal" ? boxOf(part.geometry) : null)).find((box) => box && box.max.z - box.min.z > 1)!;
+        const hidden = (((rod.min.x + rod.max.x) / 2 + 2.5) * Math.SQRT2) / Math.tan(0.8);
+        const own = all.filter((part) => part.finish === undefined || part.finish === "pane").map((part) => boxOf(part.geometry));
+        expect(own.length > 0, curtains).toBe(curtains === "open");
+        const cloth_ = Math.min(...cloth(all).map((box) => box.min.x));
+        for (const box of own) {
+          expect(box.max.y, `${standing}`).toBeLessThanOrEqual(rod.max.y - hidden);
+          expect(box.max.x).toBeLessThan(cloth_);
+        }
+      }
+    }
+  });
+
+  it("adds them after the window's own parts", () => {
     const { bare, parts } = hung({});
     const alone = [...planStructures(room([window_]), edges, "warmWhite", 2.25).wallParts.values()].flat();
     expect(bare.map((part) => part.geometry.getAttribute("position").count)).toEqual(alone.map((part) => part.geometry.getAttribute("position").count));

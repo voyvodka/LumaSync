@@ -256,6 +256,16 @@ describe("buildScreen — its style", () => {
     }
   });
 
+  // Drawn as if centimetres nearer than it is, the wall's light washed over a picture beside the screen.
+  it("lets the light on the wall fall behind what hangs there, and is as it was where nothing does", () => {
+    const built = build({}, [unit], accents);
+    expect(built.spill({ width: 4, top: 2.2 }).material).toMatchObject({ polygonOffset: true });
+    const { material, geometry } = built.spill({ width: 4, top: 2.2, hung: true });
+    expect(material).toMatchObject([{ polygonOffset: true }, { polygonOffset: false }]);
+    expect(geometry.groups.map((group) => group.materialIndex)).toEqual([0, 1]);
+    expect(geometry.groups[1]!.start + geometry.groups[1]!.count).toBe(geometry.index!.count);
+  });
+
   it("stands a plate, a disc and an arm on the top under them, and none through it but the arm's jaw", () => {
     const styles = [[{ screenStyle: "plate", mountHeightMeters: 0.95 }, unit, 0.46], [{ ...onDesk, screenStyle: "disc" }, desk, DESK_TOP], [{ ...onDesk, screenStyle: "arm" }, desk, DESK_TOP]] as const;
     for (const [tv, on, top] of styles) {

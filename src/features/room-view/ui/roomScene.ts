@@ -557,7 +557,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   else surface.dispose();
 
   if (screen) {
-    const spill = screen.spill({ width: W, top: standing });
+    const spill = screen.spill({ width: W, top: standing, hung: build.hung });
     scene.add(spill);
     liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(spill);
   }

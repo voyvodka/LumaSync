@@ -230,6 +230,15 @@ describe("furnitureParts — a computer and a speaker", () => {
     }
   });
 
+  // Placed facing the sitter, a case with one glass side showed the room its painted one.
+  it("has a computer's glass on both sides, lighter than a black case", () => {
+    const [, model] = MODELS[0];
+    const parts = furnitureParts({ ...piece("x", "other", 0, 0, 0.22, 0.45), variant: "computer", tone: "black" }, model, accents);
+    const sides = parts.filter((part) => boxOf([part]).max.x - boxOf([part]).min.x < 0.01);
+    expect(sides.map((part) => Math.sign(boxOf([part]).max.x + boxOf([part]).min.x)).sort()).toEqual([-1, 1]);
+    for (const side of sides) expect(side.color).toBeGreaterThan(FURNITURE_TONE_COLORS.black);
+  });
+
   it("is a plain block of its colour until its model has been read", () => {
     const [, model] = MODELS[0];
     const parts = furnitureParts({ ...piece("x", "other", 0, 0, 0.22, 0.45), variant: "computer", tone: "white" }, model);

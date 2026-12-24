@@ -11,6 +11,7 @@ import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStruct
 import {
   type BeamStructure,
   type ColumnStructure,
+  CURTAIN_STYLES,
   DECOR_LIGHT_KELVIN,
   type DecorLightFixture,
   type DoorStructure,
@@ -25,7 +26,7 @@ import {
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { kelvinToRgb } from "@/shared/lib/color";
 
-import { curtainRun } from "../../model/curtains";
+import { type CurtainRun, curtainRun } from "../../model/curtains";
 import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
 import type { OutlineEdge } from "../../model/roomOutline";
@@ -47,6 +48,12 @@ const FRAME_BAR = 0.05;
 const FRAME_PROUD = 0.03;
 /** A window's top stays this far under its wall's: the reference never notches a wall's top. */
 const WINDOW_HEADROOM = 0.15;
+const SILL_OUT = 0.09;
+/** Behind curtains, shallower: they hang near enough the wall for their rod to cover the window's head. */
+const CURTAINED_SILL_OUT = 0.05;
+/** How far under its height a rod covers the wall, from the corner the room opens at. A window's head any
+ *  higher showed over the rod as a loose white bar. */
+const ROD_COVERS = 0.12;
 /** Half as deep as a picture stands off its wall. */
 const PICTURE_HALF = 0.014;
 
@@ -59,6 +66,8 @@ export interface StructurePlan {
   picks: Map<number, Pickable[]>;
   /** Pictures, by edge index: each picked and lifted by itself. */
   pictures: Map<number, { pick: Pickable; parts: Part[] }[]>;
+  /** Something hangs on a wall that a light thrown on it must stay behind. */
+  hung: boolean;
   columns: ColumnStructure[];
   beams: BeamStructure[];
 }
@@ -116,7 +125,7 @@ function pane(p: Placed, w: number, sill: number, h: number): Part {
   return { geometry, color: 0xffffff, finish: "pane", castShadow: false };
 }
 
-function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
+function windowParts(p: Placed, item: WindowStructure, top: number, sillOut = SILL_OUT): Part[] {
   const w = p.width;
   const sill = item.sillMeters;
   const head = Math.min(sill + item.heightMeters, top);
@@ -132,7 +141,7 @@ function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
     slab(p, p.along, w, head - FRAME_BAR, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     slab(p, p.along, w, sill, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     ...mullions(w).map((x) => slab(p, p.along + x, FRAME_BAR * 0.7, sill, h, 0, FRAME_PROUD * 0.8, FRAME)),
-    slab(p, p.along, w + 0.1, sill - 0.03, 0.03, 0, 0.09, FRAME),
+    slab(p, p.along, w + 0.1, sill - 0.03, 0.03, 0, sillOut, FRAME),
     // The handle on the opening light.
     slab(p, p.along + (mullions(w)[0] ?? 0) + 0.035, 0.018, sill + h * 0.42, 0.1, 0.02, 0.025, PALETTE.metalSoft),
   ];
@@ -280,6 +289,13 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
   return top;
 }
 
+function hungRun(p: Placed, window: WindowStructure): CurtainRun {
+  const from = p.along - (p.alongX ? (p.e.ax + p.e.bx) / 2 : (p.e.az + p.e.bz) / 2);
+  // Seen from the room, which way along the wall is to the right.
+  const right = p.alongX === p.inward > 0 ? from : -from;
+  return curtainRun(window, p.width, p.e.length / 2 + right - p.width / 2, p.e.length / 2 - right - p.width / 2);
+}
+
 /** Where every structure goes, under walls `standing` high: the doors' gaps in their walls, what is
  *  drawn on the walls' faces, and the columns and beams to build. */
 export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paint: WallColor, standing: number, accents?: typeof Accents): StructurePlan {
@@ -314,14 +330,17 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       pictures.set(p.edge, [...(pictures.get(p.edge) ?? []), { pick, parts: hung }]);
       continue;
     }
-    const parts =
-      s.kind === STRUCTURE_KINDS.DOOR ? doorParts(p, s, standing, paint) : s.kind === STRUCTURE_KINDS.WINDOW ? windowParts(p, s, top) : nicheParts(p, s, top, paint);
-    if (s.kind === STRUCTURE_KINDS.WINDOW && parts.length > 0) {
+    if (s.kind === STRUCTURE_KINDS.WINDOW) {
+      const run = accents && s.curtains ? hungRun(p, s) : null;
+      const rodY = Math.min(s.sillMeters + s.heightMeters + ROD_COVERS, standing - 0.02);
+      const head = Math.min(s.sillMeters + s.heightMeters, top, run ? rodY - ROD_COVERS : top);
+      const h = head - s.sillMeters;
+      if (h < FRAME_BAR * 3) continue;
+      const parts = run && s.curtains === CURTAIN_STYLES.CLOSED ? [] : windowParts(p, s, head, run ? CURTAINED_SILL_OUT : SILL_OUT);
       const angle = wallFacing(p);
-      const h = Math.min(s.heightMeters, top - s.sillMeters);
       const [x, z] = p.alongX ? [p.along, p.face] : [p.face, p.along];
       // As deep as what hangs before it, so the mark stands in front of the cloth.
-      const reach = accents && s.curtains ? 0.08 : 0.03;
+      const reach = run ? 0.06 : 0.03;
       const out = p.inward * reach;
       picks.set(p.edge, [
         ...(picks.get(p.edge) ?? []),
@@ -333,21 +352,21 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
           angle,
         },
       ]);
-      if (accents && s.curtains) {
-        const from = p.along - (p.alongX ? (p.e.ax + p.e.bx) / 2 : (p.e.az + p.e.bz) / 2);
-        // Seen from the room, which way along the wall is to the right.
-        const right = p.alongX === p.inward > 0 ? from : -from;
-        const run = curtainRun(s, p.width, p.e.length / 2 + right - p.width / 2, p.e.length / 2 - right - p.width / 2);
-        const cloth = accents.curtains(KIT, s, run, Math.min(s.sillMeters + h + 0.08, standing - 0.02), standingBefore(p, run.rod.to, config));
+      if (accents && run) {
+        const cloth = accents.curtains(KIT, s, run, rodY, standingBefore(p, run.rod.to, config));
         transformParts(cloth, new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY(-angle)));
         parts.push(...cloth);
       }
+      wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
+      continue;
     }
+    const parts = s.kind === STRUCTURE_KINDS.DOOR ? doorParts(p, s, standing, paint) : nicheParts(p, s, top, paint);
     if (parts.length > 0) wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
   }
   return {
     picks,
     pictures,
+    hung: accents !== undefined && structures.some((s) => s.kind === STRUCTURE_KINDS.PICTURE || (s.kind === STRUCTURE_KINDS.WINDOW && s.curtains !== undefined)),
     gaps,
     wallParts,
     columns: structures.filter((s): s is ColumnStructure => s.kind === STRUCTURE_KINDS.COLUMN),
