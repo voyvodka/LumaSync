@@ -693,6 +693,27 @@ describe("RoomMapEditor — a height scrubbed on its number", () => {
   });
 });
 
+describe("RoomMapEditor — a value typed and left for the plan", () => {
+  // The press selects at once and takes the card away, before the browser would have left the field.
+  it("is saved when another piece is pressed", async () => {
+    stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 } });
+    await renderEditor();
+    fireEvent.pointerDown(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
+    const height = screen.getByRole("spinbutton", { name: "roomMap:inspector.heightLabel" });
+    act(() => height.focus());
+    fireEvent.change(height, { target: { value: "1.5" } });
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { button: 0, pointerId: 2 });
+    fireEvent.pointerUp(sofa, { button: 0, pointerId: 2 });
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Couch");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, GESTURE_COALESCE_MS + 100));
+    });
+    expect(roomMapSaves().pop()?.tvAnchor?.mountHeightMeters).toBe(1.5);
+  });
+});
+
 describe("RoomMapEditor — the frame's knob at a wall", () => {
   it("keeps the turned piece inside the room, at its own size", async () => {
     stored({ furniture: [{ ...SOFA, y: 0, width: 2, height: 0.9 }] });
