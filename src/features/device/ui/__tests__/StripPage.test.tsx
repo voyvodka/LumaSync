@@ -285,6 +285,19 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
   });
 
+  // The note asks for the cable to be pulled; once it is, the state word has the rest.
+  it("a failed connect is no longer told once the cable is out", async () => {
+    registry("gone");
+    await renderPage({
+      device: device({
+        selectedPort: PORT,
+        statusCard: { variant: "error", code: SERIAL_CONNECT_STATUS.IO_ERROR, message: "busy" },
+      }),
+    });
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.reconnecting");
+    expect(screen.queryByTestId("strip-connect-error")).toBeNull();
+  });
+
   it("a strip let go of is not a failure", async () => {
     registry("released");
     await renderPage();

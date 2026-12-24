@@ -409,6 +409,44 @@ fn a_refused_port_with_no_hue_to_stand_in_leaves_the_lights_off() {
     assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
+/// "Busy" asks the user to pull the cable. Once it is out, that is what the strip has to say, and the
+/// session keeps what the refusal made of it.
+#[test]
+fn a_refused_strip_whose_cable_is_pulled_reads_unplugged() {
+    let ports = Ports::with(&[FIRST]);
+    ports.refuse(serialport::ErrorKind::NoDevice, "busy");
+    let rig = launching(&ports, json!({}));
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    wait_until("the launch runs on Hue", || {
+        shown(&rig).active_targets == vec![Hue]
+    });
+    let code = || registry(&rig)["outputs"][0]["status"]["code"].clone();
+    assert_eq!(code(), json!("CONNECT_IO_ERROR"));
+
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    assert_eq!(
+        code(),
+        json!("CONNECT_IO_ERROR"),
+        "one listing is no unplug"
+    );
+    tick(&rig, &mut watch);
+
+    assert_eq!(code(), json!("PORT_NOT_FOUND"));
+    settle();
+    assert_eq!(
+        shown(&rig).usb_held_out_reason,
+        Some(UsbHeldOutReason::PortRefused)
+    );
+    assert_eq!(shown(&rig).active_targets, vec![Hue]);
+
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+}
+
 #[test]
 fn a_refused_port_says_nothing_when_usb_is_off() {
     let ports = Ports::with(&[]);

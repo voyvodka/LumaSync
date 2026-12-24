@@ -238,7 +238,9 @@ Windows' "access denied", `EBUSY` and a failed `flock` read the same as a port t
 `CONNECT_IO_ERROR`, which the strip's page shows as "Busy" with Try again and "Another app may be using
 the port"; only one that has left it is `PORT_NOT_FOUND`, which the page shows as "Unplugged" with
 nothing to press, since a strip that is out comes back by itself. A held port gives no such sign when
-the other program lets go of it, so the retry is the user's. Both were `PORT_NOT_FOUND` once, and a
+the other program lets go of it, so the retry is the user's. A refused port whose cable is then pulled
+becomes `PORT_NOT_FOUND` when the watcher counts it lost (`refused_port_left`), and its plugging back in
+is a replug like any other; the lighting is told nothing, since no connected strip went. Both were `PORT_NOT_FOUND` once, and a
 strip refused at launch read "Unplugged" until its cable was pulled.
 
 **`CONNECT_REPLUG_REQUIRED`.** The macOS CH340 driver can wedge — after the app is killed

@@ -1086,13 +1086,14 @@ const MISSES_BEFORE_LOST: u8 = 2;
 
 /// What one poll decided: the event to announce, the ports whose cached writers to drop, the
 /// connected ports that were missing for less than an unplug, and the registry after any port it
-/// cleared.
+/// cleared. `strip_lost` says one of those was connected.
 #[derive(Default)]
 pub struct SerialWatchOutcome {
     pub event: Option<SerialPortsChangedEvent>,
     pub forget: Vec<String>,
     pub bounced: Vec<String>,
     pub registry: Option<local_outputs::LocalOutputsSnapshot>,
+    pub strip_lost: bool,
 }
 
 /// The watcher's memory between polls. Enumeration opens nothing on any platform, so a poll never
@@ -1169,8 +1170,14 @@ impl SerialWatch {
             .cloned()
             .collect();
         let mut cleared = None;
+        let mut strip_lost = false;
         for port in &lost {
-            cleared = registry.serial_lost(port, listed_at).or(cleared);
+            if let Some(snapshot) = registry.serial_lost(port, listed_at) {
+                cleared = Some(snapshot);
+                strip_lost = true;
+            } else if let Some(snapshot) = registry.refused_port_left(port, listed_at) {
+                cleared = Some(snapshot);
+            }
         }
         // `>=`, not `lost`: a connect that finished after the listing skips the clear once, and the
         // port stays in `watched` while it is a connected one, so the next poll tries again.
@@ -1183,6 +1190,7 @@ impl SerialWatch {
         }) {
             if let Some(snapshot) = registry.serial_lost(&port, listed_at) {
                 cleared = Some(snapshot);
+                strip_lost = true;
                 forget.push(port);
             }
         }
@@ -1202,6 +1210,7 @@ impl SerialWatch {
             forget,
             bounced,
             registry: cleared,
+            strip_lost,
         }
     }
 }
@@ -1251,7 +1260,6 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
         listed_at,
         &app.state::<LocalOutputRegistry>(),
     );
-    let strip_lost = outcome.registry.is_some();
     // The registry first: a reader that sees a port go learns from it whether the strip was lost.
     if let Some(snapshot) = outcome.registry {
         local_outputs::announce(app, snapshot);
@@ -1272,7 +1280,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
         }
     }
     local_reconnect::ports_bounced(app, outcome.bounced);
-    follow_lost_ports(app, &outcome.forget, strip_lost);
+    follow_lost_ports(app, &outcome.forget, outcome.strip_lost);
 }
 
 /// Drops the lost ports' cached writers. When the running mode wrote to one of them and another

@@ -197,13 +197,14 @@ export function StripPage({
 
   // Why it is not lighting: the user's own failed connect first, else what Rust recorded for the port.
   // A port let go of (DISCONNECTED) is not a failure, nor one unplugged: the state word says that.
+  const unplugged = entry?.status.code === DEVICE_ERROR_CODES.PORT_NOT_FOUND;
   const entryFailed =
     entry !== null &&
     !entry.connected &&
     entry.status.code !== SERIAL_OUTPUT_STATUS.DISCONNECTED &&
-    entry.status.code !== DEVICE_ERROR_CODES.PORT_NOT_FOUND &&
+    !unplugged &&
     entry.status.code !== SERIAL_CONNECT_STATUS.OK;
-  const userFailed = !connected && connectFailedOn(device, port);
+  const userFailed = !connected && !unplugged && connectFailedOn(device, port);
   // Held through a retry: the note stays where it is rather than closing and reopening on the same words.
   const failure = useHeldValue(userFailed ? device.statusCard : entryFailed ? entry.status : null, connecting);
 
