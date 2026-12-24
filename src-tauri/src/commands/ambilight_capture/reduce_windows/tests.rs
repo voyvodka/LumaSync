@@ -218,6 +218,7 @@ fn the_card_and_the_processor_make_the_same_picture() {
                     width,
                     height,
                     pitch: width as usize * 4,
+                    blue_first: false,
                 },
                 Instant::now(),
             )

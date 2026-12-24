@@ -19,7 +19,7 @@ captured frame. Now the frame and the output steps are separate:
 
 - **Push sources wake the worker.** ScreenCaptureKit and WGC publish into a `LatestFrame` (slot plus
   condvar); the worker waits on it with a timeout no longer than its next output step (and never
-  over 50 ms). **Pull sources** — X11 via `xcap`, the synthetic test pattern —
+  over 50 ms). **Pull sources** — X11, the synthetic test pattern —
   are called at the capture rate; the synthetic pattern at the output rate, since it animates per
   call. A frame whose `seq` was already seen is not sampled or analysed again.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
@@ -175,6 +175,15 @@ half a cell apart, decoded to light by a table, averaged and encoded again by an
 codes instead would read a black and white checkerboard as 128, where half the light of white is 188.
 The distance between two of them is odd, or a pattern that alternates by the pixel would be met on one
 colour only. A flat area keeps its exact code, and a screen that is not shrunk keeps every pixel.
+
+**An X11 capture keeps one connection.** `xcap` opens two connections to the X server for every frame,
+and turns every pixel of the whole screen into another order, with three divisions, before all but a few
+are dropped. `Screen` (`grab_linux.rs`) connects once and hands `Reducer` the server's answer as it lies,
+blue first, so only the pixels that count are read. The copy of the whole screen through the socket is
+still there: shrinking on the server (XRender) waits for a number from a real X11 desktop. So does
+asking the server whether anything changed (XDamage): some drivers and compositors do not report what a
+full-screen program draws, and the lights would stand still. A screen whose pixels are not the usual four
+bytes, and a Wayland session, go through `xcap` as before.
 
 **The latency scene measures pipeline delay, and says only that.** The scene flips the whole screen
 between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far

@@ -562,6 +562,7 @@ impl<'a> Mapped<'a> {
             width: source.width,
             height: source.height,
             pitch,
+            blue_first: false,
         }
     }
 }

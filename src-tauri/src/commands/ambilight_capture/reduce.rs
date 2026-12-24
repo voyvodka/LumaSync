@@ -51,10 +51,8 @@ fn downscale_log_due(
     due
 }
 
-/// A native picture as it lies in memory: four bytes a pixel, red first, and each row `pitch` bytes
-/// after the one before, which a driver may make longer than the row.
-///
-/// `xcap` delivers RGBA, and Windows capture is asked for it (`ColorFormat::Rgba8`).
+/// A native picture as it lies in memory: four bytes a pixel, and each row `pitch` bytes after the one
+/// before, which a driver may make longer than the row.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 #[derive(Clone, Copy)]
 pub(super) struct NativePicture<'a> {
@@ -62,6 +60,9 @@ pub(super) struct NativePicture<'a> {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) pitch: usize,
+    /// Blue, green, red, as an X server has it. Else red first: `xcap` delivers that, and Windows
+    /// capture is asked for it (`ColorFormat::Rgba8`).
+    pub(super) blue_first: bool,
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
@@ -130,10 +131,19 @@ fn shrink_rgb(picture: &NativePicture, stride: usize, pixels_rgb: &mut Vec<[u8; 
         let start = at.min(rows - 1) * picture.pitch;
         picture.bytes[start..start + row_bytes].as_chunks::<4>().0
     };
+    let order = if picture.blue_first {
+        [2, 1, 0]
+    } else {
+        [0, 1, 2]
+    };
     pixels_rgb.clear();
     if stride == 1 {
         for at in 0..rows {
-            pixels_rgb.extend(row(at).iter().map(|&[r, g, b, _]| [r, g, b]));
+            pixels_rgb.extend(
+                row(at)
+                    .iter()
+                    .map(|pixel| order.map(|channel| pixel[channel])),
+            );
         }
         return;
     }
@@ -145,7 +155,7 @@ fn shrink_rgb(picture: &NativePicture, stride: usize, pixels_rgb: &mut Vec<[u8; 
         pixels_rgb.extend((0..=last).step_by(stride).map(|left| {
             let (near, far) = ((left + first).min(last), (left + second).min(last));
             let four = [upper[near], upper[far], lower[near], lower[far]];
-            std::array::from_fn(|channel| {
+            order.map(|channel| {
                 let light: usize = four
                     .iter()
                     .map(|pixel| usize::from(of_code[usize::from(pixel[channel])]))
@@ -242,6 +252,7 @@ mod tests {
             width: width as u32,
             height: height as u32,
             pitch: width * 4,
+            blue_first: false,
         }
     }
 
@@ -385,6 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_with_blue_first_comes_out_with_red_first() {
+        for side in [2, 1280] {
+            let raw = [30, 20, 10, 0].repeat(side * side);
+            let picture = NativePicture {
+                blue_first: true,
+                ..packed(&raw, side, side)
+            };
+            let frame = Reducer::default().reduce(&picture, Instant::now());
+            assert_eq!(frame.expect("frame").pixels_rgb[0], [10, 20, 30]);
+        }
+    }
+
+    #[test]
     fn a_buffer_shorter_than_its_frame_is_refused() {
         let refused = |bytes: &[u8], pitch| {
             let picture = NativePicture {
@@ -392,6 +416,7 @@ mod tests {
                 width: 2,
                 height: 2,
                 pitch,
+                blue_first: false,
             };
             Reducer::default().reduce(&picture, Instant::now()).err()
         };
