@@ -796,6 +796,26 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
   TV unit model. One hung lower than the top it stands over gets no feet: they came out of its glass.
   The spill is an `OVERLAY`, left out of the glow pass, where it cut the halo of a strip on its wall.
+- **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
+  two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the
+  desk; the kind's first is stored as nothing, so a room that names none is drawn as it always was. One
+  value serves both kinds and is read by the kind the screen is now (`resolveScreenStyle`), so a monitor
+  carried off its desk stands on a TV's feet and has its arm again when it is put back. The mount height
+  is what the stream samples, so a pick leaves it alone and `model/screenHold.ts` decides what can hold
+  the screen there: the room builds it, the plan draws it and the card reads it. A picked plate reaches
+  35 cm up, as a monitor's stand does. At its feet's 12 cm most TVs hang on the wall over their unit, in
+  most templates, and the pick changed nothing. A framed TV hangs by any wall it is near. An arm
+  needs a desk and then holds its monitor at any height: its post stands at the desk's edge behind the
+  screen, found in the desk's own frame (`armPost`), or through the top where that edge is out of its
+  reach. Where the room cannot show the pick, the card says what it waits for, first under "More". A frame
+  stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
+  of it fell behind the wood; the glass keeps its size.
+- **What few rooms have is modelled in a chunk of its own** (`scene/accents.ts`). `needsAccents` says
+  whether a room holds any, and only then is it fetched: a first room waits for it, so nothing pops in,
+  and on an edit the room before stays up until it is there. A room without them is built from the same
+  parts as before. If the chunk cannot be read the room is drawn as if it held none, with a line in the
+  log. It imports types alone and is handed its shapes (`accentKit.ts`): a static import back into the 3D
+  room's chunk fails the size gate, which lets that chunk be fetched by `import()` only.
 - **Furniture is built from soft shapes, not boxes** (`scene/parts.ts`). `block` rounds its edges,
   `cushion` puffs, `strap` runs a band along a path, `turned` spins a profile, `leaf` droops. The
   rounded box is our own generator: three's emits the same grid on every face whatever its size. Parts

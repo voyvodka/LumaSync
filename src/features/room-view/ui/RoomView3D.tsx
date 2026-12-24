@@ -41,6 +41,7 @@ import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type R
 import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
+import { needsAccents } from "../model/accentNeed";
 import { pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, pickObject } from "../model/picking";
 import type { FurnitureModel } from "../model/furnitureModel";
@@ -54,6 +55,7 @@ import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
 import { buildRoomScene, disposeScene, type RoomScene } from "./roomScene";
+import type * as Accents from "./scene/accents";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { finishMaterial } from "./scene/finishes";
 import { furnitureParts } from "./scene/furniture";
@@ -77,6 +79,22 @@ const LEAN: typeof FULL = { bloom: false, shadows: false, lambert: true, sharpes
 // Decided once, by how long frames took while something moved, and kept while the app runs: judged
 // again on the lighter drawing, the two would swap back and forth.
 let lean = false;
+
+/** The models few rooms have, once a room has asked for them; null where they could not be fetched. */
+let accents: typeof Accents | null | undefined;
+let fetching: Promise<void> | null = null;
+const fetchAccents = () => {
+  fetching ??= import("./scene/accents").then(
+    (module) => {
+      accents = module;
+    },
+    (error: unknown) => {
+      accents = null;
+      console.warn("[LumaSync] room 3D: some models could not be read, the room is drawn without them", error);
+    },
+  );
+  return fetching;
+};
 
 /** How long a lost context may take to come back, as it does after a sleep, before the view gives up. */
 const LOST_WAIT_MS = 1500;
@@ -1119,6 +1137,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       shownConfig = config;
       shownFamilies = lampFamilies;
       if (morphing) morphNext = true;
+      if (accents === undefined && needsAccents(config)) {
+        // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
+        void fetchAccents().then(() => {
+          if (!closed && shownConfig !== builtConfig) buildShown();
+        });
+        return;
+      }
       if (room && builtConfig && sameFamilies && !carry && !morphNext) {
         const nudge = pieceNudge(builtConfig, config);
         // A gliding piece is already lifted out; lifting it again would copy its emptied spans.
@@ -1173,7 +1198,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         replaced.push(room.scene);
       }
       lent = false;
-      room = buildRoomScene(config, { shadows, lambert, lampFamilies });
+      room = buildRoomScene(config, { shadows, lambert, lampFamilies, accents: accents ?? undefined });
       room.setThrows(editing);
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
@@ -1590,6 +1615,8 @@ export function parkedViewReady(): boolean {
 
 export function __closeParkedRoomViewForTests(): void {
   lean = false;
+  accents = undefined;
+  fetching = null;
   if (!parked) return;
   clearTimeout(parked.timer);
   parked.view.close();

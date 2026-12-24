@@ -4,14 +4,18 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { autoScreenKind, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
+import { screenHold, screenStyleUnseen } from "@/features/room-view/model/screenHold";
 import {
   resolveRoomFootprint,
   resolveScreenAspect,
   resolveScreenKind,
+  resolveScreenStyle,
   SCREEN_ASPECTS,
   SCREEN_KINDS,
+  SCREEN_STYLES_OF,
   type ScreenAspect,
   type ScreenKind,
+  type ScreenStyle,
   screenHeightPerWidth,
   type TvAnchorPlacement,
   type UsbStripPlacement,
@@ -40,6 +44,22 @@ const SCREEN_KIND_LABEL = {
   monitor: "roomMap:inspector.screenKind.monitor",
 } as const satisfies Record<ScreenKind, TranslationKey>;
 
+const SCREEN_STYLE_LABEL = {
+  feet: "roomMap:inspector.screenStyle.feet",
+  plate: "roomMap:inspector.screenStyle.plate",
+  frame: "roomMap:inspector.screenStyle.frame",
+  column: "roomMap:inspector.screenStyle.column",
+  disc: "roomMap:inspector.screenStyle.disc",
+  arm: "roomMap:inspector.screenStyle.arm",
+} as const satisfies Record<ScreenStyle, TranslationKey>;
+
+/** What a picked style waits for, where the room draws the screen without it. */
+const STYLE_UNSEEN: Partial<Record<ScreenStyle, TranslationKey>> = {
+  plate: "roomMap:inspector.screenStyleUnseen.plate",
+  disc: "roomMap:inspector.screenStyleUnseen.disc",
+  arm: "roomMap:inspector.screenStyleUnseen.arm",
+};
+
 /** The screen: how high it hangs, how big it is, and which strip lights the wall behind it. */
 export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
@@ -64,6 +84,10 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const otherUnit: SizeUnit = sizeUnit === "inch" ? "cm" : "inch";
   const autoKind = autoScreenKind(config);
   const kind = resolveScreenKind(tv.screenKind);
+  const styles = SCREEN_STYLES_OF[kind ?? autoKind];
+  const style = resolveScreenStyle(tv.screenStyle, kind ?? autoKind);
+  const hold = screenHold(config);
+  const unseen = hold && screenStyleUnseen(hold) ? STYLE_UNSEEN[style] : undefined;
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
@@ -92,6 +116,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       : outside
         ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
         : { text: `${roundTo(tv.width, 2).toFixed(2)} × ${roundTo(tv.width * ratio, 2).toFixed(2)} m` },
+    note: unseen && t(unseen),
     main: lock.main,
     quick: [
       {
@@ -186,6 +211,19 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
           ...Object.values(SCREEN_KINDS).map((k) => ({ value: k, label: t(SCREEN_KIND_LABEL[k]) })),
         ],
         onChange: (next) => update({ screenKind: next === AUTO ? undefined : (next as ScreenKind) }),
+      },
+      {
+        key: "style",
+        label: t("roomMap:inspector.screenStyleLabel"),
+        kind: "pick",
+        span: 3,
+        rank: 3,
+        value: style,
+        disabled: locked,
+        testId: "tv-style",
+        options: styles.map((value) => ({ value, label: t(SCREEN_STYLE_LABEL[value]) })),
+        // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
+        onChange: (next) => update({ screenStyle: next === styles[0] ? undefined : (next as ScreenStyle) }),
       },
       ...positionFields(t, tv, locked, (to) => update(to)),
     ],

@@ -6,6 +6,7 @@ import { usePreference } from "@/features/persistence/preferences";
 import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
+import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
@@ -306,6 +307,7 @@ export function RoomMapEditor({
   );
 
   const furnitureModels = useFurnitureModels(config);
+  const hold = useMemo(() => screenHold(config, furnitureModels), [config, furnitureModels]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
     const top = (f: (typeof config.furniture)[number]) => f.topMeters ?? modelTop(furnitureModels.get(f.id) ?? BOX_MODEL);
@@ -1049,6 +1051,7 @@ export function RoomMapEditor({
               <TvAnchorObject
                 placement={config.tvAnchor}
                 autoKind={autoScreenKind(config)}
+                hold={hold}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
                 added={addedId === TV_ANCHOR_OBJECT_ID}

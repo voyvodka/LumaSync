@@ -114,6 +114,12 @@ vi.mock("../scene/bloom", () => ({
   }),
 }));
 
+const accents = vi.hoisted(() => ({ read: 0 }));
+vi.mock("../scene/accents", async (importOriginal) => {
+  accents.read++;
+  return importOriginal<typeof import("../scene/accents")>();
+});
+
 const keys = vi.hoisted(() => ({ mac: false }));
 vi.mock("@/features/room-map/ui/keyCaps", () => ({
   get IS_MAC() {
@@ -491,6 +497,47 @@ describe("RoomView3D", () => {
       __closeParkedRoomViewForTests();
       await rest();
       expect(builds.count).toBe(0);
+    });
+  });
+
+  describe("the models few rooms have", () => {
+    const tv = { x: 1, y: 0.05, width: 1.2, height: 0.08 };
+    const plain: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: tv };
+    const framed: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: { ...tv, screenStyle: "frame" } };
+    const settle = () =>
+      act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+
+    // First in the file to ask for them, or a module already read would hide a stray `import()`.
+    it("are never read for a room without one", async () => {
+      const { rerender } = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      rerender(<RoomView3D config={{ ...plain, tvAnchor: { ...tv, width: 1.4 } }} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(accents.read).toBe(0);
+    });
+
+    it("are read before a room with one is first built, and the old room stays up while an edit waits for them", async () => {
+      builds.count = 0;
+      const { unmount } = render(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(0);
+      await settle();
+      expect(accents.read).toBe(1);
+      expect(builds.count).toBe(1);
+      expect(builds.last).toBe(framed);
+      unmount();
+      __closeParkedRoomViewForTests();
+
+      builds.count = 0;
+      const second = render(<RoomView3D config={plain} label="Room" onFail={() => {}} />);
+      await settle();
+      expect(builds.count).toBe(1);
+      second.rerender(<RoomView3D config={framed} label="Room" onFail={() => {}} />);
+      expect(builds.last).toBe(plain);
+      await settle();
+      expect(builds.last).toBe(framed);
     });
   });
 

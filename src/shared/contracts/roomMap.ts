@@ -533,6 +533,9 @@ export interface TvAnchorPlacement {
   screenKind?: ScreenKind;
   /** Absent ⇒ 16:9. Frontend-only like `screenKind`: the screen's height is drawn, never sampled. */
   screenAspect?: ScreenAspect;
+  /** What holds the screen, or frames it. Absent, or one its kind does not take (kept as stored) ⇒ the
+   * kind's first. Frontend-only like `screenKind`; read through `resolveScreenStyle`. */
+  screenStyle?: ScreenStyle;
   /** Absent ⇒ strips near the screen; null ⇒ none; a string ⇒ that strip. Frontend-only like
    * `screenKind`; absent must keep meaning proximity, or stored files need a migration. */
   backlightStripId?: string | null;
@@ -557,6 +560,32 @@ export function resolveBacklightBinding(stored: unknown): string | null | undefi
 /** The stored screen kind when it is a known one, else none (Auto). */
 export function resolveScreenKind(stored: unknown): ScreenKind | undefined {
   return typeof stored === "string" && SCREEN_KIND_VALUES.has(stored) ? (stored as ScreenKind) : undefined;
+}
+
+/** How a screen is held: a TV's feet, metal plate or wooden frame, a monitor's column, round foot or
+ *  arm. One stored value serves both kinds, so a monitor carried off its desk reads as a TV on its feet
+ *  and has its arm again when it is put back. */
+export const SCREEN_STYLES = {
+  FEET: "feet",
+  PLATE: "plate",
+  FRAME: "frame",
+  COLUMN: "column",
+  DISC: "disc",
+  ARM: "arm",
+} as const;
+
+export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
+
+/** The styles each kind takes, its own first. */
+export const SCREEN_STYLES_OF = {
+  tv: [SCREEN_STYLES.FEET, SCREEN_STYLES.PLATE, SCREEN_STYLES.FRAME],
+  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM],
+} as const satisfies Record<ScreenKind, readonly ScreenStyle[]>;
+
+/** The stored style when the screen's kind takes it, else the kind's first. */
+export function resolveScreenStyle(stored: unknown, kind: ScreenKind): ScreenStyle {
+  const styles: readonly ScreenStyle[] = SCREEN_STYLES_OF[kind];
+  return styles.find((style) => style === stored) ?? styles[0]!;
 }
 
 export const SCREEN_ASPECTS = {

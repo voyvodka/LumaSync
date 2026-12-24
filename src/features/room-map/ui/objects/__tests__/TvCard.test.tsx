@@ -316,3 +316,52 @@ describe("TvCard — backlight", () => {
     expect(screen.queryByTestId("tv-backlight")).toBeNull();
   });
 });
+
+describe("TvCard — its style", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const pick = (option: HTMLElement) => {
+    fireEvent.click(option);
+    // The list hands its pick on once it has closed.
+    act(() => void vi.advanceTimersByTime(200));
+  };
+  const styles = () => {
+    openMore();
+    fireEvent.click(screen.getByTestId("tv-style"));
+    return screen.getAllByRole("option");
+  };
+
+  it("offers the three of the kind the screen reads as, its own stored as nothing", () => {
+    const first = show();
+    const options = styles();
+    expect(options.map((option) => option.textContent)).toEqual(["feet", "plate", "frame"].map((s) => `roomMap:inspector.screenStyle.${s}`));
+    pick(options[2]!);
+    expect(first.onUpdate).toHaveBeenLastCalledWith({ screenStyle: "frame" });
+    cleanup();
+    const framed = show({ ...baseTv, screenStyle: "frame" });
+    pick(styles()[0]!);
+    expect(framed.onUpdate).toHaveBeenLastCalledWith({ screenStyle: undefined });
+  });
+
+  it("offers a monitor its own three", () => {
+    show({ ...baseTv, screenKind: "monitor" });
+    expect(styles().map((option) => option.textContent)).toEqual(["column", "disc", "arm"].map((s) => `roomMap:inspector.screenStyle.${s}`));
+  });
+
+  it("says what a picked style waits for only where the room cannot show it", () => {
+    const note = (tv: Partial<TvAnchorPlacement>) => {
+      cleanup();
+      show({ ...baseTv, ...tv });
+      openMore();
+      return screen.queryByText(/screenStyleUnseen/)?.textContent;
+    };
+    expect(note({ screenStyle: "plate", mountHeightMeters: 0.95 })).toBeUndefined();
+    expect(note({ screenStyle: "plate", mountHeightMeters: 1.7 })).toBe("roomMap:inspector.screenStyleUnseen.plate");
+    expect(note({ mountHeightMeters: 1.7 })).toBeUndefined();
+    expect(note({ screenKind: "monitor", screenStyle: "arm" })).toBe("roomMap:inspector.screenStyleUnseen.arm");
+  });
+});
