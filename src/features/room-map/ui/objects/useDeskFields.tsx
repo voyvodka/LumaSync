@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { deskHangs } from "@/features/room-view/model/deskWall";
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
-import { DESK_LEGS, DESK_SHAPES, type DeskLegs, type DeskShape, FURNITURE_VARIANTS, type FurniturePlacement, resolveDeskStyle } from "@/shared/contracts/roomMap";
+import { DESK_LEGS, DESK_SHAPES, type DeskLegs, type DeskShape, FURNITURE_VARIANTS, type FurniturePlacement, resolveDeskStyle, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Reshaped, reshapeDesk } from "../../model/deskEdit";
 import type { Field } from "../dock/card";
@@ -32,6 +32,8 @@ interface Looking {
   before: FurniturePlacement;
   /** Each as it was: the desk taken in, and what was slid along. */
   beside: readonly FurniturePlacement[];
+  /** The screen's place, where it was slid too. */
+  screen?: { x: number; y: number };
   after: FurniturePlacement;
 }
 
@@ -49,19 +51,20 @@ export function useDeskFields(item: FurniturePlacement, model: Extract<Furniture
   const before: FurniturePlacement = kept ? { ...item, ...placeOf(kept.before) } : item;
   const was = kept?.beside ?? [];
   // The room as it was before the first of them, which every shape is worked out from.
-  const from = kept ? { ...config, furniture: [...config.furniture.filter((f) => !was.some((w) => w.id === f.id)).map((f) => (f.id === item.id ? before : f)), ...was] } : config;
+  const from: RoomMapConfig = kept ? { ...config, ...(kept.screen && config.tvAnchor && { tvAnchor: { ...config.tvAnchor, ...kept.screen } }), furniture: [...config.furniture.filter((f) => !was.some((w) => w.id === f.id)).map((f) => (f.id === item.id ? before : f)), ...was] } : config;
   const beforeShape = resolveDeskStyle(before)?.shape ?? DESK_SHAPES.STRAIGHT;
 
-  const back: Reshaped = { patch: { variant: FURNITURE_VARIANTS.DESK, ...placeOf(before) }, joined: null, moved: [] };
+  const back: Reshaped = { patch: { variant: FURNITURE_VARIANTS.DESK, ...placeOf(before) }, joined: null, moved: [], screen: null, strands: false };
   const made = new Map(SHAPES.map((value) => [value, value === beforeShape || value === shape ? back : reshapeDesk(from, before, value)]));
 
   const reshape = (next: DeskShape) => {
     const one = made.get(next);
     if (!one) return;
-    const { patch, joined, moved } = one;
+    const { patch, joined, moved, screen } = one;
     const changed = new Set([...moved.map((f) => f.id), joined?.id]);
-    actions.onUpdateDesk(item.id, patch, { remove: joined?.id, put: [...was.filter((f) => !changed.has(f.id)), ...moved] });
-    setLooking({ before, beside: from.furniture.filter((f) => changed.has(f.id)), after: { ...item, ...patch } });
+    actions.onUpdateDesk(item.id, patch, { remove: joined?.id, put: [...was.filter((f) => !changed.has(f.id)), ...moved], screen: screen ?? kept?.screen });
+    const { tvAnchor: tv } = from;
+    setLooking({ before, beside: from.furniture.filter((f) => changed.has(f.id)), screen: screen && tv ? { x: tv.x, y: tv.y } : undefined, after: { ...item, ...patch } });
   };
 
   const relegged = (next: DeskLegs) => {
@@ -71,6 +74,13 @@ export function useDeskFields(item: FurniturePlacement, model: Extract<Furniture
   };
 
   const shapeName = (value: DeskShape) => t(`roomMap:inspector.deskShape.${value}`);
+  /** What a pick takes in, has no room for or leaves without a top is said before it is made. */
+  const optionName = (value: DeskShape) => {
+    const [one, shape] = [made.get(value), shapeName(value)];
+    if (!one) return t("roomMap:inspector.deskNoRoom", { shape });
+    if (one.joined) return t("roomMap:inspector.deskJoins", { shape });
+    return one.strands ? t("roomMap:inspector.deskStrandsLight", { shape }) : shape;
+  };
   // A corner is hung only where its wing has a wall as well as its run.
   const offered = LEGS.filter((value) => value !== DESK_LEGS.WALL || value === legs || shape === DESK_SHAPES.STRAIGHT || shape === DESK_SHAPES.CURVED || deskHangs(item, shape, config) !== null);
 
@@ -87,8 +97,7 @@ export function useDeskFields(item: FurniturePlacement, model: Extract<Furniture
       testId: "desk-shape",
       options: SHAPES.map((value) => ({
         value,
-        // It takes in the desk beside it, or has no room: said before it is picked.
-        label: made.get(value)?.joined ? t("roomMap:inspector.deskJoins", { shape: shapeName(value) }) : made.get(value) ? shapeName(value) : t("roomMap:inspector.deskNoRoom", { shape: shapeName(value) }),
+        label: optionName(value),
         disabled: !made.get(value),
         mark: (
           <span style={{ display: "block", width: 22, height: 16 }}>

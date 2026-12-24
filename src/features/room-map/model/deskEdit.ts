@@ -1,7 +1,8 @@
 // What an edit of a desk takes along: the place a corner's wing needs beside the sitter, the desk it is joined
 // with, what stands on a part that goes, and the monitor on a top that is raised.
-import { coveredPieces, coveredRects, DESK_MIN, DESK_START, deskPlan, drawnShape, type Side, wingSide, wingWidth } from "@/features/room-view/model/deskPlan";
+import { coveredPieces, coveredRects, DESK_MIN, DESK_START, deskPlan, drawnShape, type LocalRect, type Side, wingSide, wingWidth } from "@/features/room-view/model/deskPlan";
 import { classifyFurniture, DESK_TOP, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
+import { MONITOR_SETBACK } from "@/features/room-view/model/screenHold";
 import {
   DESK_SHAPES,
   type DeskShape,
@@ -222,23 +223,52 @@ function pointOn(desk: FurniturePlacement, x: number, y: number): boolean {
   return coveredRects(desk).some((r) => Math.abs(at.x0 - r.x) <= r.hw + 1e-6 && Math.abs(at.y0 - r.y) <= r.hd + 1e-6);
 }
 
-/** What stood on any of `tops` and has nothing of `desk` under it, slid onto the nearest of it: it fell to the
- *  floor there, or hung in the air. */
-function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonly FurniturePlacement[]): FurniturePlacement[] {
+/** Where on `rects` a thing of that size is nearest to `want` and clear of what is `taken`; over that where nowhere is. */
+function nearestSeat(rects: readonly LocalRect[], want: { x: number; y: number }, hx: number, hy: number, taken: readonly Box[]): { x: number; y: number } {
+  const places = rects.flatMap((r) => {
+    const [spanX, spanY] = [Math.max(r.hw - hx, 0), Math.max(r.hd - hy, 0)];
+    const xs = [want.x, ...taken.flatMap((b) => [b.x0 - hx - CLEAR, b.x1 + hx + CLEAR])].map((x) => clamp(x, r.x - spanX, r.x + spanX));
+    const ys = [want.y, ...taken.flatMap((b) => [b.y0 - hy - CLEAR, b.y1 + hy + CLEAR])].map((y) => clamp(y, r.y - spanY, r.y + spanY));
+    return xs.flatMap((x) => ys.map((y) => ({ x, y })));
+  });
+  const clear = places.filter(({ x, y }) => taken.every((b) => x + hx <= b.x0 + IN || x - hx >= b.x1 - IN || y + hy <= b.y0 + IN || y - hy >= b.y1 - IN));
+  const far = (p: { x: number; y: number }) => Math.hypot(p.x - want.x, p.y - want.y);
+  return (clear.length > 0 ? clear : places).reduce((best, p) => (far(p) < far(best) - IN ? p : best));
+}
+
+/** What stood on any of `tops` and has nothing of `desk` under it, slid onto the nearest free place on it: it fell
+ *  to the floor there, or hung in the air. A screen goes to where a desk's stands, at the back of the run. */
+function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonly FurniturePlacement[]): Pick<Reshaped, "moved" | "screen"> {
   const models = classifyFurniture(config);
   const on = new Set(tops.map((f) => furnitureObjectId(f.id)));
-  const a = ((desk.rotation ?? 0) * Math.PI) / 180;
-  return config.furniture.flatMap((f) => {
+  const standing = config.furniture.filter((f) => {
     const model = models.get(f.id);
-    if (f.locked || !model || !("on" in model) || model.on === null || !on.has(model.on)) return [];
-    if (pointOn(desk, f.x + f.width / 2, f.y + f.height / 2)) return [];
+    return model && "on" in model && model.on !== null && on.has(model.on);
+  });
+  const tv = config.tvAnchor;
+  const glass = tv && { id: "", type: "other" as const, x: tv.x, y: tv.y, width: tv.width, height: tv.height, locked: tv.locked };
+  const held = glass && tops.some((top) => {
+    const model = models.get(top.id);
+    return model?.kind === "desk" && model.screenX !== null && pointOn(top, glass.x + glass.width / 2, glass.y + glass.height / 2);
+  });
+  const stays = (f: FurniturePlacement) => f.locked || pointOn(desk, f.x + f.width / 2, f.y + f.height / 2);
+
+  const taken = [...standing, ...(held ? [glass] : [])].filter(stays).map((f) => boxIn(desk, f));
+  const a = ((desk.rotation ?? 0) * Math.PI) / 180;
+  const rects = coveredRects(desk);
+  const slid = (f: FurniturePlacement, onto: readonly LocalRect[], inFromBack?: number) => {
     const box = boxIn(desk, f);
     const [x, y, hx, hy] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, (box.x1 - box.x0) / 2, (box.y1 - box.y0) / 2];
-    const [dx, dy] = coveredRects(desk)
-      .map((r) => [clamp(x, r.x - Math.max(r.hw - hx, 0), r.x + Math.max(r.hw - hx, 0)) - x, clamp(y, r.y - Math.max(r.hd - hy, 0), r.y + Math.max(r.hd - hy, 0)) - y] as const)
-      .reduce((best, by) => (Math.hypot(...by) < Math.hypot(...best) ? by : best));
-    return [{ ...f, x: mm(f.x + dx * Math.cos(a) - dy * Math.sin(a)), y: mm(f.y + dx * Math.sin(a) + dy * Math.cos(a)) }];
-  });
+    const want = { x, y: inFromBack === undefined ? y : Math.max(inFromBack, hy) - desk.height / 2 };
+    const at = nearestSeat(onto, want, hx, hy, taken);
+    taken.push({ x0: at.x - hx, x1: at.x + hx, y0: at.y - hy, y1: at.y + hy });
+    const [dx, dy] = [at.x - x, at.y - y];
+    return { x: mm(f.x + dx * Math.cos(a) - dy * Math.sin(a)), y: mm(f.y + dx * Math.sin(a) + dy * Math.cos(a)) };
+  };
+  const screen = held && !stays(glass) ? slid(glass, rects.slice(0, 1), MONITOR_SETBACK) : null;
+  // By name, so that whichever was put there first each lands in the same place.
+  const moved = standing.filter((f) => !stays(f)).sort((one, two) => (one.id < two.id ? -1 : 1)).map((f) => ({ ...f, ...slid(f, rects) }));
+  return { moved, screen };
 }
 
 /** Whether a Hue light stands on `top` where `desk` has nothing. A light is put where the real one is, so it is
@@ -256,8 +286,11 @@ export interface Reshaped {
   patch: Partial<FurniturePlacement>;
   /** The desk it takes in, gone from the room with it. */
   joined: FurniturePlacement | null;
-  /** What stood where neither has a top any more, on the part that is left. */
+  /** What stood where neither has a top any more, on the part that is left, and the screen's place there. */
   moved: FurniturePlacement[];
+  screen: { x: number; y: number } | null;
+  /** A Hue light stood there too, and stays: its place is the real one's. */
+  strands: boolean;
 }
 
 /** A desk with another top, its back edge where it was; null for a corner the room has no place for. */
@@ -273,7 +306,8 @@ export function reshapeDesk(config: RoomMapConfig, item: FurniturePlacement, sha
   const made = (box: ReturnType<typeof fromBack>, joined: FurniturePlacement | null): Reshaped => {
     const { x, y, width, height } = keepEditedInside(desk, { ...desk, ...box }, roomBoxOf(config));
     const patch = { ...said, x: mm(x), y: mm(y), width: mm(width), height: mm(height) };
-    return { patch, joined, moved: slidOnto(config, { ...item, ...patch }, joined ? [item, joined] : [item]) };
+    const after = { ...item, ...patch };
+    return { patch, joined, ...slidOnto(config, after, joined ? [item, joined] : [item]), strands: strandsLight(config, item, after) };
   };
   const [leastW, leastD] = DESK_START[shape];
   const side = wingSide(shape);
@@ -312,15 +346,17 @@ export function furnitureEdited(config: RoomMapConfig, id: string, patch: Partia
   return { furniture, ...tvEdited(config, { mountHeightMeters }) };
 }
 
-/** What a desk's edit does beside it: `remove` out of the room, each of `put` in it or where it says. */
+/** What a desk's edit does beside it: `remove` out of the room, each of `put` in it or where it says, and the
+ *  screen's place. */
 export interface BesideDesk {
   remove?: string;
   put?: readonly FurniturePlacement[];
+  screen?: { x: number; y: number } | null;
 }
 
 /** The room with a desk edited in one step: the desk its wing took in, or gives back, and what stood on either. */
-export function deskEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>, { remove, put = [] }: BesideDesk = {}): Partial<RoomMapConfig> {
+export function deskEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>, { remove, put = [], screen }: BesideDesk = {}): Partial<RoomMapConfig> {
   const edited = furnitureEdited(config, id, patch);
   const furniture = (edited.furniture ?? config.furniture).filter((f) => f.id !== remove).map((f) => put.find((p) => p.id === f.id) ?? f);
-  return { ...edited, furniture: [...furniture, ...put.filter((p) => !furniture.includes(p))] };
+  return { ...edited, furniture: [...furniture, ...put.filter((p) => !furniture.includes(p))], ...(screen && tvEdited({ ...config, ...edited }, screen)) };
 }

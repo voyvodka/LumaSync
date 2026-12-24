@@ -845,8 +845,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **A corner takes in the desk pushed against that end**, which the option says before it is picked, and comes as far
   into the room as that one did; one that is locked, at another height, shaped or wider than a wing could be is not.
   A run is at most 70 cm deep and a wing 60 cm wide, so a top can lose a strip to a new shape: a speaker or a computer
-  that stood there is slid onto what is left, unless it is locked. A Hue light is not, since it is where the real one
-  is, so a desk with one on such a strip is not taken in.
+  that stood there is slid to the nearest free place on what is left, and the screen to the back of the run with the strip
+  behind it, unless it is locked: then it stays where it was put, a screen on a stand from the floor. A Hue light is not
+  slid, since it is where the real one is: the option says that it is left in the air ("Köşe, sağ · üstündeki ışık boşta
+  kalır"), and a desk with one on such a strip is not taken in.
 - **Looking through a desk's shapes costs nothing.** While the card is up every shape is worked out from the desk as it was before the first,
   so Straight gives back its exact size, the desk it took in and what was slid along; later it keeps the run and the whole width. Shape
   and legs are an undo step for each press, never joined as a run of swatches is. A desk that stops being one drops

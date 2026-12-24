@@ -18,7 +18,7 @@ import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, mon
 import { tvMountHeight } from "./roomSpace";
 
 /** A monitor's panel stands this far in from its desk's back. */
-const MONITOR_SETBACK = 0.14;
+export const MONITOR_SETBACK = 0.14;
 /** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
 const FEET_MAX = 0.12;
 /** How far a monitor's own stand reaches up, and a TV's when it was given a plate: a TV over its unit is

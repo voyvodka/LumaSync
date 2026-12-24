@@ -381,6 +381,53 @@ describe("reshapeDesk — what stands on the desk", () => {
     expect(standsOn(room([desk({ height: 1 }), speaker(2.2, 0.85, { locked: true })], { tvAnchor: monitor(2.7) }), "cornerRight").made.moved).toEqual([]);
   });
 
+  it("puts two that lose their place side by side, the same whichever was put there first", () => {
+    const pair = [speaker(2.1, 0.5, { id: "a" }), speaker(2.1, 0.78), speaker(2.1, 0.8, { id: "z" })];
+    const ends = [pair, [...pair].reverse()].map((order) => {
+      const config = room([desk({ height: 1 }), ...order], { tvAnchor: monitor(2.7) });
+      const { made } = standsOn(config, "cornerRight");
+      const next = { ...config, ...deskEdited(config, "d", made.patch, { put: made.moved }) };
+      return next.furniture.filter((f) => f.type === "other").sort((a, b) => a.id.localeCompare(b.id));
+    });
+    expect(ends[1]).toEqual(ends[0]);
+    const [a, b, c] = ends[0]!;
+    expect(a).toEqual(pair[0]);
+    for (const [one, two] of [[a, b], [a, c], [b, c]] as const) expect(Math.abs(one!.x - two!.x) >= 0.17 || Math.abs(one!.y - two!.y) >= 0.2).toBe(true);
+  });
+
+  describe("the screen on a wing that goes", () => {
+    const corner = desk({ width: 1.8, height: 1.5, deskShape: "cornerLeft" });
+    const tv = { ...monitor(2.3), y: 1.175 };
+    const strip = { stripId: "s", startX: 2.05, startY: 1.2, endX: 2.55, endY: 1.2, ledCount: 30 };
+    const onWing = room([corner], { tvAnchor: tv, usbStrips: [strip] as RoomMapConfig["usbStrips"] });
+    const after = (config: RoomMapConfig, shape: DeskShape) => {
+      const made = reshapeDesk(config, corner, shape)!;
+      const state = roomMapReducer({ ...initialRoomMapState(), config }, { type: "apply", patch: (cfg) => deskEdited(cfg, "d", made.patch, { put: made.moved, screen: made.screen }) });
+      return state;
+    };
+
+    it.each(["straight", "curved", "cornerRight"] as const)("goes to the back of the run, its strip behind it: %s", (shape) => {
+      const state = after(onWing, shape);
+      const hold = screenHold(state.config)!;
+      expect(hold.desk?.id).toBe("d");
+      expect([hold.x, hold.y]).toEqual([expect.closeTo(2.3), expect.closeTo(0.14)]);
+      expect(state.config.usbStrips[0]).toMatchObject({ startY: expect.closeTo(0.14), endY: expect.closeTo(0.14) });
+      expect(roomMapReducer(state, { type: "undo" }).config).toEqual(onWing);
+    });
+
+    it("stays where it is locked, and where the desk is still under it", () => {
+      expect(reshapeDesk({ ...onWing, tvAnchor: { ...tv, locked: true } }, corner, "straight")!.screen).toBeNull();
+      expect(reshapeDesk({ ...onWing, tvAnchor: monitor(2.9) }, corner, "straight")!.screen).toBeNull();
+    });
+  });
+
+  it("says that a Hue light on a strip that goes would have no top", () => {
+    const light = { channelIndex: 0, x: (2.2 / 6) * 2 - 1, y: 1 - (0.85 / 5) * 2, z: (0.8 / 2.6) * 2 - 1, zOrigin: "user" as const };
+    const config = room([desk({ height: 1 })], { tvAnchor: monitor(2.7), hueChannels: [light] });
+    expect(reshapeDesk(config, config.furniture[0]!, "cornerRight")!.strands).toBe(true);
+    expect(reshapeDesk(config, config.furniture[0]!, "curved")!.strands).toBe(false);
+  });
+
   it("leaves alone a desk with a Hue light on the part that would go, and one no wing covers", () => {
     const config = room([main, deep], { tvAnchor: monitor(1.5) });
     const light = (x: number, y: number) => ({ channelIndex: 0, x: (x / 6) * 2 - 1, y: 1 - (y / 5) * 2, z: (0.8 / 2.6) * 2 - 1, zOrigin: "user" as const });

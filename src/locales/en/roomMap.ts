@@ -376,6 +376,7 @@ export default {
     deskShape: { straight: "Straight", curved: "Curved", cornerLeft: "Corner, left", cornerRight: "Corner, right" },
     deskJoins: "{{shape}} · with the desk beside it",
     deskNoRoom: "{{shape}} · no room for it here",
+    deskStrandsLight: "{{shape}} · leaves a light in the air",
     deskLegsLabel: "Legs",
     deskLegs: { frame: "Steel frame", wood: "Wooden legs", lift: "Adjustable height", drawers: "Drawers", wall: "On the wall" },
     deskLegsShort: { frame: "Steel", wood: "Wooden", lift: "Adjustable", drawers: "Drawers", wall: "Wall" },

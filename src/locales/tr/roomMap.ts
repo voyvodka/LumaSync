@@ -379,6 +379,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     deskShape: { straight: "Düz", curved: "Kavisli", cornerLeft: "Köşe, sol", cornerRight: "Köşe, sağ" },
     deskJoins: "{{shape}} · yandaki masayla tek parça",
     deskNoRoom: "{{shape}} · burada yer yok",
+    deskStrandsLight: "{{shape}} · üstündeki ışık boşta kalır",
     deskLegsLabel: "Ayak",
     deskLegs: { frame: "Çelik çerçeve", wood: "Ahşap ayak", lift: "Yükseklik ayarlı", drawers: "Çekmeceli", wall: "Duvara asılı" },
     deskLegsShort: { frame: "Çelik", wood: "Ahşap", lift: "Ayarlı", drawers: "Çekmeceli", wall: "Duvarda" },

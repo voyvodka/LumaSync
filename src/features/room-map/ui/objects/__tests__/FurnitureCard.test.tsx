@@ -293,8 +293,8 @@ describe("FurnitureCard — a desk", () => {
   });
 
   /** The card over a map that keeps what it is told. */
-  function live(furniture: FurniturePlacement[]) {
-    let config: RoomMapConfig = { ...ROOM, furniture };
+  function live(furniture: FurniturePlacement[], over: Partial<RoomMapConfig> = {}) {
+    let config: RoomMapConfig = { ...ROOM, ...over, furniture };
     const view = renderCard({ kind: "furniture", item: furniture.find((f) => f.id === "t")! }, { config });
     const answer = () => {
       const [id, patch, beside] = view.actions.onUpdateDesk.mock.lastCall!;
@@ -311,11 +311,12 @@ describe("FurnitureCard — a desk", () => {
       pick("deskLegsLabel", `roomMap:inspector.deskLegs.${name}`);
       return answer();
     };
-    const raise = (topMeters: number) => {
-      config = { ...config, ...deskEdited(config, "t", { topMeters }) };
+    const edit = (patch: Partial<FurniturePlacement>) => {
+      config = { ...config, ...deskEdited(config, "t", patch) };
       view.store({ kind: "furniture", item: config.furniture.find((f) => f.id === "t")! }, { config });
     };
-    return { shape, legs, raise, piece: (id: string) => config.furniture.find((f) => f.id === id), ids: () => config.furniture.map((f) => f.id).sort(), actions: view.actions };
+    const raise = (topMeters: number) => edit({ topMeters });
+    return { shape, legs, raise, edit, tv: () => config.tvAnchor, piece: (id: string) => config.furniture.find((f) => f.id === id), ids: () => config.furniture.map((f) => f.id).sort(), actions: view.actions };
   }
 
   it("gives back the exact size after looking through the shapes", () => {
@@ -326,6 +327,47 @@ describe("FurnitureCard — a desk", () => {
     const left = shape(shapeOf("cornerLeft"));
     expect(left.x + left.width).toBeCloseTo(2.9);
     expect(shape(shapeOf("straight"))).toMatchObject({ x: 1.5, y: 0, width: 1.4, height: 0.7 });
+  });
+
+  it("goes back to where the desk now is once it was moved after the pick", () => {
+    const { shape, edit } = live([desk]);
+    shape(shapeOf("cornerRight"));
+    edit({ x: 0.4, y: 1 });
+    expect(shape(shapeOf("straight"))).toMatchObject({ x: 0.4, y: 1 });
+  });
+
+  it("works each shape out from the room as it was, with what the last one slid along back in its place", () => {
+    const speaker: FurniturePlacement = { id: "sp", type: "other", variant: "speaker", x: 1.6, y: 0.75, width: 0.17, height: 0.2 };
+    const { shape, piece } = live([{ ...desk, height: 1 }, speaker]);
+    shape(shapeOf("cornerRight"));
+    expect(piece("sp")).not.toEqual(speaker);
+    shape(shapeOf("curved"));
+    expect(piece("sp")).toEqual(speaker);
+    // On the left the wing is under it, which where it was slid to would not have shown.
+    shape(shapeOf("cornerRight"));
+    shape(shapeOf("cornerLeft"));
+    expect(piece("sp")).toEqual(speaker);
+  });
+
+  it("puts the screen of a wing that went back on it with the shape, at the height it has by then", () => {
+    const corner = { ...desk, width: 1.8, height: 1.5, deskShape: "cornerLeft" as const };
+    const tvAnchor = { x: 1.5, y: 1.175, width: 0.6, height: 0.05, screenKind: "monitor" as const, mountHeightMeters: 1.1 };
+    const { shape, raise, tv } = live([corner], { tvAnchor });
+    shape(shapeOf("straight"));
+    expect(tv()!.y).toBeLessThan(0.3);
+    raise(0.955);
+    shape(shapeOf("curved"));
+    expect(tv()!.y).toBeLessThan(0.3);
+    shape(shapeOf("cornerLeft"));
+    expect(tv()).toEqual({ ...tvAnchor, mountHeightMeters: 1.3 });
+  });
+
+  it("says on the option that a Hue light would lose the top it stands on", () => {
+    const light = { channelIndex: 0, x: (1.7 / 5) * 2 - 1, y: 1 - (0.85 / 4) * 2, z: (0.8 / 2.5) * 2 - 1, zOrigin: "user" as const };
+    show({ ...desk, height: 1 }, { furniture: [{ ...desk, height: 1 }], hueChannels: [light] });
+    fireEvent.click(screen.getByTestId("desk-shape"));
+    expect(screen.getByRole("option", { name: `roomMap:inspector.deskStrandsLight ${JSON.stringify({ shape: shapeOf("cornerRight") })}` })).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: shapeOf("curved") })).toBeInTheDocument();
   });
 
   // Raised to 1.30 m, a chest of drawers was as tall and the field to lower it had left the bar.
