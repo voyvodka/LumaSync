@@ -2,7 +2,7 @@
 // and what the tape and the run have over each other at the end.
 import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, type Object3D } from "three";
 
-import { outsideOutline } from "@/features/room-map/model/roomFootprint";
+import { insideRoom, outsideOutline } from "@/features/room-map/model/roomFootprint";
 import { isShapedStrip, type StripLeg, legsThrough } from "@/features/room-map/model/stripCorners";
 import { drawnStripPath, layTape } from "@/features/room-map/model/stripPath";
 import { NEAR_WALL_M, nearestWall, type WallLine } from "@/features/room-map/model/stripWall";
@@ -10,9 +10,9 @@ import { resolveRoomFootprint, resolveStripDensity, resolveStripRises, type Room
 
 import type { Pickable, PickLeg } from "../../model/picking";
 import { roomToScene } from "../../model/roomSpace";
-import { SKIRTING_HEIGHT } from "./environment";
+import { SKIRTING_HEIGHT, SKIRTING_PROUD } from "./environment";
 import { type LedTape, ledTape, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
-import { wallFrames } from "./structures";
+import { sillBoards, type WallFrame, wallFrames } from "./structures";
 
 export const STRIP_GLOW = 0xffc46b;
 /** The run the tape does not reach, dashed in the amber the card says it in. */
@@ -27,7 +27,7 @@ const FOLD_MIN = 0.1;
 const FOLD_MAX = 0.5;
 /** Rows a folded end aims at before they get longer. */
 const FOLD_ROWS = 6;
-/** Between the back of a tape and the frame it runs over. */
+/** Between the back of a tape and what it runs over. */
 const OVER_FRAME = 0.0005;
 /** The wall is left standing this far over a strip on it. */
 const WALL_OVER_STRIP = 0.1;
@@ -67,28 +67,53 @@ function wallOf({ a, b }: StripLeg, config: RoomMapConfig): WallLine | null {
   return wall && [a, b].every((p) => Math.abs(acrossOf(wall, p)) <= NEAR_WALL_M) ? wall : null;
 }
 
-/** How far each run is moved off its wall, to lie on the frame of a door or window it crosses. All the
- *  runs on one wall go as far as the furthest, or the tape would step at its corners. */
-function offFrames(legs: readonly StripLeg[], walls: readonly (WallLine | null)[], config: RoomMapConfig): { x: number; y: number }[] {
+const EDGE = TAPE_WIDTH / 2;
+
+/** How far off its wall a run has to lie to run over `frame`, or 0 where it does not cross it. */
+function moveOver({ a, b }: StripLeg, wall: WallLine, { wall: on, from, to, low, high, proud }: WallFrame, lying: boolean): number {
+  if (!sameWall(wall, on)) return 0;
+  const ends = wall.alongX ? [a.x, b.x] : [a.y, b.y];
+  if (Math.max(...ends) + EDGE <= from || Math.min(...ends) - EDGE >= to || Math.max(a.z, b.z) + EDGE <= low || Math.min(a.z, b.z) - EDGE >= high) return 0;
+  const off = Math.min(...[a, b].map((p) => on.inward * acrossOf(wall, p)));
+  return Math.max(0, proud + (lying ? TAPE_WIDTH : TAPE_DEPTH) / 2 + OVER_FRAME - off) * on.inward;
+}
+
+const further = (a: number, b: number) => (Math.abs(b) > Math.abs(a) ? b : a);
+
+/** Which side of its wall the room is, for a run on the wall's own line too. */
+function inwardOf(wall: WallLine, { a, b }: StripLeg, config: RoomMapConfig): 1 | -1 {
+  const [along, by] = [wall.alongX ? (a.x + b.x) / 2 : (a.y + b.y) / 2, wall.at + TAPE_WIDTH];
+  return insideRoom([wall.alongX ? { x: along, y: by } : { x: by, y: along }], config) ? 1 : -1;
+}
+
+/**
+ * How far each run is moved off its wall, to lie on the skirting, on the frame of a door or window it
+ * crosses, or on the front edge of a window's sill board: under the board it could not be seen from above.
+ * All the runs on one wall go as far as the furthest, or the tape would step at its corners. A run within
+ * the board's length goes out to its edge alone, and the runs up the window's sides end on the board.
+ */
+function offWall(legs: readonly StripLeg[], walls: readonly (WallLine | null)[], lies: (leg: StripLeg) => boolean, config: RoomMapConfig): { x: number; y: number }[] {
   const frames = wallFrames(config);
-  const edge = TAPE_WIDTH / 2;
-  const moves = legs.map(({ a, b }, i) => {
+  // From the sill up a tape lies on the board.
+  const boards = sillBoards(config).map((board) => ({ ...board, high: board.high - EDGE }));
+  const alone = legs.map(() => 0);
+  const moves = legs.map((leg, i) => {
     const wall = walls[i];
     if (!wall) return 0;
-    const ends = wall.alongX ? [a.x, b.x] : [a.y, b.y];
-    let move = 0;
-    for (const { wall: on, from, to, low, high, proud } of frames) {
-      if (!sameWall(wall, on)) continue;
-      if (Math.max(...ends) + edge <= from || Math.min(...ends) - edge >= to || Math.max(a.z, b.z) + edge <= low || Math.min(a.z, b.z) - edge >= high) continue;
-      const off = Math.min(...[a, b].map((p) => on.inward * acrossOf(wall, p)));
-      const by = proud + TAPE_DEPTH / 2 + OVER_FRAME - off;
-      if (by > Math.abs(move)) move = by * on.inward;
+    const skirting: WallFrame = { wall: { ...wall, inward: inwardOf(wall, leg, config) }, from: wall.lo, to: wall.hi, low: 0, high: SKIRTING_HEIGHT, proud: SKIRTING_PROUD };
+    let move = [...frames, skirting].reduce((most, frame) => further(most, moveOver(leg, wall, frame, lies(leg))), 0);
+    if (Math.abs(leg.a.z - leg.b.z) > 1e-3) return move;
+    const ends = wall.alongX ? [leg.a.x, leg.b.x] : [leg.a.y, leg.b.y];
+    for (const board of boards) {
+      const by = moveOver(leg, wall, board, lies(leg));
+      if (Math.min(...ends) >= board.from && Math.max(...ends) <= board.to) alone[i] = further(alone[i]!, by);
+      else move = further(move, by);
     }
     return move;
   });
   return legs.map((_, i) => {
     const wall = walls[i];
-    const by = moves.reduce((most, move, j) => (wall && walls[j] && sameWall(walls[j], wall) && Math.abs(move) > Math.abs(most) ? move : most), 0);
+    const by = moves.reduce((most, move, j) => (wall && walls[j] && sameWall(walls[j], wall) ? further(most, move) : most), alone[i]!);
     return wall?.alongX ? { x: 0, y: by } : { x: by, y: 0 };
   });
 }
@@ -142,7 +167,7 @@ export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig): Draw
   const objects: Object3D[] = [];
   const tapes: LedTape[] = [];
   const walls = legs.map((leg) => wallOf(leg, config));
-  const off = offFrames(legs, walls, config);
+  const off = offWall(legs, walls, lies, config);
   const drawnOn: Object3D[][] = legs.map(() => []);
   const place = (leg: StripLeg, i: number) => ({
     centre: at((leg.a.x + leg.b.x) / 2 + off[i]!.x, (leg.a.y + leg.b.y) / 2 + off[i]!.y, (leg.a.z + leg.b.z) / 2, lies(leg)),

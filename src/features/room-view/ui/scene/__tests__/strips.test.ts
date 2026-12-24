@@ -38,7 +38,7 @@ describe("drawStrip — heights", () => {
     const [up, over, down] = leds as [Vector3[], Vector3[], Vector3[]];
     const gaps = leds.flatMap((leg) => leg.slice(1).map((p, i) => p.distanceTo(leg[i]!)));
     for (const gap of gaps) expect(gap).toBeCloseTo(1 / 30, 4);
-    expect(up[0]!.toArray()).toEqual([-1, 1 / 60, -1.49].map((v) => expect.closeTo(v, 4)));
+    expect(up[0]!.toArray()).toEqual([-1, 1 / 60, -1.4835].map((v) => expect.closeTo(v, 4)));
     expect(up[62]!.y).toBeCloseTo(2.1 - 1 / 60, 4);
     for (const led of over) expect(led.y).toBeCloseTo(2.1, 6);
     expect(over[0]!.x).toBeLessThan(over[29]!.x);
@@ -149,13 +149,51 @@ describe("drawStrip — heights", () => {
     const framed: RoomMapConfig = { ...ROOM, structures: [{ id: "d", kind: "door", x: 1.5, y: 0, width: 0.93, heightMeters: 2, hinge: "left", swing: "out" }] };
     for (const z of out(door, framed)) expect(z).toBeGreaterThan(0.02 + TAPE_DEPTH / 2);
     for (const z of out(door, framed)) expect(z).toBeLessThan(0.03);
-    // Clear of it, the wall is where it lies.
+    // Clear of it, it lies on the skirting it starts at.
     const wide = { ...door, startX: 0.5, corners: [{ x: 0.5, y: 0.01 }, { x: 2.5, y: 0.01 }], endX: 2.5 };
-    for (const z of out(wide, framed)) expect(z).toBeCloseTo(0.01, 6);
+    for (const z of out(wide, framed)) expect(z).toBeCloseTo(0.0165, 6);
     const glass: RoomMapConfig = { ...ROOM, structures: [{ id: "w", kind: "window", x: 1.5, y: 0, width: 1.4, sillMeters: 0.9, heightMeters: 1.2 }] };
     const level: UsbStripPlacement = { stripId: "s", startX: 0.5, startY: 0.01, endX: 2.5, endY: 0.01, mountHeightMeters: 1.5, ledCount: 60 };
     expect(out(level, glass)[0]).toBeGreaterThan(0.03 + TAPE_DEPTH / 2);
     expect(out({ ...level, mountHeightMeters: 0.5 }, glass)[0]).toBeCloseTo(0.01, 6);
+  });
+
+  // The sill board stands 9 cm out: a run just under the window was drawn inside it.
+  it("runs on the front edge of a window's sill board, the runs up the window's sides ending on it", () => {
+    const at = (strip: UsbStripPlacement, curtains?: "open" | "closed") => {
+      const glass: RoomMapConfig = { ...ROOM, structures: [{ id: "w", kind: "window", x: 1.5, y: 0, width: 1.4, sillMeters: 0.9, heightMeters: 1.2, ...(curtains && { curtains }) }] };
+      return inScene(drawStrip(strip, glass)!).leds.map((leg) => leg[0]!.z + 1.5);
+    };
+    const level: UsbStripPlacement = { stripId: "s", startX: 0.5, startY: 0.01, endX: 2.5, endY: 0.01, mountHeightMeters: 0.88, ledCount: 60 };
+    for (const mountHeightMeters of [0.866, 0.88, 0.893]) {
+      expect(at({ ...level, mountHeightMeters })[0]).toBeGreaterThan(0.09 + TAPE_DEPTH / 2);
+      expect(at({ ...level, mountHeightMeters })[0]).toBeLessThan(0.095);
+    }
+    // On the board and against the frame from its top up; under it, beside it and in front of it as it is.
+    expect(at({ ...level, mountHeightMeters: 0.902 })[0]).toBeCloseTo(0.0325, 6);
+    expect(at({ ...level, mountHeightMeters: 0.85 })[0]).toBeCloseTo(0.01, 6);
+    expect(at({ ...level, startX: 2.3, endX: 3 })[0]).toBeCloseTo(0.01, 6);
+    expect(at({ ...level, startY: 0.12, endY: 0.12 })[0]).toBeCloseTo(0.12, 6);
+    // Behind curtains it is 5 cm deep, and closed ones hang before none.
+    expect(at(level, "open")[0]).toBeCloseTo(0.0525, 6);
+    expect(at(level, "closed")[0]).toBeCloseTo(0.01, 6);
+    const round: UsbStripPlacement = { ...level, startX: 0.77, corners: [{ x: 0.77, y: 0.01 }, { x: 2.23, y: 0.01 }, { x: 2.23, y: 0.01 }], endX: 0.77, rises: [1.25, 1.25, 0, 0], ledCount: 200 };
+    expect(at(round)).toEqual([0.01, 0.01, 0.01, 0.0925].map((v) => expect.closeTo(v, 6)));
+    // Wider than the board, it keeps its corners.
+    const wide = { ...round, startX: 0.5, corners: [{ x: 0.5, y: 0.01 }, { x: 2.5, y: 0.01 }, { x: 2.5, y: 0.01 }], endX: 0.5 };
+    expect(at(wide)).toEqual([0.0925, 0.0925, 0.0925, 0.0925].map((v) => expect.closeTo(v, 6)));
+  });
+
+  // Taped lower than the skirting is high it lay inside it.
+  it("runs on the skirting's face where it is lower than that", () => {
+    const low: UsbStripPlacement = { stripId: "s", startX: 0.5, startY: 0.01, endX: 2.5, endY: 0.01, mountHeightMeters: 0.045, ledCount: 60 };
+    const out = (strip: UsbStripPlacement) => inScene(drawStrip(strip, ROOM)!).leds[0]![0]!.z + 1.5;
+    expect(out(low)).toBeGreaterThan(0.014 + TAPE_DEPTH / 2);
+    expect(out(low)).toBeLessThan(0.02);
+    expect(out({ ...low, mountHeightMeters: 0 })).toBeGreaterThan(0.014 + TAPE_WIDTH / 2);
+    expect(out({ ...low, mountHeightMeters: 0.08 })).toBeCloseTo(0.01, 6);
+    // On the far wall's own line, still to the room's side of it.
+    expect(out({ ...low, startY: 3, endY: 3 })).toBeLessThan(3 - 0.014 - TAPE_DEPTH / 2);
   });
 
   it("is picked on each of its runs, the bare part too, inside a box round them all", () => {

@@ -50,6 +50,9 @@ const FRAME_PROUD = 0.03;
 /** A window's top stays this far under its wall's: the reference never notches a wall's top. */
 const WINDOW_HEADROOM = 0.15;
 const SILL_OUT = 0.09;
+const SILL_THICKNESS = 0.03;
+/** How far its board runs past the window on each side. */
+const SILL_PAST = 0.05;
 /** Behind curtains, shallower: they hang near enough the wall for their rod to cover the window's head. */
 const CURTAINED_SILL_OUT = 0.05;
 /** How far under its height a rod covers the wall, from the corner the room opens at. A window's head any
@@ -142,7 +145,7 @@ function windowParts(p: Placed, item: WindowStructure, top: number, sillOut = SI
     slab(p, p.along, w, head - FRAME_BAR, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     slab(p, p.along, w, sill, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     ...mullions(w).map((x) => slab(p, p.along + x, FRAME_BAR * 0.7, sill, h, 0, FRAME_PROUD * 0.8, FRAME)),
-    slab(p, p.along, w + 0.1, sill - 0.03, 0.03, 0, sillOut, FRAME),
+    slab(p, p.along, w + 2 * SILL_PAST, sill - SILL_THICKNESS, SILL_THICKNESS, 0, sillOut, FRAME),
     // The handle on the opening light.
     slab(p, p.along + (mullions(w)[0] ?? 0) + 0.035, 0.018, sill + h * 0.42, 0.1, 0.02, 0.025, PALETTE.metalSoft),
   ];
@@ -255,6 +258,17 @@ export function wallFrames(config: RoomMapConfig): WallFrame[] {
     const half = wall.width / 2 + (door ? CASING : 0);
     const [low, high] = door ? [0, s.heightMeters + CASING] : [s.sillMeters, s.sillMeters + s.heightMeters];
     return [{ wall, from: wall.centre - half, to: wall.centre + half, low, high, proud: door ? CASING_PROUD : FRAME_PROUD }];
+  });
+}
+
+/** The boards under the windows. Closed curtains hang before a window drawn without one. */
+export function sillBoards(config: RoomMapConfig): WallFrame[] {
+  return resolveRoomStructures(config).flatMap((s): WallFrame[] => {
+    if (s.kind !== STRUCTURE_KINDS.WINDOW || s.curtains === CURTAIN_STYLES.CLOSED) return [];
+    const wall = anchorWallItem(s, config);
+    if (!wall) return [];
+    const half = wall.width / 2 + SILL_PAST;
+    return [{ wall, from: wall.centre - half, to: wall.centre + half, low: s.sillMeters - SILL_THICKNESS, high: s.sillMeters, proud: s.curtains ? CURTAINED_SILL_OUT : SILL_OUT }];
   });
 }
 
