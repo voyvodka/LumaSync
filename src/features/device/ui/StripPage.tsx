@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   DEFAULT_LED_COLOR_ORDER,
+  DEFAULT_SERIAL_BAUD,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
   DEVICE_ERROR_CODES,
@@ -10,12 +11,14 @@ import {
   SERIAL_DISCONNECT_STATUS,
   SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
+  type SerialBaud,
 } from "@/shared/contracts/device";
 import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
+import { serialBaudOf } from "@/features/strips/model/stripSelectors";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
@@ -39,6 +42,8 @@ import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { CodedNote, UnlitHelp, connectFailedOn } from "./StripNotes";
+import { StripSpeedRow } from "./StripSpeedRow";
+import { StripWhiteRow } from "./StripWhiteRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 import styles from "./StripPage.module.css";
 
@@ -214,6 +219,16 @@ export function StripPage({
   const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
   const [askedInUse, setAskedInUse] = useState(false);
   if (askedInUse && !inUse) setAskedInUse(false);
+  /** With a speed it listens for the board there; without one it asks for a handshake. */
+  const check = (baudRate?: SerialBaud) => {
+    if (inUse) {
+      setAskedInUse(true);
+      return;
+    }
+    device.selectPort(port);
+    void device.runHealthCheck(baudRate);
+  };
+  const baud = serialBaudOf(strip.hardware);
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   const healthResult: HealthResult | null =
     health === null
@@ -332,6 +347,14 @@ export function StripPage({
             />
           </div>
         </Reveal>
+        <StripSpeedRow
+          hardware={strip.hardware}
+          connected={connected}
+          inUse={inUse}
+          checking={checking}
+          onChange={saveOrSay}
+          onCheck={check}
+        />
         <Reveal open>
           <ChipRow
             chip={chip}
@@ -340,6 +363,7 @@ export function StripPage({
             onChange={(next) => saveOrSay({ chipType: next })}
           />
         </Reveal>
+        <StripWhiteRow hardware={strip.hardware} onChange={saveOrSay} />
         <Reveal open={hardwareFailed}>
           {hardwareFailed ? (
             <RowNote tone="error" testId="strip-hardware-failed">
@@ -368,14 +392,7 @@ export function StripPage({
                 </RowNote>
               ) : null
             }
-            onCheck={() => {
-              if (inUse) {
-                setAskedInUse(true);
-                return;
-              }
-              device.selectPort(port);
-              void device.runHealthCheck();
-            }}
+            onCheck={() => check(baud === DEFAULT_SERIAL_BAUD ? undefined : baud)}
           />
         </Reveal>
       </div>

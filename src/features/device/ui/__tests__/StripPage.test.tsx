@@ -454,6 +454,17 @@ describe("StripPage — health", () => {
     expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["at its own speed when one is saved for its firmware", { firmwareProfile: "adalight", serialBaud: 500_000 }, 500_000],
+    ["with a handshake when the saved speed is not in use", { serialBaud: 500_000 }, undefined],
+  ] as const)("checks a strip %s", async (_name, hardware, baudRate) => {
+    registry("connected");
+    const dev = device();
+    await renderPage({ device: dev, strip: strip({ hardware }) });
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    expect(dev.runHealthCheck).toHaveBeenCalledExactlyOnceWith(baudRate);
+  });
+
   it("a failed check names the failing step and says what to do", async () => {
     registry("connected");
     await renderPage({ device: device({ healthChecks: { [PORT]: failed } }) });
