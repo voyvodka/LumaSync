@@ -7,6 +7,7 @@ import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, findHueChannel } from "@/shared/contracts/roomMap";
 
 import {
+  isOutsideRoom,
   moveHueChannelToWorld,
   resolveHueChannelWorld,
   resolveHueChannelWorldZ,
@@ -41,7 +42,7 @@ export function resolveChannelPlacement(
   return {
     ...saved,
     channelId: ch.channelId,
-    ...resolveHueChannelWorld(saved, zones),
+    ...(isOutsideRoom(saved, zones) ? { x: ch.positionX, y: ch.positionY } : resolveHueChannelWorld(saved, zones)),
     z: resolveHueChannelWorldZ(saved, zones),
     ...legacyHeight(saved, ch),
   };
@@ -82,8 +83,8 @@ function legacyHeight(
 export interface ChannelSeedResult {
   resolved: HueChannelPlacement[];
   /** True when the store is behind the bridge — a channel it has never seen,
-   *  one saved before placements carried the bridge's id, or one whose height
-   *  provenance was just settled. */
+   *  one saved before placements carried the bridge's id, one stored outside the
+   *  room, or one whose height provenance was just settled. */
   needsWrite: boolean;
 }
 
@@ -99,6 +100,7 @@ export function seedChannelPlacements(
     return (
       !stored ||
       stored.channelId !== p.channelId ||
+      isOutsideRoom(stored, zones) ||
       (stored.zOrigin ?? null) !== (p.zOrigin ?? null)
     );
   });

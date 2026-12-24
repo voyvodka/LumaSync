@@ -21,7 +21,7 @@
  * corner fields.
  */
 
-import type { HueZone, LegacyHueZone } from "@/shared/contracts/roomMap";
+import type { HueZone, LegacyHueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import {
   SHELL_STATE_SCHEMA_VERSION,
   type ShellState,
@@ -38,6 +38,7 @@ import {
   moveHueChannelToWorld,
   type HueRegionPreset,
 } from "./frozenHueSteps";
+import { unplaceResizedLightsV12 } from "./resizedLightsV12";
 
 // ---------------------------------------------------------------------------
 // Legacy ShellState shape — used by the v2 → v3 migration step to read the
@@ -193,14 +194,17 @@ function runStep(state: ShellState, to: number, step: (state: ShellState) => She
 
 /** One edge in metres on all three sides, each bound light kept where it resolved or, past what the
  *  ceiling-capped cube holds, out of the zone where it stood (`cubeZonesV12`). The kept rooms carry
- *  zones too, and a room switch copies them back into `roomMap`. */
+ *  zones too, and a room switch copies them back into `roomMap`. Unbound lights an older build's room
+ *  resize moved lose that position (`resizedLightsV12`). */
 function migrateV11ToV12(state: ShellState): ShellState {
   const next = { ...state, schemaVersion: 12 } as ShellState;
-  if (state.roomMap) next.roomMap = cubeZonesV12(state.roomMap);
+  // Lights first: one the cube leaves out is stored at its zone's position, which is right.
+  const upgradeRoom = (room: RoomMapConfig) => cubeZonesV12(unplaceResizedLightsV12(room));
+  if (state.roomMap) next.roomMap = upgradeRoom(state.roomMap);
   if (state.roomLayouts) {
     next.roomLayouts = {
       ...state.roomLayouts,
-      rooms: state.roomLayouts.rooms.map((room) => (room.config ? { ...room, config: cubeZonesV12(room.config) } : room)),
+      rooms: state.roomLayouts.rooms.map((room) => (room.config ? { ...room, config: upgradeRoom(room.config) } : room)),
     };
   }
   return next;

@@ -5,7 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SHELL_STATE_SCHEMA_VERSION, type ShellState } from "@/shared/contracts/shell";
-import { resolveHueChannelWorld, resolveHueChannelWorldZ } from "@/features/room-map/model/hueChannelPosition";
+import { isOutsideRoom, resolveHueChannelWorld, resolveHueChannelWorldZ } from "@/features/room-map/model/hueChannelPosition";
+import { seedChannelPlacements } from "@/features/room-map/model/hueChannelSeeding";
+import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import { backend } from "@/features/shell/__tests__/support/windowTestHarness";
 
 import { loadShellState } from "../windowShellState";
@@ -102,6 +104,30 @@ describe("a settings file from a released build", () => {
       at.forEach((value, axis) => expect(after.get(light)![axis], light).toBeCloseTo(value, 6));
     }
   });
+
+  // 1.5.4 and the candidates moved every unbound light by metres when the room was resized.
+  it.each(["v1.5.4/full-room", "v1.5.5-rc.6/upgraded-full-room", "v1.5.5-rc.6/hue-room"])(
+    "%s gives the lights a resize moved back to the bridge, and only those",
+    async (name) => {
+      const before = wholeFile(name);
+      const { hueChannels, zones } = (await upgrade(structuredClone(before))).roomMap!;
+
+      expect(hueChannels.filter((channel) => isOutsideRoom(channel, zones)).map((channel) => channel.channelIndex)).toEqual([0, 1]);
+      // The two in a zone stood where the zone had them, so the resize never touched them.
+      const was = lights(before);
+      const is = lights({ ...before, roomMap: { ...before.roomMap!, hueChannels, zones } });
+      for (const light of [...was.keys()].slice(2)) {
+        is.get(light)!.forEach((value, axis) => expect(value).toBeCloseTo(was.get(light)![axis]!, 6));
+      }
+
+      const live = [0, 1, 2, 3].map((index) => ({ index, channelId: index, positionX: index / 10, positionY: -0.5, positionZ: null })) as HueAreaChannelInfo[];
+      const { resolved } = seedChannelPlacements(live, hueChannels, zones);
+      expect(resolved.slice(0, 2).map(({ x, y }) => [x, y])).toEqual([[0, -0.5], [0.1, -0.5]]);
+      const named = before.roomMap!.hueChannels[0]!;
+      expect([resolved[0]!.label, resolved[0]!.locked]).toEqual([named.label, named.locked]);
+      expect(resolved.some((channel) => isOutsideRoom(channel, zones))).toBe(false);
+    },
+  );
 
   it("carries the port, the hardware and the layout into the strip", async () => {
     const before = wholeFile("v1.5.4/usb");

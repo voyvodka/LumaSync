@@ -88,7 +88,7 @@ fn bound_zone<'a>(channel: &PlacementRecord, zones: &'a [ZoneFrame]) -> Option<&
 }
 
 /// `resolveHueChannelWorld`: only the zone-relative path is clamped; an
-/// absolute position passes through as stored.
+/// absolute position passes through as stored, for [`outside_room`] to judge.
 fn resolve_world(channel: &PlacementRecord, zones: &[ZoneFrame]) -> (f64, f64) {
     match (bound_zone(channel, zones), &channel.zone_relative_position) {
         (Some(zone), Some(rel)) => (
@@ -97,6 +97,12 @@ fn resolve_world(channel: &PlacementRecord, zones: &[ZoneFrame]) -> (f64, f64) {
         ),
         _ => (channel.x, channel.y),
     }
+}
+
+/// `isOutsideRoom` in `hueChannelPosition.ts`: a position no editor can write is
+/// no position. Room resizes up to 1.5.5-rc.6 left such ones behind.
+fn outside_room((x, y): (f64, f64)) -> bool {
+    x.abs() > 1.0 + 1e-6 || y.abs() > 1.0 + 1e-6
 }
 
 fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64> {
@@ -108,8 +114,10 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
 
 /// The area's placements in world space, keyed by the
 /// bridge's channel id. A channel scoped to no area belongs to every area; one
-/// with no `channelId` is dropped rather than addressed by our ordinal; a
-/// height rides only when its origin is known. `None` when nothing is left.
+/// with no `channelId` is dropped rather than addressed by our ordinal, and one
+/// outside the room rather than clamped to a wall, so both keep the bridge's own
+/// position; a height rides only when its origin is known. `None` when nothing is
+/// left.
 pub fn to_channel_placements(
     room: Option<&RoomPlacementView>,
     area_id: &str,
@@ -123,7 +131,10 @@ pub fn to_channel_placements(
         })
         .filter_map(|channel| {
             let channel_id = channel.channel_id?;
-            let (x, y) = resolve_world(channel, &room.zones);
+            let world @ (x, y) = resolve_world(channel, &room.zones);
+            if outside_room(world) {
+                return None;
+            }
             let position_z = non_empty(channel.z_origin.as_deref())
                 .and_then(|_| resolve_world_z(channel, &room.zones))
                 .map(|z| z as f32);

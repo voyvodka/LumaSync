@@ -70,6 +70,13 @@ export function resolveHueChannelWorld(
   };
 }
 
+/** Whether an unbound channel stands outside the [-1, 1] cube, where no editor can put one: it has
+ *  no position of its own, and the bridge's applies. `outside_room` in `hue_config.rs`. */
+export function isOutsideRoom(channel: HueChannelPlacement, zones: readonly HueZone[]): boolean {
+  const { x, y } = resolveHueChannelWorld(channel, zones);
+  return Math.abs(x) > 1 + 1e-6 || Math.abs(y) > 1 + 1e-6;
+}
+
 /** Move a channel to a world position, writing whichever field is live. A zero
  *  zone scale falls through to absolute rather than dividing into `Infinity`. */
 export function moveHueChannelToWorld(
