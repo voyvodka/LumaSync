@@ -1515,7 +1515,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const mine = nudged && nudged.id === objectId ? nudged : null;
         room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0);
         if (room?.select(objectId) || nudged) request();
-        stopThrough();
+        // Told the same again, as an adopted view is, it goes on coming in.
+        if (objectId !== previous) stopThrough();
         if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
           stopThrough = play(THROUGH_MS, (t) => {
             room?.showThrough(t);

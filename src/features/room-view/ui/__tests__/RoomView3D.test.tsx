@@ -1102,6 +1102,20 @@ describe("RoomView3D", () => {
       unmount();
     });
 
+    // Adopted, the view is told its selection twice, and the second ended the fade before its first step.
+    it("comes through a room kept from before too, picked while another face was on", async () => {
+      const strips = saved();
+      const first = render(view(null, strips));
+      await pass(1500);
+      const count = builds.count;
+      first.unmount();
+      const { unmount } = render(view("usb-s", strips));
+      await pass(500);
+      expect(builds.count).toBe(count);
+      expect(through()).toBe(1);
+      unmount();
+    });
+
     it("is there at once under reduced motion", async () => {
       document.documentElement.dataset.reducedMotion = "";
       const strips = saved();
