@@ -33,7 +33,7 @@ import {
 import { argumentsFor, LOADS, movesLights, settingsFile, settingsFor } from "./lib/loads.mjs";
 import { noiseOf, table } from "./lib/loadTable.mjs";
 import { describeCommit, describeMachine, othersShare, processorTimes } from "./lib/machine.mjs";
-import { invoke } from "./lib/page.mjs";
+import { finds, invoke, press } from "./lib/page.mjs";
 import { readProcesses, spentBy, summary, treeOf, usage } from "./lib/processTree.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -138,7 +138,7 @@ async function measure(program, name, strip, display) {
         ...process.env,
         // The program ends itself before it touches anything if it is not the bench build.
         LUMASYNC_EXPECT_IDENTIFIER: BENCH_IDENTIFIER,
-        ...(load.act && { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }),
+        ...((load.act || load.press) && { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }),
       },
     });
     const folder = await waitFor("it named its settings", app, START_MS, () => folderInLog(log()));
@@ -149,7 +149,10 @@ async function measure(program, name, strip, display) {
       await sleep(5_000);
       await invoke(port, command, args);
     }
+    if (load.press) await press(port, load.press);
     await sleep(SETTLE_MS);
+    const isShown = async () => load.shows === undefined || (await finds(port, load.shows));
+    if (!(await isShown())) throw new Error(`the page has no ${load.shows}`);
 
     const allBefore = await readProcesses();
     const before = treeOf(allBefore, app.pid);
@@ -168,6 +171,7 @@ async function measure(program, name, strip, display) {
     if (movesLights(load) && still > STILL_MS) {
       throw new Error(`the lights stood still for ${(still / 1000).toFixed(0)} s under a moving picture; is the display on?`);
     }
+    if (!(await isShown())) throw new Error(`${load.shows} went away while it was measured`);
     // The browser on its own: started by an administrator it is no child of this script.
     const ours = [process.pid, ...browsersOf(screen.profile).map(Number)];
     const share = othersShare(machineBefore, machineAfter, { cpu: spentBy(ours, allBefore, allAfter), seconds: lasted });

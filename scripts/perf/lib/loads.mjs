@@ -10,12 +10,21 @@ const read = (file) => JSON.parse(readFileSync(path.join(path.dirname(fileURLToP
 
 /**
  * `mode` is the light it starts with, `ui` the window it opens or `null` for the tray, `screen` what
- * the display shows, `close` what closing its window does (by default it quits), and `act` the commands,
- * each with its arguments, that do what no setting brings about.
+ * the display shows, `close` what closing its window does (by default it quits), `act` the commands,
+ * each with its arguments, and `press` the button, that do what no setting brings about. What `shows`
+ * finds has to be on the page while it is measured.
  */
 export const LOADS = {
   "off-compact": { mode: "off", ui: "compact", screen: "still" },
   "off-full": { mode: "off", ui: "full", screen: "still" },
+  "room-3d": {
+    mode: "off",
+    ui: "full",
+    screen: "still",
+    room: true,
+    press: '[data-testid="section-tab-room-map"]',
+    shows: '[data-testid="room-view-3d"] canvas',
+  },
   "off-tray": { mode: "off", ui: null, screen: "still" },
   // Not the same as a start in the tray: this page has been drawn.
   "off-closed": { mode: "off", ui: "full", screen: "still", close: "tray", act: [["plugin:window|close", { label: "main" }]] },
@@ -38,6 +47,7 @@ export function settingsFor(load, address) {
   state.uiMode = load.ui ?? "compact";
   state.lightingMode.kind = load.mode;
   state.closeAction = load.close ?? state.closeAction;
+  if (load.room) state.roomMap = read("bench-room.json");
   state.ledStrips[0].transport.sink.ip = address;
   return file;
 }

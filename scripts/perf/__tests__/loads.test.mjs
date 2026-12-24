@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { normalizeLedCalibrationConfig } from "@/features/calibration/model/contracts";
+import { isRoomMapEmpty } from "@/features/room-map/model/roomTemplate";
 import { readStoredStrips } from "@/features/strips/model/storedStrips";
-import { SHELL_STATE_SCHEMA_VERSION, SHELL_STORE_KEY } from "@/shared/contracts/shell";
+import { SECTION_IDS, SHELL_STATE_SCHEMA_VERSION, SHELL_STORE_KEY } from "@/shared/contracts/shell";
 
 import { argumentsFor, LOADS, movesLights, settingsFor } from "../lib/loads.mjs";
 
@@ -28,6 +30,16 @@ describe("the settings a measured app starts with", () => {
   it("goes on running after its window is closed only where that is measured", () => {
     expect(settingsFor(LOADS["off-closed"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("tray");
     expect(settingsFor(LOADS["off-full"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("quit");
+  });
+
+  it("has a room to draw where the 3D room is measured, and looks for it there", () => {
+    const load = LOADS["room-3d"];
+    expect(isRoomMapEmpty(settingsFor(load, "192.0.2.7")[SHELL_STORE_KEY].roomMap)).toBe(false);
+    expect(settingsFor(LOADS["off-full"], "192.0.2.7")[SHELL_STORE_KEY].roomMap).toBeUndefined();
+    // A window opens on Lights whatever was open last, so the tab is pressed.
+    expect(load.press).toBe(`[data-testid="section-tab-${SECTION_IDS.ROOM_MAP}"]`);
+    expect(load.shows).toBe('[data-testid="room-view-3d"] canvas');
+    expect(readFileSync("src/features/room-view/ui/RoomView3DHost.tsx", "utf8")).toContain('data-testid="room-view-3d"');
   });
 
   it("waits for changing lights only where the screen moves under them", () => {

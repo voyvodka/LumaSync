@@ -68,13 +68,12 @@ node scripts/perf/app-load.mjs --nobody-here   # about half an hour, Windows onl
 ```
 
 It builds the release program and holds each load for a minute, once a page in the tray has been asked
-for its memory: lights off in the compact window, the full window, the tray, and the tray after the full
-window was closed; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
+for its memory: lights off in the compact window, the full window, the 3D room, the tray, and the tray
+after the full window was closed; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
 colour; the LED preview open, and closed again. For each it prints the processor time, graphics time,
 context switches, private memory and handles of the program and of its page, and the packets a second
 the strip got. `--only ambilight-film` runs one. A `+` behind the context switches says that a thread
-ended meanwhile and took its count along, so there were at least that many. The 3D room
-has no row yet.
+ended meanwhile and took its count along, so there were at least that many.
 
 **It takes over the screen**, so it runs only when told that nobody is there. It keeps the display on
 from before the build to its end: a screen that is off gives the capture nothing, and the strip would

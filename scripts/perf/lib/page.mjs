@@ -51,6 +51,20 @@ async function mainPage(port) {
   return null;
 }
 
+/** Whether the main window's page has a `selector` within the usual wait. */
+export async function finds(port, selector) {
+  const page = await retry("the main window's page", () => mainPage(port));
+  const found = () => evaluate(page, `document.querySelector(${JSON.stringify(selector)}) !== null || null`);
+  return retry(selector, found).catch(() => false);
+}
+
+/** Presses the button `selector` names. */
+export async function press(port, selector) {
+  if (!(await finds(port, selector))) throw new Error(`the page has no ${selector}`);
+  const page = await retry("the main window's page", () => mainPage(port));
+  await evaluate(page, `document.querySelector(${JSON.stringify(selector)}).click()`);
+}
+
 /** Calls a command of the app as its main window does, and gives back the answer. */
 export async function invoke(port, command, args = {}) {
   const page = await retry("the main window's page", () => mainPage(port));
