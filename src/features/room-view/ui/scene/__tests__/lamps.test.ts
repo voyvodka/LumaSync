@@ -1,7 +1,8 @@
-import { Box3 } from "three";
+import { Box3, PointLight } from "three";
 import { describe, expect, it } from "vitest";
 
 import type { Part } from "../parts";
+import { lampLights } from "../lampLights";
 import { lampFixture } from "../lamps";
 
 function bounds(parts: readonly Part[]): Box3 {
@@ -27,6 +28,16 @@ describe("lampFixture", () => {
     const { body, glow } = lampFixture("floorLamp", { ...at, y: 1.5 }, 0, 2.5);
     expect(bounds(body).min.y).toBeCloseTo(0, 5);
     expect(glow.at.y).toBeCloseTo(1.5, 5);
+  });
+
+  // Cast from under its lit part like a hanging lamp's, a Go's light started inside the table.
+  it("casts every standing lamp's light from above what it stands on", () => {
+    for (const family of ["floorLamp", "tableLamp", "go"] as const) {
+      const surface = family === "floorLamp" ? 0 : 0.5;
+      const { glow } = lampFixture(family, { ...at, y: surface + 0.1 }, surface, 2.5);
+      const lit = lampLights([{ ...glow, color: 0xffffff }], 5, false).objects.find((o): o is PointLight => o instanceof PointLight && o.intensity > 0)!;
+      expect(lit.position.y).toBeGreaterThan(surface + 0.1);
+    }
   });
 
   it("hangs a pendant from the ceiling", () => {

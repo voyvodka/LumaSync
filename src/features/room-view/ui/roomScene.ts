@@ -54,7 +54,7 @@ import { classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitur
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
-import { buildGlow, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
+import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
@@ -303,7 +303,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const stored = resolveHueFacing(channel);
     const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const fixture = lampFixture(family, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, facing);
-    sort(fixture.body);
+    sort([...fixture.body, frostedShade(fixture.glow)]);
     const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
       id: hueChannelObjectId(channel.channelIndex),
@@ -318,10 +318,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
     return {
-      at: fixture.glow.at,
-      radii: fixture.glow.radii,
-      shape: fixture.glow.shape,
-      rotation: fixture.glow.rotation,
+      ...fixture.glow,
       beam: fixture.beam,
       back: fixture.back,
       color: lampColour(i),
@@ -334,7 +331,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   for (const light of decorLights(config, H)) {
     const point = roomToScene(light.x, light.y, light.height, dims);
     const fixture = lampFixture(light.fixture, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, 0);
-    sort(fixture.body);
+    sort([...fixture.body, frostedShade(fixture.glow)]);
     const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
       id: decorLightObjectId(light.id),
@@ -347,10 +344,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
     lamps.push({
-      at: fixture.glow.at,
-      radii: fixture.glow.radii,
-      shape: fixture.glow.shape,
-      rotation: fixture.glow.rotation,
+      ...fixture.glow,
       beam: fixture.beam,
       back: fixture.back,
       color: light.colour,
@@ -532,7 +526,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   // Only the Hue lights get the few real lights and set the rig; the house's own are a glow.
   const lampLit = lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
-  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows) : null;
+  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows, planes) : null;
   if (real) scene.add(...real.objects);
 
   const surface = poolTexture(128);
