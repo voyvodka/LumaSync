@@ -12,7 +12,6 @@ import { REPO_URL } from "@/shared/lib/issueReport";
 export { buildIssueReportUrl, detectOsName, REPO_URL, type OsName } from "@/shared/lib/issueReport";
 
 export const SITE_URL = "https://lumasync.app";
-export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 /** The user guides' index. English, as the repository is. */
 export const GUIDES_URL = `${REPO_URL}/blob/main/docs/guide/README.md`;
 export const DISCUSSIONS_URL = `${REPO_URL}/discussions`;
@@ -20,4 +19,9 @@ export const DISCUSSIONS_URL = `${REPO_URL}/discussions`;
 /** The release page of the running build; tags are `v` + the version, prereleases included. */
 export function releaseNotesUrl(appVersion: string): string {
   return `${REPO_URL}/releases/tag/v${appVersion}`;
+}
+
+/** The licence the running build came with: `main` may carry a later one. */
+export function licenseUrl(appVersion: string): string {
+  return `${REPO_URL}/blob/v${appVersion}/LICENSE`;
 }
