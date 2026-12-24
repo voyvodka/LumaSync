@@ -20,7 +20,8 @@ function missed(material: Material): { edits: number; lost: string[] } {
     material.onBeforeCompile({ uniforms: {}, vertexShader, fragmentShader } as never, null as never);
     spy.mock.contexts.forEach((text, i) => {
       const [anchor] = spy.mock.calls[i]!;
-      if (!String(text).includes(String(anchor))) lost.push(String(anchor));
+      // The build takes the indentation out of three's shaders, so an anchor is part of one line.
+      if (!String(text).includes(String(anchor)) || /[\n\t]/.test(String(anchor))) lost.push(String(anchor));
     });
     return { edits: spy.mock.calls.length, lost };
   } finally {
