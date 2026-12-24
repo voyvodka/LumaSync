@@ -8,6 +8,7 @@ use std::net::Ipv4Addr;
 
 use serde_json::Value;
 
+use super::config::SavedHardware;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -55,6 +56,7 @@ pub(crate) struct SavedSetup {
     pub profile: FirmwareProfile,
     pub chip: LedChipType,
     pub color_order: LedColorOrder,
+    pub hardware: SavedHardware,
 }
 
 impl SavedSetup {
@@ -66,6 +68,10 @@ impl SavedSetup {
             profile: decoded.firmware_profile.unwrap_or_default(),
             chip: decoded.chip_type.unwrap_or_default(),
             color_order: decoded.color_order.unwrap_or_default(),
+            hardware: SavedHardware {
+                serial_baud: decoded.serial_baud,
+                white_tone: decoded.white_tone.unwrap_or_default(),
+            },
         }
     }
 
@@ -150,6 +156,14 @@ impl StripSet {
                     .position(|strip| strip.strip_id.as_deref() == Some(id))
             })
             .or(Some(0))
+    }
+
+    /// What the strip the mode is for has saved that no request carries.
+    pub fn payload_hardware(&self) -> SavedHardware {
+        self.payload_index()
+            .and_then(|index| self.driven[index].saved.as_ref())
+            .map(|setup| setup.hardware)
+            .unwrap_or_default()
     }
 
     /// The setup of the strip that takes the mode while the saved primary is away, when it has a

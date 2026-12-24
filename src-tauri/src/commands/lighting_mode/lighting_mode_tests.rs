@@ -129,6 +129,7 @@ fn ambilight_with_targets(targets: Option<Vec<String>>) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -152,6 +153,7 @@ fn solid_with_targets(targets: Option<Vec<String>>) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -250,6 +252,7 @@ fn solid_hue_only() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -1325,6 +1328,7 @@ fn ambilight_with_payload(payload: AmbilightPayload) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -1794,6 +1798,7 @@ fn solid_with_calibration(total_leds: u16) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 

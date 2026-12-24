@@ -274,6 +274,7 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         chip_type: None,
         color_order: test_pattern_color_order(&payload.pattern),
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     // A synthetic test needs a real strip layout to size its frame. Resolve

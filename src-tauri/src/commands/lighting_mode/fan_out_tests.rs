@@ -117,6 +117,7 @@ fn ambilight(total: u16) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -132,6 +133,7 @@ fn saved_strip(id: &str, port: &str, total: u16, order: Option<&str>) -> LedStri
             firmware_profile: None,
             chip_type: None,
             color_order: order.map(|o| json!(o)),
+            ..StripHardware::default()
         },
         layout: Some(serde_json::to_value(calibration(total)).unwrap()),
         color_correction: None,

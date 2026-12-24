@@ -21,7 +21,7 @@ function known(strip: LedStrip) {
           ? { kind: "wled", sink: transport.sink }
           : null,
     hardware: Object.fromEntries(
-      (["firmwareProfile", "chipType", "colorOrder"] as const).filter((key) => hw[key] !== undefined).map((key) => [key, hw[key]]),
+      (["firmwareProfile", "chipType", "colorOrder", "serialBaud", "whiteTone"] as const).filter((key) => hw[key] !== undefined).map((key) => [key, hw[key]]),
     ),
     ...(layout !== undefined ? { layout } : {}),
     ...(colorCorrection !== undefined ? { colorCorrection } : {}),

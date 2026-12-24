@@ -217,6 +217,28 @@ export const LED_CHIP_TYPE = {
 
 export type LedChipType = (typeof LED_CHIP_TYPE)[keyof typeof LED_CHIP_TYPE];
 
+/** The colour of an SK6812's white LED. Read only for a four-colour chip; absent ⇒ neutral. Mirrors
+ * Rust `LedWhiteTone`. */
+export const LED_WHITE_TONE = {
+  NEUTRAL: "neutral",
+  WARM: "warm",
+  COOL: "cool",
+} as const;
+
+export type LedWhiteTone = (typeof LED_WHITE_TONE)[keyof typeof LED_WHITE_TONE];
+
+// ---------------------------------------------------------------------------
+// Serial speed
+// ---------------------------------------------------------------------------
+
+/** Speeds a serial strip can be sent at, with the Adalight profile alone: a LumaSync v1 firmware
+ * listens at the first one. Mirrored by `SERIAL_BAUD_RATES` in Rust. */
+export const SERIAL_BAUD_RATES = [115200, 230400, 460800, 500000, 921600, 1000000, 2000000] as const;
+
+export type SerialBaud = (typeof SERIAL_BAUD_RATES)[number];
+
+export const DEFAULT_SERIAL_BAUD: SerialBaud = 115200;
+
 // ---------------------------------------------------------------------------
 // Firmware advertisement — what a LumaSync firmware says about itself in PONG
 // ---------------------------------------------------------------------------

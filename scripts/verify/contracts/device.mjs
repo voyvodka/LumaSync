@@ -97,6 +97,26 @@ check(
   "MISSING LedChipType type"
 );
 
+console.log("\n[ Device white tone and serial speeds ]");
+checkEnumParity("LedWhiteTone", "LED_WHITE_TONE");
+{
+  const numbers = (m) => (m ? m[1].split(",").map((n) => Number(n.trim().replaceAll("_", ""))).filter((n) => n > 0) : []);
+  const rust = numbers(rustWireSource.match(/pub const SERIAL_BAUD_RATES: \[u32; \d+\] = \[([^\]]+)\];/));
+  const ts = numbers(deviceSource.match(/export const SERIAL_BAUD_RATES = \[([^\]]+)\] as const;/));
+  check(
+    rust.length > 0 && rust.join(",") === ts.join(","),
+    `SERIAL_BAUD_RATES matches Rust in order (${ts.join(" ")})`,
+    `SERIAL_BAUD_RATES DRIFT:\n     Rust: ${rust.join(" ")}\n     TS  : ${ts.join(" ")}`
+  );
+  const rustDefault = rustWireSource.match(/pub const DEFAULT_SERIAL_BAUD: u32 = ([0-9_]+);/)?.[1].replaceAll("_", "");
+  const tsDefault = deviceSource.match(/export const DEFAULT_SERIAL_BAUD: SerialBaud = (\d+);/)?.[1];
+  check(
+    rustDefault !== undefined && rustDefault === tsDefault,
+    `DEFAULT_SERIAL_BAUD matches Rust (${tsDefault})`,
+    `DEFAULT_SERIAL_BAUD DRIFT: Rust ${rustDefault ?? "not found"} vs device.ts ${tsDefault ?? "not found"}`
+  );
+}
+
 console.log("\n[ Device advertised firmware profile (v1.5 H4) ]");
 check(
   deviceSource.includes("advertisedFirmwareProfile: FirmwareProfile | null"),

@@ -128,6 +128,7 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         color_correction,
         firmware_profile,
         chip_type,
+        saved_hardware,
         // Written into the running worker's live settings.
         ambilight: _,
         effect: _,
@@ -139,6 +140,12 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // No worker reads it.
         solid: _,
     } = mode;
+    // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
+    // alone must not restart it. The speed is the one sent at, not the one saved.
+    let drives_usb = targets
+        .as_ref()
+        .is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| target == "usb"));
+    let hardware = drives_usb.then(|| (mode.serial_baud(), saved_hardware.white_tone));
     (
         kind,
         targets,
@@ -147,6 +154,7 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         color_correction,
         firmware_profile,
         chip_type,
+        hardware,
     )
 }
 

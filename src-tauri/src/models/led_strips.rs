@@ -26,11 +26,13 @@ pub struct StripHardware {
     pub firmware_profile: Option<Value>,
     pub chip_type: Option<Value>,
     pub color_order: Option<Value>,
+    pub serial_baud: Option<Value>,
+    pub white_tone: Option<Value>,
 }
 
 impl StripHardware {
     fn is_empty(&self) -> bool {
-        self.firmware_profile.is_none() && self.chip_type.is_none() && self.color_order.is_none()
+        *self == Self::default()
     }
 }
 
@@ -66,6 +68,9 @@ pub fn strips_from_legacy(state: &Map<String, Value>) -> Vec<LedStrip> {
         firmware_profile: present(state, "firmwareProfile").cloned(),
         chip_type: present(state, "selectedChipType").cloned(),
         color_order: present(state, "ledColorOrder").cloned(),
+        // No file from before the strips has either.
+        serial_baud: None,
+        white_tone: None,
     };
     if serial.is_none() && wled.is_none() && layout.is_none() && hardware.is_empty() {
         return Vec::new();
@@ -164,6 +169,8 @@ pub fn strips_from_stored(stored: &Value) -> Vec<LedStrip> {
                     firmware_profile: hardware_field("firmwareProfile"),
                     chip_type: hardware_field("chipType"),
                     color_order: hardware_field("colorOrder"),
+                    serial_baud: hardware_field("serialBaud"),
+                    white_tone: hardware_field("whiteTone"),
                 },
                 layout: present(row, "layout").cloned(),
                 color_correction: present(row, "colorCorrection").cloned(),
@@ -302,6 +309,8 @@ pub fn strip_json(strip: &LedStrip) -> Value {
         ("firmwareProfile", &strip.hardware.firmware_profile),
         ("chipType", &strip.hardware.chip_type),
         ("colorOrder", &strip.hardware.color_order),
+        ("serialBaud", &strip.hardware.serial_baud),
+        ("whiteTone", &strip.hardware.white_tone),
     ] {
         if let Some(value) = value {
             hardware.insert(key.into(), value.clone());
@@ -346,12 +355,28 @@ pub fn primary_strip_changes(
         "selectedChipType",
         "ledColorOrder",
     ];
+    let hardware = |strip: &Option<LedStrip>| {
+        strip.as_ref().map(|strip| {
+            (
+                strip.hardware.serial_baud.clone(),
+                strip.hardware.white_tone.clone(),
+            )
+        })
+    };
     keys.into_iter()
         .zip(fields(&before).into_iter().zip(fields(&after)))
         .filter(|(_, (was, now))| was != now)
         .map(|(key, _)| key)
+        .chain(
+            (hardware(&before).unwrap_or_default() != hardware(&after).unwrap_or_default())
+                .then_some(PRIMARY_HARDWARE_CHANGED),
+        )
         .collect()
 }
+
+/// Not a saved key: what a strips write is named by when the primary strip's speed or white tone
+/// changed, which no single-output key ever held.
+pub const PRIMARY_HARDWARE_CHANGED: &str = "ledStrips:hardware";
 
 /// Not a saved key: what a strips write is named by when a strip other than the
 /// primary changed in a way the running mode reads.
@@ -543,6 +568,35 @@ mod tests {
         moved["name"] = json!("Shelf");
         moved["transport"] = json!({ "kind": "serial", "portName": "COM9" });
         assert!(!changed(state(row("a", true, 60), moved)));
+    }
+
+    /// Neither ever had a single-output key, so a change of either has a name of its own.
+    #[test]
+    fn a_changed_speed_or_white_tone_is_named_for_the_strip_it_is_on() {
+        let state = |primary: Value, other: Value| {
+            let row = |id: &str, hardware: Value| json!({ "id": id, "enabled": true, "transport": null, "hardware": hardware });
+            json!({ "ledStrips": [row("a", primary), row("b", other)] })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let before = state(json!({}), json!({}));
+        for changed in [
+            json!({ "serialBaud": 500_000 }),
+            json!({ "whiteTone": "warm" }),
+            json!({ "serialBaud": 500_000, "whiteTone": "warm" }),
+        ] {
+            let primary = state(changed.clone(), json!({}));
+            assert_eq!(
+                super::primary_strip_changes(&before, &primary),
+                [super::PRIMARY_HARDWARE_CHANGED]
+            );
+            assert!(!super::other_strips_changed(&before, &primary));
+
+            let other = state(json!({}), changed);
+            assert!(super::primary_strip_changes(&before, &other).is_empty());
+            assert!(super::other_strips_changed(&before, &other));
+        }
     }
 
     #[test]

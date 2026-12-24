@@ -550,7 +550,8 @@ on the strip that had just gone and ended there, Hue with it.
   naming only `ledCalibration` is skipped when the running mode already carries that layout or does
   not drive the strip (`calibration_is_current`).
 - The strips are one key, `ledStrips`, so a save of it is named by what it changed on the primary
-  strip — the layout as `ledCalibration`, the hardware as the three keys above — and a layout-only
+  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed and white
+  tone as `ledStrips:hardware` — and a layout-only
   save keeps this fast path. A change to any other strip's switch, layout or hardware is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be

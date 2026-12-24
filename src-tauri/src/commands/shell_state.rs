@@ -19,7 +19,10 @@ use super::hue::hue_config::{HueStartView, PlacementRecord, RoomPlacementView, Z
 use super::hue::light_restore::HueLightsAfterStop;
 use super::hue_intensity::LightingSmoothingPreset;
 use super::led_calibration::LedCalibrationConfig;
-use super::led_output::{ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder};
+use super::led_output::{
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
+    SERIAL_BAUD_RATES,
+};
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
@@ -355,6 +358,22 @@ pub struct DecodedStrip {
     pub chip_type: Option<LedChipType>,
     /// Persisted as `ledColorOrder`; `colorOrder` is only the IPC field name.
     pub color_order: Option<LedColorOrder>,
+    /// One of `SERIAL_BAUD_RATES`, as saved. Not the speed to send at: `effective_serial_baud` is.
+    pub serial_baud: Option<u32>,
+    pub white_tone: Option<LedWhiteTone>,
+}
+
+/// A speed this build does not offer reads as none; it stays in the file.
+fn saved_baud(value: &Value) -> Option<u32> {
+    let known = value.as_f64().and_then(|saved| {
+        SERIAL_BAUD_RATES
+            .into_iter()
+            .find(|rate| f64::from(*rate) == saved)
+    });
+    if known.is_none() {
+        warn!("[shell-state] `serialBaud` holds {value}, which this build does not offer; ignoring it");
+    }
+    known
 }
 
 pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
@@ -378,6 +397,12 @@ pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
             .color_order
             .as_ref()
             .and_then(|v| read_value(v, "ledColorOrder")),
+        serial_baud: strip.hardware.serial_baud.as_ref().and_then(saved_baud),
+        white_tone: strip
+            .hardware
+            .white_tone
+            .as_ref()
+            .and_then(|v| read_value(v, "whiteTone")),
     }
 }
 
@@ -1647,6 +1672,35 @@ mod tests {
             persisted(r#"{"shell-state":{"chipType":"sk6812-rgbw","colorOrder":"bgr"}}"#).unwrap();
         assert_eq!(state.chip_type(), None);
         assert_eq!(state.color_order(), None);
+    }
+
+    /// The decoded speed alone is not what a strip is sent at, so the rule over it is what is held
+    /// to the frontend's.
+    #[test]
+    fn a_strips_speed_and_white_tone_read_as_the_frontend_reads_them() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/features/strips/model/__tests__/fixtures/stripHardware.parity.json"
+        ))
+        .expect("fixture parses");
+        for case in fixture["cases"].as_array().expect("cases") {
+            let stored = json!([{ "id": "a", "hardware": case["hardware"] }]);
+            let strip = decode_strip(&led_strips::strips_from_stored(&stored)[0]);
+            assert_eq!(
+                super::super::led_output::effective_serial_baud(
+                    strip.firmware_profile,
+                    strip.serial_baud
+                ),
+                case["serialBaud"].as_u64().unwrap() as u32,
+                "case: {}",
+                case["name"]
+            );
+            assert_eq!(
+                serde_json::to_value(strip.white_tone.unwrap_or_default()).unwrap(),
+                case["whiteTone"],
+                "case: {}",
+                case["name"]
+            );
+        }
     }
 
     #[test]

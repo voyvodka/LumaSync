@@ -71,6 +71,34 @@ pub enum LedChipType {
     Sk6812Rgbw,
 }
 
+/// The colour of an SK6812's white LED. Saved per strip; no encoder reads it yet.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LedWhiteTone {
+    #[default]
+    Neutral,
+    Warm,
+    Cool,
+}
+
+/// `SERIAL_BAUD_RATES` in `src/shared/contracts/device.ts`.
+pub const SERIAL_BAUD_RATES: [u32; 7] = [
+    115_200, 230_400, 460_800, 500_000, 921_600, 1_000_000, 2_000_000,
+];
+
+pub const DEFAULT_SERIAL_BAUD: u32 = 115_200;
+
+/// The speed a strip is sent at. A speed stays saved whatever the profile, and is used with Adalight
+/// alone: a LumaSync v1 firmware listens at the default, and would stay dark at any other. So nothing
+/// may send at the saved speed as it stands. `profile` is the one the frames are encoded for; none
+/// is LumaSync v1. `serialBaudOf` in `stripSelectors.ts` is the same rule.
+pub fn effective_serial_baud(profile: Option<FirmwareProfile>, saved: Option<u32>) -> u32 {
+    match profile.unwrap_or_default() {
+        FirmwareProfile::Adalight => saved.unwrap_or(DEFAULT_SERIAL_BAUD),
+        FirmwareProfile::LumaSyncV1 => DEFAULT_SERIAL_BAUD,
+    }
+}
+
 /// Host-side colour-order correction, applied on top of whatever order the
 /// firmware already reorders into — not the strip's datasheet order. `Rgb` is
 /// the identity and leaves every byte as it was before the setting existed.

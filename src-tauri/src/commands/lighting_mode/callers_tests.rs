@@ -18,7 +18,7 @@ use super::outputs::{
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
 use super::strip_records::{StripRecords, StripState};
-use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
+use super::test_support::{PushSource, Rig, RigSetup, ServesOnce, PORT};
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
@@ -1657,4 +1657,48 @@ fn the_saved_output_delay_is_asked_for_only_while_nothing_is_stored() {
     let mut second = AmbilightPayload::default();
     cell.recall_delay(&mut second, || panic!("the saved state was read"));
     assert_eq!(second.output_delay_ms, None);
+}
+
+// -----------------------------------------------------------------------
+// A strip's saved speed
+// -----------------------------------------------------------------------
+
+fn fast_adalight(port: &str, baud: u32) -> serde_json::Value {
+    let mut strips = strip(super::calibration_for_tests(), port, None);
+    strips[0]["hardware"] = json!({ "firmwareProfile": "adalight", "serialBaud": baud });
+    strips
+}
+
+/// The mode does not drive the strip, so what the strip is sent at is nothing to restart for.
+#[test]
+fn a_strip_with_a_speed_plugged_in_beside_a_mode_on_hue_alone_restarts_nothing() {
+    let (rig, opened) = running_on_pushed_capture_to(&["hue"]);
+    rig.seed(json!({ "ledStrips": fast_adalight("COM9", 500_000) }));
+    // The strip's profile and layout reach the mode whether or not it is there.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    let before = opened.lock().unwrap().len();
+
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests("COM9", true, 0);
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+
+    assert_eq!(rig.running().serial_baud(), 500_000, "the mode carries it");
+    assert_eq!(opened.lock().unwrap().len(), before);
+}
+
+#[test]
+fn a_changed_speed_re_applies_the_mode_on_that_strip() {
+    let (rig, opened) = running_on_pushed_capture();
+    save_strips_as_window(&rig, fast_adalight(PORT, 115_200));
+    wait_until("the profile never reached the mode", || {
+        rig.running().firmware_profile.is_some() && rig.state().tuning.is_current()
+    });
+    let before = opened.lock().unwrap().len();
+
+    save_strips_as_window(&rig, fast_adalight(PORT, 500_000));
+
+    wait_until("the speed never reached the mode", || {
+        rig.running().serial_baud() == 500_000 && opened.lock().unwrap().len() == before + 1
+    });
 }

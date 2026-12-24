@@ -7,7 +7,8 @@ use serde_json::Value;
 use crate::commands::hue_intensity::{HueIntensityPreset, LightingSmoothingPreset};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
-    kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    effective_serial_baud, kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile,
+    LedChipType, LedColorOrder, LedWhiteTone,
 };
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::WledSinkConfig;
@@ -391,6 +392,11 @@ impl SolidColorPayload {
 }
 
 impl LightingModeConfig {
+    /// The speed the strip this mode is for is sent at, by the profile this mode encodes for.
+    pub(crate) fn serial_baud(&self) -> u32 {
+        effective_serial_baud(self.firmware_profile, self.saved_hardware.serial_baud)
+    }
+
     /// The brightness a request chose: its own kind's payload, when it carries
     /// one. A press that names only the kind keeps the shared brightness.
     pub(crate) fn chosen_brightness(&self) -> Option<f32> {
@@ -543,6 +549,18 @@ pub struct LightingModeConfig {
     /// for a user without one.
     #[serde(default, skip_serializing_if = "without_screen")]
     pub room_geometry: Option<RoomSampling>,
+    /// What the driven strip's saved hardware says and no request carries: never on the wire and never
+    /// saved with the mode. Stamped by `stamp_stand_in`.
+    #[serde(skip)]
+    pub saved_hardware: SavedHardware,
+}
+
+/// A saved strip's speed and white tone, as saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SavedHardware {
+    /// Not the speed to send at: `LightingModeConfig::serial_baud` is.
+    pub serial_baud: Option<u32>,
+    pub white_tone: LedWhiteTone,
 }
 
 fn without_screen(room: &Option<RoomSampling>) -> bool {
@@ -564,6 +582,7 @@ impl Default for LightingModeConfig {
             chip_type: None,
             color_order: None,
             room_geometry: None,
+            saved_hardware: SavedHardware::default(),
         }
     }
 }
@@ -638,6 +657,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let firmware_profile = config.firmware_profile;
     let chip_type = config.chip_type;
     let color_order = config.color_order;
+    let saved_hardware = config.saved_hardware;
     match config.kind {
         LightingModeKind::Off => LightingModeConfig {
             targets,
@@ -646,6 +666,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
             firmware_profile,
             chip_type,
             color_order,
+            saved_hardware,
             ..LightingModeConfig::default()
         },
         LightingModeKind::Ambilight => {
@@ -672,6 +693,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 color_order,
                 // Only the ambilight worker samples by room; Off and Solid drop it.
                 room_geometry: config.room_geometry,
+                saved_hardware,
             }
         }
         LightingModeKind::Solid => {
@@ -695,6 +717,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 chip_type,
                 color_order,
                 room_geometry: None,
+                saved_hardware,
             }
         }
         LightingModeKind::Effect => {
@@ -714,6 +737,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 color_order,
                 // Drawn in screen space, so Hue samples it by room like Ambilight.
                 room_geometry: config.room_geometry,
+                saved_hardware,
             }
         }
     }

@@ -27,6 +27,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
+    LedWhiteTone,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_quality::RuntimeQualityConfig;
@@ -114,6 +115,7 @@ fn ambilight_mode() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -137,6 +139,7 @@ fn solid_mode() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -719,6 +722,7 @@ fn ambilight_mode_with_calibration(total_leds: u16) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -1129,6 +1133,22 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
     assert!(changed(&|m| m.color_correction = Some(Default::default())));
     assert!(changed(&|m| m.firmware_profile = Some(Default::default())));
     assert!(changed(&|m| m.chip_type = Some(Default::default())));
+
+    let fast = |m: &mut LightingModeConfig| m.saved_hardware.serial_baud = Some(500_000);
+    let warm = |m: &mut LightingModeConfig| m.saved_hardware.white_tone = LedWhiteTone::Warm;
+    assert!(changed(&warm));
+    // The speed counts once the frames are Adalight's, and neither where no strip is driven.
+    assert!(!changed(&fast));
+    let mut adalight = running.clone();
+    adalight.firmware_profile = Some(FirmwareProfile::Adalight);
+    let mut faster = adalight.clone();
+    fast(&mut faster);
+    assert!(worker_identity(&faster) != worker_identity(&adalight));
+    for mode in [&mut adalight, &mut faster] {
+        mode.targets = Some(vec!["hue".into()]);
+    }
+    warm(&mut faster);
+    assert!(worker_identity(&faster) == worker_identity(&adalight));
 
     assert!(!changed(&|m| m.ambilight = None));
     assert!(!changed(&|m| m.effect = Some(super::config::DEFAULT_EFFECT)));

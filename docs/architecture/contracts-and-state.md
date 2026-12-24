@@ -259,10 +259,19 @@ through the `PersistedShellState` accessors.
   like its layout: it survives a change of transport and a forgotten WLED device. Rust reads it and
   never writes it, and a rename is not among the fields that restart a running mode. No schema step:
   an absent field is the old meaning.
+- **A strip's saved speed is not the speed it is sent at.** `hardware.serialBaud` stays saved whatever
+  the firmware profile is and is used with Adalight alone; a LumaSync v1 firmware listens at 115,200
+  and would stay dark at any other. `effective_serial_baud` (`led_output/wire.rs`) and `serialBaudOf`
+  (`stripSelectors.ts`) are the one rule in each language, held together by
+  `stripHardware.parity.json`. The mode carries the speed and `whiteTone` of the strip it is for in
+  `saved_hardware`, stamped by `stamp_stand_in`: it is never on the wire, never saved with the mode,
+  and part of `worker_identity` only for a mode that drives `usb`. A speed or tone this build does not
+  know stays in the file and reads as the default.
 - **A `ledStrips` save is named by what it changed.** The settings refresh reads key names, and one
   key for every strip field would restart the mode on each LED Setup step. `window_wrote` compares
   the primary strip before and after the write and passes `ledCalibration`, `firmwareProfile`,
-  `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), so
+  `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), and
+  `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build

@@ -36,6 +36,7 @@ fn normalize_mode_config_passthrough_color_correction_and_firmware_profile() {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     let normalized = normalize_mode_config(input);
@@ -70,6 +71,7 @@ fn normalize_mode_config_absent_fields_stay_none() {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     let normalized = normalize_mode_config(input);
@@ -104,6 +106,7 @@ fn fast_path_guard_triggers_restart_on_color_correction_change() {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     let changed = LightingModeConfig {
