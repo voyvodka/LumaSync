@@ -13,6 +13,8 @@ export const KNOWN_DYNAMIC_PREFIXES = [
   "roomMap:furniture.tone",
   "roomMap:furniture.type",
   "roomMap:furniture.variant",
+  "roomMap:inspector.screenKind",
+  "roomMap:inspector.screenStyle",
   "roomMap:surfaces.floor",
   "roomMap:surfaces.walls",
   "settings:nav.sections",

@@ -39,20 +39,6 @@ const MIN_MOUNT_HEIGHT_M = 0.01;
 const AUTO = "auto";
 const NO_BACKLIGHT = "none";
 
-const SCREEN_KIND_LABEL = {
-  tv: "roomMap:inspector.screenKind.tv",
-  monitor: "roomMap:inspector.screenKind.monitor",
-} as const satisfies Record<ScreenKind, TranslationKey>;
-
-const SCREEN_STYLE_LABEL = {
-  feet: "roomMap:inspector.screenStyle.feet",
-  plate: "roomMap:inspector.screenStyle.plate",
-  frame: "roomMap:inspector.screenStyle.frame",
-  column: "roomMap:inspector.screenStyle.column",
-  disc: "roomMap:inspector.screenStyle.disc",
-  arm: "roomMap:inspector.screenStyle.arm",
-} as const satisfies Record<ScreenStyle, TranslationKey>;
-
 const STYLE_UNSEEN = {
   desk: "roomMap:inspector.screenStyleUnseen.desk",
   raise: "roomMap:inspector.screenStyleUnseen.raise",
@@ -109,7 +95,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         <IconTv />
       </IconMark>
     ),
-    name: t(SCREEN_KIND_LABEL[kind ?? autoKind]),
+    name: t(`roomMap:inspector.screenKind.${kind ?? autoKind}`),
     status: aboveCeiling
       ? { text: t("roomMap:inspector.tvAboveCeilingShort"), warn: true, title: t("roomMap:inspector.tvMountHeightAboveCeiling") }
       : outside
@@ -203,11 +189,11 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         span: 3,
         rank: 3,
         value: kind ?? AUTO,
-        shown: kind ? undefined : t(SCREEN_KIND_LABEL[autoKind]),
+        shown: kind ? undefined : t(`roomMap:inspector.screenKind.${autoKind}`),
         disabled: locked,
         options: [
-          { value: AUTO, label: t("roomMap:inspector.screenKindAuto", { kind: t(SCREEN_KIND_LABEL[autoKind]) }) },
-          ...Object.values(SCREEN_KINDS).map((k) => ({ value: k, label: t(SCREEN_KIND_LABEL[k]) })),
+          { value: AUTO, label: t("roomMap:inspector.screenKindAuto", { kind: t(`roomMap:inspector.screenKind.${autoKind}`) }) },
+          ...Object.values(SCREEN_KINDS).map((k) => ({ value: k, label: t(`roomMap:inspector.screenKind.${k}`) })),
         ],
         onChange: (next) => update({ screenKind: next === AUTO ? undefined : (next as ScreenKind) }),
       },
@@ -220,7 +206,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         value: style,
         disabled: locked,
         testId: "tv-style",
-        options: styles.map((value) => ({ value, label: t(SCREEN_STYLE_LABEL[value]) })),
+        options: styles.map((value) => ({ value, label: t(`roomMap:inspector.screenStyle.${value}`) })),
         // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
         onChange: (next) => update({ screenStyle: next === styles[0] ? undefined : (next as ScreenStyle) }),
       },
