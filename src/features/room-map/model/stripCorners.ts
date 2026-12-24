@@ -1,6 +1,7 @@
 import {
   MAX_STRIP_CORNERS,
   type RoomCorner,
+  type RoomMapConfig,
   resolveStripCorners,
   resolveStripRises,
   storedStripRises,
@@ -10,7 +11,8 @@ import {
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import type { RoomBox } from "./pieceGeometry";
+import { insideRoom } from "./roomFootprint";
+import { nearestWall } from "./stripWall";
 
 export interface StripLeg {
   a: StripPoint;
@@ -77,20 +79,34 @@ export function addStripCorner<T extends UsbStripPlacement>(strip: T, leg?: numb
   };
 }
 
-/** How far a strip taken on past its end runs: far enough to see and to take hold of. */
-const RUN_ON_M = 0.3;
+type OutlinedRoom = Pick<RoomMapConfig, "footprint" | "dimensions">;
 
-/** Which way a strip goes on past its end: the way it ran, else back, else along the wall it goes up. */
-function runOn(strip: UsbStripPlacement, room: RoomBox): RoomCorner {
+/** How far a strip taken on past its end runs, in steps: far enough to see and to take hold of. */
+const RUN_ON_STEPS = 6;
+const RUN_ON_STEP_M = 0.05;
+
+/** Where a strip goes on to past its end: the way it ran, or along the wall it goes up, else back; between
+ *  walls nearer than that on both sides, as far as the longer of the two is free. */
+function runOn(strip: UsbStripPlacement, room: OutlinedRoom): RoomCorner {
   const { endX: x, endY: y } = strip;
   const across = [...stripLegs(strip)].reverse().find(({ a, b }) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3);
   const length = across ? Math.hypot(across.b.x - across.a.x, across.b.y - across.a.y) : 1;
   const ran = across && { x: (across.b.x - across.a.x) / length, y: (across.b.y - across.a.y) / length };
-  const besideX = Math.min(x, room.width - x) < Math.min(y, room.depth - y);
-  const way = ran ?? (besideX ? { x: 0, y: 1 } : { x: 1, y: 0 });
-  const to = (by: number) => ({ x: mm(x + way.x * by), y: mm(y + way.y * by) });
-  const on = to(RUN_ON_M);
-  return on.x >= 0 && on.x <= room.width && on.y >= 0 && on.y <= room.depth ? on : to(-RUN_ON_M);
+  const way = ran ?? (nearestWall(room, x, y)?.alongX === false ? { x: 0, y: 1 } : { x: 1, y: 0 });
+  // Step by step: a room may have a wall thinner than the whole run between two of its parts.
+  const free = (side: 1 | -1) => {
+    const points: RoomCorner[] = [];
+    for (let n = 1; n <= RUN_ON_STEPS; n++) {
+      const by = side * n * RUN_ON_STEP_M;
+      const next = { x: mm(x + way.x * by), y: mm(y + way.y * by) };
+      if (!insideRoom([next], room)) break;
+      points.push(next);
+    }
+    return points;
+  };
+  const [on, back] = [free(1), free(-1)];
+  const points = on.length >= back.length ? on : back;
+  return points[points.length - 1] ?? { x: mm(x - way.x * RUN_ON_STEP_M), y: mm(y - way.y * RUN_ON_STEP_M) };
 }
 
 /**
@@ -99,7 +115,7 @@ function runOn(strip: UsbStripPlacement, room: RoomBox): RoomCorner {
  * back along the next board has both points on one spot of the plan, where no leg can be bent. `null`
  * once it has as many corners as it may.
  */
-export function continueStrip<T extends UsbStripPlacement>(strip: T, point: number, room: RoomBox): { strip: T; point: number } | null {
+export function continueStrip<T extends UsbStripPlacement>(strip: T, point: number, room: OutlinedRoom): { strip: T; point: number } | null {
   const corners = resolveStripCorners(strip);
   if (point <= corners.length) {
     const bent = addStripCorner(strip, point);

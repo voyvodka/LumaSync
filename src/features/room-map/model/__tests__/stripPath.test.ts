@@ -105,23 +105,36 @@ describe("withPointAt", () => {
 });
 
 describe("continueStrip", () => {
-  const box = { width: 5, depth: 4 };
   // Two boards of a shelf by hand: along it, up at its end, and on from there.
   it("turns the picked end into a corner as high as it is and runs on from it", () => {
     const up = strip({ corners: [{ x: 3, y: 2 }], mountHeightMeters: 0.7, rises: [0, 0.35] });
-    expect(continueStrip(up, 2, box)).toEqual({ strip: { ...up, corners: [{ x: 3, y: 2 }, { x: 3, y: 2 }], endX: 3.3, endY: 2, rises: [0, 0.35, 0.35] }, point: 3 });
+    expect(continueStrip(up, 2, ROOM)).toEqual({ strip: { ...up, corners: [{ x: 3, y: 2 }, { x: 3, y: 2 }], endX: 3.3, endY: 2, rises: [0, 0.35, 0.35] }, point: 3 });
   });
 
   it("runs back where the room ends, and along the wall from a strip that only stands", () => {
-    expect(continueStrip(strip({ endX: 4.9 }), 1, box)?.strip).toMatchObject({ corners: [{ x: 4.9, y: 2 }], endX: 4.6, endY: 2 });
+    expect(continueStrip(strip({ endX: 4.9 }), 1, ROOM)?.strip).toMatchObject({ corners: [{ x: 4.9, y: 2 }], endX: 4.6, endY: 2 });
     const post = strip({ startX: 0.01, endX: 0.01, mountHeightMeters: 0, rises: [1.8] });
-    expect(continueStrip(post, 1, box)?.strip).toMatchObject({ corners: [{ x: 0.01, y: 2 }], endX: 0.01, endY: 2.3, rises: [1.8, 1.8] });
+    expect(continueStrip(post, 1, ROOM)?.strip).toMatchObject({ corners: [{ x: 0.01, y: 2 }], endX: 0.01, endY: 2.3, rises: [1.8, 1.8] });
+  });
+
+  it("stays inside the room's own outline, a notch cut into it included", () => {
+    const cut = { ...ROOM, footprint: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }] };
+    expect(continueStrip(strip({ startY: 3, endX: 2.99, endY: 3 }), 1, cut)?.strip).toMatchObject({ endX: 2.69, endY: 3 });
+    // Up the inner wall: along that one, which the room's box does not have.
+    const post = strip({ startX: 4, startY: 1.99, endX: 4, endY: 1.99, mountHeightMeters: 0, rises: [1.8] });
+    expect(continueStrip(post, 1, cut)?.strip).toMatchObject({ endX: 4.3, endY: 1.99 });
+    // The far side of a wall's thin end is not reached through it.
+    const notched = { ...ROOM, footprint: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 4 }, { x: 3.2, y: 4 }, { x: 3.2, y: 1 }, { x: 3.05, y: 1 }, { x: 3.05, y: 4 }, { x: 0, y: 4 }] };
+    expect(continueStrip(strip(), 1, notched)?.strip).toMatchObject({ endX: 2.7, endY: 2 });
+    // Less than its own length free either way, it is shorter.
+    const nook = { ...ROOM, footprint: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3.4, y: 2 }, { x: 3.4, y: 4 }, { x: 3, y: 4 }, { x: 3, y: 2 }, { x: 0, y: 2 }] };
+    expect(continueStrip(strip({ startX: 3.1, startY: 3, endX: 3.2, endY: 3 }), 1, nook)?.strip.endX).toBeCloseTo(3.4, 6);
   });
 
   it("puts the next corner after any other picked point, on the way to the one that follows", () => {
-    expect(continueStrip(strip({ corners: [{ x: 3, y: 2 }], endY: 3 }), 1, box)).toMatchObject({ strip: { corners: [{ x: 3, y: 2 }, { x: 3, y: 2.5 }] }, point: 2 });
-    expect(continueStrip(strip(), 0, box)).toMatchObject({ strip: { corners: [{ x: 2, y: 2 }] }, point: 1 });
-    expect(continueStrip(strip({ corners: Array.from({ length: 8 }, () => ({ x: 2, y: 2 })) }), 9, box)).toBeNull();
+    expect(continueStrip(strip({ corners: [{ x: 3, y: 2 }], endY: 3 }), 1, ROOM)).toMatchObject({ strip: { corners: [{ x: 3, y: 2 }, { x: 3, y: 2.5 }] }, point: 2 });
+    expect(continueStrip(strip(), 0, ROOM)).toMatchObject({ strip: { corners: [{ x: 2, y: 2 }] }, point: 1 });
+    expect(continueStrip(strip({ corners: Array.from({ length: 8 }, () => ({ x: 2, y: 2 })) }), 9, ROOM)).toBeNull();
   });
 });
 

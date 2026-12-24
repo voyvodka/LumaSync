@@ -57,7 +57,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const addCorner = () => {
     const leg = longestLeg(strip);
     const bent = addStripCorner(strip, leg);
-    const next = stripPoint === null ? bent && { strip: bent, point: leg + 1 } : continueStrip(strip, stripPoint, room);
+    const next = stripPoint === null ? bent && { strip: bent, point: leg + 1 } : continueStrip(strip, stripPoint, config);
     if (!next) return;
     const { endX, endY } = next.strip;
     update({ ...stripShapePatch(next.strip), ...((endX !== strip.endX || endY !== strip.endY) && { endX, endY }) });
