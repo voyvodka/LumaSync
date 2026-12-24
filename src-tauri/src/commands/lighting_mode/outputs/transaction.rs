@@ -638,6 +638,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
         }
 
+        let with_strip;
+        let (intent, want_usb) = if want_hue && !usb_selected && self.strip_came_back() {
+            with_strip = intent.with_usb();
+            (&with_strip, true)
+        } else {
+            (intent, want_usb)
+        };
+
         // Phase 2 — the mode, on what can run it.
         let mut run_on: Vec<OutputTarget> = Vec::new();
         if want_usb {
@@ -796,6 +804,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             self.settle(|intent| intent.persist_mode = false);
         }
         Ok(Ending::Applied)
+    }
+
+    /// A strip that connects puts `usb` back in the session without a ticket, so one that did while this
+    /// turn asked the bridge is missing from the intent it began with.
+    fn strip_came_back(&self) -> bool {
+        let selected = self.state.outputs.intent().targets;
+        selected.contains(&OutputTarget::Usb) && usb_available(self.app)
     }
 
     /// Re-applies the running mode on what it runs on, so the payload is
@@ -1160,10 +1175,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         true
     }
 
-    /// The same wait for a restore running on USB with Hue left out. Its
-    /// first probe decides the notice, so nothing is raised yet.
+    /// The same wait for a restore running on USB with Hue left out, one whose strip came back before
+    /// its unplug was over included. Its first probe decides the notice, so nothing is raised yet.
     fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
-        if self.kind != TxKind::Boot || !had_config {
+        if !self.kind.waits_for_hue() || !had_config {
             return false;
         }
         let plan = BootRetryPlan::Rejoin {

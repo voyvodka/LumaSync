@@ -452,6 +452,13 @@ back in the selection, its turn asks the bridge, and a refusal waits as the laun
 now that nothing runs. The unplug used to read a selection with nothing left in it, and everything
 ended with `hue` saved as on.
 
+That question can take the bridge many seconds, and the cable can be back before the answer. A connect
+puts `usb` back in the selection without a ticket, so the turn looks again once the bridge has spoken
+(`strip_came_back`): the mode stays on the strip, and a Hue that was refused is left to rejoin, as at
+launch. The turn used to go by the selection it had begun with. It took the strip for one the user had
+turned off and stopped the mode without painting it black, and it kept its last frame under an app that
+said Off. A choice that waits on the bridge looks again the same way.
+
 **The launch's wait for a strip.** The boot restore runs while Rust is still opening and
 settling the strip (~2 s after the port opens), so it sees no local output about a quarter of
 the time. It keeps `usb` selected and runs without it — a `[usb]` restore ends Off, a `[usb, hue]`

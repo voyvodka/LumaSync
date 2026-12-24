@@ -252,6 +252,12 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
+    fn with_usb(&self) -> Self {
+        let mut intent = self.clone();
+        intent.targets.insert(OutputTarget::Usb);
+        intent
+    }
+
     /// `usb` is out of the session through no choice of the user's.
     fn miss_usb(&mut self) {
         if self.targets.remove(&OutputTarget::Usb) {

@@ -644,7 +644,10 @@ fn connect_strip(rig: &Rig) {
 
 /// A launch on both outputs whose strip runs the mode while Hue waits for the bridge.
 fn launched_on_the_strip_alone(strip_first: bool) -> Rig {
-    let rig = launch_rig(json!(["usb", "hue"]));
+    launched_on_the_strip_alone_with(launch_rig(json!(["usb", "hue"])), strip_first)
+}
+
+fn launched_on_the_strip_alone_with(rig: Rig, strip_first: bool) -> Rig {
     rig.set_serial_connected(strip_first);
     bridge_is_silent(&rig);
     let mut launch = user(None, None);
@@ -715,6 +718,91 @@ fn an_unplug_while_hue_is_still_to_join_the_launch_leaves_the_mode_to_hue() {
             rig.state().snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Unplugged)
         });
     }
+}
+
+/// The cable goes, and the unplug is on record.
+fn unplug(rig: &Rig) -> JoinHandle<Result<Option<ApplyOutputsResult>, String>> {
+    rig.set_serial_connected(false);
+    rig.state().lose_serial_port(super::TEST_PORT);
+    let handle = rig.handle();
+    let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
+    wait_until("the unplug was recorded", || {
+        let outputs = &rig.state().outputs;
+        !outputs.intent().targets.contains(&Usb) && !outputs.waits_for_the_bridge()
+    });
+    unplug
+}
+
+/// The cable went back in while the unplug's turn waited for a bridge that then refused. The turn still
+/// read the strip as deselected and stopped the mode: the strip kept its last frame, or stayed dark
+/// under a Solid colour, and nothing the user pressed under that Off reached it.
+#[test]
+fn a_strip_plugged_back_in_while_its_unplug_asks_the_bridge_keeps_the_mode() {
+    for kind in ["solid", "ambilight"] {
+        let rig = launch_rig(json!(["usb", "hue"]));
+        rig.seed(json!({
+            "lightingMode": { "kind": kind, "solid": { "r": 200, "g": 60, "b": 70, "brightness": 1 } }
+        }));
+        let rig = launched_on_the_strip_alone_with(rig, true);
+        bridge_is_silent(&rig);
+        let gate = rig.hue.hold_starts();
+        let asked = rig.hue.starts_entered();
+        let unplug = unplug(&rig);
+        wait_until("the unplug asks the bridge", || {
+            rig.hue.starts_entered() > asked
+        });
+
+        rig.log.clear();
+        connect_strip(&rig);
+        gate.add_permits(8);
+        block_on(unplug).unwrap().unwrap();
+
+        assert_eq!(json!(rig.running().kind), json!(kind));
+        let shown = rig.state().snapshot.read();
+        assert_eq!(shown.active_targets, [Usb]);
+        assert_eq!(shown.usb_held_out_reason, None);
+        wait_until("the strip is written again", || {
+            !rig.log.packets().is_empty() && !strip_is_black(&rig)
+        });
+
+        // As beside any launch on the strip, Hue joins once the bridge answers.
+        wait_until("Hue waits for the bridge again", || {
+            rig.state().outputs.waits_for_the_bridge()
+        });
+        note_hue_reachable(&rig.handle(), true);
+        wait_until("Hue joined the strip", || {
+            rig.state().snapshot.read().active_targets == [Usb, Hue]
+        });
+    }
+}
+
+/// The same with a mode chosen before the unplug got its turn, which asks the bridge in its place.
+#[test]
+fn a_choice_that_overtook_an_unplug_runs_on_the_strip_that_came_back() {
+    let rig = launched_on_the_strip_alone(true);
+    bridge_is_silent(&rig);
+    let gate = rig.hue.hold_starts();
+    let asked = rig.hue.starts_entered();
+    let state = rig.state();
+    let turn = block_on(state.transitions.lock());
+    let unplug = unplug(&rig);
+    let chosen = send(&rig, user(Some(ambilight()), None));
+    wait_until("the choice was recorded", || {
+        state.outputs.intent().kind == LightingModeKind::Ambilight
+    });
+    drop(turn);
+    wait_until("the choice asks the bridge", || {
+        rig.hue.starts_entered() > asked
+    });
+
+    connect_strip(&rig);
+    gate.add_permits(8);
+    block_on(unplug).unwrap().unwrap();
+
+    let chosen = answer(chosen);
+    assert_eq!(chosen.status.code, "OUTPUTS_APPLIED_PARTIAL", "{chosen:?}");
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+    assert_eq!(rig.state().snapshot.read().active_targets, [Usb]);
 }
 
 /// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
