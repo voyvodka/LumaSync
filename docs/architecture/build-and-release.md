@@ -469,8 +469,8 @@ hoisted linker for a single-package repo, which flattens every transitive depend
 level of `node_modules`. That silently removes the phantom-dependency protection the previous pnpm
 setup gave us: an import of a package we never declared would resolve at runtime and pass CI, then
 break for anyone installing with a different resolver. Isolated keeps the symlinked layout, so only
-the declared dependencies sit at the top level — `ls node_modules | wc -l` should report 17, not
-several hundred. Do not drop the file to "simplify" the install.
+the declared dependencies sit at the top level: a name in `ls node_modules` that `package.json` does
+not list means the setting is not in force. Do not drop the file to "simplify" the install.
 
 **`bun test` is not `bun run test`.** The first is Bun's own runner, which ignores
 `vitest.config.ts` and turns the suite into hundreds of failures that read like a regression.
