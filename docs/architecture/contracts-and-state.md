@@ -168,6 +168,13 @@ Patching only the migrated keys cannot delete the legacy keys a step removes, an
 fatal: the migrated object is still returned, and the next load retries. The twin overlay has no
 grant for `replace_shell_state`, and it must still boot.
 
+**Rooms take two keys, and both go in one write.** `roomMap` is the open room, for every reader in either
+language; `roomLayouts` lists all of them by id and holds the config of the ones not open. A switch moves
+one out of the list and the other in, so it is one `shellStore.update` returning both keys. A room's own
+entry carries no config while it is open, and `normalizeRoomLayouts` drops one it finds there: `roomMap` is
+the truth. `roomMap.laidOut` is optional and additive, with no schema step: absent reads as a room worked
+on, and Rust passes it through (`room-map.md`, "Several rooms are kept").
+
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it
 between the read and the save. `update(fn)` reads with `get_shell_state`, applies the partial `fn`
@@ -222,7 +229,12 @@ clear. Every build up to schema 6 merges `startupEnabled: false` into each save 
 writes it, so that key in a file at the current version is the sign. `adoptOlderBuildWrites` then runs
 the steps that change nothing in a current state, and drops `credentialStorageBackend` when both keys
 are in the clear so the normal move to the keychain takes the new pair. It skips `10 → 11`, which
-would reset every zone's height, and leaves the strips as this version stored them.
+would reset every zone's height, and leaves the strips as this version stored them. An open room laid
+out from a template is marked `edited`: that build can furnish it and knows nothing of the mark, and
+without it the next template would take the room's place. The template's id stays, since it names the room.
+A visit there touches the open room alone; the rooms in `roomLayouts` ride along unread. A build that has
+schema 12 but not `laidOut` would edit a room without the mark and without a sign of its visit, so the
+field has to be in the first public build with that version.
 
 **The format on disk did not change.** It is `{"shell-state": {...}}`, pretty-printed, exactly
 what `serde_json::to_vec_pretty` of plugin-store's map produced. Any other top-level key is
