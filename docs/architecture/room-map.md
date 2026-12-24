@@ -794,6 +794,38 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   model, tone, height and screen choices are the 3D room's to draw. Their edits on the card carry a
   gesture key, because a chip or swatch group selects on every arrow key and each save re-applies
   the running mode.
+- **A desk's shape, legs and leg colour are three fields of the piece, not models** (`deskShape`, `deskLegs`,
+  `deskLegTone`): as variants, four shapes on five kinds of legs were twenty. `resolveDeskStyle` reads them, a
+  value it does not know as absent, and gives null for a desk that names none, whose model and drawing are the ones
+  every room had. A piece with any of the three is a desk by that alone, screen or not, and a pick stores
+  `variant: "desk"` besides, for a build that does not know the fields: there an L is a straight desk over its whole
+  box. The two colours only tables take, birch and grey, read as the default in such a build.
+- **A corner desk is its run and its wing, for whoever asks** (`room-view/model/deskPlan.ts`). `width` and `height`
+  stay the box round both, so its handles, fields and walls work as any piece's. `coveredRects` says which parts of
+  the box are desk: what stands on it or under it, where the monitor is held, the pick boxes, the contact shadow, a
+  snap, a wall's free stretch and a new piece's place all read it, so the open corner is the floor's and a chair
+  there is picked as itself. `deskOutline` is the top's edge, cut from the same plan: the plan draws it, the 3D top is
+  built on it and the 3D selection follows it. The frame on the plan stays the box, since its handles resize that.
+  `DESK_MIN` is the least each shape is drawn at; a handle and a typed size stop there, or a corner turned into a slab
+  under the pointer. The corner sofa still covers its whole box.
+- **A new shape goes on outward from who sits there** (`model/deskEdit.ts`). A wing starts 35 cm from the screen's
+  middle and clear of the chair, and stops at a wall and at the next piece; the back edge and the other end stay. A
+  desk pushed against that end is taken in, which the option says before it is picked; one that is locked, at another
+  height or shaped is not. While the card is up every shape is worked out from the desk as it was before the first,
+  so Straight gives back its exact size and the desk it took in; later it keeps the run and the whole width. Shape
+  and legs are an undo step for each press, never joined as a run of swatches is. A desk that stops being one drops
+  its wing with the three fields.
+- **A desk's legs give way to the computer under it** (`deskStand`), worked out as the room is read, so it holds
+  whichever came first and while the computer is moved. A chest takes the end without one, then the front of the
+  wing, else it is one drawer hung in the middle; a column moves to the nearest place that clears it.
+- **A desk on the wall hangs only where there is one** (`model/deskWall.ts`): behind its back edge, and along its wing
+  too for a corner, which the card offers it to only there. Away from a wall it is drawn on the steel frame and the card says so in
+  amber; the pick stays stored and shows again at a wall. When its wall is cut away it still hangs there, with its own
+  board for a back: a piece that came and went with the camera could not be picked. A straight desk has nothing on the
+  plan to tell its front by, so its drawers go to the sitter's side of a screen and away from a wall at its front.
+- **A desk raised takes the monitor on it along** (`furnitureEdited`): the mount height is stored from the floor and
+  stayed there until the top reached it. A desk with a picked look keeps its top 3 cm thick at any height; the plain
+  one is stretched with its height, as every piece is, so rooms that stored one are drawn as they were.
 - **The screen's picture and its light are one drawing** (`scene/screen.ts`). `lmPicture` draws in the
   shader, with no texture and no frame loop, what each mode puts on the glass: Off a black glass that
   carries the room's own light in soft bars, Solid four folds of the one hue, an effect its palette in
@@ -824,10 +856,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
   of it fell behind the wood; the glass keeps its size.
 - **What few rooms have is modelled in a chunk of its own** (`scene/accents.ts`). `needsAccents` says
-  whether a room holds any, and only then is it fetched: a first room waits for it, so nothing pops in,
-  and on an edit the room before stays up until it is there. A room without them is built from the same
+  whether a room holds any — a screen's style, curtains, a picture, a computer or a speaker, a desk with a
+  look of its own — and only then is it fetched: a first room waits for it, so nothing pops in, and on an edit the room before stays up until it is there. A room without them is built from the same
   parts as before. If the chunk cannot be read the room is drawn as if it held none, with a line in the
-  log. It imports types alone and is handed its shapes (`accentKit.ts`): a static import back into the 3D
+  log; a corner desk then is its run on the steel frame, not a slab over its open corner. It imports types
+  alone and is handed its shapes (`accentKit.ts`): a static import back into the 3D
   room's chunk fails the size gate, which lets that chunk be fetched by `import()` only.
 - **Furniture is built from soft shapes, not boxes** (`scene/parts.ts`). `block` rounds its edges,
   `cushion` puffs, `strap` runs a band along a path, `turned` spins a profile, `leaf` droops. The
@@ -1016,7 +1049,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   clear of the lights beside it: before a light that leaves no room next to the screen, and beside the
   unit where its top is full. The two are looked for together, as far out and as far from the wall as each
   other, and apart only where no two places match: alone, a light on one side slid that one out. The computer goes under the free end of the screen's desk, the
-  sitter's right first. In a room without a screen they go where any new piece goes. Speakers come as a
+  sitter's right first, and at a wing by its inner edge, where it can be reached. In a room without a screen
+  they go where any new piece goes. Speakers come as a
   pair, so their card is pressed and not dragged.
 - **A picture is a structure that is hung and carried** (`kind: "picture"`, id `picture-<id>`): three
   framed sheets as one, `bottomMeters` up its wall. As a window does, it stores a point and is read onto
