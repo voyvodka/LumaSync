@@ -3,6 +3,7 @@ import { type RefObject, useMemo, useRef } from "react";
 import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type { RoomCorner, RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { extraAt, type NewPiece } from "../model/furnitureKinds";
 import { type DropRect, dropRect, type LibraryCard, type LibraryDrop } from "../model/libraryDrop";
 import { furnitureTile } from "../model/paletteTiles";
 import { outsideOutline } from "../model/roomFootprint";
@@ -23,6 +24,7 @@ export interface LibraryDropArgs {
   roomDropRef: RefObject<RoomDropTarget | null>;
   ghostRef: RefObject<PlanDropGhostHandle | null>;
   onAddFurniture: (type: Extract<LibraryCard, { kind: "furniture" }>["type"], at: { x: number; y: number }) => void;
+  onAddPieces: (pieces: readonly NewPiece[], dropped: boolean) => void;
   onAddTv: (at: { x: number; y: number }) => void;
   onLanded: () => void;
 }
@@ -74,9 +76,9 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const valid = fits(rect);
         const { inRoom, roomDropRef, ghostRef, rootRef, pxPerMeter, zoom, panOffset } = latest.current;
         if (inRoom) {
-          const tile = card.kind === "furniture" ? furnitureTile(card.type) : null;
+          const tile = card.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
           roomDropRef.current?.preview({
-            piece: { id: "library-drop", type: tile?.type ?? "other", x: rect.x, y: rect.y, width: rect.width, height: rect.depth },
+            piece: { ...(card.kind === "furniture" && card.variant ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
             model: tile?.model ?? null,
             valid,
           });
@@ -105,6 +107,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         latest.current.roomDropRef.current?.settle();
         const spot = { x: at.rect.x, y: at.rect.y };
         if (card.kind === "tv") latest.current.onAddTv(spot);
+        else if (card.variant) latest.current.onAddPieces([extraAt(card.variant, at.rect)], true);
         else latest.current.onAddFurniture(card.type, spot);
         latest.current.onLanded();
         return true;

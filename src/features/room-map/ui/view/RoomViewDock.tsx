@@ -2,9 +2,8 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef
 import { useTranslation } from "react-i18next";
 
 import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
-import type { HueChannelPlacement, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { isBacklightStrip } from "../../model/backlight";
 import type { ViewLight } from "../../model/viewLights";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
@@ -24,7 +23,8 @@ export interface RoomViewDockProps {
   /** The light shown as selected, or null for the row. */
   selected: ViewLight | null;
   strips: readonly UsbStripPlacement[];
-  tv: TvAnchorPlacement | null;
+  /** The strip behind the screen, which the screen blinks through. */
+  backlight: UsbStripPlacement | null;
   stripStatus: UsbStripStatus["stripStatus"];
   hueBridgeStatus: UsbStripConnectionStatus;
   identify: HueIdentify;
@@ -52,7 +52,7 @@ export function RoomViewDock({
   hue,
   selected,
   strips,
-  tv,
+  backlight,
   stripStatus,
   hueBridgeStatus,
   identify,
@@ -129,8 +129,8 @@ export function RoomViewDock({
   const strip =
     selected?.kind === "usb"
       ? strips.find((s) => s.stripId === selected.stripId)
-      : selected?.kind === "tv" && tv
-        ? strips.find((s) => isBacklightStrip(s, { tvAnchor: tv, usbStrips: strips }))
+      : selected?.kind === "tv"
+        ? (backlight ?? undefined)
         : undefined;
   const stripNow = strip ? stripStatus(strip) : undefined;
   const stripFailure = selected && blink.failure?.id === selected.id ? blink.failure.outcome : null;

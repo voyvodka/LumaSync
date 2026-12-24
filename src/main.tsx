@@ -16,6 +16,7 @@ import { initI18n } from "./features/i18n/i18n";
 import { shellStore } from "./features/persistence/shellStore";
 import { followMotionPreference } from "./features/shell/motionPreference";
 import { GlobalErrorBoundaryWithI18n } from "./features/shell/GlobalErrorBoundary";
+import { showAtLaunch } from "./features/shell/launchShow";
 import { TwinErrorBoundary } from "./features/preview/ui/TwinErrorBoundary";
 import {
   LED_CONTROL_POPUP_LABEL_PREFIX,
@@ -162,6 +163,13 @@ const windowRoot = loadWindowRoot(windowKind).catch((err: unknown) => {
   return failedRoot(err);
 });
 
+/** A crash before the shell's boot showed the main window would leave its error screen hidden with it. */
+function showCrashedMainWindow() {
+  showAtLaunch().catch((err: unknown) => {
+    console.error("[LumaSync] showing the window for its error screen failed:", err);
+  });
+}
+
 /**
  * Each window carries an error boundary suited to it — opaque card for chrome
  * windows, invisible fallback for the transparent twin (see file header).
@@ -175,7 +183,7 @@ function renderRoot(Root: ComponentType) {
         <Root />
       </TwinErrorBoundary>
     ) : (
-      <GlobalErrorBoundaryWithI18n>
+      <GlobalErrorBoundaryWithI18n onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}>
         <Root />
       </GlobalErrorBoundaryWithI18n>
     );

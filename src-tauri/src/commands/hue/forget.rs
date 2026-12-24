@@ -113,10 +113,16 @@ pub(crate) async fn forget_hue_bridge_with<R: Runtime>(
     }
     health::note_settings_saved(app, HUE_BRIDGE_STATE_KEYS.iter().copied());
 
-    if let PairForget::Failed(reason) = forget_pair_for_bridge(store, bridge_id) {
-        notes.push(format!(
+    match forget_pair_for_bridge(store, bridge_id) {
+        PairForget::Failed(reason) => notes.push(format!(
             "the key could not be deleted from the keychain: {reason}"
-        ));
+        )),
+        // A full id says the pair is another bridge's; a partial one says nothing.
+        PairForget::OtherBridge if normalize_bridge_id(bridge_id).is_none() => notes.push(
+            "the key stayed in the keychain: the saved bridge id does not say whose it is"
+                .to_string(),
+        ),
+        PairForget::OtherBridge | PairForget::Deleted => {}
     }
 
     if notes.is_empty() {
@@ -313,6 +319,25 @@ mod tests {
         assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
         assert!(rig.saved("lastHueBridge").is_some());
         assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+        assert_eq!(
+            store.get(KEY_HUE_APP_KEY).unwrap().as_deref(),
+            Some("kc-user")
+        );
+    }
+
+    /// A bridge found by a name that carries only the end of its id: whose the
+    /// key is cannot be told, so it stays, and the answer says so.
+    #[test]
+    fn a_key_kept_because_the_saved_id_is_no_bridge_id_makes_the_forget_partial() {
+        let rig = rig(&["usb", "hue"]);
+        let store = paired_store();
+        store.set(KEY_HUE_BRIDGE_ID, "001788fffe7e57b1").unwrap();
+
+        let status = forget(&rig, BRIDGE, &store);
+
+        assert_eq!(status.code, "HUE_FORGET_PARTIAL");
+        assert!(status.details.unwrap_or_default().contains("keychain"));
+        assert_eq!(rig.saved("lastHueBridge"), None);
         assert_eq!(
             store.get(KEY_HUE_APP_KEY).unwrap().as_deref(),
             Some("kc-user")

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect } from "react";
 
 import { followPreference, getPreference, setPreference } from "@/features/persistence/preferences";
 import { resolveKeybindPlatform, UI_ZOOM_STEPS, type UiZoom } from "@/shared/contracts/shell";
+import { isModalOpen } from "@/shared/lib/modalOpen";
 import { zoomActionFor, type ZoomAction } from "./zoomKeybinds";
 
 export function stepUiZoom(current: UiZoom, action: ZoomAction): UiZoom {
@@ -39,7 +40,7 @@ export function useUiZoom({
     const platform = resolveKeybindPlatform();
     const onKeyDown = (event: KeyboardEvent) => {
       // The room map claims ⌘0 for "fit to view" while it has focus.
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isModalOpen()) return;
       const action = zoomActionFor(event, platform);
       if (!action) return;
       event.preventDefault();

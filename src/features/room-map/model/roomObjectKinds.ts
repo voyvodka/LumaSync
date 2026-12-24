@@ -1,14 +1,17 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
 
-import { moveTvWithBacklight } from "./backlight";
+import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
-import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
+import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
-import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
+import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
+import { editStructure } from "./storedStructures";
+import { findWallItem, movePicture, updateWallItem } from "./wallItems";
+import { freeWallSpot } from "./wallSpace";
 
 type Patch = Partial<RoomMapConfig>;
 
@@ -40,21 +43,12 @@ export interface RoomObjectAdapter<K extends RoomObjectKind> {
     | ((config: RoomMapConfig, ref: RoomObjectRef<K>, offset: number) => { patch: Patch; objectId: string } | null)
     | null;
   moveTo: (config: RoomMapConfig, ref: RoomObjectRef<K>, x: number, y: number, ctx: RoomObjectContext) => Patch | null;
-  /** Reads the newest config: a held arrow applies many of these in a row. */
-  nudge: ((config: RoomMapConfig, ref: RoomObjectRef<K>, direction: NudgeDirection, ctx: RoomObjectContext) => Patch) | null;
+  /** Reads the newest config: a held arrow applies many of these in a row. `base` is the map the key was pressed on. */
+  nudge: ((config: RoomMapConfig, ref: RoomObjectRef<K>, direction: NudgeDirection, ctx: RoomObjectContext, base?: RoomMapConfig) => Patch) | null;
   rotateBy: ((config: RoomMapConfig, ref: RoomObjectRef<K>, degrees: number) => Patch) | null;
   /** A new name, from the inspector's name field. */
   rename: ((config: RoomMapConfig, ref: RoomObjectRef<K>, label: string, ctx: RoomObjectContext) => Patch) | null;
   inspect: (config: RoomMapConfig, ref: RoomObjectRef<K>) => InspectorTarget | null;
-}
-
-/** The TV at (`x`, `y`) inside the walls, its backlight carried as a drag carries it. */
-function tvMovedTo(config: RoomMapConfig, x: number, y: number): Patch {
-  const tv = config.tvAnchor!;
-  const room = roomBoxOf(config);
-  const tvAnchor = keepPlacedInside({ ...tv, x, y }, room);
-  const usbStrips = moveTvWithBacklight(config.usbStrips, tv, tvAnchor, (s) => keepStripInside(s, room));
-  return usbStrips ? { tvAnchor, usbStrips } : { tvAnchor };
 }
 
 /** Closer than this, one piece hides the other; a stored centimetre and a clamped millimetre differ. */
@@ -93,10 +87,11 @@ export const ROOM_OBJECT_KINDS = {
       config.tvAnchor ? { tvAnchor: { ...config.tvAnchor, locked: !config.tvAnchor.locked } } : null,
     remove: () => ({ tvAnchor: undefined }),
     duplicate: null,
-    moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvMovedTo(config, x, y) : null),
-    nudge: (cfg, _ref, direction) => {
+    moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvEdited(config, { x, y }) : null),
+    // The strips as the key found them: stepped out and back, the screen puts its backlight back too.
+    nudge: (cfg, _ref, direction, _ctx?: RoomObjectContext, base = cfg) => {
       const { dx, dy } = worldStep(direction);
-      return cfg.tvAnchor ? tvMovedTo(cfg, cfg.tvAnchor.x + dx, cfg.tvAnchor.y + dy) : {};
+      return cfg.tvAnchor ? tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
     },
     rotateBy: null,
     rename: null,
@@ -160,10 +155,13 @@ export const ROOM_OBJECT_KINDS = {
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
       const { portName: _port, ...drawn } = src;
       const stripId = crypto.randomUUID();
+      const light = backlightOf(config)?.strip;
       const dup = besideOriginal(
         (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
         offset,
+        // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>
+          backlightOf({ ...config, usbStrips: [...config.usbStrips, copy] })?.strip !== light ||
           config.usbStrips.some(
             (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
           ),
@@ -212,10 +210,13 @@ export const ROOM_OBJECT_KINDS = {
       ),
     }),
     // Hue ignores Shift: its space is [-1, 1], where a metre-sized step would leave the room.
-    nudge: (cfg, ref, { x, y }, { hueAreaId }) => ({
-      hueChannels: updateScopedHueChannel(cfg.hueChannels, hueAreaId, ref.channelIndex, (ch) =>
-        nudgeHueChannel(ch, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP),
-      ),
+    // Seated from the height the key found it at: held across a desk, a light hung lower came down to the floor.
+    nudge: (cfg, ref, { x, y }, { hueAreaId }, base = cfg) => ({
+      hueChannels: updateScopedHueChannel(base.hueChannels, hueAreaId, ref.channelIndex, (was) => {
+        const now = findScopedHueChannel(cfg.hueChannels, hueAreaId, ref.channelIndex) ?? was;
+        const at = resolveHueChannelWorld(nudgeHueChannel(now, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP), cfg.zones);
+        return seatMovedLight(was, moveHueChannelToWorld(was, cfg.zones, at.x, at.y), cfg);
+      }),
     }),
     rotateBy: null,
     rename: (config, ref, label, { hueAreaId }) => ({
@@ -247,6 +248,57 @@ export const ROOM_OBJECT_KINDS = {
     inspect: (config, ref) => {
       const light = findDecorLight(config, ref.structureId);
       return light ? { kind: "decor", light } : null;
+    },
+  },
+  // Picked for its curtains alone: a room's windows come with its template, and nothing moves one.
+  window: {
+    exists: (config, ref) => findWallItem(config, ref.structureId, "window") !== null,
+    isLocked: () => false,
+    toggleLock: () => null,
+    remove: null,
+    duplicate: null,
+    moveTo: () => null,
+    nudge: null,
+    rotateBy: null,
+    rename: null,
+    inspect: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "window");
+      return item ? { kind: "window", item } : null;
+    },
+  },
+  picture: {
+    exists: (config, ref) => findWallItem(config, ref.structureId, "picture") !== null,
+    isLocked: (config, ref) => !!findWallItem(config, ref.structureId, "picture")?.locked,
+    toggleLock: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item && updateWallItem(config, item, { locked: !item.locked });
+    },
+    remove: (config, ref) => editStructure(config, ref.structureId, "picture", () => null) ?? {},
+    // On the free stretch of wall nearest it; a step down and right of it is off its wall.
+    duplicate: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      if (!item) return null;
+      const id = crypto.randomUUID();
+      const spot = freeWallSpot(config, item, item) ?? { x: item.x, y: item.y };
+      return { patch: { structures: [...(config.structures ?? []), { ...item, ...spot, id }] }, objectId: pictureObjectId(id) };
+    },
+    moveTo: (config, ref, x, y) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item && movePicture(config, item, x, y);
+    },
+    nudge: (cfg, ref, direction) => {
+      const item = findWallItem(cfg, ref.structureId, "picture");
+      const { dx, dy } = worldStep(direction);
+      return (item && movePicture(cfg, item, item.x + dx, item.y + dy)) ?? {};
+    },
+    rotateBy: null,
+    rename: (config, ref, label) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return (item && updateWallItem(config, item, { label })) ?? {};
+    },
+    inspect: (config, ref) => {
+      const item = findWallItem(config, ref.structureId, "picture");
+      return item ? { kind: "picture", item } : null;
     },
   },
   image: {

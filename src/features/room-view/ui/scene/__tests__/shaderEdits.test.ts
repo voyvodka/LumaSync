@@ -1,6 +1,7 @@
 import { type Material, Mesh, type Object3D, ShaderChunk, ShaderLib, Texture, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { classifyFurniture } from "../../../model/furnitureModel";
@@ -14,18 +15,17 @@ const SOURCE = { MeshStandardMaterial: ShaderLib.standard, MeshLambertMaterial: 
 /** Compiles `material` against three's own shaders and says which of its edits found nothing to edit. */
 function missed(material: Material): { edits: number; lost: string[] } {
   const { vertexShader, fragmentShader } = SOURCE[material.type as keyof typeof SOURCE];
-  const lost: string[] = [];
   const spy = vi.spyOn(String.prototype, "replace");
+  let edits: { text: string; anchor: string }[];
   try {
     material.onBeforeCompile({ uniforms: {}, vertexShader, fragmentShader } as never, null as never);
-    spy.mock.contexts.forEach((text, i) => {
-      const [anchor] = spy.mock.calls[i]!;
-      if (!String(text).includes(String(anchor))) lost.push(String(anchor));
-    });
-    return { edits: spy.mock.calls.length, lost };
+    edits = spy.mock.contexts.map((text, i) => ({ text: String(text), anchor: String(spy.mock.calls[i]![0]) }));
   } finally {
     spy.mockRestore();
   }
+  // The build ships three's shaders lean and leaves only a directive as it is written (`leanShaders`).
+  const lost = edits.filter(({ text, anchor }) => !text.includes(anchor) || !anchor.startsWith("#include <")).map(({ anchor }) => anchor);
+  return { edits: edits.length, lost };
 }
 
 const materialsIn = (object: Object3D) => {
@@ -64,11 +64,14 @@ describe("the room's shader edits", () => {
       tvAnchor: { x: 1, y: 0.05, width: 1.4, height: 0.05 },
       usbStrips: [{ stripId: "s", startX: 1, startY: 0.05, endX: 2.4, endY: 0.05, ledCount: 60 }],
     };
-    const screen = buildScreen(config, classifyFurniture(config))!;
+    const layout: LedCalibrationConfig = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
+    const screen = buildScreen(config, classifyFurniture(config), undefined, () => layout)!;
+    const leds = [screen.rim!.group, screen.rim!.through].flatMap(materialsIn).filter((material) => material.customProgramCacheKey().startsWith("lm-led"));
+    expect(leds).toHaveLength(2);
     const beams = buildBeams([{ at: { x: 0, y: 1, z: 0 }, radii: [0.05, 0.05, 0.05], color: 0xffffff, beam: { aim: new Vector3(0, 0, -1), spread: 0.4 } }], { w: 4, d: 4, h: 2.5 })!;
     const cones = materialsIn(beams.group);
     expect(cones.length).toBeGreaterThan(0);
-    for (const material of [screen.panel.material, ...materialsIn(screen.spill({ width: 4, top: 2 })), ...cones]) {
+    for (const material of [screen.panel.material, ...materialsIn(screen.spill({ width: 4, top: 2 })), ...leds, ...cones]) {
       const { edits, lost } = missed(material);
       expect(lost).toEqual([]);
       expect(edits).toBeGreaterThan(2);

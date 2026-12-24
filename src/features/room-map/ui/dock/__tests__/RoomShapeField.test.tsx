@@ -38,6 +38,28 @@ describe("RoomShapeField", () => {
     expect(screen.getByTestId("room-shape-offset")).toBeTruthy();
   });
 
+  // A wider notch pushes along its wall; dragged back, it came back narrow and still pushed.
+  it("steps a drag across a size from the shape it began on, and marks it held", () => {
+    const onChange = vi.fn<(shape: FootprintShape, held?: boolean) => void>();
+    const shape: FootprintShape = { kind: "U", side: "top", width: 1, depth: 1, offset: 3.5 };
+    const field = (now: FootprintShape) => <RoomShapeField shape={now} dimensions={dims} onChange={onChange} />;
+    const { rerender } = render(field(shape));
+    const box = () => screen.getByTestId("room-shape-width").closest("label")!;
+    fireEvent.pointerDown(box(), { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(box(), { clientX: 140, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 2 }, true);
+    rerender(field({ ...shape, width: 2, offset: 2.5 }));
+    fireEvent.pointerMove(box(), { clientX: 104, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 1.1 }, true);
+    fireEvent.pointerUp(box(), { clientX: 104, pointerId: 1 });
+
+    rerender(field({ ...shape, width: 1.1, offset: 2 }));
+    const depth = screen.getByTestId("room-shape-depth");
+    fireEvent.change(depth, { target: { value: "2" } });
+    fireEvent.keyDown(depth, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 1.1, offset: 2, depth: 2 }, false);
+  });
+
   it("says a shape it cannot name is custom, with no kind chosen", () => {
     render(<RoomShapeField shape={{ kind: "custom" }} dimensions={dims} onChange={() => {}} />);
     expect(screen.getByText("roomMap:shape.custom")).toBeTruthy();

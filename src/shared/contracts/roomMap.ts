@@ -163,11 +163,12 @@ export function replaceHueChannel(
   channels: readonly HueChannelPlacement[],
   updated: HueChannelPlacement,
 ): HueChannelPlacement[] {
-  return channels.map((channel) =>
-    channel.channelIndex === updated.channelIndex && areaKey(channel) === areaKey(updated)
-      ? updated
-      : channel,
-  );
+  return channels.map((channel) => (isSameHueChannel(channel, updated) ? updated : channel));
+}
+
+/** The one light, across areas: an index names another in each. */
+export function isSameHueChannel(a: HueChannelPlacement, b: HueChannelPlacement): boolean {
+  return a.channelIndex === b.channelIndex && areaKey(a) === areaKey(b);
 }
 
 /** `null` and `undefined` both mean unscoped — Rust echoes `None` as `null`. */
@@ -238,7 +239,8 @@ export interface UsbStripPlacement {
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
   mountHeightMeters?: number | null;
   /** The tape's LEDs per metre; set, the strip's drawn length follows `ledCount` (`fitStripLength`).
-   *  Drawing-only, read through `resolveStripDensity`. */
+   *  Drawing-only, read through `resolveStripDensity`. `null` is none set, by the user's word: the
+   *  strip was put where it lies (`placedByHand`). */
   ledsPerMeter?: number | null;
   /** Where the strip turns between its start and end, in room metres, at most `MAX_STRIP_CORNERS`:
    *  bent round a corner or a desk edge, or folded into a small space. Drawing-only, read through
@@ -406,6 +408,8 @@ export const FURNITURE_VARIANTS = {
   COUNTER: "counter",
   ISLAND: "island",
   FRIDGE: "fridge",
+  COMPUTER: "computer",
+  SPEAKER: "speaker",
 } as const;
 
 export type FurnitureVariant = (typeof FURNITURE_VARIANTS)[keyof typeof FURNITURE_VARIANTS];
@@ -452,7 +456,8 @@ export const FURNITURE_CATALOGUE = {
   plant: { variants: [V.TOPIARY, V.LEAFY, V.PALM], tones: [FURNITURE_TONES.CREAM, FURNITURE_TONES.BRICK, FURNITURE_TONES.CHARCOAL, FURNITURE_TONES.WHITE] },
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
-  other: { variants: [], tones: WOOD_TONES },
+  // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
+  other: { variants: [V.COMPUTER, V.SPEAKER], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 export interface FurniturePlacement {
@@ -474,7 +479,8 @@ export interface FurniturePlacement {
   variant?: FurnitureVariant;
   /** Absent ⇒ the model's own colour. Kept as stored when the type does not take it, as above. */
   tone?: FurnitureTone;
-  /** Top of the piece above the floor, in metres. Absent ⇒ the model's own height. */
+  /** The piece's own height in metres, from what it stands on: the floor, or for a computer and a
+   *  speaker the top under them. Absent ⇒ the model's own. */
   topMeters?: number;
 }
 
@@ -533,6 +539,9 @@ export interface TvAnchorPlacement {
   screenKind?: ScreenKind;
   /** Absent ⇒ 16:9. Frontend-only like `screenKind`: the screen's height is drawn, never sampled. */
   screenAspect?: ScreenAspect;
+  /** What holds the screen, or frames it. Absent, or one its kind does not take (kept as stored) ⇒ the
+   * kind's first. Frontend-only like `screenKind`; read through `resolveScreenStyle`. */
+  screenStyle?: ScreenStyle;
   /** Absent ⇒ strips near the screen; null ⇒ none; a string ⇒ that strip. Frontend-only like
    * `screenKind`; absent must keep meaning proximity, or stored files need a migration. */
   backlightStripId?: string | null;
@@ -557,6 +566,32 @@ export function resolveBacklightBinding(stored: unknown): string | null | undefi
 /** The stored screen kind when it is a known one, else none (Auto). */
 export function resolveScreenKind(stored: unknown): ScreenKind | undefined {
   return typeof stored === "string" && SCREEN_KIND_VALUES.has(stored) ? (stored as ScreenKind) : undefined;
+}
+
+/** How a screen is held: a TV's feet, metal plate or wooden frame, a monitor's column, round foot or
+ *  arm. One stored value serves both kinds, so a monitor carried off its desk reads as a TV on its feet
+ *  and has its arm again when it is put back. */
+export const SCREEN_STYLES = {
+  FEET: "feet",
+  PLATE: "plate",
+  FRAME: "frame",
+  COLUMN: "column",
+  DISC: "disc",
+  ARM: "arm",
+} as const;
+
+export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
+
+/** The styles each kind takes, its own first. */
+export const SCREEN_STYLES_OF = {
+  tv: [SCREEN_STYLES.FEET, SCREEN_STYLES.PLATE, SCREEN_STYLES.FRAME],
+  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM],
+} as const satisfies Record<ScreenKind, readonly ScreenStyle[]>;
+
+/** The stored style when the screen's kind takes it, else the kind's first. */
+export function resolveScreenStyle(stored: unknown, kind: ScreenKind): ScreenStyle {
+  const styles: readonly ScreenStyle[] = SCREEN_STYLES_OF[kind];
+  return styles.find((style) => style === stored) ?? styles[0]!;
 }
 
 export const SCREEN_ASPECTS = {
@@ -742,10 +777,10 @@ export interface RoomGeometry {
  *
  * Coordinate system: same Hue native space as `HueChannelPlacement` —
  * `centerX/Y/Z` in `[-1, 1]`, each scale in `[0.05, 1]` and `|center| + scale
- * <= 1` on every axis (Rust refuses anything else). The room map keeps a zone a
- * cube in metres: each axis's scale is one edge over that axis's side of the
- * room, so the scales differ and the ceiling caps the edge. Rust does not know
- * the room and checks only the band and the bounds. The bridge
+ * <= 1` on every axis. Only the room map's edits are held to that
+ * (`hueZoneRules.ts`): Rust resolves whatever is stored. The room map keeps a
+ * zone a cube in metres: each axis's scale is one edge over that axis's side of
+ * the room, so the scales differ and the ceiling caps the edge. The bridge
  * stores no zone; only the resolved channel positions reach it. The bridge
  * per-area channel cap (10) applies to `channelIndices`.
  *
@@ -1017,6 +1052,7 @@ export const STRUCTURE_KINDS = {
   DOOR: "door",
   NICHE: "niche",
   LIGHT: "light",
+  PICTURE: "picture",
 } as const;
 
 export interface StructureBase {
@@ -1056,10 +1092,24 @@ interface WallItemBase extends StructureBase {
   width: number;
 }
 
+export const CURTAIN_STYLES = {
+  /** Gathered at both sides of the glass. */
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;
+export type CurtainStyle = (typeof CURTAIN_STYLES)[keyof typeof CURTAIN_STYLES];
+
+/** What curtains come in. */
+export const CURTAIN_TONES: readonly FurnitureTone[] = FABRIC_TONES;
+
 export interface WindowStructure extends WallItemBase {
   kind: typeof STRUCTURE_KINDS.WINDOW;
   sillMeters: number;
   heightMeters: number;
+  /** Absent, or a style this build does not know (kept as stored) ⇒ none. */
+  curtains?: CurtainStyle;
+  /** Absent, or a tone curtains do not come in ⇒ cream. */
+  curtainTone?: FurnitureTone;
 }
 
 export interface DoorStructure extends WallItemBase {
@@ -1076,6 +1126,20 @@ export interface NicheStructure extends WallItemBase {
   heightMeters: number;
   /** Into the wall, behind its face. */
   depth: number;
+}
+
+/** What a picture's frames come in. */
+export const PICTURE_TONES: readonly FurnitureTone[] = WOOD_TONES;
+
+/** Three framed pictures hung as one, `width` × `heightMeters` over all. A build that does not know the
+ *  kind draws nothing and keeps it stored. */
+export interface PictureStructure extends WallItemBase {
+  kind: typeof STRUCTURE_KINDS.PICTURE;
+  /** Their lowest edge over the floor. */
+  bottomMeters: number;
+  heightMeters: number;
+  /** Absent, or a tone frames do not come in ⇒ walnut. */
+  tone?: FurnitureTone;
 }
 
 /** The ceiling's own fixtures a decor light can be: its own set, so a fixture added for Hue lights
@@ -1102,8 +1166,8 @@ export interface LightStructure extends StructureBase {
 
 export const DECOR_LIGHT_KELVIN = 2700;
 
-export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure;
-export type WallStructure = WindowStructure | DoorStructure | NicheStructure;
+export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;
+export type WallStructure = WindowStructure | DoorStructure | NicheStructure | PictureStructure;
 
 // ---------------------------------------------------------------------------
 // Defaults

@@ -25,7 +25,9 @@ import { migrateShellState } from "@/features/persistence/migrations";
 import {
   __resetPreferencesForTests,
   followPreference,
+  getPreference,
   hydratePreferences,
+  previewPreference,
   setPreference,
   usePreference,
 } from "../preferences";
@@ -246,5 +248,102 @@ describe("preferences: updateChannel", () => {
 
     expect(result.current).toBe(before);
     consoleError.mockRestore();
+  });
+});
+
+describe("preferences: a failed save goes back to what is stored, not to what was on show", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    savedListeners.clear();
+    __resetPreferencesForTests();
+    saveMock.mockResolvedValue(undefined);
+  });
+
+  const refuse = () => {
+    saveMock.mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  };
+
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore();
+    __resetPreferencesForTests();
+  });
+
+  it("when two quick changes both fail", async () => {
+    hydratePreferences({ uiZoom: 100 });
+    refuse();
+
+    await Promise.all([setPreference("uiZoom", 110), setPreference("uiZoom", 125)]);
+
+    expect(getPreference("uiZoom")).toBe(100);
+  });
+
+  it("when a previewed value fails to save", async () => {
+    hydratePreferences({ uiZoom: 100 });
+    refuse();
+    previewPreference("uiZoom", 125);
+
+    await setPreference("uiZoom", 125);
+
+    expect(getPreference("uiZoom")).toBe(100);
+  });
+
+  it("when a save landed in between", async () => {
+    hydratePreferences({ uiZoom: 100 });
+    await setPreference("uiZoom", 110);
+    refuse();
+
+    await setPreference("uiZoom", 125);
+
+    expect(getPreference("uiZoom")).toBe(110);
+  });
+
+  it("when another window wrote it while the change was on show", async () => {
+    hydratePreferences({ uiZoom: 100 });
+    refuse();
+
+    const change = setPreference("uiZoom", 125);
+    for (const listener of savedListeners) listener({ uiZoom: 90 });
+    await change;
+
+    expect(getPreference("uiZoom")).toBe(90);
+  });
+
+  it("when the stored value arrives after the save failed", async () => {
+    let resolveLoad: (state: Partial<ShellState>) => void = () => {};
+    loadMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLoad = resolve;
+      }),
+    );
+    hydratePreferences();
+    refuse();
+
+    await setPreference("uiZoom", 125);
+    resolveLoad({ uiZoom: 90 });
+
+    await vi.waitFor(() => expect(getPreference("uiZoom")).toBe(90));
+  });
+
+  it("and leaves a newer choice alone while its own save is out", async () => {
+    hydratePreferences({ uiZoom: 100 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let landSecond: () => void = () => {};
+    saveMock
+      .mockRejectedValueOnce(new Error("SHELL_STATE_WRITE_FAILED"))
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          landSecond = resolve;
+        }),
+      );
+
+    const first = setPreference("uiZoom", 110);
+    const second = setPreference("uiZoom", 125);
+    await first;
+    expect(getPreference("uiZoom")).toBe(125);
+
+    landSecond();
+    await second;
+    expect(getPreference("uiZoom")).toBe(125);
   });
 });

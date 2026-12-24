@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_DIMENSIONS } from "@/shared/contracts/roomMap";
 
+import { buildFootprint, moveFootprintWall } from "../roomFootprint";
 import { resizeRoomFromSide } from "../roomResize";
 import { anchorWallItem, moveStructures } from "../roomStructures";
 
@@ -67,5 +68,33 @@ describe("moveStructures", () => {
     const wider = { dimensions: { ...room.dimensions, widthMeters: 7, depthMeters: 6 } };
     const [moved] = moveStructures([window], { x: 1, y: 1 }, room, wider) as [typeof window];
     expect([moved.x, moved.y]).toEqual([7, 3]);
+  });
+
+  const picture = (x: number, y: number) => ({ id: "p", kind: "picture", x, y, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 });
+  const big = { widthMeters: 6, depthMeters: 5, heightMeters: 2.5 };
+
+  // Its own wall moved on without it, and the back wall was then the nearest.
+  it("keeps a picture on an inner wall that is dragged away", () => {
+    const from = { dimensions: big, footprint: buildFootprint({ kind: "L", corner: "bottomRight", width: 2.4, depth: 2 }, big)! };
+    const hung = picture(3.6, 4.6);
+    const { edge } = anchorWallItem(hung, from)!;
+    const to = { dimensions: big, footprint: moveFootprintWall(from.footprint, big, edge, 0.5)! };
+    const [moved] = moveStructures([hung], { x: 0, y: 0 }, from, to) as [typeof hung];
+    expect(moved).toEqual({ ...hung, x: 4.1 });
+    expect(anchorWallItem(moved, to)).toMatchObject({ edge, alongX: false, at: 4.1, centre: 4.6 });
+  });
+
+  // Left past the end of its wall, it was as near the wall pulled in, which comes first in the outline.
+  it("keeps a picture on the back wall when a side wall is pulled in past it", () => {
+    const from = { dimensions: { ...big, widthMeters: 4 } };
+    const next = resizeRoomFromSide(from.dimensions, undefined, "right", -1)!;
+    const [moved] = moveStructures([picture(3.5, 5)], next.shift, from, next) as [ReturnType<typeof picture>];
+    expect(anchorWallItem(moved, next)).toMatchObject({ alongX: true, at: 5, centre: 2.6 });
+  });
+
+  // An L turned to another corner has as many walls, but not the same ones.
+  it("leaves a wall item where it is when the outline's walls are no longer the same ones", () => {
+    const L = (corner: "topLeft" | "bottomRight") => ({ dimensions: big, footprint: buildFootprint({ kind: "L", corner, width: 2, depth: 2 }, big)! });
+    expect(moveStructures([picture(0, 4)], { x: 0, y: 0 }, L("bottomRight"), L("topLeft"))).toEqual([picture(0, 4)]);
   });
 });

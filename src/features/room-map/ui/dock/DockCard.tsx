@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import type {
@@ -11,40 +11,67 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
+import type { WallItem, WallItemPatch } from "../../model/wallItems";
 import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
-import { DecorLightCard } from "../objects/DecorLightCard";
 import { FurnitureCard } from "../objects/FurnitureCard";
-import { HueChannelCard } from "../objects/HueChannelCard";
-import { HueZoneCard } from "../objects/HueZoneCard";
-import { ImageLayerCard } from "../objects/ImageLayerCard";
 import { TvCard } from "../objects/TvCard";
 import { UsbStripCard } from "../objects/UsbStripCard";
 import type { Blink, BlinkTarget } from "../view/hueBlink";
 import type { CardRender } from "./card";
 import { type GroupSelection, GroupCard } from "./GroupCard";
 
+/** `lazy`, but a module already read renders at once: `lazy` alone drops a frame to its fallback even then. */
+function fetchedCard<M, P>(load: () => Promise<M>, pick: (module: M) => ComponentType<P>) {
+  let read: M | null = null;
+  const fetch = () => load().then((module) => (read = module));
+  const card = lazy(() => {
+    const at = read;
+    // A thenable that answers in the same call, which is what tells `lazy` it need not suspend.
+    if (at) return { then: (done: (module: { default: ComponentType<P> }) => void) => done({ default: pick(at) }) } as unknown as Promise<{ default: ComponentType<P> }>;
+    return fetch().then((module) => ({ default: pick(module) }));
+  });
+  return { card, fetch };
+}
+
+// The room map's chunk has no room for the cards few rooms open.
+const hueCards = () => import("../objects/HueCards");
+const { card: HueChannelCard, fetch: fetchChannelCard } = fetchedCard(hueCards, (m) => m.HueChannelCard);
+const { card: HueZoneCard, fetch: fetchZoneCard } = fetchedCard(hueCards, (m) => m.HueZoneCard);
+/** For a room that has Hue lights, ahead of the first pick of one. */
+export const fetchHueCards = () => Promise.all([fetchChannelCard(), fetchZoneCard()]);
+
+const houseCards = () => import("../objects/HouseCards");
+const { card: DecorLightCard, fetch: fetchLampCard } = fetchedCard(houseCards, (m) => m.DecorLightCard);
+const { card: WallItemCard, fetch: fetchWallCard } = fetchedCard(houseCards, (m) => m.WallItemCard);
+/** The same for one with windows, pictures or lamps of its own. */
+export const fetchHouseCards = () => Promise.all([fetchLampCard(), fetchWallCard()]);
+
+const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) => ({ default: m.ImageLayerCard })));
+
 /** Everything a card can do to the map, by object id where the kind has one. */
 export interface CardActions {
   onUpdateTvAnchor: (patch: Partial<TvAnchorPlacement>, held?: boolean) => void;
-  onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>) => void;
+  onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;
-  onUpdateImageLayer: (id: string, patch: Partial<ImageLayer>) => void;
+  onUpdateImageLayer: (id: string, patch: Partial<ImageLayer>, held?: boolean) => void;
   /** A typed position, in the kind's own units: a strip by its start point, a Hue channel in the cube. */
-  onMoveObject: (objectId: string, x: number, y: number) => void;
+  onMoveObject: (objectId: string, x: number, y: number, held?: boolean) => void;
   onHueChannelHeightChange: (channelIndex: number, worldZ: number, held?: boolean) => void;
-  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number) => void;
+  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;
+  onUpdateWallItem: (item: WallItem, patch: WallItemPatch, held?: boolean) => void;
   onDriveDecorWithHue: (structureId: string, channelIndex: number) => void;
   onRename: (objectId: string, label: string) => void;
   onToggleLock: (objectId: string) => void;
   onDuplicate: (objectId: string) => void;
   onDelete: (objectId: string) => void;
   onRotate: () => void;
-  onUpdateHueZone: (zoneId: string, patch: Partial<HueZone>) => void;
+  onUpdateHueZone: (zoneId: string, patch: Partial<HueZone>, held?: boolean) => void;
   /** Shows a zone dragged in the card's fields without saving it; false when no room view can. */
   onPreviewHueZone: (zoneId: string, zone: HueZone | null) => boolean;
   /** The same for a light: `channel` as its dragged fields would leave it. */
@@ -55,6 +82,8 @@ export interface CardActions {
   onDeleteHueZone: (zoneId: string) => void;
   onAssignChannelToZone: (channelIndex: number, zoneId: string | null) => void;
   onManageUsb?: () => void;
+  /** Opens LED Setup on a saved strip, by its own id. */
+  onOpenLedSetup?: (stripId: string) => void;
 }
 
 /** What the cards read the room from. */
@@ -72,6 +101,8 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
   hueBridgeStatus: UsbStripConnectionStatus;
+  /** The saved strips: a placement draws the one on its port. */
+  savedStrips: readonly LedStrip[];
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
@@ -98,6 +129,9 @@ export function cardKey(target: CardTarget): string {
       return `image:${target.layer.id}`;
     case "decor":
       return `decor:${target.light.id}`;
+    case "window":
+    case "picture":
+      return `${target.kind}:${target.item.id}`;
   }
 }
 
@@ -106,6 +140,8 @@ export function cardLocked(target: CardTarget): boolean {
     case "tv":
       return target.tv.locked ?? false;
     case "furniture":
+    case "window":
+    case "picture":
       return target.item.locked ?? false;
     case "usb":
       return target.strip.locked ?? false;
@@ -126,7 +162,11 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
   const key = cardKey(target);
   switch (target.kind) {
     case "hueZone":
-      return <HueZoneCard key={key} zone={target.zone} source={source}>{children}</HueZoneCard>;
+      return (
+        <Suspense fallback={null}>
+          <HueZoneCard key={key} zone={target.zone} source={source}>{children}</HueZoneCard>
+        </Suspense>
+      );
     case "tv":
       return <TvCard key={key} tv={target.tv} source={source}>{children}</TvCard>;
     case "furniture":
@@ -134,10 +174,29 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
     case "usb":
       return <UsbStripCard key={key} strip={target.strip} source={source}>{children}</UsbStripCard>;
     case "hueChannel":
-      return <HueChannelCard key={key} channel={target.channel} source={source}>{children}</HueChannelCard>;
+      return (
+        <Suspense fallback={null}>
+          <HueChannelCard key={key} channel={target.channel} source={source}>{children}</HueChannelCard>
+        </Suspense>
+      );
     case "decor":
-      return <DecorLightCard key={key} light={target.light} source={source}>{children}</DecorLightCard>;
+      return (
+        <Suspense fallback={null}>
+          <DecorLightCard key={key} light={target.light} source={source}>{children}</DecorLightCard>
+        </Suspense>
+      );
+    case "window":
+    case "picture":
+      return (
+        <Suspense fallback={null}>
+          <WallItemCard key={key} item={target.item} source={source}>{children}</WallItemCard>
+        </Suspense>
+      );
     case "image":
-      return <ImageLayerCard key={key} layer={target.layer} source={source}>{children}</ImageLayerCard>;
+      return (
+        <Suspense fallback={null}>
+          <ImageLayerCard key={key} layer={target.layer} source={source}>{children}</ImageLayerCard>
+        </Suspense>
+      );
   }
 }

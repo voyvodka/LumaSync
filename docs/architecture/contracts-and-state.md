@@ -175,6 +175,8 @@ derives from that state, and writes with `replace_shell_state` guarded by the re
 conflict it re-reads and re-runs `fn`, up to five attempts, then rejects. It runs in the window's
 write queue, and its listeners hear the partial once, as for a save. Main window only, like the
 migration write-back. The Devices → USB roster writes and the Devices channel map's placement writes use it.
+`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `hueBridgeSyncedPositions`
+or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
 facade feeds it to `onShellStateSaved` listeners, so a save in the popup reaches the main
@@ -242,7 +244,9 @@ setup), `closeAction` (the main window's `CloseRequested` quits through the shut
 starts Off, only while nothing runs, so a reload keeps lights the user has on), `awayLights`
 (`"keep"` leaves the lights on while the computer is locked, asleep or dark) and
 `lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied). Those revert on a
-failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. For `uiZoom`,
+failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. The way back is the
+value last known to be stored, not the one on show before the change: that one may be an unsaved
+choice or a slider's preview. For `uiZoom`,
 `closeAction`, `notifications`, `launchLights` and `awayLights` the accessor's test uses the same
 inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 

@@ -18,10 +18,9 @@ import {
   SHELL_EVENTS,
   type ShellState,
 } from "@/shared/contracts/shell";
-import { markStartup } from "@/shared/lib/startupTiming";
-import { readStartHidden } from "./launchApi";
-import { applyModeLimits, noteFramedUiZoom, resizeToMode } from "./windowAnimator";
-import { persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
+import { launchPlaced, markLaunchPlaced, showAtLaunch } from "./launchShow";
+import { applyModeLimits, resizeToMode } from "./windowAnimator";
+import { noteFrame, persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
 import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
 export {
@@ -34,11 +33,13 @@ export {
 export {
   fitSizeToWorkArea,
   firstRunFullSize,
+  framedUiMode,
+  framedUiZoom,
   getCurrentLogicalSize,
   persistWindowState,
   restoreWindowState,
 } from "./windowGeometry";
-export { framedUiZoom, resizeToMode } from "./windowAnimator";
+export { resizeToMode } from "./windowAnimator";
 
 // CI's definition of "the build launches": `scripts/verify/launch-smoke.mjs`
 // greps the app's stdout for this literal, which it reads back out of this file
@@ -56,20 +57,6 @@ let unlistenCloseToTray: UnlistenFn | null = null;
 let unlistenMove: UnlistenFn | null = null;
 let unlistenResize: UnlistenFn | null = null;
 let lifecycleInitPromise: Promise<void> | null = null;
-
-/** Set once per webview: a page reload keeps it, a new launch starts without it. */
-const LIFECYCLE_RAN_KEY = "lumasync:window-lifecycle-ran";
-
-function isReloadOfThisWindow(): boolean {
-  try {
-    const ran = sessionStorage.getItem(LIFECYCLE_RAN_KEY) !== null;
-    sessionStorage.setItem(LIFECYCLE_RAN_KEY, "1");
-    return ran;
-  } catch {
-    // No storage to remember a launch in: every start is a launch, as before this check.
-    return false;
-  }
-}
 
 async function initWindowGeometryPersistence(): Promise<void> {
   const win = getCurrentWindow();
@@ -132,11 +119,25 @@ export async function initCloseToTrayHint(
 // Full lifecycle init
 // ---------------------------------------------------------------------------
 
+/** Restores the saved place, mode and interface size. The window is hidden, so none of it is seen. */
+async function placeAtLaunch(win: ReturnType<typeof getCurrentWindow>, state: ShellState): Promise<void> {
+  const { uiMode, uiZoom } = state;
+  const zoom = resolveUiZoom(uiZoom) / 100;
+  // Compact's floor from frame 0; `resizeToMode` raises it on a toggle to full.
+  await applyModeLimits(win, "compact", undefined, zoom);
+  await restoreWindowState(state);
+  // Grow to the persisted mode (and interface size) around the restored centre, via
+  // the same path a manual toggle takes.
+  if ((uiMode ?? "compact") !== "compact" || zoom !== 1) {
+    await resizeToMode(uiMode ?? "compact", { animate: false, state, persist: false });
+  }
+}
+
 /**
  * Initialize the full window lifecycle:
  * - Restore window state (size, position, UI mode)
- * - Show window (starts invisible to avoid flash)
- * - Register geometry persistence + close-to-tray listeners
+ * - Show window (starts invisible to avoid flash), whether or not the restore worked
+ * - Register geometry persistence + close-to-tray listeners, whether or not the restore worked
  *
  * Call once during app bootstrap after i18n is ready so hints can be translated.
  */
@@ -148,52 +149,29 @@ export async function initWindowLifecycle(opts?: {
   if (!lifecycleInitPromise) {
     lifecycleInitPromise = (async () => {
       const win = getCurrentWindow();
-      if (isReloadOfThisWindow()) {
-        // A page reload of a window that is already up (Vite in dev, the error boundary's
-        // fallback): it keeps its size, place and visibility. Restoring and showing it again
-        // moved it and took focus from whatever the user was doing on every reload.
-        const { uiMode, uiZoom } = await loadShellState();
-        const zoom = resolveUiZoom(uiZoom) / 100;
-        await applyModeLimits(win, uiMode ?? "compact", undefined, zoom);
-        noteFramedUiZoom(zoom);
-      } else {
-        const state = opts?.state ?? (await loadShellState());
-        const { uiMode, uiZoom } = state;
-        const zoom = resolveUiZoom(uiZoom) / 100;
-        // Compact's floor from frame 0; `resizeToMode` raises it on a toggle to full.
-        await applyModeLimits(win, "compact", undefined, zoom);
-        await restoreWindowState(state);
-        // Grow to the persisted mode (and interface size) around the restored centre, via
-        // the same path a manual toggle takes. Still hidden, so nothing of this is visible.
-        if ((uiMode ?? "compact") !== "compact" || zoom !== 1) {
-          await resizeToMode(uiMode ?? "compact", { animate: false, state, persist: false });
+      try {
+        if (launchPlaced()) {
+          // A page reload of a window that is already up (Vite in dev, the error boundary's
+          // fallback): it keeps its size, place and visibility. Restoring and showing it again
+          // moved it and took focus from whatever the user was doing on every reload.
+          const { uiMode, uiZoom } = await loadShellState();
+          const zoom = resolveUiZoom(uiZoom) / 100;
+          noteFrame(uiMode ?? "compact", zoom);
+          await applyModeLimits(win, uiMode ?? "compact", undefined, zoom);
+        } else {
+          await placeAtLaunch(win, opts?.state ?? (await loadShellState()));
+          markLaunchPlaced();
         }
+      } finally {
         // Geometry is restored either way, so the first tray click opens the
         // window where it was left.
-        if (await readStartHidden()) {
-          console.info("[LumaSync] [startup] launched with --tray; staying in the tray");
-        } else {
-          await win.show();
-          markStartup("window shown");
-          // `show()` alone can reveal the window *behind* the active app on a cold
-          // launch (notably macOS), leaving the user to click the dock icon.
-          try {
-            await win.unminimize();
-          } catch {
-            // Some platforms throw if the window isn't minimized — ignore.
-          }
-          try {
-            // A dev build hands focus back to the app the developer was using (`macos_window.rs`).
-            if (!import.meta.env.DEV) await win.setFocus();
-          } catch {
-            // Focus is cosmetic and must never reject this promise: bootstrap awaits
-            // it before calibration, targets and Hue, so a throw here would surface
-            // to the user as "calibration required / Hue offline".
-          }
+        try {
+          await showAtLaunch();
+        } finally {
+          await initWindowGeometryPersistence();
+          await initCloseToTrayHint(opts?.onFirstCloseToTray);
         }
       }
-      await initWindowGeometryPersistence();
-      await initCloseToTrayHint(opts?.onFirstCloseToTray);
       // Last statement on purpose: everything above is awaited, so the beacon
       // cannot be reached by a launch that failed any step of it.
       console.info(STARTUP_READY_MARKER);

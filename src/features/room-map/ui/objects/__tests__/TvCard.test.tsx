@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setPreference } from "@/features/persistence/preferences";
-import type { TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { FurniturePlacement, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { field, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
 
@@ -32,9 +32,10 @@ function show(
   roomHeightMeters = 2.5,
   sizeUnit: "inch" | "cm" = "inch",
   strips: readonly UsbStripPlacement[] = [],
+  furniture: FurniturePlacement[] = [],
 ) {
   unit.shown = sizeUnit;
-  const config = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: roomHeightMeters }, tvAnchor: tv, usbStrips: [...strips] };
+  const config = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: roomHeightMeters }, tvAnchor: tv, usbStrips: [...strips], furniture };
   const { actions } = renderCard({ kind: "tv", tv }, { config });
   return { onUpdate: actions.onUpdateTvAnchor, onDelete: actions.onDelete, mount: field("roomMap:inspector.heightLabel") };
 }
@@ -183,12 +184,12 @@ describe("TvCard — screen size", () => {
     expect(screen.getByText("1.20 × 0.68 m")).toBeInTheDocument();
   });
 
-  it("writes the width a typed diagonal makes, keeping the screen's centre", () => {
+  // No place with it: the middle it keeps is `tvEdited`'s, told from where a drag across the field began.
+  it("writes the width a typed diagonal makes, and that alone", () => {
     const { onUpdate } = show();
     commit(size(), "65");
     const patch = onUpdate.mock.lastCall![0];
-    expect(patch.width).toBeCloseTo(1.439, 3);
-    expect(patch.x! + patch.width! / 2).toBeCloseTo(baseTv.x + baseTv.width / 2, 6);
+    expect(patch).toEqual({ width: expect.closeTo(1.439, 3) });
   });
 
   it("shows centimetres where they were chosen, and its unit switches between the two", () => {
@@ -219,7 +220,6 @@ describe("TvCard — screen size", () => {
     const patch = onUpdate.mock.lastCall![0];
     expect(patch.screenAspect).toBe("21:9");
     expect(patch.width! * Math.hypot(1, 9 / 21)).toBeCloseTo(baseTv.width * Math.hypot(1, 9 / 16), 3);
-    expect(patch.x! + patch.width! / 2).toBeCloseTo(baseTv.x + baseTv.width / 2, 6);
     cleanup();
     const again = show({ ...baseTv, screenAspect: "21:9" });
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / }));
@@ -299,7 +299,7 @@ describe("TvCard — backlight", () => {
 
   it("names a port by its device, and counts the strips Auto takes when there are several", () => {
     const usb = { ...behind, portName: "/dev/cu.usbserial-110" };
-    const beside = { ...behind, stripId: "bl2", portName: undefined };
+    const beside = { ...behind, stripId: "bl2", portName: "COM4" };
     show(baseTv, 2.5, "inch", [usb, beside]);
     fireEvent.click(picker());
     expect(screen.getByRole("option", { name: 'roomMap:objectPanel.ledLabel {"count":"40"} · cu.usbserial-110' })).toBeTruthy();
@@ -314,5 +314,65 @@ describe("TvCard — backlight", () => {
   it("is not offered in a room with no strips", () => {
     show();
     expect(screen.queryByTestId("tv-backlight")).toBeNull();
+  });
+});
+
+describe("TvCard — its style", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const pick = (option: HTMLElement) => {
+    fireEvent.click(option);
+    // The list hands its pick on once it has closed.
+    act(() => void vi.advanceTimersByTime(200));
+  };
+  const styles = () => {
+    openMore();
+    fireEvent.click(screen.getByTestId("tv-style"));
+    return screen.getAllByRole("option");
+  };
+
+  it("offers the three of the kind the screen reads as, its own stored as nothing", () => {
+    const first = show();
+    const options = styles();
+    expect(options.map((option) => option.textContent)).toEqual(["feet", "plate", "frame"].map((s) => `roomMap:inspector.screenStyle.${s}`));
+    pick(options[2]!);
+    expect(first.onUpdate).toHaveBeenLastCalledWith({ screenStyle: "frame" });
+    cleanup();
+    const framed = show({ ...baseTv, screenStyle: "frame" });
+    pick(styles()[0]!);
+    expect(framed.onUpdate).toHaveBeenLastCalledWith({ screenStyle: undefined });
+  });
+
+  it("offers a monitor its own three", () => {
+    show({ ...baseTv, screenKind: "monitor" });
+    expect(styles().map((option) => option.textContent)).toEqual(["column", "disc", "arm"].map((s) => `roomMap:inspector.screenStyle.${s}`));
+  });
+
+  const note = (tv: Partial<TvAnchorPlacement>, furniture: FurniturePlacement[] = []) => {
+    cleanup();
+    show({ ...baseTv, ...tv }, undefined, undefined, undefined, furniture);
+    openMore();
+    return screen.queryByText(/screenStyleUnseen/)?.textContent;
+  };
+
+  it("says what a picked style waits for only where the room cannot show it", () => {
+    expect(note({ screenStyle: "plate", mountHeightMeters: 0.95 })).toBeUndefined();
+    expect(note({ screenStyle: "plate", mountHeightMeters: 1.7 })).toBe("roomMap:inspector.screenStyleUnseen.lower");
+    expect(note({ mountHeightMeters: 1.7 })).toBeUndefined();
+    expect(note({ screenKind: "monitor", screenStyle: "arm" })).toBe("roomMap:inspector.screenStyleUnseen.desk");
+  });
+
+  // Told to lower it, a TV already under its dresser's top only went further from showing.
+  it("says which way to move it: up from under the top it is over, down to a desk it has", () => {
+    const dresser: FurniturePlacement = { id: "d", type: "storage", variant: "dresser", x: 1.5, y: 0, width: 1.2, height: 0.5 };
+    expect(note({ screenStyle: "plate", mountHeightMeters: 1.2 }, [dresser])).toBe("roomMap:inspector.screenStyleUnseen.raise");
+    const desk: FurniturePlacement = { id: "k", type: "table", variant: "desk", x: 1.4, y: 0, width: 1.4, height: 0.7 };
+    const monitor = { screenKind: "monitor", width: 0.7, x: 1.7, screenStyle: "disc" } as const;
+    expect(note({ ...monitor, mountHeightMeters: 1.8 }, [desk])).toBe("roomMap:inspector.screenStyleUnseen.lower");
+    expect(note({ ...monitor, mountHeightMeters: 1.8 })).toBe("roomMap:inspector.screenStyleUnseen.desk");
   });
 });

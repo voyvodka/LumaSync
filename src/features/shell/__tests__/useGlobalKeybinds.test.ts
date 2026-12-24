@@ -86,7 +86,7 @@ describe("useGlobalKeybinds — platform-aware shortcut routing", () => {
 
     try {
       act(() => {
-        // Dispatching on the input bubbles to document, but isEditableTarget
+        // Dispatching on the input bubbles to document, but takesText
         // must short-circuit before invoking the handler.
         dispatchKey({ code: "Digit1", key: "1", altKey: true }, input);
       });
@@ -94,6 +94,23 @@ describe("useGlobalKeybinds — platform-aware shortcut routing", () => {
       expect(modeOff).not.toHaveBeenCalled();
     } finally {
       input.remove();
+    }
+  });
+
+  // A slider keeps focus after the drag, and the shortcuts were dead until something else was clicked.
+  it("still answers while a slider holds focus", () => {
+    renderHook(() => useGlobalKeybinds(handlers, { platform: "default" }));
+    const slider = Object.assign(document.createElement("input"), { type: "range" });
+    document.body.appendChild(slider);
+    try {
+      act(() => {
+        dispatchKey({ code: "Digit1", key: "1", altKey: true }, slider);
+        dispatchKey({ code: "Comma", key: ",", ctrlKey: true }, slider);
+      });
+      expect(modeOff).toHaveBeenCalledTimes(1);
+      expect(openSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      slider.remove();
     }
   });
 
@@ -107,6 +124,36 @@ describe("useGlobalKeybinds — platform-aware shortcut routing", () => {
     });
 
     expect(modeOff).toHaveBeenCalledTimes(1);
+  });
+
+  // The badge promises the key that prints a comma, which is not the same key on every layout.
+  describe("opening settings with the comma", () => {
+    it.each([
+      ["US", "Comma"],
+      ["Turkish Q", "Backslash"],
+    ])("answers to the key that prints it on a %s keyboard", (_layout, code) => {
+      renderHook(() => useGlobalKeybinds(handlers, { platform: "default" }));
+      act(() => {
+        expect(dispatchKey({ code, key: ",", ctrlKey: true }).defaultPrevented).toBe(true);
+      });
+      expect(openSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves Ctrl+Ö alone, which sits on the US comma's place on Turkish Q", () => {
+      renderHook(() => useGlobalKeybinds(handlers, { platform: "default" }));
+      act(() => {
+        expect(dispatchKey({ code: "Comma", key: "ö", ctrlKey: true }).defaultPrevented).toBe(false);
+      });
+      expect(openSettings).not.toHaveBeenCalled();
+    });
+
+    it("takes ⌘ on macOS", () => {
+      renderHook(() => useGlobalKeybinds(handlers, { platform: "macos" }));
+      act(() => {
+        dispatchKey({ code: "Backslash", key: ",", metaKey: true });
+      });
+      expect(openSettings).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("removes the document keydown listener on unmount", () => {

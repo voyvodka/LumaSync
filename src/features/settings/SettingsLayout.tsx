@@ -226,12 +226,14 @@ const selectRoomMapHue = (status: HueShellStatus) => ({
 const RoomMapPanel = memo(function RoomMapPanel() {
   const outputTargets = useLightingControlState(selectOutputTargets);
   const hue = useHueShellStatus(selectRoomMapHue, shallowEqual);
-  const { goToSection } = useNavigationActions();
+  const { goToSection, openLedSetup } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
+  const openStripLayout = useCallback((stripId: string) => void openLedSetup(stripId), [openLedSetup]);
   return (
     <div className="h-full overflow-hidden">
       <RoomMapSurface.Component
         onNavigateToDevices={openDevices}
+        onOpenLedSetup={openStripLayout}
         hueReachable={hue.reachable}
         outputTargets={outputTargets}
         hueConfigured={hue.configured}

@@ -56,7 +56,6 @@ function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
 export function useUIMode() {
   const [currentMode, setCurrentMode] = useState<UIMode>("compact");
   const [isContentVisible, setIsContentVisible] = useState(true);
-  const [isUITransitioning, setIsUITransitioning] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
   // An interface-size pass in flight: a mode switch waits for it rather than joining it.
@@ -75,7 +74,6 @@ export function useUIMode() {
     if (nextMode === currentModeRef.current) return Promise.resolve();
 
     const run = (async () => {
-      setIsUITransitioning(true);
       try {
         // Phase 1: fade the current layout out. Backdrop stays visible.
         setIsContentVisible(false);
@@ -99,7 +97,6 @@ export function useUIMode() {
         // Idempotent on success. On a failed resize the old layout fades back
         // in rather than staying at opacity 0 with pointer events off.
         setIsContentVisible(true);
-        setIsUITransitioning(false);
         inFlightRef.current = null;
       }
     })();
@@ -127,7 +124,6 @@ export function useUIMode() {
         applyChromeScale(target);
         return;
       }
-      setIsUITransitioning(true);
       try {
         setIsContentVisible(false);
         await waitForOpacityTransition(contentRef.current);
@@ -149,7 +145,6 @@ export function useUIMode() {
         console.error("[LumaSync] changing the interface size failed:", err);
       } finally {
         setIsContentVisible(true);
-        setIsUITransitioning(false);
       }
     };
 
@@ -182,7 +177,6 @@ export function useUIMode() {
   return {
     currentMode,
     isContentVisible,
-    isUITransitioning,
     contentRef,
     switchUIMode,
     applyUiZoom,

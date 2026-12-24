@@ -56,6 +56,25 @@ describe("GlobalErrorBoundary — fallback surface", () => {
     vi.restoreAllMocks();
   });
 
+  // The main window passes its launch show here: a crash on the first render left it hidden.
+  it("tells its window that it took over", () => {
+    const onCaught = vi.fn<() => void>();
+    const { rerender } = render(
+      <GlobalErrorBoundary onCaught={onCaught}>
+        <p>fine</p>
+      </GlobalErrorBoundary>,
+    );
+    expect(onCaught).not.toHaveBeenCalled();
+
+    rerender(
+      <GlobalErrorBoundary onCaught={onCaught}>
+        <Boom />
+      </GlobalErrorBoundary>,
+    );
+
+    expect(onCaught).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the fallback alert when a child throws", () => {
     render(
       <GlobalErrorBoundary>

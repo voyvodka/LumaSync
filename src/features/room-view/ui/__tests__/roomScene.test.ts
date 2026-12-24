@@ -1,10 +1,13 @@
-import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, type Scene, type Texture, Vector3 } from "three";
+import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, RingGeometry, type Scene, type Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { pickObject } from "../../model/picking";
+import * as accents from "../scene/accents";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
@@ -105,6 +108,41 @@ describe("buildRoomScene — structures", () => {
     // Off the camera's line, a near column stands: cut for being near, it read as a stool.
     room.cutWalls(new Vector3(1, 0, -1).normalize());
     expect(column.scale.y).toBe(standing);
+    disposeScene(room.scene);
+  });
+
+  it("offers a window to a click while its wall stands, and marks it on the wall", () => {
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [{ id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] }, OPTIONS);
+    const from = (x: number) => ({ origin: { x, y: 1.5, z: 0 }, direction: { x: -1, y: 0, z: 0 } });
+    room.cutWalls(new Vector3(1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBe("window-w");
+    expect(room.select("window-w")).toBe(true);
+    const mark = meshes(room.scene).find((mesh) => mesh.geometry.name === "floorBand")!;
+    const box = new Box3().setFromObject(mark);
+    expect(box.max.x - box.min.x).toBeLessThan(0.01);
+    expect(box.min.x).toBeGreaterThan(-2.5);
+    expect(box.max.z - box.min.z).toBeGreaterThan(1.2);
+    room.cutWalls(new Vector3(-1, 0, 0));
+    expect(pickObject(from(2), room.pickables)).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it("lifts a picture off its wall alone, and hides it with a cut wall", () => {
+    const room = buildRoomScene(
+      { ...DEFAULT_ROOM_MAP, structures: [{ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }, { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1 }] },
+      { ...OPTIONS, accents },
+    );
+    const from = { origin: { x: 0, y: 1.5, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    room.cutWalls(new Vector3(0, 0, 1));
+    expect(pickObject(from, room.pickables)).toBe("picture-p");
+    const lifted = room.lift("picture-p")!;
+    lifted.moveTo(0, 1);
+    const group = room.scene.children[room.scene.children.length - 1]!;
+    const size = new Box3().setFromObject(group).getSize(new Vector3());
+    expect(size.x).toBeCloseTo(0.8);
+    lifted.restore();
+    room.cutWalls(new Vector3(0, 0, -1));
+    expect(pickObject(from, room.pickables)).toBeNull();
     disposeScene(room.scene);
   });
 
@@ -392,6 +430,85 @@ describe("buildRoomScene — picking and the selection mark", () => {
     disposeScene(room.scene);
   });
 
+  it("shapes the strip behind the screen by the layout saved for its port, and carries it with the screen", () => {
+    const tv = furnished.tvAnchor!;
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: tv.x, startY: 0.05, endX: tv.x + tv.width, endY: 0.05, ledCount: 100 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const saved = (portName: string): LedStrip[] => [{ id: "x", enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }];
+    const chips = (scene: Object3D) => {
+      let n = 0;
+      scene.traverse((o) => (n += o instanceof InstancedMesh && !o.userData[OVERLAY] ? o.count : 0));
+      return n;
+    };
+    const config = { ...furnished, hueChannels: [], usbStrips: [own] };
+    const bare = buildRoomScene(config, OPTIONS);
+    const other = buildRoomScene(config, { ...OPTIONS, strips: saved("COM9") });
+    const room = buildRoomScene(config, { ...OPTIONS, strips: saved("COM3") });
+    expect([bare, other, room].map(({ scene }) => chips(scene))).toEqual([0, 0, 100]);
+    const lifted = room.lift(TV_ANCHOR_OBJECT_ID)!;
+    const carried = room.scene.children.find((child) => child instanceof Group && chips(child) === 100)!;
+    lifted.moveTo(0, 0);
+    expect(carried.position.x).toBeCloseTo(0);
+    lifted.restore();
+    for (const { scene } of [bare, other, room]) disposeScene(scene);
+  });
+
+  // A ring as wide as the screen was drawn round it, and another on the floor.
+  it("shows a selected strip through the screen it is behind, and rings nothing", () => {
+    const tv = furnished.tvAnchor!;
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: tv.x, startY: 0.05, endX: tv.x + tv.width, endY: 0.05, ledCount: 100 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const strips: LedStrip[] = [{ id: "x", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }];
+    const marks = (scene: Scene) => {
+      const seen = { ring: false, frames: 0, through: 0 };
+      scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh)) return;
+        if (o.geometry instanceof RingGeometry) seen.ring = true;
+        if (o.geometry.name === "floorBand") seen.frames += 1;
+        if ((o.material as Material).depthTest === false && o.userData[OVERLAY] && !(o.geometry instanceof RingGeometry)) seen.through += 1;
+      });
+      return seen;
+    };
+    const room = buildRoomScene({ ...furnished, usbStrips: [own] }, { ...OPTIONS, strips });
+    expect(room.showThrough(0.5)).toBe(false);
+    expect(room.select("usb-s")).toBe(true);
+    expect(marks(room.scene)).toEqual({ ring: false, frames: 0, through: expect.toSatisfy((n: number) => n >= 4) });
+    expect(room.showThrough(0.5)).toBe(true);
+    expect(room.select("usb-s")).toBe(false);
+    expect(room.select("tv")).toBe(true);
+    expect(marks(room.scene)).toMatchObject({ frames: 1, through: 0 });
+    // With no layout there is no shape to show: the screen is framed, as it is for itself.
+    const bare = buildRoomScene({ ...furnished, usbStrips: [own] }, OPTIONS);
+    bare.select("usb-s");
+    expect(marks(bare.scene)).toEqual({ ring: false, frames: 1, through: 0 });
+    const frame = () => {
+      let box = new Box3();
+      bare.scene.traverseVisible((o) => {
+        if (o instanceof Mesh && o.geometry.name === "floorBand") box = new Box3().setFromObject(o);
+      });
+      return box;
+    };
+    const round = frame();
+    bare.select("tv");
+    expect(round).toEqual(frame());
+    for (const { scene } of [room, bare]) disposeScene(scene);
+  });
+
+  // It was taken for the monitor's light for lying within a metre of it, and drawn nowhere.
+  it("draws a strip along the desk's front edge where it lies, and lights no wall for it", () => {
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      furniture: [{ id: "desk", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 0.75 }],
+      tvAnchor: { x: 1.5, y: 0.16, width: 0.6, height: 0.05, screenKind: "monitor" },
+      usbStrips: [{ stripId: "edge", portName: "COM3", startX: 1, startY: 0.76, endX: 2.6, endY: 0.76, ledCount: 96, ledsPerMeter: 60, mountHeightMeters: 0.7 }],
+    };
+    const room = buildRoomScene(config, OPTIONS);
+    const tape = stripBar(room.scene)!;
+    expect(new Vector3().setFromMatrixPosition(tape.matrixWorld)).toMatchObject({ y: expect.closeTo(0.7), z: expect.closeTo(0.76 - config.dimensions.depthMeters / 2) });
+    expect(room.pickables.find((p) => p.id === "usb-edge")).toMatchObject({ line: true });
+    disposeScene(room.scene);
+  });
+
   it("moves the mark without adding to the scene, and reports only a change", () => {
     const room = buildRoomScene(furnished, OPTIONS);
     const count = () => {
@@ -541,6 +658,38 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(alone?.riders).toEqual([]);
     expect(alone?.pivot).toEqual({ x: expect.any(Number), z: expect.any(Number) });
     alone!.restore();
+    disposeScene(room.scene);
+  });
+
+  it("carries what stands on a desk or under it with the desk, but nothing locked", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2, rotation: 180 };
+    const pc = { id: "pc", type: "other" as const, variant: "computer" as const, x: 2.2, y: 0.1, width: 0.22, height: 0.45, rotation: 180 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [desk, speaker, pc], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05 } };
+    const ridersOf = (over: Partial<RoomMapConfig>) => {
+      const room = buildRoomScene({ ...config, ...over }, OPTIONS);
+      const lifted = room.lift(furnitureObjectId("desk"))!;
+      lifted.restore();
+      disposeScene(room.scene);
+      return lifted.riders;
+    };
+    expect(ridersOf({})).toEqual([TV_ANCHOR_OBJECT_ID, "furniture-sp", "furniture-pc"]);
+    expect(ridersOf({ tvAnchor: { ...config.tvAnchor!, locked: true }, furniture: [desk, { ...speaker, locked: true }, pc] })).toEqual(["furniture-pc"]);
+  });
+
+  it("stands a speaker on the desk, its shade and its mark with it", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2 };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, furniture: [desk, speaker] }, OPTIONS);
+    const box = room.pickables.find((p) => p.id === "furniture-sp")!;
+    expect(box.centre.y - box.half[1]).toBeCloseTo(0.755);
+    room.select("furniture-sp");
+    let mark = 0;
+    room.scene.traverse((object) => {
+      if ((object as Mesh).geometry?.name === "floorBand") mark = object.position.y;
+    });
+    expect(mark).toBeGreaterThan(0.755);
+    expect(mark).toBeLessThan(0.77);
     disposeScene(room.scene);
   });
 

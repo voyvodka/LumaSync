@@ -74,6 +74,17 @@ describe("useRoomMapState — load", () => {
     expect(mockSave).not.toHaveBeenCalled();
   });
 
+  // The builds that stored one background copied it under its own name.
+  it.each([
+    ["C:\\Users\\Deniz\\AppData\\Roaming\\com.lumasync.app\\room-map-backgrounds\\Ground floor.png"],
+    ["/Users/deniz/Library/Application Support/com.lumasync.app/room-map-backgrounds/Ground floor.png"],
+  ])("names the layer made of an old single background after its file: %s", async (backgroundImagePath) => {
+    mockLoad.mockResolvedValue({ roomMap: { ...makePersistedConfig(), backgroundImagePath } } as ShellState);
+    const { result } = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.config.imageLayers).toEqual([expect.objectContaining({ path: backgroundImagePath, label: "Ground floor" })]);
+  });
+
   it("logs and reports a failed load, and reads the map again on a reload", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     mockLoad.mockRejectedValueOnce(new Error("store unavailable"));

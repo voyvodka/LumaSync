@@ -48,6 +48,20 @@ describe("isRoomMapEmpty", () => {
     expect(isRoomMapEmpty(map({ structures: [{ id: "c", kind: "column", x: 1, y: 1, width: 0.3, depth: 0.3 }] }))).toBe(false);
   });
 
+  // The picker has no way back to the room, and every card in it lays out its own size and no images.
+  it("does not when the user laid a floor plan under it, or gave the room a size", () => {
+    expect(isRoomMapEmpty(map({ imageLayers: [{ id: "i", path: "/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }] }))).toBe(false);
+    for (const side of ["widthMeters", "depthMeters", "heightMeters"] as const) {
+      expect(isRoomMapEmpty(map({ dimensions: { ...DEFAULT_ROOM_MAP.dimensions, [side]: 3.3 } }))).toBe(false);
+    }
+  });
+
+  it("still offers them for what a template keeps: a Hue zone and the room's finish", () => {
+    const zone = { id: "z", name: "Sofa", entertainmentAreaId: "a", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [] };
+    expect(isRoomMapEmpty(map({ zones: [zone], surfaces: { walls: "sage" } }))).toBe(true);
+    expect(isRoomMapEmpty(applyRoomTemplate(map({ furniture: TV_TEMPLATE.furniture, dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 3 } }), DEFAULT_ROOM_MAP))).toBe(true);
+  });
+
   it("lays out the template's structures, and clears the room's own when it has none", () => {
     const column = { id: "c", kind: "column" as const, x: 1, y: 1, width: 0.3, depth: 0.3 };
     expect(applyRoomTemplate(map({ structures: [column] }), map({})).structures).toBeUndefined();

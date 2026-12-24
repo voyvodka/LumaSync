@@ -2,7 +2,7 @@ import { InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from "three"
 import { describe, expect, it } from "vitest";
 
 import { glowPass } from "../bloom";
-import { CHIP_DETAIL_PX, ledTape } from "../ledTape";
+import { CHIP_DETAIL_PX, ledTape, type TapeOn } from "../ledTape";
 
 const parts = (length: number, leds: number) => {
   const tape = ledTape(length, leds, false, new MeshBasicMaterial());
@@ -54,5 +54,34 @@ describe("ledTape", () => {
     expect(tape.setPixelsPerMetre(closeEnough)).toBe(true);
     expect(chips.visible).toBe(true);
     expect(line.visible).toBe(false);
+  });
+});
+
+describe("ledTape — on a screen's back", () => {
+  const on = { place: (along: number) => [along + 0.5, 0.92] as const, pitch: 1 / 60 };
+  const placesOf = (mesh: Mesh) => {
+    const place = mesh.geometry.getAttribute("lmPlace");
+    return Array.from({ length: place.count }, (_, i) => [place.getX(i), place.getY(i)]);
+  };
+  const build = (more: Partial<TapeOn> = {}) => {
+    const { group } = ledTape(1, 60, false, new MeshBasicMaterial(), { ...on, ...more });
+    const [line, , chips] = group.children as [Mesh, Mesh, InstancedMesh];
+    return { line, chips };
+  };
+
+  it("tells each LED, and the line along its length, where on the picture it is", () => {
+    const { line, chips } = build();
+    expect(placesOf(chips)[0]![0]).toBeCloseTo(1 / 120);
+    expect(placesOf(chips)[59]![0]).toBeCloseTo(1 - 1 / 120);
+    expect(new Set(placesOf(line).map(([x]) => x))).toEqual(new Set([0, 1]));
+  });
+
+  it("follows a curved panel", () => {
+    const { line, chips } = build({ bend: (along) => along * along });
+    line.geometry.computeBoundingBox();
+    expect(line.geometry.boundingBox!.max.z).toBeCloseTo(0.25 + 0.002);
+    const m = new Matrix4();
+    chips.getMatrixAt(0, m);
+    expect(new Vector3().setFromMatrixPosition(m).z).toBeCloseTo((0.5 - 1 / 120) ** 2);
   });
 });

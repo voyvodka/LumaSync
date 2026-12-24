@@ -167,6 +167,7 @@ jobs:
             runner: ubuntu-24.04
             container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
             # Never CI's `ubuntu-24.04`: C objects compiled there want glibc 2.38.
+            # Nothing saves this one, so the Linux build is always cold.
             cache: ubuntu-22.04-container
           - name: Windows
             runner: windows-latest
@@ -284,7 +285,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo install --locked cargo-audit
+          cargo install --locked cargo-audit@0.23.0
           cargo audit
 
       # `--no-sign`: the bundler makes every update payload but does not ask for

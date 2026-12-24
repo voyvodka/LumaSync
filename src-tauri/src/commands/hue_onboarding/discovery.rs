@@ -261,7 +261,8 @@ pub(crate) async fn verify_bridge_at(
     };
     match outcome {
         Ok(payload) => {
-            let verified = parse_bridge_config_payload(bridge_ip, &payload);
+            let verified =
+                parse_bridge_config_payload(bridge_ip, &payload, answering.as_deref());
             // The certificate and the config are both the bridge's word, so a
             // disagreement means whatever answered is not one bridge.
             let configured = verified
@@ -362,7 +363,13 @@ pub fn verify_hue_bridge_ip_input(ip: &str) -> HueVerifyBridgeIpResponse {
     }
 }
 
-fn parse_bridge_config_payload(bridge_ip: &str, payload: &str) -> HueVerifyBridgeIpResponse {
+/// A bridge only when its config, or the certificate it answered over
+/// (`answering`), names one: plain HTTP reaches any device.
+pub(super) fn parse_bridge_config_payload(
+    bridge_ip: &str,
+    payload: &str,
+    answering: Option<&str>,
+) -> HueVerifyBridgeIpResponse {
     let parsed = serde_json::from_str::<Value>(payload);
     let Ok(value) = parsed else {
         return HueVerifyBridgeIpResponse {
@@ -375,11 +382,22 @@ fn parse_bridge_config_payload(bridge_ip: &str, payload: &str) -> HueVerifyBridg
         };
     };
 
-    let bridge_id = value
+    let Some(bridge_id) = value
         .get("bridgeid")
         .and_then(|value| value.as_str())
-        .unwrap_or("unknown-bridge")
-        .to_string();
+        .filter(|id| normalize_bridge_id(id).is_some())
+        .or(answering)
+        .map(str::to_string)
+    else {
+        return HueVerifyBridgeIpResponse {
+            status: CommandStatus::new(
+                "HUE_IP_UNREACHABLE",
+                "What answered at the provided IP is not a Hue bridge.",
+                Some("the answer names no bridge id".to_string()),
+            ),
+            bridge: None,
+        };
+    };
     let bridge_name = value
         .get("name")
         .and_then(|value| value.as_str())

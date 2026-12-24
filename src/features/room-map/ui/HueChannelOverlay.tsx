@@ -1,7 +1,7 @@
 import { memo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
-import { findHueChannel } from "@/shared/contracts/roomMap";
+import { isSameHueChannel } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { hueChannelObjectId } from "../model/objectId";
 import { findBoundZone, hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "../model/hueChannelPosition";
@@ -31,7 +31,7 @@ interface HueChannelOverlayProps {
   zoom?: number;
   selectedId: string | null;
   onSelect: (channelIndex: number) => void;
-  onChange: (updated: HueChannelPlacement) => void;
+  onChange: (updated: HueChannelPlacement, before: HueChannelPlacement) => void;
   /** When true, space is held — don't start drag */
   panMode?: boolean;
   /** Bridge ids the area reports, or `null`/absent when no clean read has
@@ -58,29 +58,16 @@ interface HueChannelOverlayProps {
   /** Called once when a grip on the active zone's bounds is let go. */
   onHueZoneResize?: (zoneId: string, footprint: CubeFootprint) => void;
   /**
-   * When supplied, every zone in the array renders its
-   * dashed bounds box on the canvas (not just the active one). Passive
-   * zones render dimmer and without the center-drag handle so they
-   * cannot be accidentally moved while selecting elsewhere; the active
-   * zone (if any) keeps its full chrome and is matched by id so the
-   * drag-time DOM lookup (`data-zone-bounds-id`) still resolves a
-   * single element.
-   *
-   * This list also drives the
-   * channel-bound zone lookup used by the drag handler and the world-
-   * pos derivation, so it MUST stay populated even when the user
-   * toggles the dashed-bounds visibility off. Pair this with the
-   * `hidePassiveZoneBounds` flag below to hide the dashed boxes for
-   * non-active zones without breaking the channel zone-binding.
+   * Every stored zone, other areas' included: a bound light's place and a zone's
+   * colour are read from it, so it stays whole whatever is outlined.
    */
   allHueZones?: HueZone[];
   /**
-   * When true, suppress the dashed bounds-box rendering for every
-   * zone except the active one. Channel positions are still resolved
-   * through their bound zone via `allHueZones` — only the visual
-   * outline is hidden.
+   * The zones drawn as a dashed box besides the active one, which keeps its full
+   * chrome: dimmer and with no centre handle, so none is moved while selecting
+   * elsewhere. Absent, all of `allHueZones`.
    */
-  hidePassiveZoneBounds?: boolean;
+  outlinedZones?: readonly HueZone[];
 }
 
 /** A dragged light stays inside its zone's box. A zero `scale*` (a degenerate zone) is taken as 1. */
@@ -102,7 +89,7 @@ function withActiveZone(
 }
 
 interface DotPress {
-  channelIndex: number;
+  light: HueChannelPlacement;
   startX: number;
   startY: number;
   /** Where the light is as last painted, in the Hue cube: what a release writes. */
@@ -180,7 +167,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   onSnapDragEnd,
   glow = null,
   allHueZones,
-  hidePassiveZoneBounds = false,
+  outlinedZones = allHueZones ?? [],
   facings,
   overhead,
 }: HueChannelOverlayProps) {
@@ -195,6 +182,8 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   const putBackDot = (press: DotPress) => {
     if (press.wrapper) Object.assign(press.wrapper.style, press.home);
   };
+  // By area too: with no area known, every area's lights are drawn and share their numbers.
+  const storedLight = ({ light }: DotPress) => channels.find((ch) => isSameHueChannel(ch, light));
   // `lift: false` on both: the dot lifts its wrapper, and the zone's centre lifts nothing.
   const dotDrag = usePointerDrag<DotPress>(
     {
@@ -211,7 +200,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         // Clamp through the bound zone on every drag, selected or not — see
         // docs/architecture/room-map.md. `allHueZones` is canonical; the fallback to
         // `activeHueZone` covers callers that do not pass the full list.
-        const ch = findHueChannel(channels, press.channelIndex);
+        const ch = storedLight(press);
         const boundZone = ch ? findBoundZone(ch, resolvableZones) : null;
         if (boundZone) {
           ({ x: newX, y: newY } = clampWithinZone(newX, newY, boundZone));
@@ -219,7 +208,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         // Snapped where the zone has put it, and kept only if the guide lies inside the zone too.
         if (onSnapDragMove) {
           const at = hueToPlanMetres({ x: newX, y: newY }, roomWidthM, roomDepthM);
-          const snap = onSnapDragMove(hueChannelObjectId(press.channelIndex), at.x, at.y, 0, 0, { free: travel.altKey });
+          const snap = onSnapDragMove(hueChannelObjectId(press.light.channelIndex), at.x, at.y, 0, 0, { free: travel.altKey });
           if (!travel.altKey && (snap.snapX !== null || snap.snapY !== null)) {
             const held = planMetresToHue(snap.snapX ?? at.x, snap.snapY ?? at.y, roomWidthM, roomDepthM);
             const inside = boundZone ? clampWithinZone(held.x, held.y, boundZone) : null;
@@ -246,10 +235,10 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         markDragging(press.wrapper, false);
         onSnapDragEnd?.();
         putBackDot(press);
-        const ch = findHueChannel(channels, press.channelIndex);
+        const ch = storedLight(press);
         if (ch && (press.at.x !== press.startX || press.at.y !== press.startY)) {
           // Through the zone that bounded the drag, selected or not: the three paths must agree on it.
-          onChange(moveHueChannelToWorld(ch, resolvableZones, press.at.x, press.at.y));
+          onChange(moveHueChannelToWorld(ch, resolvableZones, press.at.x, press.at.y), ch);
         }
       },
       // A click, Esc, or the system taking the pointer: the dot goes back where it was drawn.
@@ -264,7 +253,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, ch: HueChannelPlacement, fan?: { dx: number; dy: number }) => {
     if (panMode) return;
-    e.stopPropagation();
+    if (e.button === 0) e.stopPropagation();
     onSelect(ch.channelIndex);
     if (ch.locked) return;
 
@@ -281,7 +270,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       : drawn;
     const wrapper = e.currentTarget.parentElement;
     dotDrag.start(e, {
-      channelIndex: ch.channelIndex,
+      light: ch,
       startX: start.x,
       startY: start.y,
       at: start,
@@ -365,7 +354,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   // The bounds box AND every dot bound to this zone
   // have to follow the centre. See docs/architecture/room-map.md.
   const startCentreDrag = (e: React.PointerEvent<HTMLDivElement>, zone: HueZone) => {
-    if (panMode || !onHueZoneCenterChange) return;
+    if (panMode || e.button !== 0 || !onHueZoneCenterChange) return;
     e.stopPropagation();
     const marker = e.currentTarget;
     const overlayRoot = marker.parentElement;
@@ -404,11 +393,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   const zoneBoundsBox = activeHueZone ? computeZoneBoundsBox(activeHueZone) : null;
   // Passive zones render dimmer and without the centre handle. Matched by id,
   // so the drag-time `[data-zone-bounds-id=...]` lookup stays single-element.
-  const passiveZones = hidePassiveZoneBounds
-    ? []
-    : (allHueZones ?? []).filter(
-        (z) => !activeHueZone || z.id !== activeHueZone.id,
-      );
+  const passiveZones = outlinedZones.filter((z) => z.id !== activeHueZone?.id);
 
   const placed = channels.map((ch) => {
     // Render from zone-relative coords for any bound channel: the absolute

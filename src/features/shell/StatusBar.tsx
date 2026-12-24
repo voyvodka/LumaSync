@@ -8,7 +8,7 @@
  * going down is said by the notice queue.
  */
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Popover } from "@/shared/ui/Popover/Popover";
@@ -86,6 +86,11 @@ export function StatusBar({ items, uiMode, lightingActive = true, trailing }: St
 function StatusChip({ item }: { item: StatusItem }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
+  const actionRef = useRef<HTMLButtonElement | null>(null);
+  const hintId = useId();
+  useEffect(() => {
+    if (open) actionRef.current?.focus();
+  }, [open]);
   const testId = `status-chip-${item.id.toUpperCase()}`;
   // A new word ticks in; the one the window opens on stays put. Only a span mounted for a new word
   // carries the flag, so no existing span starts an animation when it is set.
@@ -107,6 +112,8 @@ function StatusChip({ item }: { item: StatusItem }) {
   );
   // A healthy chip opens nothing: that would say something is wrong when nothing is.
   const attention = item.kind === "ok" ? undefined : item.attention;
+  // The trouble is over, and the sentence with it: it must not come back unasked with the next one.
+  if (!attention && open) setOpen(false);
   if (!attention) {
     return (
       <div className={styles.chip} data-testid={testId}>
@@ -135,14 +142,17 @@ function StatusChip({ item }: { item: StatusItem }) {
         width={220}
         label={`${item.label} ${item.state}`}
         role="dialog"
+        describedBy={hintId}
       >
         <div className={styles.attention}>
-          <p>{attention.hint}</p>
+          <p id={hintId}>{attention.hint}</p>
           <button
+            ref={actionRef}
             type="button"
             className={styles.action}
             onClick={() => {
               setOpen(false);
+              anchorRef.current?.focus();
               attention.onAction();
             }}
           >

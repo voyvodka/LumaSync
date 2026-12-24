@@ -44,10 +44,11 @@ describe("moveGroup", () => {
     expect(moveGroup(cfg, new Set([furnitureObjectId("sofa")]), null, 1, 0).furniture[0]!.x).toBe(2);
   });
 
-  it("takes the screen's backlight with it, once", () => {
+  // The reducer puts the screen's own strip behind it after the move, whoever moved it.
+  it("moves a strip that is in the group, and leaves one that is not", () => {
     const behind = { stripId: "bl", startX: 1, startY: 0.1, endX: 2.2, endY: 0.1, ledCount: 40 };
     const cfg = room({ tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 }, usbStrips: [behind] });
-    expect(moveGroup(cfg, new Set([TV_ANCHOR_OBJECT_ID]), null, 0.5, 0).usbStrips[0]).toMatchObject({ startX: 1.5, endX: 2.7 });
+    expect(moveGroup(cfg, new Set([TV_ANCHOR_OBJECT_ID]), null, 0.5, 0).usbStrips[0]).toBe(behind);
     const both = moveGroup(cfg, new Set([TV_ANCHOR_OBJECT_ID, usbStripObjectId("bl")]), null, 0.5, 0);
     expect(both.usbStrips[0]).toMatchObject({ startX: 1.5, endX: 2.7 });
   });

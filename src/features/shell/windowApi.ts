@@ -11,6 +11,14 @@ export function setCurrentWebviewZoom(factor: number): Promise<void> {
   return getCurrentWebview().setZoom(factor);
 }
 
+export function showCurrentWindow(): Promise<void> {
+  return getCurrentWindow().show();
+}
+
+export function unminimizeCurrentWindow(): Promise<void> {
+  return getCurrentWindow().unminimize();
+}
+
 export function focusCurrentWindow(): Promise<void> {
   return getCurrentWindow().setFocus();
 }

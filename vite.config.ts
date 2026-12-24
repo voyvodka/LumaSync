@@ -4,10 +4,11 @@ import tailwindcss from "@tailwindcss/vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { leanShaders } from "./scripts/build/leanShaders.ts";
+
 const { version } = JSON.parse(readFileSync("./package.json", "utf-8")) as { version: string };
 const { entryKb } = JSON.parse(readFileSync("./scripts/verify/chunk-budgets.json", "utf-8")) as { entryKb: number };
 
-// @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 const MOCK_ENV_VAR = "LUMASYNC_MOCK";
@@ -57,7 +58,6 @@ function devMockPlugins(): Plugin[] {
   ];
 }
 
-// @ts-expect-error process is a nodejs global
 const mockRequested = process.env[MOCK_ENV_VAR] === "1";
 
 // https://vite.dev/config/
@@ -71,7 +71,7 @@ export default defineConfig(async ({ command }) => {
   }
 
   return {
-    plugins: [tailwindcss(), react(), ...(mockRequested ? devMockPlugins() : [])],
+    plugins: [tailwindcss(), react(), leanShaders(), ...(mockRequested ? devMockPlugins() : [])],
 
     resolve: {
       alias: {

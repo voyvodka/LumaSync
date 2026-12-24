@@ -8,25 +8,28 @@ import { cx } from "@/shared/lib/cx";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
 import { decorLightNames } from "../../model/decorLight";
+import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
+import { type NewPicture, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
-import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard } from "./DockCard";
+import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
-import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
 import type { RoomSettings } from "./RoomPanel";
 
-// Its own chunk, fetched when its button is reached: the room map's chunk has no room for its fields.
+// Each its own chunk, fetched when its button is reached: the room map's has no room for them.
+const loadObjects = () => import("./ObjectsPopover");
+const ObjectsPopover = lazy(() => loadObjects().then((m) => ({ default: m.ObjectsPopover })));
 const loadRoomPanel = () => import("./RoomPanel");
 const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
 // Only a light or the screen picked in 3D has one.
@@ -43,6 +46,8 @@ export interface DockAdd {
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
+  onAddPieces: (pieces: readonly NewPiece[]) => void;
+  onAddPicture: (picture: NewPicture) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
@@ -97,13 +102,17 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
+    // Named by what it is, unless the user named it.
+    case "window":
+    case "picture":
+      return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":
       return say(t("roomMap:inspector.typeHueZone"), target.zone.name);
   }
 }
 
 /** What hangs or is hung at a height of its own, raised and lowered where it is. */
-const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv"]);
+const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv", "picture"]);
 
 /**
  * The editor's one panel, floating over the room's foot at a height that never changes: a rail
@@ -119,7 +128,15 @@ export function RoomDock(props: RoomDockProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const objectsRef = useRef<HTMLButtonElement | null>(null);
   const roomRef = useRef<HTMLButtonElement | null>(null);
+  const hasStructures = (config.structures?.length ?? 0) > 0;
+  const hasHue = config.hueChannels.length > 0 || zones.length > 0;
+  useEffect(() => {
+    // A pick asks again, and says so if it fails.
+    if (hasHue) fetchHueCards().catch(() => {});
+    if (hasStructures) fetchHouseCards().catch(() => {});
+  }, [hasHue, hasStructures]);
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
   const [roomWanted, setRoomWanted] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -171,7 +188,14 @@ export function RoomDock(props: RoomDockProps) {
       return;
     }
     const live = onPage("[data-dock-first], button, input");
-    (live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0])?.focus();
+    const first = live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0];
+    late.current = first ? null : asked;
+    first?.focus();
+  };
+  // A card still being fetched has no field yet: it takes the focus as it comes.
+  const late = useRef<Pending | null>(null);
+  const landLate = () => {
+    if (late.current) land(late.current);
   };
 
   /** Runs a selection the dock asked for and says where focus goes once its card is up. A pick
@@ -210,6 +234,7 @@ export function RoomDock(props: RoomDockProps) {
     const asked = pending.current;
     pending.current = null;
     pressed.current = null;
+    late.current = null;
     if (asked !== null) {
       land(asked);
     } else {
@@ -284,7 +309,11 @@ export function RoomDock(props: RoomDockProps) {
               open={objectsOpen}
               controls={objectsOpen ? objectsId : undefined}
               testId="dock-objects"
-              onClick={() => setObjectsOpen((open) => !open)}
+              onReach={() => void loadObjects()}
+              onClick={() => {
+                setObjectsWanted(true);
+                setObjectsOpen((open) => !open);
+              }}
             />
             <RailButton
               ref={roomRef}
@@ -308,37 +337,41 @@ export function RoomDock(props: RoomDockProps) {
               {announcement}
             </span>
 
-            <ObjectsPopover
-              open={objectsOpen}
-              onClose={() => setObjectsOpen(false)}
-              anchorRef={objectsRef}
-              id={objectsId}
-              config={config}
-              zones={zones}
-              selectedId={selectedId}
-              activeHueZoneId={activeHueZoneId}
-              onSelect={(objectId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelect(objectId);
-                  },
-                  // The object shows over any zone, so dropping the zone changes nothing on screen either.
-                  objectId === selectedId,
-                )
-              }
-              onSelectZone={(zoneId, event) =>
-                fromDock(
-                  event,
-                  () => {
-                    setObjectsOpen(false);
-                    props.onSelectZone(zoneId);
-                  },
-                  zoneId === activeHueZoneId && selectedId === null,
-                )
-              }
-            />
+            {objectsWanted && (
+              <Suspense fallback={null}>
+                <ObjectsPopover
+                  open={objectsOpen}
+                  onClose={() => setObjectsOpen(false)}
+                  anchorRef={objectsRef}
+                  id={objectsId}
+                  config={config}
+                  zones={zones}
+                  selectedId={selectedId}
+                  activeHueZoneId={activeHueZoneId}
+                  onSelect={(objectId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelect(objectId);
+                      },
+                      // The object shows over any zone, so dropping the zone changes nothing on screen either.
+                      objectId === selectedId,
+                    )
+                  }
+                  onSelectZone={(zoneId, event) =>
+                    fromDock(
+                      event,
+                      () => {
+                        setObjectsOpen(false);
+                        props.onSelectZone(zoneId);
+                      },
+                      zoneId === activeHueZoneId && selectedId === null,
+                    )
+                  }
+                />
+              </Suspense>
+            )}
             {roomWanted && (
               <Suspense fallback={null}>
                 <RoomPanel
@@ -413,6 +446,9 @@ export function RoomDock(props: RoomDockProps) {
         {target.kind === "empty" ? (
           <DockPalette
             screen={add.screen}
+            config={config}
+            onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
+            onAddPicture={(picture, event) => fromDock(event, () => add.onAddPicture(picture))}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
@@ -430,6 +466,7 @@ export function RoomDock(props: RoomDockProps) {
               <>
                 <CardBar card={card} onClose={close} />
                 <Beside card={card} />
+                <Arrival onArrive={landLate} />
               </>
             )}
           </DockCard>
@@ -437,6 +474,12 @@ export function RoomDock(props: RoomDockProps) {
       </DockFrame>
     </BesideContext>
   );
+}
+
+function Arrival({ onArrive }: { onArrive: () => void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the card's arrival is the trigger
+  useLayoutEffect(onArrive, []);
+  return null;
 }
 
 function RailButton({

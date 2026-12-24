@@ -7,6 +7,8 @@ const USB_PREFIX = "usb-";
 const HUE_PREFIX = "hue-";
 const IMAGE_PREFIX = "img-";
 const DECOR_PREFIX = "decor-";
+const WINDOW_PREFIX = "window-";
+const PICTURE_PREFIX = "picture-";
 
 export const furnitureObjectId = (furnitureId: string): string =>
   `${FURNITURE_PREFIX}${furnitureId}`;
@@ -15,6 +17,9 @@ export const hueChannelObjectId = (channelIndex: number): string =>
   `${HUE_PREFIX}${channelIndex}`;
 export const imageLayerObjectId = (layerId: string): string => `${IMAGE_PREFIX}${layerId}`;
 export const decorLightObjectId = (structureId: string): string => `${DECOR_PREFIX}${structureId}`;
+
+export const windowObjectId = (structureId: string): string => `${WINDOW_PREFIX}${structureId}`;
+export const pictureObjectId = (structureId: string): string => `${PICTURE_PREFIX}${structureId}`;
 
 /** What identifies one object of each kind inside the room map config. */
 interface RoomObjectKeys {
@@ -25,6 +30,8 @@ interface RoomObjectKeys {
   image: { layerId: string };
   // A house light the room draws and LumaSync does not drive: a `LightStructure`, by its id.
   decor: { structureId: string };
+  window: { structureId: string };
+  picture: { structureId: string };
 }
 
 export type RoomObjectKind = keyof RoomObjectKeys;
@@ -51,6 +58,12 @@ export function parseObjectId(objectId: string): RoomObjectRef | null {
   }
   if (objectId.startsWith(DECOR_PREFIX)) {
     return { kind: "decor", structureId: objectId.slice(DECOR_PREFIX.length) };
+  }
+  if (objectId.startsWith(WINDOW_PREFIX)) {
+    return { kind: "window", structureId: objectId.slice(WINDOW_PREFIX.length) };
+  }
+  if (objectId.startsWith(PICTURE_PREFIX)) {
+    return { kind: "picture", structureId: objectId.slice(PICTURE_PREFIX.length) };
   }
   return null;
 }

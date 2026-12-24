@@ -25,6 +25,7 @@ import {
   resolveRoomFootprint,
   type RoomMapConfig,
   resolveScreenKind,
+  resolveScreenStyle,
   type HueChannelPlacement,
 } from "@/shared/contracts/roomMap";
 
@@ -216,6 +217,13 @@ describe("height and screen kind resolvers", () => {
     expect(resolveScreenKind("monitor")).toBe("monitor");
     expect(resolveScreenKind("projector")).toBeUndefined();
     expect(resolveScreenKind(undefined)).toBeUndefined();
+  });
+
+  it("reads a style the screen's kind does not take, or none, as the kind's own", () => {
+    expect(resolveScreenStyle("frame", "tv")).toBe("frame");
+    expect(resolveScreenStyle("arm", "monitor")).toBe("arm");
+    for (const stored of [undefined, "arm", "hologram", 3, null]) expect(resolveScreenStyle(stored, "tv")).toBe("feet");
+    expect(resolveScreenStyle("frame", "monitor")).toBe("column");
   });
 });
 

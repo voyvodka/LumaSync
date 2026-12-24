@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { buildFootprint } from "../roomFootprint";
-import { ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide } from "../roomResize";
+import { ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide, shiftedContents } from "../roomResize";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
 
@@ -37,6 +37,21 @@ describe("resizeRoomFromSide", () => {
   it("refuses a pull that would break the outline", () => {
     const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims);
     expect(resizeRoomFromSide(dims, L, "right", -2)).toBeNull();
+  });
+});
+
+describe("shiftedContents", () => {
+  // A drag merges each step over the last one's map, so a step that says nothing of them keeps the last one's.
+  it("names the Hue zones and their lights even where the size leaves them as they were", () => {
+    const zone = { id: "z", name: "Sofa", entertainmentAreaId: "a", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0] };
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      dimensions: dims,
+      zones: [zone],
+      hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, zoneId: "z", zoneRelativePosition: { x: 0, y: 0, z: 0 } }],
+    };
+    expect(shiftedContents(config, 0, 0, { dimensions: dims }, 100)).toMatchObject({ zones: config.zones, hueChannels: config.hueChannels });
+    expect(shiftedContents(config, 0, 0, { dimensions: { ...dims, widthMeters: 8 } }, 100).zones).not.toEqual(config.zones);
   });
 });
 

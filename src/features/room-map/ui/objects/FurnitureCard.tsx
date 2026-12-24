@@ -14,7 +14,7 @@ import {
   resolveRoomFootprint,
 } from "@/shared/contracts/roomMap";
 
-import { retypeFurniture } from "../../model/furnitureKinds";
+import { isExtra, remodelFurniture, retypeFurniture } from "../../model/furnitureKinds";
 import { furnitureName, furnitureOwnName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
 import { furnitureTile } from "../../model/paletteTiles";
@@ -56,11 +56,11 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     ? classifyFurniture({ ...config, furniture: config.furniture.map((f) => (f.id === item.id ? { ...f, variant: undefined } : f)) }).get(item.id)
     : model;
   const reading = autoModel ? autoVariant(autoModel) : null;
-  const typeName = t(`roomMap:furniture.type.${type}`);
-  const autoName = reading ? t(`roomMap:furniture.variant.${reading}`) : typeName;
+  const typeName = isExtra(variant) ? t(`roomMap:furniture.variant.${variant}`) : t(`roomMap:furniture.type.${type}`);
+  const autoName = t(reading ? `roomMap:furniture.variant.${reading}` : `roomMap:furniture.type.${type}`);
   const drawn = model ?? autoModel ?? furnitureTile(type).model;
   const outside = outsideOutline(item.x + item.width / 2, item.y + item.height / 2, resolveRoomFootprint(config));
-  const update = (patch: Partial<FurniturePlacement>) => actions.onUpdateFurniture(item.id, patch);
+  const update = (patch: Partial<FurniturePlacement>, held?: boolean) => actions.onUpdateFurniture(item.id, patch, held);
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const side = (key: "width" | "height", label: string): Field => ({
     key,
@@ -73,7 +73,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     min: MIN_SIDE_METRES,
     value: item[key],
     disabled: locked,
-    onCommit: (next) => next !== undefined && update({ [key]: next }),
+    onCommit: (next, held) => next !== undefined && update({ [key]: next }, held),
   });
 
   return children({
@@ -107,7 +107,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
                 { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
                 ...spec.variants.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
               ],
-              onChange: (next) => update({ variant: next === AUTO ? undefined : (next as FurnitureVariant) }),
+              onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant))),
             },
           ] satisfies Field[])
         : []),
@@ -135,7 +135,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         normalize: wrapDegrees,
         value: item.rotation ?? 0,
         disabled: locked,
-        onCommit: (rotation) => update({ rotation }),
+        onCommit: (rotation, held) => update({ rotation }, held),
       },
     ],
     more: [
@@ -155,7 +155,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
               value: resolveFurnitureTop(item),
               placeholder: modelTop(model).toFixed(2),
               disabled: locked,
-              onCommit: (topMeters) => update({ topMeters }),
+              onCommit: (topMeters, held) => update({ topMeters }, held),
             },
           ] satisfies Field[])
         : []),
