@@ -114,7 +114,8 @@ export interface HueOnboardingState {
   manualIp: string;
   manualIpError: TranslationKey | null;
   credentialState: HueCredentialStatus;
-  /** Sticky flag: set true only on network-level credential check failure, cleared on successful validation or bridge removal. */
+  /** The bridge gave no answer, to this window's own check or to the health monitor's probe, whichever
+   *  asked last. Cleared by an answer or by showing another bridge. */
   bridgeUnreachable: boolean;
   credentials: HuePairingCredentials | null;
   areaGroups: HueAreaGroup[];

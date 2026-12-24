@@ -22,7 +22,8 @@ generic pairing error on a bridge that discovery found without trouble.
 
 **Only a 401 or 403 carrying a Hue-shaped auth body means the credential is dead.** Any other
 failure is a transport problem. Re-pairing on a timeout or a 5xx destroys a working pairing and
-forces the user back to the link button for no reason.
+forces the user back to the link button for no reason. So a check with no answer leaves
+`credentialState` at `unknown` and saves no `hueCredentialStatus`.
 
 Both halves of that rule are load-bearing (`classify_status` in `commands/hue_http.rs`). CLIP v2
 documents 401 alongside 403 for a rejected application key, so keying on 403 alone misses a real
@@ -401,6 +402,14 @@ What it reads, and when:
 - **Hidden means nothing new.** The old loops paused while hidden too, so the idle tray costs what
   it cost before — one probe at launch and nothing after, bar the bounded window above while a boot
   resume waits — and now also with the Devices view open behind it.
+- **The page follows the monitor's verdict on the saved bridge.** `useHueBridgeVerdict` hands every
+  finished probe to `useHueOnboardingCore`: a silent bridge turns the card to Unreachable, and an answer
+  after that makes the page check the key again, which also lists the areas. The page used to know only
+  its own check at opening, so it stayed on Ready for a bridge that was unplugged and on Unreachable for
+  one that had come back, while the status bar said the opposite. One failed readiness read is not a
+  verdict. The page's own check still counts, whichever asked last, and one that reaches a bridge the
+  monitor calls silent re-arms the monitor's probe. A verdict is ignored while another bridge is on
+  show and beside a live stream, which stops the probe.
 - **`get_hue_health` never calls the bridge.** It runs the local part of the runtime refresh first,
   so a caller that has just started or stopped the stream itself (the Hue page's
   Start again) reads the result rather than the state it changed away from. `get_hue_stream_status`

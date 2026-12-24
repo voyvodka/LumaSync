@@ -8,6 +8,7 @@ import {
   HUE_STATUS,
   type HueForgetStatus,
 } from "@/shared/contracts/hue";
+import { HUE_BRIDGE_VERDICT, type HueBridgeVerdict } from "@/shared/contracts/hueHealth";
 import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
 import { shellStore } from "../../persistence/shellStore";
@@ -53,6 +54,7 @@ import {
   validateHueCredentials,
   verifyHueBridgeIp,
 } from "../hueOnboardingApi";
+import { getHueHealthState, retryHueHealthProbe } from "./hueHealthStore";
 
 export interface UseHueOnboardingCoreResult {
   state: HueOnboardingState;
@@ -66,6 +68,8 @@ export interface UseHueOnboardingCoreResult {
     response: Awaited<ReturnType<typeof checkHueStreamReadiness>>,
     checkedAt: number,
   ) => void;
+  /** What the health monitor's last probe of the saved bridge found. */
+  applyBridgeVerdict: (verdict: HueBridgeVerdict) => void;
   discover: () => Promise<void>;
   selectBridge: (bridgeId: string | null) => void;
   forgetBridge: () => Promise<HueForgetStatus | null>;
@@ -108,7 +112,25 @@ function areaListFailure(response: AreaListResponse) {
   });
 }
 
-type HeldPairing = Pick<HueOnboardingState, "selectedBridgeId" | "credentials" | "credentialState">;
+type HeldPairing = Pick<
+  HueOnboardingState,
+  "selectedBridgeId" | "credentials" | "credentialState" | "bridgeUnreachable"
+>;
+
+/** No answer says nothing about the key: only a refusal does (docs/architecture/hue.md). */
+const BRIDGE_SILENT = {
+  credentialState: HUE_CREDENTIAL_STATUS.UNKNOWN,
+  bridgeUnreachable: true,
+} as const satisfies Partial<HueOnboardingState>;
+
+/** The answers that refuse the key, as the health monitor reads them (`verdict_for`). */
+function refusesKey(code: string): boolean {
+  return code === HUE_STATUS.CREDENTIAL_INVALID || code === HUE_STATUS.BRIDGE_IDENTITY_MISMATCH;
+}
+
+function monitorFindsBridgeSilent(): boolean {
+  return getHueHealthState().snapshot?.bridge.verdict === HUE_BRIDGE_VERDICT.UNREACHABLE;
+}
 
 /** One-shot cleanup for pre-keychain installs; deliberately not a store
  * migration — see docs/architecture/hue.md. */
@@ -190,9 +212,13 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   // not brought a new key. Letting go of that brings it back (docs/architecture/hue.md).
   const setAsideRef = useRef<HeldPairing | null>(null);
 
-  const setPairingAside = useCallback(({ selectedBridgeId, credentials, credentialState }: HeldPairing) => {
-    if (credentials !== null) setAsideRef.current = { selectedBridgeId, credentials, credentialState };
-  }, []);
+  const setPairingAside = useCallback(
+    ({ selectedBridgeId, credentials, credentialState, bridgeUnreachable }: HeldPairing) => {
+      if (credentials === null) return;
+      setAsideRef.current = { selectedBridgeId, credentials, credentialState, bridgeUnreachable };
+    },
+    [],
+  );
 
   /** What the card holds once it shows `bridgeId`: a key stays with the bridge that issued it. */
   const holdBridge = useCallback(
@@ -209,7 +235,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         selectedBridgeId: bridgeId,
         credentials: comesBack ? setAside.credentials : null,
         credentialState: comesBack ? setAside.credentialState : HUE_CREDENTIAL_STATUS.UNKNOWN,
-        bridgeUnreachable: false,
+        bridgeUnreachable: comesBack && setAside.bridgeUnreachable,
+        isValidatingCredential: false,
       };
     },
     [setPairingAside],
@@ -346,6 +373,10 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     credentials: HuePairingCredentials,
     isCancelled: () => boolean = () => false,
   ) => {
+    // An answer about a key the card no longer holds is not about what it shows.
+    const patchIfHeld = (patch: (prev: HueOnboardingState) => HueOnboardingState) =>
+      patchState((prev) => (prev.credentials === credentials ? patch(prev) : prev));
+
     patchState((prev) => ({
       ...prev,
       credentialState: HUE_CREDENTIAL_STATUS.UNKNOWN,
@@ -358,24 +389,28 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         return;
       }
 
-      patchState((prev) => ({
+      if (!validation.valid && !refusesKey(validation.status.code)) {
+        patchIfHeld((prev) => ({
+          ...prev,
+          ...BRIDGE_SILENT,
+          isValidatingCredential: false,
+          status: validation.status,
+        }));
+        return;
+      }
+
+      const credentialState = validation.valid ? HUE_CREDENTIAL_STATUS.VALID : HUE_CREDENTIAL_STATUS.NEEDS_REPAIR;
+      patchIfHeld((prev) => ({
         ...prev,
-        credentialState: validation.valid
-          ? HUE_CREDENTIAL_STATUS.VALID
-          : HUE_CREDENTIAL_STATUS.NEEDS_REPAIR,
-        // HUE_CREDENTIAL_CHECK_FAILED = network error (bridge offline).
-        // HUE_CREDENTIAL_INVALID = bridge responded but auth is wrong.
-        // Any other case (success or unexpected) = bridge was reachable.
-        bridgeUnreachable: !validation.valid && validation.status.code === "HUE_CREDENTIAL_CHECK_FAILED",
+        credentialState,
+        bridgeUnreachable: false,
         isValidatingCredential: false,
         status: validation.status,
       }));
+      // The status bar shows the monitor's verdict, and a probe that gave up looks again only when asked.
+      if (monitorFindsBridgeSilent()) retryHueHealthProbe();
 
-      await shellStore.save({
-        hueCredentialStatus: validation.valid
-          ? HUE_CREDENTIAL_STATUS.VALID
-          : HUE_CREDENTIAL_STATUS.NEEDS_REPAIR,
-      });
+      await shellStore.save({ hueCredentialStatus: credentialState });
 
       if (!validation.valid) {
         return;
@@ -388,11 +423,11 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       const failed = areaListFailure(areas);
       if (failed) {
-        patchState(failed);
+        patchIfHeld(failed);
         return;
       }
 
-      patchState((prev) => ({
+      patchIfHeld((prev) => ({
         ...prev,
         // A re-check must not wipe the readiness the rows already carry:
         // Start stays disabled until an area reads ready again.
@@ -404,10 +439,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         return;
       }
 
-      patchState((prev) => ({
+      patchIfHeld((prev) => ({
         ...prev,
-        credentialState: HUE_CREDENTIAL_STATUS.NEEDS_REPAIR,
-        bridgeUnreachable: true,
+        ...BRIDGE_SILENT,
         isValidatingCredential: false,
         status: {
           code: CODE.CREDENTIAL_CHECK_FAILED,
@@ -431,7 +465,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     if (moved && sameBridgeId(pairedId, bridge.id)) {
       await shellStore.save({ lastHueBridge: bridge });
     }
-    if (current.credentials && (moved || current.bridgeUnreachable)) {
+    const unsettled = current.credentialState === HUE_CREDENTIAL_STATUS.UNKNOWN && !current.isValidatingCredential;
+    if (current.credentials && (moved || current.bridgeUnreachable || unsettled)) {
       await validateBridge(bridge, current.credentials);
     }
   }, [validateBridge]);
@@ -444,6 +479,24 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     }
     await validateBridge(bridge, current.credentials);
   }, [validateBridge]);
+
+  const applyBridgeVerdict = useCallback((verdict: HueBridgeVerdict) => {
+    const current = stateRef.current;
+    const { credentials } = current;
+    const bridge = current.bridges.find((candidate) => candidate.id === current.selectedBridgeId);
+    // The probe asks the saved bridge, which is the one on show only while its key is held.
+    if (!bridge || !credentials || current.isPairing) return;
+    if (verdict === HUE_BRIDGE_VERDICT.UNREACHABLE) {
+      patchState((prev) => (prev.credentials === credentials ? { ...prev, ...BRIDGE_SILENT } : prev));
+      return;
+    }
+    // Asked again rather than taken over: that also lists the areas, and names why a key is refused.
+    const keyRefused =
+      verdict === HUE_BRIDGE_VERDICT.CREDENTIAL_REJECTED && current.credentialState === HUE_CREDENTIAL_STATUS.VALID;
+    if ((current.bridgeUnreachable || keyRefused) && !current.isValidatingCredential) {
+      void validateBridge(bridge, credentials);
+    }
+  }, [patchState, validateBridge]);
 
   const discover = useCallback(async () => {
     patchState((prev) => ({
@@ -534,17 +587,26 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       const setAside = setAsideRef.current;
       if (bridgeId === null && setAside !== null) {
         setAsideRef.current = null;
+        // A scan since may list it under the other spelling of its id.
+        const { selectedBridgeId, credentials } = setAside;
+        const bridge = selectedBridgeId === null
+          ? undefined
+          : stateRef.current.bridges.find(({ id }) => sameBridgeId(id, selectedBridgeId));
         patchState((prev) => ({
           ...prev,
           ...setAside,
-          // A scan since may list it under the other spelling of its id.
-          selectedBridgeId:
-            prev.bridges.find((bridge) => setAside.selectedBridgeId && sameBridgeId(bridge.id, setAside.selectedBridgeId))
-              ?.id ?? setAside.selectedBridgeId,
-          bridgeUnreachable: false,
+          selectedBridgeId: bridge?.id ?? selectedBridgeId,
+          isValidatingCredential: false,
           isPairing: false,
           status: isPairingStatus(prev.status) ? null : prev.status,
         }));
+        // What was known when it was set aside may be out of date, or never have been settled.
+        if (
+          bridge && credentials
+          && (setAside.credentialState !== HUE_CREDENTIAL_STATUS.VALID || monitorFindsBridgeSilent())
+        ) {
+          void validateBridge(bridge, credentials);
+        }
         return;
       }
       const held = bridgeId === null ? { selectedBridgeId: null } : holdBridge(bridgeId);
@@ -562,7 +624,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         };
       });
     },
-    [holdBridge, patchState, stopPairingPoll],
+    [holdBridge, patchState, stopPairingPoll, validateBridge],
   );
 
   // Rust clears the saved pairing and the keychain pair; this clears what the
@@ -911,6 +973,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     canStartHue,
     publishStatus,
     applyBackgroundReadiness,
+    applyBridgeVerdict,
     discover,
     selectBridge,
     forgetBridge,
