@@ -20,12 +20,13 @@ import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
-import { HeightStick } from "./HeightStick";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
 import { RoomPanel, type RoomSettings } from "./RoomPanel";
 
+// Only a light or the screen picked in 3D has one.
+const HeightStick = lazy(() => import("./HeightStick").then((m) => ({ default: m.HeightStick })));
 const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 export interface DockTemplates {
@@ -475,5 +476,10 @@ function Beside({ card }: { card: Card }) {
   const { id, slot, ceiling, follow, onLeave } = useContext(BesideContext);
   const field = card.quick.find((f): f is HeightField => f.kind === "height");
   if (!slot || !follow || !field || field.disabled || card.id !== id) return null;
-  return createPortal(<HeightStick id={card.id} field={field} ceiling={ceiling} follow={follow} onLeave={onLeave} />, slot);
+  return createPortal(
+    <Suspense fallback={null}>
+      <HeightStick id={card.id} field={field} ceiling={ceiling} follow={follow} onLeave={onLeave} />
+    </Suspense>,
+    slot,
+  );
 }

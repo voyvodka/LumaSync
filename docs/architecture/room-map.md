@@ -405,7 +405,8 @@ centimetre in is spread over a stick of its own length. Escape or a lost pointer
 height back, as with a carried piece, and a drag brought back to its start leaves no undo step. It
 changes sides at the window's edge and goes while the light is carried or out of sight. It is drawn
 outside the dock through a context, not props: a card fading out keeps the props it had, and its
-stick would have stood beside the next light. A strip has none, since its height is drawing-only.
+stick would have stood beside the next light. A strip has none, since its height is drawing-only. It is a chunk
+of its own, fetched with the first light picked in 3D, to keep the room map's under its budget.
 
 **A furniture or TV card dragged out of the library is the piece itself until it is let go.** Past
 the click slop the drawer closes and the card's real model floats on the 3D floor under the pointer
