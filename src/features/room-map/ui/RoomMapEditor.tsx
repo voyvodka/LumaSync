@@ -446,14 +446,16 @@ export function RoomMapEditor({
     },
     [planFor, select, selectHueZone],
   );
+  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
+    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, and this one again later, starts on the strip
-  useEffect(() => setPickedPoint(null), [selectedId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, a group, and this one again later, start on the strip
+  useEffect(() => setPickedPoint(null), [selectedId, grouped]);
   // On the plan alone, where it is marked, and never on the strip behind the screen, drawn there as its
-  // tape. A strip whose corners changed since numbers its points anew.
+  // tape. A strip whose corners changed since numbers its points anew. In a group the keys are the group's.
   const shapedStrip = inRoom ? undefined : config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId);
   const pointStrip = pickedPoint && shapedStrip?.stripId === pickedPoint.stripId ? shapedStrip : undefined;
-  const stripPoint = pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
+  const stripPoint = !grouped && pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
   const pickStripPoint = useCallback((stripId: string, point: number, of: number) => setPickedPoint({ stripId, point, of }), []);
   /** Into the strip and along its points, `by` 1 or -1; Escape is the way back out. */
   const stepStripPoint = useCallback(
@@ -517,8 +519,6 @@ export function RoomMapEditor({
   );
   const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
   const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
-  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
-    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   const handleFurnitureSelect = useCallback(
     (id: string, additive = false) => pick(furnitureObjectId(id), additive || shiftHeld.current),
     [pick, shiftHeld],

@@ -999,6 +999,29 @@ describe("RoomMapEditor — a strip's points", () => {
     expect(card("heightLabel")).not.toBeNull();
   });
 
+  // The corner stayed picked under the group: Delete took it alone, and with an end picked nothing.
+  it.each([1, 3])("lets go of point %i of a strip a box takes with other pieces", async (n) => {
+    const DESK = { id: "desk", type: "table" as const, x: 1, y: 1, width: 1, height: 0.6, label: "Desk" };
+    stored({ furniture: [DESK], usbStrips: [DOOR] });
+    const { root } = await renderEditor();
+    press(point(0));
+    await flush();
+    press(point(n));
+    await flush();
+    expect(card("heightLabel")).toBeNull();
+    const floor = screen.getByTestId("room-map-object-layer");
+    fireEvent.pointerDown(floor, { clientX: -2000, clientY: -2000, pointerId: 5, button: 0 });
+    fireEvent.pointerMove(floor, { clientX: 2000, clientY: 2000, pointerId: 5 });
+    fireEvent.pointerUp(floor, { clientX: 2000, clientY: 2000, pointerId: 5 });
+    await flush();
+    expect(screen.getByTestId("dock-delete-all")).toBeInTheDocument();
+    fireEvent.keyDown(root, { key: "ArrowRight" });
+    expect((await saved())![0]).toMatchObject({ corners: [{ x: 1.1, y: 0.5 }, { x: 2.1, y: 0.5 }] });
+    fireEvent.keyDown(root, { key: "Delete" });
+    expect(await saved()).toEqual([]);
+    expect(lastSave()!.furniture).toEqual([]);
+  });
+
   // Put behind the screen, the point was still held: Delete did nothing and Esc took one press more.
   it("lets go of the point of a strip put behind the screen", async () => {
     const near = { ...DOOR, rises: undefined, corners: undefined, mountHeightMeters: 0.4 };
