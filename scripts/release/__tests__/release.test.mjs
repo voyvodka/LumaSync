@@ -343,6 +343,13 @@ describe("the release workflow", () => {
     expect(jobs.build.indexOf("scripts/release/appimage-libraries.mjs")).toBeLessThan(jobs.build.indexOf("collect-bundles.mjs"));
   });
 
+  it("puts the source of the version into the draft and asks the draft for it before publishing", () => {
+    expect(jobs.publish).toContain("--notes-file release.md");
+    const check = jobs.publish.indexOf("release-body.mjs --check");
+    expect(check).toBeGreaterThan(jobs.publish.indexOf("gh release create"));
+    for (const step of ["Refresh the beta channel feed", "--draft=false"]) expect(check).toBeLessThan(jobs.publish.indexOf(step));
+  });
+
   it("pins every action to a commit", () => {
     const used = [...workflow.matchAll(/uses: (\S+)/g)].map(([, action]) => action).filter((a) => !a.startsWith("./"));
     expect(used.length).toBeGreaterThan(0);

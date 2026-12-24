@@ -587,6 +587,12 @@ jobs:
           node scripts/release/make-update-feed.mjs --dir out --tag "$TAG"
           --repo "$GITHUB_REPOSITORY" --notes notes.md --out latest.json
 
+      # The feed keeps the bare notes: the update prompt shows its text as a list of changes.
+      - name: Add the source of this version to the notes
+        run: >-
+          node scripts/release/release-body.mjs --notes notes.md --repo "$GITHUB_REPOSITORY"
+          --tag "$TAG" --sha "$GITHUB_SHA" --out release.md
+
       # A draft is excluded from `/releases/latest/download/latest.json`, so no
       # installed copy sees a half-filled release. A re-run fills the same draft.
       - name: Fill the draft release
@@ -596,7 +602,7 @@ jobs:
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --prerelease="$PRERELEASE" --title "LumaSync $TAG" --notes-file notes.md
+              --prerelease="$PRERELEASE" --title "LumaSync $TAG" --notes-file release.md
           fi
           if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != true ]; then
             echo "::error::$TAG is already published; its files are not replaced."
@@ -611,6 +617,13 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -O latest.json --clobber
           node scripts/verify/updater-signatures.mjs --feed latest.json --repo "$GITHUB_REPOSITORY" --expect-version "${TAG#v}"
+
+      # Read back as well: a draft from an earlier run keeps its text, and it can be edited by hand.
+      - name: Verify the release says where its source is
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > published.md
+          node scripts/release/release-body.mjs --check published.md --repo "$GITHUB_REPOSITORY" --tag "$TAG" --sha "$GITHUB_SHA"
 
       # The anchor is a prerelease so it stays out of /releases/latest, and
       # stable tags refresh it too — see docs/architecture/build-and-release.md.

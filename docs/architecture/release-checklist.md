@@ -57,9 +57,14 @@ on the commit that will be tagged.
 7. Tag the squash commit on `main` and push the tag: `git tag -a vX.Y.Z -m "LumaSync vX.Y.Z"`.
 8. **Approve *Sign the updates*** on the run's page when the build is done. Within seven days: then the
    installers are gone. Before approving, check that the tag and the commit are the ones you meant.
-9. Look at the result: 15 files, the notes, *Pre-release* for a candidate, *Latest* for a stable version.
+9. Look at the result: 15 files, the notes with the line about the source at the end, *Pre-release* for a candidate, *Latest* for a stable version.
 10. Update an installed copy from the version before, on each system. On Windows once from the MSI and once
     from the setup.
+
+**Keep the tag and GitHub's source archives for as long as an installer of that version can be downloaded**, and the
+AppImage's `-libraries.txt` with the AppImage. The GPL asks for the source as long as the program is offered. To
+take a version away, delete its installers first, then the tag. Once a year, open a few of the Launchpad addresses in
+the list of the oldest AppImage still offered: if one is gone, take that AppImage down or publish the source beside it.
 
 A candidate reaches only copies on the beta channel. `1.5.5-rc.6` and older follow it only when Beta was
 chosen in Settings; later candidates do by default.

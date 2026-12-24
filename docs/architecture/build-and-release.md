@@ -274,6 +274,10 @@ built it, and writes them with their Launchpad page and copyright file to a text
 AppImage. A file without a package or a copyright file stops the release. It is not inside the AppImage: the
 libraries are known only after linuxdeploy has packed it.
 
+**The release page says where the source is.** Section 6 of the GPL asks for that beside the installers.
+`release-body.mjs` adds the line to the notes, and the draft is asked for it again before anything is published. The
+updater feed keeps the notes without it, because the update prompt lists each line as a change.
+
 **Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
 jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
 install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.
