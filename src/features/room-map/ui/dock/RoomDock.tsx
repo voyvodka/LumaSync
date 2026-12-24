@@ -24,8 +24,9 @@ import { HeightStick } from "./HeightStick";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
-import { RoomPanel, type RoomSettings } from "./RoomPanel";
+import type { RoomSettings } from "./RoomPanel";
 
+const RoomPanel = lazy(() => import("./RoomPanel").then((m) => ({ default: m.RoomPanel })));
 const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 export interface DockTemplates {
@@ -109,6 +110,7 @@ export function RoomDock(props: RoomDockProps) {
   const roomRef = useRef<HTMLButtonElement | null>(null);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
+  const [roomWanted, setRoomWanted] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   // An applied template is said once, even when the selection it clears says "" in the same commit.
@@ -246,7 +248,10 @@ export function RoomDock(props: RoomDockProps) {
               lit={confirmReset}
               controls={roomOpen ? roomId : undefined}
               testId="dock-room"
-              onClick={() => setRoomOpen((open) => !open)}
+              onClick={() => {
+                setRoomWanted(true);
+                setRoomOpen((open) => !open);
+              }}
             />
           </div>
         }
@@ -287,32 +292,36 @@ export function RoomDock(props: RoomDockProps) {
                 )
               }
             />
-            <RoomPanel
-              open={roomOpen}
-              onClose={() => setRoomOpen(false)}
-              anchorRef={roomRef}
-              id={roomId}
-              settings={props.room}
-              onReset={() => {
-                setRoomOpen(false);
-                setConfirmReset(true);
-              }}
-              onTemplates={
-                props.templates &&
-                (() => {
-                  setRoomOpen(false);
-                  openTemplates(roomRef.current);
-                })
-              }
-              onAddImage={(event) =>
-                fromDock(event, () => {
-                  setRoomOpen(false);
-                  // A cancelled picker selects nothing to land on; the rail keeps focus instead.
-                  roomRef.current?.focus();
-                  add.onAddImage();
-                })
-              }
-            />
+            {roomWanted && (
+              <Suspense fallback={null}>
+                <RoomPanel
+                  open={roomOpen}
+                  onClose={() => setRoomOpen(false)}
+                  anchorRef={roomRef}
+                  id={roomId}
+                  settings={props.room}
+                  onReset={() => {
+                    setRoomOpen(false);
+                    setConfirmReset(true);
+                  }}
+                  onTemplates={
+                    props.templates &&
+                    (() => {
+                      setRoomOpen(false);
+                      openTemplates(roomRef.current);
+                    })
+                  }
+                  onAddImage={(event) =>
+                    fromDock(event, () => {
+                      setRoomOpen(false);
+                      // A cancelled picker selects nothing to land on; the rail keeps focus instead.
+                      roomRef.current?.focus();
+                      add.onAddImage();
+                    })
+                  }
+                />
+              </Suspense>
+            )}
             <ConfirmPopover
               open={confirmReset}
               anchorRef={roomRef}
