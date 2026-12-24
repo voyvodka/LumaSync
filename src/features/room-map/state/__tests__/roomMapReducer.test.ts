@@ -158,6 +158,16 @@ describe("roomMapReducer — gestures", () => {
     expect(s.past).toHaveLength(2);
   });
 
+  it("leaves no undo step behind a gesture brought back to where it began", () => {
+    let state = roomMapReducer(loaded(), nudge(2, 1000));
+    state = roomMapReducer(state, nudge(1, 5000, true));
+    expect(state.past).toHaveLength(0);
+    // The drag goes on: its next step is a change of its own.
+    state = roomMapReducer(state, nudge(3, 5100, true));
+    expect(state.past).toHaveLength(1);
+    expect(roomMapReducer(state, { type: "undo" }).config.furniture[0]!.x).toBe(1);
+  });
+
   it("closes the gesture on any plain apply, undo or adopt", () => {
     for (const breaker of [moveSofa(5), { type: "undo" } as const, { type: "adopt", patch: {} } as const]) {
       const s = run(loaded(), nudge(1.1, 1000), breaker, nudge(1.2, 1010));

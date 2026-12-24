@@ -138,12 +138,14 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const config = seated ? { ...merged, usbStrips: seated } : merged;
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       if (changesNothing(state.config, config)) return state;
+      // A drag given up, back where it began: nothing is left to undo.
+      const putBack = base !== undefined && changesNothing(base, config);
       return {
         config,
-        past: merges ? state.past : pushBounded(state.past, state.config),
+        past: putBack ? state.past.slice(0, -1) : merges ? state.past : pushBounded(state.past, state.config),
         future: [],
         selection: reconcileSelection(config, state.selection),
-        gesture: action.gesture ? { key: action.gesture.key, at: action.gesture.at } : null,
+        gesture: action.gesture && !putBack ? { key: action.gesture.key, at: action.gesture.at } : null,
         saveSeq: state.saveSeq + 1,
         saveDeferred: action.gesture !== undefined,
       };
