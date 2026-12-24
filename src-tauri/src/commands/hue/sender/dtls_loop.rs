@@ -45,6 +45,10 @@ pub(super) fn dtls_write_failed_during_stop(
     deactivate_token.was_acquired() || rx.is_closed()
 }
 
+/// How often the colours the lamps come to rest on are sent again before only the keep-alive is: the
+/// stream is UDP, and a lost last packet would leave them short of where they belong for 2 s.
+const FINAL_REPEATS: u32 = 2;
+
 /// Keep-alive: with no new frame for this long, the last one is sent again so
 /// the bridge does not close the session after ~10 s of silence.
 pub(super) const HUE_DTLS_KEEPALIVE: Duration = Duration::from_secs(2);
@@ -129,14 +133,18 @@ impl DtlsSendLoop<'_> {
         // newest target by much more than one packet.
         let mut easing = HueEasing::new(self.channels.len(), self.min_interval);
         let mut frame = Vec::new();
+        let mut last_frame = Vec::new();
+        let mut repeats_left = 0;
 
         loop {
             // Still gliding: the next tick is due whether or not a frame comes.
-            let wait = if easing.settled() {
+            let resting = easing.settled() && repeats_left == 0;
+            let next_after = if resting {
                 self.keepalive
             } else {
-                (last_sent_at + self.min_interval).saturating_duration_since(time.now())
+                self.min_interval
             };
+            let wait = (last_sent_at + next_after).saturating_duration_since(time.now());
             let waited = match time.recv(rx, wait) {
                 Ok(update) => Some(update),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -162,7 +170,18 @@ impl DtlsSendLoop<'_> {
 
             let (colors, brightness) = easing.step(time.now());
             encode_huestream_frame(self.area_id, self.channels, colors, brightness, &mut frame);
-            if stream.write_all(&frame).is_err() {
+            if frame != last_frame {
+                std::mem::swap(&mut frame, &mut last_frame);
+                repeats_left = FINAL_REPEATS;
+            } else if repeats_left > 0 {
+                repeats_left -= 1;
+            } else if easing.settled()
+                && time.now().saturating_duration_since(last_sent_at) < self.keepalive
+            {
+                // A target that changes nothing on the wire is no reason for a packet.
+                continue;
+            }
+            if stream.write_all(&last_frame).is_err() {
                 // A stop's deactivate PUT ends the bridge session under a
                 // frame already in flight. Expected, not a fault.
                 return if dtls_write_failed_during_stop(self.deactivate_token, rx) {

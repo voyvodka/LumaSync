@@ -9,9 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::super::frame::{
-    build_huestream_frame, HueColorSender, HueColorUpdate, HueFrameRx, HueMotion,
-};
+use super::super::frame::{HueColorSender, HueColorUpdate, HueFrameRx, HueMotion};
 use super::dtls_loop::{
     dtls_write_failed_during_stop, DtlsLoopExit, DtlsSendLoop, SenderTime, HUE_DTLS_KEEPALIVE,
     HUE_SENDER_MIN_INTERVAL_MS,
@@ -34,64 +32,24 @@ impl std::io::Write for RecordingSocket {
 
 /// Item 16: the loop took a frame, slept out the send floor, then sent the
 /// frame it took — up to one interval stale. Frames that arrive during the
-/// sleep are newer, and the newest is the one that must go out. The floor
-/// is widened here only so the frames land inside the sleep on any runner.
+/// sleep are newer, and the newest is the one that must go out.
 #[test]
 fn the_dtls_loop_sends_the_newest_frame_on_hand_at_send_time() {
-    let channels = vec![bridge_channel(0)];
-    let metadata = HashMap::new();
-    let counter = AtomicU32::new(0);
-    let token = DeactivateToken::new();
-    let written: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
-    let frames_written = || written.lock().unwrap().len();
-    let wait_for_frames = |n: usize| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while frames_written() < n {
-            assert!(Instant::now() < deadline, "frame {n} was never written");
-            thread::sleep(Duration::from_millis(5));
-        }
-    };
-    let expected =
-        |red: u8| build_huestream_frame("area", &channels, &[(red, 0, 0)], 1.0, &metadata);
-    let (sender, rx) = HueColorSender::with_mailbox(1);
+    let ms = Duration::from_millis;
+    // The second wakes the loop, which then sleeps out the rest of the interval.
+    let targets = [(0, 0.1), (10, 0.2), (30, 0.3), (45, 0.4)]
+        .map(|(at, level)| (ms(at), level, HueMotion::Snap));
+    let out = sent(targets.into(), ms(60));
+    let alone = |level| sent([(ms(0), level, HueMotion::Snap)].into(), ms(10)).packets;
 
-    thread::scope(|scope| {
-        let socket = Arc::clone(&written);
-        let (channels, metadata, counter, token, rx) =
-            (&channels, &metadata, &counter, &token, &rx);
-        scope.spawn(move || {
-            DtlsSendLoop {
-                area_id: "area",
-                channels,
-                light_metadata: metadata,
-                packet_counter: counter,
-                deactivate_token: token,
-                min_interval: Duration::from_secs(1),
-                keepalive: Duration::from_secs(60),
-            }
-            .run(&mut RecordingSocket(socket), rx);
-        });
-
-        sender.try_send(1, 0, 0, 1.0);
-        wait_for_frames(1);
-        // Wakes the loop, which then sleeps out the rest of the interval.
-        sender.try_send(2, 0, 0, 1.0);
-        thread::sleep(Duration::from_millis(50));
-        sender.try_send(3, 0, 0, 1.0);
-        sender.try_send(4, 0, 0, 1.0);
-        wait_for_frames(2);
-        drop(sender);
-    });
-
-    let written = written.lock().unwrap();
-    assert_eq!(written.len(), 2);
-    assert_eq!(written[0], expected(1));
+    assert_eq!(out.packets.len(), 2);
+    assert_eq!(out.packets[0], alone(0.1)[0]);
+    assert_eq!(out.packets[1].0, ms(50));
     assert_eq!(
-        written[1],
-        expected(4),
+        out.packets[1].1,
+        alone(0.4)[0].1,
         "a frame older than the newest went out"
     );
-    assert_eq!(counter.load(AtomicOrdering::Relaxed), 2);
 }
 
 /// The loop must not send faster than the floor however fast frames come.
@@ -298,6 +256,7 @@ impl std::io::Write for TimedSocket<'_> {
 struct Sent {
     packets: Vec<(Duration, Vec<u8>)>,
     wakes: usize,
+    left_at: Duration,
 }
 
 impl Sent {
@@ -336,6 +295,7 @@ fn sent(targets: Targets, ends: Duration) -> Sent {
     Sent {
         packets: socket.sent,
         wakes: time.wakes.get(),
+        left_at: time.now.get(),
     }
 }
 
@@ -351,7 +311,7 @@ fn still_screen(ends: Duration) -> Targets {
 const TEN_MINUTES: Duration = Duration::from_secs(600);
 
 /// A second, over ten minutes of the same target.
-const STILL_PACKETS: f64 = 20.1;
+const STILL_PACKETS: f64 = 0.51;
 
 #[test]
 fn a_still_screen_costs_the_bridge_so_many_packets() {
@@ -368,4 +328,45 @@ fn a_sender_nobody_hands_a_target_only_keeps_its_session_alive() {
     let wakes = quiet.wakes as f64 / TEN_MINUTES.as_secs_f64();
     assert!((0.49..=0.51).contains(&packets), "{packets:.2} a second");
     assert!(wakes <= 0.6, "{wakes:.2} wakes a second");
+}
+
+/// Two of the last three packets may be lost, and the lamps still end on the right colour at once.
+#[test]
+fn the_colour_the_lamps_come_to_rest_on_is_sent_three_times() {
+    let ms = Duration::from_millis;
+    let cut: Targets = [
+        (ms(0), 0.1, HueMotion::Snap),
+        (ms(1_000), 0.8, HueMotion::Ease),
+    ]
+    .into();
+    let packets = sent(cut, ms(8_000)).packets;
+    let resting = &packets.last().expect("packets").1;
+    let mut on_it = packets
+        .iter()
+        .filter(|(_, packet)| packet == resting)
+        .map(|(at, _)| *at);
+    let three = [(); 3].map(|()| on_it.next().expect("sent three times"));
+    assert_eq!(three[1] - three[0], ms(50));
+    assert_eq!(three[2] - three[1], ms(50));
+    assert_eq!(on_it.next().expect("a keep-alive") - three[2], ms(2_000));
+    assert!(three[0] < ms(2_000), "the glide took until {:?}", three[0]);
+}
+
+/// At rest the loop sleeps up to 2 s; a stream that is let go must not wait for that.
+#[test]
+fn a_sender_at_rest_leaves_as_soon_as_it_is_let_go() {
+    let ends = Duration::from_millis(5_300);
+    let quiet = sent([(Duration::ZERO, 0.4, HueMotion::Snap)].into(), ends);
+    assert_eq!(quiet.left_at, ends);
+}
+
+#[test]
+fn a_change_at_rest_goes_out_at_once() {
+    let ms = Duration::from_millis;
+    let mut targets = still_screen(ms(5_000));
+    targets.push_back((ms(5_310), 0.9, HueMotion::Ease));
+    let packets = sent(targets, ms(5_400)).packets;
+    let before = &packets[2].1;
+    let first = packets.iter().find(|(_, packet)| packet != before);
+    assert_eq!(first.expect("the change went out").0, ms(5_310));
 }
