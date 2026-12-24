@@ -58,7 +58,9 @@ open and held back 200 ms on a rebuild so a quick one never shows it; a parked v
 already drawn and shows none. It is not held for the busy minimum (`useHeldFlag`): that kept it over
 a room already drawn. Three.js is fetched by the first view that opens, not as the map is read: a head
 start won nothing measurable (737 ms to the first picture of the L-desk either way), and the first-run
-templates loaded a scene nobody had asked for.
+templates loaded a scene nobody had asked for. The editor is fetched as the View | Edit switch is reached;
+the first press on Edit is a transition, so the room stays up, the switch keeps its focus and nothing
+blanks while the chunk is read.
 
 So the room holds still across View | Edit, and only the chrome arrives: the
 dock's box stays where it was while its content rises 4 px into it, and the corner drops 4 px into

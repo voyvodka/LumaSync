@@ -43,9 +43,13 @@ each window's root (`App`, `ControlPopupApp`, `LedTwinOverlay`) is a dynamic `im
 before the language read, so the chunk and the shell-state IPC load in parallel rather than one
 after the other. Inside the main window, the three full-only sections that outweigh the rest of
 the shell — `CalibrationPage` (through `calibration/ui/CalibrationPanel`), `DevicesPage`,
-`RoomMapSurface` (the room map and its editor) — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
+`RoomMapSurface` (the room map) — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
 never renders them, so it never fetches them; full mode warms all three on idle after it paints, so
-a tab switch rarely meets the blank `SectionPlaceholder`. LED Setup opens inside Devices, so it is
+a tab switch rarely meets the blank `SectionPlaceholder`. The map opens on the room, so its
+Edit face (`RoomMapEditor`, the plan, the dock and the cards) is a chunk of its own, read as the
+View | Edit switch is pointed at or focused, and never on idle; a press that comes first keeps the
+room up until it is in. The first-run templates are another, read by a map with nothing in it under the
+line the map itself was read under. LED Setup opens inside Devices, so it is
 warmed with Devices; its warm-up also reads the
 displays it opens on, so even a first visit draws the real monitor rather than filling in. `LightsPage` and `SettingsPage` stay in the `App`
 chunk: Lights is the page full mode opens on, and neither is big enough to be worth a first-paint
