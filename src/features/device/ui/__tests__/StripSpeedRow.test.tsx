@@ -79,6 +79,19 @@ describe("StripSpeedRow", () => {
     expect(screen.queryByTestId("strip-speed-check")).toBeNull();
   });
 
+  it("keeps its speed while a check listens at it, so the answer is about the speed that is shown", () => {
+    const { onChange, update } = row();
+    update({ checking: true });
+    const value = screen.getByTestId("strip-speed-value");
+    fireEvent.click(value);
+    expect(value).toBeDisabled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    update({ checking: false });
+    fireEvent.click(value);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+
   it("never opens the port of a strip the lights are using, and says how to tell instead", async () => {
     const { onCheck, update } = row({ inUse: true });
     expect(screen.queryByTestId("strip-speed-in-use")).toBeNull();

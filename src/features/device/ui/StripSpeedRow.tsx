@@ -62,6 +62,7 @@ export function StripSpeedRow({ hardware, connected, inUse, checking, onChange, 
               value={baud}
               items={SERIAL_BAUD_RATES}
               text={(speed) => number.format(speed)}
+              disabled={checking}
               onPick={(serialBaud) => onChange({ serialBaud })}
               testId="strip-speed-value"
             />
