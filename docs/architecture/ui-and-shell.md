@@ -419,7 +419,9 @@ moved app or a newer AppImage it still started the old one, or nothing, with the
 build whose entry is on and names another path registers itself again at launch (`autostart.rs`); of
 two installed copies, the one started last wins. It writes only on a difference, since macOS
 announces each rewritten login item, and never from a disk image or a translocated app, whose path is
-gone by the next login. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
+gone by the next login. On Linux the plugin calls an entry on as long as its file exists, while startup
+tools switch it off with a line inside (`Hidden=true`, `X-GNOME-Autostart-enabled=false`); such a file
+is left alone. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
 tray's Open LumaSync.
 
 **A hard exit bypasses Tauri's plugin `destroy()`, which leaks the single-instance socket.** Every

@@ -40,7 +40,20 @@ fn repair<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 /// Only a difference is written: macOS announces every rewritten login item to the user.
 fn points_elsewhere(entry: &str, program: &str) -> bool {
-    !is_passing_place(program) && !names(entry, program)
+    !is_passing_place(program) && !is_switched_off(entry) && !names(entry, program)
+}
+
+/// A `.desktop` file that a startup tool switched off. The plugin asks only whether the file exists,
+/// and writing it again would drop the line and switch it on.
+fn is_switched_off(entry: &str) -> bool {
+    entry.lines().any(|line| {
+        line.split_once('=').is_some_and(|(key, value)| {
+            matches!(
+                (key.trim(), value.trim()),
+                ("Hidden", "true") | ("X-GNOME-Autostart-enabled", "false")
+            )
+        })
+    })
 }
 
 /// Where macOS runs a downloaded app before it is moved, a disk image, and an AppImage's own mount:
@@ -206,6 +219,29 @@ mod tests {
             ("Exec=/old/usr/bin/lumasync --tray", "/usr/bin/lumasync"),
         ] {
             assert!(points_elsewhere(entry, program), "{entry}");
+        }
+    }
+
+    /// Startup tools on Linux switch an entry off inside the file, which the plugin still calls on.
+    #[test]
+    fn an_entry_the_user_switched_off_is_left_alone() {
+        let entry = "[Desktop Entry]\nExec=/home/u/LumaSync_1.5.4_amd64.AppImage --tray\n";
+        let program = "/home/u/LumaSync_2.0.0_amd64.AppImage";
+        for line in [
+            "Hidden=true",
+            "Hidden = true",
+            "X-GNOME-Autostart-enabled=false",
+        ] {
+            assert!(
+                !points_elsewhere(&format!("{entry}{line}\n"), program),
+                "{line}"
+            );
+        }
+        for line in ["Hidden=false", "X-GNOME-Autostart-enabled=true"] {
+            assert!(
+                points_elsewhere(&format!("{entry}{line}\n"), program),
+                "{line}"
+            );
         }
     }
 

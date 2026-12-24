@@ -49,8 +49,8 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
-// Lights off while the user is away, and back when they return.
 mod autostart;
+// Lights off while the user is away, and back when they return.
 mod away;
 mod startup_timing;
 
