@@ -644,22 +644,30 @@ plan, the cards and the density fit all ask it. The screen can name the strip
 (`tvAnchor.backlightStripId`), or say it has none (`null`). With neither, one is guessed from how it lies:
 a straight strip with no height of its own, along the screen, that runs behind it — up to 35 cm back,
 hardly before the glass, and sharing half of the shorter of the two widths, so 3 m behind a 27-inch
-counts and so does half a metre behind a 55-inch. Failing that, one a connect left loose on the floor
-within a metre, of which nothing has been said since: on a port, no density, off every wall. That last
-part is read from the strip as it lies, not from a mark, so a room stored before the rule keeps its light.
-Between several nothing is guessed: each is drawn where it lies and the screen's card asks. The rule was a
+counts and so does half a metre behind a 55-inch. A strip on a port is the tape there is, so it comes
+before a drawn one, which most templates put behind their screen: first those on a port that lie behind it,
+then one a connect left loose on the floor within a metre, of which nothing has been said since (off every
+wall, `ledsPerMeter` absent), and a drawn one last. The loose one is read from how it lies, not from a mark
+the connect leaves, so a room stored before the rule keeps its light. Between several of the same rank
+nothing is guessed: each is drawn where it lies and the screen's card asks. A copy of a strip is put
+where it does not take part in this. The rule was a
 metre round the screen's middle for every strip, and it swallowed a strip along the desk's front edge,
 which was then drawn nowhere and lit the monitor instead.
 
 **The strip goes where its screen goes.** `seatBacklight` runs on every reducer `apply`. A named strip is
 put behind the screen after any edit, its own drag included: the binding is the user's word for where it
 sits, and a strip dragged off the screen would light the room as a backlight from across it. A guessed one
-is put there only when the screen or the room's size changed since the edit began, and is never written
-down as the screen's choice, or it could no longer be dragged away; dragged off on its own it stops being
-the guess, and where it would still count as left by a connect the screen is set to have none. It is read from the room the gesture began in, so a screen dragged out and back leaves the strip
-where it was and no undo step. A template or another room put in place brings strips of its own, and none
-of them is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
-lit and picked it as the screen's. A strip connected now goes straight behind a screen that has none. An id
+is put there when the screen or the room's size changed since the edit began, and is never written
+down as the screen's choice, or it could no longer be dragged away. One a connect left loose is put there
+as the room is opened, and the next save stores it: drawn at the screen and stored a metre before it, it
+left the screen when its density was typed and jumped at the first arrow key. After that a strip's place
+alone decides: dragged off it stops being the light, put back it is again. One put down on its own where a
+connect could have left it is marked with `ledsPerMeter: null` (`placedByHand`), or it would be taken for
+one left there. All of it is read from the room the gesture began in, so a screen or a strip moved out and
+back leaves no undo step. On the plan a strip with a tape that is put down still behind the screen is not
+moved at all. A template or another room put in place brings strips of its own, and only one lying loose
+like that is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
+lit and picked it as the screen's. A strip connected now goes straight behind a screen that has no connected one. An id
 naming no strip reads as absent, and deleting the strip clears it. The strip's own card says the same from
 its side, under "More": "Not behind the screen" writes `null`, "Put behind the screen" names one near a
 screen that has none. Like `screenKind`, the field is the
@@ -817,9 +825,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   corner is red. The colour is taken at the mesh's points: read per pixel, one line in the picture drew
   a stripe across the wall. The wall's part follows the gap to the wall — the further off, the wider and
   weaker — and is absent with no strip behind the screen or past 1.6 m; the part on the desk stays, since it
-  is the picture's. With the strip's layout known it is multiplied at each point by the share of the four
-  edges' light that the edges with LEDs give there, each weighed by its distance: exactly 1 round a whole
-  strip, and an edge without LEDs fades out with no ridge where it begins. The stand's gap is left out of it.
+  is the picture's. With the strip's layout known it is multiplied at each point by the share of four whole
+  edges' light that the tape on them gives there, each run weighed by its distance: exactly 1 round a whole
+  strip, and an edge without LEDs, or the bare part of one its density leaves, fades out with no ridge. The
+  stand's gap is left out of it. The water's ripples are on the glass alone: read by the tape, they broke
+  its line into bars.
   Without a layout the glow runs as far as the strip does on the plan. A TV stands on two feet or hangs on its plate by how
   far its lower edge is above what is under it, and a monitor on its own column, or from 21:9 up bent
   to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
@@ -837,7 +847,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   round the screen (`CHIP_DETAIL_PX`); the line gives the glow pass 30 % of itself, since at full it hung round
   the screen like a neon tube and then dimmed as the LEDs came in. Selected, it is not ringed: the same tape
   is drawn a second time over everything, on a dark band, since the picture has the strip's own colours along
-  its rim. It is never dimmer than half and grey-white while nothing is lit, and comes in over 120 ms. A strip
+  its rim, and half white for the same reason: blue on blue did not read as picked. It is never dimmer than
+  half and grey-white while nothing is lit, and comes in over 120 ms. A strip
   with no shape is marked by the screen's own frame. The saved strips are read with the map
   (`useSavedStrips`), or the room was built twice as it opened.
 - **On the plan the strip behind the screen is a thin tape on the panel's back** (`BacklightBand.tsx`,
