@@ -171,6 +171,9 @@ const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
 const DOLLY_ZOOM = 1.55;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+/** The DOM's own map leaves the two of WebGL out. */
+type CanvasEvents = HTMLElementEventMap & Record<"webglcontextlost" | "webglcontextrestored", Event>;
+
 /** What a piece moved out from under the dock is left clear of it by: the keys' hint sits there. */
 const CLEAR_PX = 48;
 
@@ -247,6 +250,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     if (glows) bloom = createBloom(renderer, antialias);
     host.appendChild(renderer.domElement);
 
+    const canvas = renderer.domElement;
+    const on = <K extends keyof CanvasEvents>(type: K, run: (event: CanvasEvents[K]) => void, options?: AddEventListenerOptions) =>
+      canvas.addEventListener(type, run as EventListener, { signal: listening.signal, ...options });
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
     const orbit = new OrbitControls(camera, renderer.domElement);
     controls = orbit;
@@ -340,6 +346,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const request = () => {
       if (ready && frame === 0 && !closed && !away) frame = requestAnimationFrame(draw);
     };
+    /** Hands `step` how far through `ms` it is, 0 to 1, each frame until it is through or stopped by what this returns. */
+    const play = (ms: number, step: (t: number) => void) => {
+      const start = performance.now();
+      const next = () => {
+        if (closed) return;
+        const t = Math.min((performance.now() - start) / ms, 1);
+        if (t < 1) id = requestAnimationFrame(next);
+        step(t);
+      };
+      let id = requestAnimationFrame(next);
+      return () => cancelAnimationFrame(id);
+    };
     /** `request` for a change that moves a shadow too. */
     const redraw = () => {
       renderer.shadowMap.needsUpdate = shadows;
@@ -348,18 +366,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     let shownRoom = "";
     const views = new Map<string, { position: Vector3; target: Vector3; zoom: number }>();
     const moodNow = { colour: new Color(LAMP_COLOURS[0]), level: 1, ambient: 1, strip: 1, daylight: DUSK_AT };
-    let moodFrame = 0;
+    let stopMood = () => {};
     let moodTarget: RoomMood | null = null;
     let paletteNow: readonly number[] | undefined;
     const paintMood = () => room?.setMood(moodNow.colour.getHex(), moodNow, paletteNow);
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
-    let editingFrame = 0;
-    const stopThrowEase = () => {
-      cancelAnimationFrame(editingFrame);
-      editingFrame = 0;
-    };
-    closeHooks.push(stopThrowEase);
+    let stopThrowEase = () => {};
     const easeThrows = () => {
       stopThrowEase();
       const from = editing;
@@ -373,13 +386,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         set(to);
         return;
       }
-      const start = performance.now();
-      const step = () => {
-        const t = Math.min((performance.now() - start) / MOOD_MS, 1);
-        set(from + (to - from) * easeInOut(t));
-        editingFrame = t < 1 && !closed ? requestAnimationFrame(step) : 0;
-      };
-      editingFrame = requestAnimationFrame(step);
+      stopThrowEase = play(MOOD_MS, (t) => set(from + (to - from) * easeInOut(t)));
     };
     orbit.addEventListener("change", () => {
       request();
@@ -392,7 +399,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // only on a change has to be asked for one.
     let lostTimer: ReturnType<typeof setTimeout> | undefined;
     closeHooks.push(() => clearTimeout(lostTimer));
-    renderer.domElement.addEventListener(
+    on(
       "webglcontextlost",
       () => {
         lost = true;
@@ -401,24 +408,22 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         handlers.lost();
         lostTimer = setTimeout(() => handlers.fail(new Error("WebGL context lost")), LOST_WAIT_MS);
       },
-      { signal: listening.signal },
     );
-    renderer.domElement.addEventListener(
+    on(
       "webglcontextrestored",
       () => {
         clearTimeout(lostTimer);
         lost = false;
         redraw();
       },
-      { signal: listening.signal },
     );
 
     // One move at a time, from wherever the camera is now: a second press during a move carries on
     // from there instead of jumping to the end of the first.
-    let move = 0;
+    let stopMove = () => {};
     let steering = false;
     const moveCamera = (to: { zoom: number; target?: Vector3; position?: Vector3 }, ms = CAMERA_MOVE_MS, ease = easeOut) => {
-      if (move !== 0) cancelAnimationFrame(move);
+      stopMove();
       const zoom0 = camera.zoom;
       const target0 = orbit.target.clone();
       const position0 = camera.position.clone();
@@ -436,13 +441,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         apply(1);
         return;
       }
-      const start = performance.now();
-      const step = (now: number) => {
-        const t = Math.min((now - start) / ms, 1);
-        apply(ease(t));
-        move = t < 1 && !closed ? requestAnimationFrame(step) : 0;
-      };
-      move = requestAnimationFrame(step);
+      stopMove = play(ms, (t) => apply(ease(t)));
     };
 
     // Only a real turn or zoom forgets the way back: `start` also comes with a plain click.
@@ -451,8 +450,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     orbit.addEventListener("start", () => {
       handling = true;
       // A hand on the view takes it from a travel under way, which would undo the turn every frame.
-      if (move !== 0) cancelAnimationFrame(move);
-      move = 0;
+      stopMove();
     });
     orbit.addEventListener("change", () => {
       if (handling && !steering) home = null;
@@ -499,7 +497,6 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const pointer = new Vector2();
     let press: { x: number; y: number; id: number } | null = null;
     let asidePress: { x: number; y: number } | null = null;
-    const canvas = renderer.domElement;
     const floor = new Plane(new Vector3(0, 1, 0), 0);
     const onFloor = new Vector3();
     const upright = new Plane(new Vector3(0, 0, 1), 0);
@@ -613,22 +610,28 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       follow(carry);
       request();
     };
-    canvas.addEventListener(
+    on(
       "wheel",
       (event) => {
         if (!carry) return;
         event.preventDefault();
         turnCarry(event.deltaY > 0 ? 15 : -15, event.altKey);
       },
-      { signal: listening.signal, passive: false },
+      { passive: false },
     );
+    // Ahead of the editor's own keys, whose R turned the stored piece too and so rebuilt the room under the carry.
     window.addEventListener(
       "keydown",
       (event) => {
-        if ((!carry && !zoneDrag) || event.key !== "Escape") return;
-        // Put down where it was picked up: nothing is written.
+        const turns = carry && (event.key === "r" || event.key === "R");
+        if (!turns && (event.key !== "Escape" || (!carry && !zoneDrag))) return;
         event.preventDefault();
         event.stopPropagation();
+        if (turns) {
+          turnCarry(event.shiftKey ? -15 : 15, event.altKey);
+          return;
+        }
+        // Put down where it was picked up: nothing is written.
         if (press && canvas.hasPointerCapture(press.id)) canvas.releasePointerCapture(press.id);
         press = null;
         drop(false);
@@ -636,18 +639,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       },
       { signal: listening.signal, capture: true },
     );
-    // Ahead of the editor's own R, which turned the stored piece too and so rebuilt the room under the carry.
-    window.addEventListener(
-      "keydown",
-      (event) => {
-        if (!carry || (event.key !== "r" && event.key !== "R")) return;
-        event.preventDefault();
-        event.stopPropagation();
-        turnCarry(event.shiftKey ? -15 : 15, event.altKey);
-      },
-      { signal: listening.signal, capture: true },
-    );
-    canvas.addEventListener(
+    on(
       "pointerdown",
       (event) => {
         press = event.button === 0 ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
@@ -671,8 +663,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
             moved: false,
           };
           orbit.enabled = false;
-          if (move !== 0) cancelAnimationFrame(move);
-          move = 0;
+          stopMove();
           canvas.setPointerCapture(event.pointerId);
           return;
         }
@@ -735,14 +726,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           snapped: { guides: [], mirror: false },
         };
         orbit.enabled = false;
-        if (move !== 0) cancelAnimationFrame(move);
-        move = 0;
+        stopMove();
         canvas.setPointerCapture(event.pointerId);
       },
       // Before OrbitControls' own: a carry it had begun turning for jumped the room once Esc let it go.
-      { signal: listening.signal, capture: true },
+      { capture: true },
     );
-    canvas.addEventListener(
+    on(
       "pointermove",
       (event) => {
         if (!carry && !press && room) {
@@ -811,7 +801,6 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         follow(carry);
         request();
       },
-      { signal: listening.signal },
     );
     /** Where the ray meets the upright plane through `at` that faces the camera, into `onUpright`. */
     const hitUpright = (ray: Ray, at: Vector3) => {
@@ -956,7 +945,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       request();
       return c.moved;
     };
-    canvas.addEventListener(
+    on(
       "pointerup",
       (event) => {
         const start = press;
@@ -978,20 +967,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         if (zoneId) handlers.pickZone(zoneId);
         else handlers.pick(hit);
       },
-      { signal: listening.signal },
     );
-    canvas.addEventListener("pointerleave", () => handlers.hover(null, 0, 0), { signal: listening.signal });
-    canvas.addEventListener(
+    on("pointerleave", () => handlers.hover(null, 0, 0));
+    on(
       "pointercancel",
       () => {
         press = null;
         drop(false);
         dropZone(false);
       },
-      { signal: listening.signal },
     );
     // A double-click looks at what it lands on: the room turns about that point and comes closer.
-    canvas.addEventListener(
+    on(
       "dblclick",
       (event) => {
         if (!room) return;
@@ -1005,7 +992,6 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           position: camera.position.clone().add(shift),
         });
       },
-      { signal: listening.signal },
     );
 
     const fit = () => {
@@ -1161,8 +1147,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         shownRoom = roomKey(config);
       } else if (roomKey(config) !== shownRoom) {
         // Kept from before any dolly to a light, or each return from a template would zoom in further.
-        if (move !== 0) cancelAnimationFrame(move);
-        move = 0;
+        stopMove();
         views.set(shownRoom, home ?? { position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom });
         home = null;
         const back = views.get(roomKey(config));
@@ -1208,7 +1193,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
 
     // A held library card: built once per card, then only moved.
     let dropGhost: { key: string; group: Group; mesh: Mesh | null; floors: Mesh[] } | null = null;
-    let settleFrame = 0;
+    let stopSettle: (() => void) | null = null;
     const dropMaterial = finishMaterial("matte", { lambert }) as MeshStandardMaterial;
     dropMaterial.emissiveIntensity = DROP_TINT_INTENSITY;
     // WebGL draws every line 1 px wide, so the footprint is the selection's band, filled faintly.
@@ -1226,8 +1211,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     fillMaterial.opacity = 0.2;
     detachDrop = () => dropGhost?.group.removeFromParent();
     const clearDrop = () => {
-      cancelAnimationFrame(settleFrame);
-      settleFrame = 0;
+      stopSettle?.();
+      stopSettle = null;
       if (!dropGhost) return;
       dropGhost.group.removeFromParent();
       dropGhost.group.traverse((node) => {
@@ -1249,7 +1234,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         }
         return;
       }
-      if (settleFrame) clearDrop();
+      if (stopSettle) clearDrop();
       const { piece, model } = ghost;
       const dims = shownConfig.dimensions;
       const key = `${model ? piece.type : "screen"}:${piece.width}:${piece.height}`;
@@ -1287,16 +1272,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     const settleDrop = () => {
       const held = dropGhost;
-      if (!held || settleFrame || !held.mesh || prefersReducedMotion()) {
+      if (!held || stopSettle || !held.mesh || prefersReducedMotion()) {
         previewDrop(null);
         return;
       }
       const mesh = held.mesh;
-      const start = performance.now();
-      const step = () => {
-        const t = Math.min((performance.now() - start) / LAND_MS, 1);
-        if (t >= 1 || closed || dropGhost !== held || !room) {
-          settleFrame = 0;
+      stopSettle = play(LAND_MS, (t) => {
+        if (t === 1 || dropGhost !== held || !room) {
           if (dropGhost === held) previewDrop(null);
           return;
         }
@@ -1306,9 +1288,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         mesh.position.y = DROP_FLOAT_M * (1 - k);
         dropMaterial.emissiveIntensity = DROP_TINT_INTENSITY * (1 - k);
         redraw();
-        settleFrame = requestAnimationFrame(step);
-      };
-      settleFrame = requestAnimationFrame(step);
+      });
     };
 
     return {
@@ -1344,8 +1324,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           (m.palette ?? []).join() === (mood.palette ?? []).join();
         if (same(moodTarget)) return;
         moodTarget = mood;
-        if (moodFrame !== 0) cancelAnimationFrame(moodFrame);
-        moodFrame = 0;
+        stopMood();
         const colour0 = moodNow.colour.clone();
         const from = { ...moodNow };
         const colour1 = new Color(mood.lamp);
@@ -1364,12 +1343,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
               .getHex(),
           );
         };
-        if (colour0.equals(colour1) && LEVELS.every((key) => from[key] === mood[key]) && (palette0 ?? []).join() === (palette1 ?? []).join()) {
-          paletteNow = palette1;
-          paintMood();
-          request();
-          return;
-        }
+        const there = colour0.equals(colour1) && LEVELS.every((key) => from[key] === mood[key]) && (palette0 ?? []).join() === (palette1 ?? []).join();
         const end = () => {
           moodNow.colour.copy(colour1);
           for (const key of LEVELS) moodNow[key] = mood[key];
@@ -1377,16 +1351,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           paintMood();
           request();
         };
-        if (!ready || prefersReducedMotion()) {
+        if (there || !ready || prefersReducedMotion()) {
           end();
           return;
         }
-        const start = performance.now();
-        const step = () => {
-          const t = Math.min((performance.now() - start) / MOOD_MS, 1);
-          if (t >= 1 || closed) {
-            moodFrame = 0;
-            if (!closed) end();
+        stopMood = play(MOOD_MS, (t) => {
+          if (t === 1) {
+            end();
             return;
           }
           const k = easeInOut(t);
@@ -1395,9 +1366,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           paletteNow = paletteAt(k);
           paintMood();
           request();
-          moodFrame = requestAnimationFrame(step);
-        };
-        moodFrame = requestAnimationFrame(step);
+        });
       },
       camera(kind) {
         if (!room) return;
@@ -1626,35 +1595,12 @@ export interface RoomView3DProps {
   morphKey?: number;
 }
 
-export default function RoomView3D({
-  config,
-  lampFamilies = NO_FAMILIES,
-  label,
-  selectedId = null,
-  zones = null,
-  bottomInset = 0,
-  topInset = 0,
-  cameraCommand,
-  mood,
-  onPick,
-  onHover,
-  onMovePiece,
-  onPickZone,
-  onChangeZone,
-  onFail,
-  onDrawn,
-  onLost,
-  selectedLocked = false,
-  onMenu,
-  dropRef,
-  onSpot,
-  morphKey,
-}: RoomView3DProps) {
+export default function RoomView3D(props: RoomView3DProps) {
+  const { config, lampFamilies = NO_FAMILIES, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
   const shownMorph = useRef(morphKey);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   // What the open view reads when it asks, so a new callback or value opens nothing again.
-  const props = { config, lampFamilies, selectedId, zones, bottomInset, topInset, mood, selectedLocked, onPick, onHover, onMovePiece, onPickZone, onChangeZone, onFail, onDrawn, onLost, onMenu, dropRef, onSpot };
   const latest = useRef(props);
   latest.current = props;
   const { t, i18n } = useTranslation();
@@ -1683,13 +1629,13 @@ export default function RoomView3D({
       slow: () => relieve(),
       snapping: () => snappingRef.current,
       carries: () => latest.current.onMovePiece !== undefined,
-      locked: () => latest.current.selectedLocked,
+      locked: () => latest.current.selectedLocked === true,
       spot: () => latest.current.onSpot,
     };
     const dress = (view: RoomView) => {
       viewRef.current = view;
-      view.select(latest.current.selectedId);
-      view.zones(latest.current.zones);
+      view.select(latest.current.selectedId ?? null);
+      view.zones(latest.current.zones ?? null);
       if (latest.current.mood) view.setMood(latest.current.mood);
     };
     let kept = unpark(host, mine);
@@ -1731,10 +1677,10 @@ export default function RoomView3D({
       leaving = old.view;
       current = { view, handlers };
       dress(view);
-      const { bottomInset: bottom, topInset: top, config: shown, lampFamilies: families, dropRef: held } = latest.current;
-      view.setInsets(bottom, top);
-      view.show(shown, families);
-      if (held) held.current = view;
+      const next = latest.current;
+      view.setInsets(next.bottomInset ?? 0, next.topInset ?? 0);
+      view.show(next.config, next.lampFamilies ?? NO_FAMILIES);
+      if (next.dropRef) next.dropRef.current = view;
     };
     return () => {
       viewRef.current = null;
