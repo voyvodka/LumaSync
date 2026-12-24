@@ -434,6 +434,8 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
         {
             warn!("[displays] could not announce the change: {error}");
         }
+        super::overlay_window::follow_displays(app, &snapshot.displays);
+        super::preview::follow_displays(app, &snapshot);
     }
     if let (Some(record), Some(saved)) = (verdict.healed, saved) {
         heal(app, &saved, record);
