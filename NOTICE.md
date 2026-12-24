@@ -39,7 +39,7 @@ made for each installer and is not kept in the repository. In an installed copy 
 |---|---|
 | Windows | where LumaSync is installed, beside `lumasync.exe` |
 | macOS | `LumaSync.app/Contents/Resources` (Control-click the app, then **Show Package Contents**) |
-| Linux | `/usr/lib/LumaSync`; in the AppImage, `usr/lib/LumaSync` after `--appimage-extract` |
+| Linux | `/usr/lib/LumaSync`; for the AppImage run it with `--appimage-extract`, then `squashfs-root/usr/lib/LumaSync` |
 
 The AppImage also carries libraries of Ubuntu, some of them under the GNU GPL and LGPL. They are listed, with their exact
 versions and where their source is, in `LumaSync_<version>_amd64.AppImage-libraries.txt` beside it on the release page.
