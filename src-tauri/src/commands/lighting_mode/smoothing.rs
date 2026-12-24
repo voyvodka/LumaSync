@@ -64,6 +64,23 @@ impl Pace {
         }
     }
 
+    /// No faster than an output that is served every `interval` can show: between two of its sends a
+    /// quicker light would be there already, and every send a step.
+    pub(crate) fn for_sends_every(self, interval: Duration) -> Self {
+        let Self::Eased { fast, spread } = self else {
+            return self;
+        };
+        let (at_a_cut, at_rest) = (1.0 / fast, spread.exp() / fast);
+        let shortest = interval.as_secs_f32();
+        if at_a_cut >= shortest {
+            return self;
+        }
+        Self::Eased {
+            fast: 1.0 / shortest,
+            spread: (at_rest / shortest).max(1.0).ln(),
+        }
+    }
+
     /// `1/τ`, a second, at a hurry between 0 and 1, and nothing for no smoothing. The time constants are spaced evenly in ratio,
     /// so each step of hurry feels like the same change.
     #[inline(always)]
@@ -394,6 +411,42 @@ mod tests {
         assert!((tau_ms(0.5) - (tau_ms(0.0) * tau_ms(1.0)).sqrt()).abs() < 0.1);
         let raw = Pace::of_preset(1.0);
         assert!(raw.rate(1.0).is_finite() && raw.rate(0.0) < raw.rate(1.0));
+    }
+
+    /// Seen at its own sends, a light that has five of them a second takes a cut in steps no larger than
+    /// `1 − 1/e` of what is left. At the 25 ms of Intense it would be there in one.
+    #[test]
+    fn a_slow_output_is_not_moved_faster_than_it_shows() {
+        let interval = Duration::from_millis(200);
+        let largest_step = |pace: Pace| {
+            let mut smoother = TimeSmoother::default();
+            smoother.seed(&BLACK);
+            smoother.aim(&WHITE, pace, 1.0, FRAME);
+            let mut largest = 0.0f32;
+            for _ in 0..10 {
+                let before = smoother.state()[0].0[0];
+                smoother.advance(interval);
+                largest = largest.max(smoother.state()[0].0[0] - before);
+            }
+            largest
+        };
+        for alpha in [0.35, 0.6] {
+            assert!(largest_step(Pace::of_preset(alpha)) > 0.9);
+            let step = largest_step(Pace::of_preset(alpha).for_sends_every(interval));
+            assert!((step - 0.632).abs() < 0.001, "{alpha}: {step}");
+        }
+        // An output that is fast enough changes nothing, nor does one of a picture not smoothed.
+        let moderate = Pace::of_preset(0.35);
+        assert_eq!(
+            moderate.for_sends_every(Duration::from_millis(45)),
+            moderate
+        );
+        assert_eq!(Pace::AtOnce.for_sends_every(interval), Pace::AtOnce);
+        // At rest it is what it was, unless that is too fast as well.
+        let slow = moderate.for_sends_every(interval);
+        assert!((slow.rate(0.0) - moderate.rate(0.0)).abs() < 1e-3);
+        let slowest = moderate.for_sends_every(Duration::from_secs(1));
+        assert_eq!(slowest.rate(0.0), slowest.rate(1.0));
     }
 
     /// A flash beside one light of a strip: that one goes at the speed of a cut, one beside a picture

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
@@ -174,6 +174,7 @@ pub(super) fn open_strips(
             strip_shape,
             sample_window,
             topology: strip_topology_for(spec.layout.as_ref()),
+            send_interval: Duration::ZERO,
         });
         let Some(plan) = spec.plan.as_ref() else {
             continue;
@@ -181,6 +182,7 @@ pub(super) fn open_strips(
         let pace = StripPace::of(plan, total_leds, spec.wire);
         let profile = OutputProfile::of_strip(spec, total_leds, pace.limits());
         let neighbours = profile.colour.neighbours;
+        stages[stage].send_interval = profile.limits.interval;
 
         // Built once at worker start; brightness and colour order are synced each
         // output step via `set_brightness` / `set_color_order` before `send_frame`,
@@ -298,8 +300,6 @@ pub(super) fn send_first_frame(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]

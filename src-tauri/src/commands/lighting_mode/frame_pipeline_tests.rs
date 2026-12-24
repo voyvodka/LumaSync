@@ -12,6 +12,7 @@ use super::frame_pipeline::{
     StripStageConfig,
 };
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::pacing::StripPace;
 use super::sampling::{
     border_detections_on_this_thread, hue_sample_table, sample_window_for, strip_for_worker,
     BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, SYNTHETIC_SAMPLE_WINDOW,
@@ -255,7 +256,7 @@ const PORT: &str = "perf-port";
 // time-based and runs on the smoothed-then-corrected order for every sink, and
 // the mode's saturation is a factor of each output's correction, and the strip is
 // rounded once, by its sink. What is sampled is light, and it is smoothed in Oklab,
-// each light at a speed of its own.
+// each light at a speed of its own and none faster than its strip is served.
 // ---------------------------------------------------------------------------
 
 /// Time between analysed frames in the lock-step runs: the reference
@@ -364,7 +365,15 @@ fn in_oklab(lights: &[[f32; 3]]) -> Vec<Oklab> {
     lights.iter().map(|&light| Oklab::of_light(light)).collect()
 }
 
+/// The beat of a strip on this wire, which no light of it moves faster than.
+fn sends_every(led_calibration: &LedCalibrationConfig, wire: StripWire) -> Duration {
+    let plan = UsbOutputPlan::Serial(PORT.to_string());
+    let pace = StripPace::of(&plan, led_calibration.total_leds, wire);
+    pace.limits().interval
+}
+
 struct ReferenceLoop {
+    send_interval: Duration,
     led_sequence: Vec<LedSequenceItem>,
     strip_shape: StripShape,
     scene_enabled: bool,
@@ -416,6 +425,7 @@ impl ReferenceLoop {
         let (room_generation, initial_geometry) = room_geometry.snapshot();
         let hue_table = hue_sample_table(&hue_channels, initial_geometry.as_ref());
         Self {
+            send_interval: sends_every(led_calibration, StripWire::of(profile, chip_type)),
             led_sequence: build_led_sequence(led_calibration),
             strip_shape: StripShape::of(led_calibration),
             scene_enabled: true,
@@ -502,7 +512,8 @@ impl ReferenceLoop {
         } else {
             0.0
         };
-        self.strip.aim(&sampled, pace, hurry);
+        let strip_pace = pace.for_sends_every(self.send_interval);
+        self.strip.aim(&sampled, strip_pace, hurry);
 
         let hue = if self.hue_channels.is_empty() {
             None
@@ -780,6 +791,7 @@ impl PipelineRun {
                 strip_shape: StripShape::of(led_calibration),
                 sample_window: SampleWindow::Edge,
                 topology: strip_topology_for(Some(led_calibration)),
+                send_interval: sends_every(led_calibration, wire),
             }],
             scene_enabled: true,
             hue_channels: Some(hue_channels()),
@@ -1258,6 +1270,7 @@ fn first_outputs(
             strip_shape: StripShape::of(led_calibration),
             sample_window,
             topology: strip_topology_for(Some(led_calibration)),
+            send_interval: Duration::ZERO,
         }],
         scene_enabled: false,
         hue_channels,
@@ -1444,6 +1457,7 @@ fn live_saturation_reaches_hue() {
                 strip_shape: StripShape::of(&calibration),
                 sample_window: SampleWindow::Edge,
                 topology: strip_topology_for(Some(&calibration)),
+                send_interval: Duration::ZERO,
             }],
             scene_enabled: false,
             hue_channels: Some(hue_channels()),
@@ -2117,6 +2131,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
                 strip_shape: StripShape::of(&led_calibration),
                 sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
                 topology: strip_topology_for(Some(&led_calibration)),
+                send_interval: Duration::ZERO,
             }],
             scene_enabled: false,
             hue_channels: Some(channels.clone()),
@@ -2187,6 +2202,7 @@ fn a_steady_effect_step_allocates_nothing() {
                 strip_shape: StripShape::of(&led_calibration),
                 sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
                 topology: strip_topology_for(Some(&led_calibration)),
+                send_interval: Duration::ZERO,
             }],
             scene_enabled: false,
             hue_channels: Some(channels.clone()),
@@ -2483,6 +2499,7 @@ fn stage(led_calibration: &LedCalibrationConfig) -> StripStageConfig {
         strip_shape: StripShape::of(led_calibration),
         sample_window: SampleWindow::Edge,
         topology: strip_topology_for(Some(led_calibration)),
+        send_interval: Duration::ZERO,
     }
 }
 

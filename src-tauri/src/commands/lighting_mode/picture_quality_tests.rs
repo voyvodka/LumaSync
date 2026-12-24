@@ -352,6 +352,7 @@ impl Rig {
                     SampleWindow::Edge
                 },
                 topology: strip_topology_for(Some(&setup.layout)),
+                send_interval: Duration::ZERO,
             }],
             scene_enabled: setup.scene,
             hue_channels: setup.lamp.map(|(x, y)| {

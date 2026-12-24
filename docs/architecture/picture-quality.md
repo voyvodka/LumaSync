@@ -138,6 +138,10 @@ old filter jumped by `a` the moment a frame came in, the new one starts from tha
   One speed for all of them was the picture's, and a flash on 2 % of the screen is no change of the
   picture: the LEDs beside it took 765 ms. A hurry goes slowly (`HURRY_KEPT`), so a light does not crawl
   the last part of a way it has run. Compression noise stays under the 0.04 and gets the slow time.
+- *No strip is moved faster than it is served* (`Pace::for_sends_every`): τ is at least the time between two
+  of its sends. A light quicker than that is there with every send, and each is a step. On a USB strip of
+  164 LEDs, 45 ms, it holds back only Intense at a cut. Hue's own sender eases between its targets and is
+  left alone.
 - *The state is Oklab*, lightness and two axes of colour. A filter on each channel of the code made
   every change of colour slower than one of lightness, and a cut to dark much slower than one to bright.
   Lightness goes evenly where the code ran ahead at a cut to bright, so the fast end is 0.94 of the

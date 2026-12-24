@@ -62,6 +62,8 @@ pub(super) struct StripStageConfig {
     pub strip_shape: StripShape,
     pub sample_window: SampleWindow,
     pub topology: LightTopology,
+    /// Between two sends of its output; zero for a strip nothing is sent to.
+    pub send_interval: Duration,
 }
 
 /// Everything fixed for a worker's lifetime. A change to any of it restarts
@@ -118,6 +120,7 @@ struct StripStage {
     strip_shape: StripShape,
     sample_window: SampleWindow,
     topology: LightTopology,
+    send_interval: Duration,
     scene_state: LightSetState,
     smoother: TimeSmoother,
     /// The newest frame's samples, taken by `sample` while the worker still
@@ -133,6 +136,7 @@ impl StripStage {
             strip_shape: config.strip_shape,
             sample_window: config.sample_window,
             topology: config.topology,
+            send_interval: config.send_interval,
             scene_state: LightSetState::default(),
             smoother: TimeSmoother::default(),
             sampled: Vec::new(),
@@ -368,6 +372,7 @@ impl AmbilightFramePipeline {
         self.sample_hue(raw_frame);
         if self.delay.is_zero() {
             for stage in &mut self.stages {
+                let pace = pace.for_sends_every(stage.send_interval);
                 let smoother = &mut stage.smoother;
                 smoother.aim(&stage.sampled, pace, hurry, since_previous);
             }
@@ -496,7 +501,8 @@ impl AmbilightFramePipeline {
             let at = self.last_advance.map_or(due, |last| due.max(last));
             self.step_smoothers(at);
             for (stage, lights) in self.stages.iter_mut().zip(&aim.strips) {
-                stage.smoother.aim(lights, aim.pace, aim.hurry, aim.since);
+                let pace = aim.pace.for_sends_every(stage.send_interval);
+                stage.smoother.aim(lights, pace, aim.hurry, aim.since);
             }
             if !aim.hue.is_empty() {
                 self.hue.aim(&aim.hue, aim.pace, aim.hurry, aim.since);
