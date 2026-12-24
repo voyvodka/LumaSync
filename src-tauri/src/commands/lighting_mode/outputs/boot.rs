@@ -501,9 +501,12 @@ pub(crate) fn output_connected<R: Runtime>(
         // In the turn both ask whether they are due: an unplug still on its way when the strip came
         // back leaves a mode running without it only once it has run.
         let kinds: &[TxKind] = if resumed {
-            &[TxKind::StripJoin]
+            &[TxKind::StripJoin { asked_again: false }]
         } else {
-            &[TxKind::SinkJoin { asked_again: false }, TxKind::StripJoin]
+            &[
+                TxKind::SinkJoin { asked_again: false },
+                TxKind::StripJoin { asked_again: false },
+            ]
         };
         for kind in kinds {
             // The newest ticket as it stands, as `join_local_sink` takes.
@@ -549,10 +552,10 @@ pub(crate) fn join_local_sink<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// The local output failed to start beside other lights and the mode went on without it. One that was
-/// unplugged is reported by the watcher and joins again when it connects. One that is still there, a
-/// cable loose for a second or a network that dropped a packet, will never connect, so the mode takes
-/// it back here. Once: each try restarts what runs on the other lights.
+/// The local output failed to start and the mode went on without it, on the other lights or on another
+/// strip. One that was unplugged is reported by the watcher and joins again when it connects. One that is
+/// still there, a cable loose for a second or a network that dropped a packet, will never connect, so the
+/// mode takes it back here. Once: each try restarts what runs.
 pub(super) fn ask_for_output_again<R: Runtime>(app: &AppHandle<R>) {
     let pending = &app
         .state::<LightingRuntimeState>()
@@ -569,13 +572,19 @@ pub(super) fn ask_for_output_again<R: Runtime>(app: &AppHandle<R>) {
             .outputs
             .output_retry_pending
             .store(false, Ordering::SeqCst);
-        if state.is_closing() || !usb_available(&app) || !state.outputs.intent().usb_missing {
+        if state.is_closing() || !usb_available(&app) {
             return;
         }
-        state.outputs.usb_came_back();
-        info!("[outputs] the output that failed to start is still there; asking it once more");
+        let kind = if state.outputs.intent().usb_missing {
+            state.outputs.usb_came_back();
+            info!("[outputs] the output that failed to start is still there; asking it once more");
+            TxKind::SinkJoin { asked_again: true }
+        } else {
+            // On another strip; the turn finds nothing to do once the failed one is unplugged.
+            TxKind::StripJoin { asked_again: true }
+        };
         let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
-        match run_ticketed(&app, ticket, TxKind::SinkJoin { asked_again: true }).await {
+        match run_ticketed(&app, ticket, kind).await {
             Ok(result) => info!(
                 "[outputs] asked again: {} on {:?}",
                 result.status.code, result.snapshot.active_targets

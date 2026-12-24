@@ -32,8 +32,11 @@ pub(super) enum TxKind {
     /// the mode that runs.
     HueRestart,
     /// A strip connected while the mode already writes another: a run that would drive it beside
-    /// that one, or take the mode to it, is applied again. Saves nothing.
-    StripJoin,
+    /// that one, or take the mode to it, is applied again. Saves nothing. `asked_again`: as for
+    /// `SinkJoin`, when the mode went on with another strip.
+    StripJoin {
+        asked_again: bool,
+    },
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
@@ -66,7 +69,15 @@ impl TxKind {
     fn shares_a_ticket(&self) -> bool {
         matches!(
             self,
-            Self::SinkJoin { .. } | Self::StripJoin | Self::Refresh
+            Self::SinkJoin { .. } | Self::StripJoin { .. } | Self::Refresh
+        )
+    }
+
+    /// The one more try an output that failed to start gets.
+    fn asks_again(&self) -> bool {
+        matches!(
+            self,
+            Self::SinkJoin { asked_again: true } | Self::StripJoin { asked_again: true }
         )
     }
 
@@ -170,6 +181,9 @@ pub(super) struct Transaction<'a, R: Runtime> {
     hue_start_details: Option<String>,
     /// The launch restore left the strip out because none was there yet.
     boot_sink_missing: bool,
+    /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
+    aimed_at: Option<UsbOutputPlan>,
+    failed_outputs: Vec<UsbOutputPlan>,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
@@ -186,6 +200,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             held_out: None,
             hue_start_details: None,
             boot_sink_missing: false,
+            aimed_at: None,
+            failed_outputs: Vec::new(),
         }
     }
 
@@ -235,18 +251,30 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             "[outputs] #{} apply {:?} on {:?}",
             self.ticket, payload.kind, payload.targets
         );
-        let result = blocking(self.app, move |app| {
+        let failed = self.failed_outputs.clone();
+        let applied = blocking(self.app, move |app| {
+            // Before the apply: a start that fails takes long enough for the watcher to act.
+            let strips = strips_from(
+                &app.state::<LocalOutputRegistry>(),
+                shell_state::persisted(app).as_ref(),
+            )?
+            .without(&failed);
             let result = apply_config_blocking(
                 app,
                 payload,
                 hue_output,
                 waive_hue_gate,
                 restart_dead_worker,
+                &failed,
             )?;
             publish_running(app, &result.mode);
-            Ok(result)
+            Ok((result, strips.primary().cloned()))
         })
         .await;
+        let result = applied.map(|(result, aimed_at)| {
+            self.aimed_at = aimed_at;
+            result
+        });
         if let Ok(result) = &result {
             self.outcome.apply_status = Some(result.status.clone());
             self.outcome.wled_advisory = result.wled_advisory.clone();
@@ -368,7 +396,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     async fn reconcile(&mut self) -> Result<Ending, String> {
         let intent = self.state.outputs.intent();
-        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin) {
+        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin { .. }) {
             if self.state.is_closing() {
                 return Ok(Ending::ShuttingDown);
             }
@@ -377,7 +405,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 return Ok(Ending::Applied);
             }
             // A choice still to run shares the ticket, and plans with this strip in its own turn.
-            if self.kind == TxKind::StripJoin
+            if matches!(self.kind, TxKind::StripJoin { .. })
                 && (intent.persist_mode || blocking(self.app, strips_are_current).await?)
             {
                 return Ok(Ending::Applied);
@@ -882,6 +910,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         run_on: &mut Vec<OutputTarget>,
         result: LightingModeCommandResult,
     ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        let result = match self.or_on_another_strip(attempt, run_on, result).await? {
+            Ok(result) => result,
+            Err(ending) => return Ok(Err(ending)),
+        };
         if !usb_output_failed(&result) || run_on.len() < 2 || !run_on.contains(&OutputTarget::Usb) {
             return Ok(Ok(result));
         }
@@ -891,13 +923,54 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         );
         run_on.retain(|t| *t != OutputTarget::Usb);
         self.drop_target(OutputTarget::Usb);
-        if self.kind != (TxKind::SinkJoin { asked_again: true }) {
+        if !self.kind.asks_again() {
             ask_for_output_again(self.app);
         }
         if self.superseded() {
             return Ok(Err(Ending::Superseded));
         }
         self.apply_or_refuse(attempt, run_on, result.mode).await
+    }
+
+    /// `result`, or the apply that follows it on another connected strip when the mode's own failed its
+    /// start. The watcher moves a mode off an unplugged strip, but takes seconds to call it lost, and one
+    /// that failed on it meanwhile had already ended, with a strip that works beside it.
+    async fn or_on_another_strip(
+        &mut self,
+        attempt: &Attempt<'_>,
+        run_on: &[OutputTarget],
+        mut result: LightingModeCommandResult,
+    ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        let mut moved = false;
+        while usb_output_failed(&result) && run_on.contains(&OutputTarget::Usb) {
+            let Some(failed) = self.aimed_at.take() else {
+                break;
+            };
+            self.failed_outputs.push(failed);
+            let connected = self.app.state::<LocalOutputRegistry>().connected_outputs();
+            if connected
+                .iter()
+                .all(|output| self.failed_outputs.contains(output))
+            {
+                break;
+            }
+            if self.superseded() {
+                return Ok(Err(Ending::Superseded));
+            }
+            warn!(
+                "[outputs] #{} {:?} failed; going on with another strip: {:?}",
+                self.ticket, self.failed_outputs, result.status.details
+            );
+            result = match self.apply_or_refuse(attempt, run_on, result.mode).await? {
+                Ok(result) => result,
+                Err(ending) => return Ok(Err(ending)),
+            };
+            moved = true;
+        }
+        if moved && !usb_output_failed(&result) && !self.kind.asks_again() {
+            ask_for_output_again(self.app);
+        }
+        Ok(Ok(result))
     }
 
     /// `target` did not run: it leaves this session's selection, never the saved one.

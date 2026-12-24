@@ -1,7 +1,7 @@
 //! An output that goes away while a test pattern or a preview scene lights it. The mode the windows
 //! see is not on it, so nothing about the mode says the lights have to let go.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use crate::commands::device_connection::follow_lost_ports;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateStore};
-use crate::commands::led_output::LedOutputBridge;
+use crate::commands::led_output::{LedOutputBridge, LedOutputError};
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
@@ -502,6 +502,82 @@ fn a_strip_that_fails_again_is_left_until_it_connects() {
     });
     assert!(!rig.state().outputs.output_retry_pending());
     assert_eq!(rig.state().snapshot.read().selected_targets, [Hue]);
+}
+
+const OTHER_PORT: &str = "COM-OTHER";
+
+/// The mode runs on the rig's strip, with another connected, and then the first one's port stops
+/// opening. `back` opens it again the moment the other is written.
+fn running_strip_dies_beside_another(kind: LightingModeKind, back: bool) -> Rig {
+    let rig = Rig::new(RigSetup::default());
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests(OTHER_PORT, true, 1);
+    choose(&rig, kind, &["usb"]);
+    assert!(rig.state().drives_serial(TEST_PORT));
+    let dead = AtomicBool::new(true);
+    rig.state()
+        .replace_output_bridge_for_tests(LedOutputBridge::with_serial_writer_for_tests(
+            move |port| {
+                if port == OTHER_PORT {
+                    dead.fetch_and(!back, Ordering::SeqCst);
+                } else if dead.load(Ordering::SeqCst) {
+                    return Err(LedOutputError {
+                        code: "LED_OUTPUT_PORT_OPEN_FAILED",
+                        details: Some("no such port".to_string()),
+                    });
+                }
+                Ok(Box::new(std::io::sink()))
+            },
+        ));
+    rig.state().tuning.mark_stale();
+    rig.seed(json!({ "firmwareProfile": "adalight" }));
+    rig
+}
+
+/// Two strips and no Hue: a setting saved in the seconds before the unplug is noticed ended the mode on
+/// the dead port, and the unplug then found nothing on it to move to the strip that is left.
+#[test]
+fn a_mode_whose_strip_died_goes_on_with_the_other_strip() {
+    for kind in [LightingModeKind::Ambilight, LightingModeKind::Solid] {
+        for by_choice in [false, true] {
+            let rig = running_strip_dies_beside_another(kind, false);
+
+            if by_choice {
+                choose(&rig, kind, &["usb"]);
+            } else {
+                block_on(refresh_running_with(&rig.handle())).unwrap();
+            }
+
+            assert_eq!(rig.running().kind, kind);
+            assert!(rig.state().drives_serial(OTHER_PORT));
+            let shown = rig.state().snapshot.read();
+            assert_eq!(shown.active_targets, [Usb]);
+            assert_eq!(shown.selected_targets, [Usb]);
+
+            // The watcher's second miss, a moment later.
+            unplug(&rig);
+            drop(block_on(rig.state().transitions.lock()));
+            assert_eq!(rig.running().kind, kind);
+            assert!(rig.state().drives_serial(OTHER_PORT));
+        }
+    }
+}
+
+/// The cable was loose for a second: the port never left the registry, so no connect takes the mode back.
+#[test]
+fn a_mode_that_moved_to_the_other_strip_asks_its_own_once_more() {
+    let rig = running_strip_dies_beside_another(LightingModeKind::Ambilight, true);
+    rig.state()
+        .outputs
+        .set_output_retry_wait(Duration::from_millis(50));
+
+    block_on(refresh_running_with(&rig.handle())).unwrap();
+
+    wait_until("the mode is back on its own strip", || {
+        rig.state().drives_serial(TEST_PORT)
+    });
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
 }
 
 /// A setting saved, or another strip joining, as the unplug is recorded: that turn comes first, on the

@@ -133,7 +133,12 @@ moment, never connects again, so nothing would take it back. The mode asks for i
 (`ask_for_output_again`, `SinkJoin { asked_again }`) after `OUTPUT_RETRY_WAIT`, 4 s, by which time the
 watcher has called an unplugged port lost. Once only, since each try restarts what runs on the other
 lights; after that it is out until it connects or `usb` is chosen.
-It used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
+With another strip connected, the mode goes there first (`or_on_another_strip`), as it would have had the
+watcher been in time: the same request is applied again without the output that failed. A mode on USB
+alone used to end there, and the unplug that followed found nothing on the dead port to move. Its own
+strip gets the same one more try (`StripJoin { asked_again }`), which does nothing once that strip is
+called lost.
+A start that met a dead port used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
 
 **Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a
 stream beside the mode: on a USB-only mode or under Off the bridge showed Streaming with black

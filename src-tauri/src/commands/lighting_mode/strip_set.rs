@@ -123,6 +123,12 @@ pub(crate) struct StripSet {
 }
 
 impl StripSet {
+    /// The set as if these outputs, which would not start, were not connected.
+    pub fn without(mut self, failed: &[UsbOutputPlan]) -> Self {
+        self.driven.retain(|strip| !failed.contains(&strip.output));
+        self
+    }
+
     /// What the "usb" channel drives: the output of the strip the mode is for (`payload_index`).
     pub fn primary(&self) -> Option<&UsbOutputPlan> {
         self.payload_index().map(|index| &self.driven[index].output)

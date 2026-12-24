@@ -913,7 +913,7 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     let hue_output = app
         .state::<crate::commands::hue::state_store::HueRuntimeStateStore>()
         .output_live();
-    let result = apply_config_blocking(app, payload, hue_output, false, false)?;
+    let result = apply_config_blocking(app, payload, hue_output, false, false, &[])?;
     snapshot::publish_running(app, &result.mode);
     Ok(result)
 }
@@ -922,13 +922,15 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
 /// `hue_output` is the slot a worker naming Hue follows. Shared by
 /// `set_lighting_mode` and the lighting transaction. `waive_hue_gate` is the
 /// settings refresh's, for a mode already running on Hue while its stream
-/// reconnects.
+/// reconnects. `failed` are outputs this request already found dead: they are
+/// planned without.
 pub(crate) fn apply_config_blocking<R: Runtime>(
     app: &AppHandle<R>,
     mut payload: LightingModeConfig,
     hue_output: Arc<HueOutputLive>,
     waive_hue_gate: bool,
     restart_dead_worker: bool,
+    failed: &[UsbOutputPlan],
 ) -> Result<LightingModeCommandResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     let local_outputs = app.state::<LocalOutputRegistry>();
@@ -947,7 +949,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
-    let strips = strips_from(&local_outputs, persisted.as_ref())?;
+    let strips = strips_from(&local_outputs, persisted.as_ref())?.without(failed);
     stamp_stand_in(&mut payload, &strips);
     hydrate_mode_payload(&mut payload, &|| persisted.clone());
 
