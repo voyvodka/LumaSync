@@ -521,6 +521,8 @@ fn packets_keep_the_distance_of_their_speed() {
     for baud in super::wire::SERIAL_BAUD_RATES {
         let (sender, opens) = sender_that_notes_speeds();
         sender.set_speed("COM1", baud);
+        // Before the first of them: the port notes a write some time after the writer began it.
+        let before = Instant::now();
         for _ in 0..5 {
             sender.send("COM1", &frame).expect("queued");
             sender.wait_idle("COM1");
@@ -530,9 +532,9 @@ fn packets_keep_the_distance_of_their_speed() {
         assert_eq!(started.len(), 5);
         let pace = super::wire::link_pacing(frame.len(), baud);
         assert!(
-            started[4] - started[0] >= pace * 4 - Duration::from_millis(1),
+            started[4] - before >= pace * 4,
             "{baud}: {:?} for a pace of {pace:?}",
-            (started[4] - started[0]) / 4
+            (started[4] - before) / 4
         );
         let wire = super::wire::wire_duration(frame.len(), baud);
         assert!(

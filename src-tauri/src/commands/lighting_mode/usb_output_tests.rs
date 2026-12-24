@@ -216,14 +216,23 @@ fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
     (ports, bridge, hold)
 }
 
-/// Until `count` has gone up by three: long enough for a tick that would have done something else.
-fn three_more(count: &AtomicUsize, what: &str) {
-    let from = count.load(Ordering::SeqCst);
+fn until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
-    while count.load(Ordering::SeqCst) < from + 3 {
+    while !done() {
         assert!(Instant::now() < deadline, "{what}");
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+/// Until `count` has gone up by three: long enough for a tick that would have done something else.
+fn three_more(count: &AtomicUsize, what: &str) {
+    let from = count.load(Ordering::SeqCst);
+    until(what, || count.load(Ordering::SeqCst) >= from + 3);
+}
+
+fn five_more_repeats(hold: &SolidHold) {
+    let from = hold.repeats();
+    until("the hold stands still", || hold.repeats() >= from + 5);
 }
 
 #[test]
@@ -231,9 +240,9 @@ fn a_repeat_that_fails_opens_the_port_once_more() {
     let (ports, _bridge, _hold) = held_on_a_port();
     three_more(&ports.writes, "it is not repeated");
     ports.refusals.store(1, Ordering::SeqCst);
-    while ports.refused.load(Ordering::SeqCst) < 1 {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    until("nothing was refused", || {
+        ports.refused.load(Ordering::SeqCst) == 1
+    });
     three_more(&ports.writes, "nothing is repeated after a failure");
     assert_eq!(ports.opens.load(Ordering::SeqCst), 2);
 }
@@ -253,15 +262,10 @@ fn a_hold_opens_a_port_once_a_minute_at_most() {
 fn a_port_that_keeps_failing_is_not_opened_again_and_again() {
     let (ports, _bridge, hold) = held_on_a_port();
     ports.refusals.store(usize::MAX, Ordering::SeqCst);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while ports.refused.load(Ordering::SeqCst) < 2 {
-        assert!(Instant::now() < deadline, "it was not opened once more");
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let looks = hold.repeats();
-    while hold.repeats() < looks + 5 {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    until("it was not opened once more", || {
+        ports.refused.load(Ordering::SeqCst) == 2
+    });
+    five_more_repeats(&hold);
     assert_eq!(ports.opens.load(Ordering::SeqCst), 2);
 }
 
@@ -270,9 +274,6 @@ fn a_port_that_was_unplugged_is_left_closed_by_the_hold() {
     let (ports, bridge, hold) = held_on_a_port();
     three_more(&ports.writes, "it is not repeated");
     bridge.port_lost("COM1");
-    let looks = hold.repeats();
-    while hold.repeats() < looks + 5 {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    five_more_repeats(&hold);
     assert_eq!(ports.opens.load(Ordering::SeqCst), 1);
 }
