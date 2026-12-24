@@ -17,11 +17,15 @@ export interface TestPatternSnapshot {
   /** The layout the running test was started with — the strip shows this one,
    * whatever the editor holds now. `null` while nothing runs. */
   layout: LedCalibrationConfig | null;
+  /** The run Rust gave this test; `null` while nothing runs. */
+  runId: number | null;
 }
 
 interface CreateTestPatternFlowDeps {
   startPattern: () => Promise<LedTestPatternResult>;
   stopPattern: () => Promise<LedTestPatternResult>;
+  /** The test ended without a stop of this flow's. */
+  onEnded?: () => void;
   onConfigChange?: (config: LedCalibrationConfig) => void;
 }
 
@@ -33,12 +37,16 @@ export interface TestPatternFlow {
    * Restarts a running test with the current config, in place: Rust keeps the
    * prior mode and the chase phase for a start over a running test. A refused
    * restart stops the test, so nothing is left running a layout nobody sees.
+   * So does one that came back as another run: the test had ended, and the
+   * restart lit it again over whatever ended it.
    */
   retune: () => Promise<TestPatternSnapshot>;
+  /** Rust ended every run up to `endedRun`. `true` when this flow's test was one of them. */
+  noteEnded: (endedRun: number) => boolean;
   dispose: () => Promise<void>;
 }
 
-const IDLE: TestPatternSnapshot = { isEnabled: false, mode: "preview-only", lastStatus: null, layout: null };
+const IDLE: TestPatternSnapshot = { isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, runId: null };
 
 /** Brightness the LED Setup chase runs at. Bright enough to read the ordering
  * across a room, short of the eye-watering full scale. */
@@ -58,6 +66,7 @@ export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatt
       mode: result.previewOnly ? "preview-only" : "sending",
       lastStatus: result.status.code,
       layout: result.active ? layout : null,
+      runId: result.active ? (result.runId ?? null) : null,
     };
     return snapshot;
   };
@@ -79,12 +88,20 @@ export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatt
     },
     retune: async () => {
       if (!snapshot.isEnabled) return snapshot;
+      const held = snapshot.runId;
       const next = await start();
-      if (next.isEnabled) return next;
+      const sameRun = held === null || next.runId === held;
+      if (next.isEnabled && sameRun) return next;
       // An early refusal leaves the old test running in Rust; stop it.
       await deps.stopPattern();
-      snapshot = { ...IDLE, lastStatus: next.lastStatus };
+      snapshot = { ...IDLE, lastStatus: next.isEnabled ? null : next.lastStatus };
       return snapshot;
+    },
+    noteEnded: (endedRun) => {
+      if (snapshot.runId === null || endedRun < snapshot.runId) return false;
+      snapshot = IDLE;
+      deps.onEnded?.();
+      return true;
     },
     dispose: async () => {
       if (snapshot.isEnabled) {
@@ -122,6 +139,7 @@ async function resolveTestTargets(): Promise<HueRuntimeTarget[]> {
 
 export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfig): TestPatternFlow {
   let currentConfig: LedCalibrationConfig | undefined;
+  let handedBack: Promise<void> = Promise.resolve();
 
   const flow = createTestPatternFlow({
     onConfigChange: (config) => {
@@ -133,6 +151,8 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
     // what is on screen, not the last save.
     startPattern: async () => {
       const targets = await resolveTestTargets();
+      // Behind it, the release would take away the stream this start opens.
+      await handedBack;
       await acquireHueForTest(targets);
       const result = await startLedTestPattern({
         pattern: { kind: "guide" },
@@ -152,6 +172,10 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
       } finally {
         await releaseHueAfterTest();
       }
+    },
+    // Rust hands the stream back itself behind a lock, but not after an unplug or a mode without Hue.
+    onEnded: () => {
+      handedBack = releaseHueAfterTest();
     },
   });
   if (initialConfig) flow.setConfig(initialConfig);

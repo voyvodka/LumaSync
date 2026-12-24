@@ -36,6 +36,7 @@ export const DEFAULT_LIGHTING_STATE: LightingControlState = {
   isModeTransitioning: false,
   modeLockReason: null,
   hueHeldOutReason: null,
+  endedTestRun: 0,
   calibration: undefined,
   localSink: null,
   bootstrapDone: true,

@@ -43,6 +43,8 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             if !intent.known || intent.owes_off() {
                 return None;
             }
+            // A launch restore that lit the strip first has not ended while Hue waits to join it.
+            let hue_waits = outputs.hue_waits_to_join();
             let put_out = if intent.kind == LightingModeKind::Off {
                 // Off, but a launch restore would still light it once the bridge or a strip answers.
                 PutOut {
@@ -52,7 +54,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             } else {
                 PutOut {
                     kind: intent.kind,
-                    launching: intent.launching,
+                    launching: intent.launching || hue_waits,
                 }
             };
             // A choice still on its way in is saved now: the Off below takes
@@ -65,6 +67,10 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 intent.run(LightingModeKind::Off);
                 intent.persist_mode = false;
                 intent.switch_off = true;
+                if hue_waits {
+                    // Left out of the session for as long as it waited.
+                    intent.targets.insert(OutputTarget::Hue);
+                }
             });
             cancel_boot_retry(app, "the user went away");
             outputs.cancel_boot_sink_wait("the user went away");

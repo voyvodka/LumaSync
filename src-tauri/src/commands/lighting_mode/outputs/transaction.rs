@@ -17,10 +17,12 @@ pub(super) enum TxKind {
     SinkJoin {
         asked_again: bool,
     },
-    /// The last local output went. `previous` is the selection before it did.
+    /// The last local output went. `previous` is the selection before it did. `hue_to_join`: a launch
+    /// restore ran on it alone, with Hue still to join.
     UsbGone {
         previous: OutputTargets,
         gone: Gone,
+        hue_to_join: bool,
     },
     Release {
         trigger: HueRuntimeTriggerSource,
@@ -30,8 +32,11 @@ pub(super) enum TxKind {
     /// the mode that runs.
     HueRestart,
     /// A strip connected while the mode already writes another: a run that would drive it beside
-    /// that one, or take the mode to it, is applied again. Saves nothing.
-    StripJoin,
+    /// that one, or take the mode to it, is applied again. Saves nothing. `asked_again`: as for
+    /// `SinkJoin`, when the mode went on with another strip.
+    StripJoin {
+        asked_again: bool,
+    },
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
@@ -48,11 +53,31 @@ impl TxKind {
         matches!(self, Self::Boot | Self::BootRetry | Self::BootSinkRetry)
     }
 
+    /// A Hue that will not start is waited for, as the launch does.
+    fn waits_for_hue(&self) -> bool {
+        matches!(
+            self,
+            Self::Boot
+                | Self::UsbGone {
+                    hue_to_join: true,
+                    ..
+                }
+        )
+    }
+
     /// It runs on the newest ticket as it stands, so the request that took it may still be to run.
     fn shares_a_ticket(&self) -> bool {
         matches!(
             self,
-            Self::SinkJoin { .. } | Self::StripJoin | Self::Refresh
+            Self::SinkJoin { .. } | Self::StripJoin { .. } | Self::Refresh
+        )
+    }
+
+    /// The one more try an output that failed to start gets.
+    fn asks_again(&self) -> bool {
+        matches!(
+            self,
+            Self::SinkJoin { asked_again: true } | Self::StripJoin { asked_again: true }
         )
     }
 
@@ -156,6 +181,9 @@ pub(super) struct Transaction<'a, R: Runtime> {
     hue_start_details: Option<String>,
     /// The launch restore left the strip out because none was there yet.
     boot_sink_missing: bool,
+    /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
+    aimed_at: Option<UsbOutputPlan>,
+    failed_outputs: Vec<UsbOutputPlan>,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
@@ -172,6 +200,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             held_out: None,
             hue_start_details: None,
             boot_sink_missing: false,
+            aimed_at: None,
+            failed_outputs: Vec::new(),
         }
     }
 
@@ -221,18 +251,30 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             "[outputs] #{} apply {:?} on {:?}",
             self.ticket, payload.kind, payload.targets
         );
-        let result = blocking(self.app, move |app| {
+        let failed = self.failed_outputs.clone();
+        let applied = blocking(self.app, move |app| {
+            // Before the apply: a start that fails takes long enough for the watcher to act.
+            let strips = strips_from(
+                &app.state::<LocalOutputRegistry>(),
+                shell_state::persisted(app).as_ref(),
+            )?
+            .without(&failed);
             let result = apply_config_blocking(
                 app,
                 payload,
                 hue_output,
                 waive_hue_gate,
                 restart_dead_worker,
+                &failed,
             )?;
             publish_running(app, &result.mode);
-            Ok(result)
+            Ok((result, strips.primary().cloned()))
         })
         .await;
+        let result = applied.map(|(result, aimed_at)| {
+            self.aimed_at = aimed_at;
+            result
+        });
         if let Ok(result) = &result {
             self.outcome.apply_status = Some(result.status.clone());
             self.outcome.wled_advisory = result.wled_advisory.clone();
@@ -354,7 +396,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     async fn reconcile(&mut self) -> Result<Ending, String> {
         let intent = self.state.outputs.intent();
-        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin) {
+        if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin { .. }) {
             if self.state.is_closing() {
                 return Ok(Ending::ShuttingDown);
             }
@@ -363,7 +405,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 return Ok(Ending::Applied);
             }
             // A choice still to run shares the ticket, and plans with this strip in its own turn.
-            if self.kind == TxKind::StripJoin
+            if matches!(self.kind, TxKind::StripJoin { .. })
                 && (intent.persist_mode || blocking(self.app, strips_are_current).await?)
             {
                 return Ok(Ending::Applied);
@@ -478,22 +520,26 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 power_off_left_wled(app, wled.ip).await;
             }
         };
-        if stop_hue {
-            if self.superseded() {
-                wled_off.await;
-                return Ok(Ending::Superseded);
-            }
-            self.publish_phase(LightingPhase::Stopping);
-            let _ = tokio::join!(
+        if stop_hue && self.superseded() {
+            wled_off.await;
+            return Ok(Ending::Superseded);
+        }
+        // Read off the intent, as `user_off` is: an unplug can take the leave's turn.
+        let nobody_there = user_off && !intent.persist_mode;
+        let hue_off = async {
+            if stop_hue {
+                self.publish_phase(LightingPhase::Stopping);
                 self.stop_hue_then(
                     releasing.unwrap_or(HueRuntimeTriggerSource::ModeControl),
-                    hue_lights
-                ),
-                wled_off
-            );
-        } else {
-            wled_off.await;
-        }
+                    hue_lights,
+                )
+                .await;
+            }
+            if nobody_there {
+                self.hand_back_the_test_stream().await;
+            }
+        };
+        tokio::join!(hue_off, wled_off);
         if let Some(previous) = self.kind.selection_to_keep() {
             if intent.targets.is_empty() {
                 self.state
@@ -512,6 +558,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
+    }
+
+    /// A test's window cannot hand back the stream it opened from behind the lock, and an Off leaves it
+    /// to that window.
+    async fn hand_back_the_test_stream(&mut self) {
+        let driver = Arc::clone(&self.driver);
+        let released =
+            lease_release(self.app, self.ticket, driver.as_ref(), &mut self.outcome).await;
+        if let Err(error) = released {
+            warn!("[outputs] the stream a test opened was not handed back: {error}");
+        }
     }
 
     async fn reconcile_on(
@@ -548,9 +605,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // held area's wait to bring back, or the unanswered bridge's, not this one's.
         let want_hue = intent.targets.contains(&OutputTarget::Hue)
             && self.kind.release_trigger().is_none()
-            && !(self.kind == TxKind::BootSinkRetry
-                && (self.state.outputs.boot_retry_pending()
-                    || self.state.outputs.boot_hue_parked()));
+            && !(self.kind == TxKind::BootSinkRetry && self.state.outputs.hue_waits_to_join());
         let running_before = running_targets(running);
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
@@ -597,6 +652,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 return Ok(Ending::Superseded);
             }
         }
+
+        let with_strip;
+        let (intent, want_usb) = if want_hue && !usb_selected && self.strip_came_back() {
+            with_strip = intent.with_usb();
+            (&with_strip, true)
+        } else {
+            (intent, want_usb)
+        };
 
         // Phase 2 — the mode, on what can run it.
         let mut run_on: Vec<OutputTarget> = Vec::new();
@@ -762,6 +825,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         Ok(Ending::Applied)
     }
 
+    /// A strip that connects puts `usb` back in the session without a ticket, so one that did while this
+    /// turn asked the bridge is missing from the intent it began with.
+    fn strip_came_back(&self) -> bool {
+        let selected = self.state.outputs.intent().targets;
+        selected.contains(&OutputTarget::Usb) && usb_available(self.app)
+    }
+
     /// Re-applies the running mode on what it runs on, so the payload is
     /// stamped from the settings as saved now. A mode that ended, or a test
     /// pattern or preview scene that owns the strip, is left alone.
@@ -874,6 +944,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         run_on: &mut Vec<OutputTarget>,
         result: LightingModeCommandResult,
     ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        let result = match self.or_on_another_strip(attempt, run_on, result).await? {
+            Ok(result) => result,
+            Err(ending) => return Ok(Err(ending)),
+        };
         if !usb_output_failed(&result) || run_on.len() < 2 || !run_on.contains(&OutputTarget::Usb) {
             return Ok(Ok(result));
         }
@@ -883,13 +957,54 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         );
         run_on.retain(|t| *t != OutputTarget::Usb);
         self.drop_target(OutputTarget::Usb);
-        if self.kind != (TxKind::SinkJoin { asked_again: true }) {
+        if !self.kind.asks_again() {
             ask_for_output_again(self.app);
         }
         if self.superseded() {
             return Ok(Err(Ending::Superseded));
         }
         self.apply_or_refuse(attempt, run_on, result.mode).await
+    }
+
+    /// `result`, or the apply that follows it on another connected strip when the mode's own failed its
+    /// start. The watcher moves a mode off an unplugged strip, but takes seconds to call it lost, and one
+    /// that failed on it meanwhile had already ended, with a strip that works beside it.
+    async fn or_on_another_strip(
+        &mut self,
+        attempt: &Attempt<'_>,
+        run_on: &[OutputTarget],
+        mut result: LightingModeCommandResult,
+    ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        let mut moved = false;
+        while usb_output_failed(&result) && run_on.contains(&OutputTarget::Usb) {
+            let Some(failed) = self.aimed_at.take() else {
+                break;
+            };
+            self.failed_outputs.push(failed);
+            let connected = self.app.state::<LocalOutputRegistry>().connected_outputs();
+            if connected
+                .iter()
+                .all(|output| self.failed_outputs.contains(output))
+            {
+                break;
+            }
+            if self.superseded() {
+                return Ok(Err(Ending::Superseded));
+            }
+            warn!(
+                "[outputs] #{} {:?} failed; going on with another strip: {:?}",
+                self.ticket, self.failed_outputs, result.status.details
+            );
+            result = match self.apply_or_refuse(attempt, run_on, result.mode).await? {
+                Ok(result) => result,
+                Err(ending) => return Ok(Err(ending)),
+            };
+            moved = true;
+        }
+        if moved && !usb_output_failed(&result) && !self.kind.asks_again() {
+            ask_for_output_again(self.app);
+        }
+        Ok(Ok(result))
     }
 
     /// `target` did not run: it leaves this session's selection, never the saved one.
@@ -1035,14 +1150,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         });
     }
 
-    /// A launch whose restore a held area refused waits for it once.
+    /// A launch whose restore a held area refused waits for it once. So does one that ran on the strip
+    /// until that was unplugged.
     fn maybe_schedule_resume(
         &self,
         intent: &LightingIntent,
         running: &LightingModeConfig,
         had_config: bool,
     ) {
-        if self.kind != TxKind::Boot || !had_config || running.kind != LightingModeKind::Off {
+        if !self.kind.waits_for_hue() || !had_config || running.kind != LightingModeKind::Off {
             return;
         }
         let plan = BootRetryPlan::Resume {
@@ -1078,10 +1194,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         true
     }
 
-    /// The same wait for a restore running on USB with Hue left out. Its
-    /// first probe decides the notice, so nothing is raised yet.
+    /// The same wait for a restore running on USB with Hue left out, one whose strip came back before
+    /// its unplug was over included. Its first probe decides the notice, so nothing is raised yet.
     fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
-        if self.kind != TxKind::Boot || !had_config {
+        if !self.kind.waits_for_hue() || !had_config {
             return false;
         }
         let plan = BootRetryPlan::Rejoin {
@@ -1194,6 +1310,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 }
                 if ended_by_unplug {
                     snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
+                } else if mode.kind != LightingModeKind::Off
+                    && snapshot.usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
+                {
+                    // The launch's wait for Hue brought the mode back without the strip.
+                    snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
                 }
                 if last_outcome.is_some() {
                     snapshot.last_outcome = last_outcome;
@@ -1435,7 +1556,10 @@ async fn take_out_local_output<R: Runtime>(
 ) -> Result<Option<ApplyOutputsResult>, String> {
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
-    let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {
+    // `answer_boot_waits` takes that wait back below; the turn asks Hue itself, and sets its own.
+    let hue_to_join =
+        running.mode.kind != LightingModeKind::Off && state.outputs.pending_retry_is_rejoin();
+    let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
             && state.outputs.intent().usb_missing
@@ -1458,9 +1582,12 @@ async fn take_out_local_output<R: Runtime>(
             snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
         });
     }
-    run_ticketed(app, ticket, TxKind::UsbGone { previous, gone })
-        .await
-        .map(Some)
+    let kind = TxKind::UsbGone {
+        previous,
+        gone,
+        hue_to_join,
+    };
+    run_ticketed(app, ticket, kind).await.map(Some)
 }
 
 /// The body of the settings refresh, over an `AppHandle` so tests drive it

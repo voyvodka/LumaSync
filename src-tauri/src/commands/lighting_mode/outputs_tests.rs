@@ -407,6 +407,7 @@ fn a_replug_before_the_unplug_runs_keeps_the_mode() {
         let state = rig.state();
         let turn = block_on(state.transitions.lock());
         rig.set_serial_connected(false);
+        state.lose_serial_port(super::TEST_PORT);
         let handle = rig.handle();
         let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
         wait_until("the unplug was recorded", || {
@@ -423,6 +424,10 @@ fn a_replug_before_the_unplug_runs_keeps_the_mode() {
         });
         assert_eq!(rig.running().kind, LightingModeKind::Solid);
         assert_eq!(usb_held_out(&rig), None);
+        // The controller started again without a frame, and Solid sends none by itself.
+        wait_until("the strip got its colour again", || {
+            !rig.log.packets().is_empty()
+        });
     }
 }
 

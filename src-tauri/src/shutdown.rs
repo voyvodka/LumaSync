@@ -503,7 +503,11 @@ mod tests {
             log.action(),
             100 * MS,
         );
-        std::thread::sleep(300 * MS);
+        // Shorter than the cleanup, so only the watchdog can have ended it.
+        let deadline = Instant::now() + 4_000 * MS;
+        while log.exits().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(5 * MS);
+        }
 
         assert_eq!(log.exits(), vec![(false, false)]);
     }

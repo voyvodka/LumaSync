@@ -29,6 +29,7 @@ import {
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
 import { OUTPUT_TARGETS, type LightingModeConfig } from "../../src/shared/contracts/mode";
+import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
 import { getWorld, mutate } from "../state";
@@ -71,6 +72,17 @@ function atShared<T extends { brightness: number }>(payload: T | null | undefine
   return payload ? { ...payload, brightness: sharedBrightness() } : undefined;
 }
 
+/** `PreviewRuntime::test_run`: the newest test's number, which a change to a running one keeps. */
+let testRun = 0;
+let runningTest: { usb: boolean } | null = null;
+
+/** As every end in Rust: the next snapshot counts the run among the ended. `false` when none ran. */
+function endTest(): boolean {
+  const ended = runningTest !== null;
+  runningTest = null;
+  return ended;
+}
+
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
 function savedTargets(): HueRuntimeTarget[] {
@@ -96,6 +108,7 @@ function snapshot(): LightingRuntimeSnapshot {
     usbHeldOutReason: unasked && !(selection ?? savedTargets()).includes("usb") ? USB_HELD_OUT_REASON.DESELECTED : usbHeldOut,
     bootHueRetry: null,
     lastOutcome,
+    endedTestRun: runningTest === null ? testRun : testRun - 1,
   };
 }
 
@@ -198,6 +211,7 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
   const run = selection ?? savedTargets();
   const running = getWorld().lighting.mode.kind !== "off";
   const rest = run.filter((target) => target !== "usb");
+  if (runningTest?.usb && endTest()) publish();
   if (unasked) {
     unasked = false;
     publish();
@@ -303,12 +317,14 @@ export const lightingRuntimeHandlers = {
     const effect = atShared(request.mode?.effect ?? current.effect);
 
     if (kind === "off") {
+      endTest();
       if (current.kind !== "off") stopLightingMode();
       if (choice && request.mode) stopHueIfStreaming();
     } else {
       let run = selection ?? savedTargets();
       if (run.length === 0) {
         const ended = current.kind !== "off";
+        endTest();
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
@@ -342,6 +358,8 @@ export const lightingRuntimeHandlers = {
       if (applied.status.code === "HUE_NOT_READY" && choice && run.length === 1 && run[0] === "hue") {
         outcome.hueNotStarted = HUE_LEFT_OUT_REASON.UNREACHABLE;
       }
+      // A gate refuses before the test's worker is stopped; a start that fails is after it.
+      if (applied.status.code === "AMBILIGHT_MODE_START_FAILED") endTest();
       if (applied.mode.kind !== kind) {
         if (!run.includes("hue") || applied.mode.kind === "off") stopHueIfStreaming();
         return reply(
@@ -351,6 +369,7 @@ export const lightingRuntimeHandlers = {
           choiceOrigin,
         );
       }
+      endTest();
       mutate((w) => {
         w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
       });
@@ -397,6 +416,70 @@ export const lightingRuntimeHandlers = {
   [LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]: () => releaseHue(),
   [LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT]: () => restartHue(),
 
+  // `previewOnly` derivation mirrors `start_led_test_pattern`'s target
+  // resolution (`src-tauri/src/commands/lighting_mode/led_test_pattern.rs`):
+  // empty/absent `targets` defaults to wanting USB, "hue" opts a target in.
+  // A registered WLED sink satisfies the USB channel exactly like a
+  // connected serial port does (`UsbOutputPlan::Wled`), and Hue only counts
+  // once a stream is actually running with mapped channels —
+  // `snapshot_hue_output_context` (`commands/hue/state_store.rs`) reads
+  // `owner.active_stream`, which is `Some` only while genuinely `Running`.
+  // `w.hue.streaming` is the mock's proxy for that same fact — see
+  // `hueRuntimeFault` in `./hue.ts` and the identical reasoning in
+  // `device.ts`'s `SET_LIGHTING_MODE` handler.
+  [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
+    const w = getWorld();
+    const requested = args.payload.targets ?? [];
+    const wantUsb = requested.length === 0 || requested.includes("usb");
+    const wantHue = requested.includes("hue");
+    const useUsb = (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
+    const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
+    const previewOnly = !useUsb && !useHue;
+    if (runningTest === null) testRun += 1;
+    runningTest = { usb: useUsb };
+    return {
+      active: true,
+      previewOnly,
+      runId: testRun,
+      status: previewOnly
+        ? status(LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, "Preview only — no connected output sink")
+        : status(LED_TEST_STATUS.PATTERN_STARTED, "Started"),
+    };
+  },
+  // `stop_led_test_pattern` re-applies the mode that ran before the test and
+  // answers with *that* mode's `active`; a restore the USB or Hue gate refuses
+  // is forced to Off. The mock's pattern never replaces `lighting.mode`, so that
+  // is the prior mode. A seeded mode carries no `targets`, and every scenario
+  // seeds one it can run, so only recorded targets are gated.
+  [PREVIEW_COMMANDS.STOP_TEST_PATTERN]: () => {
+    const w = getWorld();
+    const prior = w.lighting.mode;
+    const targets = prior.targets;
+    const usbAvailable = w.serial.connectedPort !== null || w.wled.connectedHost !== null;
+    const gated =
+      prior.kind !== "off" &&
+      targets !== undefined &&
+      targets !== null &&
+      (((targets.length === 0 || targets.includes("usb")) && !usbAvailable) ||
+        (targets.includes("hue") && !w.hue.streaming));
+    if (gated) {
+      mutate((draft) => {
+        draft.lighting.mode = { ...draft.lighting.mode, kind: "off" };
+      });
+    }
+    if (endTest()) publish();
+    const captureRefused = prior.kind === "ambilight" && !w.capture.permissionGranted;
+    return {
+      active: prior.kind !== "off" && !gated && !captureRefused,
+      // Rust hardcodes `preview_only: false` on stop regardless of sink state
+      // — the field describes the test that just ended, not whatever mode gets
+      // restored in its place.
+      previewOnly: false,
+      runId: null,
+      status: status(LED_TEST_STATUS.PATTERN_STOPPED, "Stopped"),
+    };
+  },
+
   // Hue out of the lighting, the saved outputs and the saved pairing, as
   // `forget_hue_bridge` does it.
   [HUE_COMMANDS.FORGET_BRIDGE]: () => {
@@ -442,4 +525,6 @@ export function __resetMockLightingRuntime(): void {
   usbMissing = false;
   unasked = false;
   lastOutcome = null;
+  testRun = 0;
+  runningTest = null;
 }

@@ -26,6 +26,8 @@ export interface LightingControlState {
   modeLockReason: ModeGuardReason | null;
   /** Why the running mode goes on without Hue; `null` while Hue is in it, was not asked for, or Off. */
   hueHeldOutReason: HueLeftOutReason | null;
+  /** Every test pattern run up to and including this one has ended; see `useEndedTestRun`. */
+  endedTestRun: number;
   calibration: LedCalibrationConfig | undefined;
   /** The bound local output — serial strip or WLED panel — or `null` for none. */
   localSink: LocalSink | null;
@@ -94,6 +96,13 @@ export function useOptionalLightingState<S>(selector: (state: LightingControlSta
   // Read-only here, so the wider type is safe: nothing below calls `set`.
   const store = (control?.store as Store<LightingControlState | null> | undefined) ?? NO_STORE;
   return useStoreSelector(store, selector);
+}
+
+const endedTestRun = (state: LightingControlState | null) => state?.endedTestRun ?? 0;
+
+/** The newest test pattern run Rust has ended. A surface whose own `runId` it reaches lights nothing any more. */
+export function useEndedTestRun(): number {
+  return useOptionalLightingState(endedTestRun);
 }
 
 export function useRunningLightingMode(): LightingModeConfig | null {

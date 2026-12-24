@@ -192,6 +192,9 @@ pub(super) fn stop_previous(
     owner.hue_solid_hold = None;
     owner.preview.scene_worker = false;
     owner.preview.latency_worker = false;
+    // The test ends with its worker, whether or not the next mode starts.
+    owner.preview.active_test_pattern = None;
+    owner.preview.pattern_live = None;
     owner.ambilight_live = None;
     owner.room_geometry_live = None;
     owner.effect_live = None;
@@ -524,13 +527,12 @@ fn apply_mode_change_inner(
         owner.active_mode.kind != LightingModeKind::Off,
         normalized_next.kind != LightingModeKind::Off,
     );
+    let continues_a_test = owner.preview.active_test_pattern.is_some();
     stop_previous(owner, &mut trace);
 
     match normalized_next.kind {
         LightingModeKind::Off => {
             owner.active_mode = LightingModeConfig::default();
-            owner.preview.active_test_pattern = None;
-            owner.preview.pattern_live = None;
             make_result(
                 owner.active_mode.clone(),
                 command_status("LIGHTING_MODE_STOPPED", "Lighting runtime stopped.", None),
@@ -659,8 +661,6 @@ fn apply_mode_change_inner(
             }
 
             owner.active_mode = normalized_next;
-            owner.preview.active_test_pattern = None;
-            owner.preview.pattern_live = None;
             let status = match hue_skip_reason {
                 Some(reason) => command_status(
                     "SOLID_MODE_HUE_OUTPUT_SKIPPED",
@@ -843,6 +843,9 @@ fn apply_mode_change_inner(
                     owner.room_geometry_live = Some(room_geometry_live);
                     owner.effect_live = effect_live;
                     owner.active_mode = normalized_next;
+                    if test_pattern.is_some() && !continues_a_test {
+                        owner.preview.test_run += 1;
+                    }
                     owner.preview.active_test_pattern = test_pattern;
                     owner.preview.pattern_live = pattern_live;
                     owner.preview.scene_worker = preview_scene;
@@ -913,7 +916,7 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     let hue_output = app
         .state::<crate::commands::hue::state_store::HueRuntimeStateStore>()
         .output_live();
-    let result = apply_config_blocking(app, payload, hue_output, false, false)?;
+    let result = apply_config_blocking(app, payload, hue_output, false, false, &[])?;
     snapshot::publish_running(app, &result.mode);
     Ok(result)
 }
@@ -922,13 +925,15 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
 /// `hue_output` is the slot a worker naming Hue follows. Shared by
 /// `set_lighting_mode` and the lighting transaction. `waive_hue_gate` is the
 /// settings refresh's, for a mode already running on Hue while its stream
-/// reconnects.
+/// reconnects. `failed` are outputs this request already found dead: they are
+/// planned without.
 pub(crate) fn apply_config_blocking<R: Runtime>(
     app: &AppHandle<R>,
     mut payload: LightingModeConfig,
     hue_output: Arc<HueOutputLive>,
     waive_hue_gate: bool,
     restart_dead_worker: bool,
+    failed: &[UsbOutputPlan],
 ) -> Result<LightingModeCommandResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     let local_outputs = app.state::<LocalOutputRegistry>();
@@ -947,7 +952,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
-    let strips = strips_from(&local_outputs, persisted.as_ref())?;
+    let strips = strips_from(&local_outputs, persisted.as_ref())?.without(failed);
     stamp_stand_in(&mut payload, &strips);
     hydrate_mode_payload(&mut payload, &|| persisted.clone());
 
@@ -958,9 +963,6 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         info!("[set_lighting_mode] runtime lock waited {lock_ms}ms");
     }
 
-    // Read BEFORE apply_mode_change clears it: a live mode change that
-    // supersedes a test drops the mode the test would restore.
-    let superseded_test = owner.preview.active_test_pattern.is_some();
     // The user's choice ends the scene and is not undone, so its worker is a
     // plain one.
     let superseded_scene = owner.preview.scene.take().is_some();
@@ -984,8 +986,10 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         },
     );
     // In the same critical section as the change itself, so a late or racing
-    // Stop cannot revive the pre-test mode over the user's new selection.
-    if superseded_test {
+    // Stop cannot revive the pre-test mode over the user's new selection. Asked
+    // of what runs now: a restart that failed leaves a prior with no test, and a
+    // refused choice leaves the test, whose stop still needs it.
+    if owner.preview.active_test_pattern.is_none() {
         owner.preview.test_prior = None;
     }
     // Release the runtime lock before broadcasting so a re-entrant
@@ -1022,17 +1026,12 @@ pub fn stop_lighting_blocking<R: Runtime>(
     runtime_state.tuning.close_blocking();
     let result = {
         let mut owner = runtime_state.lock_owner()?;
-        // Capture whether a synthetic test was running
-        // BEFORE apply_mode_change clears it.
-        let superseded_test = owner.preview.active_test_pattern.is_some();
         let superseded_scene = owner.preview.scene.take().is_some();
         owner.preview.session_prior = None;
         let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
-        if superseded_test {
-            owner.preview.test_prior = None;
-        }
+        owner.preview.test_prior = None;
         (result, superseded_scene)
     };
     let (result, superseded_scene) = result;

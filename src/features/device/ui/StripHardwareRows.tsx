@@ -14,6 +14,7 @@ import {
   type LedColorOrder,
 } from "@/shared/contracts/device";
 import type { StripHardware } from "@/shared/contracts/strips";
+import { useEndedTestRun } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
 import {
   useColorOrderIdentify,
@@ -53,6 +54,7 @@ const FAILURE_KEYS = {
   notSending: "lights:led.colorOrder.identify.errors.notSending",
   noCalibration: "lights:led.colorOrder.identify.errors.noCalibration",
   sceneActive: "lights:led.colorOrder.identify.errors.sceneActive",
+  ended: "lights:led.colorOrder.identify.errors.ended",
   startFailed: "lights:led.colorOrder.identify.errors.startFailed",
   saveFailed: "lights:led.colorOrder.identify.errors.saveFailed",
   stopFailed: "lights:led.colorOrder.identify.errors.stopFailed",
@@ -241,6 +243,7 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
     save,
     onApplied: onChange ?? ignore,
     current: order,
+    endedTestRun: useEndedTestRun(),
   });
   const { state } = identify;
   const flowOpen = state.step !== "idle";

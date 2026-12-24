@@ -92,13 +92,14 @@ beforeEach(() => {
         startedWith.push(payload.ledCalibration ?? undefined);
         const answer = () => {
           const active = startStatus === LED_TEST_STATUS.PATTERN_STARTED;
-          return { active, previewOnly: false, status: { code: startStatus, message: "", details: null } };
+          return { active, previewOnly: false, runId: active ? 1 : null, status: { code: startStatus, message: "", details: null } };
         };
         return startGate !== null ? startGate.then(answer) : answer();
       },
       stop_led_test_pattern: {
         active: false,
         previewOnly: false,
+        runId: null,
         status: { code: LED_TEST_STATUS.PATTERN_STOPPED, message: "", details: null },
       },
     }),

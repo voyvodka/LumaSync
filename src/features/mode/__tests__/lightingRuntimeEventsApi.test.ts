@@ -32,6 +32,7 @@ function snapshot(revision: number): LightingRuntimeSnapshot {
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    endedTestRun: 0,
   };
 }
 

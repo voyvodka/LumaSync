@@ -21,6 +21,10 @@ pub(super) struct PreviewRuntime {
     /// it in the same critical section that replaces the test, so a stop that
     /// races it cannot revive the pre-test mode over the user's choice.
     pub(super) test_prior: Option<LightingModeConfig>,
+    /// The newest test run, counted from 1. A change to a running test keeps its number, so the
+    /// window that started it can tell its own test's end from any other
+    /// (`LightingRuntimeSnapshot::ended_test_run`).
+    pub(super) test_run: u64,
     /// Animation phase (f32 bits) shared with the running `SyntheticFrameSource`.
     /// Carried across the rebuilds that a calibration or geometry change still
     /// forces, so the animation never restarts from zero.
@@ -41,6 +45,17 @@ pub(super) struct PreviewRuntime {
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,
+}
+
+impl PreviewRuntime {
+    /// The newest test run that is over.
+    pub(super) fn ended_test_run(&self) -> u64 {
+        if self.active_test_pattern.is_some() {
+            self.test_run.saturating_sub(1)
+        } else {
+            self.test_run
+        }
+    }
 }
 
 /// Per-worker twin-feed gate: whether the worker builds a twin frame this tick.

@@ -71,9 +71,10 @@ fn test_pattern_responses_are_unchanged() {
         &LedTestPatternResult {
             active: true,
             preview_only: true,
+            run_id: Some(3),
             status: CommandStatus::ok("LED_TEST_PATTERN_PREVIEW_ONLY", "Preview only"),
         },
-        r#"{"active":true,"previewOnly":true,"status":{"code":"LED_TEST_PATTERN_PREVIEW_ONLY","message":"Preview only","details":null}}"#,
+        r#"{"active":true,"previewOnly":true,"runId":3,"status":{"code":"LED_TEST_PATTERN_PREVIEW_ONLY","message":"Preview only","details":null}}"#,
     );
 }
 

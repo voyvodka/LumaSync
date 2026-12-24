@@ -133,7 +133,12 @@ moment, never connects again, so nothing would take it back. The mode asks for i
 (`ask_for_output_again`, `SinkJoin { asked_again }`) after `OUTPUT_RETRY_WAIT`, 4 s, by which time the
 watcher has called an unplugged port lost. Once only, since each try restarts what runs on the other
 lights; after that it is out until it connects or `usb` is chosen.
-It used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
+With another strip connected, the mode goes there first (`or_on_another_strip`), as it would have had the
+watcher been in time: the same request is applied again without the output that failed. A mode on USB
+alone used to end there, and the unplug that followed found nothing on the dead port to move. Its own
+strip gets the same one more try (`StripJoin { asked_again }`), which does nothing once that strip is
+called lost.
+A start that met a dead port used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
 
 **Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a
 stream beside the mode: on a USB-only mode or under Off the bridge showed Streaming with black
@@ -269,11 +274,29 @@ and leaves the return in place, so it cannot light a locked screen. A launch res
 and still waits for the bridge or a strip is taken over the same way: leaving cancels the wait and
 keeps its mode, and the return runs it as a launch again (`PutOut::launching`), so it waits once more
 for whatever is still missing. The wait used to run on behind the lock and light the room. One that is
-still running when the user leaves (`LightingIntent::launching`) comes back the same way. Each edge is recorded on the
+still running when the user leaves (`LightingIntent::launching`) comes back the same way. So does one
+whose strip already runs the mode while Hue waits to join it, with `hue` back in the session's selection:
+that lock used to end the wait, and Hue stayed out until it was chosen again. An unplug on record takes
+that wait back before its own turn asks the bridge, so it marks the mode as launching too, for a lock that
+comes in between. Each edge is recorded on the
 thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
 back.
+
+With the mode Off there is nothing to put out, but a test pattern or a preview scene can still light the
+strip, and it kept it lit behind the lock and through a sleep. Going away ends it too
+(`end_borrowed_while_away`): asked in the turn, since the snapshot never shows either, the strip is left
+dark, a Hue stream the test had opened is handed back, and nothing is kept for the return. Over a mode
+the leave's own Off ends the test, and hands that stream back too (`hand_back_the_test_stream`): an Off
+leaves a leased stream to the window that asked for it, which is behind the lock, and the lamps stayed
+with a stream nothing fed.
+
+A test or a scene whose start was still on its way, behind a slow Hue start say, was not there for the
+leave to end, and lit the strip behind the lock. Both starts ask in their own turn whether the user is
+away (`dark_while_away`) and are refused with the codes of a start that failed; a stream opened for a test
+that never came is handed back all the same. The leave asks the same question in its turn, so one that
+runs late does not end what the user started after coming back.
 
 Each way of being away is tracked on its own (lock, display off, sleep): the lights go out on the
 first and come back only when none is left, so waking to a lock screen keeps them off until the
@@ -381,10 +404,10 @@ from. A preview scene's brightness is its own and never touches it.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the
-boot wait and the last choice's answer. Its revision is bumped under a small mutex and the event is emitted after that mutex is
+boot wait, the last choice's answer and the newest test pattern run that has ended (`endedTestRun`). Its revision is bumped under a small mutex and the event is emitted after that mutex is
 released, so two publishers can deliver out of order; `listenLightingRuntime` keeps the higher
-revision. A transaction publishes when it starts, at each phase, and when it ends; so do the test
-pattern's start and stop. Retunes are coalesced to 10 Hz with a trailing publish so the last value
+revision. A transaction publishes when it starts, at each phase, and when it ends; so does a test
+pattern's stop, but never its start (below). Retunes are coalesced to 10 Hz with a trailing publish so the last value
 always goes out. `get_lighting_runtime` reads this cell. It is a sync command, so it runs on the
 main thread, and the retired mode-status read used to wait on the runtime lock a transition holds
 for seconds; that froze the window.
@@ -437,6 +460,18 @@ window save that leaves no Hue pairing behind does too, and a quit is checked be
 runs. The strip's own resume
 (`BootSinkRetry`) leaves Hue to a parked plan as it does to the area wait, so with both outputs late
 either one can land first and the other joins it.
+
+A strip that goes while Hue is still to join (`UsbGone::hue_to_join`) leaves the mode to Hue: `hue` is
+back in the selection, its turn asks the bridge, and a refusal waits as the launch's does, as a resume
+now that nothing runs. The unplug used to read a selection with nothing left in it, and everything
+ended with `hue` saved as on.
+
+That question can take the bridge many seconds, and the cable can be back before the answer. A connect
+puts `usb` back in the selection without a ticket, so the turn looks again once the bridge has spoken
+(`strip_came_back`): the mode stays on the strip, and a Hue that was refused is left to rejoin, as at
+launch. The turn used to go by the selection it had begun with. It took the strip for one the user had
+turned off and stopped the mode without painting it black, and it kept its last frame under an app that
+said Off. A choice that waits on the bridge looks again the same way.
 
 **The launch's wait for a strip.** The boot restore runs while Rust is still opening and
 settling the strip (~2 s after the port opens), so it sees no local output about a quarter of
@@ -536,7 +571,9 @@ starting one publishes nothing: every window keeps showing the mode it interrupt
 stop publishes the restored one. The main window used to render the test as Ambilight running.
 The stop restores the interrupted mode as a choice of it would run now (`restore_payload_for`): its
 payload and the shared brightness from the store, not the copy the start recorded, which predates
-any retune and brought back the colour and brightness from before it. A stop with no test running —
+any retune and brought back the colour and brightness from before it. Back at Off it paints the strip
+black and switches a WLED panel off, as a scene's stop does (`darken_after_restore`): the strip used to
+keep the pattern's last frame under an app that said Off. A stop with no test running —
 a user's choice superseded the test and dropped its prior, and LED Setup or a Devices Flash still
 sends its stop — answers `LED_TEST_PATTERN_STOPPED` and touches nothing; it used to apply Off around
 the transaction while the saved mode said otherwise.
@@ -548,6 +585,25 @@ output the registry no longer holds, and end it the way its own stop does
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
+
+**A test's window learns from a counter that Rust ended it.** A lock, an unplug, Disconnect or a mode
+chosen in the tray ended the test, and LED Setup went on saying that it ran, with its overlay up and a
+next press that was a stop; the colour-order question asked which colour a dark strip showed. Every
+test run has a number (`PreviewRuntime::test_run`), raised where its worker starts, and a change to a
+running test keeps it. The start answers it as `runId`, and `publish_running` puts the newest run that
+is over in the snapshot as `endedTestRun`, so a window's test is over exactly when
+`endedTestRun >= runId`. A "test running" flag was not enough: an end can come before the start's own
+reply, a window can miss an event, and the end of one run can arrive during the next. The number only
+grows, so all three compare right, and any later snapshot carries it. The test stops being marked where
+its worker is stopped (`stop_previous`), not where the next mode comes up: a choice whose capture or
+first write failed used to leave it marked with nothing running. A worker that panics is not covered; it
+stays marked until a stop or the next mode.
+A window's restart of its test (an edited layout, the next colour) can queue behind the choice that
+ends it, and then lights a new test over that choice. Its answer names another run than the window
+holds, so the window stops it, and the stop brings the chosen mode back. The strip can show the test
+for that moment.
+LED Setup goes back to Test without a word. The question says that the test ended, except once all
+three colours are answered: saving them needs no lit strip.
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose

@@ -28,12 +28,13 @@ import {
   type ApplyOutputsResult,
   type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
+import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
 import { __resetMockLightingRuntime, dropLocalOutput, localOutputConnected } from "../handlers/lighting";
 import { SCENARIOS } from "../scenarios";
-import { getWorld, setWorld } from "../state";
+import { getWorld, mutate, setWorld } from "../state";
 
 const call = (command: string, args?: Record<string, unknown>) => {
   const handler = handlerFor(command);
@@ -317,6 +318,52 @@ describe("the mock's apply_outputs keeps the rules a caller can see", () => {
     const back = (await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot;
     expect(back.usbHeldOutReason).toBeNull();
     expect(back.selectedTargets).toEqual(["usb"]);
+  });
+});
+
+describe("the mock tells a test's window that the test ended", () => {
+  const ended = async () =>
+    ((await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot).endedTestRun;
+  const startTest = () =>
+    dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, {
+      payload: { pattern: { kind: "guide" }, brightness: 0.5, targets: ["usb"] },
+    });
+  const choose = (kind: "solid" | "ambilight" | "off") =>
+    dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
+      request: { mode: { kind }, targets: ["usb"], origin: "tray" },
+    });
+
+  beforeEach(() => {
+    const world = SCENARIOS["usb-only"].build();
+    world.lighting.mode = { kind: "off" };
+    setWorld(world);
+    __resetMockLightingRuntime();
+  });
+
+  it.each([
+    ["its stop", () => dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN)],
+    ["a mode choice", () => choose("solid")],
+    ["Off", () => choose("off")],
+    ["an unplug", () => dropLocalOutput("unplugged")],
+  ])("on %s", async (_, end) => {
+    const first = await startTest();
+    // A change to a running test keeps its run.
+    expect((await startTest()).runId).toBe(first.runId);
+    expect(await ended()).toBeLessThan(first.runId ?? 0);
+
+    await end();
+
+    expect(await ended()).toBe(first.runId);
+    expect((await startTest()).runId).toBeGreaterThan(first.runId ?? 0);
+  });
+
+  it("on a mode that then fails to start", async () => {
+    const test = await startTest();
+    mutate((w) => {
+      w.capture.permissionGranted = false;
+    });
+    await choose("ambilight");
+    expect(await ended()).toBe(test.runId);
   });
 });
 
