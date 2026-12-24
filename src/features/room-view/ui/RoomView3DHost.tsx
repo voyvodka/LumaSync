@@ -17,14 +17,18 @@ const load = () =>
       return module;
     },
     // Told to the map like any other room that cannot be drawn, instead of to the window's error boundary.
-    (error: unknown) => ({
-      default: function Unloaded({ onFail }: RoomView3DProps) {
-        useEffect(() => onFail(error), [onFail]);
-        return null;
-      },
-    }),
+    (error: unknown) => {
+      // React keeps what a lazy component resolved to, so the next try needs one that has not failed.
+      RoomView3D = lazy<ComponentType<RoomView3DProps>>(load);
+      return {
+        default: function Unloaded({ onFail }: RoomView3DProps) {
+          useEffect(() => onFail(error), [onFail]);
+          return null;
+        },
+      };
+    },
   );
-const RoomView3D = lazy<ComponentType<RoomView3DProps>>(load);
+let RoomView3D = lazy<ComponentType<RoomView3DProps>>(load);
 
 /** Flicking between this window and another, or across Spaces, rebuilt the room on every return. */
 export const COVERED_KEEP_MS = 30_000;
@@ -55,6 +59,8 @@ function skyStyle(mood: RoomMood): CSSProperties {
  *  put away, it unmounts and hands everything back at once; covered, after `COVERED_KEEP_MS`. */
 export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn" | "onLost">) {
   const { t } = useTranslation();
+  // One for as long as this is mounted: the try after a failure is a new mount.
+  const [View] = useState(() => RoomView3D);
   const kept = useKeptOnScreen(useWindowPresence());
   // A parked view is adopted already drawn: switching faces must not flash the wait.
   const [drawn, setDrawn] = useState(() => loaded?.parkedViewReady() ?? false);
@@ -73,7 +79,7 @@ export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn" | "onLost"
   return (
     <div className={styles.stage} data-testid="room-view-3d" style={skyStyle(props.mood ?? roomMood(null))}>
       <Suspense fallback={null}>
-        <RoomView3D {...props} onDrawn={handleDrawn} onLost={handleLost} />
+        <View {...props} onDrawn={handleDrawn} onLost={handleLost} />
       </Suspense>
       <span className={styles.waiting} data-shown={waiting || undefined} role="status" aria-hidden={!waiting}>
         {t("roomMap:loading")}
