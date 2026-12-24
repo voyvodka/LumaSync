@@ -285,26 +285,6 @@ export function leaf(length: number, broad: number, at: Point, yaw: number, pitc
   return { geometry, color, finish: "leaf" };
 }
 
-/** A leaf: a flattened, pointed ellipsoid `length` long, its tip along `dir` from `at`, tilted
- *  `droop` towards the floor. */
-export function oldLeaf(
-  length: number,
-  at: { x: number; y: number; z: number },
-  dir: { x: number; y: number; z: number },
-  droop: number,
-  color: number,
-): Part {
-  const geometry = new SphereGeometry(1, 7, 4);
-  geometry.scale(length / 2, 0.012, length * 0.2);
-  geometry.translate(length / 2, 0, 0);
-  const yaw = Math.atan2(-dir.z, dir.x);
-  const pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) - droop;
-  geometry.rotateZ(pitch);
-  geometry.rotateY(yaw);
-  geometry.translate(at.x, at.y, at.z);
-  return { geometry, color, finish: "leaf" };
-}
-
 export function transformParts(parts: readonly Part[], matrix: Matrix4): void {
   for (const part of parts) part.geometry.applyMatrix4(matrix);
 }

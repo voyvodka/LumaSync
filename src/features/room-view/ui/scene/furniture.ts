@@ -19,7 +19,7 @@ import {
 } from "../../model/furnitureModel";
 import { PALETTE } from "./palette";
 import type { FinishKind } from "./finishes";
-import { ball, bar, block, cushion, hashString, oldLeaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
+import { ball, bar, block, cushion, hashString, leaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
 
 /** The colours one piece is built from: its upholstery and its wood, each a base and two shades. */
 interface Finish {
@@ -730,81 +730,65 @@ function fitAcross(parts: readonly Part[], hx: number, hz: number) {
   for (const part of parts) part.geometry.scale(sx, 1, sz);
 }
 
-const LEAF = 0x3f7a4a;
+const GREENS = [0x3f7a4a, 0x2f5e39, 0x5a9a5f] as const;
 
-const LEAF_DARK = 0x2f5e39;
+const GOLDEN = 2.39996;
 
-const LEAF_LIGHT = 0x5a9a5f;
-
-/** A pot with soil and foliage in one of three habits: clipped topiary balls, a leafy bush, or a
- *  palm's fronds. */
+/** A pot with soil and foliage in one of three habits: clipped topiary balls, a broad-leaved bush, or
+ *  a palm's arching fronds. */
 function plant(w: number, d: number, style: "topiary" | "leafy" | "palm", rand: () => number, f: Finish): Part[] {
   // A plant does not grow with its footprint past a real one's size; a big footprint is room
   // around it.
   const r = Math.min(w, d) / 2;
-  const potR = Math.min(r * 0.72, 0.28);
-  const potH = Math.min(0.34, Math.max(potR * 1.2, 0.1));
-  const potColour = f.fabric;
-  const parts: Part[] = [
-    rod(potR, potR * 0.78, potH, 0, 0, 0, potColour, 20),
-    rod(potR * 0.92, potR * 0.92, 0.02, 0, potH - 0.025, 0, PALETTE.floorGap, 20),
+  const potR = Math.min(r * 0.62, 0.21);
+  const potH = clamp(potR * 1.5, 0.1, 0.32);
+  const pot: Part[] = [
+    turned([[0, 0], [potR * 0.7, 0], [potR * 0.74, 0.01], [potR * 0.93, potH * 0.82], [potR, potH * 0.84], [potR, potH], [potR * 0.88, potH], [potR * 0.86, potH * 0.88]], 0, 0, 0, f.fabric, 28),
+    { ...turned([[potR * 0.87, potH * 0.88], [0, potH * 0.92]], 0, 0, 0, PALETTE.floorGap, 16), finish: "matte" },
   ];
-  const greens = [LEAF, LEAF_DARK, LEAF_LIGHT];
-  const green = () => greens[Math.floor(rand() * greens.length)] ?? LEAF;
+  const leaves: Part[] = [];
+  const green = () => GREENS[Math.floor(rand() * 3)]!;
   if (style === "topiary") {
-    parts.push(rod(0.015, 0.02, 0.28, 0, potH - 0.02, 0, PALETTE.walnut, 8));
-    const balls = [Math.min(r * 0.82, 0.3), Math.min(r * 0.66, 0.24), Math.min(r * 0.48, 0.17)];
-    let y = potH + 0.18;
-    for (const br of balls) {
-      const radius = Math.min(br, r - 0.005);
-      y += radius;
-      // A dark core for depth, clipped leaves all over it: a ball read as plastic.
-      parts.push({ ...ball(radius * 0.86, 0, y, 0, LEAF_DARK, 10), finish: "leaf" });
-      const count = Math.round(18 + radius * 90);
+    leaves.push(bar([0, potH * 0.8, 0], [0, potH + 0.3, 0], 0.016, 0.012, PALETTE.walnut));
+    let y = potH + 0.12;
+    for (const share of [1, 0.78, 0.55]) {
+      const radius = Math.min(r * 0.86, 0.24) * share;
+      y += radius * 0.96;
+      leaves.push({ ...ball(radius * 0.86, 0, y, 0, GREENS[1], 14), finish: "leaf" });
+      // Clipped short all over: long leaves standing straight out read as a cactus.
+      const count = Math.round(60 + radius * 420);
       for (let i = 0; i < count; i++) {
-        // An even spread over the sphere (a golden-angle spiral), jittered.
-        const t = (i + 0.5) / count;
-        const polar = Math.acos(1 - 2 * t);
-        const az = i * 2.39996 + rand() * 0.5;
-        const dir = { x: Math.sin(polar) * Math.cos(az), y: Math.cos(polar), z: Math.sin(polar) * Math.sin(az) };
-        const at = { x: dir.x * radius * 0.78, y: y + dir.y * radius * 0.78, z: dir.z * radius * 0.78 };
-        parts.push(oldLeaf(radius * (0.42 + rand() * 0.18), at, dir, 0.2 + rand() * 0.3, green()));
+        const up = 1 - (2 * (i + 0.5)) / count;
+        const across = Math.sqrt(1 - up * up);
+        const yaw = i * GOLDEN;
+        const at = radius * (0.84 + rand() * 0.08);
+        leaves.push(leaf(0.05 + radius * 0.18, 0.7, [Math.cos(yaw) * across * at, y + up * at, Math.sin(yaw) * across * at], yaw + (rand() - 0.5) * 2, Math.asin(up) + 1.05 + rand() * 0.3, -0.5, green()));
       }
-      y += radius * 0.82;
+      y += radius * 0.8;
     }
   } else if (style === "leafy") {
-    // Stems rising from the pot and arching out, each with leaves along it.
-    const reach = Math.min(Math.max(r - 0.05, 0.12), 0.5);
-    const stems = 9;
-    for (let i = 0; i < stems; i++) {
-      const a = (i / stems) * Math.PI * 2 + rand() * 0.5;
-      const rise = 0.25 + rand() * 0.35;
-      const out = reach * (0.45 + rand() * 0.45);
-      const leaves = 4;
-      for (let k = 0; k < leaves; k++) {
-        const t = (k + 1) / leaves;
-        const at = { x: Math.cos(a) * out * t * 0.7, y: potH + rise * (0.3 + t * 0.7), z: Math.sin(a) * out * t * 0.7 };
-        const side = k % 2 === 0 ? 0.6 : -0.6;
-        const dir = { x: Math.cos(a + side), y: 0.35 + rand() * 0.3, z: Math.sin(a + side) };
-        parts.push(oldLeaf(Math.min(0.12 + rand() * 0.08, out * 0.9), at, dir, 0.25 + t * 0.35, green()));
-      }
+    const reach = clamp(r - 0.02, 0.08, 0.38);
+    for (let i = 0; i < 19; i++) {
+      // Lower ones reach out, the last stand up in the middle.
+      const t = i / 18;
+      const yaw = i * GOLDEN;
+      const out = reach * (0.5 - 0.38 * t);
+      const tip = [Math.cos(yaw) * out, potH + 0.16 + 0.36 * t + rand() * 0.05, Math.sin(yaw) * out] as const;
+      leaves.push(bar([Math.cos(yaw) * 0.02, potH * 0.85, Math.sin(yaw) * 0.02], tip, 0.006, 0.004, GREENS[2], 5));
+      leaves.push(leaf(clamp(reach * 0.85, 0.06, 0.26), 0.66, tip, yaw, 0.75 + t * 0.35, 1.3, green()));
     }
-    parts.push({ ...ball(Math.min(0.09, r * 0.4), 0, potH + 0.05, 0, LEAF_DARK, 8), finish: "leaf" });
   } else {
-    const trunkH = 1.05;
-    parts.push(rod(0.03, 0.045, trunkH, 0, potH - 0.02, 0, PALETTE.oakDark, 10));
-    const fronds = 9;
-    const frondL = Math.min(Math.max(r - 0.02, 0.05), 0.75);
-    const crownAt = { x: 0, y: potH + trunkH - 0.02, z: 0 };
-    for (let i = 0; i < fronds; i++) {
-      const a = (i / fronds) * Math.PI * 2 + rand() * 0.3;
-      const dir = { x: Math.cos(a), y: 0.5, z: Math.sin(a) };
-      parts.push(oldLeaf(frondL, crownAt, dir, 0.6 + rand() * 0.25, i % 2 === 0 ? LEAF : LEAF_LIGHT));
+    const trunk = 0.72;
+    for (let i = 0; i < 5; i++) leaves.push(turned([[0.044, 0], [0.034, trunk / 5]], 0, potH * 0.85 + (i * trunk) / 5, 0, i % 2 ? PALETTE.oakDark : PALETTE.walnut, 10));
+    const length = clamp(r * 2.2, 0.12, 0.78);
+    for (let i = 0; i < 16; i++) {
+      const t = i / 15;
+      leaves.push(leaf(length * (1 - 0.25 * t), 0.44, [0, potH * 0.85 + trunk - 0.02, 0], i * GOLDEN, 0.75 + t * 0.7, 2.1 - 0.7 * t, GREENS[i % 2 ? 0 : 2], 12));
     }
   }
-  // Leaves reach where they like; the plant as a whole is drawn back inside its footprint.
-  fitAcross(parts, w / 2 - 0.0015, d / 2 - 0.0015);
-  return parts;
+  // Leaves reach where they like, and are then drawn back inside the footprint.
+  fitAcross(leaves, w / 2 - 0.0015, d / 2 - 0.0015);
+  return [...pot, ...leaves];
 }
 
 /** A bordered field with a woven pattern: rings on a round rug; on a long one a second border line,
