@@ -1358,3 +1358,50 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
     expect(drawn(wrapper)).toEqual(before);
   });
 });
+
+describe("RoomMapEditor — Esc in a field", () => {
+  /** Typed into for real, so leaving it blurs it as a browser does. */
+  const typeInto = (input: HTMLInputElement, value: string) => {
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value } });
+  };
+
+  it.each([
+    ["the name", () => screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" }), "Bench", "Couch"],
+    ["a number", () => screen.getByRole("spinbutton", { name: "roomMap:inspector.widthLabel" }), "3", "1.00"],
+  ])("puts %s back and hands the keys to the room, whose next Esc deselects", async (_what, find, typed, shown) => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    const input = find() as HTMLInputElement;
+    typeInto(input, typed);
+    fireEvent.keyDown(input, { key: "Escape" });
+    await flush();
+    expect(input.value).toBe(shown);
+    expect(document.activeElement).toBe(root);
+    expect(roomMapSaves()).toHaveLength(0);
+
+    expect(screen.getByTestId("dock-card")).toBeInTheDocument();
+    fireEvent.keyDown(root, { key: "Escape" });
+    await flush();
+    expect(screen.getByTestId("palette-add")).toBeInTheDocument();
+  });
+
+  it("only leaves a panel's field, and closes the panel at the next", async () => {
+    stored({ furniture: [SOFA] });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    const input = screen.getByTestId("room-width") as HTMLInputElement;
+    typeInto(input, "7");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.activeElement).toBe(document.body);
+    expect(input.value).toBe("5.00");
+    expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "false");
+    expect(roomMapSaves()).toHaveLength(0);
+  });
+});

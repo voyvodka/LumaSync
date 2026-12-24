@@ -192,7 +192,9 @@ LED count, a zone's size and height and the room's size. In a card it is `boxed`
 interface face under its name; in the room panel it is a bare value beside a mark. It applies on leaving or
 Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
-clamped. ↑/↓ step and apply at once, so a caller that saves per commit passes a gesture key: typed
+clamped. Esc also leaves the field and gives the keys to the room, so the next one deselects; in a
+popover it only leaves the field, and the next one closes the popover (`ui/leaveField.ts`, which the
+name field shares). ↑/↓ step and apply at once, so a caller that saves per commit passes a gesture key: typed
 moves go through the adapter's `moveTo` under `move:<id>`, which also writes a zone-bound Hue
 channel's live field. A field shows the map's metres whatever the kind stores: a Hue channel's cube
 position through `hueToPlanMetres`/`planMetresToHue`, an image's canvas pixels divided by
