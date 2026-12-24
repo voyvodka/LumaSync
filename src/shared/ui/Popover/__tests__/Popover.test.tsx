@@ -219,4 +219,65 @@ describe("Popover", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(outerClose).toHaveBeenCalledOnce();
   });
+
+  // Fixed in place, it stayed where it opened: the notch pointed at another row, and a question ended
+  // up beside the wrong setting.
+  describe("when what it is anchored to moves", () => {
+    const rect = (top: number, height: number) =>
+      ({ top, bottom: top + height, left: 100, right: 160, width: 60, height, x: 100, y: top }) as DOMRect;
+
+    function openInScroller() {
+      const onClose = vi.fn<() => void>();
+      const anchor = createRef<HTMLButtonElement>();
+      const view = (open: boolean) => (
+        <>
+          <div data-testid="page" style={{ overflowY: "auto" }}>
+            <button ref={anchor} type="button">anchor</button>
+            <Popover open={open} onClose={onClose} anchorRef={anchor} side="below" role="dialog" label="tip">
+              <div data-testid="list">long list</div>
+            </Popover>
+          </div>
+          <div data-testid="elsewhere" />
+        </>
+      );
+      const { rerender } = render(view(false));
+      let top = 100;
+      vi.spyOn(anchor.current!, "getBoundingClientRect").mockImplementation(() => rect(top, 30));
+      vi.spyOn(screen.getByTestId("page"), "getBoundingClientRect").mockReturnValue(rect(40, 500));
+      rerender(view(true));
+      const moveTo = (next: number, moved: "scroll" | "resize", target: Element | Window) => {
+        top = next;
+        act(() => {
+          target.dispatchEvent(new Event(moved));
+        });
+      };
+      return { onClose, moveTo, pop: screen.getByRole("dialog") };
+    }
+
+    it("follows it while the page scrolls or the window is resized", () => {
+      const { onClose, moveTo, pop } = openInScroller();
+      expect(pop.style.top).toBe("140px");
+
+      moveTo(60, "scroll", screen.getByTestId("page"));
+      expect(pop.style.top).toBe("100px");
+
+      moveTo(200, "resize", window);
+      expect(pop.style.top).toBe("240px");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("closes once it has left its scroller", () => {
+      const { onClose, moveTo } = openInScroller();
+      moveTo(0, "scroll", screen.getByTestId("page"));
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("pays no heed to its own list scrolling, or a scroller elsewhere", () => {
+      const { onClose, moveTo, pop } = openInScroller();
+      moveTo(0, "scroll", screen.getByTestId("list"));
+      moveTo(0, "scroll", screen.getByTestId("elsewhere"));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(pop.style.top).toBe("140px");
+    });
+  });
 });
