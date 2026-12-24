@@ -1,9 +1,10 @@
-import { Box3, type BufferAttribute } from "three";
+import { Box3, type BufferAttribute, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
-import type { FurniturePlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, DESK_LEGS, DESK_SHAPES, type FurniturePlacement } from "@/shared/contracts/roomMap";
 
-import { FURNITURE_TONE_COLORS, type FurnitureModel } from "../../../model/furnitureModel";
+import { needsAccents } from "../../../model/accentNeed";
+import { classifyFurniture, FURNITURE_TONE_COLORS, type FurnitureModel } from "../../../model/furnitureModel";
 import * as accents from "../accents";
 import { furnitureParts, groundShade } from "../furniture";
 import { PALETTE } from "../palette";
@@ -244,5 +245,112 @@ describe("furnitureParts — a computer and a speaker", () => {
     const parts = furnitureParts({ ...piece("x", "other", 0, 0, 0.22, 0.45), variant: "computer", tone: "white" }, model);
     expect(parts).toHaveLength(1);
     expect(parts[0]!.color).toBe(FURNITURE_TONE_COLORS.white);
+  });
+});
+
+describe("furnitureParts — a desk of a picked shape on picked legs", () => {
+  const desk = (over: Partial<FurniturePlacement> = {}): FurniturePlacement => ({ ...piece("d", "table", 0.5, 0, 1.6, 1.4), variant: "desk", ...over });
+  const room = (...furniture: FurniturePlacement[]) => ({ ...DEFAULT_ROOM_MAP, furniture });
+  const build = (item: FurniturePlacement, beside: FurniturePlacement[] = [], read = true) => furnitureParts(item, classifyFurniture(room(item, ...beside)).get(item.id)!, read ? accents : undefined);
+  const boxOf = (parts: Part[]) => {
+    const box = new Box3();
+    for (const { geometry } of parts) {
+      geometry.computeBoundingBox();
+      box.union(geometry.boundingBox!);
+    }
+    return box;
+  };
+  const SIZES = [[0.3, 0.3], [0.8, 0.4], [0.9, 0.55], [1.2, 0.7], [1.2, 1.0], [1.6, 1.4], [2.4, 2.0], [3.2, 0.9]] as const;
+
+  for (const deskShape of Object.values(DESK_SHAPES)) {
+    for (const deskLegs of Object.values(DESK_LEGS)) {
+      it(`keeps ${deskShape} on ${deskLegs} in its footprint, on the floor and at its height`, () => {
+        for (const [width, height] of SIZES) {
+          for (const topMeters of [undefined, 0.6, 1.2]) {
+            // Its wall legs in the corner they need: one at the left wall, and one at the right.
+            const x = deskShape === "cornerRight" ? DEFAULT_ROOM_MAP.dimensions.widthMeters - width : 0;
+            const parts = build(desk({ x, width, height, deskShape, deskLegs, topMeters, deskLegTone: "white" }));
+            const { min, max } = boxOf(parts);
+            expect(max.x).toBeLessThanOrEqual(width / 2 + 0.0015);
+            expect(min.x).toBeGreaterThanOrEqual(-width / 2 - 0.0015);
+            expect(max.z).toBeLessThanOrEqual(height / 2 + 0.0015);
+            expect(min.z).toBeGreaterThanOrEqual(-height / 2 - 0.0015);
+            expect(max.y).toBeCloseTo(topMeters ?? 0.755);
+            if (deskLegs === "wall") expect(min.y).toBeGreaterThan(0.2);
+            else expect(min.y).toBeCloseTo(0, 2);
+            for (const { geometry } of parts) for (const name of ["position", "normal"]) expect((geometry.getAttribute(name).array as Float32Array).every(Number.isFinite)).toBe(true);
+          }
+        }
+      });
+    }
+  }
+
+  // A stored height stretched the whole model: the keyboard and the top with it.
+  it("lifts the top without stretching it", () => {
+    const board = (topMeters: number) => boxOf([build(desk({ height: 0.7, deskLegs: "lift", topMeters }))[0]!]);
+    for (const top of [0.6, 1.2]) expect(board(top).max.y - board(top).min.y).toBeCloseTo(0.03);
+  });
+
+  it("winds every face of the top and of a wall desk's cheeks outward", () => {
+    for (const deskShape of Object.values(DESK_SHAPES)) {
+      for (const { geometry } of build(desk({ x: deskShape === "cornerRight" ? DEFAULT_ROOM_MAP.dimensions.widthMeters - 1.6 : 0, deskShape, deskLegs: "wall" }))) {
+        const [position, normal, index] = [geometry.getAttribute("position"), geometry.getAttribute("normal"), geometry.index!];
+        const at = (attribute: typeof position, i: number) => new Vector3().fromBufferAttribute(attribute as BufferAttribute, index.getX(i));
+        for (let i = 0; i < index.count; i += 3) {
+          const [a, b, c] = [at(position, i), at(position, i + 1), at(position, i + 2)];
+          const face = b.sub(a).cross(c.sub(a));
+          if (face.length() > 1e-9) expect(face.normalize().dot(at(normal, i))).toBeGreaterThan(-0.05);
+        }
+      }
+    }
+  });
+
+  it("keeps its chest and columns off a computer beneath, whichever came first", () => {
+    const box = { hw: 0.11, hd: 0.225 };
+    for (const deskLegs of ["lift", "drawers"] as const) {
+      for (const width of [1.2, 1.4, 1.6]) {
+        for (const x of [0.2, 0.5, width - 0.25]) {
+          const item = desk({ width, height: 0.7, deskLegs });
+          const computer: FurniturePlacement = { ...piece("pc", "other", item.x + x - box.hw, 0.1, 0.22, 0.45, 180), variant: "computer" };
+          const at = { x: x - width / 2, z: 0.1 + box.hd - 0.35 };
+          const meets = build(item, [computer]).filter((part) => {
+            const { min, max } = boxOf([part]);
+            const low = min.y < 0.45 && max.y > 0.04;
+            return low && min.x < at.x + box.hw && max.x > at.x - box.hw && min.z < at.z + box.hd && max.z > at.z - box.hd;
+          });
+          expect(meets, `${deskLegs} ${width} ${x}`).toHaveLength(0);
+        }
+      }
+    }
+  });
+
+  it("has its drawers at the sitter's side of a screen, though the desk is turned about under it", () => {
+    const monitor = { x: 1, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const };
+    const item = desk({ height: 0.7, deskLegs: "drawers", rotation: 180 });
+    const handles = furnitureParts(item, classifyFurniture({ ...room(item), tvAnchor: monitor }).get("d")!, accents).filter((part) => part.color === PALETTE.handle);
+    // Built turned with the desk: its −z is the room's side.
+    expect(handles.length).toBeGreaterThan(0);
+    for (const part of handles) expect(boxOf([part]).min.z).toBeLessThan(-0.25);
+  });
+
+  it("is the run alone, on the steel frame, until its models are read", () => {
+    const { min, max } = boxOf(build(desk({ deskShape: "cornerLeft", topMeters: 1.1 }), [], false));
+    expect(min.z).toBeCloseTo(-0.7);
+    expect(max.z).toBeCloseTo(0);
+    expect(max.y).toBeCloseTo(1.1);
+  });
+
+  it("leaves the open corner of an L in the light", () => {
+    const item = desk({ deskShape: "cornerRight" });
+    const shades = groundShade(item, classifyFurniture(room(item)).get("d")!);
+    expect(shades).toHaveLength(2);
+    expect(shades.some((s) => Math.abs(-0.4 - s.x) < s.hw && Math.abs(0.4 - s.z) < s.hd)).toBe(false);
+  });
+
+  it("asks for its models only where a desk has something picked", () => {
+    expect(needsAccents(room(desk()))).toBe(false);
+    expect(needsAccents(room(desk({ deskLegs: "frame", deskShape: "straight" })))).toBe(false);
+    expect(needsAccents(room(desk({ deskLegTone: "white" })))).toBe(true);
+    expect(needsAccents(room(desk({ variant: "dining", deskShape: "curved" })))).toBe(false);
   });
 });

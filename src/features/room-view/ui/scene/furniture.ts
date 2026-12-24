@@ -11,6 +11,7 @@ import {
   contactShade,
   cornerFits,
   cornerRun,
+  type DeskLook,
   DESK_TOP,
   FURNITURE_TONE_COLORS,
   type FurnitureModel,
@@ -19,6 +20,7 @@ import {
   tvUnitBay,
   wardrobeDoors,
 } from "../../model/furnitureModel";
+import { coveredRects, deskPlan } from "../../model/deskPlan";
 import { KIT, shade } from "./accentKit";
 import type * as Accents from "./accents";
 import { PALETTE } from "./palette";
@@ -62,10 +64,13 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
   const parts =
     model.kind === "computer" || model.kind === "speaker"
       ? (accents?.[model.kind](KIT, w, d, f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
-      : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
+      : model.kind === "desk" && model.look
+        ? shapedDesk(w, d, model.screenX, model.look, f, top ?? DESK_TOP, accents)
+        : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
-  // A stored height scales the model upright; the shelving kinds take it as a dimension instead.
-  if (top !== undefined && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
+  // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
+  // dimension instead.
+  if (top !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
     const scale = top / modelTop(model);
     for (const part of parts) part.geometry.scale(1, scale, 1);
   }
@@ -86,6 +91,7 @@ export function groundShade(item: FurniturePlacement, model: FurnitureModel): Ar
       { x: (model.corner === "left" ? -1 : 1) * (hw - chaiseW / 2), z: -runD / 2, hw: chaiseW / 2, hd: hd - runD / 2, shade },
     ];
   }
+  if (kind === "desk") return coveredRects(item).map(({ x, y, hw, hd }) => ({ x, z: y, hw, hd, shade }));
   if (kind === "plant") return [{ x: 0, z: 0, hw: r * 0.45, hd: r * 0.45, shade: 0.42, round: true }];
   if (kind === "stool" || kind === "beanbag" || ((kind === "rug" || kind === "sideTable") && model.round)) return [{ x: 0, z: 0, hw: r * 0.92, hd: r * 0.92, shade, round: true }];
   const under = { x: 0, z: 0, hw, hd, shade };
@@ -423,23 +429,55 @@ function desk(w: number, d: number, screenX: number | null, turned: boolean, f: 
   const sitter = screenX === null || turned ? -1 : 1;
   parts.push(block(Math.max(w - 0.16, 0.05), 0.05, 0.018, 0, topY - 0.05, -sitter * (frameZ - 0.03), PALETTE.metal, 0.005));
   if (screenX === null) return parts;
-  if (w >= 1.1 && d >= 0.45) {
-    const dw = 0.42;
-    const dx = w / 2 - 0.1 - dw / 2;
-    parts.push(block(dw, 0.09, d - 0.16, dx, topY - 0.09, sitter * 0.01, f.woodDark, 0.006), block(dw + 0.01, 0.084, 0.014, dx, topY - 0.09, sitter * (d / 2 - 0.055), f.wood, 0.005));
-    parts.push(block(0.12, 0.01, 0.012, dx, topY - 0.05, sitter * (d / 2 - 0.043), PALETTE.handle, 0.004));
-  }
+  if (w >= 1.1 && d >= 0.45) parts.push(...deskDrawer(w, d, 0, 1, sitter, topY, f));
+  // In the middle: clear of the screen's foot whichever way the desk is turned under it.
+  return [...parts, ...deskTop(w, d, screenX, DESK_TOP, 0)];
+}
+
+/** A drawer hung under one `end` of a desk's run, whose middle is at `z`, its face to the `sitter`. */
+function deskDrawer(w: number, d: number, z: number, end: number, sitter: number, topY: number, f: Finish): Part[] {
+  const dw = 0.42;
+  const dx = end * (w / 2 - 0.1 - dw / 2);
+  return [
+    block(dw, 0.09, d - 0.16, dx, topY - 0.09, z + sitter * 0.01, f.woodDark, 0.006),
+    block(dw + 0.01, 0.084, 0.014, dx, topY - 0.09, z + sitter * (d / 2 - 0.055), f.wood, 0.005),
+    block(0.12, 0.01, 0.012, dx, topY - 0.05, z + sitter * (d / 2 - 0.043), PALETTE.handle, 0.004),
+  ];
+}
+
+/** What lies on a desk with a screen, under the screen's middle: a mat, a keyboard and a mouse. */
+function deskTop(w: number, d: number, screenX: number, top: number, kz: number): Part[] {
+  const parts: Part[] = [];
   const kw = Math.min(0.42, w * 0.45);
   const kd = Math.min(0.13, d * 0.28);
   const kx = clamp(screenX, -w / 2 + kw / 2 + 0.02, w / 2 - kw / 2 - 0.02);
-  // In the middle: clear of the screen's foot whichever way the desk is turned under it.
-  const kz = 0;
   const mat = Math.min(kw + 0.34, w - 0.04);
-  parts.push({ ...block(mat, 0.004, Math.min(0.32, d * 0.5), clamp(kx + 0.06, mat / 2 - w / 2 + 0.01, w / 2 - mat / 2 - 0.01), DESK_TOP, kz, PALETTE.metalSoft, 0), finish: "fabric" });
-  parts.push(block(kw, 0.014, kd, kx, DESK_TOP + 0.004, kz, PALETTE.bezel, 0.005));
-  for (const k of [-1, 0, 1]) parts.push(block(kw - 0.02, 0.005, kd / 3 - 0.008, kx, DESK_TOP + 0.017, kz + (k * (kd - 0.012)) / 3, PALETTE.metalSoft, 0.002));
-  parts.push(cushion(0.056, 0.014, Math.min(0.095, d * 0.2), clamp(kx + kw / 2 + 0.1, -w / 2 + 0.05, w / 2 - 0.05), DESK_TOP + 0.004, kz, PALETTE.bezel, 0.006, 0.014));
+  parts.push({ ...block(mat, 0.004, Math.min(0.32, d * 0.5), clamp(kx + 0.06, mat / 2 - w / 2 + 0.01, w / 2 - mat / 2 - 0.01), top, kz, PALETTE.metalSoft, 0), finish: "fabric" });
+  parts.push(block(kw, 0.014, kd, kx, top + 0.004, kz, PALETTE.bezel, 0.005));
+  for (const k of [-1, 0, 1]) parts.push(block(kw - 0.02, 0.005, kd / 3 - 0.008, kx, top + 0.017, kz + (k * (kd - 0.012)) / 3, PALETTE.metalSoft, 0.002));
+  parts.push(cushion(0.056, 0.014, Math.min(0.095, d * 0.2), clamp(kx + kw / 2 + 0.1, -w / 2 + 0.05, w / 2 - 0.05), top + 0.004, kz, PALETTE.bezel, 0.006, 0.014));
   return parts;
+}
+
+/** One whose shape, legs or leg colour was picked. Until its models are read, or where they cannot be, the
+ *  steel desk of old as deep as its run: over the whole box it was a slab across an L's open corner. */
+function shapedDesk(w: number, d: number, screenX: number | null, look: DeskLook, f: Finish, top: number, accents?: typeof Accents): Part[] {
+  const plan = deskPlan(w, d, look.shape);
+  const back = (plan.runD - d) / 2;
+  if (!accents) {
+    const parts = desk(w, plan.runD, screenX, false, f);
+    for (const { geometry } of parts) geometry.scale(1, top / DESK_TOP, 1).translate(0, 0, back);
+    return parts;
+  }
+  const parts = accents.desk(KIT, w, d, look, f.wood, top);
+  if (screenX === null || look.screenOnWing) return parts;
+  // The drawer goes with the frame, at the end with no wing; a curved front has no straight one to hang it behind.
+  const hung = look.legs === "frame" && plan.shape !== "curved" && w >= 1.1 && plan.runD >= 0.45;
+  if (hung) parts.push(...deskDrawer(w, plan.runD, back, plan.wing > 0 ? -1 : 1, look.flipped ? -1 : 1, top - 0.03, f));
+  // Laid from the sitter's side, the mouse at their right hand.
+  const laid = deskTop(w, plan.runD, look.flipped ? -screenX : screenX, top, plan.shape === "curved" ? -0.03 : back);
+  if (look.flipped) for (const { geometry } of laid) geometry.rotateY(Math.PI);
+  return [...parts, ...laid];
 }
 
 /** A closed book lying down: two boards and a spine, the pages set in on the three open sides. */

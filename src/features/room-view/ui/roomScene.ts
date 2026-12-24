@@ -34,6 +34,7 @@ import { defaultStripHeight } from "@/features/room-map/model/stripWall";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
   type RoomMapConfig,
+  resolveDeskStyle,
   resolveFurnitureTop,
   resolveHueFacing,
   resolveHueFixture,
@@ -46,6 +47,7 @@ import {
   stripRunLength,
 } from "@/shared/contracts/roomMap";
 
+import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
@@ -276,24 +278,25 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const scale = storedTop !== undefined ? storedTop / modelTop(model) : 1;
     const top = placedSurfaceTop(model, storedTop);
     const height = Math.max(modelTop(model) * scale, 0.02);
+    const angle = ((item.rotation ?? 0) * Math.PI) / 180;
+    const covered = coveredRects(item).map((r) => ({
+      ...r,
+      centre: { x: centre.x + r.x * Math.cos(angle) - r.y * Math.sin(angle), y: base + height / 2, z: centre.z + r.x * Math.sin(angle) + r.y * Math.cos(angle) },
+    }));
     pickables.push({
       id,
       kind: "furniture",
       centre: { x: centre.x, y: base + height / 2, z: centre.z },
       half: [item.width / 2, height / 2, item.height / 2],
-      angle: ((item.rotation ?? 0) * Math.PI) / 180,
+      angle,
       ...(model.kind === "computer" && model.under ? { under: model.under } : {}),
+      // An L's open corner is the floor's: the chair standing in it was behind the desk's own box.
+      ...(covered.length > 1 && {
+        legs: covered.map((r): PickLeg => ({ centre: r.centre, half: [r.hw, height / 2, r.hd], angle })),
+        outline: deskOutline(item.width, item.height, deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape)),
+      }),
     });
-    if (top > 0) {
-      surfaces.push({
-        x: centre.x,
-        z: centre.z,
-        angle: ((item.rotation ?? 0) * Math.PI) / 180,
-        hw: item.width / 2,
-        hd: item.height / 2,
-        top,
-      });
-    }
+    if (top > 0) for (const { centre: at, hw, hd } of covered) surfaces.push({ x: at.x, z: at.z, angle, hw, hd, top });
   }
 
   // Hue lights as their fixtures; the bodies join the furniture's meshes, the lit parts the glow.

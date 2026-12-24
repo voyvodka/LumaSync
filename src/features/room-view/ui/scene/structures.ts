@@ -27,6 +27,7 @@ import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomS
 import { kelvinToRgb } from "@/shared/lib/color";
 
 import { type CurtainRun, curtainRun } from "../../model/curtains";
+import { coveredPieces } from "../../model/deskPlan";
 import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
 import type { OutlineEdge } from "../../model/roomOutline";
@@ -277,7 +278,7 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
   const { widthMeters: W, depthMeters: D } = config.dimensions;
   const models = classifyFurniture(config);
   let top = 0;
-  for (const f of config.furniture) {
+  for (const f of config.furniture.flatMap(coveredPieces)) {
     const model = models.get(f.id);
     if (!model) continue;
     const { hx, hy } = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });

@@ -1,8 +1,9 @@
 // Where the library puts a computer and speakers, which belong by a screen rather than in the middle of a
 // room, and a picture, which belongs on a wall. In the library's own chunk: nothing else asks.
+import { coveredPieces, deskPlan, deskStand } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { type FurniturePlacement, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DESK_LEGS, type FurniturePlacement, resolveDeskStyle, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -24,6 +25,10 @@ const LAMP_REACH = 0.07;
 /** From a desk's end to the middle of a computer beside its leg. */
 const FROM_END = 0.25;
 const SHORTEST_DESK = 0.8;
+/** At a wing it stands by that one's inner edge: right in the corner it was out of sight and of reach. */
+const IN_WING = 0.08;
+/** Off the board that closes the back of a desk with a chest or one on the wall. */
+const OFF_BOARD = 0.06;
 
 const TRIAL = "trial";
 
@@ -49,7 +54,7 @@ function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: s
   if ([-hx, hx].some((dx) => [-hy, hy].some((dy) => cx + dx < 0 || cy + dy < 0 || outsideOutline(cx + dx, cy + dy, outline)))) return null;
   const under = model.kind === "computer" ? model.under : null;
   const top = model.base + modelTop(model);
-  for (const f of config.furniture) {
+  for (const f of config.furniture.flatMap(coveredPieces)) {
     const other = models.get(f.id);
     if (!other || other.kind === "rug" || furnitureObjectId(f.id) === model.on || furnitureObjectId(f.id) === under) continue;
     const half = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });
@@ -82,7 +87,7 @@ function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
   const { width, depth } = EXTRA_SIZE[variant];
   const { widthMeters, depthMeters } = config.dimensions;
   const outline = resolveRoomFootprint(config);
-  const around = [...config.furniture.filter((f) => resolveFurnitureType(f.type) !== "rug"), ...(config.tvAnchor ? [config.tvAnchor] : [])];
+  const around = [...config.furniture.filter((f) => resolveFurnitureType(f.type) !== "rug").flatMap(coveredPieces), ...(config.tvAnchor ? [config.tvAnchor] : [])];
   const spot = freeSpotFor(width, depth, { width: widthMeters, depth: depthMeters }, around, (x, y) => !outsideOutline(x, y, outline));
   return extraAt(variant, spot ?? { x: (widthMeters - width) / 2, y: (depthMeters - depth) / 2 });
 }
@@ -136,12 +141,19 @@ export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
 export function placeComputer(config: RoomMapConfig): NewPiece {
   const desk = screenHold(config)?.desk;
   if (desk && desk.width >= SHORTEST_DESK) {
+    const plan = deskPlan(desk.width, desk.height, resolveDeskStyle(desk)?.shape);
+    const legs = resolveDeskStyle(desk)?.legs;
+    // Beneath the run along the back, not in the open corner of an L.
+    const boarded = legs === DESK_LEGS.DRAWERS || legs === DESK_LEGS.WALL;
+    const deep = Math.max(plan.runD / 2, boarded ? EXTRA_SIZE.computer.depth / 2 + OFF_BOARD : 0) - desk.height / 2;
+    const chest = legs && deskStand(desk.width, desk.height, plan, legs).chest;
     const turn = desk.rotation ?? 0;
     const a = (turn * Math.PI) / 180;
     const right = Math.cos(a) >= 0 ? 1 : -1;
     for (const end of [right, -right]) {
-      const along = end * (desk.width / 2 - FROM_END);
-      const at = middled("computer", desk.x + desk.width / 2 + along * Math.cos(a), desk.y + desk.height / 2 + along * Math.sin(a));
+      if (chest?.at === "run" && chest.side === end) continue;
+      const along = end * (desk.width / 2 - (end === plan.wing ? plan.wingW - IN_WING : FROM_END));
+      const at = middled("computer", desk.x + desk.width / 2 + along * Math.cos(a) - deep * Math.sin(a), desk.y + desk.height / 2 + along * Math.sin(a) + deep * Math.cos(a));
       const piece = { ...at, rotation: right > 0 ? (turn + 180) % 360 : turn };
       if (standing(config, piece)?.under === furnitureObjectId(desk.id)) return piece;
     }
