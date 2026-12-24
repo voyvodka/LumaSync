@@ -509,6 +509,19 @@ describe("useRooms — a pick of a template", () => {
     });
   });
 
+  it("keeps a blank room whose connected strip was put along its walls, that strip field by field", async () => {
+    const connected = strip({ portName: "COM3" });
+    const { result } = await open({ roomMap: room({ usbStrips: [connected] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("empty"), { to: "here" }));
+    const along = { ...connected, startX: 0.1, startY: 3.9, endX: 0.1, endY: 0.1, corners: [{ x: 4.9, y: 3.9 }, { x: 4.9, y: 0.1 }], mountHeightMeters: 2.3, locked: true };
+    act(() => result.current.map.apply({ usbStrips: [along] }));
+    await settle();
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toEqual([along]);
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
+  });
+
   it("keeps one room through three templates tried with a size typed in each", async () => {
     const { result } = await open({});
     for (const id of ["tv55", "ldesk", "bedroom"]) {

@@ -1,4 +1,12 @@
-import { DEFAULT_ROOM_DIMENSIONS, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import {
+  DEFAULT_ROOM_DIMENSIONS,
+  resolveRoomFootprint,
+  resolveStripCorners,
+  resolveStripMountHeight,
+  type RoomMapConfig,
+  translateStrip,
+  type UsbStripPlacement,
+} from "@/shared/contracts/roomMap";
 
 import { backlightCandidates } from "./backlight";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
@@ -9,6 +17,8 @@ type Room = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footp
 
 const FROM_WALL_M = 1;
 const STEP_M = 0.05;
+/** `translateStrip` rounds to the millimetre at every step of a resize. */
+const SAME_PLACE_M = 0.005;
 /** Between a new strip and one already lying on its line. */
 const BESIDE_M = 0.3;
 
@@ -62,4 +72,21 @@ export function newStripPlace(room: Room): StripRun {
   if (!line) return inBox({ startX: 0, startY: y, endX: 1, endY: y });
   const inset = Math.min(FROM_WALL_M, (line.to - line.from) / 3);
   return { startX: line.from + inset, startY: line.at, endX: line.to - inset, endY: line.at };
+}
+
+/**
+ * Whether a connected strip in a room without a screen lies as its connect left it. Read from the strip,
+ * since nothing marks one that was only dragged: straight, and where `newStripPlace` lays one here, or in
+ * the first map with the room's size typed since, which moves everything by half the difference. One it
+ * cannot tell counts as placed: that costs a room kept too many, the other way round a strip's place.
+ */
+export function liesAsConnected(strip: UsbStripPlacement, room: Room): boolean {
+  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripMountHeight(strip) !== undefined) return false;
+  const usbStrips = room.usbStrips.filter((other) => other !== strip);
+  const { widthMeters, depthMeters } = room.dimensions;
+  const { widthMeters: firstWidth, depthMeters: firstDepth } = DEFAULT_ROOM_DIMENSIONS;
+  const [dx, dy] = [(widthMeters - firstWidth) / 2, (depthMeters - firstDepth) / 2];
+  const first = newStripPlace({ dimensions: DEFAULT_ROOM_DIMENSIONS, usbStrips: usbStrips.map((other) => translateStrip(other, -dx, -dy)) });
+  const moved = keepStripInside(translateStrip({ stripId: "", ledCount: 0, ...first }, dx, dy), roomBoxOf(room));
+  return [newStripPlace({ ...room, usbStrips }), first, moved].some((run) => (["startX", "startY", "endX", "endY"] as const).every((key) => Math.abs(run[key] - strip[key]) <= SAME_PLACE_M));
 }

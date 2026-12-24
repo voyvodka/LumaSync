@@ -10,7 +10,7 @@ import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import { roomAwareStatus } from "../model/roomAware";
-import { applyRoomTemplate, holdsNothing, isRoomMapEmpty } from "../model/roomTemplate";
+import { applyRoomTemplate, isBare, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
 import styles from "./RoomMapSurface.module.css";
@@ -110,7 +110,7 @@ export function RoomMapSurface({
   const [seenRoom, setSeenRoom] = useState(doc.roomSeq);
   if (seenRoom !== doc.roomSeq) {
     setSeenRoom(doc.roomSeq);
-    if (face !== ROOM_FACES.EDIT && holdsNothing(config)) {
+    if (face !== ROOM_FACES.EDIT && isBare(config)) {
       setArrival("chrome");
       setFace(ROOM_FACES.EDIT);
     }
@@ -177,7 +177,7 @@ export function RoomMapSurface({
       setArrival("whole");
       setEditTakesFocus(true);
       // A blank room has nothing to look at: it opens where it is drawn.
-      if (holdsNothing(shown)) setFace(ROOM_FACES.EDIT);
+      if (isBare(shown)) setFace(ROOM_FACES.EDIT);
     },
     [config, onPick],
   );

@@ -1,18 +1,13 @@
 import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { liesAsConnected } from "./newStripPlace";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { cubeZones } from "./zoneCube";
 
 const SIDES = ["widthMeters", "depthMeters", "heightMeters"] as const;
 
-/**
- * Whether nothing the user placed would be lost with this room. A strip linked to a port does not count
- * — connecting a controller on Devices → USB writes one, and that must not take the templates away from
- * a first-time USB user. Hue channels do not count either: the bridge sync seeds them a moment after the
- * map opens, so counting them took the picker away under a first-time Hue user's pointer. A template
- * keeps both, and the Hue zones and the room's finish. A strip drawn without a port does count.
- */
-export function holdsNothing(config: RoomMapConfig): boolean {
+/** Whether there is nothing to look at but the walls, connected strips and the bridge's lights aside. */
+export function isBare(config: RoomMapConfig): boolean {
   return (
     // A room drawn into an L is a choice already made, even with nothing in it yet.
     resolveRoomFootprint(config).length === 4 &&
@@ -22,6 +17,19 @@ export function holdsNothing(config: RoomMapConfig): boolean {
     !(Array.isArray(config.structures) && config.structures.length > 0) &&
     config.usbStrips.every((strip) => Boolean(strip.portName))
   );
+}
+
+/**
+ * Whether nothing the user placed would be lost with this room. A strip linked to a port does not count
+ * while it lies as its connect left it — connecting a controller on Devices → USB writes one, and that
+ * must not take the templates away from a first-time USB user. One bent, raised, locked or moved does:
+ * a template keeps the strip but lays it out anew. Hue channels do not count: the bridge sync seeds them
+ * a moment after the map opens, so counting them took the picker away under a first-time Hue user's
+ * pointer. A template keeps them, the Hue zones and the room's finish. A strip drawn without a port does
+ * count.
+ */
+export function holdsNothing(config: RoomMapConfig): boolean {
+  return isBare(config) && config.usbStrips.every((strip) => liesAsConnected(strip, config));
 }
 
 /** Whether the room map opens on the template picker: nothing in the room, and its size not set. */
