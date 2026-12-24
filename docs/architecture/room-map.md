@@ -807,7 +807,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   most templates, and the pick changed nothing. A framed TV hangs by any wall it is near. An arm
   needs a desk and then holds its monitor at any height: its post stands at the desk's edge behind the
   screen, found in the desk's own frame (`armPost`), or through the top where that edge is out of its
-  reach. Where the room cannot show the pick, the card says what it waits for, first under "More". A frame
+  reach. The plan finds the post from where it draws the screen, not from where the room moves it to.
+  Where the room cannot show the pick, the card says what it waits for (`screenStyleUnseen`), first under
+  "More": a desk, or the screen raised from under the top it is over, or lowered to it. A frame
   stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
   of it fell behind the wood; the glass keeps its size.
 - **What few rooms have is modelled in a chunk of its own** (`scene/accents.ts`). `needsAccents` says
@@ -1001,21 +1003,32 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's
   own chunk). One press adds a speaker on each side of the screen, on the top the screen stands over and
   clear of the lights beside it: before a light that leaves no room next to the screen, and beside the
-  unit where its top is full. The computer goes under the free end of the screen's desk, the
+  unit where its top is full. The two are looked for together, as far out and as far from the wall as each
+  other, and apart only where no two places match: alone, a light on one side slid that one out. The computer goes under the free end of the screen's desk, the
   sitter's right first. In a room without a screen they go where any new piece goes. Speakers come as a
   pair, so their card is pressed and not dragged.
 - **A picture is a structure that is hung and carried** (`kind: "picture"`, id `picture-<id>`): three
   framed sheets as one, `bottomMeters` up its wall. As a window does, it stores a point and is read onto
-  the nearest wall, so a reshaped room keeps it on one, and every move ends on a wall: a drag on the
+  the nearest wall, and every move ends on a wall: a drag on the
   plan, the arrows, and a carry in 3D, where it turns to face the room as it passes a corner and ⇧ raises
   it. A build that does not know the kind draws nothing there and keeps it stored. The library and
-  Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): from the screen or the
-  original along its wall, then the next walls, the left one first because the room is seen from the
+  Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): the one nearest the screen
+  or the original on its wall, where a copy hangs as near as it can and a new one in the stretch's middle,
+  out of the strip's glow, then the next walls, the left one first because the room is seen from the
   other two. Doors, windows with their curtains, niches, other pictures, the screen, lights and pieces
   that reach its height count as taken. The walls stand over it as they do over a window, and one
   stored higher than they can is drawn lower, whole. It has its own spans in the merged meshes, apart
   from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. On the plan
   `WallItemObject` draws it, since it is dragged, over the piece that stands under it.
+- **What is on a wall follows that wall** (`moveStructures`). A dragged wall writes the outline, and an item's
+  own point stayed behind, nearer another wall by then or past the end of its own. So every change of the
+  outline or the room's size takes the wall items along, across the wall and in from its ends, from the room
+  as it was when the drag began. Walls are the same ones while they run the same ways in the same order: an
+  L turned to another corner, or a new notch, leaves each item to the nearest wall.
+- **The strip's light falls behind what hangs on a wall** (`StructurePlan.hung`). Its sheet is drawn with a
+  polygon offset, which at room zoom brings it some centimetres nearer than it is and washed the print
+  beside the screen. In a room with a picture or curtains the wall's part drops the offset; it stands 12 mm
+  clear as it is. Other rooms keep it, and are drawn as before.
 - **A group drag moves what `moveGroup` moves** (`MOVED` in `useGroupSelection`). A house lamp or a picture
   joins a group to be deleted with it, and stays put while the rest are dragged.
 - **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
@@ -1026,7 +1039,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   what takes a window's press lies on the room's side of the wall, off the wall's 12 px handle and under
   the furniture, and the handle passes on a press that pulled nothing (`FootprintWalls`' `onPress`). The
   plan and the room hang the cloth by one reading (`room-view/model/curtains.ts`): a rod 32 cm past the
-  glass, less where the wall ends, 12 cm off the wall to clear the sill. The cloth stops a hand over the
+  glass, less where the wall ends, 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
+  some 12 cm under its own height, so the window's head is drawn no higher than that, under low walls
+  too: over the rod it read as a loose white bar. Its sill is drawn shallower to clear the cloth, and
+  behind closed curtains the window is not drawn at all. The cloth stops a hand over the
   floor, or over a piece standing before the window. Its parts join the window's in the wall's own list, so they go with a cut wall. They
   cast no shadow, since a two metre band along a wall laid a bar on the floor, and the folds are shaded
   point by point instead.
