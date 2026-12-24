@@ -1042,7 +1042,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   glass, less where the wall ends, 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
   some 12 cm under its own height, so the window's head is drawn no higher than that, under low walls
   too: over the rod it read as a loose white bar. Its sill is drawn shallower to clear the cloth, and
-  behind closed curtains the window is not drawn at all. The cloth stops a hand over the
+  behind closed curtains the window is not drawn at all. The cloth stops 8 cm over the
   floor, or over a piece standing before the window. Its parts join the window's in the wall's own list, so they go with a cut wall. They
   cast no shadow, since a two metre band along a wall laid a bar on the floor, and the folds are shaded
   point by point instead.

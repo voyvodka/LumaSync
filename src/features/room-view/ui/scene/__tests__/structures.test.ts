@@ -194,7 +194,7 @@ describe("a window's curtains", () => {
         expect(all.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
         expect(all.max.z).toBeLessThanOrEqual(2 + 1e-6);
         expect(all.max.y).toBeLessThan(2.25);
-        expect(all.min.y).toBeCloseTo(0.14, 2);
+        expect(all.min.y).toBeCloseTo(0.08, 2);
       }
     }
   });
@@ -217,7 +217,7 @@ describe("a window's curtains", () => {
   it("stops the cloth over a piece standing before the window, and lets it fall past one that is not", () => {
     const sofa = (x: number) => ({ furniture: [{ id: "s", type: "sofa" as const, x, y: 1, width: 0.6, height: 2 }] });
     expect(Math.min(...cloth(hung({}, sofa(0)).parts).map((box) => box.min.y))).toBeGreaterThan(0.75);
-    expect(Math.min(...cloth(hung({}, sofa(1.5)).parts).map((box) => box.min.y))).toBeCloseTo(0.14, 2);
+    expect(Math.min(...cloth(hung({}, sofa(1.5)).parts).map((box) => box.min.y))).toBeCloseTo(0.08, 2);
   });
 
   it("casts no shadow, which laid a bar along the floor", () => {

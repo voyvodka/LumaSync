@@ -102,12 +102,13 @@ export function screenStyle(k: AccentKit, hold: ScreenHold, rear: number, curve:
   };
 }
 
-const HEM = 0.14;
+/** Low enough that no wall shows under it from the corner the room opens at. */
+const HEM = 0.08;
 /** Cream cloth, lighter than the upholstery's: that one in folds was the default wall's own colour. */
 const LINEN = 0xfff6e6;
 
 /** A window's curtains, along x from its middle and out into the room along z: a rod at `rodY` on two
- *  brackets, and its cloth in folds down to a hand over the floor, or over the `before` that stands there. */
+ *  brackets, and its cloth in folds down to just over the floor, or over the `before` that stands there. */
 export function curtains(k: AccentKit, window: WindowStructure, run: CurtainRun, rodY: number, before: number): Part[] {
   const { PALETTE: P, CURTAIN_FOLD: fold, CURTAIN_OUT: out } = k;
   const { from, to } = run.rod;
