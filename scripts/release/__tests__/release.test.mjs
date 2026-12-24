@@ -88,9 +88,22 @@ describe("the signing environment check", () => {
     ],
     deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
   };
+  const tagRule = { name: "v*.*.*", type: "tag" };
 
-  it("accepts a reviewed environment that is limited to chosen refs", () => {
-    expect(environmentProblems("e", ready)).toEqual([]);
+  it("accepts a reviewed environment that only release tags may use", () => {
+    expect(environmentProblems("e", ready, [tagRule])).toEqual([]);
+  });
+
+  it("refuses an environment without the tag rule, which GitHub would refuse only after the build", () => {
+    expect(environmentProblems("e", ready, [])).toEqual([expect.stringMatching(/has no tag rule v\*\.\*\.\*/)]);
+  });
+
+  it("refuses every other rule, and the right pattern entered as a branch", () => {
+    const asBranch = environmentProblems("e", ready, [{ name: "v*.*.*", type: "branch" }]);
+    expect(asBranch).toHaveLength(2);
+    expect(asBranch[1]).toMatch(/also lets in the branch rule v\*\.\*\.\*/);
+    expect(environmentProblems("e", ready, [tagRule, { name: "*", type: "branch" }])).toHaveLength(1);
+    expect(environmentProblems("e", ready, [tagRule, { name: "*", type: "tag" }])).toHaveLength(1);
   });
 
   it("names a missing environment", () => {
@@ -106,7 +119,7 @@ describe("the signing environment check", () => {
 
   it("refuses a sole reviewer who may not approve their own tag", () => {
     const rule = { type: "required_reviewers", prevent_self_review: true, reviewers };
-    expect(environmentProblems("e", { ...ready, protection_rules: [rule] })[0]).toMatch(/could never approve/);
+    expect(environmentProblems("e", { ...ready, protection_rules: [rule] }, [tagRule])[0]).toMatch(/could never approve/);
   });
 });
 

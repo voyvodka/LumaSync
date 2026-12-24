@@ -9,8 +9,11 @@ import { pathToFileURL } from "node:url";
 
 import { failWith, requiredArg } from "./lib/args.mjs";
 
-/** `environment` is GitHub's answer, or null when it knows no such environment. */
-export function environmentProblems(name, environment) {
+/** What release.yml starts on. */
+const TAG_PATTERN = "v*.*.*";
+
+/** `environment` is GitHub's answer, or null when it knows no such environment; `rules` are the refs it lets in. */
+export function environmentProblems(name, environment, rules = []) {
   if (!environment) return [`the environment "${name}" does not exist`];
 
   const problems = [];
@@ -21,25 +24,40 @@ export function environmentProblems(name, environment) {
     problems.push(`the environment "${name}" prevents self-review and has one reviewer, who could never approve their own tag`);
   }
   if (!environment.deployment_branch_policy?.custom_branch_policies) {
-    problems.push(`the environment "${name}" is not limited to chosen refs; limit it to the tags v*.*.*`);
+    problems.push(`the environment "${name}" is not limited to chosen refs; limit it to the tags ${TAG_PATTERN}`);
+    return problems;
+  }
+  const isTagRule = ({ type, name: pattern }) => type === "tag" && pattern === TAG_PATTERN;
+  if (!rules.some(isTagRule)) {
+    problems.push(`the environment "${name}" has no tag rule ${TAG_PATTERN}, so GitHub would refuse the signing job after the build`);
+  }
+  for (const rule of rules.filter((rule) => !isTagRule(rule))) {
+    problems.push(`the environment "${name}" also lets in the ${rule.type} rule ${rule.name}; remove it`);
   }
   return problems;
 }
 
-function readEnvironment(repo, name) {
-  const { status, stdout, stderr } = spawnSync("gh", ["api", `repos/${repo}/environments/${encodeURIComponent(name)}`], {
-    encoding: "utf8",
-  });
+function read(path, what) {
+  const { status, stdout, stderr, error } = spawnSync("gh", ["api", path], { encoding: "utf8" });
   if (status === 0) return JSON.parse(stdout);
-  if (stderr.includes("HTTP 404")) return null;
-  throw new Error(`could not read the environment "${name}": ${stderr.trim()}`);
+  if (stderr?.includes("HTTP 404")) return null;
+  throw new Error(`could not read ${what}: ${stderr?.trim() || error?.message}`);
+}
+
+function readEnvironment(repo, name) {
+  const path = `repos/${repo}/environments/${encodeURIComponent(name)}`;
+  const environment = read(path, `the environment "${name}"`);
+  if (!environment?.deployment_branch_policy?.custom_branch_policies) return { environment, rules: [] };
+  const answer = read(`${path}/deployment-branch-policies?per_page=100`, `the tag rules of the environment "${name}"`);
+  return { environment, rules: answer?.branch_policies ?? [] };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const name = requiredArg("environment");
   let problems;
   try {
-    problems = environmentProblems(name, readEnvironment(requiredArg("repo"), name));
+    const { environment, rules } = readEnvironment(requiredArg("repo"), name);
+    problems = environmentProblems(name, environment, rules);
   } catch (error) {
     problems = [error.message];
   }
