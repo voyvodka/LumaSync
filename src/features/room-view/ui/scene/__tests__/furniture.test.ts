@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { FurniturePlacement } from "@/shared/contracts/roomMap";
 
 import type { FurnitureModel } from "../../../model/furnitureModel";
-import { furnitureParts } from "../furniture";
+import { furnitureParts, groundShade } from "../furniture";
 
 const piece = (id: string, type: FurniturePlacement["type"], x: number, y: number, width: number, height: number, rotation = 0): FurniturePlacement => ({
   id,
@@ -124,6 +124,27 @@ describe("furnitureParts — every model stands on the floor", () => {
     }
     expect(lowest).toBeGreaterThan(-0.0015);
     expect(lowest).toBeLessThan(0.004);
+  });
+});
+
+describe("groundShade", () => {
+  // One shadow the size of the box darkened the floor in an L's open corner, where nothing stands.
+  it("leaves the open corner of an L in the light, whichever side its chaise is on", () => {
+    for (const corner of ["left", "right"] as const) {
+      const [w, d] = [2.6, 1.6];
+      const patches = groundShade(piece("p", "sofa", 0, 0, w, d), { kind: "upholstered", seats: 3, arms: true, corner });
+      const under = (x: number, z: number) => patches.some((p) => Math.abs(x - p.x) <= p.hw && Math.abs(z - p.z) <= p.hd);
+      const side = corner === "left" ? -1 : 1;
+      expect(under(side * (w / 2 - 0.1), -d / 2 + 0.1)).toBe(true);
+      expect(under(-side * (w / 2 - 0.1), -d / 2 + 0.1)).toBe(false);
+      expect(under(0, d / 2 - 0.1)).toBe(true);
+    }
+  });
+
+  it("shades a round piece round, and a plant by its pot rather than its spread", () => {
+    expect(groundShade(piece("p", "chair", 0, 0, 0.4, 0.4), { kind: "stool" })[0]!.round).toBe(true);
+    const [pot] = groundShade(piece("p", "plant", 0, 0, 0.7, 0.7), { kind: "plant", style: "palm" });
+    expect(pot!.hw).toBeLessThan(0.2);
   });
 });
 

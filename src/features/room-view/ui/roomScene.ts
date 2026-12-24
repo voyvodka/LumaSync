@@ -52,10 +52,10 @@ import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
-import { classifyFurniture, contactShade, modelTop, placedSurfaceTop } from "../model/furnitureModel";
+import { classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
-import { furnitureParts } from "./scene/furniture";
+import { furnitureParts, groundShade } from "./scene/furniture";
 import { buildGlow, type Lamp, poolTexture, rimTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
@@ -271,8 +271,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;
     sort(parts, id);
-    shadows.push(contactShadow(item.width / 2, item.height / 2, contactShade(model), place));
-    shadowOwners.push(id);
+    for (const s of groundShade(item, model)) {
+      shadows.push(contactShadow(s.hw, s.hd, s.shade, place.clone().multiply(new Matrix4().makeTranslation(s.x, 0, s.z)), s.round, s.margin));
+      shadowOwners.push(id);
+    }
     const storedTop = resolveFurnitureTop(item);
     const scale = storedTop !== undefined ? storedTop / modelTop(model) : 1;
     const top = placedSurfaceTop(model, storedTop);

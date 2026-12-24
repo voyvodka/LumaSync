@@ -8,6 +8,7 @@ import { type FurniturePlacement, resolveFurnitureTop } from "@/shared/contracts
 
 import {
   armWidth,
+  contactShade,
   cornerFits,
   cornerRun,
   DESK_TOP,
@@ -66,6 +67,27 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel):
     for (const part of parts) part.geometry.scale(1, scale, 1);
   }
   return parts;
+}
+
+/** Where a piece shades the floor, in its own frame: its footprint's shape, not its bounding box — an
+ *  L's open corner and the floor round a pot stay light — and a spot under each leg. */
+export function groundShade(item: FurniturePlacement, model: FurnitureModel): Array<{ x: number; z: number; hw: number; hd: number; shade: number; round?: boolean; margin?: number }> {
+  const [hw, hd] = [item.width / 2, item.height / 2];
+  const shade = contactShade(model);
+  const r = Math.min(hw, hd);
+  const { kind } = model;
+  if (kind === "upholstered" && model.corner !== null && cornerFits(item.width, item.height)) {
+    const { runD, chaiseW } = cornerRun(item.width, item.height);
+    return [
+      { x: 0, z: hd - runD / 2, hw, hd: runD / 2, shade },
+      { x: (model.corner === "left" ? -1 : 1) * (hw - chaiseW / 2), z: -runD / 2, hw: chaiseW / 2, hd: hd - runD / 2, shade },
+    ];
+  }
+  if (kind === "plant") return [{ x: 0, z: 0, hw: r * 0.45, hd: r * 0.45, shade: 0.42, round: true }];
+  if (kind === "stool" || kind === "beanbag" || ((kind === "rug" || kind === "sideTable") && model.round)) return [{ x: 0, z: 0, hw: r * 0.92, hd: r * 0.92, shade, round: true }];
+  const under = { x: 0, z: 0, hw, hd, shade };
+  if (kind !== "diningChair" && kind !== "coffeeTable" && kind !== "sideTable" && kind !== "diningTable") return [under];
+  return [{ ...under, shade: shade * 0.8 }, ...CORNERS.map(([sx, sz]) => ({ x: sx * Math.max(hw - 0.045, 0), z: sz * Math.max(hd - 0.045, 0), hw: 0.012, hd: 0.012, shade: 0.4, round: true, margin: 0.05 }))];
 }
 
 const METALS = new Set<number>([PALETTE.metal, PALETTE.metalSoft, PALETTE.handle]);
