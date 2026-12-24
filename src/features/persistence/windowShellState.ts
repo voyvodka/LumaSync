@@ -54,9 +54,10 @@ async function readSnapshot(saved: Partial<ShellState>): Promise<ShellState> {
 
 /**
  * One read shared by the loads that start while it is in flight: at launch every screen reads the
- * state for itself, and each read is a round trip and a migration pass. A write this window starts
- * ends the sharing, so a load asked for after it never gets an answer read before it. Each caller
- * gets its own copy, so one mutating what it was handed cannot change another's.
+ * state for itself, and each read is a round trip and a migration pass. A write ends the sharing:
+ * this window's when it is issued and again when it lands, another writer's when this window hears
+ * of it. So a load asked for after either never gets an answer read before it. Each caller gets its
+ * own copy, so one mutating what it was handed cannot change another's.
  */
 let sharedRead: Promise<ShellState> | null = null;
 let sharedReadEpoch = 0;
@@ -159,6 +160,8 @@ export function onShellStateSaved(listener: ShellStateSavedListener): () => void
 }
 
 function notifyShellStateSaved(saved: Partial<ShellState>): void {
+  // Before the listeners: one that loads must not join a read begun before this write landed.
+  writeEpoch += 1;
   for (const listener of shellStateSavedListeners) {
     try {
       listener(saved);

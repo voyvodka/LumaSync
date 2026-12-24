@@ -1,4 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
+import { useState } from "react";
 import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -98,6 +99,7 @@ vi.mock("../roomScene", async (importOriginal) => {
 
 // The glow pass needs a real context; the fake renderer draws the room straight.
 vi.mock("../scene/bloom", () => ({
+  setRoomCurve: () => {},
   BLOOM_LAYER: 1,
   OVERLAY: "overlay",
   createBloom: (renderer: { render: (...args: unknown[]) => void; compileAsync: (...args: unknown[]) => Promise<void> }) => ({
@@ -1079,7 +1081,9 @@ describe("RoomView3D", () => {
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
       const press = (type: string, p: { x: number; y: number }, shiftKey = false) =>
-        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, shiftKey }));
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, shiftKey }));
+        });
       return { onPick, onPickZone, onChangeZone, at, press };
     };
 
@@ -1147,6 +1151,22 @@ describe("RoomView3D", () => {
       expect(onChangeZone).not.toHaveBeenCalled();
     });
 
+    it("goes back where it was when its new place changes nothing", async () => {
+      const { onChangeZone, at, press } = await open(HELD);
+      const drawn = () => {
+        const nodes: unknown[] = [];
+        builds.scene!.traverseVisible((node) => nodes.push([node.id, ...node.position.toArray(), ...node.scale.toArray()]));
+        return nodes;
+      };
+      const before = drawn();
+      press("pointerdown", at(3, 2));
+      press("pointermove", at(3.5, 2.5));
+      expect(drawn()).not.toEqual(before);
+      press("pointerup", at(3.5, 2.5));
+      expect(onChangeZone).toHaveBeenCalledTimes(1);
+      expect(drawn()).toEqual(before);
+    });
+
     // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("is not carried unless it is itself the selection", async () => {
       const { onChangeZone, at, press } = await open({ active: "a", held: null, others: [] });
@@ -1172,10 +1192,19 @@ describe("RoomView3D", () => {
     const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.5, depthMeters: 3.5, heightMeters: 2.5 }, furniture: [sofa], tvAnchor: undefined, hueChannels: [] };
 
-    const open = async (props: Partial<React.ComponentProps<typeof RoomView3D>> = {}) => {
+    const open = async (props: Partial<React.ComponentProps<typeof RoomView3D>> = {}, land: (id: string, x: number, z: number) => RoomMapConfig = () => props.config ?? config) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
-      const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
-      render(<RoomView3D config={config} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} {...props} />);
+      const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>();
+      // The map as its owner keeps it: a landing that changes nothing hands the same one back.
+      const Owner = () => {
+        const [room, setRoom] = useState(props.config ?? config);
+        onMovePiece.mockImplementation((...landing) => {
+          setRoom(land(...landing));
+          return true;
+        });
+        return <RoomView3D label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} {...props} config={room} />;
+      };
+      render(<Owner />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
@@ -1187,7 +1216,9 @@ describe("RoomView3D", () => {
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
       const press = (type: string, p: { x: number; y: number }, altKey = false, button = 0) =>
-        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey }));
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey }));
+        });
       return { onMovePiece, at, press };
     };
 
@@ -1250,6 +1281,43 @@ describe("RoomView3D", () => {
       press("pointerup", at(4.97, 1.8, 0.2), true);
       expect(onMovePiece.mock.calls[0]![1]).toBeCloseTo(2.22, 1);
       expect(onMovePiece.mock.calls[0]![1]).toBeLessThan(2.24);
+    });
+
+    /** What the merged meshes hold, a lifted piece's points folded away. */
+    const drawnPoints = () => {
+      const points: number[] = [];
+      builds.scene!.traverse((node) => {
+        if (node instanceof Mesh && node.parent === builds.scene) points.push(...(node.geometry.getAttribute("position").array as Float32Array));
+      });
+      return points;
+    };
+
+    // Carried into a corner it already stands in, it is clamped back to its own place and no new room comes.
+    it("goes back to where it stood when its landing changes nothing, and can be carried again", async () => {
+      const { onMovePiece, at, press } = await open();
+      const before = drawnPoints();
+      const count = builds.scene!.children.length;
+      for (const carry of [1, 2]) {
+        press("pointerdown", at(2.5, 1.8, 0.2));
+        press("pointermove", at(3.5, 1.8, 0.2));
+        expect(drawnPoints()).not.toEqual(before);
+        expect(builds.scene!.getObjectByName("snap-guides")).toBeDefined();
+        press("pointerup", at(4.97, 1.8, 0.2));
+        expect(onMovePiece).toHaveBeenCalledTimes(carry);
+        expect(drawnPoints()).toEqual(before);
+        expect(builds.scene!.children).toHaveLength(count);
+      }
+    });
+
+    it("stays where it was let go until the room is built with it there", async () => {
+      const { at, press } = await open({}, (_, x) => ({ ...config, furniture: [{ ...sofa, x: x + 2.75 - 0.5 }] }));
+      const was = builds.scene!;
+      builds.count = 0;
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect(builds.count).toBe(1);
+      expect(builds.scene).not.toBe(was);
     });
   });
 

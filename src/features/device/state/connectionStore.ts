@@ -45,6 +45,7 @@ export function createConnectionStore(initial: DeviceConnectionControllerState):
       activeOperation: operation,
       isConnecting: operation === DEVICE_OPERATION.MANUAL_CONNECT,
       isHealthChecking: operation === DEVICE_OPERATION.HEALTH_CHECK,
+      healthCheckingPort: operation === DEVICE_OPERATION.HEALTH_CHECK ? prev.selectedPort : null,
       status:
         operation === DEVICE_OPERATION.MANUAL_CONNECT
           ? DEVICE_STATUS.CONNECTING
@@ -66,6 +67,7 @@ export function createConnectionStore(initial: DeviceConnectionControllerState):
       activeOperation: DEVICE_OPERATION.IDLE,
       isConnecting: false,
       isHealthChecking: false,
+      healthCheckingPort: null,
     }));
   };
 

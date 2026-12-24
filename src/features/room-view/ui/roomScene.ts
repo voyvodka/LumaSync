@@ -5,8 +5,8 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
 import {
-  AdditiveBlending,
   BoxGeometry,
+  BufferAttribute,
   type BufferGeometry,
   type Camera,
   Color,
@@ -22,12 +22,10 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
   type Quaternion,
   Scene,
   Vector3,
 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { isBacklightStrip } from "@/features/room-map/model/backlight";
@@ -51,19 +49,19 @@ import {
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
-import { contactShadow, floorParts, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
-import { classifyFurniture, contactShade, modelTop, placedSurfaceTop } from "../model/furnitureModel";
+import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
+import { classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
-import { furnitureParts } from "./scene/furniture";
-import { buildGlow, type Lamp, poolTexture, rimTexture, type WallPlane } from "./scene/glow";
+import { furnitureParts, groundShade } from "./scene/furniture";
+import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
-import { mergeParts, type Part, transformParts } from "./scene/parts";
+import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { lampFixture } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
-import { beamGeometry, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
+import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
@@ -73,8 +71,7 @@ import { type LedTape, ledTape, TAPE_DEPTH as STRIP_DEPTH, TAPE_WIDTH as STRIP_W
 const STRIP_GLOW = 0xffc46b;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
-// At 1.6 with a steep fall-off the halo burnt to a white band with a hard edge.
-const BACKLIGHT_GAIN = 0.9;
+const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
 const LAMP_BOUNCE = 0.35;
 const PALETTE_BOUNCE_SATURATION = 0.5;
 /** Full day still leaves lit lamps half their say in the room's light. */
@@ -215,7 +212,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const edges = roomEdges(W, D, corners);
   const finish = resolveRoomSurfaces(config);
   const gaps = doorGaps(config, edges);
-  const floor = mergeParts([...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)], solid(finish.floor === "carpet" ? 0.95 : 0.72), false);
+  const laidFloor = [...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)];
+  for (const { geometry } of laidFloor) {
+    if (geometry.getAttribute("uv")) continue;
+    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2).fill(NOT_FLOOR), 2));
+  }
+  const { kind: floorKind, seam } = floorFinish(finish.floor);
+  const floor = mergeParts(laidFloor, finishMaterial(floorKind, { lambert: options.lambert, seam }), false);
   if (floor) {
     floor.castShadow = false;
     scene.add(floor);
@@ -257,8 +260,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;
     sort(parts, id);
-    shadows.push(contactShadow(item.width / 2, item.height / 2, contactShade(model), place));
-    shadowOwners.push(id);
+    for (const s of groundShade(item, model)) {
+      shadows.push(contactShadow(s.hw, s.hd, s.shade, place.clone().multiply(new Matrix4().makeTranslation(s.x, 0, s.z)), s.round, s.margin));
+      shadowOwners.push(id);
+    }
     const storedTop = resolveFurnitureTop(item);
     const scale = storedTop !== undefined ? storedTop / modelTop(model) : 1;
     const top = placedSurfaceTop(model, storedTop);
@@ -290,7 +295,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const stored = resolveHueFacing(channel);
     const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const fixture = lampFixture(family, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, facing);
-    sort(fixture.body);
+    sort([...fixture.body, frostedShade(fixture.glow)]);
     const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
       id: hueChannelObjectId(channel.channelIndex),
@@ -305,10 +310,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
     return {
-      at: fixture.glow.at,
-      radii: fixture.glow.radii,
-      shape: fixture.glow.shape,
-      rotation: fixture.glow.rotation,
+      ...fixture.glow,
       beam: fixture.beam,
       back: fixture.back,
       color: lampColour(i),
@@ -321,7 +323,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   for (const light of decorLights(config, H)) {
     const point = roomToScene(light.x, light.y, light.height, dims);
     const fixture = lampFixture(light.fixture, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, 0);
-    sort(fixture.body);
+    sort([...fixture.body, frostedShade(fixture.glow)]);
     const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
       id: decorLightObjectId(light.id),
@@ -334,10 +336,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
     lamps.push({
-      at: fixture.glow.at,
-      radii: fixture.glow.radii,
-      shape: fixture.glow.shape,
-      rotation: fixture.glow.rotation,
+      ...fixture.glow,
       beam: fixture.beam,
       back: fixture.back,
       color: light.colour,
@@ -355,9 +354,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
-    const panel = new Mesh(screen.panel, new MeshBasicMaterial({ vertexColors: true }));
-    scene.add(panel);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(panel);
+    scene.add(screen.panel);
+    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(screen.panel);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -417,17 +415,25 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(openingsTop(config), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing);
+  for (const column of build.columns) {
+    const at = roomToScene(column.x, column.y, 0, dims);
+    const place = new Matrix4().makeTranslation(at.x, 0, at.z).multiply(new Matrix4().makeRotationY(-((column.rotation ?? 0) * Math.PI) / 180));
+    shadows.push(contactShadow(column.width / 2, column.depth / 2, 0.34, place, column.shape === "round"));
+    shadowOwners.push(null);
+    const foot = columnFoot(column);
+    transformParts([foot], place);
+    sort([foot]);
+  }
   for (const [edge, parts] of build.wallParts) {
     liftable(wallItemsId(edge), 0, 0);
     sort(parts, wallItemsId(edge));
   }
 
   // One mesh per material: a room is still a handful of draws.
-  // Counted before merging: a part goes in unindexed, a shadow as it is.
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
   for (const { kind, castShadow, parts, owners } of byFinish.values()) {
-    const counts = parts.map(({ geometry }) => geometry.index?.count ?? geometry.getAttribute("position").count);
+    const counts = parts.map(({ geometry }) => geometry.getAttribute("position").count);
     let material = materials.get(kind);
     if (!material) {
       material = finishMaterial(kind, { lambert: options.lambert });
@@ -441,23 +447,19 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
   {
     const counts = shadows.map((g) => g.getAttribute("position").count);
-    const merged = mergeGeometries(shadows);
-    for (const g of shadows) g.dispose();
-    if (merged) {
-      const mesh = new Mesh(
-        merged,
-        new MeshBasicMaterial({
-          vertexColors: true,
-          transparent: true,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          side: DoubleSide,
-        }),
-      );
-      scene.add(mesh);
-      spansOf(mesh, counts, shadowOwners, into);
-    }
+    const mesh = new Mesh(
+      joined(shadows),
+      new MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        side: DoubleSide,
+      }),
+    );
+    scene.add(mesh);
+    spansOf(mesh, counts, shadowOwners, into);
   }
 
   // Walls: one mesh per edge of the outline, so a cut is a scale change rather than a rebuild.
@@ -516,7 +518,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   // Only the Hue lights get the few real lights and set the rig; the house's own are a glow.
   const lampLit = lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
-  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows) : null;
+  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows, planes) : null;
   if (real) scene.add(...real.objects);
 
   const surface = poolTexture(128);
@@ -526,21 +528,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
-  const backlight = screen?.layout.backlight;
-  let spill: MeshBasicMaterial | null = null;
-  if (backlight) {
-    const texture = rimTexture(128, backlight.screenWidth / backlight.width, backlight.screenHeight / backlight.height);
-    spill = new MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-      blending: AdditiveBlending,
-    });
-    const plane = new Mesh(new PlaneGeometry(backlight.width, backlight.height), spill);
-    plane.position.set(backlight.x, backlight.y, backlight.z);
-    scene.add(plane);
-    liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(plane);
+  if (screen) {
+    const spill = screen.spill({ width: W, top: standing });
+    scene.add(spill);
+    liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(spill);
   }
 
   const mark = buildSelectionMark(pickables);
@@ -570,6 +561,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const unlit = scratchRig();
   const target = scratchRig();
   const bounce = new Color();
+  const glass = new Color();
+  const outside = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
   const setMood = (lampColour: number | null, { level, ambient, strip, daylight }: MoodLevels, palette?: readonly number[]) => {
     const middle = lampLit ? rigs.dusk : evening;
@@ -599,9 +592,14 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     glow?.paint(lampColour, level, palette);
     painted = [lampColour, level, palette, painted[3]];
     throws?.paint(...painted);
+    // The sky outside follows the room's own hour, not its lamps.
+    if (daylight <= DUSK_AT) outside.lerpColors(SKY_OUTSIDE.night, SKY_OUTSIDE.dusk, daylight / DUSK_AT);
+    else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
+    (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
+    // Only Ambilight holds the lamps far under the strips: the picture is then the film they follow.
+    const film = strip > 0 ? Math.min(Math.max((1 - level / strip) * 1.25, 0), 1) : 0;
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette);
-    spill?.color.set(lampColour ?? STRIP_GLOW).multiplyScalar(strip * BACKLIGHT_GAIN);
+    screen?.paint(lampColour, strip, palette, film, glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
     stripMaterials.forEach((material, i) =>
       material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip),
     );

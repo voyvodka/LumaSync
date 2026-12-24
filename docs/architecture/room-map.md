@@ -139,7 +139,9 @@ ceiling. Both fields follow the same rule while dragged across: the 3D room show
 held, and release writes once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
 carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
-is held during a drag the same way, the box turning with the field. Carried or raised, only its centre is written, so a zone
+is held during a drag the same way, the box turning with the field. A release the map answers with the
+same record puts the preview back (`useHeldEdit`): a light at its zone's edge, dragged further out, left
+its box standing. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
 light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
@@ -172,7 +174,12 @@ model object while the piece's reading holds, so an edit re-renders only the pie
 the same colours (`furnitureColours`, shared with the room's materials) and to the same rules — an
 L only where `cornerFits`, a seat facing the TV wall unrotated. Each drawing stays inside the
 piece's footprint at any size, as the 3D models do; `FurnitureGlyph.test.tsx` holds that for every
-model. The template cards draw their rooms with it (`RoomPreview`).
+model. A size both draw by, as an L's chaise (`cornerRun`) or a wardrobe's doors (`wardrobeDoors`),
+lives in that model file, not in either drawing. The screen has its own, `objects/ScreenGlyph.tsx`: a
+thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
+monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels on the plan, so its
+strokes are in pixels and only its length is to scale. The template cards draw their rooms with both
+(`RoomPreview`).
 
 **Every typed number is one field.** `ui/DecimalField.tsx` is
 the room map's only number input: the cards' position, size, height and rotation, a strip's
@@ -196,7 +203,10 @@ flagged as a key auto-repeat, fold into one undo step, and their save waits unti
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider and wheel, and the on-canvas LED count use it. A pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
-and calls back once, on release. Undo can remove the selected object, so the reducer drops a
+and calls back once, on release. On release the object drops that position before it calls back, and is
+drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
+unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
+room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
 selection that no longer resolves. History is snapshots, so undoing past an `adopt` also takes the
 adopted change back; the adopts that exist are rare and re-run on the next bridge read.
 
@@ -466,7 +476,10 @@ so does Reset map, which is the empty template: it clears the layout, not the fi
 pick is a gesture, since every `roomMap` save refreshes the running mode. Glass walls were left out:
 a second wall material breaks the scene's fixed draw count, and they wait for their own change.
 The lists' order is the discs' order, light to dark and the woods first, so reordering the keys is
-free — nothing stores an index. Every pattern is real geometry merged into the floor's one draw:
+free — nothing stores an index. Every plank and tile is a flat quad merged into the floor's one draw,
+its `uv` saying where on the piece a point is; the shader draws the seam from that (`SEAMS` in
+`scene/finishes.ts`), 4 mm wide and never under its share of a pixel. As gaps between boxes the seams
+fell between samples and broke into dashes. Sills carry `NOT_FLOOR` instead, so no line runs round them.
 herringbone lays 9 × 45 cm planks on the lattice n·(w, −w) + m·(l, l), one plank along each axis per
 point, which tiles with no gap and no overlap (`environment.test.ts` samples the floor for both); a
 checkerboard counts its squares from the room's corner so a notch does not shift the grid. A disc
@@ -559,9 +572,9 @@ hands it back within a second. The view waits 1.5 s (`LOST_WAIT_MS`) with the lo
 only a context that came back was answered, and one that did not left an empty stage. A parked view
 whose context went is closed, not adopted.
 
-**A computer that cannot turn the full room gets a lighter one, once.** Full costs a glow pass over a
+**A computer that cannot turn the full room gets a lighter one, once.** Full costs a glow over a
 second drawing of the scene, shadow maps, the standard shader and four samples a pixel. Lean (`LEAN` in
-`RoomView3D.tsx`) drops all four, draws at most 1.5 pixels a point, and lifts the exposure by 1.3 for
+`RoomView3D.tsx`) drops all four, draws at most 1.5 pixels a point, and lifts the exposure by 1.15 for
 the haze the glow lent the room. What decides is the time between frames while something moves
 (`frameWatch.ts`), because without a GPU the drawing happens in another process and the time spent here
 says nothing: 18 of the last 24 frames over 40 ms. A steady 30 frames a second, which a battery saver
@@ -577,12 +590,13 @@ software, and "slow CPU" is DevTools' 6× throttle on the GPU machine:
 | | L-desk, 3.2 × 3 m | Showroom, 12.5 × 8 m |
 |---|---|---|
 | GPU, full | 6.1 / 6.2 | 6.1 / 6.2 |
-| Slow CPU, full (stays full) | 12–30 / 24–55 | 18–30 / 30–91 |
-| No GPU, full | 67–83 / 83–100 | 100 / 117–133 |
-| No GPU, lean | 16.7 / 16.7–33 | 16.7–33 / 33 |
+| Slow CPU, full (stays full) | 18–24 / 55–61 | 24–36 / 55–67 |
+| No GPU, full | 83 / 100 | 117 / 150 |
+| No GPU, lean | 16.7 / 33 | 16.7–33 / 33–50 |
 
-Without a GPU the lean room also takes the GPU process from about 300 to 110 MB. The first picture is
-the full room's either way: about 0.9 s and 1.1 s without a GPU, 0.7 and 0.8 s with one.
+At 1920 × 1040 without a GPU the Showroom goes from 150 to 33. The lean room also takes the GPU process
+from about 300 to 110 MB. The first picture is the full room's either way: about 0.9 and 1 s without a
+GPU, 0.7 and 0.8 s with one.
 
 **A turn let go settles in the same time at any frame rate.** three damps by the frame, not by the
 clock, so at ten frames a second a turn drifted on, and the still room kept drawing, for some ten
@@ -606,7 +620,10 @@ for the Showroom — far over a frame. On the first move, `RoomScene.lift` copie
 out of the merged meshes into a group of its own and collapses them onto the origin, a zero-area
 point (`room-view/ui/scene/lift.ts`), so nothing is rebuilt while it is held. On landing, the scene
 rebuilt from the landed room replaces both. A refused landing, Esc, or a rebuild by another writer
-mid-carry copies the vertices back. A wheel turn before the first move lifts the piece too. A desk
+mid-carry copies the vertices back, and so does a landing the map answers with the room it had: a
+cabinet carried out past its own corner is clamped to where it stood, no new room comes, and it stayed
+outside the walls. The view finds that out from the render that follows the landing (`landed` in
+`RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
 carries the monitor standing on it: the screen rides along without turning and lands by as far as
 the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
@@ -625,7 +642,7 @@ other edit does: at once, or at the rest when a build was under 200 ms ago.
 Such a build was dearer than it needed to be. Freeing the old scene before the new one drew released
 its programs, so each step compiled them again on the main thread (about 30 ms in Chrome, more in
 WebKit); the old scene is now freed after the next draw. Generating the rounded boxes was half of
-`buildRoomScene`; `block` copies a kept template instead. A height step on a Hue light in the
+`buildRoomScene`; `block` keeps a template instead. A height step on a Hue light in the
 Showroom fell from about 60 ms of main-thread work to about 16 ms.
 
 ## Gotchas
@@ -707,7 +724,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `room-view/model/furnitureModel.ts`, so its card can say what "Auto" reads as without the 3D
   chunk.
 - **A monitor stands on its desk.** With no mount height of its own, a monitor over a desk is drawn
-  on the desk's top (its stored height, else `DESK_TOP`) on a 10 cm stand, near the desk's back —
+  on the desk's top (its stored height, else `DESK_TOP`) on its stand, near the desk's back —
   the room's 40% default sank a wide monitor into the top and floated a small one on a pole. A set
   height is kept but never goes through the top. This is drawing only: room-aware sampling still
   reads `tvMountHeight`, so a monitor's light zones can sit a few centimetres off the drawn screen.
@@ -739,6 +756,26 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   model, tone, height and screen choices are the 3D room's to draw. Their edits on the card carry a
   gesture key, because a chip or swatch group selects on every arrow key and each save re-applies
   the running mode.
+- **The screen's picture and its light are one drawing** (`scene/screen.ts`). `lmPicture` draws in the
+  shader, with no texture and no frame loop, what each mode puts on the glass: Off a black glass that
+  carries the room's own light in soft bars, Solid four folds of the one hue, an effect its palette in
+  waves, Ambilight a sunset, the film its lamps follow. The spill, one mesh on the wall and on what the
+  screen stands on, reads the same function along the picture's nearest edge, so the wall beside a red
+  corner is red. The colour is taken at the mesh's points: read per pixel, one line in the picture drew
+  a stripe across the wall. The wall's part follows the strip's own run and the gap to the wall — the
+  further off, the wider and weaker — and is absent with no strip behind the screen or past 1.6 m; the
+  part on the desk stays, since it is the picture's. A TV stands on two feet or hangs on its plate by how
+  far its lower edge is above what is under it, and a monitor on its own column, or from 21:9 up bent
+  to a 1.8 m radius on a V foot. Whatever is drawn under the screen touches it: a TV with nothing below
+  gets a unit of the TV unit model.
+- **Furniture is built from soft shapes, not boxes** (`scene/parts.ts`). `block` rounds its edges,
+  `cushion` puffs, `strap` runs a band along a path, `turned` spins a profile, `leaf` droops. The
+  rounded box is our own generator: three's emits the same grid on every face whatever its size. Parts
+  merge indexed (`joined`), which draws the same triangles from a fifth to a third of the vertices, so a
+  span in `scene/lift.ts` counts vertices, never indices.
+- **A piece's contact shadow follows what stands on the floor** (`groundShade`). One rectangle the size
+  of the footprint darkened the open corner of an L and the bare floor under a table; a table has a
+  faint one with a dark foot at each leg, a pot is shaded by its own round.
 - **The 3D room keeps its draw count fixed.** Furniture merges into one mesh per material by
   vertex colour, and what hangs on the ceiling into one more per material that casts no shadow —
   the house has no ceiling, so a canopy's shadow from the key light fell on the floor as a blot; the lamps' lit parts are one draw per shape (globe, drum shade, flared shade, bar —
@@ -746,7 +783,14 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   whatever the lamp count;
   contact shadows are geometry with per-vertex alpha merged into one mesh — a stretched blur texture
   smeared on a long sofa — and include a soft band along the foot of every wall. The night backdrop
-  is a CSS gradient behind a transparent canvas, so it costs no draw.
+  is a CSS gradient behind a transparent canvas, so it costs no draw. A window's pane is one more mesh
+  when the room has a window: it is unlit, and the scene lays the hour's sky over it, so it brightens
+  with Daylight and not with the lamps.
+- **Surfaces reflect the room's own sky and floor, not an environment map.** Metal and lacquer had
+  nothing to reflect and drew black. `REFLECTION` in `scene/finishes.ts` reads the hemisphere light, so
+  a mood carries it, and adds a soft band where a window would be: no texture, no extra draw. The
+  Lambert form, which nothing switches on yet, has neither this nor the grain; it keeps the colours, the
+  shapes and the floor's seams.
 - **A pool or wash texture is written as data, never drawn.** three uploads a canvas with straight
   alpha, so WebKit un-premultiplies it; a canvas gradient is dithered in premultiplied space, and a
   texel whose colour came out one above its alpha wrapped past 255 to near 0 instead of clamping.
@@ -771,7 +815,15 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   (`nearestWallFacing`), which is how these lights are set up in a room; a fourth falls back to a
   point light. Go, Iris and Bloom are three archetypes and three models, not one portable lamp.
   A light thrown straight down — a pendant, a downlight — reads nearly as well from a point, so the
-  cones go to the sideways ones first.
+  cones go to the sideways ones first. A light by a wall is held back, since it burnt the wall to a flat
+  white: a cone's strength is capped by how near the wall it lands on is, and a point light stands at
+  least 55 cm into the room. Points fall off gentler than the square (1.25), which lit a table without
+  burning it and still reached the far wall. A lamp that stands casts from above what it stands on
+  (`castFrom`): from just under its lit part, as a hanging one does, a Go's light started inside the
+  table.
+- **A lamp that is off is drawn by the room's light.** Its lit shape is put away (level 0.004 and under)
+  and a frosted one a hair inside it, merged with the body, is what shows. Painted dark instead, an off
+  shade was a navy blob whatever the hour.
 - **Each fixture lets its light out the way the product does** (`model/fixtureLight.ts`). One table
   holds, per fixture, the lit part's size and its throw's spread and tilt. The sizes come from
   Philips Hue product pages, as does the 40° of a Centura or Fugato spot. Philips states no angle
@@ -848,10 +900,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the reference: a door is a real gap in its wall, with a lintel to the wall's top, a casing and a
   wooden leaf 30° open — at 12° and in slate it read as a shut door, the same dark as a pane — and
   the skirting and the foot shade stop at its jambs, a sill across it staying when the wall is cut;
-  a window is a frame and a pane on the wall's face, dusk sky above and darker below, and the walls
+  a window is a frame, an upright about every 80 cm, a sill and a pane on the wall's face, its sky
+  paling to the horizon and following the hour, and the walls
   stand 15 cm above the tallest one, up to 85% of the ceiling, past which its head is cut — a hole
   in a wall standing lower than the window notched its top, which no reference frame shows; a
-  niche is a back a shade darker with a shadow under its head and a ledge, since a box behind a
+  niche is a back a shade darker with a shadow under its head, a shaded jamb and a ledge, since a box behind a
   10 cm wall would poke out of the room and lips round it read as a picture frame. What is on a cut
   wall's face hides with it (`spanHider`, the lift's own trick, so the draw count holds). A wall or
   column eases to its new height as the camera turns (`CUT_EASE_MS`, most of the way in 0.2 s) —
@@ -882,7 +935,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   entry chunk, and only the lazy room map and 3D view read structures.
 - **The running mode sets the room's mood.** `roomMood` (`room-view/model/roomMood.ts`) reads what
   runs from the lighting control state: Off leaves the lamps dark — the rig falls to the unlit room (below),
-  the bulbs to frosted glass, the TV's backlight out; Solid lights every lamp in
+  the bulbs to frosted glass, the TV to dark glass and its backlight out; Solid lights every lamp in
   its colour at its brightness, never below a floor so 1% still glows; an effect spreads its palette
   over the room, lamp *i* and strip *i* taking stop *i* mod *n*, the sky and the backlight from the
   stops' mean, and the dock's discs draw the palette (the mean of a rainbow is a grey that read as
@@ -941,9 +994,18 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the room, so a sofa in front of a lamp still hides its glow. A brightness threshold could not pick
   the bulbs out: a wall a hand from a lamp is lit brighter than the bulb is drawn, and the whole room
   hazed. The canvas stays transparent, the glow's alpha following its light, so a halo past the
-  room's edge lands on the backdrop as light. Screenshots of the view from a hidden headless page
+  room's edge lands on the backdrop as light. The passes are our own: the blur is halved down six
+  sizes and added back up (fewer on a small canvas, where the widest came out a pixel across and
+  veiled the room), and the sum, the tone curve and a dither against banding are one last pass
+  straight to the canvas. three's `EffectComposer` did the same through two full-size multisampled
+  targets and about 19 kB of the chunk. Screenshots of the view from a hidden headless page
   catch the canvas's fade-in half done — the whole room looks veiled — so the capture forces it
   opaque; the veil is not in the app.
+- **The room's tone curve is three's Neutral without its Fresnel offset** (`setRoomCurve` in
+  `scene/bloom.ts`). Neutral takes 4% off every colour for the reflection a product shot has. This room
+  has little to reflect, so every colour in shade lost its weakest channel: slate drew navy, oak
+  mustard. The curve is edited in three's own shader text, so it holds with the glow and without it, and
+  `bloom.test.ts` fails if three rewords that line.
 - **Bare keys belong to the canvas; modified ones to the whole editor.** Arrows, Delete/Backspace,
   R and Escape act only when the event comes from the editor root or from inside the
   `data-room-map-viewport` element. On a dock tile, a segmented control or a menu item an arrow moved

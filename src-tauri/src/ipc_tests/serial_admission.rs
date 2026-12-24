@@ -568,6 +568,37 @@ fn disconnecting_a_port_that_is_not_connected_touches_nothing() {
     assert_eq!(recorder.forgotten(), Vec::<String>::new());
 }
 
+/// The lighting keeps its writer after Off, and it holds the port exclusively.
+#[test]
+fn a_health_check_lets_go_of_the_writer_the_last_mode_left() {
+    use crate::commands::device_connection::run_serial_health_check;
+
+    let ports = mac_inventory();
+    let app = connect_app(Arc::clone(&ports));
+    app.state::<LocalOutputRegistry>()
+        .set_serial_for_tests(CALL_OUT, true, 0);
+    let recorder = recording_writer(&app);
+    let check = || {
+        tauri::async_runtime::block_on(run_serial_health_check(
+            app.handle().clone(),
+            CALL_OUT.to_string(),
+        ))
+    };
+
+    // A mode that writes to it keeps it: the next frame would open the port under the check.
+    apply_mode(app.handle(), solid_on_usb());
+    check();
+    assert_eq!(recorder.forgotten(), Vec::<String>::new());
+
+    apply_mode(app.handle(), json!({ "kind": "off" }));
+    let checked = check();
+    assert_eq!(recorder.forgotten(), vec![CALL_OUT.to_string()]);
+    assert!(checked
+        .steps
+        .iter()
+        .any(|step| step.step == "CONNECT_AND_VERIFY" && step.pass));
+}
+
 /// Polls once, so the call has taken its place in the port's queue, and expects it to wait there.
 async fn queued<F: std::future::Future + Unpin>(call: &mut F) {
     std::future::poll_fn(|context| {

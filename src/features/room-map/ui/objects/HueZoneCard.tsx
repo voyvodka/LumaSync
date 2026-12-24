@@ -31,6 +31,7 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
     actions.onUpdateHueZone(zone.id, { centerX, centerY, centerZ, scaleX, scaleY, scaleZ });
   // A drag across a field rebuilt the 3D room each step; it is shown held instead and saved once on release.
   const drag = useHeldEdit<HueZone>({
+    stored: zone,
     preview: (next) => actions.onPreviewHueZone(zone.id, next),
     // Within float noise: a base turned back into a centre is rarely the same bits.
     same: (held) => SHAPE.every((key) => Math.abs(held[key] - zone[key]) < 1e-9),

@@ -1,10 +1,12 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
+import { resolveScreenAspect, resolveScreenKind, SCREEN_KINDS, type ScreenKind, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
 import { useLanding } from "./useLanding";
+import { ScreenGlyph } from "./ScreenGlyph";
+import screenStyles from "./ScreenGlyph.module.css";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
@@ -13,6 +15,8 @@ const MIN_SIZE_PX = 24;
 
 interface TvAnchorObjectProps {
   placement: TvAnchorPlacement;
+  /** What it reads as with no pick of its own: a monitor over a desk. */
+  autoKind?: ScreenKind;
   pxPerMeter: number;
   selected: boolean;
   /** Just added by a press: its drawing comes in with a small scale. */
@@ -35,6 +39,7 @@ interface TvAnchorObjectProps {
 
 export const TvAnchorObject = memo(function TvAnchorObject({
   placement,
+  autoKind = SCREEN_KINDS.TV,
   pxPerMeter,
   selected,
   added = false,
@@ -53,29 +58,17 @@ export const TvAnchorObject = memo(function TvAnchorObject({
 }: TvAnchorObjectProps) {
   const { t } = useTranslation();
   const landing = useLanding(added);
-  const [localX, setLocalX] = useState(placement.x);
-  const [localY, setLocalY] = useState(placement.y);
-  const [localW, setLocalW] = useState(placement.width);
-  const [localH, setLocalH] = useState(placement.height);
-
-  // Sync local state when placement prop changes from outside
-  const prevPlacement = useRef(placement);
-  if (prevPlacement.current !== placement) {
-    prevPlacement.current = placement;
-    setLocalX(placement.x);
-    setLocalY(placement.y);
-    setLocalW(placement.width);
-    setLocalH(placement.height);
-  }
-
-  const resizeStart = useRef<PieceBox>({ x: 0, y: 0, w: 0, h: 0, r: 0 });
+  // Held only during a gesture, as `FurnitureObject` does: let go, the TV is drawn as stored.
+  const [held, setHeld] = useState<PieceBox | null>(null);
+  const local = held ?? { x: placement.x, y: placement.y, w: placement.width, h: placement.height, r: 0 };
+  const resizeStart = useRef(local);
 
   const minSizeM = MIN_SIZE_PX / pxPerMeter;
 
   /** Where the carried TV is, from where it stood at the press. */
   const dragTarget = (from: { x: number; y: number }, { dx, dy, altKey }: DragTravel) => {
     const ppm = pxPerMeter * zoom;
-    return dragTargetOf({ x: from.x + dx / ppm, y: from.y + dy / ppm, w: localW, h: localH, r: 0 }, room, {
+    return dragTargetOf({ x: from.x + dx / ppm, y: from.y + dy / ppm, w: local.w, h: local.h, r: 0 }, room, {
       meet: (at) => onSnapDragMove?.("tv", at.x, at.y, at.w, at.h, { free: altKey }) ?? null,
       gridStep: snapEnabled ? gridStepPx / pxPerMeter : 0,
       reach: SNAP_ENGAGE_PX / ppm,
@@ -86,12 +79,12 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   const drag = usePointerDrag<{ x: number; y: number }>({
     move: (travel, from) => {
       const next = dragTarget(from, travel);
-      setLocalX(next.x);
-      setLocalY(next.y);
+      setHeld({ ...local, x: next.x, y: next.y });
       onGroupDragMove?.(next.x - from.x, next.y - from.y);
     },
     drop: (travel, from) => {
       const next = dragTarget(from, travel);
+      setHeld(null);
       onSnapDragEnd?.();
       if (onGroupDragEnd) {
         onGroupDragEnd(next.x - from.x, next.y - from.y);
@@ -103,8 +96,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     },
     cancel: () => {
       onSnapDragEnd?.();
-      setLocalX(placement.x);
-      setLocalY(placement.y);
+      setHeld(null);
       onGroupDragEnd?.(0, 0);
     },
   });
@@ -113,44 +105,30 @@ export const TvAnchorObject = memo(function TvAnchorObject({
     if (panMode) return;
     onSelect();
     if (placement.locked) return;
-    drag.start(e, { x: localX, y: localY });
+    drag.start(e, { x: local.x, y: local.y });
   };
 
   const handleResizeStart = () => {
-    resizeStart.current = { x: localX, y: localY, w: localW, h: localH, r: 0 };
+    resizeStart.current = local;
   };
 
   const handleResizeMove = (handle: FrameHandle, dx: number, dy: number) => {
     const ppm = pxPerMeter * zoom;
-    const next = resizeFromHandle(resizeStart.current, handleSigns(handle), dx / ppm, dy / ppm, {
-      min: minSizeM,
-      step: 0,
-      keepRatio: false,
-    });
-    setLocalX(next.x);
-    setLocalY(next.y);
-    setLocalW(next.w);
-    setLocalH(next.h);
-  };
-
-  const handleResizeCancel = () => {
-    setLocalX(placement.x);
-    setLocalY(placement.y);
-    setLocalW(placement.width);
-    setLocalH(placement.height);
+    setHeld(
+      resizeFromHandle(resizeStart.current, handleSigns(handle), dx / ppm, dy / ppm, {
+        min: minSizeM,
+        step: 0,
+        keepRatio: false,
+      }),
+    );
   };
 
   const handleResizeEnd = () => {
-    onChange({
-      ...placement,
-      x: localX,
-      y: localY,
-      width: localW,
-      height: localH,
-    });
+    setHeld(null);
+    onChange({ ...placement, x: local.x, y: local.y, width: local.w, height: local.h });
   };
 
-  const px = { left: localX * pxPerMeter, top: localY * pxPerMeter, width: localW * pxPerMeter, height: localH * pxPerMeter };
+  const px = { left: local.x * pxPerMeter, top: local.y * pxPerMeter, width: local.w * pxPerMeter, height: local.h * pxPerMeter };
 
   return (
     <>
@@ -169,13 +147,18 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         <div
           {...landing}
           className={cx(
-            "pointer-events-none absolute inset-0 border-2 bg-violet-500/40",
-            selected ? (placement.locked ? "border-white/40" : "border-white") : "border-violet-500",
+            "pointer-events-none absolute inset-0 border-2",
+            selected ? (placement.locked ? "border-white/40" : "border-white") : "border-transparent",
             landing.className,
           )}
-        />
+        >
+          {/* Past the border's own box: the drawing is the whole footprint, to the scale of the room. */}
+          <div className="absolute -inset-0.5">
+            <ScreenGlyph width={local.w} depth={local.h} kind={resolveScreenKind(placement.screenKind) ?? autoKind} aspect={resolveScreenAspect(placement.screenAspect)} />
+          </div>
+        </div>
         {selected ? null : (
-          <span className="relative pointer-events-none select-none text-[11px] font-semibold text-violet-300">
+          <span className={screenStyles.name}>
             {t("roomMap:objectPanel.tvLabel")}
           </span>
         )}
@@ -190,7 +173,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
           onResizeStart={handleResizeStart}
           onResizeMove={handleResizeMove}
           onResizeEnd={handleResizeEnd}
-          onCancel={handleResizeCancel}
+          onCancel={() => setHeld(null)}
         />
       ) : null}
     </>

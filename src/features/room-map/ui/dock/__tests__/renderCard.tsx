@@ -55,12 +55,15 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
 export function renderCard(target: CardTarget, over: Partial<CardSource> = {}) {
   const actions = { ...cardActions(), ...over.actions } as ReturnType<typeof cardActions>;
   const onClose = vi.fn<() => void>();
-  const view = render(
-    <DockCard target={target} group={null} source={cardSource({ ...over, actions })}>
-      {(card) => <CardBar card={card} onClose={onClose} />}
-    </DockCard>,
+  const card = (shown: CardTarget) => (
+    <DockCard target={shown} group={null} source={cardSource({ ...over, actions })}>
+      {(parts) => <CardBar card={parts} onClose={onClose} />}
+    </DockCard>
   );
-  return { ...view, actions, onClose };
+  const view = render(card(target));
+  /** The map answering an edit with a new record. */
+  const store = (next: CardTarget) => view.rerender(card(next));
+  return { ...view, actions, onClose, store };
 }
 
 /** Opens what the bar has no place for. */

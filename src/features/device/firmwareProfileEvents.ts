@@ -4,6 +4,8 @@ import type { FirmwarePixelLayout, FirmwareProfile } from "@/shared/contracts/de
 import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
 
 export interface FirmwareProfileEvent {
+  /** The port that was checked; every strip's page hears the event. */
+  readonly portName: string;
   // Mirrors HealthCheckResult.advertisedFirmwareProfile's absence semantics verbatim.
   readonly advertisedFirmwareProfile: FirmwareProfile | undefined;
   // Same absence rule: undefined is unknown firmware, never "RGB".

@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
@@ -58,15 +58,10 @@ export const UsbStripObject = memo(function UsbStripObject({
   const { t } = useTranslation();
   const landing = useLanding(added);
 
-  // The strip as drawn while a drag is under way; it is the placement at rest.
-  const [local, setLocal] = useState(placement);
+  // Held only during a drag, as `FurnitureObject` does: the screen's own strip is put back behind it.
+  const [held, setHeld] = useState<UsbStripPlacement | null>(null);
+  const local = held ?? placement;
   const [axisSnap, setAxisSnap] = useState<{ axis: "h" | "v"; point: number } | null>(null);
-
-  const prevPlacement = useRef(placement);
-  if (prevPlacement.current !== placement) {
-    prevPlacement.current = placement;
-    setLocal(placement);
-  }
 
   const corners = resolveStripCorners(local);
   const points: RoomCorner[] = [{ x: local.startX, y: local.startY }, ...corners, { x: local.endX, y: local.endY }];
@@ -98,7 +93,7 @@ export const UsbStripObject = memo(function UsbStripObject({
 
       if (handle === "line") {
         const moved = translateStrip(from, dx, dy);
-        setLocal(room ? keepStripInside(moved, room) : moved);
+        setHeld(room ? keepStripInside(moved, room) : moved);
         setAxisSnap(null);
         return;
       }
@@ -106,11 +101,12 @@ export const UsbStripObject = memo(function UsbStripObject({
       const origin = was[handle]!;
       const neighbours = [was[handle - 1], was[handle + 1]].filter((n): n is RoomCorner => n !== undefined);
       const snapped = snapPoint(clampPoint(origin.x + dx, origin.y + dy), neighbours);
-      setLocal(withPoint(from, handle, snapped.p));
+      setHeld(withPoint(from, handle, snapped.p));
       setAxisSnap(snapped.snap ? { axis: snapped.snap, point: handle } : null);
     },
     drop: () => {
       setAxisSnap(null);
+      setHeld(null);
       const movedCorners = !sameCorners(corners, resolveStripCorners(placement));
       if (
         movedCorners ||
@@ -129,10 +125,9 @@ export const UsbStripObject = memo(function UsbStripObject({
         });
       }
     },
-    cancel: (_press, carried) => {
+    cancel: () => {
       setAxisSnap(null);
-      // Not after a click: React replayed that no-op set over the next placement.
-      if (carried) setLocal(placement);
+      setHeld(null);
     },
   });
 

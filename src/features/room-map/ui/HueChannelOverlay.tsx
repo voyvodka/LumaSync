@@ -190,6 +190,11 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   // `ch.zoneId` for passive zones too. See docs/architecture/room-map.md.
   const resolvableZones = withActiveZone(allHueZones ?? [], activeHueZone);
 
+  // Back where React last drew it, before the edit: a drop the map refuses or cuts short changes no
+  // style prop, and React leaves what the drag painted.
+  const putBackDot = (press: DotPress) => {
+    if (press.wrapper) Object.assign(press.wrapper.style, press.home);
+  };
   // `lift: false` on both: the dot lifts its wrapper, and the zone's centre lifts nothing.
   const dotDrag = usePointerDrag<DotPress>(
     {
@@ -240,6 +245,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       drop: (_travel, press) => {
         markDragging(press.wrapper, false);
         onSnapDragEnd?.();
+        putBackDot(press);
         const ch = findHueChannel(channels, press.channelIndex);
         if (ch && (press.at.x !== press.startX || press.at.y !== press.startY)) {
           // Through the zone that bounded the drag, selected or not: the three paths must agree on it.
@@ -250,7 +256,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       cancel: (press, carried) => {
         markDragging(press.wrapper, false);
         onSnapDragEnd?.();
-        if (press.wrapper && carried) Object.assign(press.wrapper.style, press.home);
+        if (carried) putBackDot(press);
       },
     },
     { lift: false },
@@ -286,6 +292,17 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
 
   const unpin = (press: CentrePress) => {
     if (press.bounds) delete press.bounds.dataset.zonePinned;
+  };
+  const putBackCentre = (press: CentrePress) => {
+    Object.assign(press.marker.style, press.markerStart);
+    if (press.bounds && press.boundsStart) {
+      press.bounds.style.left = `${press.boundsStart.left}px`;
+      press.bounds.style.top = `${press.boundsStart.top}px`;
+    }
+    for (const c of press.lights) {
+      c.el.style.left = `${c.left}px`;
+      c.el.style.top = `${c.top}px`;
+    }
   };
   const centreDrag = usePointerDrag<CentrePress>(
     {
@@ -328,6 +345,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       },
       drop: (_travel, press) => {
         unpin(press);
+        putBackCentre(press);
         if (press.at.x !== press.zone.centerX || press.at.y !== press.zone.centerY) {
           onHueZoneCenterChange?.(press.zone.id, press.at.x, press.at.y);
         }
@@ -335,16 +353,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       // Esc or a pointer the system took: the zone and its lights go back, nothing is written.
       cancel: (press, carried) => {
         unpin(press);
-        if (!carried) return;
-        Object.assign(press.marker.style, press.markerStart);
-        if (press.bounds && press.boundsStart) {
-          press.bounds.style.left = `${press.boundsStart.left}px`;
-          press.bounds.style.top = `${press.boundsStart.top}px`;
-        }
-        for (const c of press.lights) {
-          c.el.style.left = `${c.left}px`;
-          c.el.style.top = `${c.top}px`;
-        }
+        if (carried) putBackCentre(press);
       },
     },
     { lift: false },

@@ -48,6 +48,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const world = resolveHueChannelWorld(channel, config.zones);
   const worldZ = resolveHueChannelWorldZ(channel, config.zones);
   const drag = useHeldEdit<{ x: number; y: number; z: number }>({
+    stored: channel,
     preview: (next) => {
       if (!next) return actions.onPreviewHueChannel(channelIndex, null);
       const moved = moveHueChannelToWorld(channel, zones, next.x, next.y);
@@ -62,6 +63,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const facingStored = resolveHueFacing(channel);
   // Each step saved rebuilt the room, and turning a light stuttered: held like the position.
   const turn = useHeldEdit<{ facing: number | undefined }>({
+    stored: channel,
     preview: (next) => actions.onPreviewHueChannel(channelIndex, next && { ...channel, facing: next.facing }),
     same: (held) => held.facing === facingStored,
     commit: (held) => actions.onUpdateHueChannel(channelIndex, held),

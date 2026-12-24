@@ -86,7 +86,15 @@ first is opening fails on the OS lock, which the registry would record against a
 `port_gate.rs` gives each port name one turn at a time: `connect_serial_port` holds it from the open to
 the announced answer, and a connect that waited for another gets that one's answer instead of opening
 again. A health check takes the same turn but shares nothing, in either direction: its answer is not a
-connect's. No lighting call is made while the turn is held.
+connect's. It opens the port itself, and the lighting's cached writer holds that port exclusively,
+through a mode and after Off. So the check first drops a writer no run uses
+(`release_idle_writer`), and the strip's page does not ask for one while a mode lights the strip: the
+row says the lights are using it. It used to fail there and blame the cable of a strip that was lit.
+No other lighting call is made while the turn is held. Lights switched on during a check are refused
+the port: a mode with Hue goes on without the strip, and when the check ends `hand_port_back` tells the
+lighting the strip is there, as a connect would, so it joins. The start does not wait for the check: it
+would hold the runtime lock for seconds, past what a quit allows the lights. With the strip alone the
+start fails and says so.
 
 **Which strips are driven is resolved once per apply: `resolve_strips` → `StripSet`
 (`lighting_mode/strip_set.rs`).** It matches the registry's connected outputs, in connect order, to
@@ -191,7 +199,13 @@ announced once, but the clear is retried on every poll while the connected port 
 connect that finished after one listing must not leave the entry "connected" for good. Every lost
 port's writer is dropped, connected or not — a strip WLED replaced is no longer connected, yet its
 cached writer may still hold the port exclusively — unless a connect of it landed after the
-listing. The watcher never unbinds WLED. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
+listing. The watcher never unbinds WLED. A connected port that is back after a single miss is no loss,
+but its cable may have been out and its controller restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
+one frame, so `ports_bounced` (`local_reconnect.rs`) sends it again, 0.5 s after the return and 2 s
+after that: the write reopens a dead session and changes nothing on a live one. It goes as a retune,
+not as the mode applied again, because an apply whose write is refused ends the mode, Hue with it, and
+a port that has just come back can refuse its first open. A cable out for less than one poll is not
+seen at all. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
 exclusive handle, so a very fast replug can find the port held once.
 
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also
@@ -204,7 +218,10 @@ never on `CONNECT_REPLUG_REQUIRED`, since re-opening a wedged driver is what wed
 is the user's Connect or the next appearance. A second appearance during the wait takes over from the
 first. Before every attempt the saved strips are read again and the attempt is dropped when the port
 is no strip's any more, when it is connected by now, or when the app is closing: a strip the user moved
-to another port or to WLED during the wait must not be taken back. Every attempt goes through
+to another port or to WLED during the wait must not be taken back. They are read once more when the
+open has answered, since it takes two seconds: a strip forgotten or moved in them is not recorded as
+connected, nor its refusal, and a user's Connect that waited behind such an attempt opens the port for
+itself instead of taking its answer. Every attempt goes through
 `connect_port`, the command's own path, so the allowlist, the one-attempt gate, the settle and the PING
 are the same, and a user's Connect that meets one shares it. Nothing here saves a port or lets another
 output go.
@@ -217,6 +234,17 @@ strip's page shows "connecting" and then the reason. The wish to bind and the bi
 lock: a forget takes the wish away first (`wled_restore_dropped`), so an answer that lands after it
 binds nothing. A refused serial port waits for this device's first answer, not for the half minute,
 before the launch falls back to Hue.
+
+**A port another program holds is not a missing port.** serialport answers `NoDevice` for both:
+Windows' "access denied", `EBUSY` and a failed `flock` read the same as a port that is gone.
+`connect_error_code` asks the listing again after such a refusal. A port still on it is
+`CONNECT_IO_ERROR`, which the strip's page shows as "Busy" with Try again and "Another app may be using
+the port"; only one that has left it is `PORT_NOT_FOUND`, which the page shows as "Unplugged" with
+nothing to press, since a strip that is out comes back by itself. A held port gives no such sign when
+the other program lets go of it, so the retry is the user's. A refused port whose cable is then pulled
+becomes `PORT_NOT_FOUND` when the watcher counts it lost (`refused_port_left`), and its plugging back in
+is a replug like any other; the lighting is told nothing, since no connected strip went. Both were
+`PORT_NOT_FOUND` once, and a strip refused at launch read "Unplugged" until its cable was pulled.
 
 **`CONNECT_REPLUG_REQUIRED`.** The macOS CH340 driver can wedge — after the app is killed
 mid-stream, or after rapid open/close — and then refuses every open's termios setup with EINVAL
@@ -387,4 +415,4 @@ address.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/hue/hue_config.rs` resolves its zones and Hue lights for the stream — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.
 - **Every connection controller follows one registry, so a pair in one mount is never invisible to the others.** `useDeviceConnection` is instantiated separately per caller, each with its own controller; before a shared source, a pair completed in `DevicesPage.tsx` left the Lights surface believing USB was still offline until a WebView reload. The controllers now take the connected port from the local-output store (`registryFollower.ts`), which Rust's announcements keep current, so nothing has to be broadcast between them. `connectionEvents.ts` is left carrying one thing: that the user connected a strip (the LED Setup nudge, and `usb` among the outputs). Rust's own reconnects emit nothing there. The store shares *state* only, not the *work* each mount does to get there.
 - **`useDeviceConnection` is mounted twice, each with its own controller instance:** `App.tsx` (Lights surface, StatusBar pill, `usbConnected` prop) and `DevicesPage.tsx` (the pair UI). Neither reconnects anything: Rust does (above). Both used to try the saved port at launch, and the loser's failed open was recorded against a strip that was fine. Two connects of one port that still meet — Rust's reconnect while the user presses Connect — share one attempt ("One attempt per port", above). Each mount still runs its own port scan, once: a controller is built only after the saved port is read, where it used to be built, torn down and built again when the read landed, scanning and reading the registry twice on every visit to Devices. Collapsing the two mounts to one controller remains untaken.
-- **What the firmware says of itself is in the registry, and a health check's newer answer goes over it.** The strip page's firmware row compares the saved profile with the PONG of the port's last connect (`SerialOutputStatus.firmware`), whoever made that connect, until a health check asks again (`useAdvertisedFirmware`, over the `firmwareProfileEvents` bus). It used to be broadcast by the controller that connected; a strip Rust connects at launch has no such controller.
+- **What the firmware says of itself is in the registry, and a health check's newer answer goes over it.** The strip page's firmware row compares the saved profile with the PONG of the port's last connect (`SerialOutputStatus.firmware`), whoever made that connect, until a health check of that port asks again (`useAdvertisedFirmware`, over the `firmwareProfileEvents` bus). Every strip's page is mounted at once, so a check's answer and its result (`healthChecks`) are kept by port. It used to be broadcast by the controller that connected; a strip Rust connects at launch has no such controller.
