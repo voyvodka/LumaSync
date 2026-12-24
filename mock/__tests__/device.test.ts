@@ -20,7 +20,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { describeCaptureFailure } from "../../src/shared/contracts/capture";
-import { DEVICE_COMMANDS } from "../../src/shared/contracts/device";
+import { DEVICE_COMMANDS, type HealthCheckResult, type SerialBaud } from "../../src/shared/contracts/device";
 import { HUE_RUNTIME_STATES, HUE_RUNTIME_STATUS } from "../../src/shared/contracts/hue";
 import type { FullTelemetrySnapshot } from "../../src/shared/contracts/telemetry";
 import {
@@ -33,6 +33,7 @@ import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
 import { __resetMockLightingRuntime, dropLocalOutput, localOutputConnected } from "../handlers/lighting";
+import { runtimeHealth } from "../runtimeHealth";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, mutate, setWorld } from "../state";
 
@@ -370,5 +371,49 @@ describe("get_runtime_telemetry reports the real Hue fault state", () => {
 
     expect(snapshot.hue?.state).toBe(HUE_RUNTIME_STATES.RUNNING);
     expect(snapshot.hue?.lastErrorCode).toBeNull();
+  });
+});
+
+describe("a health check that listens at a speed", () => {
+  beforeEach(() => {
+    setWorld(SCENARIOS["usb-only"].build());
+  });
+
+  const check = (baudRate?: SerialBaud) =>
+    dispatch<HealthCheckResult>(DEVICE_COMMANDS.RUN_HEALTH_CHECK, {
+      portName: getWorld().serial.connectedPort,
+      ...(baudRate === undefined ? {} : { baudRate }),
+    });
+
+  it("asks for a handshake without one, and listens in its place with one", async () => {
+    const asked = await check();
+    expect(asked.steps[asked.steps.length - 1]?.step).toBe("HANDSHAKE");
+    expect(asked.firmwareVersion).not.toBeNull();
+
+    const silent = await check(500000);
+    expect(silent.steps[silent.steps.length - 1]).toMatchObject({ step: "SPEED", pass: true, code: "SERIAL_SPEED_UNCONFIRMED" });
+    expect(silent).toMatchObject({ pass: true, firmwareVersion: null, roundTripMs: null, advertisedFirmwareProfile: null });
+
+    mutate((w) => {
+      w.serial.answersSpeed = true;
+    });
+    const heard = await check(500000);
+    expect(heard.steps[heard.steps.length - 1]?.code).toBe("SERIAL_SPEED_CONFIRMED");
+  });
+});
+
+describe("the runtime health", () => {
+  it("is polled as it is pushed", () => {
+    setWorld(SCENARIOS["usb-only"].build());
+    mutate((w) => {
+      w.telemetry.captureRecovery = "retrying";
+      w.telemetry.pictureBlack = true;
+      w.telemetry.lastCaptureErrorCode = "AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE";
+      w.telemetry.lastCaptureErrorAtSecs = 90;
+    });
+    const { health } = call(DEVICE_COMMANDS.GET_RUNTIME_TELEMETRY) as FullTelemetrySnapshot;
+    expect(health).toEqual(runtimeHealth());
+    // A failure 90 seconds old is over.
+    expect(health).toMatchObject({ captureFailureCode: null, captureRecovery: "retrying", pictureBlack: true, linkBaud: 115200 });
   });
 });

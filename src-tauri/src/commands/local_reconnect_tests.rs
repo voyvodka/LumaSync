@@ -1028,8 +1028,11 @@ fn a_mode_started_during_a_health_check_takes_the_strip_when_the_check_ends() {
         ));
 
     ports.hold.store(true, Ordering::SeqCst);
-    let check =
-        tauri::async_runtime::spawn(run_serial_health_check(rig.handle(), FIRST.to_string()));
+    let check = tauri::async_runtime::spawn(run_serial_health_check(
+        rig.handle(),
+        FIRST.to_string(),
+        None,
+    ));
     wait_until("the check has the port", || ports.opened().len() == 2);
     ask(
         &rig,
@@ -1063,7 +1066,11 @@ fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() 
     });
     let check = || {
         let before = shown(&rig).revision;
-        block_on(run_serial_health_check(rig.handle(), FIRST.to_string()));
+        block_on(run_serial_health_check(
+            rig.handle(),
+            FIRST.to_string(),
+            None,
+        ));
         settle();
         assert_eq!(shown(&rig).revision, before);
     };

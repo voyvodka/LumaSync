@@ -97,6 +97,8 @@ export interface MockWorld {
     connectedFirst?: "serial" | "wled";
     /** Which health step fails, or `null` for a clean pass. */
     healthFailsAt: string | null;
+    /** Whether the strip says its name when a check listens at a speed. Unset: it stays silent. */
+    answersSpeed?: boolean;
   };
   wled: {
     devices: MockWledDevice[];

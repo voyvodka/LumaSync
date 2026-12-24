@@ -694,6 +694,9 @@ fn version_window_warning(pong: &HandshakePongResponse) -> Option<String> {
 /// 4. `HANDSHAKE`       — LumaSync v1 PING → PONG round-trip succeeded.
 ///    Firmware that does not speak it (Adalight, older sketches) fails this step.
 ///
+/// `baud_rate` is accepted and not acted on yet: every step runs at the default speed. Listening at a
+/// speed takes HANDSHAKE's place (`speed_step`).
+///
 /// The command never throws; it always returns a `HealthCheckResult`.
 ///
 /// IMPORTANT: this command is `async fn` and routes every blocking step
@@ -705,8 +708,10 @@ fn version_window_warning(pong: &HandshakePongResponse) -> Option<String> {
 pub async fn run_serial_health_check<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
+    baud_rate: Option<u32>,
 ) -> HealthCheckResult {
     use tauri::Manager;
+    let _ = baud_rate;
     let port_access = app.state::<SerialPortAccess>();
     let io = port_access.io();
     let port = port_name.clone();
@@ -872,7 +877,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
                 step: "CONNECT_AND_VERIFY".to_string(),
                 pass: true,
                 code: "CONNECT_OK".to_string(),
-                message: "Port opened successfully at 115200 baud.".to_string(),
+                message: "Port opened successfully.".to_string(),
                 details: None,
             });
             handle
@@ -912,6 +917,30 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
         firmware_version: pong.as_ref().map(HandshakePongResponse::version_string),
         advertised_firmware_profile: pong.as_ref().map(|pong| pong.firmware_profile),
         firmware: pong.as_ref().map(SerialFirmwareInfo::from_pong),
+    }
+}
+
+/// The SPEED step: whether the board was heard at the speed it was opened at. Both answers pass, as
+/// many sketches never say a word; the frontend must not show the silent one as a strip that works.
+#[allow(dead_code)]
+fn speed_step(heard: bool) -> HealthStepResult {
+    let (code, message) = if heard {
+        (
+            "SERIAL_SPEED_CONFIRMED",
+            "The controller answered at this speed.",
+        )
+    } else {
+        (
+            "SERIAL_SPEED_UNCONFIRMED",
+            "Nothing was heard from the controller at this speed.",
+        )
+    };
+    HealthStepResult {
+        step: "SPEED".to_string(),
+        pass: true,
+        code: code.to_string(),
+        message: message.to_string(),
+        details: None,
     }
 }
 
@@ -1382,6 +1411,19 @@ mod tests {
         HealthStepResult, SerialFirmwareInfo, SerialPortIo, SettledPort,
         SUPPORTED_USB_DEVICE_ALLOWLIST,
     };
+
+    /// Many sketches never say a word, so silence is no failure. The codes are what tells the two apart.
+    #[test]
+    fn a_silent_board_passes_the_speed_step_under_a_code_of_its_own() {
+        let (heard, silent) = (super::speed_step(true), super::speed_step(false));
+        assert!(heard.pass && silent.pass);
+        assert_eq!(
+            (heard.step.as_str(), silent.step.as_str()),
+            ("SPEED", "SPEED")
+        );
+        assert_eq!(heard.code, "SERIAL_SPEED_CONFIRMED");
+        assert_eq!(silent.code, "SERIAL_SPEED_UNCONFIRMED");
+    }
 
     // ---------------------------------------------------------------------------
     // Serial port watcher

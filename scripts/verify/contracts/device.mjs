@@ -367,7 +367,8 @@ const rustHealthSteps = [
     [...stripComments(rustHealthSource).matchAll(/step:\s*"([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1])
   ),
 ].sort();
-const EXPECTED_HEALTH_STEP_COUNT = 5;
+// 5 → 6: SPEED, which listens at a picked speed in place of HANDSHAKE.
+const EXPECTED_HEALTH_STEP_COUNT = 6;
 check(
   rustHealthSteps.length === EXPECTED_HEALTH_STEP_COUNT,
   `harvested exactly ${EXPECTED_HEALTH_STEP_COUNT} health steps from device_connection.rs`,

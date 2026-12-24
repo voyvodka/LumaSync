@@ -484,6 +484,39 @@ describe("StripPage — health", () => {
     expect(note).toHaveTextContent("could not read the reply: device not configured");
   });
 
+  // `pass` is true: nothing failed. A strip that expects another speed is dark all the same.
+  it("a check that heard nothing at its speed is not shown as passed", async () => {
+    registry("connected");
+    const silent: HealthCheckView = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [
+        { step: "CONNECT_AND_VERIFY", pass: true, code: "CONNECT_OK", message: "", details: null },
+        { step: "SPEED", pass: true, code: "SERIAL_SPEED_UNCONFIRMED", message: "", details: null },
+      ],
+    } as unknown as HealthCheckView;
+    await renderPage({ device: device({ healthChecks: { [PORT]: silent } }) });
+
+    const value = screen.getByTestId("strip-health-value");
+    expect(value).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label");
+    expect(value).not.toHaveTextContent("device:strip.health.passed");
+    expect(screen.getByTestId("strip-health-unconfirmed")).toHaveTextContent(
+      "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint",
+    );
+  });
+
+  it("a check that heard the board at its speed passed", async () => {
+    registry("connected");
+    const heard = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_CONFIRMED", message: "", details: null }],
+    } as unknown as HealthCheckView;
+    await renderPage({ device: device({ healthChecks: { [PORT]: heard } }) });
+
+    expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.passed");
+  });
+
   /** The page beside the lights, with `kind` running on `targets`. */
   const lit = (dev: UseDeviceConnectionResult, kind: string, targets: string[]) => (
     <LightingControlProvider

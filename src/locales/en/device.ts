@@ -178,7 +178,15 @@ export default {
       },
       CONNECT_OK: {
         label: "Port opened",
-        hint: "The port opened at 115200 baud.",
+        hint: "The port opened.",
+      },
+      SERIAL_SPEED_CONFIRMED: {
+        label: "Speed confirmed",
+        hint: "The controller answered at this speed.",
+      },
+      SERIAL_SPEED_UNCONFIRMED: {
+        label: "Speed not confirmed",
+        hint: "The controller said nothing at this speed. Many Adalight sketches stay silent; if the strip stays dark, pick the speed set in the sketch.",
       },
       CONNECT_FAILED: {
         label: "Could not open the port",

@@ -46,6 +46,7 @@ import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
+import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
 import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
@@ -816,6 +817,18 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               />
             </Ctl>
 
+            <Ctl label="Speed check" keywords="baud speed health adalight silent" reach="live" query={q}>
+              <Toggle
+                on={world.serial.answersSpeed === true}
+                label="The strip answers at a picked speed"
+                onClick={() =>
+                  mutate((w) => {
+                    w.serial.answersSpeed = w.serial.answersSpeed !== true;
+                  })
+                }
+              />
+            </Ctl>
+
             <Ctl label="WLED devices" keywords="wled ddp warls protocol port network" reach="live" query={q}>
               {world.wled.devices.map((d) => (
                 <div key={d.host} style={{ border: `1px solid ${LINE}`, padding: 5, marginBottom: 4 }}>
@@ -1146,6 +1159,26 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     }
                   });
                   // The stall notice and the link note follow the push, not the poll.
+                  void emitRuntimeHealth();
+                }}
+              />
+              <Pick
+                value={world.telemetry.captureRecovery ?? "no recovery"}
+                options={["no recovery", ...Object.values(CAPTURE_RECOVERY)]}
+                onChange={(v) => {
+                  mutate((w) => {
+                    w.telemetry.captureRecovery = v === "no recovery" ? null : v;
+                  });
+                  void emitRuntimeHealth();
+                }}
+              />
+              <Toggle
+                on={world.telemetry.pictureBlack === true}
+                label="The picture is black"
+                onClick={() => {
+                  mutate((w) => {
+                    w.telemetry.pictureBlack = w.telemetry.pictureBlack !== true;
+                  });
                   void emitRuntimeHealth();
                 }}
               />

@@ -42,6 +42,37 @@ function healthResult(pass: boolean): HealthCheckResult {
 }
 
 describe("health check flow", () => {
+  it("hands a speed on when one was picked, and does not call a silent board passed", async () => {
+    const silent: HealthCheckResult = {
+      ...healthResult(true),
+      steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_UNCONFIRMED", message: "", details: null }],
+    };
+    const runSerialHealthCheck = vi.fn<Required<DeviceConnectionControllerDeps>["runSerialHealthCheck"]>().mockResolvedValue(silent);
+    const controller = createDeviceConnectionController(withRegistry({
+      listSerialPorts: vi.fn<DeviceConnectionControllerDeps["listSerialPorts"]>().mockResolvedValue(
+        listResponse([
+          {
+            name: "COM4",
+            kind: "usb",
+            isSupported: true,
+            supportReason: "Supported USB serial adapter",
+            usb: { vid: 0x1a86, pid: 0x7523, manufacturer: null, product: null, serialNumber: null },
+          },
+        ]),
+      ),
+      connectSerialPort: vi.fn<DeviceConnectionControllerDeps["connectSerialPort"]>(),
+      persistLastSuccessfulPort: vi.fn<DeviceConnectionControllerDeps["persistLastSuccessfulPort"]>(),
+      runSerialHealthCheck,
+    }));
+
+    await controller.initialize();
+    await controller.runHealthCheck(921600);
+
+    expect(runSerialHealthCheck).toHaveBeenCalledWith("COM4", 921600);
+    expect(controller.getState().healthChecks.COM4?.pass).toBe(true);
+    expect(controller.getState().statusCard).toMatchObject({ variant: "info", code: "HEALTH_CHECK_UNCONFIRMED" });
+  });
+
   it("returns deterministic 3-step pass result", async () => {
     const runSerialHealthCheck = vi.fn<Required<DeviceConnectionControllerDeps>["runSerialHealthCheck"]>().mockResolvedValue(healthResult(true));
     const controller = createDeviceConnectionController(withRegistry({

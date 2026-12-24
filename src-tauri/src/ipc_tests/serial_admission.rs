@@ -124,6 +124,7 @@ fn connect_app(ports: Arc<FakeSerialPorts>) -> App<MockRuntime> {
         tauri::generate_handler![
             crate::commands::device_connection::list_serial_ports,
             crate::commands::device_connection::connect_serial_port,
+            crate::commands::device_connection::run_serial_health_check,
             crate::commands::local_outputs::get_local_outputs
         ],
         SerialPortAccess::from_io(ports),
@@ -582,6 +583,7 @@ fn a_health_check_lets_go_of_the_writer_the_last_mode_left() {
         tauri::async_runtime::block_on(run_serial_health_check(
             app.handle().clone(),
             CALL_OUT.to_string(),
+            None,
         ))
     };
 
@@ -597,6 +599,34 @@ fn a_health_check_lets_go_of_the_writer_the_last_mode_left() {
         .steps
         .iter()
         .any(|step| step.step == "CONNECT_AND_VERIFY" && step.pass));
+}
+
+/// No window names a speed yet, and one that does gets the same check until a speed is acted on.
+#[test]
+fn a_health_check_answers_the_same_with_a_speed_and_without() {
+    let app = connect_app(mac_inventory());
+    let webview = main_webview(&app);
+    let steps = |args: Value| {
+        let checked = invoke(&webview, "run_serial_health_check", args)
+            .expect("the check must resolve, never reject");
+        checked["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| (step["step"].clone(), step["code"].clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let today = steps(json!({ "portName": CALL_OUT }));
+    assert_eq!(today.last().unwrap().0, json!("HANDSHAKE"));
+    assert_eq!(
+        steps(json!({ "portName": CALL_OUT, "baudRate": 500_000 })),
+        today
+    );
+    assert_eq!(
+        steps(json!({ "portName": CALL_OUT, "baudRate": null })),
+        today
+    );
 }
 
 /// Polls once, so the call has taken its place in the port's queue, and expects it to wait there.
@@ -636,6 +666,7 @@ fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
         let mut check = Box::pin(run_serial_health_check(
             handle.clone(),
             CALL_OUT.to_string(),
+            None,
         ));
         queued(&mut check).await;
 

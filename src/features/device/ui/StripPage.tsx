@@ -23,7 +23,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
-import { mapHealthSteps } from "../deviceStatusCard";
+import { isSpeedUnconfirmed, mapHealthSteps } from "../deviceStatusCard";
 import { shortPortName } from "../model/deviceRail";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
@@ -218,17 +218,26 @@ export function StripPage({
   const healthResult: HealthResult | null =
     health === null
       ? null
-      : health.pass
-        ? { passedAt: health.checkedAtUnixMs }
-        : {
-            problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
+      : isSpeedUnconfirmed(health)
+        ? {
+            unconfirmed: t("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label"),
             note: (
-              <RowNote tone="error" testId="strip-health-failed">
-                {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
-                {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
+              <RowNote tone="status" testId="strip-health-unconfirmed">
+                {t("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint")}
               </RowNote>
             ),
-          };
+          }
+        : health.pass
+          ? { passedAt: health.checkedAtUnixMs }
+          : {
+              problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
+              note: (
+                <RowNote tone="error" testId="strip-health-failed">
+                  {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
+                  {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
+                </RowNote>
+              ),
+            };
 
   const menuItems = [
     ...(connected

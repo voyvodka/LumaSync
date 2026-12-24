@@ -356,6 +356,13 @@ alternative is a guaranteed handshake failure on every Arduino-class board. The 
 that await (`connectionLifecycle.ts`, `healthCheck.ts`): a client-side timeout would race a settle
 window it cannot see and report a failure on a connect that is about to succeed.
 
+**A check at a picked speed can pass without having heard anything.** `run_serial_health_check` takes
+an optional `baudRate`; no window sends one and Rust does not act on it yet. A check at a speed
+replaces `HANDSHAKE` with `SPEED`, because an Adalight board never answers a PING and running both
+would always fail. Many sketches stay silent, so silence passes, as `SERIAL_SPEED_UNCONFIRMED`. That
+makes `HealthCheckResult.pass` true for a strip that may be dark, so the strip page and the status card
+ask `isSpeedUnconfirmed` before they read `pass`, and show a third result instead of "passed".
+
 **Off paints the strip black, and switches a WLED device off.** Only a user's Off does
 (`lighting-transaction.md`, "Off turns the lights off"). Before, Off stopped the worker and
 nothing else: `SerialSink::stop` writes nothing, so the strip kept the last frame it was sent

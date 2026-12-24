@@ -3,6 +3,7 @@ import type {
   DeviceStatus,
   DrivenOutputRef,
   HealthCheckView,
+  SerialBaud,
   SerialPortsChangedEvent,
 } from "@/shared/contracts/device";
 import type {
@@ -52,7 +53,7 @@ export interface DeviceConnectionControllerDeps {
    * while Rust could drive several.
    */
   releaseOtherOutputs?: (kept: DrivenOutputRef) => Promise<void>;
-  runSerialHealthCheck?: (portName: string) => Promise<HealthCheckResult>;
+  runSerialHealthCheck?: (portName: string, baudRate?: SerialBaud) => Promise<HealthCheckResult>;
   persistLastSuccessfulPort: (portName: string) => Promise<void>;
   initialLastSuccessfulPort?: string;
   now?: () => number;
@@ -78,7 +79,8 @@ export interface DeviceConnectionController {
   selectPort: (portName: string | null) => void;
   /** `true` only when this call left the port connected. */
   connectSelectedPort: () => Promise<boolean>;
-  runHealthCheck: () => Promise<void>;
+  /** At `baudRate` when one is given, else at the default speed. */
+  runHealthCheck: (baudRate?: SerialBaud) => Promise<void>;
   /**
    * Stop following the registry and the port watcher. Called by the React hook cleanup so a
    * dismounted controller no longer applies what Rust announces. Tests may call it for tear-down.

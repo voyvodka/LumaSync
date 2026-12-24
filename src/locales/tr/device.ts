@@ -180,7 +180,15 @@ const device: Catalogue<typeof enDevice> = {
       },
       CONNECT_OK: {
         label: "Port açıldı",
-        hint: "Port 115200 baud hızında açıldı.",
+        hint: "Port açıldı.",
+      },
+      SERIAL_SPEED_CONFIRMED: {
+        label: "Hız doğrulandı",
+        hint: "Denetleyici bu hızda yanıt verdi.",
+      },
+      SERIAL_SPEED_UNCONFIRMED: {
+        label: "Hız doğrulanamadı",
+        hint: "Denetleyiciden bu hızda ses çıkmadı. Birçok Adalight yazılımı sessiz kalır; şerit yanmıyorsa yazılımda ayarlı olan hızı seç.",
       },
       CONNECT_FAILED: {
         label: "Port açılamadı",

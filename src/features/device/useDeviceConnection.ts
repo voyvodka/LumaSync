@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LedChipType } from "@/shared/contracts/device";
+import type { LedChipType, SerialBaud } from "@/shared/contracts/device";
 import { shellStore } from "../persistence/shellStore";
 import { listenSerialPortsChanged } from "./deviceEventsApi";
 import { persistSerialPort } from "./outputChannelPersistence";
@@ -21,7 +21,7 @@ export interface UseDeviceConnectionResult extends DeviceConnectionControllerSta
   isConnected: boolean;
   selectPort: (portName: string | null) => void;
   connectSelectedPort: () => Promise<boolean>;
-  runHealthCheck: () => Promise<void>;
+  runHealthCheck: (baudRate?: SerialBaud) => Promise<void>;
 }
 
 export function useDeviceConnection(): UseDeviceConnectionResult {
@@ -122,8 +122,8 @@ export function useDeviceConnection(): UseDeviceConnectionResult {
     async () => (await controllerRef.current?.connectSelectedPort()) ?? false,
     [],
   );
-  const runHealthCheck = useCallback(async () => {
-    await controllerRef.current?.runHealthCheck();
+  const runHealthCheck = useCallback(async (baudRate?: SerialBaud) => {
+    await controllerRef.current?.runHealthCheck(baudRate);
   }, []);
 
   return {

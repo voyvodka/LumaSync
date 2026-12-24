@@ -30,6 +30,7 @@ import type {
   HealthCheckResult,
   LedChipType,
   LocalOutputsSnapshot,
+  SerialBaud,
   SerialConnectionStatus,
   SerialDisconnectResult,
   SerialPortListResponse,
@@ -133,7 +134,9 @@ export interface CommandMap {
   // --- device: serial -----------------------------------------------------
   list_serial_ports: NoArgs<SerialPortListResponse>;
   connect_serial_port: Command<{ portName: string; chipType: LedChipType | null }, SerialConnectionStatus>;
-  run_serial_health_check: Command<{ portName: string }, HealthCheckResult>;
+  /** Without `baudRate`, the four steps at the default speed. Rust does not act on one yet, and no
+   *  window sends it. */
+  run_serial_health_check: Command<{ portName: string; baudRate?: SerialBaud }, HealthCheckResult>;
   get_local_outputs: NoArgs<LocalOutputsSnapshot>;
   disconnect_serial_port: Command<{ portName: string }, SerialDisconnectResult>;
 

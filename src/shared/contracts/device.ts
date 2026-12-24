@@ -158,6 +158,10 @@ export const DEVICE_HEALTH_STEPS = {
   PORT_SUPPORTED: "PORT_SUPPORTED",
   CONNECT_AND_VERIFY: "CONNECT_AND_VERIFY",
   HANDSHAKE: "HANDSHAKE",
+  /** Listens for the board at a speed the user picked, in place of `HANDSHAKE`: an Adalight board
+   * never answers a PING, so running both would always fail the check. Its code is one of
+   * {@link SERIAL_SPEED_STATUS}, and both pass. */
+  SPEED: "SPEED",
   /** Not a stage: the sole step reported when the blocking worker panics. */
   HEALTH_CHECK_WORKER: "HEALTH_CHECK_WORKER",
 } as const;
@@ -426,6 +430,17 @@ export const SERIAL_HEALTH_CODES = {
 
 export type SerialHealthCode = (typeof SERIAL_HEALTH_CODES)[keyof typeof SERIAL_HEALTH_CODES];
 
+/** What the `SPEED` step heard. */
+export const SERIAL_SPEED_STATUS = {
+  /** The board said its name at this speed. */
+  CONFIRMED: "SERIAL_SPEED_CONFIRMED",
+  /** Nothing was heard. Not a fault, since many sketches stay silent, so the step passes — but the
+   * strip may be dark at this speed, so nobody may read the check as "passed". */
+  UNCONFIRMED: "SERIAL_SPEED_UNCONFIRMED",
+} as const;
+
+export type SerialSpeedStatusCode = (typeof SERIAL_SPEED_STATUS)[keyof typeof SERIAL_SPEED_STATUS];
+
 /** Exactly what `run_serial_health_check` puts on `HealthStepResult.code`.
  * `DeviceHealthStep` is in it because a passing step reports its own name as
  * its code — `PORT_VISIBLE` passes with code `PORT_VISIBLE`. */
@@ -433,6 +448,7 @@ export type SerialHealthStepWireCode =
   | SerialHealthCode
   | SerialConnectStatusCode
   | SerialPortListStatusCode
+  | SerialSpeedStatusCode
   | DeviceErrorCode
   | DeviceHealthStep;
 
@@ -568,7 +584,8 @@ export interface HealthStepResult {
 }
 
 /**
- * `run_serial_health_check`. The three handshake fields are `null` unless the
+ * `run_serial_health_check`. `pass` says no step failed; a check that listened at a speed can pass with
+ * `SERIAL_SPEED_UNCONFIRMED`, which is not a strip that works. The three handshake fields are `null` unless the
  * HANDSHAKE step completed with `SERIAL_HEALTH_OK` — not run yet,
  * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_IO_ERROR`,
  * `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy
