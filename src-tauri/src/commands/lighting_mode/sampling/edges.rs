@@ -1,7 +1,7 @@
 //! The strips' share of a frame: the light along each edge of the picture, summed once, so that any
 //! LED's part of it is one subtraction whatever its length and however many LEDs there are.
 
-use super::text::{median_of, Region, TextGuard, Under};
+use super::text::{one_in, Region, TextGuard, BEHIND, CELLS};
 use super::ContentBounds;
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::ambilight_scene::luminance;
@@ -18,9 +18,6 @@ const DEPTH: f32 = 0.06;
 /// edge is out of sight of all of them.
 const LEAST_LENGTH: f32 = 0.05;
 
-/// Reads along the longer edge of a frame: every second pixel of 640.
-const READS: usize = 320;
-
 #[derive(Default)]
 struct Edge {
     /// The pixel the first read stands for, along the edge.
@@ -30,8 +27,9 @@ struct Edge {
     light: Vec<[f64; 3]>,
     /// The same of what is under letters, its weight and that of the ink in it. Empty without letters.
     text: Vec<[f64; 5]>,
-    /// The luminance each read has beside letters, while there are any.
-    beside: Vec<f32>,
+    /// The luminance behind the letters of each read, while there are any: what it has beside them, or
+    /// where it is all letters what it has at its darkest.
+    behind: Vec<f32>,
     /// What every read weighs.
     weight: f32,
     step: f32,
@@ -73,8 +71,8 @@ impl Edge {
         region.light(|| {
             scratch.clear();
             let reads = from as usize..(to.ceil() as usize).min(reads);
-            scratch.extend(self.beside[reads].iter().filter(|v| v.is_finite()));
-            median_of(scratch)
+            scratch.extend_from_slice(&self.behind[reads]);
+            one_in(BEHIND, scratch)
         })
     }
 
@@ -84,7 +82,7 @@ impl Edge {
         self.light.clear();
         self.light.push([0.0; 3]);
         self.text.clear();
-        self.beside.clear();
+        self.behind.clear();
     }
 
     fn push(&mut self, light: [f32; 3]) {
@@ -93,7 +91,7 @@ impl Edge {
             .push(std::array::from_fn(|c| last[c] + f64::from(light[c])));
     }
 
-    fn push_text(&mut self, light: [f32; 3], text: [f32; 5]) {
+    fn push_text(&mut self, light: [f32; 3], text: [f32; 5], darkest: impl FnOnce() -> f32) {
         let last = self.text.last().copied().unwrap_or_default();
         if self.text.is_empty() {
             self.text.push(last);
@@ -101,10 +99,10 @@ impl Edge {
         self.text
             .push(std::array::from_fn(|c| last[c] + f64::from(text[c])));
         let weight = self.weight - text[3];
-        self.beside.push(if weight > 1e-6 {
+        self.behind.push(if weight > 1e-3 * self.weight {
             luminance(std::array::from_fn(|c| light[c] - text[c])) / weight
         } else {
-            f32::NAN
+            darkest()
         });
     }
 }
@@ -151,7 +149,7 @@ impl Edges {
         self.size = (w, h);
         self.content = content.clone();
         let (rows, cols) = content;
-        let step = (w.max(h) / READS).max(1);
+        let step = (w.max(h) / CELLS).max(1);
         let light_of = light_of_bytes();
         let whole = rows.end <= h && cols.end <= w && frame.pixels_rgb.len() >= w * h;
 
@@ -187,24 +185,33 @@ impl Edges {
                         sum[c] += weight * light_of[px[c] as usize];
                     }
                 }
-                for (read, sum) in self.text_lines.iter_mut().enumerate() {
-                    let col = cols.start + read * step;
-                    let under = text.at(row, col);
-                    if under != Under::Picture {
-                        let px = frame.pixels_rgb[row * w + col];
-                        for c in 0..3 {
-                            sum[c] += weight * light_of[px[c] as usize];
-                        }
-                        sum[3] += weight;
-                        sum[4] += weight * f32::from(u8::from(under == Under::Ink));
+                if !letters {
+                    continue;
+                }
+                for (col, ink) in text.letters_in(row) {
+                    let sum = &mut self.text_lines[(col - cols.start) / step];
+                    let px = frame.pixels_rgb[row * w + col];
+                    for c in 0..3 {
+                        sum[c] += weight * light_of[px[c] as usize];
                     }
+                    sum[3] += weight;
+                    sum[4] += weight * f32::from(u8::from(ink));
                 }
             }
             for &light in &self.lines {
                 edge.push(light);
             }
-            for (&light, &text) in self.lines.iter().zip(&self.text_lines) {
-                edge.push_text(light, text);
+            for (read, (&light, &text)) in self.lines.iter().zip(&self.text_lines).enumerate() {
+                edge.push_text(light, text, || {
+                    let col = cols.start + read * step;
+                    self.scratch.clear();
+                    self.scratch
+                        .extend(depths(rows.len(), step).map(|(depth, _)| {
+                            let px = frame.pixels_rgb[(rows.end - 1 - depth) * w + col];
+                            luminance(px.map(|code| light_of[code as usize]))
+                        }));
+                    one_in(BEHIND, &mut self.scratch)
+                });
             }
         }
 

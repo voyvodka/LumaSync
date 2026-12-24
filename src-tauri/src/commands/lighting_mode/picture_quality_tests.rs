@@ -191,18 +191,19 @@ const LETTERS: [[u8; 7]; 8] = [
     [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
 ];
 
-/// How much of the pixel a line of 40 letters covers: rows from `top`, letters 13 rows high, soft at
-/// the edges as a player draws them.
-fn letters_cover(x: usize, y: usize, top: usize) -> f32 {
-    const CELL: f32 = 13.0 / 7.0;
-    let left = W as f32 / 2.0 - 20.0 * 6.0 * CELL;
+/// How much of the pixel a line of letters `rows` high covers from row `top` down, 40 of them where
+/// they are 13 high, soft at the edges as a player draws them.
+fn letters_cover(x: usize, y: usize, top: usize, rows: usize) -> f32 {
+    let cell = rows as f32 / 7.0;
+    let letters = 40 * 13 / rows;
+    let left = (W as f32 - letters as f32 * 6.0 * cell) / 2.0;
     let inside = |sx: f32, sy: f32| {
-        let (col, row) = ((sx - left) / CELL, (sy - top as f32) / CELL);
+        let (col, row) = ((sx - left) / cell, (sy - top as f32) / cell);
         if col < 0.0 || row < 0.0 || row >= 7.0 {
             return false;
         }
         let (letter, col) = (col as usize / 6, col as usize % 6);
-        letter < 40
+        letter < letters
             && letter % 7 != 6
             && col < 5
             && LETTERS[(letter * 5) % 8][row as usize] >> (4 - col) & 1 == 1
@@ -220,19 +221,31 @@ fn letters_cover(x: usize, y: usize, top: usize) -> f32 {
 
 /// `under` with lines of white letters over it, mixed in light as a player does.
 fn subtitled(under: impl Fn(usize, usize) -> [u8; 3], tops: &[usize]) -> CapturedFrame {
+    written(under, tops, 13, [235; 3], 1.0)
+}
+
+/// `under` with lines of letters `rows` high in the colour `ink`, this much of the way faded in.
+fn written(
+    under: impl Fn(usize, usize) -> [u8; 3],
+    tops: &[usize],
+    rows: usize,
+    ink: [u8; 3],
+    faded_in: f32,
+) -> CapturedFrame {
+    let ink = light_of(ink.map(f32::from));
     picture(|x, y| {
         let cover = tops
             .iter()
-            .filter(|&&top| (top..top + 13).contains(&y))
-            .map(|&top| letters_cover(x, y, top))
-            .sum::<f32>();
+            .filter(|&&top| (top..top + rows).contains(&y))
+            .map(|&top| letters_cover(x, y, top, rows))
+            .sum::<f32>()
+            * faded_in;
         if cover == 0.0 {
             return under(x, y);
         }
-        let ink = (235.0f32 / 255.0).powf(2.2);
-        under(x, y).map(|c| {
-            let below = (f32::from(c) / 255.0).powf(2.2);
-            ((below + cover * (ink - below)).powf(1.0 / 2.2) * 255.0).round() as u8
+        let below = light_of(under(x, y).map(f32::from));
+        std::array::from_fn(|c| {
+            ((below[c] + cover * (ink[c] - below[c])).powf(1.0 / 2.2) * 255.0).round() as u8
         })
     })
 }
@@ -1053,9 +1066,11 @@ fn a_region_part_white_is_as_bright_as_its_white() {
             ..Setup::default()
         })
         .shows(&picture(|x, y| [if white(x, y) { 255 } else { 0 }; 3]));
-        // Not the bottom, where a few white pixels are letters.
+        // At the bottom white dots are letters until they cover more than letters do: bold ones that
+        // fill the strip's depth are white on half of it.
+        let bottom = &shown.light[if share < 0.75 { 82..82 } else { 82..132 }];
         let sides = shown.light[..82].iter().chain(&shown.light[132..]);
-        worst = worst.max((mean_colour(sides.copied())[1] - share).abs());
+        worst = worst.max((mean_colour(sides.chain(bottom).copied())[1] - share).abs());
     }
     at_most("share of white, light off by", worst, 0.0025);
 }
@@ -1261,4 +1276,179 @@ fn a_white_area_low_in_the_picture_is_light() {
     let (thin, strip) = lamp(&panel(18));
     at_least("white panel, the lowest 5 %, lamp", thin, 61.5);
     at_least("white panel, the lowest 5 %, strip", strip, 96.5);
+}
+
+/// L* of every LED under the picture, and of a lamp there, no scene stage and no smoothing.
+fn under_the_picture(frame: &CapturedFrame) -> (Vec<f32>, f32) {
+    let mut rig = Rig::new(Setup {
+        scene: false,
+        smoothing: false,
+        lamp: Some((0.0, -1.0)),
+        ..Setup::default()
+    });
+    let shown = rig.shows(frame);
+    let strip = shown.light[82..132].iter().map(|&rgb| lightness(rgb));
+    (strip.collect(), lightness(shown.lamp))
+}
+
+/// The same LEDs, from the same picture stood on its head: at the top there are no letters.
+fn with_no_letters(frame: &CapturedFrame) -> Vec<f32> {
+    let pixels = (0..H)
+        .rev()
+        .flat_map(|y| frame.pixels_rgb[y * W..(y + 1) * W].iter().copied())
+        .collect();
+    let mut rig = Rig::new(Setup {
+        scene: false,
+        smoothing: false,
+        ..Setup::default()
+    });
+    let shown = rig.shows(&CapturedFrame::new(W as u32, H as u32, pixels));
+    let strip = shown.light[..50].iter().rev();
+    strip.map(|&rgb| lightness(rgb)).collect()
+}
+
+fn most_apart(a: &[f32], b: &[f32]) -> f32 {
+    let apart = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+    apart.fold(0.0, f32::max)
+}
+
+/// Snow, gravel, concrete: grain is neutral and as fine as letters, and it is the picture.
+#[test]
+fn grain_along_the_bottom_is_no_text() {
+    let mut random = Random(5);
+    for (grey, sigma, limit) in [
+        (172.0, 8.0, 0.4),
+        (200.0, 12.0, 0.35),
+        (150.0, 12.0, 0.35),
+        (120.0, 15.0, 2.5),
+        // So coarse that much of it stands out as letters do.
+        (90.0, 20.0, 9.5),
+    ] {
+        let mut worst: f32 = 0.0;
+        for _ in 0..4 {
+            let pixels = (0..W * H)
+                .map(|_| [(grey + random.normal(sigma)).round().clamp(0.0, 255.0) as u8; 3])
+                .collect();
+            let frame = CapturedFrame::new(W as u32, H as u32, pixels);
+            let (strip, lamp) = under_the_picture(&frame);
+            let truth = with_no_letters(&frame);
+            worst = worst
+                .max(most_apart(&strip, &truth))
+                .max((lamp - mean(&truth)).abs());
+        }
+        at_most(
+            &format!("grey {grey} with a grain of {sigma}, light off by, L*"),
+            worst,
+            limit,
+        );
+    }
+}
+
+/// A line that fills all the depth the strip reads leaves nothing beside it to go by.
+#[test]
+fn large_subtitles_over_a_bright_scene_put_no_led_out() {
+    // On light grey white letters are light themselves.
+    for (under, limit) in [
+        ([120; 3], 0.1),
+        ([170; 3], 12.5),
+        ([200, 150, 90], 0.01),
+        ([200, 20, 20], 0.01),
+        ([40; 3], 0.35),
+    ] {
+        let (clean, clean_lamp) = under_the_picture(&picture(|_, _| under));
+        let (mut lift, mut drop): (f32, f32) = (0.0, 0.0);
+        for (top, rows) in [(338, 21), (334, 26), (330, 30)] {
+            let (strip, lamp) =
+                under_the_picture(&written(|_, _| under, &[top], rows, [235; 3], 1.0));
+            for (is, was) in strip.iter().zip(&clean).chain([(&lamp, &clean_lamp)]) {
+                lift = lift.max(is - was);
+                drop = drop.max(was - is);
+            }
+        }
+        at_most(
+            &format!("letters to the edge over {under:?}, lift"),
+            lift,
+            limit,
+        );
+        at_most(
+            &format!("letters to the edge over {under:?}, drop"),
+            drop,
+            0.01,
+        );
+    }
+}
+
+/// White paper with black letters, a news ticker along the bottom: the white is an area, and it stays
+/// one while the letters run through it.
+#[test]
+fn a_white_band_with_dark_letters_is_light() {
+    let mut worst: f32 = 0.0;
+    for (top, band) in [(341, 28), (344, 22), (345, 18)] {
+        for shift in (0..40).step_by(5) {
+            let letters = |x: usize, y: usize| letters_cover((x + shift) % W, y, top, 13);
+            let ticker = picture(|x, y| {
+                if y < H - band {
+                    return [30; 3];
+                }
+                let paper = 1.0 - letters(x, y);
+                [(235.0 * paper.powf(1.0 / 2.2)).round() as u8; 3]
+            });
+            let (strip, _) = under_the_picture(&ticker);
+            worst = worst.max(most_apart(&strip, &with_no_letters(&ticker)));
+        }
+    }
+    at_most(
+        "white ticker with black letters, light off by, L*",
+        worst,
+        12.5,
+    );
+}
+
+/// Letters are no light while they fade in and out either, nor grey ones: no level at which they begin
+/// to count.
+#[test]
+fn a_subtitle_that_fades_lights_nothing_on_the_way() {
+    for under in [[12; 3], [40; 3], [60, 30, 15]] {
+        let (clean, clean_lamp) = under_the_picture(&picture(|_, _| under));
+        for tops in [&[322][..], &[310, 332][..], &[342][..]] {
+            for ink in [[235; 3], [150; 3], [235, 225, 60]] {
+                let (mut strip_lift, mut lamp_lift): (f32, f32) = (0.0, 0.0);
+                for step in 0..=20 {
+                    let faded_in = (step as f32 / 20.0).powf(2.2);
+                    let frame = written(|_, _| under, tops, 13, ink, faded_in);
+                    let (strip, lamp) = under_the_picture(&frame);
+                    strip_lift = strip_lift.max(most_apart(&strip, &clean));
+                    lamp_lift = lamp_lift.max(lamp - clean_lamp);
+                }
+                let what = format!("{} line(s) of {ink:?} fading over {under:?}", tops.len());
+                at_most(&format!("{what}, lamp, lift in L*"), lamp_lift, 2.5);
+                at_most(&format!("{what} at {}, strip", tops[0]), strip_lift, 3.3);
+            }
+        }
+    }
+}
+
+/// A white lamp or a moon low in the picture, a tenth of what the lamp in the room looks at, that comes
+/// up from nothing: it is thicker than any letter, and never gives less light for being brighter.
+#[test]
+fn a_small_white_light_low_in_the_picture_is_light() {
+    let (mut last, mut fell) = (0.0f32, 0.0f32);
+    for code in (12..=252).step_by(8) {
+        let frame = picture(|x, y| {
+            if (316..348).contains(&y) && (304..336).contains(&x) {
+                [code; 3]
+            } else {
+                [12; 3]
+            }
+        });
+        let (_, lamp) = under_the_picture(&frame);
+        fell = fell.max(last - lamp);
+        last = lamp;
+    }
+    at_most(
+        "small white light coming up, L* lost on the way",
+        fell,
+        0.01,
+    );
+    at_least("small white light, a tenth of the lamp's part", last, 36.0);
 }

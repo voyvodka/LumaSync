@@ -85,13 +85,29 @@ Ordinary pictures gain a little by it, white on black a lot: a tenth in white we
   byte for byte, and a strip without a layout the box that is the whole picture.
 
 **Text is not light.** `sampling/text.rs`. With a mean of light a line of subtitles over a dark scene
-would lift the lamp below it by 31 L\*; with a mean of codes it was 11. Letters are looked for in the
-lowest quarter of the frame, away from the sides, and every pixel within two of one belongs to them,
-because most of a thin letter is a half covered pixel. They count for nothing, until so much of a region
-is white and so much of that is solid that it is an area and no writing — a page, a panel — and then in
-full, with a fade between. What thin strokes leave behind is held to twice what most of the region
-shows. Letters are white, or the yellow of subtitles. The known price: a small white light low in the
-picture, under a third of a lamp's part, loses some of its light.
+would lift the lamp below it by 31 L\*; with a mean of codes it was 11. So letters are looked for in the
+lowest quarter of the frame, away from the sides, and what lies under them counts for nothing.
+
+- *A letter is thin and brighter than what is behind it.* What is behind it is the picture with everything
+  bright taken off that is not at least 12 pixels wide both ways, on a frame of 640 (`take_off_thin`: the
+  least of every square, then the most of the squares a pixel is in). Ink is what has twice the light of
+  that, and is grey, white or the yellow of subtitles. There is no level it must have: with a fixed one,
+  code 170, a line that faded in lit the lamp by 21 L\* until it got there and then went dark, and grey
+  subtitles were never found. What is still seen of a fade is 1.5 L\* for one line and 2.4 for two.
+- *Every pixel within two of ink belongs to the letter*, because most of a thin one is a half covered pixel.
+- *What is thick is picture, however white*: a lamp, a moon, a panel. So is a line longer than 48 pixels,
+  the margin of a white band with a news line on it. A white light that fills a tenth of what a lamp in the
+  room looks at gives its 37 L\*, and gives them the brighter the more.
+- *A region with hardly anything beside its letters has the light behind them*: its own colour, no brighter
+  than what the darkest quarter of it shows and a quarter more. Large subtitles that fill the strip's whole
+  depth leave nothing else, and taking what was left for the picture put the LEDs out over a bright scene.
+- *White that covers much and is solid is an area*, thin or not, and counts in full, with a fade between.
+
+The known price, all of it low in the picture: small grey and white things under 12 pixels count for
+nothing, a glint on water or a thin white line of a drawing. A white band drawn so tightly round black
+letters that not two rows of it are free cannot be told from white letters and loses its light. Grain in
+a grey ground costs 0.4 L\* while it is a twelfth of the grey or finer (its standard deviation), 2 at an
+eighth and 9 at more than a fifth.
 
 **Strip geometry is one answer, pinned on both sides.** Where each LED sits in strip order
 (`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos` /
@@ -418,4 +434,6 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5°, now 0.000, 0.0° | 0.002, 0.5° |
 | Two subtitle lines in the bar: rows the crop moves | 32, now 0 | 0 |
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\*, now 0, 0 | +1, +5 |
+| One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.5 | |
+| Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.1 | |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

@@ -8,24 +8,67 @@ use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::ambilight_scene::luminance;
 use crate::commands::lighting_mode::smoothing::smoothstep;
 
-/// Cells across the longer edge of a frame: every second pixel of 640.
-const CELLS: usize = 320;
+/// Cells along the longer edge of a frame, and reads along a strip's: every second pixel of 640.
+pub(super) const CELLS: usize = 320;
 
 /// Pixels round one of a letter that count as part of it. Most of a thin letter is half covered.
 const SOFT_EDGE: usize = 2;
 
-/// Letters are white, or the yellow of subtitles: bright in red and green alike, and blue either as
-/// bright or hardly there. Sand, skin and wood lie between the two.
-const INK_LEVEL: u8 = 170;
+/// Letters are grey up to white, or the yellow of subtitles: red and green alike, and blue either as
+/// much or hardly there. Sand, skin and wood lie between the two.
 const INK_APART: u8 = 24;
-const YELLOW_BLUE: u8 = 110;
 
 #[inline(always)]
 fn is_ink([r, g, b]: [u8; 3]) -> bool {
-    r > INK_LEVEL
-        && g > INK_LEVEL
-        && r.abs_diff(g) < INK_APART
-        && (b < YELLOW_BLUE || b > INK_LEVEL && r.abs_diff(b).max(g.abs_diff(b)) < INK_APART)
+    r.abs_diff(g) < INK_APART
+        && (r.abs_diff(b).max(g.abs_diff(b)) < INK_APART
+            || u16::from(b) * 9 < u16::from(g) * 4 + 120)
+}
+
+/// The code of the grey a pixel is about as bright as.
+#[inline(always)]
+fn level([r, g, b]: [u8; 3]) -> u8 {
+    g.max(r / 2).max(b / 4)
+}
+
+/// No stroke of a letter is this many cells wide both ways. What is, a lamp, a moon or a page, is the
+/// picture, however white.
+const THICK: usize = 6;
+/// Nor is one this many cells long, however thin: that is the margin of a white band with a line on it.
+const LONG: usize = 24;
+const RIM: usize = THICK - 1;
+
+/// Whether something thin stands out from what is behind it: by twice its light and a little. There is
+/// no level of its own to it, or a line that fades in would light the lamps until it got there.
+#[inline(always)]
+fn stands_out(level: u8, behind: u8) -> bool {
+    u16::from(level) * 8 > u16::from(behind) * 11 + 64
+}
+
+/// Every cell picked against the one `ahead` of it, which with `spare` is one vector step for many.
+fn with_next(cells: &mut Vec<u8>, spare: &mut Vec<u8>, ahead: usize, pick: impl Fn(u8, u8) -> u8) {
+    let (pairs, rest) = cells.split_at(cells.len().saturating_sub(ahead));
+    spare.clear();
+    spare.extend(
+        pairs
+            .iter()
+            .zip(&cells[cells.len() - pairs.len()..])
+            .map(|(&a, &b)| pick(a, b)),
+    );
+    spare.extend_from_slice(rest);
+    std::mem::swap(cells, spare);
+}
+
+/// Takes off whatever is bright and does not fill a stretch of `1 + by` cells, `apart` from each other:
+/// the least of every stretch, then the most of all those a cell is in. What was at a cell is as far
+/// back as the stretch is long.
+fn take_off_thin(cells: &mut Vec<u8>, spare: &mut Vec<u8>, by: &[usize], apart: &[usize]) {
+    let steps = || {
+        by.iter()
+            .flat_map(|by| apart.iter().map(move |apart| by * apart))
+    };
+    steps().for_each(|ahead| with_next(cells, spare, ahead, u8::min));
+    steps().for_each(|ahead| with_next(cells, spare, ahead, u8::max));
 }
 
 /// Below this share of ink a region's white is letters, above the second an area, and it fades in
@@ -35,13 +78,15 @@ const AREA: f32 = 0.40;
 
 /// Letters are more edge than ink, however close they stand, and an area is ink but for its rim: this
 /// share of what is under both, to be one and the other. A line that fills a strip's whole depth has as
-/// much ink as an area.
-const STROKES: f32 = 0.55;
-const SOLID: f32 = 0.80;
+/// much ink as an area, and in bold letters nearly six tenths of it is.
+const STROKES: f32 = 0.62;
+const SOLID: f32 = 0.75;
 
-/// What is left of letters after that, the strokes too thin to be white, holds the region to this many
-/// times the light most of it has.
-const OVER_MEDIAN: f32 = 2.0;
+/// A region's light is that of the picture beside its letters, where that is this much of the region.
+/// With less of it, no part at all in the end, it is the light of the whole, held to this many times
+/// what is behind the letters.
+const ENOUGH: f32 = 0.05;
+const OVER_BEHIND: f32 = 1.25;
 /// Light as good as none.
 const NO_LIGHT: f32 = 0.0015;
 
@@ -53,6 +98,16 @@ pub(super) struct TextGuard {
     cols: std::ops::Range<usize>,
     /// `u64`s a row of cells takes.
     words: usize,
+    /// How bright each cell is, and the `RIM` cells round them all: whatever thick thing reaches in from
+    /// there is thick. Black outside the frame.
+    levels: Vec<u8>,
+    /// Cells from one line of `levels` to the next.
+    padded: usize,
+    /// `levels` with everything thinner than `THICK` taken off.
+    behind: Vec<u8>,
+    /// The cells of each line and one of black, with everything shorter than `LONG` taken off.
+    long: Vec<u8>,
+    spare: Vec<u8>,
     ink: Vec<u64>,
     near: Vec<u64>,
     found: bool,
@@ -82,36 +137,120 @@ impl TextGuard {
         let (w, h) = (frame.width as usize, frame.height as usize);
         self.found = false;
         self.step = (w.max(h) / CELLS).max(1);
-        let side = cols.len() * 3 / 40;
+        let side = cols.len() * 3 / 40 / self.step * self.step;
         self.rows = from_row.max(rows.start).min(rows.end)..rows.end;
         self.cols = cols.start + side..cols.end - side;
-        self.words = self.cols.len().div_ceil(self.step).div_ceil(64);
+        self.words = self.cells().div_ceil(64);
         self.ink.clear();
         self.ink
             .resize(self.words * self.rows.len().div_ceil(self.step), 0);
         if self.words == 0 {
             return;
         }
-        let mut any = 0;
-        let cells = self.rows.clone().step_by(self.step);
-        for (row, line) in cells.zip(self.ink.chunks_mut(self.words)) {
-            let Some(pixels) = frame
-                .pixels_rgb
-                .get(row * w + self.cols.start..row * w + self.cols.end)
-            else {
-                return;
-            };
-            for (cell, &px) in pixels.iter().step_by(self.step).enumerate() {
-                if is_ink(px) {
-                    line[cell / 64] |= 1 << (cell % 64);
+        self.padded = self.cells() + 2 * RIM;
+        let lines = self.rows.len().div_ceil(self.step);
+        self.levels.clear();
+        self.levels.resize(self.padded * (lines + 2 * RIM), 0);
+        if frame.pixels_rgb.len() < w * h {
+            return;
+        }
+        let rim = RIM * self.step;
+        let first = rim.saturating_sub(self.cols.start).div_ceil(self.step);
+        let left = self.cols.start + first * self.step - rim;
+        for (line, levels) in self.levels.chunks_mut(self.padded).enumerate() {
+            let row = self.rows.start + line * self.step;
+            if (rim..rows.end + rim).contains(&row) {
+                let pixels = &frame.pixels_rgb[(row - rim) * w + left..(row - rim + 1) * w];
+                for (cell, &px) in levels[first..]
+                    .iter_mut()
+                    .zip(pixels.iter().step_by(self.step))
+                {
+                    *cell = level(px);
                 }
             }
-            any |= line.iter().fold(0, |any, bits| any | bits);
         }
-        self.found = any != 0;
+        self.behind.clone_from(&self.levels);
+        let square = [1, self.padded];
+        take_off_thin(&mut self.behind, &mut self.spare, &[1, 2, 2], &square);
+        let cells = self.rows.clone().step_by(self.step);
+        for (line, (row, ink)) in cells.zip(self.ink.chunks_mut(self.words)).enumerate() {
+            let levels = &self.levels[(line + RIM) * self.padded + RIM..];
+            let behind = &self.behind[line * self.padded..];
+            let pixels = frame.pixels_rgb[row * w + self.cols.start..row * w + self.cols.end]
+                .iter()
+                .step_by(self.step);
+            for (cell, ((&level, &behind), &px)) in
+                levels.iter().zip(behind).zip(pixels).enumerate()
+            {
+                let thin = stands_out(level, behind) && is_ink(px);
+                ink[cell / 64] |= u64::from(thin) << (cell % 64);
+                self.found |= thin;
+            }
+        }
         if self.found {
+            self.keep_short();
             self.spread();
+            self.keep_full();
         }
+    }
+
+    /// The levels of a line of cells.
+    fn line(&self, line: usize) -> &[u8] {
+        let start = (line + RIM) * self.padded + RIM;
+        &self.levels[start..start + self.cells()]
+    }
+
+    /// Leaves as ink what is no part of something long.
+    fn keep_short(&mut self) {
+        let mut long = std::mem::take(&mut self.long);
+        long.clear();
+        long.resize(LONG - 1, 0);
+        let lines = self.ink.len() / self.words;
+        for line in 0..lines {
+            long.extend_from_slice(self.line(line));
+            long.push(0);
+        }
+        take_off_thin(&mut long, &mut self.spare, &[1, 2, 4, 8, 8], &[1]);
+        self.long = long;
+        self.keep(|guard, line, cell, level| {
+            stands_out(level, guard.long[line * (guard.cells() + 1) + cell])
+        });
+    }
+
+    /// Leaves as ink what is more letter than edge: at least half the light of the brightest.
+    fn keep_full(&mut self) {
+        let mut brightest = 0;
+        self.keep(|_, _, _, level| {
+            brightest = brightest.max(level);
+            true
+        });
+        let half = (f32::from(brightest) * 0.5f32.powf(1.0 / 2.2)) as u8;
+        self.keep(|_, _, _, level| level >= half);
+    }
+
+    /// Leaves the ink that `still` is, asked with its line, cell and level.
+    fn keep(&mut self, mut still: impl FnMut(&Self, usize, usize, u8) -> bool) {
+        let mut ink = std::mem::take(&mut self.ink);
+        for (line, ink) in ink.chunks_mut(self.words).enumerate() {
+            let levels = self.line(line);
+            for (word, bits) in ink.iter_mut().enumerate() {
+                let mut left = *bits;
+                while left != 0 {
+                    let bit = left.trailing_zeros() as usize;
+                    left &= left - 1;
+                    let cell = word * 64 + bit;
+                    if !still(self, line, cell, levels[cell]) {
+                        *bits &= !(1 << bit);
+                    }
+                }
+            }
+        }
+        self.ink = ink;
+    }
+
+    /// Cells across.
+    fn cells(&self) -> usize {
+        self.cols.len().div_ceil(self.step)
     }
 
     /// `near`: every cell within `SOFT_EDGE` of ink.
@@ -139,6 +278,27 @@ impl TextGuard {
 
     pub(super) fn found(&self) -> bool {
         self.found
+    }
+
+    /// The columns of `row` that lie under letters, and whether there is ink: a cell apart, from the
+    /// first column of the picture on.
+    pub(super) fn letters_in(&self, row: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
+        let line = if self.found && self.rows.contains(&row) {
+            (row - self.rows.start) / self.step * self.words
+        } else {
+            self.near.len()
+        };
+        let near = self.near[line..].iter().take(self.words).enumerate();
+        near.flat_map(move |(word, &near)| {
+            let ink = self.ink[line + word];
+            let next = |left: u64| (left != 0).then_some(left);
+            let bits = std::iter::successors(next(near), move |left| next(left & (left - 1)));
+            bits.map(move |left| {
+                let bit = left.trailing_zeros() as usize;
+                let col = self.cols.start + (word * 64 + bit) * self.step;
+                (col, ink >> bit & 1 == 1)
+            })
+        })
     }
 
     pub(super) fn at(&self, row: usize, col: usize) -> Under {
@@ -184,40 +344,44 @@ impl Region {
         }
     }
 
-    /// The region's light. `median` is the luminance most of it has, asked for only where there is ink.
-    pub(super) fn light(&self, median: impl FnOnce() -> f32) -> [f32; 3] {
+    /// The region's light. `behind` is the luminance behind its letters, asked for only where there is
+    /// too little beside them to go by.
+    pub(super) fn light(&self, behind: impl FnOnce() -> f32) -> [f32; 3] {
         let weight = self.picture_weight + self.text_weight;
         if weight <= 0.0 {
             return [0.0; 3];
         }
-        let all = || std::array::from_fn(|c| (self.picture[c] + self.text[c]) / weight);
-        if self.ink_weight <= 0.0 {
-            return all();
+        let whole: [f32; 3] = std::array::from_fn(|c| (self.picture[c] + self.text[c]) / weight);
+        if self.text_weight <= 0.0 {
+            return whole;
         }
         let area = smoothstep(LETTERS, AREA, self.ink_weight / weight)
             * smoothstep(STROKES, SOLID, self.ink_weight / self.text_weight);
-        let counted = self.picture_weight + area * self.text_weight;
-        let light: [f32; 3] = if counted > 0.0 {
-            std::array::from_fn(|c| (self.picture[c] + area * self.text[c]) / counted)
-        } else {
-            all()
-        };
-        if area >= 1.0 {
-            return light;
+        let beside = smoothstep(0.0, ENOUGH, self.picture_weight / weight);
+        let mut picture = [0.0; 3];
+        if beside > 0.0 {
+            picture = self.picture.map(|v| beside * v / self.picture_weight);
         }
-        let most = (OVER_MEDIAN * median()).max(NO_LIGHT);
-        let held = (most / luminance(light).max(1e-9)).min(1.0);
-        light.map(|v| v * (held + (1.0 - held) * area))
+        if beside < 1.0 {
+            let most = (OVER_BEHIND * behind()).max(NO_LIGHT);
+            let held = (most / luminance(whole).max(1e-9)).min(1.0);
+            picture = std::array::from_fn(|c| picture[c] + (1.0 - beside) * held * whole[c]);
+        }
+        std::array::from_fn(|c| picture[c] + area * (whole[c] - picture[c]))
     }
 }
 
-pub(super) fn median_of(values: &mut [f32]) -> f32 {
+/// The value one in `parts` of `values` are under.
+pub(super) fn one_in(parts: usize, values: &mut [f32]) -> f32 {
     if values.is_empty() {
         return 0.0;
     }
-    let middle = values.len() / 2;
-    *values.select_nth_unstable_by(middle, f32::total_cmp).1
+    let at = values.len() / parts;
+    *values.select_nth_unstable_by(at, f32::total_cmp).1
 }
+
+/// Letters cover less than three quarters of anything, so what a quarter of it is under is behind them.
+pub(super) const BEHIND: usize = 4;
 
 #[cfg(test)]
 mod tests {
@@ -276,7 +440,7 @@ mod tests {
             assert!(is_ink(ink), "{ink:?}");
         }
         for other in [
-            [170; 3],
+            [170, 140, 170],
             [255, 190, 180],
             [205, 185, 150],
             [255, 190, 90],
@@ -309,17 +473,22 @@ mod tests {
         }
     }
 
-    /// Strokes too thin for any pixel of them to be white still brighten what is left.
+    /// Letters that fill a region leave nothing beside them, and it still has a light.
     #[test]
-    fn what_letters_leave_behind_is_held_to_what_most_of_the_region_shows() {
-        let region = Region {
-            picture: [0.1; 3],
-            picture_weight: 0.9,
-            text: [0.1; 3],
-            text_weight: 0.1,
-            ink_weight: 0.05,
+    fn a_region_full_of_letters_has_the_light_behind_them() {
+        let region = |beside: f32| Region {
+            picture: [0.1 * beside; 3],
+            picture_weight: beside,
+            text: [0.4 * (1.0 - beside); 3],
+            text_weight: 1.0 - beside,
+            ink_weight: 0.45 * (1.0 - beside),
         };
-        assert!((luminance(region.light(|| 0.02)) - 0.04).abs() < 1e-6);
-        assert!((luminance(region.light(|| 0.0)) - NO_LIGHT).abs() < 1e-6);
+        for beside in [0.0, 1e-6, 1e-3] {
+            let light = region(beside).light(|| 0.1)[1];
+            assert!((light - 0.125).abs() < 1e-3, "{beside}: {light}");
+        }
+        assert!((region(0.5).light(|| 0.0)[1] - 0.1).abs() < 1e-6);
+        // As bright behind as in front, there were no letters.
+        assert!((region(0.0).light(|| 0.4)[1] - 0.4).abs() < 1e-6);
     }
 }

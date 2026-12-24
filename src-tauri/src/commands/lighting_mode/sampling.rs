@@ -19,7 +19,7 @@ use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
 use edges::Edges;
-use text::{median_of, Region, TextGuard, Under};
+use text::{one_in, Region, TextGuard, Under, BEHIND};
 
 mod edges;
 mod text;
@@ -297,7 +297,7 @@ impl FrameSampler {
                 });
                 self.scratch.extend(pixels);
             }
-            median_of(&mut self.scratch)
+            one_in(BEHIND, &mut self.scratch)
         })
     }
 }
