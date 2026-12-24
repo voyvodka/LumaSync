@@ -265,8 +265,11 @@ unpredictable. Clip on our side so the result is deterministic.
 
 The Solid colour path joins at stage 7 with `apply_color_correction_rgb` (the same gamma, rounded
 to `u8`), so it is linear too. The HTTP fallback takes stage 7's value, rounds it to `u8`, and
-turns it into a CLIP v2 `color.xy` through `linear_rgb_to_xy`; its `dimming` is the brightness
-scalar alone, not the colour's own level.
+turns it into a CLIP v2 `color.xy` through `linear_rgb_to_xy`. A chromaticity holds no level, so
+`dimming` carries it: the colour's largest channel times the brightness scalar, and at 0 the light is
+told off (`{"on":{"on":false}}` alone). `dimming` used to be the scalar alone, and the xy of black is
+the white point, so a dark scene asked for full white. The largest channel rather than the luminance,
+because over DTLS a pure blue is the lamp's whole blue, not the 5 % its luminance would give.
 
 - **The clip used to linearise twice.** Until this was fixed, stage 8 ran the sRGB EOTF
   (`((c+0.055)/1.055)^2.4`) on a value stage 6 had already decoded, and the inverse re-encoded the

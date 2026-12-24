@@ -135,6 +135,7 @@ pub(super) enum LightPutOutcome {
 /// Injection seam for [`run_http_fallback_loop`] so the request-budget
 /// invariant is testable without a bridge.
 pub(super) trait LightPutSink {
+    /// `dimming` is a percentage; 0 is off.
     fn put_light(&self, light_id: &str, x: f64, y: f64, dimming: f64) -> LightPutOutcome;
 }
 
@@ -154,11 +155,18 @@ impl LightPutSink for BridgeLightSink {
             Ok(endpoint) => endpoint,
             Err(reason) => return LightPutOutcome::Failed(format!("not sent: {reason}")),
         };
-        let request = self.client.put(endpoint).json(&json!({
-            "on": { "on": true },
-            "dimming": { "brightness": dimming },
-            "color": { "xy": { "x": x, "y": y } }
-        }));
+        // Off alone: v1 refused a colour written to an off light, and the bridge raises a dimming
+        // of 0 to the lamp's lowest glow.
+        let body = if dimming > 0.0 {
+            json!({
+                "on": { "on": true },
+                "dimming": { "brightness": dimming },
+                "color": { "xy": { "x": x, "y": y } }
+            })
+        } else {
+            json!({ "on": { "on": false } })
+        };
+        let request = self.client.put(endpoint).json(&body);
 
         match send_clip_blocking(request, &self.username) {
             Ok(_) => LightPutOutcome::Ok,
@@ -192,7 +200,8 @@ pub(super) struct LightSlot {
 }
 
 /// Colour a light should be showing, quantised so equality is exact and a
-/// light already displaying the target never costs a request.
+/// light already displaying the target never costs a request. Off is all
+/// zeroes, whichever of colour and slider asked for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LightState {
     r: u8,
@@ -204,11 +213,20 @@ pub(super) struct LightState {
 impl LightState {
     pub(super) fn new(color: HueRgb, brightness: f32) -> Self {
         let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let brightness_q = (brightness.clamp(0.0, 1.0) * 255.0).round() as u8;
+        if [r, g, b] == [0; 3] || brightness_q == 0 {
+            return Self {
+                r: 0,
+                g: 0,
+                b: 0,
+                brightness_q: 0,
+            };
+        }
         Self {
             r,
             g,
             b,
-            brightness_q: (brightness.clamp(0.0, 1.0) * 255.0).round() as u8,
+            brightness_q,
         }
     }
 
@@ -216,7 +234,10 @@ impl LightState {
         // Linear already (after the gamma stage): no second EOTF.
         let [r, g, b] = [self.r, self.g, self.b].map(|v| f64::from(v) / 255.0);
         let (x, y, _big_y) = super::super::frame::linear_rgb_to_xy(r, g, b);
-        (x, y, f64::from(self.brightness_q) / 255.0 * 100.0)
+        // `xy` carries no level. The largest channel, not the luminance: a
+        // pure blue is the lamp's whole blue, as it is over DTLS.
+        let level = r.max(g).max(b);
+        (x, y, level * f64::from(self.brightness_q) / 255.0 * 100.0)
     }
 }
 
