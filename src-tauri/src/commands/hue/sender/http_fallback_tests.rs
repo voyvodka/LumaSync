@@ -431,6 +431,19 @@ fn pacer_returns_to_its_pace_once_the_bridge_answers_again() {
     assert_eq!(pacer.interval, floor);
 }
 
+/// The network came back to a bridge that asks for a pause. Its next answer went back to the pace from
+/// before the silence, over the one just asked for.
+#[test]
+fn a_throttle_after_a_silence_is_kept() {
+    let mut pacer = RequestPacer::new(10);
+    pacer.on_unanswered();
+    pacer.on_throttle(Some(2_000));
+    assert_eq!(pacer.interval, Duration::from_millis(2_000));
+
+    pacer.on_success();
+    assert_eq!(pacer.interval, Duration::from_millis(1_800));
+}
+
 #[test]
 fn pacer_widens_on_throttle_and_decays_back_toward_the_floor() {
     let mut pacer = RequestPacer::new(10);

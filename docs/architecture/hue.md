@@ -651,7 +651,8 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   restart keep it: the mode still runs, and the retry has to bring its colour back. The HTTP fallback
   has no stream to lose, so a network drop reaches it as a light PUT nobody answered
   (`LightPutOutcome::Unanswered`): the light stays owed and is sent again, at a pace that widens while
-  the silence lasts. It used to count as sent, and the lamp kept its old colour. A PUT the bridge
+  the silence lasts and goes back with the next success, or gives way to the one a throttle asks for. It
+  used to count as sent, and the lamp kept its old colour. A PUT the bridge
   refused on its merits still counts as sent.
 - **The sender streams the newest frame, never an older one.** The worker hands frames to the
   sender through a newest-wins mailbox (`HueFrameMailbox` in `frame.rs`): a put replaces a frame

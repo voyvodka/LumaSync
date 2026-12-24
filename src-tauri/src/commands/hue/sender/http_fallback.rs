@@ -102,7 +102,8 @@ impl RequestPacer {
     /// Widen after a throttle signal, honouring a bridge-supplied
     /// `Retry-After` when it asks for more than our own doubling would.
     pub(crate) fn on_throttle(&mut self, retry_after_ms: Option<u64>) {
-        let doubled = self.interval * 2;
+        // An answer, so the silence is over: what this asks for holds from the pace before it.
+        let doubled = self.before_silence.take().unwrap_or(self.interval) * 2;
         let requested = retry_after_ms
             .map(Duration::from_millis)
             .unwrap_or(Duration::ZERO);
