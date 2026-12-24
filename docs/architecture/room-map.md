@@ -158,7 +158,8 @@ room's panel.
 - **An edit is saved into the room it was made in.** Every save names its room and `writeIntoRoom`
   looks up where that room is kept by the time the write runs: `roomMap`, or its own entry. An edit
   made while the switch was being written goes to the old room, and so does one from a callback that
-  outlived it, such as an image still being copied.
+  outlived it, such as an image still being copied. One that outlives the map itself is written the same way: the
+  reducer of a closed map saves nothing.
 - **One change at a time.** A second change of rooms is refused from the first press until its write settles.
   A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
   window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.

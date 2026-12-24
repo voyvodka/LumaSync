@@ -154,6 +154,15 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // its edit belongs there.
   const openRoomRef = useRef(FIRST_ROOM_ID);
   const owedRef = useRef<OwedEdit[]>([]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  /** Whether the room is the one on screen: only then does an edit reach the file through the reducer. */
+  const isShown = useCallback((roomId: string) => mountedRef.current && roomId === openRoomRef.current, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reload is the trigger.
   useEffect(() => {
@@ -228,14 +237,15 @@ export function useRoomMapState(): UseRoomMapStateReturn {
 
   // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
   // goes to that room's stored copy. The room open now never sees it. One whose room has opened again
-  // by its turn is that map's: written past it, the next save from the screen would take it away.
+  // by its turn is that map's: written past it, the next save from the screen would take it away. With
+  // the map closed there is no screen, and the edit is written wherever its room is.
   const editLeftRoom = useCallback(
     (roomId: string, action: RoomMapAction) =>
       enqueue(async () => {
-        if (roomId === openRoomRef.current) dispatch(action);
+        if (isShown(roomId)) dispatch(action);
         else await writeEdit(roomId, (config) => roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config);
       }),
-    [writeEdit],
+    [writeEdit, isShown],
   );
 
   const configRef = useRef(state.config);
@@ -399,7 +409,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
 
   const apply = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {
-      if (roomId !== openRoomRef.current) {
+      if (!isShown(roomId)) {
         editLeftRoom(roomId, { type: "apply", patch, keepsLaidOut: options?.keepsLaidOut });
         return;
       }
@@ -413,15 +423,15 @@ export function useRoomMapState(): UseRoomMapStateReturn {
       });
       pressedRef.current = false;
     },
-    [roomId, editLeftRoom],
+    [roomId, editLeftRoom, isShown],
   );
 
   const adopt = useCallback(
     (patch: RoomMapPatch) => {
-      if (roomId !== openRoomRef.current) editLeftRoom(roomId, { type: "adopt", patch });
+      if (!isShown(roomId)) editLeftRoom(roomId, { type: "adopt", patch });
       else dispatch({ type: "adopt", patch });
     },
-    [roomId, editLeftRoom],
+    [roomId, editLeftRoom, isShown],
   );
   const replace = useCallback(
     (full: RoomMapConfig) => dispatch({ type: "apply", patch: full, replace: true }),

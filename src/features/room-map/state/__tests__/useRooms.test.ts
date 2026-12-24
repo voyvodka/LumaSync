@@ -234,6 +234,30 @@ describe("useRooms — a switch", () => {
     expect(onDisk().roomMap?.furniture).toEqual([sofa("late")]);
   });
 
+  // An image still being copied in as the map is closed: its edit went to a reducer nobody saves from.
+  it.each<[string, (hook: Awaited<ReturnType<typeof open>>, late: () => void) => Promise<void>]>([
+    ["whose turn comes once its room is open again and the map closed", async ({ result, unmount }, late) => {
+      act(() => result.current.rooms.onSwitch("b"));
+      await settle();
+      const release = hold();
+      act(() => result.current.rooms.onSwitch("a"));
+      late();
+      unmount();
+      release();
+    }],
+    ["made in the open room after the map was closed", async ({ unmount }, late) => {
+      unmount();
+      late();
+    }],
+  ])("writes a late edit %s", async (_when, run) => {
+    const hook = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = hook.result.current.map;
+    await run(hook, () => old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+    await settle();
+    expect(onDisk().roomLayouts?.activeId).toBe("a");
+    expect(onDisk().roomMap?.furniture).toEqual([sofa("late")]);
+  });
+
   it("leaves the history and the selection behind", async () => {
     const { result } = await open({ roomMap: room({ furniture: [sofa("a-sofa")] }), roomLayouts: TWO });
     act(() => result.current.map.apply(wide(7)));
