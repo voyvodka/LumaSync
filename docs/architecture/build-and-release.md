@@ -242,6 +242,38 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` also runs them inside its Linux container; start it by hand after a change to
 them.
 
+**Every installer carries the notices of the packages in it, made while it is built.** `beforeBuildCommand`
+runs `scripts/release/third-party-notices.mjs`, which writes `THIRD-PARTY-NOTICES.txt` for the system being
+built; `bundle.resources` packs it beside `LICENSE` and `NOTICE.md`. About 610 kB on Windows (255 works), 660 on
+macOS and 880 on Linux, some 40 kB of it left once packed.
+
+- **It reads what is linked, not what is installed.** Crates come from `cargo tree` for the target, without build
+  scripts and macros, plus the `*-src` crates (OpenSSL) whose C code is linked. npm packages and fonts come from
+  a Vite build of the frontend, held in memory. Rust's own library comes from the notice in the toolchain, cut
+  down to the `lib*.rlib` files the target has: that notice leaves out four crates linked on macOS and Linux.
+- **A missing notice stops the build.** A package needs a licence file whose text covers the licence it declares.
+  One without a file needs an entry in `scripts/release/third-party/entries.json`, which holds the text and the
+  licence it was written for; if the package changes its licence, the entry no longer counts. The same file
+  names what no package manager knows (the WebView2 loader, the installers' own programs) and what to leave
+  out, and why. A licence notice in our own source has to be listed there under `quoted`.
+- **To add one**: take the text from the project's repository at the version in the lock file, put it into that
+  folder and name it in `entries.json`. `bun run verify:third-party-notices` checks all three systems at once
+  and reports entries nothing needs any more. CI runs it on Linux, and each system's CI build makes its own file.
+- **Why it is not a tracked file**: any dependency update would leave it out of date, and Dependabot cannot
+  write it, so every one of its pull requests would fail until someone ran a script.
+- **Why not `cargo-about`**: it covers crates only. The fonts, the interface, the standard library and the entries
+  above would still need this script, and the tool would run in the job that builds the installers.
+- **Any other build gets a stand-in**, written by `build.rs`: tauri-build stops at a resource that is not there, and
+  `cargo check` runs before anything was made. `scripts/verify/installed-notices.mjs` opens the finished
+  installers of each release and refuses one with a stand-in or with a file missing.
+
+**The AppImage is the one installer that carries system libraries, so it has a list of its own.** linuxdeploy copies
+some 160 files of Ubuntu packages into it, GPL and LGPL ones among them.
+`scripts/release/appimage-libraries.mjs` asks `dpkg` which package and version each came from, on the system that
+built it, and writes them with their Launchpad page and copyright file to a text that is published beside the
+AppImage. A file without a package or a copyright file stops the release. It is not inside the AppImage: the
+libraries are known only after linuxdeploy has packed it.
+
 **Bun's install cache is not cached, because restoring it took longer than downloading.** Over 65 Windows
 jobs in late 2026, unpacking the 98 MB archive and installing from it took 43 s at the median, and an
 install with no cache 21 s; on macOS it was 9 s against 5. Measure again before adding it back.

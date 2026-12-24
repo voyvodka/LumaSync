@@ -57,7 +57,7 @@ on the commit that will be tagged.
 7. Tag the squash commit on `main` and push the tag: `git tag -a vX.Y.Z -m "LumaSync vX.Y.Z"`.
 8. **Approve *Sign the updates*** on the run's page when the build is done. Within seven days: then the
    installers are gone. Before approving, check that the tag and the commit are the ones you meant.
-9. Look at the result: 14 files, the notes, *Pre-release* for a candidate, *Latest* for a stable version.
+9. Look at the result: 15 files, the notes, *Pre-release* for a candidate, *Latest* for a stable version.
 10. Update an installed copy from the version before, on each system. On Windows once from the MSI and once
     from the setup.
 

@@ -182,7 +182,7 @@ jobs:
       # first half is what GitHub's own images bring along, the second what the
       # Tauri bundle and xcap (X11 capture) link against. xvfb and dbus-x11 are
       # for the AppImage smoke test: the app needs a display to open its window
-      # and a session bus for the tray.
+      # and a session bus for the tray. libarchive-tools unpacks the .rpm for a check.
       - name: Install Linux build tools and libraries
         if: runner.os == 'Linux'
         shell: bash
@@ -217,6 +217,7 @@ jobs:
             libpipewire-0.3-dev \
             libdbus-1-dev \
             libgbm-dev \
+            libarchive-tools \
             xvfb \
             dbus-x11
           # No toolchain here: setup-rust installs the pinned one, and only that.
@@ -314,6 +315,59 @@ jobs:
           node scripts/verify/glibc-floor.mjs --max 2.35
           src-tauri/target/release/lumasync
           src-tauri/target/release/bundle/appimage/LumaSync.AppDir
+
+      # Here and not in `publish`: only the system the AppImage was built on knows
+      # which package, at which version, each library came from.
+      - name: List the libraries inside the AppImage
+        if: runner.os == 'Linux'
+        run: >-
+          node scripts/release/appimage-libraries.mjs
+          --appdir src-tauri/target/release/bundle/appimage/LumaSync.AppDir
+          --version ${{ needs.gates.outputs.version }}
+          --out "src-tauri/target/release/bundle/appimage/LumaSync_${{ needs.gates.outputs.version }}_amd64.AppImage-libraries.txt"
+
+      # Unpacked, not installed. The three steps read the finished installers, because a
+      # file the build made and a package left out looks the same until someone opens it.
+      - name: Verify the notices in the .deb, .rpm and AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="$PWD/src-tauri/target/release/bundle"
+          OUT="$(mktemp -d)"
+          mkdir "$OUT/deb" "$OUT/rpm" "$OUT/appimage"
+          dpkg-deb --extract "$BUNDLE"/deb/*.deb "$OUT/deb"
+          bsdtar -xf "$BUNDLE"/rpm/*.rpm -C "$OUT/rpm"
+          chmod +x "$BUNDLE"/appimage/*.AppImage
+          (cd "$OUT/appimage" && "$BUNDLE"/appimage/*.AppImage --appimage-extract >/dev/null)
+          node scripts/verify/installed-notices.mjs "$OUT/deb" "$OUT/rpm" "$OUT/appimage"
+
+      - name: Verify the notices in the .dmg and the update archive
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          BUNDLE=src-tauri/target/universal-apple-darwin/release/bundle
+          APP="$(mktemp -d)"
+          MNT="$(mktemp -d)"
+          tar -xzf "$BUNDLE"/macos/LumaSync.app.tar.gz -C "$APP"
+          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
+          hdiutil attach "$BUNDLE"/dmg/*.dmg -mountpoint "$MNT" -nobrowse -readonly -quiet
+          node scripts/verify/installed-notices.mjs "$APP" "$MNT"
+
+      - name: Verify the notices in the .msi and the setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = Resolve-Path "src-tauri/target/release/bundle"
+          $out = Join-Path $env:RUNNER_TEMP "installers"
+          $msi = (Get-ChildItem "$bundle/msi/*.msi").FullName
+          # /a unpacks the files and installs nothing.
+          $run = Start-Process msiexec -ArgumentList "/a", "`"$msi`"", "/qn", "TARGETDIR=`"$out\msi`"" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "msiexec could not unpack the .msi ($($run.ExitCode))" }
+          7z x -y "-o$out\nsis" (Get-ChildItem "$bundle/nsis/*-setup.exe").FullName
+          if ($LASTEXITCODE -ne 0) { throw "7z could not unpack the setup" }
+          node scripts/verify/installed-notices.mjs "$out\msi" "$out\nsis"
+          exit $LASTEXITCODE
 
       # --hard-kill: the SIGINT shutdown hook is debug-only (ci.yml covers it).
       - name: Launch smoke test on the mounted .dmg

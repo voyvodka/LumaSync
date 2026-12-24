@@ -31,3 +31,19 @@ LumaSync. As a request, not a condition: please publish a changed version under 
 ## Third-party parts
 
 Libraries and fonts inside LumaSync keep their own licences. IBM Plex is under the SIL Open Font License 1.1.
+
+`THIRD-PARTY-NOTICES.txt` lists every one of them with its copyright lines, its licence text and where its source is. It is
+made for each installer and is not kept in the repository. In an installed copy it is beside this file:
+
+| System | Folder |
+|---|---|
+| Windows | where LumaSync is installed, beside `lumasync.exe` |
+| macOS | `LumaSync.app/Contents/Resources` (Control-click the app, then **Show Package Contents**) |
+| Linux | `/usr/lib/LumaSync`; in the AppImage, `usr/lib/LumaSync` after `--appimage-extract` |
+
+The AppImage also carries libraries of Ubuntu, some of them under the GNU GPL and LGPL. They are listed, with their exact
+versions and where their source is, in `LumaSync_<version>_amd64.AppImage-libraries.txt` beside it on the release page.
+
+## Source code
+
+The page of each [release](https://github.com/voyvodka/LumaSync/releases) says where the source of exactly that version is.
