@@ -18,9 +18,9 @@ import {
   SHELL_EVENTS,
   type ShellState,
 } from "@/shared/contracts/shell";
-import { launchShowSettled, showAtLaunch } from "./launchShow";
-import { applyModeLimits, noteFrame, resizeToMode } from "./windowAnimator";
-import { persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
+import { launchPlaced, markLaunchPlaced, showAtLaunch } from "./launchShow";
+import { applyModeLimits, resizeToMode } from "./windowAnimator";
+import { noteFrame, persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
 import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
 export {
@@ -33,11 +33,13 @@ export {
 export {
   fitSizeToWorkArea,
   firstRunFullSize,
+  framedUiMode,
+  framedUiZoom,
   getCurrentLogicalSize,
   persistWindowState,
   restoreWindowState,
 } from "./windowGeometry";
-export { framedUiMode, framedUiZoom, resizeToMode } from "./windowAnimator";
+export { resizeToMode } from "./windowAnimator";
 
 // CI's definition of "the build launches": `scripts/verify/launch-smoke.mjs`
 // greps the app's stdout for this literal, which it reads back out of this file
@@ -135,7 +137,7 @@ async function placeAtLaunch(win: ReturnType<typeof getCurrentWindow>, state: Sh
  * Initialize the full window lifecycle:
  * - Restore window state (size, position, UI mode)
  * - Show window (starts invisible to avoid flash), whether or not the restore worked
- * - Register geometry persistence + close-to-tray listeners
+ * - Register geometry persistence + close-to-tray listeners, whether or not the restore worked
  *
  * Call once during app bootstrap after i18n is ready so hints can be translated.
  */
@@ -147,25 +149,29 @@ export async function initWindowLifecycle(opts?: {
   if (!lifecycleInitPromise) {
     lifecycleInitPromise = (async () => {
       const win = getCurrentWindow();
-      if (launchShowSettled()) {
-        // A page reload of a window that is already up (Vite in dev, the error boundary's
-        // fallback): it keeps its size, place and visibility. Restoring and showing it again
-        // moved it and took focus from whatever the user was doing on every reload.
-        const { uiMode, uiZoom } = await loadShellState();
-        const zoom = resolveUiZoom(uiZoom) / 100;
-        noteFrame(uiMode ?? "compact", zoom);
-        await applyModeLimits(win, uiMode ?? "compact", undefined, zoom);
-      } else {
-        try {
+      try {
+        if (launchPlaced()) {
+          // A page reload of a window that is already up (Vite in dev, the error boundary's
+          // fallback): it keeps its size, place and visibility. Restoring and showing it again
+          // moved it and took focus from whatever the user was doing on every reload.
+          const { uiMode, uiZoom } = await loadShellState();
+          const zoom = resolveUiZoom(uiZoom) / 100;
+          noteFrame(uiMode ?? "compact", zoom);
+          await applyModeLimits(win, uiMode ?? "compact", undefined, zoom);
+        } else {
           await placeAtLaunch(win, opts?.state ?? (await loadShellState()));
-        } finally {
-          // Geometry is restored either way, so the first tray click opens the
-          // window where it was left.
+          markLaunchPlaced();
+        }
+      } finally {
+        // Geometry is restored either way, so the first tray click opens the
+        // window where it was left.
+        try {
           await showAtLaunch();
+        } finally {
+          await initWindowGeometryPersistence();
+          await initCloseToTrayHint(opts?.onFirstCloseToTray);
         }
       }
-      await initWindowGeometryPersistence();
-      await initCloseToTrayHint(opts?.onFirstCloseToTray);
       // Last statement on purpose: everything above is awaited, so the beacon
       // cannot be reached by a launch that failed any step of it.
       console.info(STARTUP_READY_MARKER);

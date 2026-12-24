@@ -8,34 +8,43 @@ import { readStartHidden } from "./launchApi";
 import { focusCurrentWindow, showCurrentWindow, unminimizeCurrentWindow } from "./windowApi";
 
 /** Set once per webview: a page reload keeps it, a new launch starts without it. */
-const LAUNCH_SHOWN_KEY = "lumasync:window-lifecycle-ran";
+function launchMark(key: string) {
+  let set = false;
+  return {
+    isSet: (): boolean => {
+      if (set) return true;
+      try {
+        return sessionStorage.getItem(key) !== null;
+      } catch {
+        // No storage to remember a launch in: every page load is a launch.
+        return false;
+      }
+    },
+    set: (): void => {
+      set = true;
+      try {
+        sessionStorage.setItem(key, "1");
+      } catch {
+        // As above.
+      }
+    },
+  };
+}
 
-let settled = false;
+/** The window is shown, or left in the tray on purpose. */
+const shown = launchMark("lumasync:launch-shown");
+/** Apart from `shown`: a launch that failed shows a window that was never placed. */
+const placed = launchMark("lumasync:launch-placed");
+
 let showing: Promise<void> | null = null;
 
-/** Whether this launch has shown its window, or left it in the tray on purpose. */
-export function launchShowSettled(): boolean {
-  if (settled) return true;
-  try {
-    return sessionStorage.getItem(LAUNCH_SHOWN_KEY) !== null;
-  } catch {
-    // No storage to remember a launch in: every page load is a launch.
-    return false;
-  }
-}
-
-function settle(): void {
-  settled = true;
-  try {
-    sessionStorage.setItem(LAUNCH_SHOWN_KEY, "1");
-  } catch {
-    // As above.
-  }
-}
+/** Whether this launch has given the window its saved place, mode and interface size. */
+export const launchPlaced = placed.isSet;
+export const markLaunchPlaced = placed.set;
 
 /** Shows and focuses the window, once a launch, unless autostart asked for the tray. */
 export function showAtLaunch(): Promise<void> {
-  if (launchShowSettled()) return Promise.resolve();
+  if (shown.isSet()) return Promise.resolve();
   showing ??= show().finally(() => {
     showing = null;
   });
@@ -45,11 +54,11 @@ export function showAtLaunch(): Promise<void> {
 async function show(): Promise<void> {
   if (await readStartHidden()) {
     console.info("[LumaSync] [startup] launched with --tray; staying in the tray");
-    settle();
+    shown.set();
     return;
   }
   await showCurrentWindow();
-  settle();
+  shown.set();
   markStartup("window shown");
   // `show()` alone can reveal the window *behind* the active app on a cold
   // launch (notably macOS), leaving the user to click the dock icon.

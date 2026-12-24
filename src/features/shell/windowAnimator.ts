@@ -19,7 +19,9 @@ import {
   ensureWindowRectOnScreen,
   firstRunFullSize,
   fitSizeToWorkArea,
+  framedUiMode,
   logicalWorkAreaNear,
+  noteFrame,
   persistWindowState,
   scaleSize,
   setModeAnimationActive,
@@ -33,23 +35,6 @@ import { loadShellState, saveShellState } from "../persistence/windowShellState"
 
 /** Duration of the animated window resize between UI modes. */
 const UI_MODE_RESIZE_DURATION_MS = 220;
-
-/** The interface size and the mode the window's frame was last sized for; it is created compact. */
-let framedZoom = 1;
-let framedMode: UIMode = "compact";
-
-export function framedUiZoom(): number {
-  return framedZoom;
-}
-
-export function framedUiMode(): UIMode {
-  return framedMode;
-}
-
-export function noteFrame(mode: UIMode, zoom: number): void {
-  framedMode = mode;
-  framedZoom = zoom;
-}
 
 /**
  * Apply the per-mode window limits: the minimum size (logical px), which keeps
@@ -196,7 +181,8 @@ export async function resizeToMode(
 
   // The rect read below has to be the user's, not a zoomed window's screen-sized one. macOS unzooms
   // as an animation that outlasts `unmaximize`, so there the size remembered before the zoom stays.
-  const leavingFull = currentMode === "full" && mode !== "full";
+  // The frame's mode, not the saved one: a launch that could not grow the window has compact's rect.
+  const leavingFull = framedUiMode() === "full" && mode !== "full";
   const zoomed = leavingFull && (await win.isMaximized().catch(() => false));
   // Read here, not through `detectPlatform`: importing `windowDragApi` would put it in every window's entry.
   const keepRememberedSize = zoomed && /Mac/i.test(navigator.userAgent);
