@@ -286,13 +286,13 @@ pub(crate) async fn release_hue_with<R: Runtime>(
     app: &AppHandle<R>,
     trigger: HueRuntimeTriggerSource,
 ) -> Result<ApplyOutputsResult, String> {
-    cancel_boot_retry(app, "Hue was stopped");
     let state = app.state::<LightingRuntimeState>();
     let mut previous = OutputTargets::new();
     let ticket = state.outputs.admit(|intent| {
         previous.clone_from(&intent.targets);
         intent.targets.remove(&OutputTarget::Hue);
     });
+    cancel_boot_retry(app, "Hue was stopped");
     run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await
 }
 

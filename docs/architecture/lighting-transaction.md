@@ -420,8 +420,13 @@ one runs on Hue — and used to stay that way, since nothing acted on the strip'
 that left `usb` out for that reason now waits for one (`wait_for_local_sink`): the first serial connect or WLED bind within 30 s
 (`BOOT_SINK_WAIT_WINDOW`, `output_connected`, from every connect and bind) runs one `BootSinkRetry` transaction that resumes the mode on the strip, or adds
 the strip beside the Hue it runs on. Like the boot restore it saves nothing. Any request that says
-what should run — a choice, an unplug, a newer launch — ends the wait. A strip that connected while
-the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
+what should run — a choice, an unplug, a newer launch — ends the wait. One that arrives while the
+restore is still applying ends it too: a request takes its ticket before it takes the waits back, and
+the restore looks for a newer ticket after it has set one, so one of the two sees the other. An Off
+used to look before the wait was there, and the strip's connect a second later lit the room again. Each
+wait also carries the ticket of its launch, and resumes nothing once somebody has said what should run
+since (`admit_resume`); the waits for the bridge follow the same two rules. A strip that connected
+while the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
 the strip resume leaves Hue to it.
 
 **A strip that connects later** joins a mode that is running without it. (A second strip beside one

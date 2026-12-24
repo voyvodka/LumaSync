@@ -145,7 +145,7 @@ pub(super) async fn run_boot_retry<R: Runtime>(
         }
         ReleaseWait::NotBusy | ReleaseWait::Unreachable => {
             let left_out = match plan {
-                BootRetryPlan::Rejoin { left_out } => Some(left_out),
+                BootRetryPlan::Rejoin { left_out, .. } => Some(left_out),
                 BootRetryPlan::Resume { .. } => None,
             };
             if outcome == ReleaseWait::Unreachable {
@@ -172,30 +172,31 @@ pub(super) async fn run_boot_retry<R: Runtime>(
 /// or Hue beside the strip it runs on. Once.
 pub(super) async fn resume_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
     let state = app.state::<LightingRuntimeState>();
-    match plan {
-        BootRetryPlan::Resume { kind } => {
-            let snapshot = state.snapshot.read();
-            if snapshot.mode.kind == LightingModeKind::Off {
-                state.outputs.update_intent(|intent| intent.run(kind));
-            } else {
-                // Only the strip's own resume runs a mode without the user
-                // (every choice cancels this wait); it left Hue to this one.
-                // Anything else has had its say.
-                let hue_to_add = snapshot.mode.kind == kind
-                    && !snapshot.active_targets.contains(&OutputTarget::Hue)
-                    && state.outputs.intent().targets.contains(&OutputTarget::Hue);
-                if !hue_to_add {
-                    return;
-                }
-            }
-        }
-        BootRetryPlan::Rejoin { .. } => {
-            state.outputs.update_intent(|intent| {
-                intent.targets.insert(OutputTarget::Hue);
-            });
+    let snapshot = state.snapshot.read();
+    let ended_off = snapshot.mode.kind == LightingModeKind::Off;
+    if let BootRetryPlan::Resume { kind, .. } = plan {
+        // Only the strip's own resume runs a mode without the user
+        // (every choice cancels this wait); it left Hue to this one.
+        // Anything else has had its say.
+        let hue_to_add = snapshot.mode.kind == kind
+            && !snapshot.active_targets.contains(&OutputTarget::Hue)
+            && state.outputs.intent().targets.contains(&OutputTarget::Hue);
+        if !ended_off && !hue_to_add {
+            return;
         }
     }
-    let ticket = state.outputs.issue_ticket();
+    let admitted = state
+        .outputs
+        .admit_resume(plan.since(), |intent| match plan {
+            BootRetryPlan::Resume { kind, .. } if ended_off => intent.run(kind),
+            BootRetryPlan::Resume { .. } => {}
+            BootRetryPlan::Rejoin { .. } => {
+                intent.targets.insert(OutputTarget::Hue);
+            }
+        });
+    let Some(ticket) = admitted else {
+        return;
+    };
     if let Err(error) = run_ticketed(app, ticket, TxKind::BootRetry).await {
         warn!("[outputs] boot Hue retry failed: {error}");
     }
@@ -291,7 +292,7 @@ pub(super) fn lapse_boot_hue_park<R: Runtime>(app: &AppHandle<R>, generation: u6
     health::note_boot_resume_pending(app, false);
     state.snapshot.publish(app, |snapshot| match plan {
         BootRetryPlan::Resume { .. } => snapshot.boot_hue_retry = Some(BootHueRetryState::GaveUp),
-        BootRetryPlan::Rejoin { left_out } => snapshot.hue_held_out_reason = Some(left_out),
+        BootRetryPlan::Rejoin { left_out, .. } => snapshot.hue_held_out_reason = Some(left_out),
     });
 }
 
@@ -324,12 +325,25 @@ pub(super) fn hue_paired<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// Called by a launch restore that left the local output out because no strip
 /// or WLED panel was bound yet. See docs/architecture/lighting-transaction.md
 /// ("The launch's wait for a strip").
-pub(super) fn wait_for_local_sink<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
+pub(super) fn wait_for_local_sink<R: Runtime>(
+    app: &AppHandle<R>,
+    since: u64,
+    kind: LightingModeKind,
+) {
     let state = app.state::<LightingRuntimeState>();
     locked(&state.outputs.boot_sink_wait).replace(BootSinkWait {
         kind,
+        since,
         deadline: Instant::now() + BOOT_SINK_WAIT_WINDOW,
     });
+    // Asked after the wait is there: a request takes its ticket first and the wait back after, so
+    // one of the two sees the other.
+    if state.outputs.is_superseded(since) {
+        state
+            .outputs
+            .cancel_boot_sink_wait("a newer request came first");
+        return;
+    }
     info!("[outputs] boot restore: no strip or WLED panel yet; waiting for one to connect");
     // One that connected while the restore ran found no wait to answer.
     if usb_available(app) {
@@ -343,6 +357,17 @@ fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
     locked(&state.outputs.boot_sink_wait)
         .take()
         .filter(|wait| Instant::now() < wait.deadline)
+}
+
+/// The turn that resumes a launch restore which waited for a strip: the mode it ended without, or
+/// the one that runs beside it.
+fn admit_strip_resume(state: &LightingRuntimeState, wait: BootSinkWait) -> Option<u64> {
+    let ended_off = state.snapshot.read().mode.kind == LightingModeKind::Off;
+    state.outputs.admit_resume(wait.since, |intent| {
+        if ended_off {
+            intent.run(wait.kind);
+        }
+    })
 }
 
 /// The saved port was refused at launch: this session goes on without `usb`, and says so. A launch
@@ -368,10 +393,9 @@ pub(super) async fn refuse_local_output<R: Runtime>(
     if selected.is_empty() || hue_waits {
         return Ok(None);
     }
-    if state.snapshot.read().mode.kind == LightingModeKind::Off {
-        state.outputs.update_intent(|intent| intent.run(wait.kind));
-    }
-    let ticket = state.outputs.issue_ticket();
+    let Some(ticket) = admit_strip_resume(&state, wait) else {
+        return Ok(None);
+    };
     run_ticketed(app, ticket, TxKind::Boot).await.map(Some)
 }
 
@@ -391,13 +415,13 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
             return;
         }
         let snapshot = state.snapshot.read();
-        if snapshot.mode.kind == LightingModeKind::Off {
-            state.outputs.update_intent(|intent| intent.run(wait.kind));
-        } else if snapshot.active_targets.contains(&OutputTarget::Usb) {
+        if snapshot.active_targets.contains(&OutputTarget::Usb) {
             return;
         }
+        let Some(ticket) = admit_strip_resume(&state, wait) else {
+            return;
+        };
         info!("[outputs] a strip connected; resuming the launch restore on it");
-        let ticket = state.outputs.issue_ticket();
         match run_ticketed(&app, ticket, TxKind::BootSinkRetry).await {
             Ok(result) => info!("[outputs] boot strip resume: {}", result.status.code),
             Err(error) => warn!("[outputs] boot strip resume failed: {error}"),

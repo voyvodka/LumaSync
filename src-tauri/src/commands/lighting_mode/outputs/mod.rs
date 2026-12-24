@@ -319,8 +319,23 @@ enum LeaseState {
 
 #[derive(Clone, Copy, Debug)]
 enum BootRetryPlan {
-    Resume { kind: LightingModeKind },
-    Rejoin { left_out: HueLeftOutReason },
+    Resume {
+        kind: LightingModeKind,
+        since: u64,
+    },
+    Rejoin {
+        left_out: HueLeftOutReason,
+        since: u64,
+    },
+}
+
+impl BootRetryPlan {
+    /// The ticket of the launch restore that waits.
+    fn since(self) -> u64 {
+        match self {
+            Self::Resume { since, .. } | Self::Rejoin { since, .. } => since,
+        }
+    }
 }
 
 /// What parking a launch restore's Hue plan came to.
@@ -360,6 +375,8 @@ struct BootRetry {
 #[derive(Clone, Copy, Debug)]
 struct BootSinkWait {
     kind: LightingModeKind,
+    /// The ticket of the launch restore that waits.
+    since: u64,
     deadline: Instant,
 }
 
@@ -436,6 +453,28 @@ impl OutputsState {
         change(&mut intent);
         intent.mode_ticket = self.issue_ticket();
         intent.mode_ticket
+    }
+
+    /// Lets a launch wait that has its answer write the intent, unless someone has said what should
+    /// run since that launch.
+    fn admit_resume(&self, since: u64, change: impl FnOnce(&mut LightingIntent)) -> Option<u64> {
+        let mut intent = locked(&self.intent);
+        if intent.mode_ticket > since {
+            return None;
+        }
+        change(&mut intent);
+        Some(self.issue_ticket())
+    }
+
+    /// A request behind the launch restore that set `plan` has answered its wait already, as it
+    /// would have by cancelling it: it said what should run, took Hue out, or, for a rejoin, chose
+    /// the outputs.
+    fn has_answered(&self, plan: BootRetryPlan) -> bool {
+        let intent = locked(&self.intent);
+        self.is_superseded(plan.since())
+            && (intent.mode_ticket > plan.since()
+                || !intent.targets.contains(&OutputTarget::Hue)
+                || matches!(plan, BootRetryPlan::Rejoin { .. }))
     }
 
     /// An Off arrived behind the turn that holds `ticket`, and waits for it.
@@ -682,6 +721,11 @@ impl OutputsState {
         if locked(&self.boot_sink_wait).take().is_some() {
             info!("[outputs] boot wait for a strip cancelled: {reason}");
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waits_for_a_strip(&self) -> bool {
+        locked(&self.boot_sink_wait).is_some()
     }
 
     /// A wait past its window lapses unanswered.

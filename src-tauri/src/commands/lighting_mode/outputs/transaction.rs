@@ -398,7 +398,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let ending = self.reconcile_on(&intent, &running).await?;
         if self.boot_sink_missing && !matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
-            wait_for_local_sink(self.app, intent.kind);
+            wait_for_local_sink(self.app, self.ticket, intent.kind);
         }
         Ok(ending)
     }
@@ -990,23 +990,28 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if self.kind != TxKind::Boot || !had_config || running.kind != LightingModeKind::Off {
             return;
         }
-        let plan = BootRetryPlan::Resume { kind: intent.kind };
-        if self.outcome.hue_start_code.as_deref() != Some("CONFIG_NOT_READY_GATE_BLOCKED") {
-            self.maybe_park(plan, had_config);
-            return;
-        }
-        if let Some(request) = self.hue_request() {
-            schedule_boot_retry(self.app, plan, request);
-        }
+        let plan = BootRetryPlan::Resume {
+            kind: intent.kind,
+            since: self.ticket,
+        };
+        self.wait_for_hue(plan, had_config);
     }
 
-    /// The same wait for a restore running on USB with Hue left out. Its
-    /// first probe decides the notice, so nothing is raised yet.
-    fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
-        if self.kind != TxKind::Boot || !had_config {
+    /// Sets the wait the start's refusal calls for, unless a request that has arrived since is the
+    /// answer to it. Asked again once it is set, as `wait_for_local_sink` does. `true` when the area
+    /// is waited for.
+    fn wait_for_hue(&self, plan: BootRetryPlan, had_config: bool) -> bool {
+        if self.state.outputs.has_answered(plan) {
             return false;
         }
-        let plan = BootRetryPlan::Rejoin { left_out };
+        let scheduled = self.schedule_hue_wait(plan, had_config);
+        if self.state.outputs.has_answered(plan) {
+            cancel_boot_retry(self.app, "a newer request came first");
+        }
+        scheduled
+    }
+
+    fn schedule_hue_wait(&self, plan: BootRetryPlan, had_config: bool) -> bool {
         if self.outcome.hue_start_code.as_deref() != Some("CONFIG_NOT_READY_GATE_BLOCKED") {
             self.maybe_park(plan, had_config);
             return false;
@@ -1016,6 +1021,19 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         };
         schedule_boot_retry(self.app, plan, request);
         true
+    }
+
+    /// The same wait for a restore running on USB with Hue left out. Its
+    /// first probe decides the notice, so nothing is raised yet.
+    fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
+        if self.kind != TxKind::Boot || !had_config {
+            return false;
+        }
+        let plan = BootRetryPlan::Rejoin {
+            left_out,
+            since: self.ticket,
+        };
+        self.wait_for_hue(plan, had_config)
     }
 
     /// A launch whose Hue start failed for a bridge that did not answer —
@@ -1234,18 +1252,18 @@ async fn apply_outputs_saving<R: Runtime>(
         locked(&state.outputs.away).take();
     }
 
-    answer_boot_waits(
-        app,
-        request.mode.is_some() || request.origin == LightingOrigin::Boot,
-        request.targets.as_ref(),
-    );
-
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
     let (ticket, targets_to_save) =
         state
             .outputs
             .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
+    answer_boot_waits(
+        app,
+        request.mode.is_some() || request.origin == LightingOrigin::Boot,
+        request.targets.as_ref(),
+    );
     match (&request.mode, request.origin) {
         (Some(mode), _) => {
             // Stamped here, not only when applied, so what is saved carries it.
