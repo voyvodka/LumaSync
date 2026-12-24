@@ -1520,6 +1520,28 @@ mod tests {
         assert!(outcome.registry.is_none());
     }
 
+    // The lighting drops `usb` for a lost strip, and a port that was only refused lit nothing.
+    #[test]
+    fn a_refused_port_that_leaves_is_announced_and_is_no_lost_strip() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        state.serial_failed(
+            Some("COM3"),
+            super::failed_connect_status("COM3", "CONNECT_IO_ERROR", "busy", None),
+        );
+        let later = super::now_unix_ms() + 10;
+        watch.poll(vec![supported("COM3")], later, &state);
+        watch.poll(Vec::new(), later, &state);
+
+        let refused = watch.poll(Vec::new(), later, &state);
+        assert!(refused.registry.is_some());
+        assert!(!refused.strip_lost);
+
+        connected_at(&state, "COM3", later);
+        let connected = watch.poll(Vec::new(), later + 1, &state);
+        assert!(connected.strip_lost);
+    }
+
     #[test]
     fn a_port_the_system_refuses_asks_for_a_replug() {
         let code = |description| {
