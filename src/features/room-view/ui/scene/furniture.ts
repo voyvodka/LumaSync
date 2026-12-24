@@ -151,7 +151,7 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
     case "fridge":
       return fridge(w, d, f.toned ? f.wood : PALETTE.steel);
     case "box":
-      return [block(w, 0.72, d, 0, 0, 0, f.wood, 0.03), block(w, 0.03, d, 0, 0.72, 0, shade(f.wood, 1.08), 0.012)];
+      return crate(w, d, f);
   }
 }
 
@@ -979,4 +979,25 @@ function fridge(w: number, d: number, colour: number): Part[] {
   ];
   for (let i = 0; i < 9; i++) parts.push(block(w * 0.72, 0.012, 0.01, 0, 0.5 + i * 0.11, d / 2 - 0.006, PALETTE.metal, 0));
   return parts.map((part): Part => ({ ...part, finish: "satin" }));
+}
+
+/** Anything else: a plain lidded crate, braced across its lid as the plan crosses it. */
+function crate(w: number, d: number, f: Finish): Part[] {
+  const h = 0.72;
+  const rail = Math.min(0.06, w / 5, d / 5);
+  const parts: Part[] = [block(w - 0.03, h - 0.02, d - 0.03, 0, 0.01, 0, shade(f.wood, CARCASS), 0.006)];
+  for (const [sx, sz] of CORNERS) parts.push(block(rail, h, rail, sx * (w / 2 - rail / 2), 0, sz * (d / 2 - rail / 2), f.wood, 0.006));
+  for (const y of [0.01, h - rail - 0.01]) {
+    for (const side of SIDES) {
+      parts.push(block(w - 2 * rail, rail, 0.02, 0, y, side * (d / 2 - 0.012), f.wood, 0.005));
+      parts.push(block(0.02, rail, d - 2 * rail, side * (w / 2 - 0.012), y, 0, f.wood, 0.005));
+    }
+  }
+  parts.push(block(w, 0.022, d, 0, h, 0, shade(f.wood, TOP), 0.007));
+  for (const side of SIDES) {
+    const brace = block(Math.hypot(w, d) * 0.8, 0.012, rail * 0.8, 0, h + 0.016, 0, f.woodDark, 0.004);
+    brace.geometry.rotateY(side * Math.atan2(d, w));
+    parts.push(brace);
+  }
+  return parts;
 }
