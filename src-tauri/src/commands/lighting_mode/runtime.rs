@@ -162,7 +162,7 @@ pub(crate) struct LightingRuntimeOwner {
     /// which deliberately leaves the cached serial handles open — reopening a port toggles DTR and
     /// resets the MCU; `StripRecords::release_others` lets go of the ones a new run drops.
     pub(super) strips: StripRecords,
-    /// Resends a Solid colour to a WLED device while Solid runs there (`SolidHold`).
+    /// Resends a Solid colour while Solid runs on the strip (`SolidHold`).
     pub(super) solid_hold: Option<SolidHold>,
     /// The colour a Solid mode keeps on Hue across its streams.
     pub(super) hue_solid_hold: Option<HueSolidHold>,

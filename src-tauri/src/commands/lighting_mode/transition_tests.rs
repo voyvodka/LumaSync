@@ -2,7 +2,7 @@
 //! "usb" channel's sink selection, runtime exclusivity, per-LED encoding and
 //! the colour order a running worker retunes in place.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -327,6 +327,90 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         retuned,
         "the hold must resend the retuned colour, not the one Solid started with"
     );
+}
+
+type Packets = Arc<Mutex<Vec<Vec<u8>>>>;
+
+/// The ports of a production writer, and every packet they were given.
+#[derive(Clone, Default)]
+struct OpenedPorts {
+    opens: Arc<AtomicUsize>,
+    packets: Packets,
+}
+
+impl OpenedPorts {
+    fn bridge(&self) -> LedOutputBridge {
+        let ports = self.clone();
+        LedOutputBridge::with_serial_writer_for_tests(move |_port| {
+            ports.opens.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(OpenedPort(Arc::clone(&ports.packets))))
+        })
+    }
+
+    fn packets(&self) -> Vec<Vec<u8>> {
+        self.packets.lock().unwrap().clone()
+    }
+
+    /// The packets once there are `count` of them.
+    fn wait_for(&self, count: usize) -> Vec<Vec<u8>> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.packets().len() < count {
+            assert!(Instant::now() < deadline, "only {:?}", self.packets().len());
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.packets()
+    }
+}
+
+struct OpenedPort(Packets);
+
+impl std::io::Write for OpenedPort {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().push(bytes.to_vec());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The original Adalight sketch turns its strip off after fifteen seconds without a frame.
+#[test]
+fn a_solid_colour_on_a_serial_strip_is_repeated_over_the_open_port() {
+    let ports = OpenedPorts::default();
+    let mut owner = LightingRuntimeOwner {
+        output_bridge: ports.bridge(),
+        ..owner_with_fake_sender()
+    };
+    let plan = || UsbOutputPlan::Serial("COM7".into());
+    let result = apply_mode_change(&mut owner, ApplyRequest::on(solid_mode(), plan()));
+    assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
+    let sent = ports.wait_for(3);
+    assert!(sent.iter().all(|packet| *packet == sent[0]), "{sent:?}");
+
+    let blue = SolidColorPayload {
+        r: 0,
+        g: 0,
+        b: 255,
+        brightness: 1.0,
+        kelvin: None,
+    };
+    solid_output_for(&owner, plan())
+        .send(&blue, &Default::default())
+        .expect("the retune's own frame");
+    let retuned = ports.packets().pop().expect("a packet");
+    assert_ne!(retuned, sent[0]);
+    let count = ports.packets().len();
+    assert!(ports.wait_for(count + 2)[count..]
+        .iter()
+        .all(|packet| *packet == retuned));
+    assert_eq!(ports.opens.load(Ordering::SeqCst), 1);
+
+    let count = ports.packets().len();
+    stop_previous(&mut owner, &mut None);
+    assert!(owner.solid_hold.is_none());
+    assert_eq!(ports.packets().len(), count);
 }
 
 #[test]

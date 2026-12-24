@@ -618,7 +618,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
     }
 }
 
-/// The running Solid mode's strip output, carrying the hold a WLED colour is resent by, so a retune
+/// The running Solid mode's strip output, carrying the hold its colour is resent by, so a retune
 /// repaints the strip and the hold's next resend is the new colour rather than the old one.
 pub(super) fn solid_output_for(
     owner: &LightingRuntimeOwner,

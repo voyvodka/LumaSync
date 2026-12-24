@@ -626,13 +626,11 @@ fn apply_mode_change_inner(
                     payload.b,
                 );
 
-                if let UsbOutputPlan::Wled(cfg) = &plan {
-                    match SolidHold::start(cfg, correction.clone(), solid_led_count, &payload) {
-                        Ok(hold) => owner.solid_hold = Some(hold),
-                        Err(reason) => warn!(
-                            "[apply_mode_change] solid colour on WLED is not held past its realtime timeout — {reason}"
-                        ),
-                    }
+                match SolidHold::start(&output, correction.clone(), &payload) {
+                    Ok(hold) => owner.solid_hold = Some(hold),
+                    Err(reason) => warn!(
+                        "[apply_mode_change] the solid colour is not resent, and goes when the strip's own timeout ends — {reason}"
+                    ),
                 }
                 // Solid writes the mode's strip alone: a strip the run before drove beside it is
                 // blanked and let go here, rather than left on its last frame.

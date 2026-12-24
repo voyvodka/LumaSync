@@ -59,6 +59,10 @@ pub trait LedPacketSender: Send + Sync {
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         self.send(port_name, packet)
     }
+    /// `send` for a frame the strip has had already: over a port that is open, and nothing where none is.
+    fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<(), LedOutputError> {
+        Ok(())
+    }
     /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
     /// and again whenever it may have changed. A port open at another speed is closed.
     fn set_speed(&self, _port_name: &str, _baud: u32) {}
@@ -569,21 +573,32 @@ impl SerialLedPacketSender {
     /// that has failed is removed here, so the error reaches the caller once
     /// and the next send reopens the port.
     fn queue(&self, port_name: &str, packet: &[u8], drain: bool) -> Result<Queued, LedOutputError> {
-        let mut sessions = self.ensure_open(port_name)?;
-
-        let Some(session) = sessions.live.get(port_name) else {
-            return Err(LedOutputError::new(
+        let sessions = self.ensure_open(port_name)?;
+        Self::queue_on(sessions, port_name, packet, drain)?.ok_or_else(|| {
+            LedOutputError::new(
                 "LED_OUTPUT_PORT_UNAVAILABLE",
                 Some("Port session could not be created for output write.".to_string()),
-            ));
+            )
+        })
+    }
+
+    /// `queue` over a port that is open; `None` where it is not.
+    fn queue_on(
+        mut sessions: std::sync::MutexGuard<'_, Sessions>,
+        port_name: &str,
+        packet: &[u8],
+        drain: bool,
+    ) -> Result<Option<Queued>, LedOutputError> {
+        let Some(session) = sessions.live.get(port_name) else {
+            return Ok(None);
         };
 
         match session.queue(packet, drain) {
-            Ok(seq) => Ok(Queued {
+            Ok(seq) => Ok(Some(Queued {
                 shared: Arc::clone(&session.shared),
                 seq,
                 baud: session.baud,
-            }),
+            })),
             Err(error) => {
                 let dead = sessions.live.remove(port_name);
                 drop(sessions);
@@ -632,6 +647,10 @@ impl Default for SerialLedPacketSender {
 impl LedPacketSender for SerialLedPacketSender {
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         self.queue(port_name, packet, false).map(|_| ())
+    }
+
+    fn repeat(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+        Self::queue_on(self.lock_sessions()?, port_name, packet, false).map(|_| ())
     }
 
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
@@ -765,6 +784,11 @@ impl LedOutputBridge {
     /// `port_name` was connected again: writes open it as before.
     pub fn port_back(&self, port_name: &str) {
         self.sender.port_back(port_name);
+    }
+
+    /// `LedPacketSender::repeat`.
+    pub fn repeat_packet(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+        self.sender.repeat(port_name, packet)
     }
 
     /// `LedPacketSender::set_speed`.

@@ -431,17 +431,19 @@ only WLED's `{"success":true}`. A failure is logged with its `WledPowerOffError`
 nothing else: the stream has stopped either way, and a device that missed the write only returns to
 its own effect.
 
-**A Solid colour on WLED is resent, because one frame lasted only until the realtime timeout.** Solid
-used to write one frame and stop, which suits a serial strip — it holds its last frame — but a WLED
-device leaves realtime mode once no frame has come within its timeout (2 s on DRGB, the device's own
+**A Solid colour is resent, because one frame lasts only until the strip's own timeout.** Solid
+used to write one frame and stop. The original Adalight sketch turns its strip off after 15 seconds
+without a frame (not seen on a board of ours), and a WLED device leaves realtime mode once no frame has come within its timeout (2 s on DRGB, the device's own
 setting on DDP) and goes back to its own effect, so a Solid colour, and every Solid scene, reverted
 after about two seconds. Measured with a stand-in device counting datagrams: one frame on apply, then
-nothing. While Solid runs on a WLED sink, `SolidHold` (`lighting_mode/usb_output.rs`) resends the
-same frame every 500 ms from a thread that keeps one socket, through the same `CorrectedWledSink`
-correction and brightness as the first write; 500 ms rather than 1 s so a lost datagram on Wi-Fi
+nothing. While Solid runs, `SolidHold` (`lighting_mode/usb_output.rs`) resends the
+same frame every 500 ms from a thread: to WLED over one socket it keeps, through the same `CorrectedWledSink`
+correction and brightness as the first write, and to a serial strip, whatever its firmware, over the port
+that is open (`LedPacketSender::repeat`). It never opens one, since every open resets the board. A frame
+the board missed, the last of a drag say, is made up for by the next. 500 ms rather than 1 s so a lost datagram on Wi-Fi
 does not open a gap past a 2 s window. A retune publishes its colour and the correction to the hold
-under its lock before it writes, so a resend can never follow it with the old ones. The hold is created only for a WLED
-plan and only after the first write succeeded, so a serial strip pays nothing; `stop_previous` drops
+under its lock before it writes, so a resend can never follow it with the old ones. The hold is created
+only after the first write succeeded; `stop_previous` drops
 it first, joining the thread before whatever the next mode writes (see Off above). It sits outside
 the worker, so the per-frame budget does not apply to it. JSON's `/json/state` colour was the
 alternative and was not taken: it bypasses the host-side correction, is per segment where realtime
