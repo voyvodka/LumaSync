@@ -681,13 +681,22 @@ impl HueHealthMonitor {
         now: Instant,
     ) {
         self.update(|inner| {
-            inner.working.bridge.probing = false;
             // Superseded: the pairing changed or a stream came up meanwhile.
             if inner.target.as_ref() != Some(probed) || inner.live {
+                inner.working.bridge.probing = false;
                 return;
             }
             let code = response.status.code.as_str();
-            inner.working.bridge.verdict = Some(verdict_for(code));
+            let verdict = verdict_for(code);
+            // Overtaken: a saved pairing not read yet, or a re-arm since the probe left, which may
+            // follow an answer newer than this silence. The next probe is owed at once, so `probing`
+            // stays on; off, it would hand the old verdict out as this probe's.
+            let rearmed = inner.bridge.due.is_some();
+            if inner.config_dirty || (rearmed && verdict == HueBridgeVerdict::Unreachable) {
+                return;
+            }
+            inner.working.bridge.probing = false;
+            inner.working.bridge.verdict = Some(verdict);
             inner.bridge.due = Some(now + inner.bridge_interval(now));
             // Only a bridge that never answered counts against the budget. A
             // bridge that answers CREDENTIAL_INVALID — or with a certificate

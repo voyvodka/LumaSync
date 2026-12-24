@@ -132,6 +132,11 @@ function monitorFindsBridgeSilent(): boolean {
   return getHueHealthState().snapshot?.bridge.verdict === HUE_BRIDGE_VERDICT.UNREACHABLE;
 }
 
+/** Its probe left before the page's own answer came, so it may still find the bridge silent. */
+function monitorIsProbing(): boolean {
+  return getHueHealthState().snapshot?.bridge.probing ?? false;
+}
+
 /** One-shot cleanup for pre-keychain installs; deliberately not a store
  * migration — see docs/architecture/hue.md. */
 async function migrateStoredCredentialsToKeychain(storedState: ShellState): Promise<void> {
@@ -419,7 +424,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       }));
       if (stateRef.current.credentials !== credentials) return;
       // The status bar shows the monitor's verdict, and a probe that gave up looks again only when asked.
-      if (monitorFindsBridgeSilent()) retryHueHealthProbe();
+      if (monitorFindsBridgeSilent() || monitorIsProbing()) retryHueHealthProbe();
 
       await shellStore.save({ hueCredentialStatus: credentialState });
 

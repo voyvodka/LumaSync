@@ -412,8 +412,14 @@ What it reads, and when:
   its own check at opening, so it stayed on Ready for a bridge that was unplugged and on Unreachable for
   one that had come back, while the status bar said the opposite. One failed readiness read is not a
   verdict. The page's own check still counts, whichever asked last, and one that reaches a bridge the
-  monitor calls silent re-arms the monitor's probe. A verdict is ignored while another bridge is on
-  show and beside a live stream, which stops the probe.
+  monitor calls silent, or is still asking, re-arms the monitor's probe. A verdict is ignored while
+  another bridge is on show and beside a live stream, which stops the probe.
+- **A probe that was overtaken does not announce its silence.** It can wait out the whole request
+  timeout, and by then Retry may have reached the bridge or another bridge may have been paired. Its
+  late failure used to be published over that and to push the re-armed probe 30 s away, so a card that
+  had just read Ready, or a bridge paired a moment ago, turned Unreachable for that long. `apply_bridge`
+  drops a silence once the probe was re-armed, and any answer once a pairing key was saved, and leaves
+  `probing` on: the next probe is due at once. An answer from the bridge still settles a retry.
 - **`get_hue_health` never calls the bridge.** It runs the local part of the runtime refresh first,
   so a caller that has just started or stopped the stream itself (the Hue page's
   Start again) reads the result rather than the state it changed away from. `get_hue_stream_status`

@@ -191,6 +191,23 @@ describe("useHueOnboarding — the monitor's verdict on the saved bridge", () =>
     expect(fakeHueHealthApi.retryHueHealth).toHaveBeenCalledTimes(1);
   });
 
+  // Asked before Retry was, that probe may still time out: Rust drops its answer once re-armed.
+  it("has the monitor look again when Retry reaches the bridge while an older probe is out", async () => {
+    validateCredentialsMock.mockResolvedValue(answer("HUE_CREDENTIAL_CHECK_FAILED"));
+    const result = await opened("offline");
+    await act(async () => {
+      publishHealth({ bridge: { probing: true } });
+    });
+
+    validateCredentialsMock.mockResolvedValue(answer("HUE_CREDENTIAL_VALID"));
+    await act(async () => {
+      await result.current.recheckBridge();
+    });
+
+    expect(card(result.current)).toBe("idle");
+    expect(fakeHueHealthApi.retryHueHealth).toHaveBeenCalledTimes(1);
+  });
+
   describe("with another bridge on show", () => {
     async function typeAddress(result: { current: Hue }, bridge: typeof BRIDGE) {
       verifyIpMock.mockResolvedValue({ status: { code: "HUE_IP_VALID", message: "ok", details: null }, bridge });
