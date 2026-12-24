@@ -1,18 +1,18 @@
 //! What one output can show and how often it is served: all that the stages before it know of it. An
 //! output of another kind declares other numbers and needs nothing else changed.
 
-// Of a profile, the sinks read the correction alone so far; each output still keeps its own rules in
-// `pacing`, which the limits are read off.
-#![allow(dead_code)]
-
 use std::time::Duration;
 
 use super::strip_set::StripSpec;
 use crate::commands::led_output::{ColorCorrectionConfig, LedWhiteTone, WirePixelLayout};
 
+// The sinks read the correction alone so far, and each output still keeps its own rules in `pacing`,
+// which the limits are read off. Every field without a reader says so itself, for the allow to go
+// with the first one.
 #[derive(Clone, Debug)]
 pub(crate) struct OutputProfile {
     pub colour: OutputColour,
+    #[allow(dead_code)]
     pub limits: OutputLimits,
 }
 
@@ -21,17 +21,22 @@ pub(crate) struct OutputProfile {
 pub(crate) enum WireDepth {
     Linear8,
     /// Hue.
+    #[allow(dead_code)]
     Linear16,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct OutputColour {
+    #[allow(dead_code)]
     pub depth: WireDepth,
     /// Its lights sit side by side on a wall, so they may share a fraction of a step.
+    #[allow(dead_code)]
     pub neighbours: bool,
     /// Its white emitter's colour; `None` for an output without one.
+    #[allow(dead_code)]
     pub white: Option<LedWhiteTone>,
     /// The lowest level it can show, 0 to 1.
+    #[allow(dead_code)]
     pub floor: f32,
     pub correction: ColorCorrectionConfig,
 }

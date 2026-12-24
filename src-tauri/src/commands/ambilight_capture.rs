@@ -53,15 +53,18 @@ pub use target::{CaptureTarget, TargetCell};
 
 /// Reasons the frontend handles already (`AMBILIGHT_CAPTURE_REASON` in `capture.ts`) and no capture
 /// gives yet.
-#[allow(dead_code)]
 pub(crate) mod reasons {
     /// The system refuses this app a capture; no other start setting changes that.
+    #[allow(dead_code)]
     pub(crate) const ACCESS_REFUSED: &str = "AMBILIGHT_CAPTURE_ACCESS_REFUSED";
     /// The graphics device went: a driver update or reset.
+    #[allow(dead_code)]
     pub(crate) const DEVICE_LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
     /// The system ended a running stream.
+    #[allow(dead_code)]
     pub(crate) const STREAM_STOPPED: &str = "AMBILIGHT_CAPTURE_STREAM_STOPPED";
     /// The user pressed Stop in the system's own capture menu.
+    #[allow(dead_code)]
     pub(crate) const STOPPED_BY_USER: &str = "AMBILIGHT_CAPTURE_STOPPED_BY_USER";
 }
 
