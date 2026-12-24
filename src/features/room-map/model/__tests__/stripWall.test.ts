@@ -26,6 +26,10 @@ describe("stickStripToWall", () => {
     expect(stickStripToWall({ ...strip(1, 0.6, 3, 0.9), corners: [{ x: 2, y: 1.5 }] }, room)).toBeNull();
   });
 
+  it("brings one that only stands to its wall, its heights with it", () => {
+    expect(stickStripToWall({ ...strip(1, 0.6, 1, 0.6), mountHeightMeters: 0, rises: [2] }, room)).toMatchObject({ startX: 1, endX: 1, startY: WALL_INSET_M, endY: WALL_INSET_M, rises: [2] });
+  });
+
   // The maintainer's strip ran across the middle of the floor, a metre off the wall it was meant for.
   it("lays a strip along its nearest wall, just inside it, at its length", () => {
     const stuck = stickStripToWall(strip(1, 0.6, 3, 0.9), room);
