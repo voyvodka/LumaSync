@@ -15,10 +15,11 @@ use tauri::test::MockRuntime;
 
 use super::*;
 use crate::commands::device_connection::{
-    connect_serial_port, serial_watch_tick, SerialPortAccess, SerialPortIo, SerialWatch,
-    SettledPort,
+    connect_serial_port, run_serial_health_check, serial_watch_tick, SerialPortAccess,
+    SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
+use crate::commands::led_output::{LedOutputBridge, LedOutputError};
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
 };
@@ -941,6 +942,76 @@ fn a_strip_that_bounces_and_then_goes_is_told_of_as_unplugged() {
         shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
     });
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+}
+
+/// A check holds the port for some seconds, and the lights can be switched on meanwhile.
+#[test]
+fn a_mode_started_during_a_health_check_takes_the_strip_when_the_check_ends() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({}));
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    // One holder at a time, as the OS has it.
+    let held = Arc::clone(&ports);
+    rig.state()
+        .replace_output_bridge_for_tests(LedOutputBridge::with_serial_writer_for_tests(
+            move |_| {
+                if held.hold.load(Ordering::SeqCst) {
+                    return Err(LedOutputError {
+                        code: "LED_OUTPUT_PORT_OPEN_FAILED",
+                        details: Some("Access is denied.".to_string()),
+                    });
+                }
+                Ok(Box::new(std::io::sink()))
+            },
+        ));
+
+    ports.hold.store(true, Ordering::SeqCst);
+    let check =
+        tauri::async_runtime::spawn(run_serial_health_check(rig.handle(), FIRST.to_string()));
+    wait_until("the check has the port", || ports.opened().len() == 2);
+    ask(
+        &rig,
+        Some(LightingModeKind::Solid),
+        Some(&["usb", "hue"]),
+        LightingOrigin::User,
+    );
+    assert_eq!(shown(&rig).active_targets, vec![Hue]);
+
+    ports.hold.store(false, Ordering::SeqCst);
+    block_on(check).expect("the check answers");
+
+    wait_until("the strip joins the mode", || {
+        shown(&rig).active_targets == vec![Usb, Hue]
+    });
+    assert_eq!(shown(&rig).selected_targets, vec![Usb, Hue]);
+    assert!(rig.hue.streaming());
+}
+
+/// Nothing to hand over, so nothing is touched: neither a mode that runs without the strip by the
+/// user's choice, nor lights that are off.
+#[test]
+fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    let check = || {
+        let before = shown(&rig).revision;
+        block_on(run_serial_health_check(rig.handle(), FIRST.to_string()));
+        settle();
+        assert_eq!(shown(&rig).revision, before);
+    };
+
+    check();
+    ask(
+        &rig,
+        Some(LightingModeKind::Solid),
+        None,
+        LightingOrigin::User,
+    );
+    assert_eq!(shown(&rig).active_targets, vec![Hue]);
+    check();
 }
 
 /// The other strip stays lit through it, and is not opened again.

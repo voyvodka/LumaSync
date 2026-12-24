@@ -711,7 +711,7 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
     let io = port_access.io();
     let port = port_name.clone();
     let handle = app.clone();
-    port_access
+    let result = port_access
         .gates
         .check(&port, async {
             tokio::task::spawn_blocking(move || {
@@ -729,7 +729,40 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
                 message: "Health check worker terminated unexpectedly.".to_string(),
                 details: Some(join_error.to_string()),
             }])
-        })
+        });
+    // Not waited for: the runtime lock can be held for as long as a mode takes to start.
+    tauri::async_runtime::spawn_blocking(move || hand_port_back(&app, &port));
+    result
+}
+
+/// A mode started while the check held the port was refused it and runs without the strip, which is
+/// still connected, so no connect follows to bring it in. The lighting is told as if one had.
+fn hand_port_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use super::lighting_mode::{snapshot::UsbHeldOutReason, LightingModeKind};
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    let connected = app
+        .state::<LocalOutputRegistry>()
+        .connected_serial_ports()
+        .iter()
+        .any(|port| port == port_name);
+    // `Deselected` is the user's word on a strip that came by itself, and stays.
+    let deselected =
+        lighting.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected);
+    if !connected
+        || deselected
+        || lighting.outputs.intent().kind == LightingModeKind::Off
+        || lighting.drives_serial(port_name)
+    {
+        return;
+    }
+    super::lighting_mode::outputs::output_connected(
+        app,
+        &UsbOutputPlan::Serial(port_name.to_string()),
+        ConnectedBy::User,
+    );
 }
 
 /// The lighting keeps a strip's writer after Off, so that the next mode does not reset the board, and

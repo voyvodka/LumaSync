@@ -90,7 +90,11 @@ connect's. It opens the port itself, and the lighting's cached writer holds that
 through a mode and after Off. So the check first drops a writer no run uses
 (`release_idle_writer`), and the strip's page does not ask for one while a mode lights the strip: the
 row says the lights are using it. It used to fail there and blame the cable of a strip that was lit.
-No other lighting call is made while the turn is held.
+No other lighting call is made while the turn is held. Lights switched on during a check are refused
+the port: a mode with Hue goes on without the strip, and when the check ends `hand_port_back` tells the
+lighting the strip is there, as a connect would, so it joins. The start does not wait for the check: it
+would hold the runtime lock for seconds, past what a quit allows the lights. With the strip alone the
+start fails and says so.
 
 **Which strips are driven is resolved once per apply: `resolve_strips` → `StripSet`
 (`lighting_mode/strip_set.rs`).** It matches the registry's connected outputs, in connect order, to
@@ -195,9 +199,8 @@ announced once, but the clear is retried on every poll while the connected port 
 connect that finished after one listing must not leave the entry "connected" for good. Every lost
 port's writer is dropped, connected or not — a strip WLED replaced is no longer connected, yet its
 cached writer may still hold the port exclusively — unless a connect of it landed after the
-listing. The watcher never unbinds WLED. A connected
-port that is back after a single miss is no loss, but its cable may have been out and its controller
-restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
+listing. The watcher never unbinds WLED. A connected port that is back after a single miss is no loss,
+but its cable may have been out and its controller restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
 one frame, so `ports_bounced` (`local_reconnect.rs`) sends it again, 0.5 s after the return and 2 s
 after that: the write reopens a dead session and changes nothing on a live one. It goes as a retune,
 not as the mode applied again, because an apply whose write is refused ends the mode, Hue with it, and
@@ -240,8 +243,8 @@ the port"; only one that has left it is `PORT_NOT_FOUND`, which the page shows a
 nothing to press, since a strip that is out comes back by itself. A held port gives no such sign when
 the other program lets go of it, so the retry is the user's. A refused port whose cable is then pulled
 becomes `PORT_NOT_FOUND` when the watcher counts it lost (`refused_port_left`), and its plugging back in
-is a replug like any other; the lighting is told nothing, since no connected strip went. Both were `PORT_NOT_FOUND` once, and a
-strip refused at launch read "Unplugged" until its cable was pulled.
+is a replug like any other; the lighting is told nothing, since no connected strip went. Both were
+`PORT_NOT_FOUND` once, and a strip refused at launch read "Unplugged" until its cable was pulled.
 
 **`CONNECT_REPLUG_REQUIRED`.** The macOS CH340 driver can wedge — after the app is killed
 mid-stream, or after rapid open/close — and then refuses every open's termios setup with EINVAL
