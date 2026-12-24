@@ -365,7 +365,7 @@ export function buildShellNotices(
     });
   }
   if (input.missingDisplay && missingDisplay) {
-    const { state, only, main, standIn } = input.missingDisplay;
+    const { state, name, only, main, standIn } = input.missingDisplay;
     // Where the lights are dark, one press lights them; a display that stands in is no answer to take.
     const usable = only ?? (state === CAPTURE_DISPLAY_STATE.MISSING ? main : null);
     const choose = { label: t("shell:notices.actions.chooseScreen"), onClick: handlers.openLedSetup, navigates: true };
@@ -379,7 +379,11 @@ export function buildShellNotices(
         usable === null
           ? choose
           : {
-              label: t("shell:notices.actions.useScreen", { display: usable.name }),
+              // Two of a model: "X isn't connected" beside "Use X" would read as a contradiction.
+              label:
+                usable.name === name
+                  ? t("shell:notices.actions.useConnectedScreen")
+                  : t("shell:notices.actions.useScreen", { display: usable.name }),
               onClick: () => handlers.useDisplay(usable.id),
               testId: "capture-display-use",
             },

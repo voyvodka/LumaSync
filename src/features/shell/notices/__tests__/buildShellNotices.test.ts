@@ -282,6 +282,15 @@ describe("buildShellNotices", () => {
       expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
     });
 
+    it("names no other screen that is called as the missing one", () => {
+      const twin = missing({ name: "MSI", only: { id: "msi", name: "MSI" } });
+      const handlers = makeHandlers();
+      const { action } = byId({ missingDisplay: twin }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
+      expect(action?.label).toBe("shell:notices.actions.useConnectedScreen");
+      action?.onClick();
+      expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
+    });
+
     it("of several, takes the main one in place and leaves the others to LED Setup", () => {
       const handlers = makeHandlers();
       const { action, secondaryAction } = byId({ missingDisplay: missing() }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);

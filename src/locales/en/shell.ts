@@ -159,6 +159,7 @@ export default {
       tryAgain: "Try again",
       chooseScreen: "Choose screen",
       useScreen: "Use {{display}}",
+      useConnectedScreen: "Use the connected screen",
       checkAgain: "Check again",
       checking: "Checking…",
       turnOnAmbilight: "Turn on Ambilight",
