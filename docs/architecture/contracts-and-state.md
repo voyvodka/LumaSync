@@ -312,9 +312,9 @@ raises the "settings can't be saved" notice, and LED Setup goes back to the disp
 comes from. The notice goes with the next write that lands, whoever's it is: the change event says so.
 
 **An absent field stays absent when its default may change.** `colorCorrection.darkThreshold` is
-optional and its default is 0 today. A row that filled the default in on load and saved what it drew
-would write that 0 into the file the first time any other slider moved, and that user would keep it
-after the default is raised. So `normalizeColorCorrection` leaves an absent field out,
+optional, and its default was 0 before it became 4 %. A row that fills the default in on load and saves
+what it draws writes it into the file the first time any other slider moves, and that user keeps it
+after the default has changed. So `normalizeColorCorrection` leaves an absent field out,
 `resolveColorCorrection` fills it in for drawing and comparing only, and `ColorCorrectionRow` holds the
 stored object. The default is one constant per language, compared by `verify:shell-contracts`, and
 `colorCorrection.parity.json` holds both readers to the same result. A new field of the wrong type

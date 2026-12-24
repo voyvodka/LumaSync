@@ -240,6 +240,7 @@ const lights: Catalogue<typeof enLights> = {
       darkKept: "Yanık kalır",
       darkOff: "%{{percent}} altı söner",
       darkSummary: "%{{percent}} altı söner",
+      darkKeptSummary: "karanlık yerler yanık kalır",
       advanced: "Gelişmiş",
       basic: "Geri",
     },

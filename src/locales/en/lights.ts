@@ -237,6 +237,7 @@ export default {
       darkKept: "Stay lit",
       darkOff: "Off below {{percent}}%",
       darkSummary: "off below {{percent}}%",
+      darkKeptSummary: "dark areas stay lit",
       advanced: "Advanced",
       basic: "Back",
     },

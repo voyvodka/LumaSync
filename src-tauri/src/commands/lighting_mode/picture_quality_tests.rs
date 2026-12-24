@@ -21,6 +21,7 @@ use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
     build_led_sequence, led_to_screen_pos, LedCalibrationConfig, LedSegmentCounts, StripShape,
 };
+use crate::commands::led_output::correction::DEFAULT_DARK_THRESHOLD;
 use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
@@ -313,7 +314,7 @@ impl Default for Setup {
             scene: true,
             smoothing: true,
             saturation: 1.0,
-            dark: 0.0,
+            dark: DEFAULT_DARK_THRESHOLD,
             painted: false,
             send_interval: Duration::ZERO,
             lamp: None,

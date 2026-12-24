@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_COLOR_CORRECTION, type ColorCorrectionConfig } from "@/shared/contracts/device";
+import { DEFAULT_COLOR_CORRECTION, DEFAULT_DARK_THRESHOLD, type ColorCorrectionConfig } from "@/shared/contracts/device";
 import type { LightingTuning } from "@/shared/contracts/lightingRuntime";
 import type { ShellState } from "@/shared/contracts/shell";
 import { invokeFromCommands } from "@/test/mockCommands";
@@ -161,7 +161,7 @@ describe("ColorCorrectionRow", () => {
   });
 
   it("says which way the tint goes, and where the light goes out", async () => {
-    stored.state = { colorCorrection: { ...warm, tint: -0.4, darkThreshold: 4 } };
+    stored.state = { colorCorrection: { ...warm, tint: -0.4, darkThreshold: 8 } };
     render(<ColorCorrectionRow />);
     await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
     expect(screen.getByTestId("strip-color-value")).toHaveTextContent(
@@ -173,6 +173,17 @@ describe("ColorCorrectionRow", () => {
     expect(screen.getByText("lights:led.colorCorrection.darkOff")).toBeInTheDocument();
     fireEvent.change(screen.getByTestId("strip-color-dark"), { target: { value: "0" } });
     expect(screen.getByText("lights:led.colorCorrection.darkKept")).toBeInTheDocument();
+    // 0 is a choice of its own beside the default, and "off below 0 %" would say nothing.
+    expect(screen.getByTestId("strip-color-value")).toHaveTextContent("lights:led.colorCorrection.darkKeptSummary");
+  });
+
+  it("says nothing of dark areas that go out where they do for everybody", async () => {
+    render(<ColorCorrectionRow />);
+    await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("strip-color-edit"));
+    expect(screen.getByTestId("strip-color-dark")).toHaveValue(String(DEFAULT_DARK_THRESHOLD));
+    expect(screen.getByTestId("strip-color-value")).toHaveTextContent("device:strip.color.default");
+    expect(screen.getByTestId("strip-color-reset")).toBeDisabled();
   });
 
   it("keeps gamma behind Advanced", async () => {

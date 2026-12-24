@@ -340,7 +340,7 @@ export interface ColorCorrectionConfig {
   kelvin: number;
   /**
    * Saturation multiplier. `1.0` leaves colors untouched, `0.0` produces
-   * grayscale, `>1.0` boosts chroma (clipped per-channel at the sink).
+   * grayscale, `>1.0` boosts chroma up to the edge of what the light can show, at its hue and lightness.
    */
   saturation: number;
   /** White point across the Kelvin line: −1 green, 1 magenta. Absent: {@link DEFAULT_TINT}. */
@@ -375,7 +375,7 @@ export const DEFAULT_TINT = 0;
 
 /** What a correction that never chose one reads as; 0 turns nothing off. `DEFAULT_DARK_THRESHOLD` in
  *  `correction.rs`. */
-export const DEFAULT_DARK_THRESHOLD = 0;
+export const DEFAULT_DARK_THRESHOLD = 4;
 
 /** Identity-ish baseline used when the user has never opened the correction panel. */
 export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {

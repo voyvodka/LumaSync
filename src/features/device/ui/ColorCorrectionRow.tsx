@@ -143,7 +143,9 @@ export function ColorCorrectionRow() {
               : t("lights:led.colorCorrection.tintSummary", { value: signed(Math.round(shown.tint * TINT_STEPS)) }),
             isDefault(config, "darkThreshold")
               ? null
-              : t("lights:led.colorCorrection.darkSummary", { percent: shown.darkThreshold }),
+              : shown.darkThreshold === 0
+                ? t("lights:led.colorCorrection.darkKeptSummary")
+                : t("lights:led.colorCorrection.darkSummary", { percent: shown.darkThreshold }),
           ]
             .filter(Boolean)
             .join(" · ");

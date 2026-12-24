@@ -58,7 +58,7 @@ impl Default for ColorCorrectionConfig {
 
 /// `DEFAULT_DARK_THRESHOLD` in `src/shared/contracts/device.ts`, in percent of the signal: what a
 /// file that never chose one reads as. 0 turns nothing off.
-pub(crate) const DEFAULT_DARK_THRESHOLD: f32 = 0.0;
+pub(crate) const DEFAULT_DARK_THRESHOLD: f32 = 4.0;
 
 fn default_dark() -> f32 {
     DEFAULT_DARK_THRESHOLD

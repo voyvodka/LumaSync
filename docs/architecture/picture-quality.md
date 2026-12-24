@@ -232,9 +232,10 @@ two lights look is a distance in Oklab* (`led_output/correction/oklab.rs`).
 - *Dark areas* (`fade_dark`) fade light to off below a share of the signal, so the noise of a compressed
   film lights nothing and a lamp that cannot go as low as a black scene goes out. The level is the
   brightest channel's: measured by luminance, a night sky went out at three times the level of a grey. It
-  fades from half as much again as the threshold to half of it, at the hue the colour has. On a strip 4 %
-  turns off nothing its bytes could show before the rounding below; Hue loses its last glow. The default
-  is 0, off. What was drawn and not measured — an effect, a test, Solid — keeps its dark colours
+  fades from half as much again as the threshold to half of it, at the hue the colour has. The default is
+  4 %, code 10. On a strip at gamma 2.2 it turns off nothing its bytes could show before the rounding
+  below; one with a lower gamma loses the faint light it gave such codes, and Hue its last glow. 0 turns
+  nothing off. Whoever never set it has the default, also with other corrections saved. What was drawn and not measured — an effect, a test, Solid — keeps its dark colours
   (`EncoderPlan::for_drawn`).
 - *A slider is judged on the lights, so they follow it.* While one of the colour sliders moves, its value
   goes out as a retune (`ColorCorrectionRow`, one in flight and the newest waiting) and the running outputs take
