@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CAPTURE_RECOVERY,
   NO_RUNTIME_HEALTH_ISSUES,
   type FullTelemetrySnapshot,
   type RuntimeHealth,
@@ -90,7 +91,18 @@ describe("useCaptureStallNotice", () => {
     expect(result.current).toEqual({
       bucket: "display",
       reason: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+      recovery: null,
     });
+  });
+
+  it("says what is being done about it, and hears that change", async () => {
+    const { result } = renderHook(() => useCaptureStallNotice(true));
+    await settle();
+
+    push({ ...stall("AMBILIGHT_CAPTURE_STREAM_STOPPED"), captureRecovery: CAPTURE_RECOVERY.RETRYING });
+    expect(result.current?.recovery).toBe(CAPTURE_RECOVERY.RETRYING);
+    push({ ...stall("AMBILIGHT_CAPTURE_STREAM_STOPPED"), captureRecovery: CAPTURE_RECOVERY.KEEPS_STOPPING });
+    expect(result.current?.recovery).toBe(CAPTURE_RECOVERY.KEEPS_STOPPING);
   });
 
   it("clears when the worker pushes the recovery", async () => {
@@ -126,6 +138,7 @@ describe("useCaptureStallNotice", () => {
     expect(result.current).toEqual({
       bucket: "display",
       reason: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+      recovery: null,
     });
   });
 

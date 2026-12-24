@@ -366,7 +366,8 @@ export function useLightingModeOrchestrator({
     if (outcome === null || outcome.requestId <= handled) return;
     handledOutcomeRef.current = outcome.requestId;
     if (outcome.origin === LIGHTING_ORIGIN.USER) return;
-    readAnswer(outcome, snapshot.mode.kind, { remote: true });
+    // A launch that ran and never saw the screen ends this way, long after its own reply.
+    readAnswer(outcome, snapshot.mode.kind, { remote: true, boot: outcome.origin === LIGHTING_ORIGIN.BOOT });
   }, [snapshot, readAnswer]);
 
   const send = useCallback(
