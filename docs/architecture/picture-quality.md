@@ -240,3 +240,36 @@ Two things stay outside the stage: **synthetic test frames** bypass it (a test p
 the strip exactly as painted), and **`LUMASYNC_AMBILIGHT_LEGACY=1`** in the environment at worker
 start bypasses it for a live session — a development A/B switch for bisecting a report, not a
 setting, and it is read once when the worker starts.
+
+### Judging the picture
+
+`lighting_mode/picture_quality_tests.rs` plays made-up clips through the real pipeline and the real
+encoder on a clock of its own: grey fades and near-neutral tones in the dark, cuts, a flash in a
+corner, pans, a still picture under compression noise, hard edges, areas part white, a film with
+subtitles. It reads bytes back as light (L\*, Oklab) and copies nothing of the pipeline, unlike the
+`*_matches_reference_*` tests, which say that nothing changed and not whether it was good. Every limit
+is a ratchet, lowered by the change that earns it; a comment beside it says where it has to arrive.
+
+What the clips read before any of that work, 164 LEDs, Moderate, 30 frames a second:
+
+| Clip | Reads | Has to arrive at |
+|---|---|---|
+| Grey fade, codes 0 to 40: levels on the wall, largest step | 4, 3.5 L\* | 30, 0.8 |
+| Near-neutral dark colours: single LEDs with a channel missing | 5.7 % | 0.5 % |
+| Same at 30 % brightness: error in lightness (Oklab) | 0.048 | 0.015 |
+| Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8° | 90 %, 2° |
+| Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,170 and 940 ms | 400 |
+| Cut, 16 to 200 | 170 ms | 200 |
+| Flash on 2 % of the screen | 770 ms | 300 |
+| Pan at 200 and 800 px/s: behind the picture | 275, 154 ms | 240, 100 |
+| Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74 | 0.05, 0.05 |
+| Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 % | 70 %, 70 to 80 % |
+| Area part white: light off by | 0.28 | 0.01 |
+| Small thing moving along a side of 10 LEDs: variation | 0.77 | 0.2 |
+| Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5° | 0.002, 0.5° |
+| Two subtitle lines in the bar: rows the crop moves | 32 | 0 |
+| Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\* | +1, +5 |
+| Two seconds after a cut to black: LEDs still lit | all | none |
+
+The last is the ambience memory (below), which follows a cut a quarter as fast as the lights do; the
+smoothing alone reaches black in that time.

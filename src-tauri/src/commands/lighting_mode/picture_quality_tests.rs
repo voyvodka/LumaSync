@@ -1,1 +1,935 @@
-//! What the lights show of a picture, measured on the real pipeline and the bytes it sends.
+//! What the lights make of a picture. Made-up clips run through the real pipeline and the real
+//! encoder on a clock the test owns, and each measure is read off the bytes of the wire, or off the
+//! light the strip was given where one byte step would hide it. It copies nothing of the pipeline, so
+//! it judges a change to one that a reference written beside it cannot.
+//!
+//! Every limit is a ratchet, a few percent past the reading: it is lowered by the change that earns
+//! it and never raised. The ones still far from where they have to arrive say so. `cargo test picture_quality -- --nocapture`
+//! prints the readings.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::frame_pipeline::{
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings,
+    StripStageConfig,
+};
+use super::live::RoomGeometryLive;
+use super::sampling::LIVE_SAMPLE_WINDOW;
+use crate::commands::ambilight_capture::{
+    detect_black_borders, CapturedFrame, BLACK_BORDER_THRESHOLD,
+};
+use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
+use crate::commands::led_calibration::{
+    build_led_sequence, LedCalibrationConfig, LedSegmentCounts, StripShape,
+};
+use crate::commands::led_output::{
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
+    LedPacketSender, SerialSink, StripWire,
+};
+use crate::commands::led_sink::LedSink;
+
+const W: usize = 640;
+const H: usize = 360;
+/// Between two captured frames: 30 a second.
+const FRAME_MS: u64 = 33;
+/// Moderate.
+const CEILING: f32 = 0.35;
+
+fn at_most(what: &str, measured: f32, limit: f32) {
+    println!("{what}: {measured:.4} (limit {limit})");
+    assert!(measured <= limit, "{what}: {measured} is over {limit}");
+}
+
+fn at_least(what: &str, measured: f32, limit: f32) {
+    println!("{what}: {measured:.4} (at least {limit})");
+    assert!(measured >= limit, "{what}: {measured} is under {limit}");
+}
+
+// ---------------------------------------------------------------------------
+// Reading light
+// ---------------------------------------------------------------------------
+
+/// The light a screen makes of a code.
+fn light_of(rgb: [f32; 3]) -> [f32; 3] {
+    rgb.map(|c| (c / 255.0).powf(2.2))
+}
+
+fn luminance([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// CIE lightness, 0 to 100.
+fn lightness(rgb: [f32; 3]) -> f32 {
+    let y = luminance(rgb);
+    if y > 0.008856 {
+        116.0 * y.cbrt() - 16.0
+    } else {
+        903.3 * y
+    }
+}
+
+fn oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+fn chroma([_, a, b]: [f32; 3]) -> f32 {
+    a.hypot(b)
+}
+
+/// Degrees between the hues of two Oklab colours.
+fn hue_shift(x: [f32; 3], y: [f32; 3]) -> f32 {
+    let between = (x[2].atan2(x[1]) - y[2].atan2(y[1])).to_degrees();
+    ((between + 180.0).rem_euclid(360.0) - 180.0).abs()
+}
+
+fn mean_colour(colours: impl Iterator<Item = [f32; 3]>) -> [f32; 3] {
+    let (mut sum, mut n) = ([0.0; 3], 0.0);
+    for colour in colours {
+        for c in 0..3 {
+            sum[c] += colour[c];
+        }
+        n += 1.0;
+    }
+    sum.map(|v| v / n)
+}
+
+fn mean(values: &[f32]) -> f32 {
+    values.iter().sum::<f32>() / values.len() as f32
+}
+
+fn rms(values: impl Iterator<Item = f32>) -> f32 {
+    let (sum, n) = values.fold((0.0, 0.0), |(sum, n), v| (sum + v * v, n + 1.0));
+    (sum / n).sqrt()
+}
+
+/// A code's light through the 8-bit wire: `n` linear steps.
+fn wire_light(rgb: [u8; 3]) -> [f32; 3] {
+    rgb.map(|v| f32::from(v) / 255.0)
+}
+
+/// The light on the wall where the eight LEDs from `first` mix.
+fn wall_light(wire: &[[u8; 3]], first: usize) -> [f32; 3] {
+    mean_colour(wire[first..first + 8].iter().map(|&rgb| wire_light(rgb)))
+}
+
+// ---------------------------------------------------------------------------
+// Pictures
+// ---------------------------------------------------------------------------
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    fn normal(&mut self, sigma: f32) -> f32 {
+        ((0..12).map(|_| self.next()).sum::<f32>() - 6.0) * sigma
+    }
+}
+
+fn picture(paint: impl Fn(usize, usize) -> [u8; 3]) -> CapturedFrame {
+    let mut pixels = Vec::with_capacity(W * H);
+    for y in 0..H {
+        pixels.extend((0..W).map(|x| paint(x, y)));
+    }
+    CapturedFrame::new(W as u32, H as u32, pixels)
+}
+
+/// The same row all the way down.
+fn columns(row: &[[u8; 3]]) -> CapturedFrame {
+    CapturedFrame::new(W as u32, H as u32, row.repeat(H))
+}
+
+/// One colour everywhere, on a frame small enough to run thousands of.
+fn plain(rgb: [u8; 3]) -> CapturedFrame {
+    CapturedFrame::new(64, 36, vec![rgb; 64 * 36])
+}
+
+/// `codes` as every region's mean: a code between two whole ones is two of them side by side.
+fn plain_between(codes: [f32; 3]) -> CapturedFrame {
+    let pixels = (0..36)
+        .flat_map(|y| (0..64).map(move |x| (x / 2 + y / 2) % 2 == 0))
+        .map(|up| codes.map(|c| if up { c.ceil() as u8 } else { c.floor() as u8 }))
+        .collect();
+    CapturedFrame::new(64, 36, pixels)
+}
+
+/// Compression noise: 8-pixel blocks a little off the grey they stand for.
+fn noisy(random: &mut Random, grey: f32, sigma: f32) -> CapturedFrame {
+    let blocks: Vec<u8> = (0..(W / 8) * (H / 8))
+        .map(|_| (grey + random.normal(sigma)).round().clamp(0.0, 255.0) as u8)
+        .collect();
+    let pixels = blocks
+        .chunks(W / 8)
+        .flat_map(|row| {
+            let row: Vec<[u8; 3]> = row.iter().flat_map(|&v| [[v; 3]; 8]).collect();
+            row.repeat(8)
+        })
+        .collect();
+    CapturedFrame::new(W as u32, H as u32, pixels)
+}
+
+/// Capitals of five by seven, one bit a cell, rows from the top.
+const LETTERS: [[u8; 7]; 8] = [
+    [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+    [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+    [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+    [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+    [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+    [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+    [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+    [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+];
+
+/// How much of the pixel a line of 40 letters covers: rows from `top`, letters 13 rows high, soft at
+/// the edges as a player draws them.
+fn letters_cover(x: usize, y: usize, top: usize) -> f32 {
+    const CELL: f32 = 13.0 / 7.0;
+    let left = W as f32 / 2.0 - 20.0 * 6.0 * CELL;
+    let inside = |sx: f32, sy: f32| {
+        let (col, row) = ((sx - left) / CELL, (sy - top as f32) / CELL);
+        if col < 0.0 || row < 0.0 || row >= 7.0 {
+            return false;
+        }
+        let (letter, col) = (col as usize / 6, col as usize % 6);
+        letter < 40
+            && letter % 7 != 6
+            && col < 5
+            && LETTERS[(letter * 5) % 8][row as usize] >> (4 - col) & 1 == 1
+    };
+    let hits = (0..16)
+        .filter(|i| {
+            inside(
+                x as f32 + (i % 4) as f32 / 4.0 + 0.125,
+                y as f32 + (i / 4) as f32 / 4.0 + 0.125,
+            )
+        })
+        .count();
+    hits as f32 / 16.0
+}
+
+/// `under` with lines of white letters over it, mixed in light as a player does.
+fn subtitled(under: impl Fn(usize, usize) -> [u8; 3], tops: &[usize]) -> CapturedFrame {
+    picture(|x, y| {
+        let cover = tops
+            .iter()
+            .filter(|&&top| (top..top + 13).contains(&y))
+            .map(|&top| letters_cover(x, y, top))
+            .sum::<f32>();
+        if cover == 0.0 {
+            return under(x, y);
+        }
+        let ink = (235.0f32 / 255.0).powf(2.2);
+        under(x, y).map(|c| {
+            let below = (f32::from(c) / 255.0).powf(2.2);
+            ((below + cover * (ink - below)).powf(1.0 / 2.2) * 255.0).round() as u8
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The rig
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Wire(Mutex<Vec<u8>>);
+
+impl LedPacketSender for Wire {
+    fn send(&self, _port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+        let mut last = self.0.lock().expect("wire lock");
+        last.clear();
+        last.extend_from_slice(packet);
+        Ok(())
+    }
+
+    fn disconnect_session(&self, _port_name: &str) {}
+}
+
+fn layout(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
+    LedCalibrationConfig {
+        template_id: None,
+        counts: LedSegmentCounts {
+            top,
+            right,
+            bottom,
+            left,
+        },
+        bottom_missing: 0,
+        corner_ownership: "horizontal".to_string(),
+        visual_preset: "subtle".to_string(),
+        start_anchor: "top-start".to_string(),
+        start_local_index: None,
+        direction: "cw".to_string(),
+        total_leds: top + right + bottom + left,
+    }
+}
+
+struct Setup {
+    layout: LedCalibrationConfig,
+    brightness: f32,
+    /// Off, a region's colour is its lights' own: nothing of its neighbours or of the room.
+    scene: bool,
+    /// Off, it is on the wire at once.
+    smoothing: bool,
+    saturation: f32,
+    /// Where one Hue lamp samples.
+    lamp: Option<(f32, f32)>,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            layout: layout(50, 32, 50, 32),
+            brightness: 1.0,
+            scene: true,
+            smoothing: true,
+            saturation: 1.0,
+            lamp: None,
+        }
+    }
+}
+
+/// What the room shows after one output step.
+struct Shown {
+    /// The bytes of each LED, brightness in them.
+    wire: Vec<[u8; 3]>,
+    /// The light the strip was given, before the wire's steps.
+    light: Vec<[f32; 3]>,
+    lamp: [f32; 3],
+}
+
+struct Rig {
+    pipeline: AmbilightFramePipeline,
+    sink: SerialSink,
+    sent: Arc<Wire>,
+    settings: FrameSettings,
+    now: Instant,
+}
+
+impl Rig {
+    fn new(setup: Setup) -> Self {
+        let sent = Arc::new(Wire::default());
+        // Adalight has no brightness of its own: its bytes are the light the strip makes.
+        let sink = SerialSink::on_wire(
+            LedOutputBridge::from_sender(sent.clone()),
+            Some("clip".to_string()),
+            setup.brightness,
+            StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
+            &ColorCorrectionConfig::default(),
+        );
+        let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
+            strips: vec![StripStageConfig {
+                led_sequence: build_led_sequence(&setup.layout),
+                strip_shape: StripShape::of(&setup.layout),
+                sample_window: LIVE_SAMPLE_WINDOW,
+                topology: strip_topology_for(Some(&setup.layout)),
+            }],
+            scene_enabled: setup.scene,
+            hue_channels: setup.lamp.map(|(x, y)| {
+                vec![HueAreaChannel {
+                    channel_id: 0,
+                    light_ids: vec!["lamp".to_string()],
+                    screen_region: HueScreenRegion::Center,
+                    position_x: x,
+                    position_y: y,
+                    position_z: None,
+                }]
+            }),
+            room_geometry: RoomGeometryLive::new(None),
+            black_border_detection: false,
+            color_correction: ColorCorrectionConfig::default(),
+            effect: None,
+        });
+        Self {
+            pipeline,
+            sink,
+            sent,
+            settings: FrameSettings {
+                black_border_detection: false,
+                alpha_ceiling: if setup.smoothing { CEILING } else { 1.0 },
+                saturation: setup.saturation,
+            },
+            now: Instant::now(),
+        }
+    }
+
+    fn see(&mut self, frame: &CapturedFrame) {
+        self.pipeline.sample(frame);
+        self.pipeline.analyze(frame, self.settings, self.now);
+    }
+
+    fn step(&mut self) -> Shown {
+        self.pipeline.advance(self.now);
+        self.sink
+            .send_frame(self.pipeline.strip_frame(0))
+            .expect("send");
+        let packet = self.sent.0.lock().expect("wire lock");
+        Shown {
+            wire: packet[6..].as_chunks::<3>().0.to_vec(),
+            light: self
+                .pipeline
+                .strip_frame(0)
+                .iter()
+                .map(|&rgb| light_of(rgb.map(f32::from)))
+                .collect(),
+            lamp: self
+                .pipeline
+                .hue_colors()
+                .and_then(|lamps| lamps.first().copied())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// One frame, shown at once.
+    fn shows(&mut self, frame: &CapturedFrame) -> Shown {
+        self.now += Duration::from_millis(FRAME_MS);
+        self.see(frame);
+        self.step()
+    }
+
+    /// `frames` at 30 a second with an output step every `every_ms`, in time order.
+    fn plays(
+        &mut self,
+        frames: impl IntoIterator<Item = CapturedFrame>,
+        every_ms: u64,
+    ) -> Vec<Shown> {
+        let start = self.now;
+        let mut shown = Vec::new();
+        let mut at = 0;
+        for frame in frames {
+            let end = at + FRAME_MS;
+            self.now = start + Duration::from_millis(at);
+            self.see(&frame);
+            for ms in (at..end).filter(|ms| ms % every_ms == 0) {
+                self.now = start + Duration::from_millis(ms);
+                shown.push(self.step());
+            }
+            at = end;
+        }
+        self.now = start + Duration::from_millis(at);
+        shown
+    }
+}
+
+/// How long after the cut the wall has made nine tenths of the way, in ms.
+fn time_to_90(shown: &[Shown], cut_ms: u64, every_ms: u64, first_led: usize) -> f32 {
+    let level: Vec<f32> = shown
+        .iter()
+        .map(|s| lightness(wall_light(&s.wire, first_led)))
+        .collect();
+    let cut = cut_ms.div_ceil(every_ms) as usize;
+    let (from, to) = (level[cut - 1], *level.last().expect("a clip"));
+    let there = level[cut..]
+        .iter()
+        .position(|&l| (l - from) / (to - from) >= 0.9)
+        .expect("the wall gets there");
+    ((cut + there + 1) as u64 * every_ms - cut_ms) as f32
+}
+
+/// Ten frames of one colour, then sixty of another.
+fn cut_time(from: [u8; 3], to: [u8; 3]) -> f32 {
+    let frames = (0..70).map(|n| plain(if n < 10 { from } else { to }));
+    let shown = Rig::new(Setup::default()).plays(frames, 5);
+    time_to_90(&shown, 10 * FRAME_MS, 5, 24)
+}
+
+// ---------------------------------------------------------------------------
+// Dark tones on the wire
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_grey_fade_climbs_in_small_steps() {
+    let frames = (0..=40u8).flat_map(|code| (0..5).map(move |_| plain([code; 3])));
+    let shown = Rig::new(Setup::default()).plays(frames, 16);
+    let mut levels: Vec<u32> = shown
+        .iter()
+        .map(|s| s.wire[..8].iter().map(|rgb| u32::from(rgb[1])).sum())
+        .collect();
+    levels.sort_unstable();
+    levels.dedup();
+    let largest = levels
+        .windows(2)
+        .map(|w| {
+            let [a, b] = [w[0], w[1]].map(|v| lightness([v as f32 / 8.0 / 255.0; 3]));
+            b - a
+        })
+        .fold(0.0, f32::max);
+    // At least 30, at most 0.8.
+    at_least("grey fade 0 to 40, levels", levels.len() as f32, 4.0);
+    at_most("grey fade 0 to 40, largest step in L*", largest, 3.7);
+}
+
+/// (single LEDs with some of their channels dark, groups of eight, mean error in lightness, mean
+/// error in chroma), over near-neutral colours of codes 8 to 42.
+fn near_neutral(brightness: f32) -> (f32, f32, f32, f32) {
+    let mut rig = Rig::new(Setup {
+        layout: layout(8, 0, 0, 0),
+        brightness,
+        scene: false,
+        smoothing: false,
+        ..Setup::default()
+    });
+    let part_dark = |rgb: [f32; 3]| (1..3).contains(&rgb.iter().filter(|&&v| v > 0.0).count());
+    let (mut leds, mut groups, mut n) = (0usize, 0usize, 0usize);
+    let (mut off_l, mut off_c) = (Vec::new(), Vec::new());
+    for base in 16..=80 {
+        for tint in 0..81 {
+            let codes = [tint / 9, 4, tint % 9].map(|t| (base + t - 4) as f32 / 2.0);
+            let shown = rig.shows(&plain_between(codes));
+            let wall = wall_light(&shown.wire, 0);
+            n += 1;
+            groups += usize::from(part_dark(wall));
+            leds += shown.wire[..8]
+                .iter()
+                .filter(|&&rgb| part_dark(wire_light(rgb)))
+                .count();
+            let truth = light_of(codes);
+            if truth.iter().any(|&v| v * brightness * 255.0 > 0.3) {
+                let (is, should) = (oklab(wall.map(|v| v / brightness)), oklab(truth));
+                off_l.push((is[0] - should[0]).abs());
+                off_c.push((is[1] - should[1]).hypot(is[2] - should[2]));
+            }
+        }
+    }
+    (
+        leds as f32 / (8 * n) as f32,
+        groups as f32 / n as f32,
+        mean(&off_l),
+        mean(&off_c),
+    )
+}
+
+#[test]
+fn near_neutral_dark_colours_stay_neutral() {
+    let (leds, groups, _, chroma) = near_neutral(1.0);
+    // At most 0.5 % and 2 %.
+    at_most("near-neutral, single LEDs part dark", leds, 0.058);
+    at_most("near-neutral, groups of eight part dark", groups, 0.058);
+    at_most("near-neutral, chroma error", chroma, 0.0068);
+}
+
+#[test]
+fn a_dimmed_dark_colour_keeps_its_lightness() {
+    let (_, groups, lightness, _) = near_neutral(0.3);
+    // At most 0.015 and 2 %.
+    at_most("near-neutral at 30 %, lightness error", lightness, 0.048);
+    at_most("near-neutral at 30 %, groups part dark", groups, 0.058);
+}
+
+#[test]
+fn dark_saturated_colours_keep_their_light_and_hue() {
+    let mut rig = Rig::new(Setup {
+        layout: layout(8, 0, 0, 0),
+        scene: false,
+        smoothing: false,
+        ..Setup::default()
+    });
+    let (mut kept, mut shifted) = (Vec::new(), Vec::new());
+    for base in [
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        [0.75, 0.0, 1.0],
+        [0.0, 0.3, 1.0],
+        [1.0, 0.4, 0.1],
+    ] {
+        for code in (20..=60).step_by(2) {
+            let codes = base.map(|b: f32| (b * code as f32 * 2.0).round() / 2.0);
+            let shown = rig.shows(&plain_between(codes));
+            let (is, should) = (wall_light(&shown.wire, 0), light_of(codes));
+            kept.push(is.iter().sum::<f32>() / should.iter().sum::<f32>());
+            shifted.push(hue_shift(oklab(is), oklab(should)));
+        }
+    }
+    let least = kept.iter().copied().fold(f32::MAX, f32::min);
+    // At least 0.9, at most 2.
+    at_least("dark saturated colours, least light kept", least, 0.62);
+    at_most(
+        "dark saturated colours, mean hue shift",
+        mean(&shifted),
+        2.85,
+    );
+}
+
+#[test]
+fn compression_noise_in_black_lights_nothing() {
+    let mut random = Random(11);
+    let frames: Vec<_> = (0..60).map(|_| noisy(&mut random, 3.0, 2.0)).collect();
+    let shown = Rig::new(Setup::default()).plays(frames, 16);
+    let lit = shown
+        .iter()
+        .flat_map(|s| s.wire.iter().flatten())
+        .filter(|&&v| v > 0)
+        .count();
+    at_most("noisy black, lit bytes", lit as f32, 0.0);
+}
+
+/// LEDs that are not where they end up, two seconds after a cut from a scene to one plain colour.
+fn left_behind(scene: bool, brightness: f32, from: [u8; 3], to: [u8; 3]) -> f32 {
+    let setup = || Setup {
+        brightness,
+        scene,
+        ..Setup::default()
+    };
+    let arrived = Rig::new(setup()).shows(&plain(to)).wire;
+    let frames = (0..71).map(|n| plain(if n < 10 { from } else { to }));
+    let last = Rig::new(setup()).plays(frames, 16).pop().expect("a clip");
+    let short = last.wire.iter().zip(&arrived).filter(|(a, b)| a != b);
+    short.count() as f32
+}
+
+#[test]
+fn black_ends_at_nothing_and_white_at_full() {
+    for brightness in [1.0f32, 0.3, 0.1] {
+        for (from, to) in [([200, 160, 90], [0; 3]), ([12, 10, 14], [255; 3])] {
+            at_most(
+                &format!("LEDs short of {to:?} at {brightness}"),
+                left_behind(false, brightness, from, to),
+                0.0,
+            );
+            // None: the room's remembered colour outlives a cut.
+            at_most(
+                &format!("LEDs short of {to:?} at {brightness}, with the scene stage"),
+                left_behind(true, brightness, from, to),
+                164.0,
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Movement
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_cut_reaches_the_lights() {
+    for (from, to, limit) in [
+        // At most 400.
+        ([16; 3], [50; 3], 1190.0),
+        ([70; 3], [120; 3], 990.0),
+        ([200; 3], [250; 3], 805.0),
+        ([10, 12, 30], [45, 25, 12], 1240.0),
+        // At most 200.
+        ([120; 3], [16; 3], 955.0),
+        ([16; 3], [200; 3], 175.0),
+    ] {
+        at_most(
+            &format!("cut {from:?} to {to:?}, ms to nine tenths"),
+            cut_time(from, to),
+            limit,
+        );
+    }
+}
+
+/// A bright patch at the left edge, `share` of the screen, over a dark one.
+fn flash_time(share: f32) -> f32 {
+    let wide = (W as f32 * share * 2.0) as usize;
+    let dark = columns(&[[30; 3]; W]);
+    let flash = picture(|x, y| {
+        if x < wide && (H / 4..3 * H / 4).contains(&y) {
+            [255, 180, 90]
+        } else {
+            [30; 3]
+        }
+    });
+    let frames = (0..70).map(|n| if n < 10 { dark.clone() } else { flash.clone() });
+    let shown = Rig::new(Setup::default()).plays(frames, 5);
+    time_to_90(&shown, 10 * FRAME_MS, 5, 144)
+}
+
+#[test]
+fn a_flash_on_a_corner_of_the_screen_reaches_the_lights_beside_it() {
+    // At most 300.
+    at_most("flash on 2 % of the screen, ms", flash_time(0.02), 785.0);
+    at_most("flash on 7.5 % of the screen, ms", flash_time(0.075), 620.0);
+}
+
+/// How far the wall trails a picture that moves sideways, in ms.
+fn pan_lag(pixels_per_second: f32) -> f32 {
+    const EVERY: u64 = 11;
+    let frames = || {
+        (0..100).map(move |n| {
+            let shift = n as f32 * pixels_per_second * FRAME_MS as f32 / 1000.0;
+            let row: Vec<[u8; 3]> = (0..W)
+                .map(|x| {
+                    let v =
+                        90.0 + 60.0 * (std::f32::consts::TAU * (x as f32 + shift) / W as f32).sin();
+                    [1.1 * v, v, 0.8 * v].map(|c| c as u8)
+                })
+                .collect();
+            columns(&row)
+        })
+    };
+    let levels = |scene: bool| -> Vec<Vec<f32>> {
+        let shown = Rig::new(Setup {
+            scene,
+            smoothing: scene,
+            ..Setup::default()
+        })
+        .plays(frames(), EVERY);
+        // Past the start, each LED round its own mean.
+        let shown = &shown[45..];
+        let mut leds: Vec<Vec<f32>> = (0..164)
+            .map(|led| shown.iter().map(|s| lightness(s.light[led])).collect())
+            .collect();
+        for led in &mut leds {
+            let middle = mean(led);
+            led.iter_mut().for_each(|v| *v -= middle);
+        }
+        leds
+    };
+    let (picture, shown) = (levels(false), levels(true));
+    let alike = |late: usize| {
+        let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+        for (p, s) in picture.iter().zip(&shown) {
+            for (a, b) in p.iter().zip(&s[late..]) {
+                ab += a * b;
+                aa += a * a;
+                bb += b * b;
+            }
+        }
+        ab / (aa * bb).sqrt()
+    };
+    let best = (0..60)
+        .max_by(|&a, &b| alike(a).total_cmp(&alike(b)))
+        .expect("a delay");
+    (best as u64 * EVERY) as f32
+}
+
+#[test]
+fn a_pan_is_followed() {
+    // At most 240 and 100.
+    at_most("pan at 200 px/s, ms behind", pan_lag(200.0), 280.0);
+    at_most("pan at 800 px/s, ms behind", pan_lag(800.0), 155.0);
+}
+
+/// (rms step in L* from frame to frame, byte changes per LED and second at 60 sends a second), of a
+/// still grey under compression noise.
+fn unrest(grey: f32) -> (f32, f32) {
+    let mut random = Random(7);
+    let frames: Vec<_> = (0..120).map(|_| noisy(&mut random, grey, 3.0)).collect();
+    let shown = Rig::new(Setup::default()).plays(frames, 16);
+    let tail = &shown[shown.len() - 125..];
+    let steps = tail
+        .windows(3)
+        .step_by(2)
+        .flat_map(|w| w[0].light.iter().zip(&w[2].light))
+        .map(|(a, b)| lightness(*b) - lightness(*a));
+    let changes: usize = tail
+        .windows(2)
+        .map(|w| {
+            let bytes = |s: &Shown| s.wire.iter().flatten().copied().collect::<Vec<_>>();
+            bytes(&w[0])
+                .iter()
+                .zip(&bytes(&w[1]))
+                .filter(|(a, b)| a != b)
+                .count()
+        })
+        .sum();
+    (rms(steps), changes as f32 / 3.0 / 164.0 / 2.0)
+}
+
+#[test]
+fn a_still_picture_is_still() {
+    let (step, changes) = unrest(60.0);
+    // At most 0.05 and 0.05.
+    at_most("still noisy grey 60, rms step in L*", step, 0.072);
+    at_most("still noisy grey 60, byte changes", changes, 0.76);
+    let (_, changes) = unrest(25.0);
+    at_most("still noisy grey 25, byte changes", changes, 0.44);
+}
+
+// ---------------------------------------------------------------------------
+// Contrast
+// ---------------------------------------------------------------------------
+
+/// Share of a hard edge's contrast that is left one LED either side of it.
+fn edge_kept(dark: u8, bright: u8) -> f32 {
+    let half = [[[dark; 3]; W / 2], [[bright; 3]; W / 2]].concat();
+    let frames = (0..12).map(|_| columns(&half));
+    let shown = Rig::new(Setup::default()).plays(frames, FRAME_MS);
+    let light = &shown.last().expect("a clip").light;
+    let code = |c: u8| lightness(light_of([f32::from(c); 3]));
+    (lightness(light[26]) - lightness(light[23])) / (code(bright) - code(dark))
+}
+
+#[test]
+fn an_edge_in_the_picture_is_an_edge_on_the_wall() {
+    // At least 0.7.
+    at_least("edge 20 | 60, contrast kept", edge_kept(20, 60), 0.41);
+    at_least("edge 60 | 120, contrast kept", edge_kept(60, 120), 0.5);
+    let bright = edge_kept(180, 240);
+    at_least("edge 180 | 240, contrast kept", bright, 0.7);
+    at_most("edge 180 | 240, contrast kept", bright, 0.8);
+}
+
+#[test]
+fn a_region_part_white_is_as_bright_as_its_white() {
+    let mut worst: f32 = 0.0;
+    for share in [0.02f32, 0.05, 0.1, 0.25, 0.5, 0.75] {
+        let mut random = Random(5);
+        let white: Vec<bool> = (0..W * H / 4).map(|_| random.next() < share).collect();
+        let shown = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            ..Setup::default()
+        })
+        .shows(&picture(|x, y| {
+            [if white[(y / 2) * (W / 2) + x / 2] {
+                255
+            } else {
+                0
+            }; 3]
+        }));
+        worst = worst.max((mean_colour(shown.light.iter().copied())[1] - share).abs());
+    }
+    // At most 0.01.
+    at_most("share of white, light off by", worst, 0.29);
+}
+
+/// A small bright thing moving down a side lights the wall as much between two LEDs as at one.
+#[test]
+fn a_thing_moving_along_a_side_with_few_leds_does_not_blink() {
+    let few = layout(16, 10, 16, 10);
+    let mut rig = Rig::new(Setup {
+        layout: few,
+        scene: false,
+        smoothing: false,
+        ..Setup::default()
+    });
+    let totals: Vec<f32> = (20..340)
+        .step_by(4)
+        .map(|top| {
+            let shown = rig.shows(&picture(|x, y| {
+                [if x < 40 && (top..top + 12).contains(&y) {
+                    255
+                } else {
+                    20
+                }; 3]
+            }));
+            shown.light[42..].iter().map(|&rgb| luminance(rgb)).sum()
+        })
+        .collect();
+    let middle = mean(&totals);
+    // At most 0.2.
+    at_most(
+        "thing along a side of 10 LEDs, variation",
+        rms(totals.iter().map(|t| t - middle)) / middle,
+        0.78,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Saturation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn saturation_changes_saturation_alone() {
+    let mut random = Random(3);
+    let (mut off, mut shifted) = (Vec::new(), Vec::new());
+    for saturation in [0.5f32, 1.5, 2.0] {
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            saturation,
+            lamp: Some((0.0, 0.0)),
+            layout: layout(1, 0, 0, 0),
+            ..Setup::default()
+        });
+        for _ in 0..400 {
+            let rgb = [0; 3].map(|_: u8| (random.next() * 256.0) as u8);
+            let truth = oklab(light_of(rgb.map(f32::from)));
+            let is = oklab(rig.shows(&plain(rgb)).lamp);
+            off.push((is[0] - truth[0]).abs());
+            if chroma(truth) > 0.04 {
+                shifted.push(hue_shift(is, truth));
+            }
+        }
+    }
+    // At most 0.002 and 0.5.
+    at_most("saturation, lightness off by", mean(&off), 0.039);
+    at_most("saturation, mean hue shift", mean(&shifted), 3.6);
+}
+
+// ---------------------------------------------------------------------------
+// Films
+// ---------------------------------------------------------------------------
+
+const BAR: usize = 46;
+
+/// A 2.39:1 film.
+fn film(x: usize, y: usize) -> [u8; 3] {
+    if (BAR..H - BAR).contains(&y) {
+        [90 + (x % 40) as u8, 70, 50 + (y % 30) as u8]
+    } else {
+        [0; 3]
+    }
+}
+
+/// The rows cropped at the top and at the bottom.
+fn cropped(frame: &CapturedFrame) -> (usize, usize) {
+    let insets = detect_black_borders(frame, BLACK_BORDER_THRESHOLD).unwrap_or_default();
+    let (rows, _) = insets.content_bounds(W, H);
+    (rows.start, H - rows.end)
+}
+
+#[test]
+fn subtitles_do_not_move_the_crop() {
+    let clean = cropped(&picture(film));
+    assert!((BAR..BAR + 8).contains(&clean.0) && clean.0 == clean.1);
+    let moved = |tops: &[usize]| {
+        let (top, bottom) = cropped(&subtitled(film, tops));
+        assert_eq!(top, bottom);
+        clean.0.abs_diff(top)
+    };
+    let worst = |lines: &[usize]| {
+        (292..=336 - lines[lines.len() - 1])
+            .step_by(4)
+            .map(|top| moved(&lines.iter().map(|line| top + line).collect::<Vec<_>>()))
+            .max()
+            .expect("a place") as f32
+    };
+    // None: two lines, or one across the bar's edge, move the crop of both bars.
+    at_most(
+        "one line anywhere low, rows the crop moves",
+        worst(&[0]),
+        16.0,
+    );
+    at_most("two lines anywhere low", worst(&[0, 20]), 32.0);
+}
+
+#[test]
+fn a_subtitle_does_not_light_the_lamp_below_it() {
+    let lamp = |frame: &CapturedFrame| {
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            lamp: Some((0.0, -1.0)),
+            layout: layout(1, 0, 0, 0),
+            ..Setup::default()
+        });
+        lightness(rig.shows(frame).lamp)
+    };
+    for under in [[12; 3], [40; 3], [60, 30, 15]] {
+        let clean = lamp(&picture(|_, _| under));
+        // At most 1 and 5.
+        for (tops, limit) in [(&[322][..], 11.7), (&[310, 332][..], 17.9)] {
+            at_most(
+                &format!("{} line(s) over {under:?}, lift in L*", tops.len()),
+                lamp(&subtitled(|_, _| under, tops)) - clean,
+                limit,
+            );
+        }
+    }
+}

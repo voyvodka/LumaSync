@@ -705,12 +705,30 @@ impl PipelineRun {
         chip_type: LedChipType,
         bridge: LedOutputBridge,
     ) -> Self {
+        Self::corrected(
+            led_calibration,
+            live_settings,
+            room_geometry,
+            StripWire::of(profile, chip_type),
+            bridge,
+            &color_correction(),
+        )
+    }
+
+    fn corrected(
+        led_calibration: &LedCalibrationConfig,
+        live_settings: &AmbilightLiveSettings,
+        room_geometry: Arc<RoomGeometryLive>,
+        wire: StripWire,
+        bridge: LedOutputBridge,
+        correction: &ColorCorrectionConfig,
+    ) -> Self {
         let sink = SerialSink::on_wire(
             bridge,
             Some(PORT.to_string()),
             live_settings.read_brightness(),
-            StripWire::of(profile, chip_type),
-            &color_correction(),
+            wire,
+            correction,
         );
         let led_sequence = build_led_sequence(led_calibration);
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
@@ -724,7 +742,7 @@ impl PipelineRun {
             hue_channels: Some(hue_channels()),
             room_geometry,
             black_border_detection: live_settings.read_black_border_detection(),
-            color_correction: color_correction(),
+            color_correction: correction.clone(),
             effect: None,
         });
         Self {
@@ -1868,16 +1886,21 @@ fn report_scenario(
     (width, height): (u32, u32),
     profile: FirmwareProfile,
     chip_type: LedChipType,
+    saturation: f32,
 ) {
     const ITERATIONS: usize = 2000;
     let frames = scene_frames(width, height, 48);
     let frame_at = |i: usize| frames[i % frames.len()].as_ref();
-    let live = live_settings();
+    let live = AmbilightLiveSettings::new(0.9, true, 0.35, saturation);
+    let correction = ColorCorrectionConfig {
+        saturation,
+        ..color_correction()
+    };
     let geometry = room_geometry(vec![placement(0, -0.2, 0.5, Some(0.8))]);
     let room = RoomGeometryLive::new(Some(geometry.clone()));
     let leds = led_calibration.total_leds;
     println!(
-        "\n{leds} LEDs + 2 Hue channels (room-aware), {width}x{height}, {profile:?}/{chip_type:?} [{}]",
+        "\n{leds} LEDs + 2 Hue channels (room-aware), {width}x{height}, {profile:?}/{chip_type:?}, saturation {saturation} twice [{}]",
         if cfg!(debug_assertions) { "debug" } else { "release" }
     );
     println!(
@@ -1885,13 +1908,13 @@ fn report_scenario(
         "stage (µs per frame)", "median", "p95", "mean"
     );
 
-    let mut run = PipelineRun::new(
+    let mut run = PipelineRun::corrected(
         led_calibration,
         &live,
         room,
-        profile,
-        chip_type,
+        StripWire::of(profile, chip_type),
         LedOutputBridge::from_sender(Arc::new(NullSender)),
+        &correction,
     );
     run.warmup(frame_at(0), &live);
     let full = time_calls(ITERATIONS, |i| {
@@ -1996,18 +2019,21 @@ fn report_scenario(
 #[test]
 #[ignore = "timing report, not a check; see docs/architecture/capture-and-pipeline.md"]
 fn frame_budget_report() {
-    report_scenario(
-        &strip_164(),
-        (FRAME_W, FRAME_H),
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
-    );
-    report_scenario(
-        &strip_300(),
-        (640, 400),
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Sk6812Rgbw,
-    );
+    for (strip, size, chip_type) in [
+        (strip_164(), (FRAME_W, FRAME_H), LedChipType::Ws2812bGrb),
+        (strip_300(), (640, 400), LedChipType::Sk6812Rgbw),
+    ] {
+        // Off 1.0 the saturation stage runs, once for the mode and once for the strip.
+        for saturation in [1.0, 1.5] {
+            report_scenario(
+                &strip,
+                size,
+                FirmwareProfile::LumaSyncV1,
+                chip_type,
+                saturation,
+            );
+        }
+    }
 }
 
 /// What reaches the Hue wire on a two-bulb area, after the engine, the smoother and the correction:
