@@ -703,6 +703,8 @@ impl OutputsState {
         }
         if hue_to_join {
             intent.targets.insert(OutputTarget::Hue);
+            // The unplug takes the wait back; a lock that comes before its turn ends must still see one.
+            intent.launching = true;
         }
         let previous = intent.targets.clone();
         intent.miss_usb();

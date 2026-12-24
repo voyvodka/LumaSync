@@ -273,7 +273,9 @@ keeps its mode, and the return runs it as a launch again (`PutOut::launching`), 
 for whatever is still missing. The wait used to run on behind the lock and light the room. One that is
 still running when the user leaves (`LightingIntent::launching`) comes back the same way. So does one
 whose strip already runs the mode while Hue waits to join it, with `hue` back in the session's selection:
-that lock used to end the wait, and Hue stayed out until it was chosen again. Each edge is recorded on the
+that lock used to end the wait, and Hue stayed out until it was chosen again. An unplug on record takes
+that wait back before its own turn asks the bridge, so it marks the mode as launching too, for a lock that
+comes in between. Each edge is recorded on the
 thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights

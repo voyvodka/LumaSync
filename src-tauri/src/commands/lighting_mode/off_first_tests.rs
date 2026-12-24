@@ -805,6 +805,48 @@ fn a_choice_that_overtook_an_unplug_runs_on_the_strip_that_came_back() {
     assert_eq!(rig.state().snapshot.read().active_targets, [Usb]);
 }
 
+/// The computer locked before the unplug got its turn, or while that turn asked the bridge. The unplug had
+/// taken the wait back and the lock saw no launch in what it put out: the return asked Hue once and gave up.
+#[test]
+fn a_lock_that_overtakes_an_unplug_still_leaves_hue_to_join() {
+    for asking in [false, true] {
+        let rig = launched_on_the_strip_alone(true);
+        let state = rig.state();
+        bridge_is_silent(&rig);
+        let gate = rig.hue.hold_starts();
+        let asked = rig.hue.starts_entered();
+        let mut turn = Some(block_on(state.transitions.lock()));
+        let unplug = unplug(&rig);
+        if asking {
+            turn.take();
+            wait_until("the unplug asks the bridge", || {
+                rig.hue.starts_entered() > asked
+            });
+        }
+
+        let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("a mode is still wanted");
+        drop(turn);
+        gate.add_permits(8);
+        block_on(unplug).unwrap().unwrap();
+        block_on(leave.run(&rig.handle())).unwrap();
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+        assert!(!state.outputs.waits_for_the_bridge());
+
+        if asking {
+            bridge_is_silent(&rig);
+        }
+        let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the mode comes back");
+        block_on(back.run(&rig.handle())).unwrap();
+        wait_until("Hue waits for the bridge again", || {
+            state.outputs.waits_for_the_bridge()
+        });
+        note_hue_reachable(&rig.handle(), true);
+        wait_until("the mode went on with Hue", || {
+            state.snapshot.read().active_targets == [Hue]
+        });
+    }
+}
+
 /// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
 #[test]
 fn a_lock_after_off_brings_nothing_back() {
