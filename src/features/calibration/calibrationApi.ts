@@ -1,3 +1,4 @@
+import { reportShellStateWrite } from "@/features/persistence/writeHealth";
 import { invokeCommand } from "@/shared/ipcApi";
 
 import {
@@ -9,10 +10,21 @@ import {
   type DisplaySnapshot,
   type OverlayPreviewPayload,
 } from "@/shared/contracts/display";
+import { parseCommandError } from "@/shared/contracts/status";
 
 /** The connected displays and where the light comes from. */
 export async function getDisplays(): Promise<DisplaySnapshot> {
   return invokeCommand(DISPLAY_COMMANDS.GET_DISPLAYS);
+}
+
+async function sendChoice(displayId: DisplayId | null): Promise<ChooseCaptureDisplayResult> {
+  try {
+    return await invokeCommand(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId });
+  } catch (error) {
+    // Rust writes this one, so the window's own write queue never hears that it failed.
+    if (parseCommandError(error).code === "SHELL_STATE_WRITE_FAILED") reportShellStateWrite(false);
+    throw error;
+  }
 }
 
 let lastChoice: Promise<unknown> = Promise.resolve();
@@ -23,7 +35,7 @@ let lastChoice: Promise<unknown> = Promise.resolve();
  * older one written last would stay saved and captured.
  */
 export function chooseCaptureDisplay(displayId: DisplayId | null): Promise<ChooseCaptureDisplayResult> {
-  const answer = lastChoice.then(() => invokeCommand(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId }));
+  const answer = lastChoice.then(() => sendChoice(displayId));
   lastChoice = answer.catch(() => undefined);
   return answer;
 }

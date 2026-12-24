@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CHOOSE_CAPTURE_DISPLAY_STATUS, type ChooseCaptureDisplayResult } from "@/shared/contracts/display";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import { displaySnapshot } from "@/test/displays";
 
 const invokeMock = vi.hoisted(() => vi.fn<(command: string, args: { displayId: string }) => Promise<unknown>>());
@@ -47,5 +48,21 @@ describe("chooseCaptureDisplay", () => {
     await vi.waitFor(() => expect(sent()).toEqual(["a", "b"]));
     answers[1]!.resolve(SAVED);
     await second;
+  });
+
+  it("reports a choice that could not be written, and only that", async () => {
+    __resetShellStateWriteHealthForTests();
+    const unlisted = chooseCaptureDisplay("a");
+    await vi.waitFor(() => expect(sent()).toEqual(["a"]));
+    answers[0]!.reject(new Error("DISPLAY_LIST_FAILED: no monitors"));
+    await expect(unlisted).rejects.toThrow();
+    expect(isShellStateWriteFailing()).toBe(false);
+
+    const refused = chooseCaptureDisplay("b");
+    await vi.waitFor(() => expect(sent()).toEqual(["a", "b"]));
+    answers[1]!.reject("SHELL_STATE_WRITE_FAILED: disk full");
+    await expect(refused).rejects.toBe("SHELL_STATE_WRITE_FAILED: disk full");
+    expect(isShellStateWriteFailing()).toBe(true);
+    __resetShellStateWriteHealthForTests();
   });
 });

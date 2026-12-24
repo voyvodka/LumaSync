@@ -10,8 +10,10 @@ import { createFakeShellStateBackend } from "@/test/fakeShellStateBackend";
 import {
   __resetShellStateWriteHealthForTests,
   isShellStateWriteFailing,
+  reportShellStateWrite,
 } from "../writeHealth";
 import { shellStore } from "../shellStore";
+import { onShellStateSaved } from "../windowShellState";
 
 let backend = createFakeShellStateBackend();
 let writesFail = false;
@@ -57,6 +59,18 @@ describe("shell-state write health", () => {
     writesFail = false;
     await shellStore.save({ showNerdStats: true });
     expect(isShellStateWriteFailing()).toBe(false);
+  });
+
+  it("clears on a write of Rust's that lands", async () => {
+    const stop = onShellStateSaved(() => {});
+    reportShellStateWrite(false);
+
+    await backend.invoke(SHELL_COMMANDS.PATCH_SHELL_STATE, {
+      patch: { set: { selectedDisplayId: "display-2" }, remove: [], writerId: "rust" },
+    });
+
+    await vi.waitFor(() => expect(isShellStateWriteFailing()).toBe(false));
+    stop();
   });
 
   it("latches on a refused read-modify-write too", async () => {

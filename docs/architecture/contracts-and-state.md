@@ -283,7 +283,9 @@ record is out of date and `capture_display()` reads it as absent. A record with 
 type reads as absent whole, because the old key always stands beside it. `savedDisplay.json` holds the
 cases. A window chooses through `choose_capture_display`; the picks go out one after the other
 (`calibrationApi.ts`), since two invokes from one window are not ordered and this write does not go
-through the window's queue.
+through the window's queue. So the bridge itself reports a refused write to `writeHealth.ts`, which
+raises the "settings can't be saved" notice, and LED Setup goes back to the display the light still
+comes from. The notice goes with the next write that lands, whoever's it is: the change event says so.
 
 **An absent field stays absent when its default may change.** `colorCorrection.darkThreshold` is
 optional and its default is 0 today. A row that filled the default in on load and saved what it drew

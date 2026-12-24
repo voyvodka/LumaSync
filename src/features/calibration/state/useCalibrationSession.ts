@@ -493,38 +493,17 @@ export function useCalibrationSession({
     };
   }, [endedTestRun, testPattern.runId, isTogglingTestPattern]);
 
-  const handleSelectDisplay = useCallback(async (display: DisplayInfo) => {
-    // A pick mid-switch would be saved as the capture source while the overlay
-    // lands on the display the switch was already heading for. Mid-toggle the
-    // same: a start opens the overlay on the display selected when it began.
-    if (previewToggleRunningRef.current || displayTargetRef.current.getSnapshot().isSwitching) return;
-    // The captured display again: saved all the same, which is how a capture that died starts over.
-    const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
-    const selected = displayTargetRef.current.selectDisplay(display.id);
-    setDisplayTarget(selected);
-    // The choice is what moves a running capture (lighting-transaction.md, "Settings refresh").
-    picksRef.current += 1;
-    const pick = picksRef.current;
-    void chooseCaptureDisplay(display.id)
-      .then(({ status, snapshot }) => {
-        const shown = noteDisplays(snapshot);
-        // Unplugged since the list was read, and not picked over since: back to what is connected.
-        if (status.code === CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND && picksRef.current === pick) {
-          setDisplayTarget(selectCaptured(displayTargetRef.current, shown));
-        }
-      })
-      .catch((error) => {
-        console.error("[LumaSync] LED Setup could not save the capture display:", error);
+  /** An untouched automatic split and the overlay of a running test follow the display. */
+  const followDisplay = useCallback(async (display: DisplayInfo) => {
+    if (!hasSavedLayout) {
+      setEditorState((prev) => {
+        if (prev.isDirty || prev.current.totalLeds === 0) return prev;
+        const { patch } = distributedPatch(prev.current, layoutUi, prev.current.totalLeds, aspectOf(display));
+        return autofillEditorConfig(prev, patch);
       });
-    if (again) return;
-
-    // An untouched automatic split follows the display it was made for.
-    if (!hasSavedLayout && !editorState.isDirty && editorState.current.totalLeds > 0) {
-      const { patch } = distributedPatch(editorState.current, layoutUi, editorState.current.totalLeds, aspectOf(display));
-      setEditorState((prev) => autofillEditorConfig(prev, patch));
     }
 
-    if (!testPattern.isEnabled) return;
+    if (!flowRef.current.getSnapshot().isEnabled) return;
     try {
       const switched = await beginDisplaySwitch(display.id, overlayPreviewPayload);
       setDisplayTarget(switched);
@@ -543,7 +522,41 @@ export function useCalibrationSession({
         detail: noticeDetail(null, parseCommandError(error).message),
       });
     }
-  }, [editorState, hasSavedLayout, layoutUi, overlayPreviewPayload, testPattern.isEnabled, beginDisplaySwitch]);
+  }, [hasSavedLayout, layoutUi, overlayPreviewPayload, beginDisplaySwitch]);
+
+  const handleSelectDisplay = useCallback(async (display: DisplayInfo) => {
+    // A pick mid-switch would be saved as the capture source while the overlay
+    // lands on the display the switch was already heading for. Mid-toggle the
+    // same: a start opens the overlay on the display selected when it began.
+    if (previewToggleRunningRef.current || displayTargetRef.current.getSnapshot().isSwitching) return;
+    // The captured display again: saved all the same, which is how a capture that died starts over.
+    const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
+    const selected = displayTargetRef.current.selectDisplay(display.id);
+    setDisplayTarget(selected);
+    // The choice is what moves a running capture (lighting-transaction.md, "Settings refresh").
+    picksRef.current += 1;
+    const pick = picksRef.current;
+    // Nothing was saved: back to the display the light still comes from, unless picked over since.
+    const putBack = (captured: Pick<LedSetupSource, "displays" | "capture">) => {
+      if (picksRef.current !== pick) return;
+      const kept = selectCaptured(displayTargetRef.current, captured);
+      setDisplayTarget(kept);
+      const back = kept.displays.find((candidate) => candidate.id === kept.selectedDisplayId);
+      if (back && back.id !== display.id) void followDisplay(back);
+    };
+    void chooseCaptureDisplay(display.id)
+      .then(({ status, snapshot }) => {
+        const shown = noteDisplays(snapshot);
+        // Unplugged since the list was read.
+        if (status.code === CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND) putBack(shown);
+      })
+      .catch((error) => {
+        console.error("[LumaSync] LED Setup could not save the capture display:", error);
+        const captured = peekLedSetupSource();
+        if (captured) putBack(captured);
+      });
+    if (!again) await followDisplay(display);
+  }, [followDisplay]);
 
   const displayAspect = useCallback((): DisplayAspect => {
     const snapshot = displayTargetRef.current.getSnapshot();

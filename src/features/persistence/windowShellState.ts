@@ -128,6 +128,7 @@ function subscribeToOtherWindowsWrites(): void {
   changeSubscription = onShellStateChanged((changed) => {
     // This window's own writes were delivered when they resolved.
     if (changed.writerId === WRITER_ID) return;
+    reportShellStateWrite(true);
     notifyShellStateSaved(toSavedPartial(changed));
   }).then(
     () => undefined,

@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as modeApiModule from "@/features/mode/modeApi";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import {
   CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
@@ -80,7 +81,7 @@ const OVERLAY_OPENED: DisplayOverlayCommandResult = {
 /** Displays the lights were asked to follow, in order. */
 let chosen: Array<string | null> = [];
 /** What Rust answers a choice with; by default it saves it. */
-let answerChoice: (displayId: string | null) => ChooseCaptureDisplayResult = saveChoice;
+let answerChoice: (displayId: string | null) => ChooseCaptureDisplayResult | Promise<ChooseCaptureDisplayResult> = saveChoice;
 function saveChoice(displayId: string | null): ChooseCaptureDisplayResult {
   return {
     status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, message: "", details: null },
@@ -100,6 +101,7 @@ let finishStarting: () => void = () => {};
 
 beforeEach(() => {
   __resetLedSetupSourceForTests();
+  __resetShellStateWriteHealthForTests();
   openedOn = [];
   chosen = [];
   answerChoice = saveChoice;
@@ -306,6 +308,52 @@ describe("CalibrationPage — the monitor picker", () => {
     await waitFor(() => expect(chosen).toEqual(["display-2"]));
     await waitFor(() => expect(screen.queryByText("Display 2")).toBeNull());
     expect(screen.getByText("Display 1")).toBeInTheDocument();
+  });
+
+  // The lights stay on the display they were on, so a picker left on the pick would name another.
+  it("goes back to the captured display, says so and takes the test along when the pick could not be saved", async () => {
+    const user = await startTestWithOverlayOpening();
+    await act(async () => finishOpening());
+    await waitFor(() => expect(monitorMenu()).not.toHaveAttribute("aria-busy"));
+    let refuse: () => void = () => {};
+    answerChoice = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+      });
+
+    await pickMonitor(user, "Display 2");
+    await waitFor(() => expect(openedOn).toEqual(["display-1", "display-2"]));
+    await act(async () => finishOpening());
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    expect(isShellStateWriteFailing()).toBe(false);
+
+    await act(async () => refuse());
+
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 1"));
+    expect(isShellStateWriteFailing()).toBe(true);
+    await waitFor(() => expect(openedOn).toEqual(["display-1", "display-2", "display-1"]));
+    await act(async () => finishOpening());
+  });
+
+  it("leaves a newer pick alone when an older one could not be saved", async () => {
+    const user = userEvent.setup();
+    let refuse: () => void = () => {};
+    answerChoice = (displayId) =>
+      displayId === "display-1"
+        ? new Promise((_, reject) => {
+            refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+          })
+        : saveChoice(displayId);
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 1");
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
+    await pickMonitor(user, "Display 2");
+    await act(async () => refuse());
+
+    await waitFor(() => expect(chosen).toEqual(["display-1", "display-2"]));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
   });
 
   // Rust restarts a capture that died on this choice; a live one is left alone.
