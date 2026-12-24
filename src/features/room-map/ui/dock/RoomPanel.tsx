@@ -31,10 +31,12 @@ export const ROOM_HEIGHT_MAX_M = 8;
 
 export interface RoomSettings {
   dimensions: RoomDimensions;
-  onDimensionsChange: (dimensions: RoomDimensions) => void;
+  /** `held` while a drag across the field is under way: its steps are one change. */
+  onDimensionsChange: (dimensions: RoomDimensions, held?: boolean) => void;
   /** The room's outline in the editor's terms. */
   shape: FootprintShape;
-  onShapeChange: (shape: FootprintShape) => void;
+  /** `held` as above, for the shape's sizes; a picked kind, corner or side names none. */
+  onShapeChange: (shape: FootprintShape, held?: boolean) => void;
   /** The smallest width and depth the outline still fits. */
   minimumSize: { widthMeters: number; depthMeters: number };
   showGrid: boolean;
@@ -89,7 +91,7 @@ export function RoomPanel({
             step={0.5}
             unit="m"
             testId="room-width"
-            onCommit={(widthMeters) => onDimensionsChange({ ...dimensions, widthMeters })}
+            onCommit={(widthMeters, held) => onDimensionsChange({ ...dimensions, widthMeters }, held)}
           />
           <DecimalField
             label={t("roomMap:settings.roomDepth")}
@@ -100,7 +102,7 @@ export function RoomPanel({
             step={0.5}
             unit="m"
             testId="room-depth"
-            onCommit={(depthMeters) => onDimensionsChange({ ...dimensions, depthMeters })}
+            onCommit={(depthMeters, held) => onDimensionsChange({ ...dimensions, depthMeters }, held)}
           />
           <DecimalField
             label={t("roomMap:settings.roomHeight")}
@@ -112,7 +114,7 @@ export function RoomPanel({
             unit="m"
             describedBy={`${hintId}-height`}
             testId="room-height"
-            onCommit={(heightMeters) => onDimensionsChange({ ...dimensions, heightMeters })}
+            onCommit={(heightMeters, held) => onDimensionsChange({ ...dimensions, heightMeters }, held)}
           />
         </div>
         <FieldHint id={`${hintId}-height`}>{t("roomMap:settings.roomHeightHint")}</FieldHint>

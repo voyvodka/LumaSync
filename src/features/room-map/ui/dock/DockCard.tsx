@@ -55,7 +55,7 @@ export interface CardActions {
   onUpdateTvAnchor: (patch: Partial<TvAnchorPlacement>, held?: boolean) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;
-  onUpdateImageLayer: (id: string, patch: Partial<ImageLayer>) => void;
+  onUpdateImageLayer: (id: string, patch: Partial<ImageLayer>, held?: boolean) => void;
   /** A typed position, in the kind's own units: a strip by its start point, a Hue channel in the cube. */
   onMoveObject: (objectId: string, x: number, y: number, held?: boolean) => void;
   onHueChannelHeightChange: (channelIndex: number, worldZ: number, held?: boolean) => void;

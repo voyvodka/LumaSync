@@ -646,8 +646,7 @@ describe("RoomMapEditor — resizing the room", () => {
     });
 
     // 5 x 4 -> 7 x 6 shifts metre objects by half the growth, (1, 1).
-    const calls = persistState.apply.mock.calls;
-    const patch = calls[calls.length - 1]?.[0] as Record<string, unknown>;
+    const patch = written();
     expect(patch.dimensions).toMatchObject({ widthMeters: 7, depthMeters: 6 });
     expect(patch.furniture).toEqual([expect.objectContaining({ x: 2, y: 3 })]);
     // Channels are fractions of the room and follow it with no write; adding
@@ -669,8 +668,7 @@ describe("RoomMapEditor — resizing the room", () => {
       view.getByTestId("grow-room").click();
     });
 
-    const calls = persistState.apply.mock.calls;
-    const patch = calls[calls.length - 1]?.[0] as { zones: HueZone[]; hueChannels: HueChannelPlacement[] };
+    const patch = written() as { zones: HueZone[]; hueChannels: HueChannelPlacement[] };
     const grown = { widthMeters: 7, depthMeters: 6, heightMeters: 2.5 };
     expect(isCubeZone(patch.zones[0]!, grown)).toBe(true);
     expect(zoneEdge(patch.zones[0]!, grown)).toBeCloseTo(2);
@@ -936,10 +934,10 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     const view = await openEdit();
     await act(async () => view.getByTestId("preview-template").click());
     await act(async () => view.getByTestId("grow-room").click());
-    const patch = persistState.apply.mock.calls[0]![0] as { dimensions: { widthMeters: number }; furniture: Array<{ id: string; x: number }> };
-    expect(patch.furniture.map((f) => f.id)).toEqual(["mine"]);
+    const patch = written(0);
+    expect(patch.furniture!.map((f) => f.id)).toEqual(["mine"]);
     // The saved room is 5 m wide: a metre more each side of its middle.
-    expect(patch.furniture[0]!.x).toBeCloseTo(2);
+    expect(patch.furniture![0]!.x).toBeCloseTo(2);
     persistState.configOverride = {};
   });
 

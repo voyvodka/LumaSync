@@ -23,12 +23,6 @@ export interface UseRoomMapImageLayersReturn {
   imageErrorCode: RoomMapBackgroundErrorCode | null;
 }
 
-/** Shared by every continuous control over one image-layer field — the inspector's slider and
- *  stepped fields, the canvas wheel — so a run of them is one undo step. */
-export function imageLayerGestureKey(imageId: string, field: string): string {
-  return `image:${imageId}:${field}`;
-}
-
 /** Background image layer import; the inspector patches the rest. */
 export function useRoomMapImageLayers({
   apply,

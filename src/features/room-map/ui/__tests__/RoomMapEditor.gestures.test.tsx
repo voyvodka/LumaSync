@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
+import { buildFootprint } from "../../model/roomFootprint";
 import { GESTURE_COALESCE_MS } from "../../state/roomMapReducer";
 import { HueChannelOverlay } from "../HueChannelOverlay";
 import { FurnitureObject } from "../objects/FurnitureObject";
@@ -119,7 +120,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-beforeAll(async () => void (await fetchHueCards()));
+beforeAll(() => Promise.all([fetchHueCards(), import("../dock/RoomPanel"), import("../dock/ObjectsPopover")]));
 
 describe("RoomMapEditor — a drag is one undo step and one save", () => {
   it("commits a twenty-move drag once, and one undo puts it back", async () => {
@@ -712,6 +713,7 @@ describe("RoomMapEditor — a house light", () => {
 describe("RoomMapEditor — the room's floor and walls", () => {
   // Rust refuses a TV whose centre lies outside the room, and room-aware sampling went quiet.
   it("pushes the TV, pieces and strips back inside when the room is made narrower", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     stored({
       dimensions: { widthMeters: 6, depthMeters: 4, heightMeters: 2.6 },
       tvAnchor: { x: 4.8, y: 0, width: 1.2, height: 0.1 },
@@ -721,11 +723,12 @@ describe("RoomMapEditor — the room's floor and walls", () => {
     await renderEditor();
     fireEvent.click(screen.getByTestId("dock-room"));
     await flush();
-    const width = await screen.findByTestId("room-width");
+    const width = screen.getByTestId("room-width");
     fireEvent.focus(width);
     fireEvent.change(width, { target: { value: "4" } });
     fireEvent.keyDown(width, { key: "Enter" });
-    await flush();
+    // A size's steps are one gesture: the save waits for it to go quiet.
+    await pause(GESTURE_COALESCE_MS);
     const saves = roomMapSaves();
     const last = saves[saves.length - 1]!;
     expect(last.dimensions.widthMeters).toBe(4);
@@ -802,6 +805,55 @@ const pressOnPlan = (id: string) => {
   fireEvent.click(piece, { detail: 1 });
 };
 const numberField = (name: string) => () => screen.getByRole("spinbutton", { name: `roomMap:inspector.${name}` });
+
+describe("RoomMapEditor — the room's size dragged across", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+
+  const LONG = { ...SOFA, x: 1.3, width: 2.4 };
+  const open = async () => {
+    const { root } = await renderEditor();
+    fireEvent.click(screen.getByTestId("dock-room"));
+    await flush();
+    return async () => {
+      undoKey(root);
+      await pause(GESTURE_COALESCE_MS);
+      return lastSave()!;
+    };
+  };
+
+  // Each step was measured from the last, so a room taken in and let out again kept its cut sofa.
+  it("cuts nothing for good on the way in and out, and is one undo step", async () => {
+    stored({ furniture: [LONG] });
+    const undo = await open();
+    await scrubField(() => screen.getByTestId("room-width"), -7, 2);
+    expect(lastSave()).toMatchObject({ dimensions: { widthMeters: 6 }, furniture: [{ ...LONG, x: 1.8 }] });
+    expect(await undo()).toMatchObject({ dimensions: { widthMeters: 5 }, furniture: [LONG] });
+  });
+
+  it("leaves nothing to undo when it comes back to the size it had", async () => {
+    const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, DEFAULT_ROOM_MAP.dimensions)!;
+    stored({ footprint: L, furniture: [LONG] });
+    const undo = await open();
+    await scrubField(() => screen.getByTestId("room-depth"), 4, 0);
+    expect(lastSave()).toMatchObject({ dimensions: DEFAULT_ROOM_MAP.dimensions, footprint: L, furniture: [LONG] });
+    const saves = roomMapSaves().length;
+    await undo();
+    expect(roomMapSaves()).toHaveLength(saves);
+  });
+
+  it("is a step of its own for each field, and for the shape's sizes", async () => {
+    const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, DEFAULT_ROOM_MAP.dimensions)!;
+    stored({ footprint: L, furniture: [LONG] });
+    const undo = await open();
+    await scrubField(() => screen.getByTestId("room-height"), 3, 5);
+    await scrubField(() => screen.getByTestId("room-shape-width"), 3, 5);
+    const cut = lastSave()!;
+    expect(cut.dimensions.heightMeters).toBeCloseTo(3, 6);
+    expect(cut.footprint).not.toEqual(L);
+    expect(await undo()).toMatchObject({ dimensions: cut.dimensions, footprint: L });
+    expect(await undo()).toMatchObject({ dimensions: DEFAULT_ROOM_MAP.dimensions, footprint: L });
+  });
+});
 
 describe("RoomMapEditor — the screen moved by its card", () => {
   const TV = { x: 1.9, y: 0, width: 1.2, height: 0.1 };

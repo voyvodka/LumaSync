@@ -91,7 +91,7 @@ import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import type { ApplyOptions } from "../state/useRoomMapState";
-import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
+import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
 import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
@@ -157,6 +157,12 @@ export function __resetEditStage(): void {
 }
 
 const BOX_MODEL: FurnitureModel = { kind: "box" };
+
+/** A card's edit of one object as a gesture: a run over the same fields is one undo step. */
+const fieldGesture = (object: string, patch: object, held?: boolean): ApplyOptions => ({
+  gesture: `${object}:${Object.keys(patch).sort().join(",")}`,
+  continued: held,
+});
 
 // Literal keys, not `\`…${code}\``, so the orphan ratchet can see each one.
 const HUE_ZONE_REFUSAL_KEYS = {
@@ -537,7 +543,7 @@ export function RoomMapEditor({
               : l,
           ),
         }),
-        continuous ? { gesture: imageLayerGestureKey(id, "scale") } : undefined,
+        continuous ? fieldGesture(`image:${id}`, { scale }) : undefined,
       );
     },
     [apply],
@@ -651,7 +657,7 @@ export function RoomMapEditor({
 
   // On the saved room, as the dock that calls these shows it: a preview's furniture is no one's yet.
   const handleDimensionsChange = useCallback(
-    (d: RoomDimensions) => {
+    (d: RoomDimensions, held?: boolean) => {
       const { widthMeters: savedWidth, depthMeters: savedDepth } = docConfig.dimensions;
       // Keep room center fixed on screen when resizing (pxPerMeter is constant)
       const oldCenterScreenX = panOffset.x + (savedWidth / 2) * pxPerMeter * zoom;
@@ -661,7 +667,8 @@ export function RoomMapEditor({
       const newPanY = oldCenterScreenY - (d.depthMeters / 2) * pxPerMeter * zoom;
       setPanOffset({ x: newPanX, y: newPanY });
 
-      apply(resizeRoom(docConfig, d, pxPerMeter));
+      // From the room as the gesture found it: each step cut or moved what the last one had.
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
@@ -693,8 +700,9 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   const handleShapeChange = useCallback(
-    (shape: FootprintShape) => apply(reshaped(docConfig, buildFootprint(shape, docConfig.dimensions))),
-    [apply, docConfig],
+    (shape: FootprintShape, held?: boolean) =>
+      apply((_cfg, base) => reshaped(base, buildFootprint(shape, base.dimensions)), held === undefined ? undefined : { gesture: "room-shape", continued: held }),
+    [apply],
   );
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
@@ -790,9 +798,9 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      apply((_cfg, base) => tvEdited(base, patch), { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
+      apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
-    onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}`, continued: held }),
+    onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
       // under a corner on the way does not drop it for good.
@@ -805,14 +813,13 @@ export function RoomMapEditor({
             return keepStripInside(refitRetapedStrip(from, { ...from, ...patch }, cfg), roomBoxOf(cfg));
           }),
         }),
-        { gesture: `usb:${stripId}:${Object.keys(patch).sort().join(",")}`, continued: held },
+        fieldGesture(`usb:${stripId}`, patch, held),
       );
     },
-    onUpdateImageLayer: (id, patch) => {
-      // The opacity slider lands here per input event.
+    onUpdateImageLayer: (id, patch, held) => {
       apply(
         { imageLayers: docConfig.imageLayers.map((l) => (l.id === id ? { ...l, ...patch } : l)) },
-        { gesture: imageLayerGestureKey(id, Object.keys(patch).sort().join(",")) },
+        fieldGesture(`image:${id}`, patch, held),
       );
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
@@ -824,16 +831,16 @@ export function RoomMapEditor({
       const next = { ...target, ...patch };
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
-        { gesture: `hue:${channelIndex}:${Object.keys(patch).sort().join(",")}` },
+        fieldGesture(`hue:${channelIndex}`, patch),
       );
     },
     onUpdateDecorLight: (structureId, patch) => {
       const next = updateDecorLight(docConfig, structureId, patch);
-      if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
+      if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
     },
     onUpdateWallItem: (item, patch, held) => {
       const next = updateWallItem(docConfig, item, patch);
-      if (next) apply(next, { gesture: `wall:${item.id}:${Object.keys(patch).sort().join(",")}`, continued: held });
+      if (next) apply(next, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
