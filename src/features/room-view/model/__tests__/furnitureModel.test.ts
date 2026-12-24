@@ -301,6 +301,28 @@ describe("classifyFurniture — a desk with a shape or legs of its own", () => {
     expect(hung(0.3)).toEqual({ shape: "straight", legs: "frame", loose: true });
   });
 
+  it("tells a corner with its back at a wall and none along its wing", () => {
+    expect(lookOf(room([corner({ deskLegs: "wall" })]))).toEqual({ shape: "cornerLeft", legs: "frame", loose: "wing" });
+    expect(lookOf(room([corner({ deskLegs: "wall", y: 1 })]))).toEqual({ shape: "cornerLeft", legs: "frame", loose: true });
+  });
+
+  it("turns a straight desk's legs from a wall at its front, on whichever wall", () => {
+    const { widthMeters: W, depthMeters: D } = room([]).dimensions;
+    const at = (cx: number, cy: number, rotation: number, over: Partial<FurniturePlacement> = {}) =>
+      lookOf(room([piece("d", "table", cx - 0.7, cy - 0.35, 1.4, 0.7, { variant: "desk", deskLegs: "drawers", rotation, ...over })]))?.flipped;
+    expect([at(0.35, 2, 90), at(W - 0.35, 2, 270), at(2, D - 0.35, 0), at(2, 0.35, 180)]).toEqual([true, true, true, true]);
+    expect([at(0.35, 2, 270), at(2, D - 0.35, 180), at(2, 0.35, 0), at(2, 2, 90)]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(at(0.35, 2, 90, { deskShape: "curved" })).toBeUndefined();
+  });
+
+  it("stands a desk too small for its legs on the frame, and says so", () => {
+    const small = (width: number, height: number, deskLegs: "wood" | "lift" | "drawers") => lookOf(room([piece("d", "table", 1, 1, width, height, { variant: "desk", deskLegs })]));
+    expect(small(0.7, 0.6, "drawers")).toEqual({ shape: "straight", legs: "frame", cramped: "drawers" });
+    expect(small(0.8, 0.35, "lift")).toMatchObject({ legs: "frame", cramped: "lift" });
+    expect(small(0.7, 0.4, "wood")).toEqual({ shape: "straight", legs: "wood" });
+    expect(small(0.35, 0.6, "wood")).toMatchObject({ cramped: "wood" });
+  });
+
   it("tells its legs of a computer under it, and not of one that stands on it", () => {
     const box = (over: Partial<FurniturePlacement> = {}) => piece("pc", "other", 2.3, 0.1, 0.22, 0.45, { variant: "computer", rotation: 180, ...over });
     const under = (extra: FurniturePlacement, over: Partial<FurniturePlacement> = {}) =>

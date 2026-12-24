@@ -11,8 +11,6 @@ const EASE = 0.006;
 const LEG_WHITE = 0xe6e1d8;
 /** White on an upright face, which the light from above leaves a grey beside the same white on the top. */
 const BUILT_WHITE = 0xfffcf6;
-/** Narrower or shallower than this a chest or two columns have no room, and the frame shrinks with the desk. */
-const LEAST = { width: 0.75, run: 0.38 } as const;
 const APRON = 0.06;
 const DRAWER_SHARES = [0.4, 0.26, 0.17, 0.17] as const;
 /** A wall desk's drawer body, and how far down the wall its cheeks reach. */
@@ -111,8 +109,7 @@ export function desk(k: AccentKit, w: number, d: number, look: DeskLook, wood: n
   const runFront = runD - hd;
   const wingX = wing * (hw - wingW / 2);
   const bow = plan.shape === "curved" ? k.deskBow(d) : 0;
-  const small = w < LEAST.width || runD < LEAST.run;
-  const legs = small && look.legs !== "wall" ? "frame" : look.legs;
+  const { legs } = look;
 
   // White, black and grey are paint; any other top is its own timber, and so is what is built with it.
   const painted = wood === TONES.white || wood === TONES.black || wood === TONES.grey;

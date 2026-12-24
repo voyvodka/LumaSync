@@ -4,6 +4,7 @@ import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/mode
 import {
   DESK_LEGS,
   DESK_SHAPES,
+  type DeskLegs,
   type DeskStyle,
   FURNITURE_VARIANTS,
   type FurniturePlacement,
@@ -23,15 +24,17 @@ import {
   type ScreenKind,
 } from "@/shared/contracts/roomMap";
 
-import { coveredRects, deskPlan, type LocalRect, pieceOf } from "./deskPlan";
+import { coveredRects, deskPlan, legsFit, type LocalRect, pieceOf } from "./deskPlan";
 import { deskHangs } from "./deskWall";
 import { tvMountHeight } from "./roomSpace";
 
 /** A desk whose shape, legs or leg colour was picked, as it is drawn: a wall one with no wall behind it stands
- *  on the steel frame (`loose`), and a straight one with its front to the wall, or to the back of a screen, has
- *  its drawers at the other side (`flipped`). */
+ *  on the steel frame (`loose`: "wing" for a corner with one behind it and none along its wing), as does one too
+ *  small for its legs (`cramped`: those), and a straight one with its front to the wall, or to the back of a
+ *  screen, has its drawers at the other side (`flipped`). */
 export interface DeskLook extends DeskStyle {
-  loose?: true;
+  loose?: true | "wing";
+  cramped?: DeskLegs;
   flipped?: true;
   /** The screen stands on the wing, so the keyboard is not laid behind it on the run. */
   screenOnWing?: true;
@@ -208,12 +211,14 @@ function computersBeneath(desk: FurniturePlacement, items: readonly FurniturePla
 function deskModel(item: FurniturePlacement, screenX: number | null, screen: ScreenSpot | null, config: RoomMapConfig): FurnitureModel {
   const style = resolveDeskStyle(item);
   if (!style) return { kind: "desk", screenX };
-  const look: DeskLook = { ...style, shape: deskPlan(item.width, item.height, style.shape).shape };
-  if (style.legs === DESK_LEGS.WALL) {
-    const edge = deskHangs(item, look.shape, config);
-    if (edge === null) Object.assign(look, { legs: DESK_LEGS.FRAME, loose: true });
-    else if (edge === "front") look.flipped = true;
-  }
+  const { shape, runD, wing } = deskPlan(item.width, item.height, style.shape);
+  const look: DeskLook = { ...style, shape };
+  const edge = deskHangs(item, shape, config);
+  if (style.legs === DESK_LEGS.WALL && edge === null) {
+    const wingOnly = wing !== 0 && deskHangs(item, DESK_SHAPES.CURVED, config) !== null;
+    Object.assign(look, { legs: DESK_LEGS.FRAME, loose: wingOnly ? "wing" : true });
+  } else if (!legsFit(style.legs, item.width, runD)) Object.assign(look, { legs: DESK_LEGS.FRAME, cramped: style.legs });
+  if (edge === "front" && (look.legs === DESK_LEGS.WALL || screenX === null)) look.flipped = true;
   if (look.legs !== DESK_LEGS.WALL) {
     // The screen faces the room however the desk is turned, so that is the side its sitter is on.
     const turned = Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6;

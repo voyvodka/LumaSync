@@ -260,7 +260,7 @@ describe("furnitureParts — a desk of a picked shape on picked legs", () => {
     }
     return box;
   };
-  const SIZES = [[0.3, 0.3], [0.8, 0.4], [0.9, 0.55], [1.2, 0.7], [1.2, 1.0], [1.6, 1.4], [2.4, 2.0], [3.2, 0.9]] as const;
+  const SIZES = [[0.3, 0.3], [0.4, 0.3], [0.7, 0.6], [0.8, 0.4], [0.9, 0.55], [1.2, 0.7], [1.2, 1.0], [1.6, 1.4], [2.4, 2.0], [3.2, 0.9]] as const;
 
   for (const deskShape of Object.values(DESK_SHAPES)) {
     for (const deskLegs of Object.values(DESK_LEGS)) {
@@ -331,6 +331,16 @@ describe("furnitureParts — a desk of a picked shape on picked legs", () => {
     // Built turned with the desk: its −z is the room's side.
     expect(handles.length).toBeGreaterThan(0);
     for (const part of handles) expect(boxOf([part]).min.z).toBeLessThan(-0.25);
+  });
+
+  it("has its drawers at the room's side of the wall its front is at", () => {
+    const { depthMeters } = DEFAULT_ROOM_MAP.dimensions;
+    const item = desk({ x: -0.45, y: 1.5, height: 0.7, deskLegs: "drawers", rotation: 90 });
+    for (const one of [item, { ...item, x: 1, y: depthMeters - 0.7, rotation: 0 }]) {
+      const handles = build(one).filter((part) => part.color === PALETTE.handle);
+      expect(handles.length).toBeGreaterThan(0);
+      for (const part of handles) expect(boxOf([part]).min.z).toBeLessThan(-0.25);
+    }
   });
 
   it("is the run alone, on the steel frame, until its models are read", () => {

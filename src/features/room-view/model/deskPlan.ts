@@ -37,6 +37,15 @@ export const DESK_START = {
   cornerRight: [1.6, 1.4],
 } as const satisfies Record<DeskShape, readonly [number, number]>;
 
+/** The least width, and depth of the run, each kind of legs is built at: below, a chest or two columns have no room
+ *  and splayed legs meet. The frame shrinks with the desk. */
+export const LEGS_LEAST: Partial<Record<DeskLegs, readonly [number, number]>> = { wood: [0.4, 0.3], lift: [0.75, 0.38], drawers: [0.75, 0.38] };
+
+export function legsFit(legs: DeskLegs, width: number, runD: number): boolean {
+  const [leastW, leastRun] = LEGS_LEAST[legs] ?? [0, 0];
+  return width >= leastW - 1e-6 && runD >= leastRun - 1e-6;
+}
+
 export const wingSide = (shape: DeskShape): Side | 0 => (shape === DESK_SHAPES.CORNER_LEFT ? -1 : shape === DESK_SHAPES.CORNER_RIGHT ? 1 : 0);
 
 export const wingWidth = (width: number) => clamp(width * 0.36, 0.5, 0.6);
