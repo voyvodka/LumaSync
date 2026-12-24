@@ -20,6 +20,7 @@ import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
+import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { RoomViewDock } from "./RoomViewDock";
 
@@ -126,6 +127,7 @@ export function ViewStage({
         onPick={handlePick}
         onHover={handleHover}
         onFail={onFail}
+        morphKey={doc.roomSeq}
       />
       {hovered && (
         <HoverChip
@@ -135,6 +137,7 @@ export function ViewStage({
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
+      <RoomNotice notice={doc.notice} onLeave={focusStage} />
       <RoomViewDock
         lights={lights}
         hue={

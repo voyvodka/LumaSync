@@ -9,6 +9,7 @@ import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
 import { landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
+import { drawnStripPath, stripStartRange } from "./stripPath";
 import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
 /**
@@ -16,7 +17,8 @@ import { findWallItem, movePicture, pictureBottom } from "./wallItems";
  * plan, in metres. Furniture also takes the turn it was given while carried; the TV, a strip and a
  * Hue light keep their own axes. Each kind lands through the same adapter typed positions use, so it
  * stops at the walls and a zone-bound light stays in its zone. Null for what cannot move or is locked.
- * `raised` sets the TV's centre to `centreY`, or lifts a light by `rise` from where it was drawn.
+ * `raised` sets the TV's centre to `centreY`, or lifts a light or a strip, every point of it, by `rise`
+ * from where it was drawn.
  */
 export function landCarried(
   config: RoomMapConfig,
@@ -51,7 +53,11 @@ export function landCarried(
       const centre = stripCentre(strip);
       const dx = cx - centre.x;
       const dy = cy - centre.y;
-      return ROOM_OBJECT_KINDS.usb.moveTo(config, ref, strip.startX + dx, strip.startY + dy);
+      const moved = ROOM_OBJECT_KINDS.usb.moveTo(config, ref, strip.startX + dx, strip.startY + dy);
+      if (!raised) return moved;
+      const { min, max } = stripStartRange(config, strip);
+      const mountHeightMeters = clamp(centimetres(drawnStripPath(config, strip)[0]!.z + raised.rise), min, max);
+      return { usbStrips: moved.usbStrips.map((s) => (s.stripId === strip.stripId ? { ...s, mountHeightMeters } : s)) };
     }
     case "hue": {
       if (ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx)) return null;

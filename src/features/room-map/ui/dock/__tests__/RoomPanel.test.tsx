@@ -1,6 +1,6 @@
 // Room height drives Hue's vertical sampling, every metre readout on a Hue
 // channel, and the TV's "above the ceiling" check — and had no field at all.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,25 +53,28 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     showHueZones: true,
     onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
     surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
+    onCopy: vi.fn<() => void>(),
+    copyFull: false,
     ...overrides,
   };
 }
 
-function Harness({ values, onReset, onTemplates }: { values: RoomSettings; onReset: () => void; onTemplates?: () => void }) {
+function Harness({ values, onClose = () => {}, onTemplates }: { values: RoomSettings; onClose?: () => void; onTemplates?: () => void }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <button ref={anchorRef} type="button">
         anchor
       </button>
-      <RoomPanel open onClose={vi.fn<() => void>()} anchorRef={anchorRef} id="room" settings={values} onReset={onReset} onTemplates={onTemplates} />
+      <RoomPanel open onClose={onClose} anchorRef={anchorRef} id="room" settings={values} onTemplates={onTemplates} />
     </>
   );
 }
 
-function renderPanel(values = settings(), onReset = vi.fn<() => void>()) {
-  render(<Harness values={values} onReset={onReset} />);
-  return { values, onReset };
+function renderPanel(values = settings()) {
+  const onClose = vi.fn<() => void>();
+  render(<Harness values={values} onClose={onClose} />);
+  return { values, onClose };
 }
 
 function commit(input: HTMLElement, value: string) {
@@ -99,6 +102,19 @@ describe("RoomPanel — room height", () => {
     expect(values.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_DIMENSIONS, heightMeters: ROOM_HEIGHT_MIN_M }, false);
   });
 
+  it("keeps the keys in the panel when Esc leaves a field, so the next Esc closes it", () => {
+    const { onClose } = renderPanel();
+    const input = screen.getByLabelText("roomMap:settings.roomHeight");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue(DEFAULT_ROOM_DIMENSIONS.heightMeters.toFixed(2));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("says what the height is for", () => {
     renderPanel();
     expect(screen.getByLabelText("roomMap:settings.roomHeight")).toHaveAccessibleDescription("roomMap:settings.roomHeightHint");
@@ -124,15 +140,21 @@ describe("RoomPanel — what the plan draws", () => {
     expect(screen.queryByRole("button", { name: "roomMap:settings.templates" })).toBeNull();
     cleanup();
     const onTemplates = vi.fn<() => void>();
-    render(<Harness values={settings()} onReset={vi.fn<() => void>()} onTemplates={onTemplates} />);
+    render(<Harness values={settings()} onTemplates={onTemplates} />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.templates" }));
     expect(onTemplates).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before a reset rather than resetting from the panel", () => {
-    const { onReset } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.resetMap" }));
-    expect(onReset).toHaveBeenCalledTimes(1);
+  it("copies the room and closes, and offers no copy when there is no space for one", () => {
+    const { values, onClose } = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:rooms.copy" }));
+    expect(values.onCopy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderPanel(settings({ copyFull: true }));
+    const copy = screen.getByRole("button", { name: "roomMap:rooms.copy" });
+    expect(copy).toBeDisabled();
+    expect(copy).toHaveAccessibleDescription("roomMap:rooms.full");
   });
 });
 

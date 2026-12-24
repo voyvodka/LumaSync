@@ -10,6 +10,7 @@ import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contr
 import { resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import { isCubeZone, zoneEdge } from "../../model/zoneCube";
 import type { RoomMapPatch } from "../../state/roomMapReducer";
+import type { RoomChange } from "../../state/useRoomMapState";
 
 import { __resetEditStage } from "../RoomMapEditor";
 import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
@@ -63,6 +64,7 @@ vi.mock("../../state/useSavedStrips", () => {
 // Mutable so a test can start the editor in its loading state and flip it.
 const persistState = vi.hoisted(() => ({
   loading: false,
+  roomSeq: 0,
   configOverride: {} as Record<string, unknown>,
   config: null as RoomMapConfig | null,
   apply: vi.fn(),
@@ -113,12 +115,21 @@ vi.mock("../../state/useRoomMapState", async () => {
       persistState.config = config as unknown as RoomMapConfig;
       return {
         config,
+        roomId: "room-1",
+        roomSeq: persistState.roomSeq,
+        layouts: null,
+        // Nothing is written: a pick only learns whether it takes the room's place.
+        changeRoom: async (change: RoomChange) => {
+          change({ activeId: "room-1", rooms: [{ id: "room-1" }] }, persistState.config!, []);
+          return "refused" as const;
+        },
+        editLayouts: () => Promise.resolve(true),
+        roomBusy: false,
         selectedId,
         activeHueZoneId,
         apply: persistState.apply,
         adopt: vi.fn(),
         replace: persistState.replace,
-        reset: vi.fn(),
         undo: persistState.undo,
         redo: vi.fn(),
         select,
@@ -268,6 +279,7 @@ const room3d = vi.hoisted(() => ({
   fail: null as ((error: unknown) => void) | null,
   camera: undefined as { kind: string } | undefined,
   config: null as Record<string, unknown> | null,
+  morphKey: undefined as number | undefined,
   zones: null as { active: string | null; others: readonly string[] } | null | undefined,
   hover: null as ((objectId: string | null, x: number, y: number) => void) | null,
 }));
@@ -280,7 +292,9 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand,
     zones,
     onHover,
+    morphKey,
   }: {
+    morphKey?: number;
     onHover?: (objectId: string | null, x: number, y: number) => void;
     zones?: { active: string | null; others: readonly string[] } | null;
     config: Record<string, unknown>;
@@ -289,6 +303,7 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     cameraCommand?: { kind: string };
   }) => {
     room3d.config = config;
+    room3d.morphKey = morphKey;
     room3d.pick = onPick ?? null;
     room3d.camera = cameraCommand;
     room3d.fail = onFail;
@@ -649,20 +664,21 @@ describe("RoomMapEditor — resizing the room", () => {
     persistState.configOverride = {};
   });
 
-  it("keeps Hue channels in the bridge's cube while metre objects shift with the centre", () => {
+  it("keeps Hue channels in the bridge's cube while metre objects keep their share of the room", () => {
     const { getByTestId } = render(<RoomMapEditor />);
 
     act(() => {
       getByTestId("grow-room").click();
     });
 
-    // 5 x 4 -> 7 x 6 shifts metre objects by half the growth, (1, 1).
+    // 5 x 4 -> 7 x 6: the sofa keeps its share of the space left of it and before it.
     const patch = written();
     expect(patch.dimensions).toMatchObject({ widthMeters: 7, depthMeters: 6 });
-    expect(patch.furniture).toEqual([expect.objectContaining({ x: 2, y: 3 })]);
-    // Channels are fractions of the room and follow it with no write; adding
-    // the metre shift once pushed x from 0.5 to 1.5, outside [-1, 1].
-    expect(patch).not.toHaveProperty("hueChannels");
+    expect(patch.furniture).toEqual([expect.objectContaining({ x: 1.667, y: 3.25 })]);
+    // Channels are fractions of the room and follow it as they are; adding a
+    // metre shift once pushed x from 0.5 to 1.5, outside [-1, 1].
+    expect(persistState.config!.hueChannels).toHaveLength(1);
+    expect(patch.hueChannels).toEqual(persistState.config!.hueChannels);
   });
 
   it("keeps a Hue zone a cube of its edge in the grown room, its light where the bridge has it", async () => {
@@ -919,6 +935,41 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     persistState.configOverride = {};
   });
 
+  it("drops the template on show and fits the plan as another room opens", async () => {
+    const view = await openEdit();
+    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => view.getByTestId("preview-template").click());
+    const stage = view.getByTestId("room-map-stage");
+    expect(stage).toHaveAttribute("data-previewing");
+    persistState.roomSeq = 1;
+    persistState.configOverride = { dimensions: { widthMeters: 9, depthMeters: 7 } };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(stage).not.toHaveAttribute("data-previewing");
+    const canvas = view.getByTestId("room-map-canvas");
+    const pan = [canvas.dataset.panX, canvas.dataset.panY];
+    // Already fitted: the fit key finds nothing to move.
+    await act(async () => fireEvent.keyDown(view.container.querySelector(".lm-room-editor")!, { key: "0", code: "Digit0", ctrlKey: true }));
+    expect(Number(canvas.dataset.panX)).toBeCloseTo(Number(pan[0]), 0);
+    persistState.roomSeq = 0;
+    persistState.configOverride = {};
+  });
+
+  it("morphs the 3D room as another one opens, and not for an edit", async () => {
+    const view = await openEdit();
+    const before = room3d.morphKey;
+    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).toBe(before);
+    persistState.roomSeq = 1;
+    view.rerender(<RoomMapSurface />);
+    await act(async () => {});
+    expect(room3d.morphKey).not.toBe(before);
+    persistState.roomSeq = 0;
+    persistState.configOverride = {};
+  });
+
   it("keeps a group selection through a preview", async () => {
     persistState.configOverride = {
       furniture: [
@@ -947,8 +998,8 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     await act(async () => view.getByTestId("grow-room").click());
     const patch = written(0);
     expect(patch.furniture!.map((f) => f.id)).toEqual(["mine"]);
-    // The saved room is 5 m wide: a metre more each side of its middle.
-    expect(patch.furniture![0]!.x).toBeCloseTo(2);
+    // The saved room is 5 m wide and goes to 7: 1 m of 4.5 free becomes 1.444 of 6.5.
+    expect(patch.furniture![0]!.x).toBeCloseTo(1.444);
     persistState.configOverride = {};
   });
 
@@ -980,6 +1031,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("applies the very room it previewed", async () => {
     persistState.replace.mockClear();
     persistState.configOverride = {
+      laidOut: { template: "tv55" },
       usbStrips: [{ stripId: "strip-1", portName: "/dev/cu.usb", ledCount: 60, startX: 0, startY: 0, endX: 1, endY: 0 }],
     };
     const view = await openEdit();
@@ -994,7 +1046,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("shows a template the drawer rests on without saving it, and lays it out as one step when applied", async () => {
     persistState.apply.mockClear();
     persistState.replace.mockClear();
-    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    persistState.configOverride = { laidOut: { template: "tv55" }, furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
     const view = await openEdit();
     const stage = view.getByTestId("room-map-stage");
     await act(async () => stageRadio(view, "roomMap:stage.plan").click());

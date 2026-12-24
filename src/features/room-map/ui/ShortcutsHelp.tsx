@@ -9,11 +9,11 @@ import { ShortcutList, type ShortcutItem } from "@/shared/ui/ShortcutList/Shortc
 import { IS_MAC } from "./keyCaps";
 
 // The plan's own gestures, which the 3D stage's camera takes instead.
-const PLAN_ONLY = new Set(["pan", "addToSelection", "boxSelect"]);
+const PLAN_ONLY = new Set(["nextPoint", "pan", "addToSelection", "boxSelect"]);
 const ROOM_ONLY = new Set(["raise"]);
 
 /** Wide enough that few lines wrap: the plan's fifteen then fit the smallest window without a scroll. */
-const LIST_WIDTH = 312;
+const LIST_WIDTH = 336;
 
 /** The editor's keys, behind one button; in the 3D room, only those that work there. */
 export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassName?: string; room?: boolean }) {
@@ -33,10 +33,11 @@ export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassNa
     { id: "duplicate", keys: [mod, "D"], label: t("roomMap:shortcuts.duplicate") },
     { id: "fit", keys: [mod, "0"], label: room ? t("roomMap:view.resetCamera") : t("roomMap:shortcuts.fitToView") },
     { id: "delete", keys: [t("roomMap:shortcuts.keys.delete")], label: t("roomMap:shortcuts.delete") },
-    { id: "rotate", keys: ["R"], label: t("roomMap:shortcuts.rotate") },
+    // One row for both: a sixteenth made the list scroll in the smallest window.
+    { id: "rotate", keys: ["R"], label: t("roomMap:shortcuts.rotate", { shift }) },
     { id: "deselect", keys: [t("roomMap:shortcuts.keys.escape")], label: t("roomMap:shortcuts.deselect") },
-    { id: "nudgeLarge", keys: [shift, arrows], label: t("roomMap:shortcuts.nudgeLarge") },
-    { id: "nudge", keys: [arrows], label: t("roomMap:shortcuts.nudge") },
+    { id: "nextPoint", keys: [t("roomMap:shortcuts.keys.enter")], label: t("roomMap:shortcuts.nextPoint") },
+    { id: "nudge", keys: [arrows], label: t("roomMap:shortcuts.nudge", { shift }) },
     { id: "panKeyboard", keys: [arrows], label: room ? t("roomMap:shortcuts.turnKeyboard") : t("roomMap:shortcuts.panKeyboard") },
     { id: "pan", keys: [t("roomMap:shortcuts.keys.space"), drag], label: t("roomMap:shortcuts.pan") },
     { id: "zoom", keys: [t("roomMap:shortcuts.scrollWheel")], label: t("roomMap:shortcuts.zoom") },

@@ -253,10 +253,117 @@ describe("UsbStripObject — corners", () => {
     expect(bent.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ corners: null }));
   });
 
+  // The wall's grip is at 2: a double-click for a door's corner cut a notch into the room instead.
+  it("takes a press ahead of the wall it lies along, once it is picked", () => {
+    const layer = (selected: boolean) => Number(renderStrip(PLACEMENT, selected).container.querySelector("svg")!.style.zIndex);
+    expect(layer(false)).toBeLessThan(2);
+    expect(layer(true)).toBeGreaterThan(2);
+  });
+
+  // A door's gap is painted over the wall's line, and took the strip across it along.
+  it("draws its run again over the openings it crosses, picked or not", () => {
+    for (const selected of [false, true]) {
+      const { container, unmount } = render(
+        <UsbStripObject placement={PLACEMENT} pxPerMeter={PX_PER_METER} selected={selected} openings={[{ x: 1.5, y: 0.95, width: 0.9, height: 0.1 }]} onSelect={vi.fn<(id: string) => void>()} onChange={vi.fn<(updated: UsbStripPlacement) => void>()} />,
+      );
+      const over = container.querySelector<SVGElement>("[data-over-openings]")!;
+      expect(Number(over.style.zIndex)).toBeGreaterThan(13);
+      expect(over.style.pointerEvents).toBe("none");
+      const clip = over.querySelector("clipPath")!;
+      expect(over.querySelector("polyline")!.getAttribute("clip-path")).toBe(`url(#${clip.id})`);
+      expect(over.querySelector("polyline")!.getAttribute("points")).toBe("80,80 240,80");
+      expect(["x", "y", "width", "height"].map((side) => Number(clip.querySelector("rect")!.getAttribute(side)))).toEqual([120, 76, 72, 8]);
+      unmount();
+    }
+    expect(renderStrip(PLACEMENT).container.querySelector("[data-over-openings]")).toBeNull();
+  });
+
   it("does not bend a locked strip or the TV's backlight", () => {
     for (const { onChange, container } of [renderStrip({ ...PLACEMENT, locked: true }), renderStrip(PLACEMENT, true, false)]) {
       fireEvent.doubleClick(container.querySelector("line")!, { clientX: 160, clientY: 80 });
       expect(onChange).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("UsbStripObject — points with heights", () => {
+  /** Up at 1 m across, over 2 m and down again: two spots on the plan, two points on each. */
+  const DOOR: UsbStripPlacement = { ...PLACEMENT, corners: [{ x: 1, y: 1 }, { x: 3, y: 1 }], rises: [2.1, 2.1, 0], mountHeightMeters: 0 };
+  const renderDoor = (over: Partial<ComponentProps<typeof UsbStripObject>> = {}) => {
+    const onChange = vi.fn<(updated: UsbStripPlacement) => void>();
+    const onPickPoint = vi.fn<(id: string, point: number, of: number) => void>();
+    const { container } = render(
+      <UsbStripObject placement={DOOR} pxPerMeter={PX_PER_METER} selected room={{ width: 4, depth: 3 }} onSelect={vi.fn<(id: string) => void>()} onChange={onChange} onPickPoint={onPickPoint} {...over} />,
+    );
+    const handle = (point: number) => container.querySelector(`[data-strip-point="${point}"]`)!;
+    const press = (point: number, more = {}) => {
+      fireEvent.pointerDown(handle(point), { clientX: 80, clientY: 80, pointerId: 1, button: 0, ...more });
+      fireEvent.pointerUp(handle(point), { clientX: 80, clientY: 80, pointerId: 1 });
+    };
+    return { container, onChange, onPickPoint, handle, press };
+  };
+  const labels = (container: HTMLElement) => [...container.querySelectorAll("[data-strip-height]")].map((el) => el.textContent);
+
+  it("writes the height where the run goes up on one spot, the picked point's if it is there", () => {
+    expect(labels(renderDoor().container)).toEqual(["↕ 2.10 m", "↕ 2.10 m"]);
+    expect(labels(renderDoor({ startHeight: 0.3, point: 0 }).container)).toEqual(["↕ 0.30 m", "↕ 2.40 m"]);
+    // Two points at one height on one spot are one point to anyone looking.
+    expect(labels(renderDoor({ placement: { ...DOOR, rises: null } }).container)).toEqual([]);
+    expect(labels(renderDoor({ placement: PLACEMENT }).container)).toEqual([]);
+  });
+
+  it("picks the highest of the points on a spot, and the other at a second click", () => {
+    const first = renderDoor();
+    first.press(0);
+    expect(first.onPickPoint.mock.calls).toEqual([["strip-1", 1, 3]]);
+    const again = renderDoor({ point: 1 });
+    again.press(1);
+    expect(again.onPickPoint).toHaveBeenLastCalledWith("strip-1", 0, 3);
+    const back = renderDoor({ point: 0 });
+    back.press(1);
+    expect(back.onPickPoint).toHaveBeenLastCalledWith("strip-1", 1, 3);
+    for (const { onChange } of [first, again, back]) expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("carries the picked one off, its height with it, and leaves the other", () => {
+    const { handle, onChange, onPickPoint } = renderDoor({ point: 0 });
+    fireEvent.pointerDown(handle(1), { clientX: 80, clientY: 80, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(handle(1), { clientX: 80, clientY: 160, pointerId: 1 });
+    fireEvent.pointerUp(handle(1), { clientX: 80, clientY: 160, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ startX: 1, startY: 2, rises: [2.1, 2.1, 0] }));
+    expect(onChange.mock.calls[0]![0].corners).toEqual(DOOR.corners);
+    expect(onPickPoint).toHaveBeenLastCalledWith("strip-1", 0, 3);
+  });
+
+  it("lands on the spot of the point beside it, so the run between them goes straight up", () => {
+    const { container, onChange } = renderDoor({ placement: { ...DOOR, corners: [{ x: 2, y: 1 }], rises: [2.1, 2.1] } });
+    const corner = container.querySelector("[data-strip-corner]")!;
+    fireEvent.pointerDown(corner, { clientX: 160, clientY: 80, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(corner, { clientX: 83, clientY: 82, pointerId: 1 });
+    fireEvent.pointerUp(corner, { clientX: 83, clientY: 82, pointerId: 1 });
+    expect(onChange.mock.calls[0]![0].corners).toEqual([{ x: 1, y: 1 }]);
+  });
+
+  it("picks the strip alone at its first press, with ⇧ or while it is locked", () => {
+    const unpicked = renderDoor({ selected: false });
+    unpicked.press(0);
+    const group = renderDoor();
+    group.press(0, { shiftKey: true });
+    const locked = renderDoor({ placement: { ...DOOR, locked: true } });
+    locked.press(0);
+    for (const { onPickPoint } of [unpicked, group, locked]) expect(onPickPoint).not.toHaveBeenCalled();
+  });
+
+  it("takes no corner out for two quick clicks on a spot with two points", () => {
+    const { container, onChange } = renderDoor();
+    fireEvent.doubleClick(container.querySelector("[data-strip-corner]")!);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("picks the corner a double-click on the line made, as high as the run is there", () => {
+    const { container, onChange, onPickPoint } = renderDoor({ placement: { ...PLACEMENT, mountHeightMeters: 0, rises: [1] } });
+    fireEvent.doubleClick(container.querySelector("line")!, { clientX: 120, clientY: 80 });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ corners: [{ x: 1.5, y: 1 }], rises: [0.25, 1] }));
+    expect(onPickPoint).toHaveBeenLastCalledWith("strip-1", 1, 2);
   });
 });

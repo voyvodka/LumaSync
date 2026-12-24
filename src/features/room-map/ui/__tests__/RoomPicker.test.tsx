@@ -13,8 +13,8 @@ afterEach(() => {
 });
 
 const ROOMS = [
-  { id: "a", name: "Salon", named: true },
-  { id: "b", name: "Room 2", named: false },
+  { id: "a", name: "Salon", typed: "Salon" },
+  { id: "b", name: "Room 2" },
 ];
 
 function renderPicker(patch: Partial<RoomPickerProps> = {}) {
@@ -23,7 +23,6 @@ function renderPicker(patch: Partial<RoomPickerProps> = {}) {
     activeId: "a",
     busy: false,
     failed: false,
-    announce: "",
     onSwitch: vi.fn<(id: string) => void>(),
     onRename: vi.fn<(id: string, name: string) => void>(),
     onDelete: vi.fn<(id: string) => void>(),
@@ -61,6 +60,17 @@ describe("RoomPicker", () => {
     openList();
     fireEvent.click(screen.getByTestId("room-switch-b"));
     expect(props.onSwitch).not.toHaveBeenCalled();
+    // Not `disabled`, which drops the keys to the page.
+    for (const id of ["room-copy", "room-from-template"]) {
+      const button = screen.getByTestId(id);
+      act(() => button.focus());
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button);
+    }
+    expect(props.onCopy).not.toHaveBeenCalled();
+    expect(props.onFromTemplate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
   });
 
   it("renames on Enter, puts the name back on Escape without closing the list", () => {
@@ -83,19 +93,39 @@ describe("RoomPicker", () => {
     expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
   });
 
-  it("deletes another room on a second press, and keeps the one the lights follow", () => {
-    const { props, openList } = renderPicker();
+  it.each(["a", "b"])("deletes room %s, the open one or another, on a second press, and never the last one", (id) => {
+    const { props, openList, update } = renderPicker();
     openList();
-    fireEvent.click(screen.getByTestId("room-remove-a"));
-    fireEvent.click(screen.getByTestId("room-remove-a"));
+    const remove = screen.getByTestId(`room-remove-${id}`);
+    fireEvent.click(remove);
     expect(props.onDelete).not.toHaveBeenCalled();
-    expect(screen.getByTestId("room-remove-a")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(remove);
+    expect(props.onDelete).toHaveBeenCalledWith(id);
 
-    const remove = screen.getByTestId("room-remove-b");
-    fireEvent.click(remove);
-    expect(props.onDelete).not.toHaveBeenCalled();
-    fireEvent.click(remove);
-    expect(props.onDelete).toHaveBeenCalledWith("b");
+    update({ rooms: ROOMS.slice(0, 1) });
+    const last = screen.getByTestId("room-remove-a");
+    expect(last).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(last);
+    fireEvent.click(last);
+    expect(props.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the keys in the list when the room deleted takes its button with it", () => {
+    const { openList, update } = renderPicker();
+    openList();
+    act(() => screen.getByTestId("room-remove-a").focus());
+    update({ rooms: ROOMS.slice(1), activeId: "b" });
+    expect(screen.getByTestId("room-switch-b")).toHaveFocus();
+  });
+
+  it("puts a numbered name's own text in its field", () => {
+    const { props, openList } = renderPicker({ rooms: [...ROOMS, { id: "c", name: "Salon 2", typed: "Salon" }] });
+    openList();
+    fireEvent.click(screen.getByTestId("room-rename-c"));
+    const input = screen.getByTestId("room-name-input-c");
+    expect(input).toHaveValue("Salon");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onRename).not.toHaveBeenCalled();
   });
 
   it("closes a deleted room's row where it stood, out of reach, then drops it", () => {
@@ -128,16 +158,16 @@ describe("RoomPicker", () => {
     expect(props.onFromTemplate).toHaveBeenCalledOnce();
     cleanup();
 
-    const many = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, name: `R${i}`, named: true }));
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, name: `R${i}` }));
     const full = renderPicker({ rooms: many, activeId: "r0" });
     full.openList();
     expect(screen.getByTestId("room-copy")).toBeDisabled();
     expect(screen.getByTestId("room-picker-full")).toBeInTheDocument();
   });
 
-  it("says when the room could not be saved", () => {
+  it("says when a change of rooms could not be saved", () => {
     const { openList } = renderPicker({ failed: true });
     openList();
-    expect(screen.getByTestId("room-picker-failed")).toHaveTextContent("roomMap:rooms.saveFailed");
+    expect(screen.getByTestId("room-picker-failed")).toHaveTextContent("roomMap:rooms.changeFailed");
   });
 });

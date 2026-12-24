@@ -84,6 +84,8 @@ export interface CardActions {
   onRenameHueZone: (zoneId: string, name: string) => void;
   onDeleteHueZone: (zoneId: string) => void;
   onAssignChannelToZone: (channelIndex: number, zoneId: string | null) => void;
+  /** Picks a point of the selected strip on the plan, `of` its last one once that is done. */
+  onPickStripPoint?: (stripId: string, point: number, of: number) => void;
   onManageUsb?: () => void;
   /** Opens LED Setup on a saved strip, by its own id. */
   onOpenLedSetup?: (stripId: string) => void;
@@ -104,6 +106,8 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
   hueBridgeStatus: UsbStripConnectionStatus;
+  /** The selected strip's point picked on the plan, 0 its start: the card's height is that point's. */
+  stripPoint?: number | null;
   /** The saved strips: a placement draws the one on its port. */
   savedStrips: readonly LedStrip[];
   /** Each Hue channel's fixture as the bridge names it. */

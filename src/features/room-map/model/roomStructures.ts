@@ -1,6 +1,7 @@
 // Where a room's structures stand. A window, door or niche stores only a point and a width; the wall
 // it is set in is read here, at draw time, so a reshaped room keeps it on a wall.
 import { type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WallStructure } from "@/shared/contracts/roomMap";
+import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 export interface WallAnchor {
   /** The outline's edge, corner `edge` to the next. */
@@ -51,10 +52,31 @@ export function anchorWallItem(item: Pick<WallStructure, "x" | "y" | "width">, c
   return { edge: best.edge, alongX: best.alongX, at: best.at, centre, width, lo: best.lo, hi: best.hi, inward };
 }
 
+export interface WallOpening {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** To each side of the wall's line: past the gap cut out of it and the glass drawn in one. */
+const OPENING_REACH_M = 0.05;
+
+/** The doors and windows as the plan cuts them out of their walls. */
+export function wallOpenings(config: Pick<RoomMapConfig, "structures" | "footprint" | "dimensions">): WallOpening[] {
+  return resolveRoomStructures(config).flatMap((s) => {
+    const anchor = s.kind === STRUCTURE_KINDS.DOOR || s.kind === STRUCTURE_KINDS.WINDOW ? anchorWallItem(s, config) : null;
+    if (!anchor) return [];
+    const [along, across] = [anchor.centre - anchor.width / 2, anchor.at - OPENING_REACH_M];
+    const deep = 2 * OPENING_REACH_M;
+    return [anchor.alongX ? { x: along, y: across, width: anchor.width, height: deep } : { x: across, y: along, width: deep, height: anchor.width }];
+  });
+}
+
 /** How what hangs on it is turned, as a piece's `rotation` in radians: along the wall its x, into the room its z. */
 export const wallFacing = ({ alongX, inward }: Pick<WallAnchor, "alongX" | "inward">): number => ((alongX ? 1 - inward : 2 + inward) * Math.PI) / 2;
 
-function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {
+export function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {
   let within = false;
   for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
     const a = corners[i]!;
@@ -65,7 +87,7 @@ function inside(x: number, y: number, corners: readonly RoomCorner[]): boolean {
 }
 
 const SHIFTED_KEYS = ["x", "y", "x1", "y1", "x2", "y2"] as const;
-const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.NICHE, STRUCTURE_KINDS.PICTURE]);
+export const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.NICHE, STRUCTURE_KINDS.PICTURE]);
 
 type Outline = Pick<RoomMapConfig, "footprint" | "dimensions">;
 
@@ -74,13 +96,16 @@ const heading = (corners: readonly RoomCorner[], i: number) => {
   return `${Math.sign(b.x - a.x)}${Math.sign(b.y - a.y)}`;
 };
 
+/** Whether the walls run the same ways in the same order, so wall `i` of one is wall `i` of the other. */
+export const sameWalls = (from: readonly RoomCorner[], to: readonly RoomCorner[]): boolean => from.length === to.length && from.every((_, i) => heading(from, i) === heading(to, i));
+
 /** A wall item goes back on its own wall: shifted alone, a moved wall left it nearer another, and past the
  *  end of one pulled in under it as near the next. An outline whose walls run other ways has others. */
 export function moveStructures(stored: unknown, shift: { x: number; y: number }, from: Outline, to: Outline): unknown[] | undefined {
   if (!Array.isArray(stored)) return undefined;
   const before = resolveRoomFootprint(from);
   const after = resolveRoomFootprint(to);
-  const same = before.length === after.length && before.every((_, i) => heading(before, i) === heading(after, i));
+  const same = sameWalls(before, after);
   return stored.map((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return entry;
     const was = entry as Record<string, unknown>;

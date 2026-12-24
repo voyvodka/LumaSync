@@ -135,6 +135,43 @@ describe("Popover", () => {
     vi.unstubAllGlobals();
   });
 
+  // The box and its own scroll height both shrink with the cap, so the next look found that it fitted, let
+  // go, found that it did not: twelve rooms ran under the status bar and back.
+  it.each([false, true])("stays capped when it looks again (child scrolls: %s)", (childScrolls) => {
+    let fire: () => void = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(cb: () => void) {
+        fire = cb;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal("innerHeight", 540);
+    const capOf = (node: HTMLElement) => Number.parseFloat(node.closest<HTMLElement>('[role="dialog"]')?.style.maxHeight || "700");
+    const scroller = (node: HTMLElement) => node.dataset.list !== undefined || (!childScrolls && node.querySelector(":scope > [data-list]") !== null);
+    const box = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
+    const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return scroller(this) ? 700 : Math.min(700, capOf(this)); });
+    const anchor = createRef<HTMLButtonElement>();
+    render(<button ref={anchor} type="button">anchor</button>);
+    vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(
+      { top: 40, bottom: 70, left: 100, right: 160, width: 60, height: 30, x: 100, y: 40 } as DOMRect,
+    );
+    const view = render(
+      <Popover open onClose={() => {}} anchorRef={anchor} side="below" role="dialog" label="long" childScrolls={childScrolls}>
+        <div data-list="">long</div>
+      </Popover>,
+    );
+    const pop = screen.getByRole("dialog");
+    const capped = pop.style.maxHeight;
+    expect(capped).not.toBe("");
+    act(() => fire());
+    expect(pop.style.maxHeight).toBe(capped);
+    view.unmount();
+    for (const spy of [box, client, scroll]) spy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("leaves the scrolling to a child that scrolls itself", () => {
     const anchor = createRef<HTMLButtonElement>();
     const ui = (childScrolls: boolean) => (
