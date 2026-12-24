@@ -86,6 +86,7 @@ import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { fieldGesture } from "../state/fieldGesture";
 import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
@@ -159,12 +160,6 @@ export function __resetEditStage(): void {
 }
 
 const BOX_MODEL: FurnitureModel = { kind: "box" };
-
-/** A card's edit of one object as a gesture: a run over the same fields is one undo step. */
-const fieldGesture = (object: string, patch: object, held?: boolean): ApplyOptions => ({
-  gesture: `${object}:${Object.keys(patch).sort().join(",")}`,
-  continued: held,
-});
 
 // Literal keys, not `\`…${code}\``, so the orphan ratchet can see each one.
 const HUE_ZONE_REFUSAL_KEYS = {
@@ -658,13 +653,9 @@ export function RoomMapEditor({
   const handleDimensionsChange = useCallback(
     (d: RoomDimensions, held?: boolean) => {
       const { widthMeters: savedWidth, depthMeters: savedDepth } = docConfig.dimensions;
-      // Keep room center fixed on screen when resizing (pxPerMeter is constant)
-      const oldCenterScreenX = panOffset.x + (savedWidth / 2) * pxPerMeter * zoom;
-      const oldCenterScreenY = panOffset.y + (savedDepth / 2) * pxPerMeter * zoom;
-
-      const newPanX = oldCenterScreenX - (d.widthMeters / 2) * pxPerMeter * zoom;
-      const newPanY = oldCenterScreenY - (d.depthMeters / 2) * pxPerMeter * zoom;
-      setPanOffset({ x: newPanX, y: newPanY });
+      // The room's middle stays where it is on screen.
+      const half = (pxPerMeter * zoom) / 2;
+      setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
       // From the room as the gesture found it: each step cut or moved what the last one had.
       apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held });

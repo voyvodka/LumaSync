@@ -13,6 +13,7 @@ import { zoneToken } from "../model/zoneColor";
 import { bottomKeptCenterZ, withCubeEdge, zoneEdge } from "../model/zoneCube";
 import { type CubeFootprint, defaultZoneEdge } from "../model/zoneRect";
 import type { RoomMapPatch } from "./roomMapReducer";
+import { fieldGesture } from "./fieldGesture";
 import type { ApplyOptions } from "./useRoomMapState";
 
 export interface UseRoomMapHueZonesArgs {
@@ -186,7 +187,7 @@ export function useRoomMapHueZones({
               ? withCubeEdge(merged, zoneEdge(merged, room.dimensions), room.dimensions)
               : merged;
           }),
-        { gesture: `hue-zone:${zoneId}:${Object.keys(patch).sort().join(",")}` },
+        fieldGesture(`hue-zone:${zoneId}`, patch),
       );
     },
     [edit],
