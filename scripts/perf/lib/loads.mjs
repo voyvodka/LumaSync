@@ -10,15 +10,15 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "
 
 /**
  * `mode` is the light it starts with, `ui` the window it opens or `null` for the tray, `screen` what
- * the display shows, and `act` the commands, each with its arguments, that do what no setting brings
- * about.
+ * the display shows, `close` what closing its window does (by default it quits), and `act` the commands,
+ * each with its arguments, that do what no setting brings about.
  */
 export const LOADS = {
   "off-compact": { mode: "off", ui: "compact", screen: "still" },
   "off-full": { mode: "off", ui: "full", screen: "still" },
   "off-tray": { mode: "off", ui: null, screen: "still" },
   // Not the same as a start in the tray: this page has been drawn.
-  "off-closed": { mode: "off", ui: "full", screen: "still", act: [["plugin:window|close", { label: "main" }]] },
+  "off-closed": { mode: "off", ui: "full", screen: "still", close: "tray", act: [["plugin:window|close", { label: "main" }]] },
   "ambilight-still": { mode: "ambilight", ui: null, screen: "still" },
   "ambilight-page": { mode: "ambilight", ui: null, screen: "page" },
   "ambilight-film": { mode: "ambilight", ui: null, screen: "film" },
@@ -34,6 +34,7 @@ export function settingsFor(load, address) {
   const [state] = Object.values(file);
   state.uiMode = load.ui ?? "compact";
   state.lightingMode.kind = load.mode;
+  state.closeAction = load.close ?? state.closeAction;
   state.ledStrips[0].transport.sink.ip = address;
   return file;
 }

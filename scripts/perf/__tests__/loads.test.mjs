@@ -25,8 +25,9 @@ describe("the settings a measured app starts with", () => {
     expect(JSON.stringify(settingsFor(LOADS.effect, "192.0.2.7"))).not.toMatch(/hue/i);
   });
 
-  it("goes on running where its window is closed", () => {
+  it("goes on running after its window is closed only where that is measured", () => {
     expect(settingsFor(LOADS["off-closed"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("tray");
+    expect(settingsFor(LOADS["off-full"], "192.0.2.7")[SHELL_STORE_KEY].closeAction).toBe("quit");
   });
 
   it("starts in the tray only where no window is asked for", () => {
