@@ -733,17 +733,44 @@ pub(crate) async fn stop_hue_stream_on(
 /// restore as `stop_hue_stream_on`, but the deactivate PUT, the sender wait and
 /// the restore all end `HUE_STOP_DEADLINE_RESERVE` before `deadline`, so the
 /// call returns by it and a slow bridge cannot run into the shutdown watchdog.
-/// Quitting is not choosing Off: the lights always go back as they were.
+/// Quitting is not choosing Off: the lights always go back as they were. One
+/// already going off, or back, is left to finish first: it took the snapshot
+/// with it, and the process ending would cut it short.
 pub fn stop_hue_stream_before_exit(
     runtime_state: &HueRuntimeStateStore,
     deadline: Instant,
 ) -> HueRuntimeCommandResult {
+    let _in_flight = wait_for_stop_in_flight(runtime_state, deadline);
     stop_hue_runtime(
         &runtime_state.runtime,
         HueRuntimeTriggerSource::System,
         Some(deadline),
         HueLightsAfterStop::Restore,
     )
+}
+
+/// `stop_in_flight`, once the stop that holds it is done, or `None` with
+/// `HUE_STOP_DEADLINE_RESERVE` left before `deadline`. Polled: the exit runs on
+/// a plain thread, and the lock has no timed wait there.
+fn wait_for_stop_in_flight(
+    runtime_state: &HueRuntimeStateStore,
+    deadline: Instant,
+) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+    let until = deadline
+        .checked_sub(HUE_STOP_DEADLINE_RESERVE)
+        .unwrap_or(deadline);
+    loop {
+        if let Ok(free) = runtime_state.stop_in_flight.try_lock() {
+            return Some(free);
+        }
+        if Instant::now() >= until {
+            warn!(
+                "[hue-stop] another stop was still writing the lights when the exit had to go on"
+            );
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Blocking body of every stop. `deadline` bounds the whole call when given —
@@ -3330,6 +3357,57 @@ mod light_restore_flow {
             "Off wrote under the new session"
         );
         assert_eq!(held, vec![Some(false), Some(false)]);
+    }
+
+    /// Off, and Quit right after it: the quit found nothing left to stop and
+    /// ended the process with the switch-off half written.
+    #[tokio::test]
+    async fn a_quit_right_after_off_waits_for_the_switch_off() {
+        let hue = slow_restoring_area();
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        lights_left_on(&hue);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (_, (quit, off_at_exit, returned)) = tokio::join!(user_off(&app), async {
+            once_the_restore_has_begun(&hue).await;
+            let handle = app.handle().clone();
+            let quit = tokio::task::spawn_blocking(move || {
+                stop_hue_stream_before_exit(&handle.state::<HueRuntimeStateStore>(), deadline)
+            })
+            .await
+            .unwrap();
+            let off = ["light-1", "light-2", "light-3"].map(|light| reads_off(&hue, light));
+            (quit, off, Instant::now())
+        });
+
+        assert_eq!(quit.status.code, "HUE_STREAM_STOPPED");
+        assert_eq!(off_at_exit, [true; 3]);
+        assert!(returned <= deadline);
+    }
+
+    /// The Off in flight waits on a bridge that went silent; the exit does not.
+    #[tokio::test]
+    async fn a_quit_waits_for_an_off_in_flight_no_longer_than_its_deadline() {
+        let hue = three_light_area(|_| Reply::ok().after(Duration::from_secs(3)));
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+
+        let (_, late) = tokio::join!(user_off(&app), async {
+            once_the_restore_has_begun(&hue).await;
+            let deadline = Instant::now() + Duration::from_millis(400);
+            let handle = app.handle().clone();
+            tokio::task::spawn_blocking(move || {
+                stop_hue_stream_before_exit(&handle.state::<HueRuntimeStateStore>(), deadline);
+                Instant::now().saturating_duration_since(deadline)
+            })
+            .await
+            .unwrap()
+        });
+
+        assert_eq!(late, Duration::ZERO);
     }
 
     /// Quitting is not choosing Off, whatever the setting says: the quit path

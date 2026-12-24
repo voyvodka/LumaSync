@@ -554,7 +554,9 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   wait — nothing is held across a start, so a stop can still overtake a start as described above.
   The wait includes the watch, so a start issued right after Off waits up to ~1.6 s longer than it
   used to, and it reads the lights as restored rather than as the bridge was about to leave them.
-  The quit path does not take it: nothing starts after it.
+  The quit path waits for it too, up to its own deadline: an Off, a restore or a Stop Hue already
+  writing the lights has taken the snapshot with it, so the quit's stop found nothing to do and the
+  process ended with some lamps not yet switched off, or switched back on by the bridge.
 - **A stop or a quit that lands during a start's readiness read stands.** The lighting transaction
   takes turns, but the quit does not wait for it, and the runtime does not rely on its caller for
   this. `open_stream` compares `HueRuntimeOwner::stops` with the count the start was let
