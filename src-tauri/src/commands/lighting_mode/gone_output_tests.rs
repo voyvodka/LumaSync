@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::led_test_pattern::apply_and_broadcast;
 use super::outputs::{
@@ -15,7 +15,7 @@ use super::outputs::{
     ApplyOutputsRequest, ConnectedBy, Gone, LightingOrigin,
 };
 use super::preview_scene::start_scene_queued;
-use super::snapshot::{OutputTarget::Hue, UsbHeldOutReason};
+use super::snapshot::{OutputTarget::Hue, UsbHeldOutReason, LIGHTING_RUNTIME_CHANGED_EVENT};
 use super::strip_set::resolve_strips;
 use super::test_support::{Rig, RigSetup};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, TEST_PORT};
@@ -312,4 +312,40 @@ fn a_refresh_that_meets_a_dead_port_goes_on_with_hue() {
             rig.running().targets == Some(vec!["usb".to_string(), "hue".to_string()])
         });
     }
+}
+
+/// A setting saved, or another strip joining, as the unplug is recorded: that turn comes first, on the
+/// same ticket. It found the strip gone and no longer selected, stopped the mode as if the user had
+/// turned the strip off, and put out Hue with it.
+#[test]
+fn a_refresh_that_runs_ahead_of_an_unplug_leaves_the_mode_to_it() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    let handle = rig.handle();
+    let refreshed = Arc::new(std::sync::Once::new());
+    // The unplug says why the strip is out before it queues for its turn.
+    rig.app
+        .listen(LIGHTING_RUNTIME_CHANGED_EVENT, move |event| {
+            if !event
+                .payload()
+                .contains("\"usbHeldOutReason\":\"unplugged\"")
+            {
+                return;
+            }
+            let handle = handle.clone();
+            refreshed.call_once(|| {
+                std::thread::spawn(move || block_on(refresh_running_with(&handle)))
+                    .join()
+                    .unwrap()
+                    .unwrap();
+            });
+        });
+
+    rig.set_serial_connected(false);
+    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+    assert!(rig.hue.streaming());
+    assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
 }

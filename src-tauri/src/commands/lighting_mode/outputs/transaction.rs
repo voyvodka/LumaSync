@@ -357,6 +357,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 return Ok(Ending::Applied);
             }
             let running = blocking(self.app, read_running).await?;
+            // Nor before a request that takes an output out, which shares it too: an unplug or a Hue
+            // release re-plans the mode itself, and a refusal here would end it first.
+            if running_targets(&running)
+                .iter()
+                .any(|target| !intent.targets.contains(target))
+            {
+                return Ok(Ending::Applied);
+            }
             return self.reconcile_refresh(&intent, &running).await;
         }
         if self.kind == TxKind::SinkJoin {

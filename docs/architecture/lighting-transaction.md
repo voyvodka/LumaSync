@@ -488,7 +488,10 @@ from the main window, which the popup and every other writer of those keys never
 takes the newest ticket as it stands rather than a new one, so it never supersedes a choice in
 flight; the save also marks the running payload stale, so a choice that arrives after it re-applies
 even when its request names nothing new. It leaves a test pattern alone — the test's own stop
-restores the mode from the saved settings — and does nothing while Off.
+restores the mode from the saved settings — and does nothing while Off. Sharing a ticket, it can also
+run ahead of the request that took it: with an Off, or an output on its way out of the mode, still to
+run, the refresh and a strip's join leave the mode to that request. Applied first, the mode was refused
+on the strip that had just gone and ended there, Hue with it.
 
 - `ledCalibration` joined the list because a layout saved while a mode ran never reached it: the
   mode kept the old layout until something else re-applied. LED Setup saves it while a test owns
