@@ -114,6 +114,13 @@ vi.mock("../scene/bloom", () => ({
   }),
 }));
 
+const keys = vi.hoisted(() => ({ mac: false }));
+vi.mock("@/features/room-map/ui/keyCaps", () => ({
+  get IS_MAC() {
+    return keys.mac;
+  },
+}));
+
 class StubResizeObserver {
   observe() {}
   disconnect() {}
@@ -1384,6 +1391,31 @@ describe("RoomView3D", () => {
       press("pointerdown", p, false, 2);
       press("pointerup", p, false, 2);
       expect(onMenu).toHaveBeenCalledWith("furniture-s", p.x, p.y);
+    });
+
+    // macOS sends it as the left button with Ctrl down; it picked the piece and opened no menu, as the plan does.
+    it.each([[true], [false]])("takes a Ctrl+click as a right-click on a Mac only: %s", async (mac) => {
+      keys.mac = mac;
+      const onMenu = vi.fn<(id: string, x: number, y: number) => void>();
+      const onPick = vi.fn<(id: string | null) => void>();
+      const { at } = await open({ onMenu, onPick });
+      const canvas = gl.renderers[0]!.domElement;
+      const p = at(2.5, 1.8, 0.2);
+      const send = (type: string, ctrlKey: boolean) =>
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, ctrlKey })));
+      send("pointerdown", true);
+      // Ctrl may go up before the button does.
+      send("pointerup", false);
+      expect(onMenu.mock.calls).toEqual(mac ? [["furniture-s", p.x, p.y]] : []);
+      expect(onPick.mock.calls).toEqual(mac ? [] : [["furniture-s"]]);
+
+      onPick.mockClear();
+      onMenu.mockClear();
+      send("pointerdown", false);
+      send("pointerup", false);
+      expect(onPick).toHaveBeenCalledWith("furniture-s");
+      expect(onMenu).not.toHaveBeenCalled();
+      keys.mac = false;
     });
 
     it("moves free while ⌥ is held", async () => {

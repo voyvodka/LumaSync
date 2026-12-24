@@ -5,6 +5,7 @@ import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
+import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
 import { rectToZone, resizeZoneRect, type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -665,8 +666,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     on(
       "pointerdown",
       (event) => {
-        press = event.button === 0 ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
-        asidePress = event.button === 2 ? { x: event.clientX, y: event.clientY } : null;
+        // A Mac's Ctrl+click is its right-click, and comes as the left button; its drag moves the view too.
+        const aside = event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
+        press = event.button === 0 && !aside ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
+        asidePress = aside ? { x: event.clientX, y: event.clientY } : null;
         handlers.hover(null, 0, 0);
         if (!press || !room) return;
         endMorph();
@@ -980,9 +983,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       "pointerup",
       (event) => {
         const start = press;
+        const aside = asidePress;
         press = null;
-        // Released where it was pressed: a right-drag moves the view.
-        if (event.button === 2 && asidePress && room && Math.hypot(event.clientX - asidePress.x, event.clientY - asidePress.y) <= CLICK_SLOP_PX) {
+        asidePress = null;
+        if (aside) {
+          // Released where it was pressed: a right-drag moves the view.
+          if (!room || Math.hypot(event.clientX - aside.x, event.clientY - aside.y) > CLICK_SLOP_PX) return;
           const hit = pickObject(rayAt(event.clientX, event.clientY), room.pickables, lightPickHalf(pixelsPerMetre));
           if (hit) handlers.menu(hit, event.clientX, event.clientY);
           return;
@@ -1004,6 +1010,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       "pointercancel",
       () => {
         press = null;
+        asidePress = null;
         drop(false);
         dropZone(false);
       },

@@ -563,7 +563,7 @@ turn and tilt the room by 15°, where on the plan they pan. Every camera move go
 at, never straight across: a held key cuts each step short, and on a straight line each cut left the
 camera nearer, until the near plane opened the room. A right-click on a piece selects it and
 opens the plan's menu; the view reports it only when the press did not move, since a right-drag moves
-the view.
+the view. A Mac's Ctrl+click is one too, though it comes as the left button.
 
 **A room that cannot be drawn becomes the plan, with one line and a way back.** No WebGL, a scene that
 throws, the chunk not loading and a context lost for good all reach `onFail`. The surface shows the
