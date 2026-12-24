@@ -72,8 +72,8 @@ own, floating over both faces' top bars, so a keyboard switch keeps focus on it.
 stored: the map always opens on the room, and an empty map with no history opens on the templates
 before either face, until one is picked. A blank room picked there changes nothing and leaves no history;
 its mark (`laidOut`, below) says for good that it was picked, so the map opens on it from then on. Empty means nothing the user placed or set that a template would drop: a floor plan
-laid under the room counts, and so does a size other than the default. The strip a connect on Devices links and the
-Hue channels the bridge sync seeds do not count, since the sync lands a moment after the map opens
+laid under the room counts, and so does a size other than the default. The strip a connect on Devices links does
+not count while it lies as that connect left it, nor do the Hue channels the bridge sync seeds, since the sync lands a moment after the map opens
 and once took the picker away under a first-time Hue user's pointer; a template keeps both, as it does
 the zones and the room's finish.
 
@@ -124,32 +124,42 @@ room's panel.
   over the dock says which one is kept, with the way back. `isRoomWorkedOn` decides: a typed name says so
   always; a room that holds nothing never is, since a template keeps the connected strips, the Hue lights,
   the zones and the finish; any other room is, unless it is still as its template left it. Without that last
-  part three templates tried would be three rooms. The first screen always lays out in place, and
-  "From a template…" in the list always adds a room. In a full list the drawer says why nothing opens.
+  part three templates tried would be three rooms. A template keeps a connected strip but not its place, so
+  one the user bent, raised, locked or moved is something held (`liesAsConnected`): the rule once passed it
+  over, and a pick took a strip bent along the walls back to a straight line. A dragged strip carries no mark, so
+  it is told by its place; where that cannot be told, a room too many is kept rather than a place lost. The
+  first screen always lays out in place, and "From a template…" in the list always adds a room. In a full list the drawer says why nothing opens.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the
-  room's size and finish changed. The reducer sets it on every edit; the three callers that must not pass
-  `keepsLaidOut` (a typed size, an outer wall dragged, the floor and walls), so a new kind of edit counts
+  room's size and finish changed. The reducer sets it on every edit; the three callers that must not mark it
+  pass `keepsLaidOut` (a typed size, an outer wall dragged, the floor and walls), so a new kind of edit counts
   without being told to. What the bridge and other pages write goes through `adopt` or past the editor and
   does not count. A comparison with the templates would have needed no field, but could not see a moved Hue
   light. Absent means worked on, so every room from before the field is kept.
 - **A room without a typed name has its template's,** in the current language (`model/roomNames.ts`), kept
   through later edits; a blank room, or a template this build does not know, is "Room N". The same name twice
-  is numbered. The table is apart from the templates so the surface does not load them, and keeps the name of
-  a template no longer offered.
+  is numbered. **A room keeps its number while it keeps its name** (`StoredRoomLayout.number`, written with
+  every change to the list by `keepRoomNumbers`, only where the list alone would say another): read off the list
+  each time, deleting the first of three made "Room 3" "Room 2", and a second press deleted the wrong room. The table
+  is apart from the templates so the surface does not load them, and keeps the name of a template no longer
+  offered.
 - **A change of rooms is one write.** The room's last edits, its move into the list and the room that
   opens go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another
   window and Rust read the old pair or the new one, never half of each. If it fails the old room is
-  still open, its edits still in it, and the line over the dock says so and tries again.
+  still open, its edits still in it, and the line over the dock says so and tries again. An edit still owed
+  to a room already left goes in with the next change of rooms, before the room opens: opened without it, the
+  next save from the screen took the edit away again.
 - **An edit is saved into the room it was made in.** Every save names its room and `writeIntoRoom`
   looks up where that room is kept by the time the write runs: `roomMap`, or its own entry. An edit
   made while the switch was being written goes to the old room, and so does one from a callback that
   outlived it, such as an image still being copied.
-- **One change at a time.** A second press is refused from the first press until its write settles, and
-  all of the window's room-map writes run in one queue. A map opened again waits for that queue before
-  it reads, or it would show the room the last visit was still leaving.
+- **One change at a time.** A second change of rooms is refused from the first press until its write settles.
+  A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
+  window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.
 - **History and selection stay behind.** Another room starts with nothing to undo, and its selection is
   cleared whole, because a copied room has pieces with the same ids. The one exception is a room just made:
-  while its line is up Undo is "Go back", since Ctrl+Z right after a pick would otherwise do nothing. Going
+  while its line is up Undo is "Go back", since Ctrl+Z right after a pick would otherwise do nothing. The surface
+  takes the key while a line offers an undo, wherever the focus is but a field or an open popover: a pick from the
+  list leaves it on the list's button, and View has no Undo. Going
   back takes the new room away when nothing was done to it (`goBack`) and leaves it in the list otherwise.
 - **The open room can be deleted,** and the one before it opens in the same write, or else the one after;
   the last one cannot. So there is no "Reset map": Blank room starts over and keeps the old room, and
@@ -168,7 +178,9 @@ room's panel.
   - *A light the opened room never knew* stays at its place in the bridge's cube, out of any zone.
 - **A new room keeps the lights where they are.** `lightsOnSpots` (`model/hueSpots.ts`) is not called: it
   moves locked lights and takes lights out of their zones, and nobody asked for either.
-- **A blank room opens in Edit,** where there is something to do with it.
+- **A blank room opens in Edit,** where there is something to do with it, and "Go back" from it returns to View
+  when that is where it was picked. A first pick undone in View shows the templates again, since View has no
+  Redo and no templates of its own; undone in Edit it keeps the editor, which has both.
 
 A room that opens refreshes the running mode as any `roomMap` save does. Nothing is pushed to the bridge;
 Devices compares it with the open room and may say "not saved" until the first room is open again.
@@ -268,7 +280,7 @@ interface face under its name; in the room panel it is a bare value beside a mar
 Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
 clamped. Esc also leaves the field and gives the keys to the room, so the next one deselects; in a
-popover it only leaves the field, and the next one closes the popover (`ui/leaveField.ts`, which the
+popover the popover itself takes the keys, and the next one closes it (`ui/leaveField.ts`, which the
 name field shares). ↑/↓ step and apply at once, so a caller that saves per commit passes a gesture key: typed
 moves go through the adapter's `moveTo` under `move:<id>`, which also writes a zone-bound Hue
 channel's live field. A field shows the map's metres whatever the kind stores: a Hue channel's cube
