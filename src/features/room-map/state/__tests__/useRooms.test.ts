@@ -25,6 +25,7 @@ const file = vi.hoisted(() => ({
   writes: [] as Record<string, unknown>[],
   gate: null as Promise<void> | null,
   fail: 0,
+  pass: 0,
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
@@ -34,7 +35,8 @@ vi.mock("@/features/persistence/shellStore", () => ({
       if (file.gate) await file.gate;
       const partial = fn(structuredClone(file.state));
       if (partial === null) return file.state;
-      if (file.fail > 0) {
+      if (file.pass > 0) file.pass -= 1;
+      else if (file.fail > 0) {
         file.fail -= 1;
         throw new Error("disk full");
       }
@@ -80,6 +82,13 @@ async function open(state: Rooms) {
   return hook;
 }
 
+type Opened = Awaited<ReturnType<typeof open>>["result"];
+/** Lets `writes` through and refuses the next ones. */
+function failAfter(writes: number, refused: number) {
+  file.pass = writes;
+  file.fail = refused;
+}
+
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -89,6 +98,7 @@ beforeEach(() => {
   file.writes = [];
   file.gate = null;
   file.fail = 0;
+  file.pass = 0;
 });
 afterEach(() => {
   cleanup();
@@ -206,6 +216,21 @@ describe("useRooms — a switch", () => {
     expect(onDisk().roomMap?.furniture).toEqual([sofa("b-sofa")]);
     expect(result.current.map.config.furniture).toEqual([sofa("b-sofa")]);
     expect(result.current.map).toMatchObject({ selectedId: null, canUndo: false });
+  });
+
+  it("shows a late edit that lands once its room is open again", async () => {
+    const { result } = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = result.current.map;
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    const release = hold();
+    act(() => result.current.rooms.onSwitch("a"));
+    act(() => old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+    release();
+    await settle();
+    expect(result.current.map.roomId).toBe("a");
+    expect(result.current.map.config.furniture).toEqual([sofa("late")]);
+    expect(onDisk().roomMap?.furniture).toEqual([sofa("late")]);
   });
 
   it("leaves the history and the selection behind", async () => {
@@ -346,6 +371,73 @@ describe("useRooms — a write that fails", () => {
     expect(kept("a")?.config?.dimensions.widthMeters).toBe(7);
     expect(onDisk().roomMap?.dimensions.widthMeters).toBe(6);
     expect(result.current.map.error).toBeNull();
+  });
+
+  it.each<[string, (result: Opened, old: Opened["current"]["map"]) => Promise<void>]>([
+    ["through the old room's callback", async (result, old) => {
+      act(() => result.current.rooms.onSwitch("b"));
+      await settle();
+      file.fail = 1;
+      act(() => old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+      await settle();
+    }],
+    ["while the switch was being written", async (result) => {
+      const release = hold();
+      act(() => result.current.rooms.onSwitch("b"));
+      act(() => result.current.map.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] })));
+      // The edit's own save and the one its room is left with.
+      failAfter(1, 2);
+      release();
+      await settle();
+    }],
+  ])("opens a room again with the edit it was owed, made %s", async (_how, lose) => {
+    const { result } = await open({ roomMap: room({ furniture: [sofa("a-sofa")] }), roomLayouts: TWO });
+    await lose(result, result.current.map);
+    expect(result.current.map.error).toContain("disk full");
+    expect(kept("a")?.config?.furniture).toEqual([sofa("a-sofa")]);
+
+    act(() => result.current.rooms.onSwitch("a"));
+    await settle();
+    expect(result.current.map.config.furniture.map((piece) => piece.id)).toEqual(["a-sofa", "late"]);
+    expect(result.current.map.error).toBeNull();
+    act(() => result.current.map.apply(wide(7)));
+    await settle();
+    act(() => result.current.map.retrySave());
+    await settle();
+    expect(result.current.map.config).toMatchObject(wide(7));
+    expect(onDisk().roomMap).toMatchObject({ ...wide(7), furniture: [sofa("a-sofa"), sofa("late")] });
+    expect(result.current.map.config.furniture).toEqual(onDisk().roomMap?.furniture);
+  });
+
+  it("still owes the edit when the way back fails too", async () => {
+    const { result } = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = result.current.map;
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    file.fail = 2;
+    act(() => old.apply({ furniture: [sofa("late")] }));
+    await settle();
+    act(() => result.current.rooms.onSwitch("a"));
+    await settle();
+    expect(result.current.map.roomId).toBe("b");
+    act(() => result.current.map.retrySave());
+    await settle();
+    expect(kept("a")?.config?.furniture).toEqual([sofa("late")]);
+    expect(result.current.map.error).toBeNull();
+  });
+
+  it("lands two edits owed to a room in the order they were made", async () => {
+    const { result } = await open({ roomMap: room(), roomLayouts: TWO });
+    const old = result.current.map;
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    file.fail = 1;
+    act(() => old.apply(wide(7)));
+    act(() => old.apply(wide(8)));
+    await settle();
+    act(() => result.current.map.retrySave());
+    await settle();
+    expect(kept("a")?.config?.dimensions.widthMeters).toBe(8);
   });
 });
 

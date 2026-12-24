@@ -3,6 +3,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
+import type { ShellState } from "@/shared/contracts/shell";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip } from "@/shared/contracts/strips";
@@ -94,6 +95,18 @@ function enqueue(run: () => Promise<void>): void {
   });
 }
 
+/** An edit to a room already left that failed to save: the map on screen no longer holds it. */
+interface OwedEdit {
+  roomId: string;
+  edit: (room: RoomMapConfig) => RoomMapConfig;
+}
+type StoredRooms = Pick<ShellState, "roomMap" | "roomLayouts">;
+
+/** The rooms with what is owed to them in place, in the order it was made. */
+function settleOwed<T extends StoredRooms>(stored: T, owed: readonly OwedEdit[]): T {
+  return owed.reduce((rooms, { roomId, edit }) => ({ ...rooms, ...writeIntoRoom(rooms, roomId, edit) }), stored);
+}
+
 /** A stored room as the editor holds it. */
 function openedRoom(stored: RoomMapConfig): RoomMapConfig {
   const loaded = { ...stored };
@@ -139,8 +152,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // Set as a room opens and not as it renders: a callback made in the room before reads it to know
   // its edit belongs there.
   const openRoomRef = useRef(FIRST_ROOM_ID);
-  // Edits to a room already left that failed to save: the map on screen no longer holds them.
-  const owedRef = useRef<(() => void)[]>([]);
+  const owedRef = useRef<OwedEdit[]>([]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reload is the trigger.
   useEffect(() => {
@@ -185,48 +197,64 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     setError(reason);
   }, []);
 
+  /** One edit into the room it was made in, after any that room is still owed. */
+  const writeEdit = useCallback(
+    async (roomId: string, edit: OwedEdit["edit"]): Promise<boolean> => {
+      const due = owedRef.current.filter((owed) => owed.roomId === roomId);
+      try {
+        await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, owed) => owed.edit(at), room))));
+        owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+        saved();
+        return true;
+      } catch (err) {
+        if (roomId !== openRoomRef.current) owedRef.current.push({ roomId, edit });
+        failedToSave(err);
+        return false;
+      }
+    },
+    [saved, failedToSave],
+  );
+
   const persist = useCallback(
     (roomId: string, next: RoomMapConfig) =>
       enqueue(async () => {
         const base = writtenRef.current.get(roomId) ?? null;
-        try {
-          await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => mergeEditorSave(room, base, next)));
-          writtenRef.current.set(roomId, next);
-          saved();
-        } catch (err) {
-          writtenRef.current.delete(roomId);
-          if (roomId !== openRoomRef.current) owedRef.current.push(() => persist(roomId, next));
-          failedToSave(err);
-        }
+        if (await writeEdit(roomId, (room) => mergeEditorSave(room, base, next))) writtenRef.current.set(roomId, next);
+        else writtenRef.current.delete(roomId);
       }),
-    [saved, failedToSave],
+    [writeEdit],
   );
 
   // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
-  // goes to that room's stored copy. The room open now never sees it.
+  // goes to that room's stored copy. The room open now never sees it. One whose room has opened again
+  // by its turn is that map's: written past it, the next save from the screen would take it away.
   const editLeftRoom = useCallback(
     (roomId: string, action: RoomMapAction) =>
       enqueue(async () => {
-        try {
-          await shellStore.update((current) =>
-            writeIntoRoom(current, roomId, (config) => roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config),
-          );
-          saved();
-        } catch (err) {
-          owedRef.current.push(() => editLeftRoom(roomId, action));
-          failedToSave(err);
-        }
+        if (roomId === openRoomRef.current) dispatch(action);
+        else await writeEdit(roomId, (config) => roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config);
       }),
-    [saved, failedToSave],
+    [writeEdit],
   );
 
   const configRef = useRef(state.config);
   configRef.current = state.config;
   const { roomId, roomSeq, left } = state;
   const retrySave = useCallback(() => {
-    for (const again of owedRef.current.splice(0)) again();
+    if (owedRef.current.length > 0) {
+      enqueue(async () => {
+        const due = owedRef.current;
+        try {
+          await shellStore.update((current) => settleOwed({ roomMap: current.roomMap, roomLayouts: current.roomLayouts }, due));
+          owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+          saved();
+        } catch (err) {
+          failedToSave(err);
+        }
+      });
+    }
     persist(roomId, configRef.current);
-  }, [persist, roomId]);
+  }, [persist, roomId, saved, failedToSave]);
 
   const pendingRef = useRef<{ roomId: string; config: RoomMapConfig } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -307,15 +335,21 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     const waiting = takePending() !== null;
     enqueue(async () => {
       const base = writtenRef.current.get(leaving.roomId) ?? null;
+      const due = owedRef.current;
       let result: RoomChangeResult = "refused";
       try {
         const write: { opened: RoomLayoutsWrite | null } = { opened: null };
-        await shellStore.update((current) => {
+        await shellStore.update((stored) => {
+          // First, so a room that opens has the edits it is owed on screen too.
+          const current = settleOwed(stored, due);
           const room = mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, leaving.config);
           const known = normalizeRoomLayouts(current.roomLayouts);
           write.opened = known.activeId === leaving.roomId ? request.change(known, room, stripsOf(current)) : null;
-          return write.opened ?? writeIntoRoom(current, leaving.roomId, (stored) => mergeEditorSave(stored, base, leaving.config));
+          if (write.opened) return write.opened;
+          const own = writeIntoRoom(current, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
+          return due.length > 0 ? { roomMap: current.roomMap, roomLayouts: current.roomLayouts, ...own } : own;
         });
+        owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
         writtenRef.current.set(leaving.roomId, leaving.config);
         if (write.opened) {
           const { roomMap, roomLayouts } = write.opened;
