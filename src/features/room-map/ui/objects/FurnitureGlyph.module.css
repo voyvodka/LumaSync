@@ -7,13 +7,13 @@
     overflow: visible;
     pointer-events: none;
   }
-  .glyph :global(:is(rect, ellipse, line)) {
+  .glyph :global(:is(rect, ellipse, line, path)) {
     stroke-width: 1px;
     vector-effect: non-scaling-stroke;
   }
 
   @media (forced-colors: active) {
-    .glyph :global(:is(rect, ellipse)) { fill: Canvas; stroke: CanvasText; }
+    .glyph :global(:is(rect, ellipse, path)) { fill: Canvas; stroke: CanvasText; }
     .glyph :global(line) { stroke: CanvasText; }
   }
 }

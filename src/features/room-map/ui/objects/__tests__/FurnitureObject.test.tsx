@@ -230,6 +230,20 @@ describe("FurnitureObject — a resize let go", () => {
     expect(layer.querySelector("[data-testid=frame-handle-e]")).not.toBeNull();
   });
 
+  // Smaller, it had no room for its wing and turned into a slab under the pointer.
+  it("stops a corner desk at the least its shape is drawn at", () => {
+    const onChange = vi.fn<(placement: FurniturePlacement) => void>();
+    const desk: FurniturePlacement = { id: "sofa-1", type: "table", variant: "desk", x: 1, y: 1, width: 2, height: 1.6, deskShape: "cornerLeft" };
+    const model = { kind: "desk", screenX: null, look: { shape: "cornerLeft", legs: "frame" } } as const;
+    const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} placement={desk} model={model} selected onChange={onChange} />);
+    render(ui);
+    const corner = layer.querySelector<HTMLElement>("[data-testid=frame-handle-se]")!;
+    fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(corner, { clientX: -150, clientY: -120, pointerId: 1 });
+    fireEvent.pointerUp(corner, { clientX: -150, clientY: -120, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1, y: 1, width: 1.2, height: 1 }));
+  });
+
   it("puts the piece back on Escape mid-resize and writes nothing", () => {
     const onChange = vi.fn<(placement: FurniturePlacement) => void>();
     const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} selected onChange={onChange} />);

@@ -18,6 +18,10 @@ const MODELS: FurnitureModel[] = [
   { kind: "bench" },
   { kind: "desk", screenX: 0.2 },
   { kind: "desk", screenX: null },
+  { kind: "desk", screenX: 0.2, look: { shape: "curved", legs: "frame" } },
+  { kind: "desk", screenX: 0.2, look: { shape: "cornerLeft", legs: "lift" } },
+  { kind: "desk", screenX: 0.2, look: { shape: "cornerRight", legs: "wall" } },
+  { kind: "desk", screenX: 0.2, look: { shape: "straight", legs: "drawers", flipped: true } },
   { kind: "coffeeTable" },
   { kind: "sideTable", round: true },
   { kind: "sideTable", round: false },
@@ -56,11 +60,16 @@ const num = (el: Element, name: string) => Number(el.getAttribute(name) ?? 0);
 
 /** Every shape the glyph draws outside a rotated group, as a box in the piece's metres. */
 function extents(svg: SVGSVGElement): Array<{ tag: string; x0: number; y0: number; x1: number; y1: number }> {
-  return [...svg.querySelectorAll("rect, ellipse, line")]
+  return [...svg.querySelectorAll("rect, ellipse, line, path")]
     .filter((el) => el.parentNode === svg)
     .map((el) => {
       if (el.tagName === "rect") {
         return { tag: "rect", x0: num(el, "x"), y0: num(el, "y"), x1: num(el, "x") + num(el, "width"), y1: num(el, "y") + num(el, "height") };
+      }
+      if (el.tagName === "path") {
+        const points = [...(el.getAttribute("d") ?? "").matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+        const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+        return { tag: "path", x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
       }
       if (el.tagName === "ellipse") {
         // Rotated leaves reach as far as their longer radius in any direction.
@@ -122,6 +131,12 @@ describe("FurnitureGlyph", () => {
     expect(bay).toBeGreaterThan(0);
     expect(seams(2)).toEqual([(2 - bay) / 2, (2 + bay) / 2]);
     expect(seams(1)).toEqual([]);
+  });
+
+  it("draws a desk with a shape of its own as that shape, and any other as a rectangle", () => {
+    const top = (shape: "straight" | "curved" | "cornerLeft") =>
+      render(<FurnitureGlyph model={{ kind: "desk", screenX: null, look: { shape, legs: "wood" } }} colours={COLOURS} width={1.6} depth={1.4} />).container.querySelector("svg")!.firstElementChild!.tagName;
+    expect(["straight", "curved", "cornerLeft"].map((shape) => top(shape as "straight"))).toEqual(["rect", "path", "path"]);
   });
 
   it("paints the piece in its own colours", () => {
