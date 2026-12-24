@@ -27,6 +27,7 @@ use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
+use crate::commands::displays::aim_capture;
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::apply_color_correction_rgb;
@@ -718,7 +719,7 @@ fn apply_mode_change_inner(
             let capture_interval = capture_interval_for(&strip_rates);
             let frame_source = {
                 let req = AmbilightCaptureRequest {
-                    display_id: normalized_next.display_id.clone(),
+                    target: Arc::clone(&owner.capture_target),
                     led_calibration: normalized_next.led_calibration.clone(),
                     test_pattern: test_pattern.clone(),
                     pattern_phase: Some(Arc::clone(&owner.preview.pattern_phase)),
@@ -923,6 +924,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         "[set_lighting_mode] invoked kind={:?} payload_led_calibration_total_leds={incoming_total_leds}",
         payload.kind
     );
+
+    // Before the runtime lock: it may look at the displays, which waits for the main thread.
+    if payload.kind == LightingModeKind::Ambilight {
+        aim_capture(app);
+    }
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);

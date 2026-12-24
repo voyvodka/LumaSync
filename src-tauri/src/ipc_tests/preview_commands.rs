@@ -6,11 +6,9 @@
 //! caller mapped to a runtime error, so every change to a running test reported
 //! a failed start over a test that was lighting. These drive the whole command.
 //!
-//! Two limits of the harness, found the hard way rather than assumed:
-//! `MockRuntime::available_monitors` is `unimplemented!()`, so anything reaching
-//! `resolve_display_aspect` panics — which is every path past the brightness
-//! guard. And `f64::NAN` serialises to JSON `null`, so the non-finite arm of
-//! that guard is unreachable over IPC and only out-of-range values test it.
+//! A limit of the harness, found the hard way rather than assumed: `f64::NAN`
+//! serialises to JSON `null`, so the non-finite arm of the brightness guard is
+//! unreachable over IPC and only out-of-range values test it.
 
 use serde_json::json;
 use tauri::test::MockRuntime;

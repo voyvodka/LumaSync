@@ -31,11 +31,12 @@ use crate::commands::test_pattern::{
 };
 
 /// Request passed to the frame-source factory on worker start.
-/// Carries both the display selection hint and the LED calibration config
+/// Carries both the display to capture and the LED calibration config
 /// so the factory signature stays stable as v1.5/v2.0 sinks add fields.
 #[derive(Clone, Debug)]
 pub struct AmbilightCaptureRequest {
-    pub display_id: Option<String>,
+    /// `LightingRuntimeOwner::capture_target`.
+    pub target: Arc<TargetCell>,
     /// Per-LED strip calibration, read only by the synthetic test-pattern
     /// source; the live worker takes its calibration from
     /// `LightingModeConfig` directly.
@@ -50,7 +51,7 @@ pub struct AmbilightCaptureRequest {
     /// Shortest gap the OS is asked to leave between frames: `capture_interval_for`.
     pub frame_interval: Duration,
     /// The Effect mode's payload cell: when `Some`, the factory draws the
-    /// effect instead of capturing, and the display id is ignored.
+    /// effect instead of capturing, and the target is ignored.
     pub effect: Option<EffectLiveSlot>,
 }
 
@@ -74,7 +75,7 @@ pub(super) fn frame_sources_over(opener: Arc<dyn OpenCapture>) -> Arc<AmbilightF
             open_live_source(
                 &opener,
                 &CapturePlan {
-                    target: TargetCell::new(CaptureTarget::Saved(req.display_id)),
+                    target: req.target,
                     interval: req.frame_interval,
                 },
             )
@@ -166,6 +167,9 @@ pub(crate) struct LightingRuntimeOwner {
     /// layout or output does not restart the animation.
     pub(super) effect_clock: EffectClockSlot,
     pub(super) output_bridge: LedOutputBridge,
+    /// The display every capture opens. Written by the display list alone (`displays.rs`), from the
+    /// saved choice and what is connected; no mode carries it.
+    pub(super) capture_target: Arc<TargetCell>,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
     /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
@@ -188,6 +192,7 @@ impl Default for LightingRuntimeOwner {
             effect_clock: EffectClockSlot::default(),
             output_bridge: LedOutputBridge::default(),
             preview: Default::default(),
+            capture_target: TargetCell::new(CaptureTarget::Saved(None)),
             frame_source_factory: frame_sources_over(platform_capture()),
             closing: Arc::default(),
         }
@@ -200,6 +205,8 @@ pub struct LightingRuntimeState {
     pub(super) runtime: Mutex<LightingRuntimeOwner>,
     /// The owner's `output_bridge`, for a caller that must not wait for `runtime`.
     serial: Mutex<LedOutputBridge>,
+    /// The owner's, for the display list, which must not wait for `runtime`.
+    pub(crate) capture_target: Arc<TargetCell>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// Set first by the quit path. A mode start checks it under the runtime
@@ -223,6 +230,7 @@ impl LightingRuntimeState {
         owner.closing = Arc::clone(&closing);
         Self {
             serial: Mutex::new(owner.output_bridge.clone()),
+            capture_target: Arc::clone(&owner.capture_target),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             closing,

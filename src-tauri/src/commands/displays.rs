@@ -1,19 +1,23 @@
 //! Display enumeration: the ids, geometry and scale the display picker shows
 //! and the overlay windows are placed by, and the display the lights follow.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use log::warn;
+use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use super::ambilight_capture::CaptureTarget;
 use super::lighting_mode::outputs::note_settings_saved;
+use super::lighting_mode::LightingRuntimeState;
 use super::shell_state;
 use super::status::CommandStatus;
 use crate::events::DISPLAYS_CHANGED_EVENT;
 
-pub(crate) mod identity;
+mod choice;
+mod identity;
 #[cfg(target_os = "linux")]
 mod list_linux;
 #[cfg(target_os = "macos")]
@@ -23,6 +27,10 @@ mod list_windows;
 mod listing;
 pub(crate) mod watch;
 
+use choice::{is_blind, record_of, resolve, Found, Match, SavedChoice};
+#[cfg(test)]
+pub(crate) use identity::DisplayIdentity;
+pub(crate) use listing::ConnectedDisplay;
 #[cfg(test)]
 pub(crate) use listing::TestDisplays;
 
@@ -45,11 +53,9 @@ pub struct DisplayInfoPayload {
 }
 
 /// `CAPTURE_DISPLAY_STATE` in `src/shared/contracts/display.ts`: which display was matched to the
-/// choice, never whether its capture opened. A listing without identities cannot tell `Missing` or
-/// `Unsure`; the frontend handles them already.
+/// choice, never whether its capture opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
 pub enum CaptureDisplayState {
     Main,
     Chosen,
@@ -110,73 +116,168 @@ pub struct SavedDisplay {
     pub legacy_id: Option<String>,
 }
 
-/// The last snapshot a window was given. Its revision grows only when the answer differs.
+/// The last look at the displays and what was made of it.
 #[derive(Default)]
-pub struct DisplayState(Mutex<Option<DisplaySnapshot>>);
+pub struct DisplayState {
+    /// Numbers the looks as they begin, so one that took longer cannot undo a newer one.
+    looks: AtomicU64,
+    known: Mutex<Known>,
+}
+
+#[derive(Default)]
+struct Known {
+    look: u64,
+    /// `None` until the displays could be listed once.
+    displays: Option<Vec<ConnectedDisplay>>,
+    /// What the windows were told. Its revision grows only when the answer differs.
+    told: Option<DisplaySnapshot>,
+}
+
+/// One look at the displays, and its number.
+type Look = (u64, Vec<ConnectedDisplay>);
 
 impl DisplayState {
-    fn lock(&self) -> MutexGuard<'_, Option<DisplaySnapshot>> {
-        self.0
+    /// Holds nothing while it looks: that can wait for the main thread, which may wait for `known`.
+    fn look<R: Runtime>(&self, app: &AppHandle<R>) -> Result<Look, String> {
+        let look = self.looks.fetch_add(1, Ordering::SeqCst) + 1;
+        listing::look(app).map(|displays| (look, displays))
+    }
+
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
 
-    /// `true` when the answer differs from the last one. `saved` is asked under the lock, so an
-    /// answer made from an older choice never gets a newer revision; `displays` is read before it,
-    /// as listing the monitors can wait for the main thread, which may wait for this lock.
-    fn note(
-        &self,
-        displays: Vec<DisplayInfoPayload>,
-        saved: impl FnOnce() -> Option<String>,
-    ) -> (DisplaySnapshot, bool) {
-        let mut last = self.lock();
-        let capture = capture_status(&displays, saved().as_deref());
-        if let Some(same) = last
+impl Known {
+    /// Takes over a look, unless a newer one was, or this one cannot tell where the chosen display is
+    /// and an earlier one could: then everything stays as it was.
+    fn take(&mut self, (look, displays): Look, saved: Option<&SavedChoice>) {
+        if look < self.look {
+            return;
+        }
+        let cannot_tell = saved.is_some_and(|saved| resolve(saved, &displays) == Match::Unknown);
+        let could_tell = self
+            .displays
             .as_ref()
-            .filter(|last| last.displays == displays && last.capture == capture)
+            .is_some_and(|before| !is_blind(before));
+        if cannot_tell && could_tell {
+            info!("[displays] the system names no monitor just now; keeping the last list");
+            return;
+        }
+        self.look = look;
+        self.displays = Some(displays);
+    }
+
+    /// The answer for the windows, and whether it is another one than the last.
+    fn tell(
+        &mut self,
+        displays: Vec<DisplayInfoPayload>,
+        capture: CaptureDisplayStatus,
+    ) -> (DisplaySnapshot, bool) {
+        if let Some(same) = self
+            .told
+            .as_ref()
+            .filter(|told| told.displays == displays && told.capture == capture)
         {
             return (same.clone(), false);
         }
         let next = DisplaySnapshot {
-            revision: last.as_ref().map_or(0, |last| last.revision) + 1,
+            revision: self.told.as_ref().map_or(0, |told| told.revision) + 1,
             displays,
             capture,
         };
-        *last = Some(next.clone());
+        self.told = Some(next.clone());
         (next, true)
     }
 }
 
-/// Where Ambilight captures: the saved display, else the primary, else the
-/// first — the order the capture itself falls back in.
-pub(crate) fn resolve_display(
-    displays: &[DisplayInfoPayload],
-    saved: Option<&str>,
-) -> Option<DisplayInfoPayload> {
-    saved
-        .and_then(|id| displays.iter().find(|d| d.id == id))
-        .or_else(|| displays.iter().find(|d| d.is_primary))
+fn main_of(displays: &[ConnectedDisplay]) -> Option<&ConnectedDisplay> {
+    displays
+        .iter()
+        .find(|display| display.info.is_primary)
         .or_else(|| displays.first())
-        .cloned()
 }
 
-fn capture_status(displays: &[DisplayInfoPayload], saved: Option<&str>) -> CaptureDisplayStatus {
-    let saved = saved.filter(|id| !id.trim().is_empty());
-    let resolved = resolve_display(displays, saved);
-    let chosen = resolved
-        .as_ref()
-        .filter(|display| saved == Some(display.id.as_str()));
-    CaptureDisplayStatus {
-        state: match (&resolved, saved) {
-            (None, _) => CaptureDisplayState::Waiting,
-            (Some(_), None) => CaptureDisplayState::Main,
-            (Some(_), Some(_)) if chosen.is_some() => CaptureDisplayState::Chosen,
-            _ => CaptureDisplayState::EarlierMissing,
+/// Where the light comes from and what the capture is told to open, for one list and one choice.
+struct Verdict {
+    capture: CaptureDisplayStatus,
+    target: CaptureTarget,
+    /// The record as it should be saved, where it is another one than was.
+    healed: Option<SavedDisplay>,
+}
+
+fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>) -> Verdict {
+    let record = saved.and_then(|saved| saved.record.as_ref());
+    let last_seen = |state, display: Option<&ConnectedDisplay>| CaptureDisplayStatus {
+        state,
+        display_id: display.map(|display| display.info.id.clone()),
+        name: record.and_then(|record| record.name.clone()),
+        width: record.and_then(|record| record.width),
+        height: record.and_then(|record| record.height),
+    };
+    let Some(main) = main_of(displays) else {
+        return Verdict {
+            capture: last_seen(CaptureDisplayState::Waiting, None),
+            target: CaptureTarget::Waiting,
+            healed: None,
+        };
+    };
+    let Some(saved) = saved else {
+        return Verdict {
+            capture: last_seen(CaptureDisplayState::Main, Some(main)),
+            target: match &main.native {
+                Some(native) => CaptureTarget::FollowMain(native.clone()),
+                None => CaptureTarget::Saved(None),
+            },
+            healed: None,
+        };
+    };
+    let state = match resolve(saved, displays) {
+        Match::Found(found) => {
+            let display = &displays[found.display];
+            let seen = record_of(found, displays, record);
+            return Verdict {
+                capture: CaptureDisplayStatus {
+                    state: CaptureDisplayState::Chosen,
+                    display_id: Some(display.info.id.clone()),
+                    name: seen.name.clone(),
+                    width: seen.width,
+                    height: seen.height,
+                },
+                target: match &display.native {
+                    Some(native) => CaptureTarget::Chosen {
+                        key: display.info.id.clone(),
+                        native: native.clone(),
+                    },
+                    None => CaptureTarget::Saved(Some(display.old_id.clone())),
+                },
+                healed: (found.identity.is_some() && record != Some(&seen)).then_some(seen),
+            };
+        }
+        // Whatever the capture finds under that name is what it always opened.
+        Match::Unknown => {
+            return Verdict {
+                capture: last_seen(CaptureDisplayState::Waiting, None),
+                target: CaptureTarget::Saved(Some(saved.old_id.clone())),
+                healed: None,
+            }
+        }
+        Match::Unsure => CaptureDisplayState::Unsure,
+        Match::Missing if record.is_some() => CaptureDisplayState::Missing,
+        Match::Missing => CaptureDisplayState::EarlierMissing,
+    };
+    Verdict {
+        capture: last_seen(state, Some(main)),
+        target: match &main.native {
+            Some(native) => CaptureTarget::StandIn {
+                missing: saved.key().unwrap_or(&saved.old_id).to_string(),
+                native: native.clone(),
+            },
+            None => CaptureTarget::Saved(None),
         },
-        name: chosen.map(|display| display.label.clone()),
-        width: chosen.map(|display| display.width),
-        height: chosen.map(|display| display.height),
-        display_id: resolved.map(|display| display.id),
+        healed: None,
     }
 }
 
@@ -190,27 +291,149 @@ pub(crate) fn read_displays<R: Runtime>(
         .collect())
 }
 
-/// The answer for `displays`, told to the main window when it is another one than the last, whoever
-/// found that out: a change kept to the window that asked would never be told, as the next look
-/// finds nothing new.
-fn refresh<R: Runtime>(app: &AppHandle<R>, displays: Vec<DisplayInfoPayload>) -> DisplaySnapshot {
-    let (snapshot, changed) = app.state::<DisplayState>().note(displays, || {
-        shell_state::persisted(app).and_then(|state| state.selected_display_id())
-    });
+/// The answer for `look`, or for the last one with none: told to the main window when it is another
+/// one than the last, whoever found that out, as the next look finds nothing new. The capture's
+/// target and the saved record follow it.
+///
+/// The choice is read under the lock, so an answer made from an older one never gets a newer
+/// revision. Writes the settings, so never on the main thread.
+fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplaySnapshot> {
+    let state = app.state::<DisplayState>();
+    let (snapshot, changed, verdict, saved) = {
+        let mut known = state.known();
+        let saved = shell_state::persisted(app).and_then(|state| SavedChoice::read(&state));
+        if let Some(look) = look {
+            known.take(look, saved.as_ref());
+        }
+        let Some(displays) = known.displays.as_deref() else {
+            aim(app, CaptureTarget::Saved(saved.map(|saved| saved.old_id)));
+            return None;
+        };
+        let verdict = judge(displays, saved.as_ref());
+        let shown = displays
+            .iter()
+            .map(|display| display.info.clone())
+            .collect();
+        aim(app, verdict.target.clone());
+        let (snapshot, changed) = known.tell(shown, verdict.capture.clone());
+        (snapshot, changed, verdict, saved)
+    };
     if changed {
+        report(&verdict, saved.as_ref());
         if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, &snapshot)
         {
             warn!("[displays] could not announce the change: {error}");
         }
     }
-    snapshot
+    if let (Some(record), Some(saved)) = (verdict.healed, saved) {
+        heal(app, &saved, record);
+    }
+    Some(snapshot)
+}
+
+fn aim<R: Runtime>(app: &AppHandle<R>, target: CaptureTarget) {
+    if let Some(lighting) = app.try_state::<LightingRuntimeState>() {
+        lighting.capture_target.set(target);
+    }
+}
+
+/// Never a monitor's unit, which is made of its serial number.
+fn report(verdict: &Verdict, saved: Option<&SavedChoice>) {
+    let wanted = saved.map_or("the main display", |saved| {
+        saved.key().unwrap_or(&saved.old_id)
+    });
+    let from = verdict.capture.display_id.as_deref().unwrap_or("nowhere");
+    match verdict.capture.state {
+        CaptureDisplayState::Main | CaptureDisplayState::Chosen => {
+            info!("[displays] the lights follow {from}");
+        }
+        state => warn!("[displays] {wanted} reads as {state:?}; the lights follow {from}"),
+    }
+}
+
+/// Saves the chosen display as it was just seen, unless another one was chosen meanwhile. Windows
+/// numbers the displays anew and a monitor moves to another port; the old id is kept fresh too, for
+/// a version that reads nothing else.
+fn heal<R: Runtime>(app: &AppHandle<R>, saved: &SavedChoice, record: SavedDisplay) {
+    info!("[displays] the chosen display is saved as {:?}", record.key);
+    let written = shell_state::update_from_rust(app, |state| {
+        let old_id = state.get("selectedDisplayId").and_then(Value::as_str);
+        let there = state
+            .get("captureDisplay")
+            .and_then(|value| SavedDisplay::deserialize(value).ok())
+            .filter(|there| there.legacy_id.as_deref() == old_id);
+        old_id == Some(saved.old_id.as_str()) && there == saved.record && put(state, record)
+    });
+    if let Err(error) = written {
+        warn!("[displays] the chosen display could not be saved as it is now: {error}");
+    }
+}
+
+/// Both keys of a choice, always together.
+fn put(state: &mut Map<String, Value>, record: SavedDisplay) -> bool {
+    let old_id = record.legacy_id.clone();
+    let Ok(record) = serde_json::to_value(record) else {
+        return false;
+    };
+    state.insert("selectedDisplayId".into(), Value::from(old_id));
+    state.insert("captureDisplay".into(), record);
+    true
+}
+
+/// A fresh look and its answer. The last one stands where the system cannot be asked.
+fn refresh<R: Runtime>(app: &AppHandle<R>) -> Result<DisplaySnapshot, String> {
+    let look = app.state::<DisplayState>().look(app);
+    let failed = look.as_ref().err().cloned();
+    if let Some(error) = &failed {
+        warn!("[displays] {error}");
+    }
+    settle(app, look.ok())
+        .ok_or_else(|| failed.unwrap_or_else(|| "DISPLAY_LIST_FAILED: no list".to_string()))
+}
+
+/// Before a capture starts: what it is told to open follows the choice as saved now.
+pub(crate) fn aim_capture<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<DisplayState>() else {
+        return;
+    };
+    let listed = state.known().displays.is_some();
+    if listed {
+        settle(app, None);
+    } else {
+        // An error is logged, and the capture finds the display by its old id.
+        let _ = refresh(app);
+    }
+}
+
+/// The display the light comes from, or would: `None` with no display connected.
+pub(crate) fn light_display<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Option<DisplayInfoPayload>, String> {
+    let DisplaySnapshot {
+        displays, capture, ..
+    } = refresh(app)?;
+    let shown = capture
+        .display_id
+        .and_then(|id| displays.iter().find(|display| display.id == id))
+        .or_else(|| displays.iter().find(|display| display.is_primary))
+        .or_else(|| displays.first());
+    Ok(shown.cloned())
+}
+
+/// `work` off the main thread: it can wait for that one, and writes files.
+async fn off_main<T: Send + 'static>(
+    failure: &'static str,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|error| Err(format!("{failure}: {error}")))
 }
 
 /// The connected displays and where the light comes from.
 #[tauri::command]
-pub fn get_displays<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySnapshot, String> {
-    let displays = read_displays(&app)?;
-    Ok(refresh(&app, displays))
+pub async fn get_displays<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySnapshot, String> {
+    off_main("DISPLAY_LIST_FAILED", move || refresh(&app)).await
 }
 
 /// Sole constructor for the choice's status, so the contract verifier can harvest its codes from
@@ -225,64 +448,89 @@ pub async fn choose_capture_display<R: Runtime>(
     app: AppHandle<R>,
     display_id: Option<String>,
 ) -> Result<ChooseCaptureDisplayResult, String> {
-    // It syncs up to two files.
-    tauri::async_runtime::spawn_blocking(move || choose_now(&app, display_id))
-        .await
-        .unwrap_or_else(|error| {
-            Err(format!(
-                "SHELL_STATE_WRITE_FAILED: the choice died: {error}"
-            ))
-        })
+    off_main("SHELL_STATE_WRITE_FAILED", move || {
+        choose_now(&app, display_id)
+    })
+    .await
+}
+
+/// The record of a pick. A list that names no monitor just now does not make the one the page shows
+/// unknown: the pick is still of a display in the last list.
+fn picked(
+    id: &str,
+    now: &[ConnectedDisplay],
+    before: &Known,
+    record: Option<&SavedDisplay>,
+) -> Option<SavedDisplay> {
+    let lists = [
+        Some(now),
+        before.displays.as_deref().filter(|_| is_blind(now)),
+    ];
+    lists.into_iter().flatten().find_map(|displays| {
+        let display = displays.iter().position(|display| display.info.id == id)?;
+        let identity = (!displays[display].identities.is_empty()).then_some(0);
+        Some(record_of(Found { display, identity }, displays, record))
+    })
 }
 
 fn choose_now<R: Runtime>(
     app: &AppHandle<R>,
     display_id: Option<String>,
 ) -> Result<ChooseCaptureDisplayResult, String> {
-    let displays = read_displays(app)?;
-    let unknown = display_id
-        .as_ref()
-        .is_some_and(|id| !displays.iter().any(|display| &display.id == id));
-    let status = if unknown {
-        choose_status(
-            "CAPTURE_DISPLAY_NOT_FOUND",
-            "The display is not connected; nothing was saved.",
-            display_id,
-        )
-    } else {
-        shell_state::update_from_rust(app, |state| {
-            match &display_id {
-                Some(id) => {
-                    state.insert("selectedDisplayId".into(), Value::from(id.clone()));
-                }
+    let state = app.state::<DisplayState>();
+    let look = state.look(app)?;
+    let record = match &display_id {
+        Some(id) => {
+            let saved = shell_state::persisted(app).and_then(|state| SavedChoice::read(&state));
+            let before = saved.and_then(|saved| saved.record);
+            // Bound first: a match would hold the lock into its arms, and `settle` takes it.
+            let picked = picked(id, &look.1, &state.known(), before.as_ref());
+            match picked {
+                Some(record) => Some(record),
                 None => {
-                    state.remove("selectedDisplayId");
-                    state.remove("captureDisplay");
+                    return Ok(ChooseCaptureDisplayResult {
+                        status: choose_status(
+                            "CAPTURE_DISPLAY_NOT_FOUND",
+                            "The display is not connected; nothing was saved.",
+                            display_id,
+                        ),
+                        snapshot: settle(app, Some(look)).ok_or("DISPLAY_LIST_FAILED: no list")?,
+                    })
                 }
             }
+        }
+        None => None,
+    };
+    shell_state::update_from_rust(app, |state| match record {
+        Some(record) => put(state, record),
+        None => {
+            state.remove("selectedDisplayId");
+            state.remove("captureDisplay");
             true
-        })?;
-        // A write from Rust re-applies nothing by itself. Said also when the value is the one that
-        // was there: choosing the captured display again is how a capture that died starts over.
-        note_settings_saved(app, ["selectedDisplayId"]);
-        choose_status(
+        }
+    })?;
+    let snapshot = settle(app, Some(look)).ok_or("DISPLAY_LIST_FAILED: no list")?;
+    // A write from Rust re-applies nothing by itself. Said also when the value is the one that
+    // was there: choosing the captured display again is how a capture that died starts over.
+    note_settings_saved(app, ["selectedDisplayId"]);
+    Ok(ChooseCaptureDisplayResult {
+        status: choose_status(
             "CAPTURE_DISPLAY_SAVED",
             "The lights follow the chosen display.",
             display_id,
-        )
-    };
-    let snapshot = refresh(app, displays);
-    Ok(ChooseCaptureDisplayResult { status, snapshot })
+        ),
+        snapshot,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        capture_status, choose_now, resolve_display, CaptureDisplayState, DisplayInfoPayload,
-        DisplayState, TestDisplays,
-    };
+    use super::*;
+    use crate::commands::ambilight_capture::target::NativeDisplay;
     use crate::commands::shell_state::ShellStateStore;
-    use tauri::Manager;
+    use serde_json::json;
+    use tauri::test::MockRuntime;
+    use tauri::App;
 
     fn display(id: &str, is_primary: bool) -> DisplayInfoPayload {
         DisplayInfoPayload {
@@ -298,44 +546,328 @@ mod tests {
         }
     }
 
+    /// A monitor on `port` that Windows calls `name`, captured by `handle`.
+    fn monitor(name: &str, port: &str, unit: &str, handle: isize) -> ConnectedDisplay {
+        ConnectedDisplay {
+            old_id: format!("{name}:0:0"),
+            identities: vec![DisplayIdentity {
+                key: port.into(),
+                model: Some("LMA1A2B".into()),
+                unit: Some(unit.into()),
+            }],
+            native: Some(NativeDisplay::Monitor(handle)),
+            info: display(port, name == "D1"),
+        }
+    }
+
+    /// As a remote session lists it.
+    fn unidentified(name: &str, handle: isize) -> ConnectedDisplay {
+        ConnectedDisplay {
+            identities: Vec::new(),
+            info: display(&format!("unidentified:{name}"), name == "D1"),
+            ..monitor(name, "", "", handle)
+        }
+    }
+
+    struct Desk {
+        app: App<MockRuntime>,
+    }
+
+    impl Desk {
+        fn new(state: Value, displays: Vec<ConnectedDisplay>) -> Self {
+            let app = tauri::test::mock_app();
+            app.manage(TestDisplays::new(Vec::new()));
+            app.manage(DisplayState::default());
+            app.manage(LightingRuntimeState::default());
+            app.manage(ShellStateStore::in_memory());
+            app.state::<ShellStateStore>()
+                .patch(
+                    state.as_object().unwrap().clone(),
+                    Vec::new(),
+                    None,
+                    |_, _| {},
+                )
+                .unwrap();
+            let desk = Self { app };
+            desk.connect(displays);
+            desk
+        }
+
+        fn connect(&self, displays: Vec<ConnectedDisplay>) {
+            self.app.state::<TestDisplays>().answer_with(Ok(displays));
+        }
+
+        fn cannot_be_asked(&self) {
+            self.app
+                .state::<TestDisplays>()
+                .answer_with(Err("DISPLAY_LIST_FAILED: busy".into()));
+        }
+
+        fn look(&self) -> CaptureDisplayStatus {
+            refresh(self.app.handle()).expect("a list").capture
+        }
+
+        fn target(&self) -> CaptureTarget {
+            self.app
+                .state::<LightingRuntimeState>()
+                .capture_target
+                .read()
+                .1
+        }
+
+        fn choose(&self, id: &str) -> CommandStatus {
+            choose_now(self.app.handle(), Some(id.into()))
+                .unwrap()
+                .status
+        }
+
+        fn saved(&self) -> Option<SavedChoice> {
+            shell_state::persisted(self.app.handle()).and_then(|state| SavedChoice::read(&state))
+        }
+    }
+
+    fn chosen(port: &str, handle: isize) -> CaptureTarget {
+        CaptureTarget::Chosen {
+            key: port.into(),
+            native: NativeDisplay::Monitor(handle),
+        }
+    }
+
+    fn stand_in(missing: &str, handle: isize) -> CaptureTarget {
+        CaptureTarget::StandIn {
+            missing: missing.into(),
+            native: NativeDisplay::Monitor(handle),
+        }
+    }
+
     #[test]
-    fn the_twin_goes_where_the_capture_falls_back_to() {
-        let displays = [display("a", false), display("b", true)];
-        assert_eq!(resolve_display(&displays, Some("a")).unwrap().id, "a");
-        assert_eq!(resolve_display(&displays, Some("gone")).unwrap().id, "b");
-        assert_eq!(resolve_display(&displays, None).unwrap().id, "b");
-        assert_eq!(
-            resolve_display(&[display("a", false)], None).unwrap().id,
-            "a"
-        );
-        assert!(resolve_display(&[], None).is_none());
+    fn the_twin_goes_where_the_light_comes_from() {
+        let app = tauri::test::mock_app();
+        app.manage(DisplayState::default());
+        app.manage(ShellStateStore::in_memory());
+        app.manage(TestDisplays::new(vec![
+            display("a", false),
+            display("b", true),
+        ]));
+        let shown = || light_display(app.handle()).unwrap().map(|shown| shown.id);
+        assert_eq!(shown().as_deref(), Some("b"));
+        choose_now(app.handle(), Some("a".into())).unwrap();
+        assert_eq!(shown().as_deref(), Some("a"));
+        app.state::<TestDisplays>().set(vec![display("b", true)]);
+        assert_eq!(shown().as_deref(), Some("b"));
+        app.state::<TestDisplays>().set(vec![display("c", false)]);
+        assert_eq!(shown().as_deref(), Some("c"));
+        app.state::<TestDisplays>().set(Vec::new());
+        assert_eq!(shown(), None);
     }
 
     #[test]
     fn the_capture_state_says_which_display_was_matched() {
-        let displays = [display("a", false), display("b", true)];
-
-        for unchosen in [None, Some(""), Some("  ")] {
-            let main = capture_status(&displays, unchosen);
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        for unchosen in [json!({}), json!({ "selectedDisplayId": "  " })] {
+            let desk = Desk::new(unchosen, two());
+            let main = desk.look();
             assert_eq!(main.state, CaptureDisplayState::Main);
-            assert_eq!(main.display_id.as_deref(), Some("b"));
+            assert_eq!(main.display_id.as_deref(), Some("p1"));
             assert_eq!((main.name, main.width, main.height), (None, None, None));
+            assert_eq!(
+                desk.target(),
+                CaptureTarget::FollowMain(NativeDisplay::Monitor(1))
+            );
         }
 
-        let chosen = capture_status(&displays, Some("a"));
-        assert_eq!(chosen.state, CaptureDisplayState::Chosen);
-        assert_eq!(chosen.display_id.as_deref(), Some("a"));
-        assert_eq!(chosen.name.as_deref(), Some("Monitor a"));
-        assert_eq!((chosen.width, chosen.height), (Some(2560), Some(1440)));
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        let status = desk.look();
+        assert_eq!(status.state, CaptureDisplayState::Chosen);
+        assert_eq!(status.display_id.as_deref(), Some("p2"));
+        assert_eq!(status.name.as_deref(), Some("Monitor p2"));
+        assert_eq!((status.width, status.height), (Some(2560), Some(1440)));
+        assert_eq!(desk.target(), chosen("p2", 2));
 
-        let gone = capture_status(&displays, Some("gone"));
-        assert_eq!(gone.state, CaptureDisplayState::EarlierMissing);
-        assert_eq!(gone.display_id.as_deref(), Some("b"));
-        assert_eq!((gone.name, gone.width, gone.height), (None, None, None));
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        let gone = desk.look();
+        assert_eq!(gone.state, CaptureDisplayState::Missing);
+        assert_eq!(gone.display_id.as_deref(), Some("p1"));
+        assert_eq!(gone.name.as_deref(), Some("Monitor p2"), "as last seen");
+        assert_eq!(desk.target(), stand_in("p2", 1));
 
-        let none = capture_status(&[], Some("a"));
+        desk.connect(Vec::new());
+        let none = desk.look();
         assert_eq!(none.state, CaptureDisplayState::Waiting);
         assert_eq!(none.display_id, None);
+        assert_eq!(desk.target(), CaptureTarget::Waiting);
+
+        let earlier = Desk::new(json!({ "selectedDisplayId": "D7:0:0" }), two());
+        assert_eq!(earlier.look().state, CaptureDisplayState::EarlierMissing);
+        assert_eq!(earlier.look().name, None);
+        assert_eq!(earlier.target(), stand_in("D7:0:0", 1));
+    }
+
+    /// The fault users report: after a start or a wake `\\.\DISPLAY1` is the other monitor.
+    #[test]
+    fn a_renumbered_display_is_never_taken_for_the_chosen_one() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p1");
+
+        desk.connect(vec![
+            monitor("D2", "p1", "a", 7),
+            monitor("D1", "p2", "b", 8),
+        ]);
+        assert_eq!(desk.look().display_id.as_deref(), Some("p1"));
+        assert_eq!(desk.target(), chosen("p1", 7));
+        let saved = desk.saved().unwrap();
+        assert_eq!(
+            saved.old_id, "D2:0:0",
+            "for a version that reads this alone"
+        );
+        assert_eq!(saved.key(), Some("p1"));
+
+        desk.connect(vec![monitor("D1", "p1", "b", 8)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+        assert_eq!(
+            desk.target(),
+            stand_in("p1", 8),
+            "never opened as the chosen one"
+        );
+    }
+
+    #[test]
+    fn a_choice_of_an_older_build_is_taken_over_again() {
+        let desk = Desk::new(
+            json!({ "selectedDisplayId": "D2:0:0" }),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        assert_eq!(desk.look().display_id.as_deref(), Some("p2"));
+        assert_eq!(desk.saved().unwrap().key(), Some("p2"));
+
+        // The older build carries the record along and writes only the id.
+        app_patch(&desk, json!({ "selectedDisplayId": "D1:0:0" }));
+        assert_eq!(desk.look().display_id.as_deref(), Some("p1"));
+        assert_eq!(desk.saved().unwrap().key(), Some("p1"));
+    }
+
+    fn app_patch(desk: &Desk, set: Value) {
+        desk.app
+            .state::<ShellStateStore>()
+            .patch(
+                set.as_object().unwrap().clone(),
+                Vec::new(),
+                None,
+                |_, _| {},
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_changes_nothing() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p2");
+        let before = refresh(desk.app.handle()).unwrap();
+        let saved = desk.saved();
+
+        desk.cannot_be_asked();
+        assert_eq!(refresh(desk.app.handle()).unwrap(), before);
+        // Renumbered or not, this list cannot say: nothing named D2 is there.
+        desk.connect(vec![unidentified("D1", 5)]);
+        assert_eq!(refresh(desk.app.handle()).unwrap(), before);
+        assert_eq!(desk.target(), chosen("p2", 2));
+        assert_eq!(desk.saved(), saved);
+
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+    }
+
+    #[test]
+    fn a_list_without_identities_goes_by_the_name_and_saves_no_key() {
+        let desk = Desk::new(
+            json!({}),
+            vec![unidentified("D1", 1), unidentified("D2", 2)],
+        );
+        desk.choose("unidentified:D2");
+        assert_eq!(desk.look().state, CaptureDisplayState::Chosen);
+        assert_eq!(desk.target(), chosen("unidentified:D2", 2));
+        assert_eq!(desk.saved().unwrap().key(), None);
+        assert_eq!(desk.saved().unwrap().old_id, "D2:0:0");
+
+        desk.connect(vec![
+            monitor("D1", "p1", "a", 1),
+            monitor("D2", "p2", "b", 2),
+        ]);
+        assert_eq!(desk.look().display_id.as_deref(), Some("p2"));
+        assert_eq!(desk.saved().unwrap().key(), Some("p2"));
+    }
+
+    /// The page still shows the last whole list, and a pick in it is a pick of that monitor.
+    #[test]
+    fn a_pick_made_while_the_system_names_no_monitor_is_of_the_one_shown() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p1");
+        desk.connect(vec![unidentified("D2", 2)]);
+        desk.look();
+        assert_eq!(desk.choose("p2").code, "CAPTURE_DISPLAY_SAVED");
+        assert_eq!(desk.saved().unwrap().key(), Some("p2"));
+        assert_eq!(desk.choose("p9").code, "CAPTURE_DISPLAY_NOT_FOUND");
+    }
+
+    #[test]
+    fn until_a_list_can_be_read_the_capture_goes_by_the_old_id() {
+        let desk = Desk::new(json!({ "selectedDisplayId": "D2:0:0" }), Vec::new());
+        desk.cannot_be_asked();
+        aim_capture(desk.app.handle());
+        assert_eq!(desk.target(), CaptureTarget::Saved(Some("D2:0:0".into())));
+        assert!(refresh(desk.app.handle())
+            .unwrap_err()
+            .starts_with("DISPLAY_LIST_FAILED: "));
+
+        desk.connect(vec![unidentified("D1", 1)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
+        assert_eq!(desk.target(), CaptureTarget::Saved(Some("D2:0:0".into())));
+    }
+
+    /// Another choice was made while the look was under way.
+    #[test]
+    fn a_monitor_seen_anew_is_not_saved_over_a_newer_choice() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p1");
+        let older = desk.saved().unwrap();
+        desk.choose("p2");
+        let newer = desk.saved();
+        heal(
+            desk.app.handle(),
+            &older,
+            SavedDisplay {
+                legacy_id: Some("D9:0:0".into()),
+                ..older.record.clone().unwrap()
+            },
+        );
+        assert_eq!(desk.saved(), newer);
+    }
+
+    #[test]
+    fn a_look_that_took_longer_does_not_undo_a_newer_one() {
+        let desk = Desk::new(json!({}), vec![monitor("D1", "p1", "a", 1)]);
+        let state = desk.app.state::<DisplayState>();
+        let slow = state.look(desk.app.handle()).unwrap();
+        desk.connect(vec![
+            monitor("D1", "p1", "a", 1),
+            monitor("D2", "p2", "b", 2),
+        ]);
+        desk.look();
+        let shown = settle(desk.app.handle(), Some(slow)).unwrap();
+        assert_eq!(shown.displays.len(), 2);
     }
 
     #[test]
@@ -358,25 +890,24 @@ mod tests {
             refused.starts_with("SHELL_STATE_WRITE_FAILED: "),
             "{refused}"
         );
-        let shown = super::get_displays(app.handle().clone()).unwrap();
+        let shown = refresh(app.handle()).unwrap();
         assert_eq!(shown.capture.state, CaptureDisplayState::Main);
     }
 
     #[test]
     fn the_revision_grows_only_when_the_answer_differs() {
-        let state = DisplayState::default();
-        let list = || vec![display("a", false), display("b", true)];
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        let look = || refresh(desk.app.handle()).unwrap();
 
-        let (first, changed) = state.note(list(), || None);
-        assert!(changed);
-        assert_eq!(state.note(list(), || None), (first.clone(), false));
+        let first = look();
+        assert_eq!(look(), first);
 
-        let (chosen, changed) = state.note(list(), || Some("a".into()));
-        assert!(changed);
+        desk.choose("p2");
+        let chosen = look();
         assert!(chosen.revision > first.revision);
 
-        let (unplugged, changed) = state.note(vec![display("b", true)], || Some("a".into()));
-        assert!(changed);
-        assert!(unplugged.revision > chosen.revision);
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        assert!(look().revision > chosen.revision);
     }
 }

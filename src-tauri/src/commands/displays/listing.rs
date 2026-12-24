@@ -14,10 +14,16 @@ use super::list_macos as platform;
 #[cfg(target_os = "windows")]
 use super::list_windows as platform;
 
+/// Starts the id of a display the system does not say which monitor it is. Never saved.
+const UNIDENTIFIED: &str = "unidentified:";
+
 /// A connected display.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ConnectedDisplay {
+    /// Its id is the key of its first monitor.
     pub info: DisplayInfoPayload,
+    /// `<name>:<x>:<y>`, the id earlier versions knew a display by and still read.
+    pub old_id: String,
     /// More than one while the same picture is on several monitors; none where the system did not
     /// say which monitor this is.
     pub identities: Vec<DisplayIdentity>,
@@ -81,6 +87,10 @@ pub(super) fn look<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<ConnectedDispla
         return answer;
     }
     let failed = |error| format!("DISPLAY_LIST_FAILED: {error}");
+    // The main thread takes this and the question below in order, so the names are there by then.
+    #[cfg(target_os = "macos")]
+    app.run_on_main_thread(platform::note_names)
+        .map_err(failed)?;
     let monitors = app.available_monitors().map_err(failed)?;
     let main = app
         .primary_monitor()
@@ -130,20 +140,24 @@ fn join(
                 .as_ref()
                 .and_then(|monitor| monitor.name.clone())
                 .unwrap_or_else(|| name_in_the_list(&info.label).to_string());
-            let mut info = DisplayInfoPayload {
-                id: format!("{}:{x}:{y}", info.label),
-                label,
-                ..info
+            let old_id = format!("{}:{x}:{y}", info.label);
+            let (built_in, mut identities, native) = match described {
+                Some(monitor) => (monitor.built_in, monitor.identities, Some(monitor.native)),
+                None => (false, Vec::new(), None),
             };
-            let (identities, native) = match described {
-                Some(monitor) => {
-                    info.built_in = monitor.built_in;
-                    (monitor.identities, Some(monitor.native))
-                }
-                None => (Vec::new(), None),
-            };
+            // The system may name the monitors of one picture in any order.
+            identities.sort();
             ConnectedDisplay {
-                info,
+                info: DisplayInfoPayload {
+                    id: match identities.first() {
+                        Some(monitor) => monitor.key.clone(),
+                        None => format!("{UNIDENTIFIED}{old_id}"),
+                    },
+                    label,
+                    built_in,
+                    ..info
+                },
+                old_id,
                 identities,
                 native,
             }
@@ -164,16 +178,22 @@ mod tests {
 
     /// What `look` answers in a test: `MockRuntime` panics on the monitor list. Without one the
     /// list cannot be read.
-    pub(crate) struct TestDisplays(Mutex<Vec<ConnectedDisplay>>);
+    pub(crate) struct TestDisplays(Mutex<Result<Vec<ConnectedDisplay>, String>>);
 
     impl TestDisplays {
+        /// Displays the capture finds by their id, which is their old id too.
         pub(crate) fn new(displays: Vec<DisplayInfoPayload>) -> Self {
-            Self(Mutex::new(connected(displays)))
+            Self(Mutex::new(Ok(connected(displays))))
         }
 
         /// The user plugs or unplugs one; nothing is told of it.
         pub(crate) fn set(&self, displays: Vec<DisplayInfoPayload>) {
-            *self.0.lock().unwrap() = connected(displays);
+            self.answer_with(Ok(connected(displays)));
+        }
+
+        /// The whole answer of the next looks, or their failure.
+        pub(crate) fn answer_with(&self, answer: Result<Vec<ConnectedDisplay>, String>) {
+            *self.0.lock().unwrap() = answer;
         }
     }
 
@@ -181,8 +201,13 @@ mod tests {
         displays
             .into_iter()
             .map(|info| ConnectedDisplay {
+                old_id: info.id.clone(),
+                identities: vec![DisplayIdentity {
+                    key: info.id.clone(),
+                    model: None,
+                    unit: None,
+                }],
                 info,
-                identities: Vec::new(),
                 native: None,
             })
             .collect()
@@ -192,7 +217,7 @@ mod tests {
         app: &AppHandle<R>,
     ) -> Option<Result<Vec<ConnectedDisplay>, String>> {
         Some(match app.try_state::<TestDisplays>() {
-            Some(displays) => Ok(displays.0.lock().unwrap().clone()),
+            Some(displays) => displays.0.lock().unwrap().clone(),
             None => Err("DISPLAY_LIST_FAILED: a test without displays".to_string()),
         })
     }
@@ -238,9 +263,10 @@ mod tests {
             },
         );
         assert_eq!(displays[0].info.label, "Luma 27");
-        assert_eq!(displays[0].info.id, r"\\.\DISPLAY1:0:0");
+        assert_eq!(displays[0].info.id, "left");
+        assert_eq!(displays[0].old_id, r"\\.\DISPLAY1:0:0");
         assert_eq!(displays[0].identities[0].key, "left");
-        assert_eq!(displays[1].info.id, r"\\.\DISPLAY2:-2560:0");
+        assert_eq!(displays[1].old_id, r"\\.\DISPLAY2:-2560:0");
         assert_eq!(
             displays[1].native,
             Some(NativeDisplay::Output("right".into()))
@@ -259,6 +285,24 @@ mod tests {
             ""
         };
         assert_eq!(displays[0].info.label, shown);
+        assert_eq!(displays[0].old_id, "DP-1:0:0");
+        assert!(displays[0].info.id.starts_with(UNIDENTIFIED));
+    }
+
+    /// Two monitors with one picture are one display, which keeps its id however they are listed.
+    #[test]
+    fn a_display_of_two_monitors_keeps_its_id() {
+        let ids = [["tv", "desk"], ["desk", "tv"]].map(|keys| {
+            let displays = join(vec![listed("DP-1", 0, 1.0, true)], |_| {
+                let mut both = described(None, keys[0]).unwrap();
+                both.identities
+                    .extend(described(None, keys[1]).unwrap().identities);
+                vec![Some(both)]
+            });
+            assert_eq!(displays[0].identities.len(), 2);
+            displays[0].info.id.clone()
+        });
+        assert_eq!(ids[0], ids[1]);
     }
 
     /// The case that shipped broken: a Retina panel anywhere but the top-left.

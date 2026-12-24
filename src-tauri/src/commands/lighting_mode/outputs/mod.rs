@@ -1069,6 +1069,15 @@ pub(crate) fn restore_payload_for(
     mode
 }
 
+/// The chosen display as the display list names it; by its old id until a list has seen it.
+fn chosen_display_id(persisted: &PersistedShellState) -> Option<String> {
+    persisted
+        .capture_display()
+        .and_then(|record| record.key)
+        .or_else(|| persisted.selected_display_id())
+        .filter(|id| !id.is_empty())
+}
+
 /// The mode to apply: the newest payloads, stamped the way the frontend's
 /// hydration stamped them — display, smoothing preset and room geometry. The
 /// calibration and output stamps are filled by `apply_config_blocking`.
@@ -1082,9 +1091,7 @@ fn payload_for(
     let mut mode = LightingModeConfig {
         kind,
         targets: Some(target_strings(targets)),
-        display_id: persisted
-            .and_then(PersistedShellState::selected_display_id)
-            .filter(|id| !id.is_empty()),
+        display_id: persisted.and_then(chosen_display_id),
         // Unsaved it is the newer one; else the apply fills in the saved one.
         color_correction: stored.unsaved_correction(),
         ..LightingModeConfig::default()

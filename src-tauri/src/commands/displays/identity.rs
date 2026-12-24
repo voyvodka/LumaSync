@@ -1,5 +1,5 @@
-//! Which connected display a saved choice is, by the system's name for it and the monitor's own
-//! identity. No system calls, so all of it is tested as tables on every platform.
+//! What names a monitor: the system's name for it, and what it says of itself in its EDID. No system
+//! calls, so all of it is tested as tables on every platform.
 
 /// What names one monitor.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

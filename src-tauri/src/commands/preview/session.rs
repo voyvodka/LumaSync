@@ -22,10 +22,9 @@ use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
-use crate::commands::displays::{read_displays, resolve_display, DisplayInfoPayload};
+use crate::commands::displays::{light_display, DisplayInfoPayload};
 use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
-use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::window_visibility::{self, hide_page, show_page};
 use crate::events::PREVIEW_SESSION_EVENT;
@@ -764,8 +763,8 @@ fn open_preview_now<R: Runtime>(
     }
     let _opening = OpeningGuard(state.inner());
 
-    let displays = match read_displays(&app) {
-        Ok(displays) => displays,
+    let display = match light_display(&app) {
+        Ok(display) => display,
         Err(reason) => {
             return Ok(failure(
                 PREVIEW_OPEN_FAILED,
@@ -774,8 +773,7 @@ fn open_preview_now<R: Runtime>(
             ))
         }
     };
-    let saved = shell_state::persisted(&app).and_then(|s| s.selected_display_id());
-    let Some(display) = resolve_display(&displays, saved.as_deref()) else {
+    let Some(display) = display else {
         return Ok(failure(
             PREVIEW_OPEN_FAILED,
             "No display to show the preview on.",

@@ -88,33 +88,51 @@ in the list, without a name. Three things the join has to know:
   and the displays are not.
 - One display can be several monitors: a duplicated desktop on Windows, a mirrored one on macOS, whose
   mirror Tauri leaves out of its list.
-- AppKit names screens on the main thread only, so macOS notes them whenever it is there
-  (`note_names`) and a listing on another thread reads the last ones.
+- AppKit names screens on the main thread only, so a look has that thread note them first
+  (`note_names`).
 
-**A saved display that no longer resolves falls back to the primary, and says nothing.**
-`read_displays` builds each id as `<name>:<x>:<y>` from Tauri's monitor API, which no capture API
-can match whole, so each platform keys on the part it can see. Windows keys on the
-`\\.\DISPLAY<N>` device name and Linux on the xrandr output name, dropping the `:x:y` tail
-(`select_named_monitor`), so moving a display keeps the match. macOS keys on the `x:y` origin alone, because `SCDisplay` exposes
-no name, so rearranging displays in System Settings breaks it. That origin is in points on both
-sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scale while
-`SCDisplay.frame()` reports points, so `read_displays` divides it back (`logical_origin`,
-`displays.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
-silently got the primary. Keying on `CGDirectDisplayID` instead would survive a rearrangement, but
-changes the contract shape. All three then go through
-`select_display_index`: the exact id, else the primary, else the first display. The fallback is
-what stops a replug failing the start. It is also silent, with no log line and no status code, so
-a user can end up capturing the wrong monitor with nothing saying so. Keep the fallback, and
-surface it rather than remove it.
+**The chosen display is a monitor, not a name.** Windows numbers its displays anew on a start or a
+wake, macOS shuffles their places, and a dock moves them to other ports. An id made of either then
+names another monitor, which was captured as if it were the chosen one with nothing saying so. A choice
+is therefore saved as a record (`ShellState.captureDisplay`) of what does not move:
+- `key`, the system's stable name for the monitor on its connection: the device path without its class
+  on Windows, the display UUID on macOS, the connector on X11. It is also `DisplayInfo.id`.
+- `model` and `unit`, from the EDID: maker and product, and a hash of its serial numbers and date. Not
+  a hash of the whole block, which a monitor may word differently on HDMI and DisplayPort, and `None`
+  for the serials that makers leave in every unit. The log never names a unit.
 
-`get_displays` answers the list together with where the light comes from (`DisplaySnapshot.capture`),
-so no window makes up a fallback of its own: a saved id that matches nothing is `earlierMissing`, with
-the main display standing in. The state says which display was matched, never that its capture opened;
-that is `RuntimeHealth`'s. No window shows it yet. Whoever finds an answer that differs from the last
-one, a window that asks included, tells the main window (`displays://changed`), so a page that is
-open beside the one that asked hears of it. It compares the whole id, while Windows and Linux
-capture by name alone, so after a display was moved it can name the main one while capture still
-follows the old.
+`resolve` (`displays/choice.rs`) finds it again, and its table of cases is the test. The unit decides,
+wherever the monitor is plugged in. Another unit or model under the saved key contradicts it: that is
+not the chosen monitor. A monitor with no serial is found by its key, or as the only one of its model
+where its port is empty. `twin` is noted once another monitor that cannot be told from it was connected
+beside it, on every whole list and not only at the choice; from then on only the key is trusted, or
+unplugging the chosen one would hand its place to the other for good. Where nothing decides, the answer
+is `unsure`, never a guess.
+
+What a list cannot say changes nothing. With no identities in it (a remote session) the choice goes by
+the old name, and where that is not there either, the last list and the last answer stand; so they do
+when the displays cannot be listed at all. Only a list with identities writes the record.
+
+`selectedDisplayId` keeps its old form, `<name>:<x>:<y>`, and is written with every record, because an
+older build reads nothing else. A choice of such a build is taken over at the first list that has it:
+the very same id, or the only display of that name. Where the id and the record's `legacyId` differ, an
+older build has chosen since, and its choice is taken over again. The match also keeps both fresh when
+the monitor has moved (`heal`), unless another choice was made meanwhile.
+
+**A missing display is said, and the main one stands in.** `judge` (`displays.rs`) makes one answer of
+the list and the choice: what the windows are told (`DisplaySnapshot.capture`) and what the capture is
+told to open (`CaptureTarget`), so no window makes up a fallback of its own. The preview, the twin and
+a test pattern's shape go by it too (`light_display`). The state says which display was matched, never
+that its capture opened; that is `RuntimeHealth`'s. A choice that was made and is gone is `missing`, one
+of an older version that was never matched `earlierMissing`; no window shows either yet, and the log
+says where the light comes from whenever that changes. Whoever finds an answer that differs from the
+last one, a window that asks included, tells the main window (`displays://changed`), so a page that is
+open beside the one that asked hears of it.
+
+A look at the displays can wait for the main thread, so it holds no lock, runs off that thread and has
+a number: one that took longer cannot undo a newer one. Every start of a capture settles its target
+first (`aim_capture`), from the last list and the choice as saved then, before it takes the runtime
+lock.
 
 **One source per worker, whatever captures come and go behind it.** A worker is given one
 `SupervisedSource` (`ambilight_capture/supervised.rs`) and one frame slot (`LatestFrame`, `slot.rs`)
@@ -136,8 +154,10 @@ it through. What the pieces promise:
   frame rate or the history.
 - **The target sits in a cell with a revision** (`TargetCell`), which changes only for another target.
   A capture compares it with what it opened, so a display that joins while an open is in flight is
-  still found. Until the display list carries handles, every target is `Saved`: the platform's own
-  match by id, as described above.
+  still found. The display list writes it and names the display by the handle its capture opens
+  (`NativeDisplay`), so nothing is looked up again. `Saved` is left for a display the system does not
+  know and for a list that could not be read: the platform finds it by the old id's name (macOS by its
+  place) and takes the main one when nothing matches.
 - **The worker looks at its source once a second** (`worker/source_watch.rs`): `tick` for what the
   source does for itself, `state` for how it is doing. A failed read alone says neither.
 
@@ -160,7 +180,7 @@ it through. What the pieces promise:
   Whether Windows raises `Closed` for an unplugged monitor is unverified on hardware, and so is the
   macOS stop.
 - **`AMBILIGHT_CAPTURE_PERMISSION_DENIED` means the macOS Screen Recording permission is missing**, not that capture is broken. It needs a user trip to System Settings, and the app cannot grant it. It is now only produced after a real preflight; a ScreenCaptureKit failure *with* permission granted is `AMBILIGHT_CAPTURE_SHAREABLE_CONTENT_FAILED` instead, usually a wedged `replayd`.
-- **`get_displays` needs no permission, so a denied user still sees a full display picker.** It reads Tauri's `available_monitors()`, not ScreenCaptureKit. The picker being populated proves nothing about whether capture will produce frames.
+- **`get_displays` needs no permission, so a denied user still sees a full display picker.** It reads Tauri's `available_monitors()` and CoreGraphics, not ScreenCaptureKit. The picker being populated proves nothing about whether capture will produce frames.
 - **Windows' capture-control `Drop` detaches its stop onto its own thread.** `CaptureControl::stop()` both signals and joins the WGC message-loop thread, an indeterminate wait. That `Drop` runs on the thread executing the mode command during a mode switch, so calling `stop()` inline would freeze the caller — and with it every mode command queued behind it — falsifying the non-blocking contract the macOS sibling (`MacOSCaptureSession`) already honours. No grace-period sleep is needed the way macOS needs 150 ms: that sleep guards a DispatchQueue ref-count race specific to `SCStream`, which `windows-capture` has no equivalent of.
 - **Windows asks to capture without its yellow frame; whether it gets that is the OS's call.** WGC's default draws a frame round the captured display for the whole session, so with Ambilight on the screen sat inside a yellow-orange line. The session asks for `DrawBorderSettings::WithoutBorder`, gated on `is_border_settings_supported()` the same way as the cursor setting below; where it is absent or refused, the capture starts with the frame (next entry; `[ambilight-capture/windows] this build cannot drop the capture frame` or `Windows refused to drop the capture frame` in the log). Where the property exists, Microsoft documents that setting it to `false` takes `GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)` first, and `windows-capture` 2.0.1 never requests it. Without that access the set succeeds and is ignored, so no error surfaces and the frame stays: whether it is gone on a given build is checked by eye, not read from the log. Requesting the access ourselves is the next step if a build keeps the frame.
 - **A setting this Windows refuses is left out; it does not end the start.** `GraphicsCaptureSession.MinUpdateInterval`, which paces the capture, arrived with Windows 11 24H2 (build 26100), and `windows-capture` answers a paced start on anything older with `MinimumUpdateIntervalUnsupported` instead of leaving the pace out, so asking for it unconditionally stopped Ambilight from starting there at all. `start_in_order` (`ambilight_capture/start_order.rs`) tries, in this order and leaving out what the system says it lacks: no frame and paced, framed and paced, no frame and unpaced, framed and unpaced. A refusal that names its setting drops that setting; one that does not (`WindowsError`, which the border, the pace, the session and the frame pool all share) moves on to the next line. A refused display and a lost graphics device (`DXGI_ERROR_DEVICE_*`) end the start at once, because no setting changes them. A refusal that names nothing is remembered once other settings have worked (`Settled`), and the next start goes straight to those: `windows-capture` 2.0.1 returns from such a refusal without closing the frame pool its own handler keeps alive, and with the refusal forced in a copy of the crate each one left about 18 MB of graphics memory, 13 MB of process memory and 87 handles behind at 1080p. A start that never worked, a lost device among them, is not remembered. The memory ends with the app or when the user comes back from sleep, a lock or a dark display (`away.rs`), so one hiccup does not keep the frame on for days. Every refusal is logged with its settings and Windows' own error, and the line that says what the capture does without tells a setting this build lacks ("cannot") from one Windows refused ("refused to"). Unpaced, Windows delivers at the screen's rate and each frame is a full readback; dropping frames in the handler is no way out, because the last one before a still screen could be the one dropped. The order is tested, the start itself is not: Windows 10 22H2 and Windows 11 23H2 are unverified.

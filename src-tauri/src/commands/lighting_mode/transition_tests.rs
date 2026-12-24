@@ -461,7 +461,7 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
                 AmbilightLiveSettings::new(0.8, false, 0.35, 1.0),
                 (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
                     effect: None,
-                    display_id: None,
+                    target: Arc::clone(&owner.capture_target),
                     led_calibration: None,
                     test_pattern: None,
                     pattern_phase: None,
@@ -650,7 +650,7 @@ fn default_runtime_owner_uses_live_source_factory_contract() {
     let owner = LightingRuntimeOwner::default();
 
     let error = match (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
-        display_id: None,
+        target: Arc::clone(&owner.capture_target),
         led_calibration: None,
         test_pattern: None,
     }) {

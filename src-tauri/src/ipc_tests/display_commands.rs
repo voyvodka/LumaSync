@@ -125,6 +125,9 @@ fn a_choice_is_saved_and_told_to_the_main_window_alone() {
         json!({ "state": "chosen", "displayId": "b", "name": "Monitor b", "width": 1920, "height": 1080 })
     );
     assert_eq!(saved(&app).selected_display_id().as_deref(), Some("b"));
+    let record = saved(&app).capture_display().expect("the record of it");
+    assert_eq!(record.key.as_deref(), Some("b"));
+    assert_eq!(record.name.as_deref(), Some("Monitor b"));
     assert_eq!(*in_main.lock().unwrap(), vec![chosen["snapshot"].clone()]);
     assert!(in_popup.lock().unwrap().is_empty());
 

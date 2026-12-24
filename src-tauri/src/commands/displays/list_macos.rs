@@ -44,11 +44,11 @@ extern "C" {
     fn CFRelease(object: CfRef);
 }
 
-/// By origin, in points: AppKit names screens on the main thread alone, and the list is asked for
-/// on others too.
+/// By origin, in points: AppKit names screens on the main thread alone, and the monitors are asked
+/// on others.
 static NAMES: Mutex<Vec<((i32, i32), String)>> = Mutex::new(Vec::new());
 
-/// Notes what macOS calls its screens. On the main thread, before a list is asked for.
+/// Notes what macOS calls its screens. On the main thread, before `describe`.
 pub(super) fn note_names() {
     let Some(main_thread) = MainThreadMarker::new() else {
         return;
@@ -81,7 +81,6 @@ fn name_at(origin: (i32, i32)) -> Option<String> {
 /// Joined by the origin. Tauri lists what is drawn on alone, so a monitor that mirrors another is
 /// counted to the one it shows.
 pub(super) fn describe(monitors: &[Placed<'_>]) -> Vec<Option<Described>> {
-    note_names();
     let online = online_displays();
     monitors
         .iter()

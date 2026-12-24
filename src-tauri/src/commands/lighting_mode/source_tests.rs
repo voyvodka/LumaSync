@@ -16,8 +16,12 @@ use super::test_support::{worker_test_guard, PushSource, Rig, RigSetup, Watchdog
 use super::tuning::{retune_lighting, LightingTuning};
 use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
 use super::{AmbilightPayload, LightingModeKind};
+use crate::commands::ambilight_capture::target::NativeDisplay;
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen,
+};
+use crate::commands::displays::{
+    get_displays, ConnectedDisplay, DisplayIdentity, DisplayInfoPayload, TestDisplays,
 };
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, StripWire,
@@ -60,6 +64,74 @@ fn the_capture_is_opened_for_the_display_the_mode_names() {
     );
     // 59 LEDs take less time on the wire than the 33 ms a strip is fed at.
     assert_eq!(asked[0].1, Duration::from_millis(33));
+}
+
+fn monitor(name: &str, port: &str, unit: &str, handle: isize) -> ConnectedDisplay {
+    ConnectedDisplay {
+        old_id: format!("{name}:0:0"),
+        identities: vec![DisplayIdentity {
+            key: port.into(),
+            model: Some("LMA1A2B".into()),
+            unit: Some(unit.into()),
+        }],
+        native: Some(NativeDisplay::Monitor(handle)),
+        info: DisplayInfoPayload {
+            id: port.into(),
+            label: "Luma 27".into(),
+            built_in: false,
+            width: 1920,
+            height: 1080,
+            x: 0,
+            y: 0,
+            scale_factor: 1.0,
+            is_primary: name == "DISPLAY1",
+        },
+    }
+}
+
+/// Chosen by an earlier version as "DISPLAY2", which Windows calls "DISPLAY1" by the next start.
+#[test]
+fn a_start_opens_the_chosen_monitor_whatever_the_system_calls_it_now() {
+    let rig = Rig::new(RigSetup {
+        state: serde_json::json!({ "selectedDisplayId": "DISPLAY2:0:0" }),
+        ..RigSetup::default()
+    });
+    let displays = TestDisplays::new(Vec::new());
+    displays.answer_with(Ok(vec![
+        monitor("DISPLAY1", "port-1", "a", 1),
+        monitor("DISPLAY2", "port-2", "b", 2),
+    ]));
+    rig.app.manage(displays);
+    let connect = |displays| {
+        rig.app.state::<TestDisplays>().answer_with(Ok(displays));
+        block_on(get_displays(rig.handle())).expect("a list");
+    };
+    let start = || {
+        choose(&rig, LightingModeKind::Off, &["usb"]);
+        choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+        rig.capture.asked().pop().expect("an open").0
+    };
+    let chosen = |handle| CaptureTarget::Chosen {
+        key: "port-2".into(),
+        native: NativeDisplay::Monitor(handle),
+    };
+    assert_eq!(start(), chosen(2));
+
+    connect(vec![
+        monitor("DISPLAY1", "port-2", "b", 7),
+        monitor("DISPLAY2", "port-1", "a", 8),
+    ]);
+    assert_eq!(start(), chosen(7));
+
+    // Another monitor on its port: the main display stands in, and is not opened as the chosen one.
+    connect(vec![monitor("DISPLAY1", "port-2", "c", 9)]);
+    assert_eq!(
+        start(),
+        CaptureTarget::StandIn {
+            missing: "port-2".into(),
+            native: NativeDisplay::Monitor(9),
+        }
+    );
 }
 
 #[test]
