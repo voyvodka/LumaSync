@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DrivenOutputRef, LocalOutputsSnapshot } from "@/shared/contracts/device";
+import { DEFAULT_COLOR_CORRECTION, type DrivenOutputRef, type LocalOutputsSnapshot } from "@/shared/contracts/device";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
 import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import type { ShellState } from "@/shared/contracts/shell";
+import { shellStore } from "@/features/persistence/shellStore";
 import { DevicesPage } from "../DevicesPage";
 import type * as wledApiModule from "@/features/device/wledApi";
 import type { UseActiveWledSinkDeps } from "@/features/device/useWledSink";
@@ -242,6 +244,28 @@ describe("DevicesPage — Hue page states", () => {
     expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
+  // One correction drives every light. With no strip there was no page to see it on, or to reset it.
+  it("shows the colour correction on the bridge's page, and resets it", async () => {
+    const warm = { ...DEFAULT_COLOR_CORRECTION, kelvin: 4000 };
+    vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null, colorCorrection: warm } as unknown as ShellState);
+    try {
+      await renderHueTab(createHueHookState());
+      const row = within(screen.getByTestId("hue-page")).getByTestId("strip-color");
+      await waitFor(() => expect(row).toHaveTextContent("device:strip.color.summary"));
+
+      fireEvent.click(within(row).getByTestId("strip-color-edit"));
+      fireEvent.click(await screen.findByTestId("strip-color-reset"));
+      expect(row).toHaveTextContent("device:strip.color.default");
+      await waitFor(() => expect(shellStore.update).toHaveBeenCalled());
+      const write = vi.mocked(shellStore.update).mock.lastCall![0];
+      expect(write({ ledStrips: [], colorCorrection: warm } as unknown as ShellState)).toEqual({
+        colorCorrection: DEFAULT_COLOR_CORRECTION,
+      });
+    } finally {
+      vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null } as unknown as ShellState);
+    }
+  });
+
   it("says Streaming when runtimeStatus state is Running", async () => {
     await renderHueTab(createHueHookState({
       selectedArea: { id: "test-area", name: "Test Zone", readiness: { ready: true } },
@@ -462,7 +486,6 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
   });
 
   it("Add connects it, puts it in the room map, then opens its page and asks whether it lit", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     await withStrips([]);
     const selectPort = vi.fn<(portName: string | null) => void>();
     const connectSelectedPort = vi.fn<() => Promise<boolean>>().mockImplementation(async () => {
@@ -548,14 +571,12 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
 
 describe("DevicesPage — a Hue channel save that fails", () => {
   beforeEach(async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
     useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
   it("raises the channel-map banner", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.update).mockRejectedValueOnce(new Error("disk full"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -574,7 +595,6 @@ describe("DevicesPage — a Hue channel save beside another room-map writer", ()
   const STRIP = { id: "usb-new", portName: "/dev/cu.usbserial-1420", ledCount: 60 };
 
   beforeEach(async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
     useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
@@ -583,7 +603,6 @@ describe("DevicesPage — a Hue channel save beside another room-map writer", ()
   // A save replaces the whole `roomMap` key, so a strip the USB roster added
   // between the page's read and its write was reverted.
   it("writes the channels into the room map as stored, keeping what another writer added", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     const { DEFAULT_ROOM_MAP } = await import("@/shared/contracts/roomMap");
     vi.mocked(shellStore.load).mockResolvedValue({
       roomMap: { ...DEFAULT_ROOM_MAP, usbStrips: [] },
@@ -614,7 +633,6 @@ describe("DevicesPage — a Hue channel save beside another room-map writer", ()
 describe("DevicesPage — what Off does to the Hue lights", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
     activeWledIpMock = null;
     useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
@@ -633,7 +651,6 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   });
 
   it("shows a saved choice to put them back", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null, hueOffBehavior: "restore" } as never);
     try {
       await renderHueTab(createHueHookState());
@@ -651,7 +668,6 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
 
   // Rust reads the saved value when an Off runs: the save is all it takes.
   it("saves the pick", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     const user = userEvent.setup();
     await renderHueTab(createHueHookState());
 
@@ -665,7 +681,6 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   });
 
   it("goes back to the saved choice when the save fails", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     vi.mocked(shellStore.save).mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
@@ -697,7 +712,6 @@ const WLED_STRIP = {
 };
 
 async function withStrips(strips: unknown[]) {
-  const { shellStore } = await import("@/features/persistence/shellStore");
   vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null, ledStrips: strips } as never);
 }
 
@@ -969,7 +983,6 @@ describe("DevicesPage — a failed store read is logged", () => {
   });
 
   it("logs both shellStore reads when the store rejects", async () => {
-    const { shellStore } = await import("@/features/persistence/shellStore");
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(shellStore.load).mockRejectedValue(new Error("store unreadable"));
     try {

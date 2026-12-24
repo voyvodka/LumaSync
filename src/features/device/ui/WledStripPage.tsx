@@ -16,7 +16,7 @@ import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
 import { StripFlash } from "./StripFlash";
 import { StripHealthRow, type HealthResult } from "./StripHealthRow";
-import { StripColorRow } from "./StripColorRow";
+import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { UnlitHelp, WledCodedNote } from "./StripNotes";
@@ -213,7 +213,7 @@ export function WledStripPage({
         </Reveal>
 
         <Reveal open>
-          <StripColorRow />
+          <ColorCorrectionRow />
         </Reveal>
 
         <Reveal open>

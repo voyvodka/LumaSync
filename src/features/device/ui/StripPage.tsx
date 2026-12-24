@@ -35,7 +35,7 @@ import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/s
 import { useAdvertisedFirmware } from "../useAdvertisedFirmware";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
-import { StripColorRow } from "./StripColorRow";
+import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripFlash } from "./StripFlash";
 import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
@@ -355,7 +355,7 @@ export function StripPage({
           <ColorOrderRow stripId={strip.id} order={order} canIdentify={connected} />
         </Reveal>
         <Reveal open>
-          <StripColorRow />
+          <ColorCorrectionRow />
         </Reveal>
 
         <Reveal open>

@@ -259,7 +259,7 @@ describe("a [usb, hue] choice with no strip connected runs on Hue", () => {
   async function chooseWithout(ledStrips: "saved" | "none") {
     const world = SCENARIOS["hue-only"].build();
     world.lighting.mode = { kind: "off" };
-    if (ledStrips === "none") world.shellState = { ...world.shellState, ledStrips: [] };
+    if (ledStrips === "saved") world.shellState = { ...world.shellState, ledStrips: SCENARIOS["usb-only"].build().shellState.ledStrips };
     setWorld(world);
     __resetMockLightingRuntime();
     return (await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {

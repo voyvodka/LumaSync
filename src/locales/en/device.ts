@@ -8,7 +8,7 @@ export default {
       default: "Default",
       summary: "{{kelvin}} K · γ {{gamma}} · ×{{saturation}}",
       edit: "Adjust",
-      hint: "Gamma per channel, white point and a saturation trim, so this output's colours match the others. For now one setting drives every output — strips and Hue alike — until each strip has its own.",
+      hint: "Gamma per channel, white point and a saturation trim, for matching your lights to each other. One setting applies to all of them for now, strips and Hue alike.",
     },
     // One word per strip state (`model/stripState.ts`); a closed set.
     state: {

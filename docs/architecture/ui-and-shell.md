@@ -551,7 +551,9 @@ the first strip or the bridge. It is the shared `Rail` (`shared/ui/Rail/`), the 
 uses; its tint is placed by measuring, since group headings make the rows uneven.
 
 **A device page is rows, not a card.** The Hue bridge page (`features/hue/ui/HuePage.tsx`) is
-`SettingRow`s: the bridge with its state in a word and a dot, the area, what Off does. A closed table
+`SettingRow`s: the bridge with its state in a word and a dot, the area, the colour correction, what
+Off does. The correction is one for every light and was on the strips' pages alone, so with Hue only
+an old one kept tinting the lights unseen; `DevicesPage` hands the same row to both. A closed table
 (`HUE_STATE_VIEW`) gives each state its word, its note, its one amber action and what sits behind
 "…" (the shared `Menu`), so a state cannot show Validate twice or two amber buttons. The note says
 what happened in a line and keeps the raw code behind an ⓘ at its end. A state change passes the

@@ -282,6 +282,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = furnished();
       w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
       w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+      // As 1.5 left it: `usb` still selected from the fresh install, and a correction with no strip to show it.
+      w.shellState = {
+        ...w.shellState,
+        ledStrips: [],
+        colorCorrection: { gammaR: 2.2, gammaG: 2.2, gammaB: 2.2, kelvin: 4600, saturation: 1 },
+      };
       return { ...w, scenario: "hue-only" };
     },
   },
