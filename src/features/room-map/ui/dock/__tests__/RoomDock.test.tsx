@@ -30,6 +30,9 @@ const config: RoomMapConfig = {
   structures: [{ id: "lamp", kind: "light", x: 1, y: 1, fixture: "pendant" }],
 };
 
+// Read ahead, as reaching for a button does: on a loaded machine the first read outran the wait for the panel.
+beforeAll(() => Promise.all([import("../RoomPanel"), import("../ObjectsPopover"), import("../LibraryPopover")]));
+
 const spies = {
   onFocusEditor: vi.fn<() => void>(),
   onReset: vi.fn<() => void>(),
