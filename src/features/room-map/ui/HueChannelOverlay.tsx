@@ -264,7 +264,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, ch: HueChannelPlacement, fan?: { dx: number; dy: number }) => {
     if (panMode) return;
-    e.stopPropagation();
+    if (e.button === 0) e.stopPropagation();
     onSelect(ch.channelIndex);
     if (ch.locked) return;
 
@@ -365,7 +365,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   // The bounds box AND every dot bound to this zone
   // have to follow the centre. See docs/architecture/room-map.md.
   const startCentreDrag = (e: React.PointerEvent<HTMLDivElement>, zone: HueZone) => {
-    if (panMode || !onHueZoneCenterChange) return;
+    if (panMode || e.button !== 0 || !onHueZoneCenterChange) return;
     e.stopPropagation();
     const marker = e.currentTarget;
     const overlayRoot = marker.parentElement;

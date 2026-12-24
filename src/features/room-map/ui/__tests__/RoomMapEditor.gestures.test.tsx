@@ -197,6 +197,61 @@ const pause = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
 const undoKey = (root: HTMLElement) => fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
 const lastSave = () => roomMapSaves()[roomMapSaves().length - 1];
 
+describe("RoomMapEditor — a press that is not the left button", () => {
+  const area = "area-b";
+  const room = {
+    furniture: [SOFA],
+    tvAnchor: { x: 3, y: 0, width: 1.2, height: 0.1 },
+    usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }],
+    hueChannels: [{ channelIndex: 0, x: 0.5, y: -0.5, z: 0, entertainmentAreaId: area, label: "Lamp" }],
+    zones: [{ id: "z", name: "Sofa", entertainmentAreaId: area, centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [] }],
+    structures: [
+      { id: "lamp", kind: "light" as const, x: 2, y: 3, fixture: "pendant" as const },
+      { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
+    ],
+  };
+  const kinds: [string, () => Element][] = [
+    ["a piece", () => document.querySelector('[data-object-id="furniture-sofa"]')!],
+    ["the screen", () => document.querySelector('[data-object-id="tv"]')!],
+    ["a strip", () => document.querySelector('[data-object-id="usb-s1"] line')!],
+    ["a Hue light", () => screen.getByRole("button", { name: "Lamp" })],
+    ["a house lamp", () => document.querySelector('[data-object-id="decor-lamp"]')!],
+    ["a picture", () => document.querySelector('[data-object-id="picture-p"]')!],
+  ];
+
+  // The canvas takes the pointer for its pan, so the piece never heard the release and followed the mouse after it.
+  it.each(kinds)("pans over %s with the wheel button, and leaves it behind", async (_what, target) => {
+    stored(room, { lastHueAreaId: area });
+    await renderEditor();
+    await flush();
+    const layer = screen.getByTestId("room-map-object-layer");
+    const canvas = layer.parentElement!;
+    const before = layer.style.transform;
+    fireEvent.pointerDown(target(), { button: 1, clientX: 200, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(canvas, { clientX: 260, clientY: 240, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { button: 1, clientX: 260, clientY: 240, pointerId: 1 });
+    expect(layer.style.transform).not.toBe(before);
+
+    fireEvent.pointerMove(target(), { clientX: 340, clientY: 300, pointerId: 1 });
+    expect(document.querySelector("[data-dragging]")).toBeNull();
+    fireEvent.pointerUp(target(), { button: 0, clientX: 340, clientY: 300, pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toEqual([]);
+  });
+
+  it.each(kinds)("picks %s with the right button, for its menu, and drags nothing", async (_what, target) => {
+    stored(room, { lastHueAreaId: area });
+    await renderEditor();
+    await flush();
+    fireEvent.pointerDown(target(), { button: 2, clientX: 200, clientY: 200, pointerId: 1 });
+    expect(screen.getByTestId("dock-card")).toBeInTheDocument();
+    fireEvent.pointerMove(target(), { clientX: 340, clientY: 300, pointerId: 1 });
+    fireEvent.pointerUp(target(), { button: 2, clientX: 340, clientY: 300, pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toEqual([]);
+  });
+});
+
 describe("RoomMapEditor — a wall dragged", () => {
   const zone = { id: "z", name: "Sofa", entertainmentAreaId: "", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0, 1] };
   const light = (channelIndex: number, x: number) => ({ channelIndex, x: x * 0.4, y: 0, z: 0, zoneId: "z", zoneRelativePosition: { x, y: 0, z: 0 } });
