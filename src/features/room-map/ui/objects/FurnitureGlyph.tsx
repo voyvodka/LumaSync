@@ -6,9 +6,11 @@ import type { ReactElement } from "react";
 import {
   armWidth,
   cornerFits,
+  cornerRun,
   type FurnitureColours,
   type FurnitureModel,
   hexCss,
+  wardrobeDoors,
 } from "@/features/room-view/model/furnitureModel";
 import { cx } from "@/shared/lib/cx";
 
@@ -16,13 +18,18 @@ import styles from "./FurnitureGlyph.module.css";
 
 const METAL = 0x2b2d31;
 const DARK = 0x1d1e21;
+const BASIN = 0x8d949c;
 const CREAM = 0xe4dacb;
+const CAMEL = 0xcf9f6c;
+const PAPER = 0xefe9de;
+const SAGE = 0x7d8b78;
+const WALNUT = 0x6b4a33;
+const LACQUER = 0xddd5c9;
 const MUG = 0xf2eee7;
 const BOOK_RED = 0xb4513e;
 const BOOK_BLUE = 0x3f679a;
 const LEAVES = [0x55744a, 0x67875a, 0x4a6640];
 const BOOKS = [0xb4513e, 0x3f679a, 0xd8c9a8, 0x5d7d52, 0xc49a3c, 0x7b4f6e, 0x2f3b4d];
-const BOX = 0x6b7079;
 const STONE = 0xd9d6cf;
 const STEEL = 0xc4c8cd;
 const GLASS_BLACK = 0x18191c;
@@ -92,51 +99,57 @@ class Pen {
   }
 }
 
-function upholstered(pen: Pen, w: number, d: number, seats: number, arms: boolean, c: FurnitureColours) {
+function turnedRect(pen: Pen, shape: Shape, cx: number, cy: number, w: number, h: number, degrees: number, r = 0.03) {
+  pen.group(`${shape.key}-g`, `rotate(${degrees} ${cx} ${cy})`, (inner) => inner.rect(shape, cx - w / 2, cy - h / 2, w, h, r));
+}
+
+function upholstered(pen: Pen, w: number, d: number, seats: number, arms: boolean, c: FurnitureColours, y0 = 0) {
   const armW = arms ? armWidth(w) : 0;
-  const backD = clamp(d * 0.22, 0.06, 0.2);
-  pen.rect({ key: "frame", fill: shade(c.fabric, 0.84) }, 0, 0, w, d, 0.06);
-  pen.rect({ key: "back", fill: c.fabric }, 0, d - backD, w, backD, 0.05);
+  const backD = clamp(d * 0.2, 0.05, 0.17);
+  pen.rect({ key: "frame", fill: shade(c.fabric, 0.84) }, 0, y0, w, d, 0.05);
+  pen.rect({ key: "back", fill: c.fabric }, 0, y0 + d - backD, w, backD, 0.05);
   if (arms) {
-    pen.rect({ key: "arm-l", fill: c.fabric }, 0, 0, armW, d, 0.05);
-    pen.rect({ key: "arm-r", fill: c.fabric }, w - armW, 0, armW, d, 0.05);
+    pen.rect({ key: "arm-l", fill: c.fabric }, 0, y0, armW, d - backD * 0.5, 0.05);
+    pen.rect({ key: "arm-r", fill: c.fabric }, w - armW, y0, armW, d - backD * 0.5, 0.05);
   }
   const seatW = (w - 2 * armW) / Math.max(seats, 1);
-  const seatD = Math.max(d - backD - 0.02, 0.02);
+  const seatD = Math.max(d - backD, 0.02);
+  const cushion = shade(c.fabric, 1.12);
   for (let i = 0; i < seats; i++) {
-    pen.rect({ key: `seat-${i}`, fill: shade(c.fabric, 1.12) }, armW + i * seatW + 0.007, 0.01, seatW - 0.014, seatD, 0.05);
+    const x = armW + i * seatW + 0.006;
+    pen.rect({ key: `seat-${i}`, fill: cushion }, x, y0 + 0.004, seatW - 0.012, seatD, 0.05);
+    if (d >= 0.45) pen.rect({ key: `behind-${i}`, fill: cushion }, x + 0.004, y0 + d - backD - 0.13, seatW - 0.02, 0.13, 0.05);
   }
+  if (seats >= 2 && d >= 0.6) {
+    const size = Math.min((w - 2 * armW) * 0.24, 0.4);
+    const y = y0 + d - backD - 0.24;
+    turnedRect(pen, { key: "scatter-l", fill: CAMEL }, armW + size * 0.62, y, size * 0.9, 0.15, 17);
+    turnedRect(pen, { key: "scatter-r", fill: CREAM }, w - armW - size * 0.62, y, size * 0.9, 0.15, -17);
+  }
+  if (arms && seats >= 3 && d >= 0.75) pen.rect({ key: "throw", fill: CREAM }, w - armW - 0.012, y0 + d / 2 - 0.21, armW + 0.012, 0.34, 0.01);
+}
+
+/** A tub chair: one shell round the back, square at the arms' ends. */
+function armchair(pen: Pen, w: number, d: number, c: FurnitureColours) {
+  const shell = Math.min(0.11, w * 0.14, d * 0.2);
+  pen.rect({ key: "shell", fill: c.fabric }, 0, 0, w, d, Math.min(w, d) * 0.4);
+  for (const [key, x] of [["arm-l", 0], ["arm-r", w - shell]] as const) pen.rect({ key, fill: c.fabric, line: null }, x, 0, shell, d * 0.5, 0.03);
+  pen.rect({ key: "seat", fill: shade(c.fabric, 1.12) }, shell, 0.005, w - 2 * shell, d - shell * 1.4, Math.min(w, d) * 0.2);
+  if (d >= 0.45) pen.rect({ key: "behind", fill: shade(c.fabric, 1.18) }, w * 0.2, d - shell - 0.14, w * 0.6, 0.13, 0.05);
 }
 
 /** An L sectional: a run along the back and a chaise forward on the sitter's `side`. */
 function cornerSofa(pen: Pen, w: number, d: number, side: "left" | "right", c: FurnitureColours) {
-  const sofaD = Math.min(0.98, d * 0.55);
-  const chaiseW = clamp(w * 0.38, 0.8, 1.0);
-  const armW = armWidth(w);
-  const backD = clamp(sofaD * 0.22, 0.06, 0.2);
-  const left = side === "left";
-  const runY = d - sofaD;
-  const deep = shade(c.fabric, 0.84);
-  const cushion = shade(c.fabric, 1.12);
-  const chaiseX = left ? 0 : w - chaiseW;
-  pen.rect({ key: "chaise", fill: deep }, chaiseX, 0, chaiseW, runY + 0.06, 0.06);
-  pen.rect({ key: "chaise-seat", fill: cushion }, chaiseX + (left ? armW : 0.02), 0.01, chaiseW - armW - 0.02, runY, 0.05);
-  pen.rect({ key: "chaise-arm", fill: c.fabric }, left ? 0 : w - armW, 0, armW, runY + 0.04, 0.05);
-  pen.rect({ key: "run", fill: deep }, 0, runY, w, sofaD, 0.06);
-  pen.rect({ key: "back", fill: c.fabric }, 0, d - backD, w, backD, 0.05);
-  pen.rect({ key: "run-arm", fill: c.fabric }, left ? w - armW : 0, runY, armW, sofaD, 0.05);
-  const inner = w - armW;
-  const seats = clamp(Math.round(inner / 0.62), 1, 5);
-  const seatW = inner / seats;
-  const start = left ? 0 : armW;
-  for (let i = 0; i < seats; i++) {
-    pen.rect({ key: `seat-${i}`, fill: cushion }, start + i * seatW + 0.007, runY + 0.01, seatW - 0.014, sofaD - backD - 0.02, 0.05);
-  }
+  const { runD, chaiseW } = cornerRun(w, d);
+  upholstered(pen, w, runD, clamp(Math.round((w - 2 * armWidth(w)) / 0.62), 1, 5), true, c, d - runD);
+  const x = side === "left" ? 0 : w - chaiseW;
+  pen.rect({ key: "chaise", fill: shade(c.fabric, 1.12) }, x, 0, chaiseW, d - runD, 0.05);
 }
 
 function diningChair(pen: Pen, w: number, d: number, c: FurnitureColours) {
-  pen.rect({ key: "seat", fill: shade(c.fabric, 1.05) }, 0.02, 0.02, w - 0.04, d - 0.08, 0.04);
-  pen.rect({ key: "back", fill: c.wood }, 0, d - 0.06, w, 0.06, 0.02);
+  pen.rect({ key: "frame", fill: WALNUT, line: null }, 0.007, 0.004, w - 0.014, d - 0.03, 0.03);
+  pen.rect({ key: "seat", fill: shade(c.fabric, 1.05) }, 0.02, 0.018, w - 0.04, d - 0.08, 0.04);
+  pen.rect({ key: "back", fill: WALNUT }, 0.01, d - 0.05, w - 0.02, 0.05, 0.02);
 }
 
 function officeChair(pen: Pen, w: number, d: number, c: FurnitureColours) {
@@ -144,18 +157,22 @@ function officeChair(pen: Pen, w: number, d: number, c: FurnitureColours) {
   const cy = d / 2;
   const reach = Math.max(Math.min(w, d) / 2 - 0.03, 0.02);
   for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+    const a = (k / 5) * Math.PI * 2 + Math.PI / 2;
     pen.line(`leg-${k}`, METAL, cx, cy, cx + Math.cos(a) * reach, cy + Math.sin(a) * reach);
     pen.ellipse({ key: `caster-${k}`, fill: DARK, line: null }, cx + Math.cos(a) * reach, cy + Math.sin(a) * reach, 0.022, 0.022);
   }
-  const seatR = Math.min(w, d) * 0.34;
-  pen.ellipse({ key: "seat", fill: shade(c.fabric, 0.9) }, cx, cy - seatR * 0.1, seatR, seatR * 0.92);
-  pen.rect({ key: "back", fill: shade(c.fabric, 0.75) }, cx - seatR * 0.95, cy + seatR * 0.62, seatR * 1.9, 0.07, 0.035);
+  const seatW = w * 0.82;
+  pen.rect({ key: "seat", fill: shade(c.fabric, 1.05) }, cx - seatW / 2, d * 0.03, seatW, d * 0.8, 0.06);
+  pen.rect({ key: "back", fill: shade(c.fabric, 0.85) }, cx - seatW * 0.46, d * 0.86, seatW * 0.92, Math.min(0.07, d * 0.12), 0.035);
+  if (w >= 0.5) {
+    for (const [key, x] of [["arm-l", 0.005], ["arm-r", w - 0.065]] as const) pen.rect({ key, fill: METAL }, x, cy - 0.155, 0.06, Math.min(0.27, d * 0.5), 0.02);
+  }
 }
 
 function bench(pen: Pen, w: number, d: number, c: FurnitureColours) {
   pen.rect({ key: "frame", fill: c.wood }, 0, 0, w, d, 0.02);
-  pen.rect({ key: "pad", fill: c.fabric }, 0.02, 0.01, w - 0.04, d - 0.02, 0.025);
+  const pads = Math.max(1, Math.round(w / 0.62));
+  for (let i = 0; i < pads; i++) pen.rect({ key: `pad-${i}`, fill: c.fabric }, (w * i) / pads + 0.01, 0.015, w / pads - 0.02, d - 0.03, 0.025);
 }
 
 function desk(pen: Pen, w: number, d: number, screenX: number | null, c: FurnitureColours) {
@@ -164,11 +181,12 @@ function desk(pen: Pen, w: number, d: number, screenX: number | null, c: Furnitu
   const kw = Math.min(0.44, w * 0.5);
   const kx = clamp(w / 2 + screenX, kw / 2 + 0.02, w - kw / 2 - 0.02);
   const kd = Math.min(0.14, d * 0.3);
-  const ky = Math.min(0.2, d * 0.32);
-  const mw = Math.min(0.6, w * 0.45);
-  pen.rect({ key: "monitor", fill: DARK, line: null }, clamp(kx - mw / 2, 0.02, w - mw - 0.02), Math.max(ky - kd / 2 - 0.07, 0.015), mw, 0.03, 0.01);
-  pen.rect({ key: "keyboard", fill: shade(DARK, 1.3) }, kx - kw / 2, ky - kd / 2 + 0.02, kw, kd * 0.7, 0.01);
-  pen.rect({ key: "mouse", fill: shade(DARK, 1.3) }, clamp(kx + kw / 2 + 0.07, 0.02, w - 0.08), ky - 0.01, 0.06, 0.09, 0.03);
+  const ky = d / 2;
+  const mat = Math.min(kw + 0.34, w - 0.04);
+  const matD = Math.min(0.32, d * 0.5);
+  pen.rect({ key: "mat", fill: 0x5c6168, line: null }, clamp(kx + 0.06 - mat / 2, 0.01, w - mat - 0.01), Math.max(ky - matD / 2, 0.005), mat, matD, 0.01);
+  pen.rect({ key: "keyboard", fill: shade(DARK, 1.3) }, kx - kw / 2, ky - kd / 2, kw, kd, 0.01);
+  pen.rect({ key: "mouse", fill: shade(DARK, 1.3) }, clamp(kx + kw / 2 + 0.07, 0.02, w - 0.08), ky - Math.min(0.045, d * 0.1), 0.06, Math.min(0.09, d * 0.2), 0.03);
 }
 
 function coffeeTable(pen: Pen, w: number, d: number, c: FurnitureColours) {
@@ -196,7 +214,9 @@ function sideTable(pen: Pen, w: number, d: number, round: boolean, c: FurnitureC
 
 function diningTable(pen: Pen, w: number, d: number, c: FurnitureColours) {
   pen.rect({ key: "top", fill: c.wood }, 0, 0, w, d, 0.02);
-  pen.rect({ key: "inlay", fill: shade(c.wood, 1.06), line: shade(c.wood, 0.8) }, 0.07, 0.07, w - 0.14, d - 0.14, 0.01);
+  if (w < 1.1 || d < 0.6) return;
+  pen.ellipse({ key: "bowl", fill: LACQUER }, w / 2, d / 2, 0.14, 0.14);
+  pen.ellipse({ key: "hollow", fill: shade(LACQUER, 0.88), line: null }, w / 2, d / 2, 0.1, 0.1);
 }
 
 /** A top seen from above, with the seams of its doors or drawers along the front edge (the top). */
@@ -220,29 +240,36 @@ function bookshelf(pen: Pen, w: number, d: number, c: FurnitureColours) {
 }
 
 function bed(pen: Pen, w: number, d: number, c: FurnitureColours) {
-  const headD = Math.min(0.08, d * 0.06);
-  const mattressD = Math.max(d - headD - 0.04, 0.1);
-  pen.rect({ key: "frame", fill: c.wood }, 0, 0, w, d, 0.04);
-  pen.rect({ key: "mattress", fill: CREAM }, 0.04, 0.02, w - 0.08, mattressD, 0.05);
-  pen.rect({ key: "head", fill: shade(c.wood, 0.8) }, 0, d - headD, w, headD, 0.03);
+  const headD = Math.min(0.1, d * 0.07);
+  const mattressD = Math.max(d - headD - 0.03, 0.08);
+  pen.rect({ key: "frame", fill: WALNUT }, 0, 0, w, d, 0.03);
+  pen.rect({ key: "mattress", fill: PAPER }, 0.035, 0.02, w - 0.07, mattressD, 0.05);
+  pen.rect({ key: "head", fill: c.fabric }, 0, d - headD, w, headD, 0.03);
+  const channels = Math.max(2, Math.round(w / 0.2));
+  for (let i = 1; i < channels; i++) pen.line(`channel-${i}`, shade(c.fabric, 0.62), (w * i) / channels, d - headD, (w * i) / channels, d);
   const sleepers = w >= 1.2 ? 2 : 1;
-  const pillowW = Math.max(Math.min(0.62, (w - 0.18) / sleepers - 0.05), 0.05);
-  const pillowD = Math.min(0.34, mattressD * 0.24);
-  const pillowY = 0.02 + mattressD - pillowD - 0.04;
+  const pillowW = Math.max(Math.min(0.62, (w - 0.14) / sleepers - 0.04), 0.05);
+  const pillowD = Math.min(0.4, mattressD * 0.22);
+  const headY = d - headD;
   for (let i = 0; i < sleepers; i++) {
-    const x = sleepers === 1 ? w / 2 : w / 2 + (i === 0 ? -1 : 1) * (w / 4 - 0.02);
-    pen.rect({ key: `pillow-${i}`, fill: CREAM }, x - pillowW / 2, pillowY, pillowW, pillowD, 0.06);
+    const x = sleepers === 1 ? w / 2 : w / 2 + (i === 0 ? -1 : 1) * (w / 4 - 0.015);
+    pen.rect({ key: `pillow-${i}`, fill: PAPER }, x - pillowW / 2, headY - pillowD * 0.65, pillowW, pillowD * 0.6, 0.05);
+    pen.rect({ key: `front-${i}`, fill: CREAM }, x - pillowW / 2 + 0.025, headY - pillowD * 1.05, pillowW - 0.05, pillowD * 0.75, 0.05);
   }
-  const duvetD = mattressD * 0.68;
-  pen.rect({ key: "duvet", fill: c.fabric }, 0.03, 0.01, w - 0.06, duvetD, 0.05);
-  pen.rect({ key: "fold", fill: shade(c.fabric, 1.15) }, 0.03, duvetD - 0.08, w - 0.06, 0.09, 0.04);
+  if (w >= 0.8 && mattressD > 0.8) pen.rect({ key: "lumbar", fill: SAGE }, w / 2 - Math.min(0.25, w * 0.17), headY - pillowD * 1.3, Math.min(0.5, w * 0.34), 0.2, 0.05);
+  const duvetD = mattressD * 0.66;
+  const fold = Math.min(0.2, duvetD * 0.25);
+  const throwD = Math.min(0.42, duvetD * 0.4);
+  pen.rect({ key: "duvet", fill: c.fabric }, 0.013, 0.012, w - 0.026, duvetD, 0.05);
+  pen.rect({ key: "fold", fill: PAPER }, 0.006, 0.022 + duvetD - fold, w - 0.012, fold, 0.03);
+  pen.rect({ key: "throw", fill: CAMEL }, 0, 0.012 + throwD * 0.12, w, throwD, 0.01);
 }
 
 function plant(pen: Pen, w: number, d: number, style: "topiary" | "leafy" | "palm", c: FurnitureColours) {
   const cx = w / 2;
   const cy = d / 2;
   const r = Math.min(w, d) / 2;
-  const potR = Math.min(r * 0.72, 0.28);
+  const potR = Math.min(r * 0.62, 0.21);
   pen.ellipse({ key: "pot", fill: c.fabric }, cx, cy, potR, potR);
   const [mid, light, deep] = LEAVES as [number, number, number];
   if (style === "topiary") {
@@ -250,37 +277,64 @@ function plant(pen: Pen, w: number, d: number, style: "topiary" | "leafy" | "pal
     pen.ellipse({ key: "shine", fill: light, line: null }, cx - r * 0.18, cy - r * 0.18, Math.min(r * 0.4, 0.14), Math.min(r * 0.4, 0.14));
     return;
   }
-  const fronds = style === "palm" ? 7 : 6;
-  for (let i = 0; i < fronds; i++) {
-    const a = (i / fronds) * 360 + 15;
-    const rad = (a * Math.PI) / 180;
-    const len = style === "palm" ? r * 0.92 : r * 0.62;
-    const reach = style === "palm" ? len / 2 : r * 0.42;
-    pen.ellipse(
-      { key: `leaf-${i}`, fill: i % 2 === 0 ? mid : deep },
-      cx + Math.cos(rad) * reach,
-      cy + Math.sin(rad) * reach,
-      len / 2,
-      style === "palm" ? r * 0.12 : r * 0.3,
-      a,
-    );
+  // The outer leaves first, a second turn of shorter ones over them.
+  const fronds = style === "palm" ? 9 : 7;
+  for (const [ring, share] of [[0, 1], [1, 0.68]] as const) {
+    for (let i = 0; i < fronds; i++) {
+      const a = ((i + ring / 2) / fronds) * 360 + 15;
+      const rad = (a * Math.PI) / 180;
+      const len = r * 0.98 * share;
+      pen.ellipse(
+        { key: `leaf-${ring}-${i}`, fill: [mid, deep, light][(i + ring) % 3]! },
+        cx + (Math.cos(rad) * len) / 2,
+        cy + (Math.sin(rad) * len) / 2,
+        len / 2,
+        r * (style === "palm" ? 0.13 : 0.24),
+        a,
+      );
+    }
   }
-  pen.ellipse({ key: "heart", fill: light, line: null }, cx, cy, r * 0.2, r * 0.2);
 }
 
 function rug(pen: Pen, w: number, d: number, round: boolean, c: FurnitureColours) {
+  const deep = shade(c.fabric, 0.84);
+  const field = shade(c.fabric, 1.1);
+  const line = shade(c.fabric, 1.45);
   if (round) {
-    pen.ellipse({ key: "rug", fill: c.fabric }, w / 2, d / 2, w / 2 - 0.01, d / 2 - 0.01);
-    pen.ellipse({ key: "border", fill: c.fabric, line: shade(c.fabric, 1.3) }, w / 2, d / 2, w / 2 - 0.09, d / 2 - 0.09);
+    // Round whatever its box, as the room lays it.
+    const r = Math.min(w, d) / 2 - 0.004;
+    for (const [key, share, fill] of [["rug", 1, deep], ["ring-a", 0.9, field], ["ring-b", 0.6, deep], ["ring-c", 0.32, field]] as const) {
+      pen.ellipse({ key, fill, line: key === "rug" ? undefined : line }, w / 2, d / 2, r * share, r * share);
+    }
     return;
   }
-  pen.rect({ key: "rug", fill: c.fabric }, 0.04, 0, w - 0.08, d, 0.02);
-  pen.rect({ key: "border", fill: c.fabric, line: shade(c.fabric, 1.3) }, 0.12, 0.08, w - 0.24, d - 0.16, 0.01);
-  const fringe = Math.max(4, Math.round(d / 0.05));
-  for (let i = 0; i <= fringe; i++) {
-    const y = (d * i) / fringe;
-    pen.line(`fringe-l-${i}`, shade(c.fabric, 1.25), 0, y, 0.04, y);
-    pen.line(`fringe-r-${i}`, shade(c.fabric, 1.25), w - 0.04, y, w, y);
+  const long = w >= d;
+  const fringe = Math.min(0.045, Math.max(w, d) * 0.02);
+  const [fx, fy] = long ? [fringe, 0] : [0, fringe];
+  const border = Math.min(0.09, Math.min(w, d) * 0.08);
+  const [bw, bd] = [w - 2 * fx, d - 2 * fy];
+  for (const [key, inset, fill] of [["rug", 0, deep], ["border", border * 0.87, field], ["field", border * 2.06, c.fabric]] as const) {
+    pen.rect({ key, fill, line: key === "rug" ? undefined : line }, fx + inset, fy + inset, bw - 2 * inset, bd - 2 * inset, 0.01);
+  }
+  const m = (Math.min(bw, bd) - 4.24 * border) * 0.5;
+  if (m > 0.15) {
+    const stretch = Math.min(1.6, Math.max(bw / bd, bd / bw));
+    const [sx, sy] = long ? [stretch, 1] : [1, stretch];
+    pen.group("medallion", `translate(${w / 2} ${d / 2}) scale(${sx} ${sy}) rotate(45)`, (inner) => {
+      inner.rect({ key: "outer", fill: deep, line }, -m / 2, -m / 2, m, m, 0);
+      inner.rect({ key: "inner", fill: field, line }, -m / 4, -m / 4, m / 2, m / 2, 0);
+    });
+  }
+  const threads = Math.max(4, Math.round((long ? d : w) / 0.05));
+  for (let i = 0; i <= threads; i++) {
+    const at = ((long ? d : w) * i) / threads;
+    if (long) {
+      pen.line(`fringe-l-${i}`, CREAM, 0, at, fringe, at);
+      pen.line(`fringe-r-${i}`, CREAM, w - fringe, at, w, at);
+    } else {
+      pen.line(`fringe-l-${i}`, CREAM, at, 0, at, fringe);
+      pen.line(`fringe-r-${i}`, CREAM, at, d - fringe, at, d);
+    }
   }
 }
 
@@ -289,7 +343,9 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     case "upholstered":
       return model.corner && cornerFits(w, d)
         ? cornerSofa(pen, w, d, model.corner, c)
-        : upholstered(pen, w, d, model.seats, model.arms, c);
+        : model.arms && model.seats === 1
+          ? armchair(pen, w, d, c)
+          : upholstered(pen, w, d, model.seats, model.arms, c);
     case "diningChair":
       return diningChair(pen, w, d, c);
     case "officeChair":
@@ -309,7 +365,7 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     case "bookshelf":
       return bookshelf(pen, w, d, c);
     case "wardrobe":
-      return cabinetTop(pen, w, d, c.wood, Math.round(clamp(w / 0.5, 2, 4)));
+      return cabinetTop(pen, w, d, c.wood, wardrobeDoors(w));
     case "nightstand":
       return cabinetTop(pen, w, d, c.wood, 1);
     case "tvUnit":
@@ -341,9 +397,9 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
       pen.rect({ key: "handle", fill: shade(STEEL, 0.6), line: null }, w - 0.11, 0.005, 0.03, 0.04, 0.008);
       return;
     case "box":
-      pen.rect({ key: "box", fill: BOX }, 0, 0, w, d, 0.02);
-      pen.line("cross-a", shade(BOX, 0.7), 0.04, 0.04, w - 0.04, d - 0.04);
-      pen.line("cross-b", shade(BOX, 0.7), w - 0.04, 0.04, 0.04, d - 0.04);
+      pen.rect({ key: "box", fill: c.wood }, 0, 0, w, d, 0.02);
+      pen.line("cross-a", shade(c.wood, 0.6), 0.04, 0.04, w - 0.04, d - 0.04);
+      pen.line("cross-b", shade(c.wood, 0.6), w - 0.04, 0.04, 0.04, d - 0.04);
       return;
     default: {
       // `draw` returns nothing, so a model left out here drew blank with no compile error.
@@ -362,7 +418,7 @@ function worktop(pen: Pen, w: number, d: number, island: boolean) {
   if (w >= 1.2) {
     const sinkW = Math.min(0.55, w * 0.25);
     const sinkD = Math.min(0.42, bodyD - 0.14);
-    pen.rect({ key: "sink", fill: STEEL }, w * 0.3 - sinkW / 2, midY - sinkD / 2, sinkW, sinkD, 0.03);
+    pen.rect({ key: "sink", fill: BASIN }, w * 0.3 - sinkW / 2, midY - sinkD / 2, sinkW, sinkD, 0.03);
   }
   if (w >= 1.8) {
     const hobW = Math.min(0.6, w * 0.25);

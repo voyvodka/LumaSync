@@ -10,6 +10,7 @@ const COLOURS: FurnitureColours = { fabric: 0x55657d, wood: 0xb88d63, woodToned:
 const MODELS: FurnitureModel[] = [
   { kind: "upholstered", seats: 3, arms: true, corner: null },
   { kind: "upholstered", seats: 1, arms: false, corner: null },
+  { kind: "upholstered", seats: 1, arms: true, corner: null },
   { kind: "upholstered", seats: 3, arms: true, corner: "left" },
   { kind: "upholstered", seats: 3, arms: true, corner: "right" },
   { kind: "diningChair" },
@@ -32,6 +33,12 @@ const MODELS: FurnitureModel[] = [
   { kind: "plant", style: "palm" },
   { kind: "rug", round: true },
   { kind: "rug", round: false },
+  { kind: "stool" },
+  { kind: "beanbag" },
+  { kind: "dresser" },
+  { kind: "counter" },
+  { kind: "island" },
+  { kind: "fridge" },
   { kind: "box" },
 ];
 
