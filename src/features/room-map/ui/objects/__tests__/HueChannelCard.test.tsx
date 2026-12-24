@@ -44,7 +44,7 @@ function show(over: Partial<HueChannelPlacement> = {}, { config, ...source }: Pa
 }
 const slider = () => screen.getByRole("slider") as HTMLInputElement;
 const pick = (label: string, option: string) => {
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label.replace(/\./g, "\\.")}: `) }));
+  fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(`${label}: `) }));
   fireEvent.click(screen.getByRole("option", { name: option }));
   act(() => {
     vi.advanceTimersByTime(200);
