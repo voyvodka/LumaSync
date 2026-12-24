@@ -272,6 +272,12 @@ describe("the release workflow", () => {
     }
   });
 
+  it("gives the Linux build its PipeWire headers before anything is compiled", () => {
+    const headers = jobs.build.indexOf("scripts/release/pipewire-headers.sh");
+    expect(headers).toBeGreaterThan(-1);
+    expect(headers).toBeLessThan(jobs.build.indexOf("bun run check:all"));
+  });
+
   it("pins every action to a commit", () => {
     const used = [...workflow.matchAll(/uses: (\S+)/g)].map(([, action]) => action).filter((a) => !a.startsWith("./"));
     expect(used.length).toBeGreaterThan(0);

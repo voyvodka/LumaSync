@@ -206,6 +206,11 @@ AppImage and fails above 2.35, so no change of image can raise the floor unseen.
   on purpose on 23 and 30 March, 6 and 13 April.
 - **The image is bare**, so the job installs what GitHub's images bring along: git, a compiler, libclang for
   `bindgen`, and rustup, checked against its published hash. Steps run as root and in `sh`.
+- **PipeWire's headers come from Ubuntu 24.04, its library from 22.04.** `xcap` always builds the `libspa` crate,
+  0.10.1 in our lock file, which reads structs out of the installed headers and needs PipeWire 0.3.65. 22.04 has
+  0.3.48, and there the crate stops with seven compile errors. `scripts/release/pipewire-headers.sh` unpacks the
+  1.0.5 header packages beside the system, checked against their hashes, and points `pkg-config` at them. A
+  function 22.04's library lacks fails at link time. Debian 12 has 0.3.65, so the script goes with a move there.
 - **It is pinned by digest, and Dependabot does not see it.** `apt-get` brings current packages in every run, so
   the digest only fixes the starting point; renew it when it is touched.
 - **Ubuntu 22.04 leaves [standard support](https://ubuntu.com/about/release-cycle) in May 2027.** After that it

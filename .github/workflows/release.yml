@@ -254,6 +254,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # 22.04's own headers are too old for the `libspa` crate; see
+      # docs/architecture/build-and-release.md.
+      - name: Install newer PipeWire headers
+        if: runner.os == 'Linux'
+        run: bash scripts/release/pipewire-headers.sh "$RUNNER_TEMP/pipewire-headers"
+
       - name: Set up Bun and Node
         uses: ./.github/actions/setup-js
 
