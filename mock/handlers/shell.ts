@@ -17,8 +17,8 @@ import {
   type ShellState,
   type ShellStateChanged,
 } from "../../src/shared/contracts/shell";
-import { displaySnapshot } from "../displays";
-import { announceDisplays } from "../displayEvents";
+import { displaySnapshot, recordOf } from "../displays";
+import { announceDisplays, followDisplays } from "../displayEvents";
 import { emitMockEvent } from "../events";
 import { getWorld, mutate } from "../state";
 import { status } from "./status";
@@ -96,7 +96,7 @@ function announceShellStateChange(changed: ShellStateChanged): void {
 }
 
 export const shellHandlers = {
-  [DISPLAY_COMMANDS.GET_DISPLAYS]: () => displaySnapshot(),
+  [DISPLAY_COMMANDS.GET_DISPLAYS]: () => followDisplays(),
   [DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY]: ({ displayId }) => {
     if (displayId !== null && !getWorld().displays.some((d) => d.id === displayId)) {
       return {
@@ -107,7 +107,7 @@ export const shellHandlers = {
     refuseWriteIfScenarioSaysSo();
     if ((getWorld().shellState.selectedDisplayId ?? null) !== displayId) {
       if (displayId === null) removeShellStateKeys(["selectedDisplayId", "captureDisplay"]);
-      else patchShellStateAsRust({ selectedDisplayId: displayId });
+      else patchShellStateAsRust({ selectedDisplayId: displayId, captureDisplay: recordOf(displayId) });
       announceDisplays();
     }
     return {

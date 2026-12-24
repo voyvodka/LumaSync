@@ -163,12 +163,20 @@ export const windowlessHandlers = {
     return sessionResult(PREVIEW_STATUS.SCENE_UPDATED, "Scene black bars changed.");
   },
 
-  [DISPLAY_OVERLAY_COMMANDS.OPEN_DISPLAY_OVERLAY]: () => ({
-    ok: true,
-    code: DISPLAY_OVERLAY_STATUS.OPENED,
-    message: "Overlay opened (no second window in a browser tab)",
-    reason: null,
-  }),
+  [DISPLAY_OVERLAY_COMMANDS.OPEN_DISPLAY_OVERLAY]: ({ displayId }) =>
+    getWorld().displays.some((d) => d.id === displayId)
+      ? {
+          ok: true,
+          code: DISPLAY_OVERLAY_STATUS.OPENED,
+          message: "Overlay opened (no second window in a browser tab)",
+          reason: null,
+        }
+      : {
+          ok: false,
+          code: DISPLAY_OVERLAY_STATUS.DISPLAY_NOT_FOUND,
+          message: "The display is not connected.",
+          reason: `asked for ${displayId}`,
+        },
   [DISPLAY_OVERLAY_COMMANDS.CLOSE_DISPLAY_OVERLAY]: () => ({
     ok: true,
     code: DISPLAY_OVERLAY_STATUS.CLOSED,

@@ -77,6 +77,8 @@ export interface MockDisplay {
   name: string;
   width: number;
   height: number;
+  /** A laptop's own panel. */
+  builtIn?: boolean;
 }
 
 export interface MockWorld {

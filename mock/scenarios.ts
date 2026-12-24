@@ -12,7 +12,7 @@
 
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
-import type { MockWorld } from "./state";
+import type { MockDisplay, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
@@ -42,8 +42,8 @@ export interface Scenario {
   build: () => MockWorld;
 }
 
-export const DISPLAYS = [
-  { id: "display-1", name: "Built-in Retina Display", width: 3600, height: 2338 },
+export const DISPLAYS: MockDisplay[] = [
+  { id: "display-1", name: "Built-in Retina Display", width: 3600, height: 2338, builtIn: true },
   { id: "display-2", name: "DELL U2723QE", width: 2560, height: 1440 },
 ];
 
