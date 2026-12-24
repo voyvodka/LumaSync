@@ -405,9 +405,9 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       arm: "Masa kolu",
     },
     screenStyleUnseen: {
-      plate: "Metal tabla, TV bir şeyin üstünde dururken görünür. Görmek için TV'yi alçalt.",
-      disc: "Yuvarlak ayak, monitör bir masanın üstünde dururken görünür.",
-      arm: "Kol için monitörün altında bir masa olmalı. Masa yoksa monitör kolonunda durur ya da duvara asılır.",
+      desk: "Bu stil, monitörün altında bir masa varken görünür.",
+      raise: "Ekran, altındaki yüzeyden aşağıda kalıyor. Bu stili görmek için yükselt.",
+      lower: "Ekran, altındaki yüzeyden çok yukarıda. Bu stili görmek için alçalt.",
     },
     furnitureNameLabel: "Ad",
     furnitureTypeLabel: "Tür",

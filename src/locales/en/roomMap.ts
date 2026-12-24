@@ -402,9 +402,9 @@ export default {
       arm: "Desk arm",
     },
     screenStyleUnseen: {
-      plate: "The metal plate shows when the TV stands on something. Lower the TV to see it.",
-      disc: "The round foot shows when the monitor stands on a desk.",
-      arm: "The arm needs a desk under the monitor. Without one the monitor stands on its column or hangs on the wall.",
+      desk: "This style shows when there is a desk under the monitor.",
+      raise: "The screen is lower than the top under it. Raise it to see this style.",
+      lower: "The screen is too high above the top under it. Lower it to see this style.",
     },
     furnitureNameLabel: "Name",
     furnitureTypeLabel: "Type",

@@ -23,7 +23,7 @@ describe("screenHold", () => {
       if (!own || !config.tvAnchor) continue;
       for (const style of SCREEN_STYLES_OF[own.kind].slice(1) as ScreenStyle[]) {
         const picked = screenHold({ ...config, tvAnchor: { ...config.tvAnchor, screenStyle: style } })!;
-        expect(picked.by === style || picked.style === "frame" || screenStyleUnseen(picked), `${template.id} ${style}`).toBe(true);
+        expect(picked.by === style || picked.style === "frame" || screenStyleUnseen(picked) !== null, `${template.id} ${style}`).toBe(true);
         expect([picked.mount, picked.x, picked.y, picked.width, picked.height, picked.support]).toEqual([own.mount, own.x, own.y, own.width, own.height, own.support]);
       }
     }
@@ -36,7 +36,7 @@ describe("screenHold", () => {
     expect(screenHold(room({ ...at, screenStyle: "plate" }))!.by).toBe("plate");
     const high = screenHold(room({ mountHeightMeters: 1.6, screenStyle: "plate" }))!;
     expect(high.by).toBe("wall");
-    expect(screenStyleUnseen(high)).toBe(true);
+    expect(screenStyleUnseen(high)).toBe("lower");
   });
 
   it("hangs a framed TV by a wall, and stands it out in the room as any TV", () => {
@@ -49,7 +49,7 @@ describe("screenHold", () => {
     expect(screenHold(room(monitor({ screenStyle: "arm", mountHeightMeters: 1.5 }), [desk()]))!.by).toBe("arm");
     const bare = screenHold(room(monitor({ screenStyle: "arm", mountHeightMeters: 1.5 })))!;
     expect(bare.by).toBe("wall");
-    expect(screenStyleUnseen(bare)).toBe(true);
+    expect(screenStyleUnseen(bare)).toBe("desk");
   });
 
   it("reads one stored style by the kind the screen is now", () => {

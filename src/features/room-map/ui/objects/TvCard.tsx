@@ -53,12 +53,11 @@ const SCREEN_STYLE_LABEL = {
   arm: "roomMap:inspector.screenStyle.arm",
 } as const satisfies Record<ScreenStyle, TranslationKey>;
 
-/** What a picked style waits for, where the room draws the screen without it. */
-const STYLE_UNSEEN: Partial<Record<ScreenStyle, TranslationKey>> = {
-  plate: "roomMap:inspector.screenStyleUnseen.plate",
-  disc: "roomMap:inspector.screenStyleUnseen.disc",
-  arm: "roomMap:inspector.screenStyleUnseen.arm",
-};
+const STYLE_UNSEEN = {
+  desk: "roomMap:inspector.screenStyleUnseen.desk",
+  raise: "roomMap:inspector.screenStyleUnseen.raise",
+  lower: "roomMap:inspector.screenStyleUnseen.lower",
+} as const satisfies Record<string, TranslationKey>;
 
 /** The screen: how high it hangs, how big it is, and which strip lights the wall behind it. */
 export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source: CardSource; children: CardRender }) {
@@ -87,7 +86,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const styles = SCREEN_STYLES_OF[kind ?? autoKind];
   const style = resolveScreenStyle(tv.screenStyle, kind ?? autoKind);
   const hold = screenHold(config);
-  const unseen = hold && screenStyleUnseen(hold) ? STYLE_UNSEEN[style] : undefined;
+  const unseen = hold && screenStyleUnseen(hold);
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
@@ -116,7 +115,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       : outside
         ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
         : { text: `${roundTo(tv.width, 2).toFixed(2)} × ${roundTo(tv.width * ratio, 2).toFixed(2)} m` },
-    note: unseen && t(unseen),
+    note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     main: lock.main,
     quick: [
       {

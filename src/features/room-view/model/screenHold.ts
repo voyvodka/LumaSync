@@ -128,7 +128,10 @@ export function armPost({ desk, x, y, width }: Pick<ScreenHold, "desk" | "x" | "
   return null;
 }
 
-/** Whether a style other than the kind's own was picked and nothing of it is drawn. */
-export function screenStyleUnseen({ kind, style, by }: ScreenHold): boolean {
-  return style !== SCREEN_STYLES_OF[kind][0] && style !== SCREEN_STYLES.FRAME && by !== style;
+/** What a picked style of which nothing is drawn waits for: a desk under the monitor, or the screen moved up
+ *  from under the top it is over or down to it. Null where it shows, or is the kind's own. */
+export function screenStyleUnseen({ kind, style, by, desk, gap }: ScreenHold): "desk" | "raise" | "lower" | null {
+  if (style === SCREEN_STYLES_OF[kind][0] || style === SCREEN_STYLES.FRAME || by === style) return null;
+  if (kind === SCREEN_KINDS.MONITOR && !desk) return "desk";
+  return gap < 0 ? "raise" : "lower";
 }
