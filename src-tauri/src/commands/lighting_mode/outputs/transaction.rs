@@ -735,7 +735,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.carried = true;
         self.commit().await;
         if intent.persist_mode {
-            persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
+            // An Off that came during a slow Hue stop is dark, and saved, by now.
+            if !self.state.outputs.off_waits_behind(self.ticket) {
+                persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
+            }
             self.settle(|intent| intent.persist_mode = false);
         }
         Ok(Ending::Applied)

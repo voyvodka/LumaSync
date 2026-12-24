@@ -291,6 +291,66 @@ fn an_off_darkens_the_strip_while_a_hue_stop_waits_on_the_bridge() {
     assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
 }
 
+/// Every window reads Off once the strip is dark, seconds before the Off gets its turn, and a user who
+/// then quits has turned the lights off. The next launch used to light them again.
+#[test]
+fn an_off_that_is_shown_is_saved_even_when_the_quit_comes_before_its_turn() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart(&rig);
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    rig.state().mark_closing();
+    gate.add_permits(1);
+
+    answer(restart);
+    assert_eq!(code(stop), "OUTPUTS_SHUTTING_DOWN");
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// The turn that waited saves the mode it ran once the bridge answers, and must not write it over the
+/// Off behind it.
+#[test]
+fn the_choice_an_off_waits_behind_does_not_save_over_it() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_stops();
+    let removing = send(&rig, user(Some(solid(90)), Some(&[Usb])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    rig.state().mark_closing();
+    gate.add_permits(8);
+
+    answer(removing);
+    assert_eq!(code(stop), "OUTPUTS_SHUTTING_DOWN");
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// Nothing is lit yet to go dark, and the app has said Off all along.
+#[test]
+fn an_off_over_a_launch_still_waiting_on_the_bridge_is_saved_before_a_quit() {
+    let rig = launch_rig(json!(["hue"]));
+    let gate = rig.hue.hold_starts();
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    let launch = send(&rig, launch);
+    wait_until("the launch reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    wait_until("the Off was saved", || {
+        rig.saved("lightingMode").unwrap()["kind"] == json!("off")
+    });
+    gate.add_permits(8);
+    answer(launch);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+}
+
 /// A test pattern borrowing Hue waits on the bridge in the same turn.
 #[test]
 fn an_off_darkens_the_strip_while_a_test_waits_for_hue() {

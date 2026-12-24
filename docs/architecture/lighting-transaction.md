@@ -86,6 +86,10 @@ then, and the Off's own turn, finding that done, ends Hue and saves. The strip i
 turn on purpose: stopping it from outside would put two transactions on the outputs at once, and the
 waiting one could publish or start over what the Off had just ended.
 
+- An Off darkened this way is saved there too. Every window and the tray read Off from then on, seconds
+  before its own turn, and a user who quits on that has turned the lights off: the turn is refused by
+  then, and the next launch lit the room again. For the same reason the choice an Off waits behind does
+  not save its mode after a slow Hue stop.
 - The bridge work gives up as well: `HueDriver::start` and `restart` are handed a question
   (`hue_unwanted`) they ask between their steps, true once a newer request runs without Hue. One that
   still wants Hue lets the start finish and adopts its stream. What a cut-short start leaves on the

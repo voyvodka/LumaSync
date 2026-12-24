@@ -30,6 +30,7 @@ pub(super) async fn wait_on_bridge<R: Runtime, T>(
 }
 
 async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
+    save_shown_off(app);
     let running = match blocking(app, read_running).await {
         Ok(running) if running.kind != LightingModeKind::Off => running,
         _ => return,
@@ -39,6 +40,16 @@ async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
         Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,
         Ok(None) => {}
         Err(error) => warn!("[outputs] the strip was not darkened early: {error}"),
+    }
+}
+
+/// Every window reads Off from here on, and the Off's own turn, which saves it, can be many seconds
+/// away: a quit in between must find it saved. The turn still owes the save, and makes it again.
+fn save_shown_off<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<LightingRuntimeState>();
+    let intent = state.outputs.intent();
+    if intent.owes_off() && intent.persist_mode {
+        persist_mode(app, &intent.kind, &state.tuning.stored());
     }
 }
 
