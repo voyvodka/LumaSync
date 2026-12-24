@@ -142,10 +142,12 @@ now starts on what its controller says it runs, and on Adalight when it says not
 the strip lights or the user picks another (`state/assumedFirmware.ts`, for the session). Silence is
 only taken as an answer after 2 s of PINGs (`NEW_STRIP_HANDSHAKE_WINDOW`), so a board that resets on
 the open and boots slowly is still heard; one slower than that shows as a firmware mismatch at its next
-connect. Only a strip whose first serial controller this is, with no profile chosen, is set
-(`awaitsSerialFirmware`): one that has a port keeps what it runs on, also when it moves to another
-port. Because Adalight never answers, the page's health check counts its silence, or a greeting it
-repeats, as "The port works" rather than a fault.
+connect. A port that fails while it is asked has said nothing either way, so that connect fails and no
+strip is made of it; the next Add asks again (`Asking::NewStrip`). Only a strip whose first serial
+controller this is, with no profile chosen, is set (`awaitsSerialFirmware`): one that has a port keeps
+what it runs on, also when it moves to another port, or to a WLED device and back (`withWledTransport`
+writes down the LumaSync v1 it ran on). Because Adalight never answers, the page's health check counts
+its silence, or a greeting it repeats, as "The port works" rather than a fault.
 
 **One registry holds what is connected: `LocalOutputRegistry` (`local_outputs.rs`).** It keeps a
 status per serial port that passed admission (connected, failed, lost, let go of) and the bound WLED
