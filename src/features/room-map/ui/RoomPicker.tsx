@@ -16,10 +16,10 @@ const ARMED_MS = 3000;
 
 export interface RoomPickerEntry {
   id: string;
-  /** As shown: the stored name, or the localized default. */
+  /** As shown: the typed name, or the one the room has without. */
   name: string;
-  /** The user typed it; an unnamed room's field opens empty. */
-  named: boolean;
+  /** What the user typed; an unnamed room's field opens empty. */
+  typed?: string;
 }
 
 export interface RoomPickerProps {
@@ -27,7 +27,7 @@ export interface RoomPickerProps {
   activeId: string;
   /** A switch or a write in flight: the list still opens, a press waits. */
   busy: boolean;
-  /** The last room write failed, or the open room is not saved yet. */
+  /** The last change of rooms did not reach the file. */
   failed: boolean;
   /** What just happened, read out once. */
   announce: string;
@@ -37,12 +37,18 @@ export interface RoomPickerProps {
   onCopy: () => void;
   /** Opens the templates over the trigger, to lay a new room out from one. */
   onFromTemplate: () => void;
+  /** The list came up or went away: what holds the button keeps it until then. */
+  onOpenChange?: (open: boolean) => void;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
-export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, onRename, onDelete, onCopy, onFromTemplate, triggerRef }: RoomPickerProps) {
+export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, onRename, onDelete, onCopy, onFromTemplate, onOpenChange, triggerRef }: RoomPickerProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const ownRef = useRef<HTMLButtonElement | null>(null);
   const anchorRef = triggerRef ?? ownRef;
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -51,8 +57,14 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
   const full = rooms.length >= ROOM_LAYOUTS_MAX;
 
   useEffect(() => {
-    if (open) listRef.current?.querySelector<HTMLElement>("[aria-current='true']")?.focus({ preventScroll: true });
+    if (open) focusCurrent(listRef.current);
   }, [open]);
+  // A deleted room's row takes the button pressed with it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list getting shorter is the trigger.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (open && (!at || at === document.body || at.closest("[inert]"))) focusCurrent(listRef.current);
+  }, [rooms.length]);
 
   const close = () => {
     setOpen(false);
@@ -71,7 +83,7 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
         aria-controls={open ? popoverId : undefined}
         aria-busy={busy || undefined}
         title={active?.name}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         data-testid="room-picker"
       >
         <span className={styles.value}>{active?.name}</span>
@@ -131,13 +143,17 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
           </Reveal>
           <Reveal open={failed}>
             <RowNote tone="error" testId="room-picker-failed">
-              {t("roomMap:rooms.saveFailed")}
+              {t("roomMap:rooms.changeFailed")}
             </RowNote>
           </Reveal>
         </div>
       </Popover>
     </>
   );
+}
+
+function focusCurrent(list: HTMLElement | null) {
+  list?.querySelector<HTMLElement>("[aria-current='true']")?.focus({ preventScroll: true });
 }
 
 /** Its own component so the rows it opens with are in place: one only grows in while the list is up. */
@@ -197,7 +213,6 @@ function RoomRow({
   const pencilRef = useRef<HTMLButtonElement | null>(null);
   const cancelled = useRef(false);
   const hintId = useId();
-  const kept = active || last;
 
   useEffect(() => {
     if (!armed) return;
@@ -212,7 +227,7 @@ function RoomRow({
     const byKey = document.activeElement === inputRef.current;
     setEditing(false);
     if (byKey) requestAnimationFrame(() => pencilRef.current?.focus());
-    if (keep && draft.trim() !== (room.named ? room.name : "")) onRename(draft);
+    if (keep && draft.trim() !== (room.typed ?? "")) onRename(draft);
   };
 
   return (
@@ -273,7 +288,7 @@ function RoomRow({
             icon={<IconPencil />}
             onClick={() => {
               cancelled.current = false;
-              setDraft(room.named ? room.name : "");
+              setDraft(room.typed ?? "");
               setEditing(true);
             }}
             data-testid={`room-rename-${room.id}`}
@@ -282,13 +297,13 @@ function RoomRow({
         <IconButton
           className={styles.action}
           label={
-            kept
-              ? t(last ? "roomMap:rooms.removeLast" : "roomMap:rooms.removeActive")
+            last
+              ? t("roomMap:rooms.removeLast")
               : armed
                 ? t("roomMap:rooms.removeConfirm", { name: room.name })
                 : t("roomMap:rooms.remove", { name: room.name })
           }
-          aria-disabled={kept || busy || undefined}
+          aria-disabled={last || busy || undefined}
           icon={
             <SpinSwap
               value={armed ? "armed" : "rest"}
@@ -298,7 +313,7 @@ function RoomRow({
           }
           data-danger={armed || undefined}
           onClick={() => {
-            if (kept || busy) return;
+            if (last || busy) return;
             if (armed) onDelete();
             else setArmed(true);
           }}

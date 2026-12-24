@@ -53,25 +53,28 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     showHueZones: true,
     onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
     surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
+    onCopy: vi.fn<() => void>(),
+    copyFull: false,
     ...overrides,
   };
 }
 
-function Harness({ values, onReset, onTemplates }: { values: RoomSettings; onReset: () => void; onTemplates?: () => void }) {
+function Harness({ values, onClose = () => {}, onTemplates }: { values: RoomSettings; onClose?: () => void; onTemplates?: () => void }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <button ref={anchorRef} type="button">
         anchor
       </button>
-      <RoomPanel open onClose={vi.fn<() => void>()} anchorRef={anchorRef} id="room" settings={values} onReset={onReset} onTemplates={onTemplates} />
+      <RoomPanel open onClose={onClose} anchorRef={anchorRef} id="room" settings={values} onTemplates={onTemplates} />
     </>
   );
 }
 
-function renderPanel(values = settings(), onReset = vi.fn<() => void>()) {
-  render(<Harness values={values} onReset={onReset} />);
-  return { values, onReset };
+function renderPanel(values = settings()) {
+  const onClose = vi.fn<() => void>();
+  render(<Harness values={values} onClose={onClose} />);
+  return { values, onClose };
 }
 
 function commit(input: HTMLElement, value: string) {
@@ -124,15 +127,21 @@ describe("RoomPanel — what the plan draws", () => {
     expect(screen.queryByRole("button", { name: "roomMap:settings.templates" })).toBeNull();
     cleanup();
     const onTemplates = vi.fn<() => void>();
-    render(<Harness values={settings()} onReset={vi.fn<() => void>()} onTemplates={onTemplates} />);
+    render(<Harness values={settings()} onTemplates={onTemplates} />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.templates" }));
     expect(onTemplates).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before a reset rather than resetting from the panel", () => {
-    const { onReset } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.resetMap" }));
-    expect(onReset).toHaveBeenCalledTimes(1);
+  it("copies the room and closes, and offers no copy when there is no space for one", () => {
+    const { values, onClose } = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:rooms.copy" }));
+    expect(values.onCopy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderPanel(settings({ copyFull: true }));
+    const copy = screen.getByRole("button", { name: "roomMap:rooms.copy" });
+    expect(copy).toBeDisabled();
+    expect(copy).toHaveAccessibleDescription("roomMap:rooms.full");
   });
 });
 

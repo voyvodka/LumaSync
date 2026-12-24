@@ -11,7 +11,6 @@ import { imageLabel } from "../model/imageLabel";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
 import { cubeZones } from "../model/zoneCube";
-import { applyRoomTemplate } from "../model/roomTemplate";
 import {
   GESTURE_COALESCE_MS,
   initialRoomMapState,
@@ -63,7 +62,6 @@ export interface UseRoomMapStateReturn {
   /** Like `apply` but outside undo history — for writes the user did not make. */
   adopt: (patch: RoomMapPatch) => void;
   replace: (full: RoomMapConfig) => void;
-  reset: () => void;
   undo: () => void;
   redo: () => void;
   select: (objectId: string | null) => void;
@@ -396,18 +394,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     (full: RoomMapConfig) => dispatch({ type: "apply", patch: full, replace: true }),
     [],
   );
-  // An empty template, not the empty map: the Hue channels and zones belong to
-  // the bridge sync and the port-linked strips to Devices, and a reset that
-  // wiped them left the map disagreeing with both.
-  const reset = useCallback(
-    () =>
-      dispatch({
-        type: "apply",
-        patch: (config) => applyRoomTemplate(config, DEFAULT_ROOM_MAP),
-        replace: true,
-      }),
-    [],
-  );
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
   const select = useCallback(
@@ -436,7 +422,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     apply,
     adopt,
     replace,
-    reset,
     undo,
     redo,
     select,

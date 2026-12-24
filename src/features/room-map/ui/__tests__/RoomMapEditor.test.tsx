@@ -126,7 +126,6 @@ vi.mock("../../state/useRoomMapState", async () => {
         apply: persistState.apply,
         adopt: vi.fn(),
         replace: persistState.replace,
-        reset: vi.fn(),
         undo: persistState.undo,
         redo: vi.fn(),
         select,
@@ -1027,6 +1026,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("applies the very room it previewed", async () => {
     persistState.replace.mockClear();
     persistState.configOverride = {
+      laidOut: { template: "tv55" },
       usbStrips: [{ stripId: "strip-1", portName: "/dev/cu.usb", ledCount: 60, startX: 0, startY: 0, endX: 1, endY: 0 }],
     };
     const view = await openEdit();
@@ -1041,7 +1041,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
   it("shows a template the drawer rests on without saving it, and lays it out as one step when applied", async () => {
     persistState.apply.mockClear();
     persistState.replace.mockClear();
-    persistState.configOverride = { furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
+    persistState.configOverride = { laidOut: { template: "tv55" }, furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
     const view = await openEdit();
     const stage = view.getByTestId("room-map-stage");
     await act(async () => stageRadio(view, "roomMap:stage.plan").click());

@@ -6,7 +6,6 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
-import type { RoomNoticeControls } from "../../state/useRoomNotice";
 import type { RoomFailure } from "../RoomMapEditor";
 import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
@@ -37,11 +36,11 @@ const held = vi.hoisted(() => ({ doc: null as RoomMapDocument | null }));
 // The plan stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
-  RoomMapEditor: ({ doc, notice, onApplyTemplate, roomFailure, lampFamilies }: { notice: RoomNoticeControls; lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => {
+  RoomMapEditor: ({ doc, roomFailure, lampFamilies }: { lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; roomFailure?: RoomFailure | null }) => {
     held.doc = doc;
     return (
     <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined}>
-      <button type="button" data-testid="plan-say" onClick={() => notice.show({ text: "said" })} />
+      <button type="button" data-testid="plan-say" onClick={() => doc.notice.show({ text: "said" })} />
       <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
       <button
         type="button"
@@ -51,7 +50,7 @@ vi.mock("../RoomMapEditor", () => ({
       <button
         type="button"
         data-testid="plan-template"
-        onClick={() => onApplyTemplate?.({ ...DEFAULT_ROOM_MAP, furniture: [{ id: "f", type: "bed", x: 0, y: 0, width: 1.6, height: 2 }] })}
+        onClick={() => void doc.rooms.onPick({ ...DEFAULT_ROOM_MAP, furniture: [{ id: "f", type: "bed", x: 0, y: 0, width: 1.6, height: 2 }] })}
       />
     </div>
     );
@@ -241,7 +240,8 @@ describe("RoomMapSurface — faces", () => {
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
   });
 
-  it("lays a template out over a furnished room from the editor as one undo step, staying in it", async () => {
+  it("lays a template out in place of one nothing was done to as one undo step, staying in the editor", async () => {
+    stored({ tvAnchor: TV, laidOut: { template: "tv55" } });
     await renderSurface();
     act(() => radio("roomMap:face.edit").click());
     // The pick saves the map; its write settles inside act.
@@ -252,6 +252,7 @@ describe("RoomMapSurface — faces", () => {
     const plan = screen.getByTestId("plan");
     expect(plan).toHaveAttribute("data-furniture", "1");
     expect(plan).toHaveAttribute("data-can-undo", "true");
+    expect(store.state).not.toHaveProperty("roomLayouts");
   });
 
   it("keeps the templates for a map holding only the Hue channels the bridge seeded", async () => {

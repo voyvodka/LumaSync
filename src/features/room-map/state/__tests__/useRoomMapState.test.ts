@@ -5,6 +5,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
+import { applyRoomTemplate } from "../../model/roomTemplate";
 import { isCubeZone } from "../../model/zoneCube";
 import { GESTURE_COALESCE_MS } from "../roomMapReducer";
 import { useRoomMapState } from "../useRoomMapState";
@@ -161,12 +162,12 @@ describe("useRoomMapState — saving", () => {
     );
   });
 
-  it("reset restores DEFAULT_ROOM_MAP, dropping the TV rather than merging over it", async () => {
+  it("replace puts another map in its place, dropping the TV rather than merging over it", async () => {
     mockLoad.mockResolvedValue({ roomMap: makePersistedConfig() } as ShellState);
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.reset());
+    act(() => result.current.replace(DEFAULT_ROOM_MAP));
 
     expect(result.current.config).toEqual(DEFAULT_ROOM_MAP);
     await waitFor(() =>
@@ -198,7 +199,7 @@ describe("useRoomMapState — saving", () => {
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.reset());
+    act(() => result.current.replace(DEFAULT_ROOM_MAP));
     await waitFor(() => expect(result.current.error).toContain("disk full"));
 
     act(() => result.current.retrySave());
@@ -294,9 +295,7 @@ describe("useRoomMapState — a gesture is one undo step and one save", () => {
   });
 });
 
-describe("useRoomMapState — reset", () => {
-  // Reset used to write DEFAULT_ROOM_MAP over everything, taking the bridge's
-  // channels and zones and the strips Devices had linked to a port with it.
+describe("useRoomMapState — a blank room in this one's place", () => {
   it("clears what the user placed and keeps what the bridge and Devices own", async () => {
     const persisted: RoomMapConfig = {
       ...makePersistedConfig(),
@@ -325,7 +324,7 @@ describe("useRoomMapState — reset", () => {
     const { result } = renderHook(() => useRoomMapState());
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await act(async () => result.current.reset());
+    await act(async () => result.current.replace(applyRoomTemplate(result.current.config, DEFAULT_ROOM_MAP)));
 
     const config = result.current.config;
     expect(config.tvAnchor).toBeUndefined();

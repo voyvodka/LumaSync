@@ -35,7 +35,7 @@ beforeAll(() => Promise.all([import("../RoomPanel"), import("../ObjectsPopover")
 
 const spies = {
   onFocusEditor: vi.fn<() => void>(),
-  onReset: vi.fn<() => void>(),
+  onCopy: vi.fn<() => void>(),
   onAddFurniture: vi.fn<(type: string) => void>(),
   onAddImage: vi.fn<() => void>(),
   onPreview: vi.fn<(template: RoomMapConfig | null) => void>(),
@@ -108,13 +108,14 @@ function Harness({
       showHueZones: true,
       onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
       surfaces: { value: undefined, onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
+      onCopy: spies.onCopy,
+      copyFull: false,
     },
-    onReset: spies.onReset,
     onSelect: setSelectedId,
     onSelectZone: vi.fn<(zoneId: string) => void>(),
     onPopSelection: () => setSelectedId(null),
     onFocusEditor: spies.onFocusEditor,
-    templates: { onPreview: spies.onPreview, onApply: spies.onApply },
+    templates: { onPreview: spies.onPreview, onApply: spies.onApply, full: false },
   };
   return <RoomDock {...props} />;
 }
@@ -202,15 +203,14 @@ describe("RoomDock", () => {
     expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" })).toBeInTheDocument();
   });
 
-  it("asks before resetting the map, the question taking the room panel's place", async () => {
+  it("copies the room from its panel, which closes, and hands the keys to the room that opens", async () => {
     render(<Harness />);
     const room = screen.getByRole("button", { name: "roomMap:dock.room" });
     fireEvent.click(room);
-    fireEvent.click(await screen.findByRole("button", { name: "roomMap:settings.resetMap" }));
+    fireEvent.click(await screen.findByTestId("room-panel-copy"));
+    expect(spies.onCopy).toHaveBeenCalledTimes(1);
     expect(room).toHaveAttribute("aria-expanded", "false");
-    expect(spies.onReset).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("room-reset-confirm-yes"));
-    expect(spies.onReset).toHaveBeenCalledTimes(1);
+    expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
   });
 
   it("adds an image from the room panel, which closes for it", async () => {
@@ -452,7 +452,6 @@ describe("RoomDock", () => {
       fireEvent.click(screen.getByTestId("template-fullroom"));
       expect(spies.onApply).toHaveBeenCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 5.5 }) }));
       expect(spies.onFocusEditor).toHaveBeenCalled();
-      expect(screen.getByText('roomMap:templates.applied {"name":"roomMap:templates.fullroom.name"}')).toBeInTheDocument();
     });
 
     it("shows the room again when Escape or a press outside closes it", async () => {

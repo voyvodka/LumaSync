@@ -2,18 +2,21 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FIRST_ROOM_ID, ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
+import type { LedStrip } from "@/shared/contracts/strips";
 
+import { applyRoomTemplate } from "../../model/roomTemplate";
 import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { useRoomMapState } from "../useRoomMapState";
+import { type RoomNoticeControls, useRoomNotice } from "../useRoomNotice";
 import { useRooms } from "../useRooms";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${Object.values(values).join(",")}` : key) }),
 }));
 
-type Rooms = Pick<ShellState, "roomMap" | "roomLayouts">;
+type Rooms = Pick<ShellState, "roomMap" | "roomLayouts" | "ledStrips">;
 
 // The file. A write is derived from it and swapped in whole, as the real store does it; `gate`
 // holds one back and `fail` refuses the next.
@@ -70,7 +73,8 @@ async function open(state: Rooms) {
   file.state = state as Record<string, unknown>;
   const hook = renderHook(() => {
     const map = useRoomMapState();
-    return { map, rooms: useRooms(map) };
+    const notice = useRoomNotice(map);
+    return { map, notice, rooms: useRooms(map, notice) };
   });
   await waitFor(() => expect(hook.result.current.map.loading).toBe(false));
   return hook;
@@ -95,7 +99,7 @@ describe("useRooms — a file from before rooms", () => {
   it("is its one unnamed room, and an edit writes the map alone", async () => {
     const { result } = await open({ roomMap: room() });
     expect(result.current.rooms).toMatchObject({ kept: false, activeId: FIRST_ROOM_ID, busy: false, failed: false });
-    expect(result.current.rooms.rooms).toEqual([{ id: FIRST_ROOM_ID, name: "roomMap:rooms.defaultName 1", named: false }]);
+    expect(result.current.rooms.rooms).toEqual([{ id: FIRST_ROOM_ID, name: "roomMap:rooms.defaultName 1" }]);
 
     act(() => result.current.map.apply(wide(7)));
     await settle();
@@ -149,7 +153,8 @@ describe("useRooms — a switch", () => {
       file.state = { roomMap: room(), roomLayouts: TWO };
       const { result } = renderHook(() => {
         const map = useRoomMapState();
-        return { map, rooms: useRooms(map) };
+        const notice = useRoomNotice(map);
+        return { map, notice, rooms: useRooms(map, notice) };
       });
       await settle();
       act(() => result.current.map.apply(wide(7), { gesture: "resize" }));
@@ -286,7 +291,7 @@ describe("useRooms — a write that fails", () => {
     await settle();
     expect(result.current.map).toMatchObject({ roomId: "a", roomSeq: 0, canUndo: true });
     expect(result.current.map.config.dimensions.widthMeters).toBe(7);
-    expect(result.current.rooms).toMatchObject({ busy: false, failed: true, announce: "roomMap:rooms.saveFailed" });
+    expect(result.current.rooms).toMatchObject({ busy: false, failed: true, announce: "" });
     expect(result.current.map.error).toContain("disk full");
     expect(onDisk().roomLayouts).toEqual(TWO);
 
@@ -315,7 +320,7 @@ describe("useRooms — a write that fails", () => {
     file.fail = 1;
     act(() => result.current.map.apply(wide(7)));
     await settle();
-    expect(result.current.rooms.failed).toBe(true);
+    expect(result.current.map.error).toContain("disk full");
     act(() => result.current.rooms.onSwitch("b"));
     await settle();
     expect(kept("a")?.config?.dimensions.widthMeters).toBe(7);
@@ -349,20 +354,16 @@ describe("useRooms — the list", () => {
     const { result } = await open({ roomMap: room(), roomLayouts: TWO });
     act(() => result.current.rooms.onRename("b", "  Study "));
     await settle();
-    expect(result.current.rooms.rooms[1]).toEqual({ id: "b", name: "Study", named: true });
+    expect(result.current.rooms.rooms[1]).toEqual({ id: "b", name: "Study", typed: "Study" });
     expect(Object.keys(file.writes[0]!)).toEqual(["roomLayouts"]);
 
     act(() => result.current.rooms.onRename("a", " "));
     await settle();
-    expect(result.current.rooms.rooms[0]).toEqual({ id: "a", name: "roomMap:rooms.defaultName 1", named: false });
+    expect(result.current.rooms.rooms[0]).toEqual({ id: "a", name: "roomMap:rooms.defaultName 1" });
   });
 
-  it("deletes another room, never the open or the last one", async () => {
+  it("deletes another room, never the last one", async () => {
     const { result } = await open({ roomMap: room(), roomLayouts: TWO });
-    act(() => result.current.rooms.onDelete("a"));
-    await settle();
-    expect(file.writes).toHaveLength(0);
-
     act(() => result.current.rooms.onDelete("b"));
     await settle();
     expect(result.current.rooms.rooms.map((r) => r.id)).toEqual(["a"]);
@@ -370,6 +371,22 @@ describe("useRooms — the list", () => {
     act(() => result.current.rooms.onDelete("a"));
     await settle();
     expect(onDisk().roomLayouts?.rooms.map((r) => r.id)).toEqual(["a"]);
+    expect(result.current.map.roomId).toBe("a");
+  });
+
+  it("deletes the open room in one write, and opens the one before it, else the one after", async () => {
+    const three: StoredRoomLayouts = { activeId: "b", rooms: [{ id: "a", config: room(wide(9)) }, { id: "b" }, { id: "c", config: room(wide(11)) }] };
+    const { result } = await open({ roomMap: room({ furniture: [sofa("f")] }), roomLayouts: three });
+    act(() => result.current.rooms.onDelete("b"));
+    await settle();
+    expect(file.writes).toHaveLength(1);
+    expect(onDisk().roomLayouts).toEqual({ activeId: "a", rooms: [{ id: "a" }, { id: "c", config: room(wide(11)) }] });
+    expect(onDisk().roomMap?.dimensions.widthMeters).toBe(9);
+    expect(result.current.map).toMatchObject({ roomId: "a", canUndo: false });
+
+    act(() => result.current.rooms.onDelete("a"));
+    await settle();
+    expect(onDisk().roomLayouts).toEqual({ activeId: "c", rooms: [{ id: "c" }] });
   });
 
   it("refuses a delete of the room a switch still being written opens", async () => {
@@ -398,38 +415,345 @@ describe("useRooms — the list", () => {
   });
 });
 
-describe("useRooms — a room from a template", () => {
-  const light = (channelIndex: number, patch: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
-    channelIndex,
-    entertainmentAreaId: "area-1",
-    channelId: channelIndex,
-    x: 0.9,
-    y: 0.9,
-    z: 0.9,
-    zOrigin: "bridge",
-    ...patch,
+const light = (channelIndex: number, patch: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
+  channelIndex,
+  entertainmentAreaId: "area-1",
+  channelId: channelIndex,
+  x: 0.9,
+  y: 0.9,
+  z: 0.9,
+  zOrigin: "bridge",
+  ...patch,
+});
+const zone = (channelIndices: number[]): HueZone => ({ id: "z", name: "Desk", entertainmentAreaId: "area-1", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices, borderColor: "#fff" });
+const strip = (patch: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId: "s", startX: 1, startY: 1, endX: 4, endY: 1, ledCount: 60, ...patch });
+const saved = (...ports: string[]): LedStrip[] => ports.map((portName) => ({ id: portName, enabled: true, transport: { kind: "serial", portName }, hardware: {} }));
+const template = (id: string) => ROOM_TEMPLATES.find((one) => one.id === id)!.config();
+const line = (result: { current: { notice: RoomNoticeControls } }) => result.current.notice.line;
+/** Presses the line's button as `RoomNotice` does. */
+const press = async (result: { current: { notice: RoomNoticeControls } }) => {
+  act(() => {
+    const { action } = line(result)!;
+    result.current.notice.clear();
+    action!.onPress();
   });
-  const tv55 = ROOM_TEMPLATES.find((template) => template.id === "tv55")!;
+  await settle();
+};
+const WORKED: Partial<RoomMapConfig> = { furniture: [sofa("mine")] };
 
-  it("leaves every light where it is, in the new room as in the old", async () => {
-    const hueChannels = [light(0), light(1), light(0, { entertainmentAreaId: "area-2" })];
-    const { result } = await open({ roomMap: room({ hueChannels }) });
-    act(() => result.current.rooms.onAddFromTemplate(tv55));
+describe("useRooms — names", () => {
+  it("are the typed one, the template's or the room's number, and a second of the same is numbered", async () => {
+    const laid = (id: string, edited?: true) => room({ laidOut: { template: id, ...(edited ? { edited } : {}) } });
+    const rooms: StoredRoomLayouts["rooms"] = [
+      { id: "a" },
+      { id: "b", name: "Salon", config: laid("tv55") },
+      { id: "c", config: laid("bedroom", true) },
+      { id: "d", config: laid("empty") },
+      { id: "e", config: laid("one-from-a-newer-build") },
+      { id: "f", name: "Salon", config: room() },
+      { id: "g", config: laid("toString") },
+      { id: "h", config: laid("showroom") },
+    ];
+    const { result } = await open({ roomMap: laid("bedroom"), roomLayouts: { activeId: "a", rooms } });
+    const names = result.current.rooms.rooms.map((r) => [r.name.replace("roomMap:", ""), r.typed]);
+    expect(names).toEqual([
+      ["templates.bedroom.name", undefined],
+      ["Salon", "Salon"],
+      ["templates.bedroom.name 2", undefined],
+      ["rooms.defaultName 4", undefined],
+      ["rooms.defaultName 5", undefined],
+      ["Salon 2", "Salon"],
+      ["rooms.defaultName 7", undefined],
+      ["templates.showroom.name", undefined],
+    ]);
+  });
+});
+
+describe("useRooms — a pick of a template", () => {
+  it.each<[string, Partial<RoomMapConfig>]>([
+    ["the first map, sized, with a strip and the bridge's lights", { ...wide(7), usbStrips: [strip({ portName: "COM3" })], hueChannels: [light(0)] }],
+    ["a blank room with a zone drawn", { laidOut: { template: "empty", edited: true }, zones: [zone([])] }],
+    ["an untouched template", { ...template("bedroom"), hueChannels: [light(0)] }],
+    ["one only sized and painted", { ...template("bedroom"), ...wide(6), surfaces: { floor: "walnut" } }],
+  ])("takes the place of %s, in one undo step", async (_what, over) => {
+    const { result } = await open({ roomMap: room(over), ledStrips: saved("COM3") });
+    // As the editor holds it, the screen's strip behind it.
+    const before = result.current.map.config;
+    act(() => void result.current.rooms.onPick(template("ldesk")));
     await settle();
-    expect(onDisk().roomMap?.furniture.length).toBeGreaterThan(0);
-    expect(onDisk().roomMap?.hueChannels).toEqual(hueChannels);
-    expect(kept(FIRST_ROOM_ID)?.config?.hueChannels).toEqual(hueChannels);
+    expect(onDisk().roomLayouts).toBeUndefined();
+    expect(onDisk().roomMap).toMatchObject({ laidOut: { template: "ldesk" }, hueChannels: before.hueChannels, dimensions: template("ldesk").dimensions });
+    expect(onDisk().roomMap?.zones.map((z) => z.id)).toEqual(before.zones.map((z) => z.id));
+    expect(onDisk().roomMap?.surfaces).toEqual(before.surfaces);
+    expect(onDisk().roomMap?.usbStrips.map((s) => s.portName)).toEqual([before.usbStrips[0]?.portName]);
+    expect(line(result)).toMatchObject({ text: "roomMap:rooms.replaced roomMap:templates.ldesk.name", action: { label: "roomMap:rooms.undo" } });
+    await press(result);
+    expect(onDisk().roomMap).toEqual(JSON.parse(JSON.stringify(before)));
+    expect(line(result)).toBeNull();
   });
 
-  it("brings a light moved since back to where it stood on the way back", async () => {
-    const { result } = await open({ roomMap: room({ hueChannels: [light(0)] }) });
-    act(() => result.current.rooms.onAddFromTemplate(tv55));
+  it("leaves a room worked on where it is, and opens beside it with its lights, zones, finish and strip", async () => {
+    const before = room({ ...WORKED, hueChannels: [light(0, { zoneId: "z", zoneRelativePosition: { x: 0, y: 0, z: 0 } }), light(0, { entertainmentAreaId: "area-2" })], zones: [zone([0])], surfaces: { floor: "walnut" }, usbStrips: [strip({ portName: "COM3" })] });
+    const { result } = await open({ roomMap: before, ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("bedroom")));
     await settle();
-    act(() => result.current.map.apply({ hueChannels: [light(0, { x: -0.4 })] }));
+    expect(file.writes).toHaveLength(1);
+    expect(kept(FIRST_ROOM_ID)?.config).toEqual(before);
+    const now = onDisk().roomMap!;
+    expect(now).toMatchObject({ laidOut: { template: "bedroom" }, hueChannels: before.hueChannels, surfaces: before.surfaces });
+    expect(now.zones[0]).toMatchObject({ id: "z", channelIndices: [0] });
+    expect(now.usbStrips.map((s) => s.portName)).toEqual(["COM3"]);
+    expect(line(result)).toMatchObject({
+      text: "roomMap:rooms.opened roomMap:templates.bedroom.name,roomMap:rooms.defaultName 1",
+      action: { label: "roomMap:rooms.back" },
+    });
+  });
+
+  it("keeps one room through three templates tried with a size typed in each", async () => {
+    const { result } = await open({});
+    for (const id of ["tv55", "ldesk", "bedroom"]) {
+      act(() => void result.current.rooms.onPick(template(id)));
+      act(() => result.current.map.apply(wide(6), { gesture: "room-size", keepsLaidOut: true }));
+      await settle();
+    }
+    expect(result.current.rooms).toMatchObject({ kept: false, rooms: [{ name: "roomMap:templates.bedroom.name" }] });
+    expect(onDisk().roomLayouts).toBeUndefined();
+  });
+
+  it("keeps two when a zone is drawn in the first of them, which the others carry unasked, and one when it was there before", async () => {
+    const draw = (map: ReturnType<typeof useRoomMapState>) => map.apply({ zones: [zone([])] });
+    const { result } = await open({});
+    act(() => void result.current.rooms.onPick(template("tv55")));
+    act(() => draw(result.current.map));
+    for (const id of ["ldesk", "bedroom"]) {
+      act(() => void result.current.rooms.onPick(template(id)));
+      await settle();
+    }
+    expect(result.current.rooms.rooms.map((r) => r.name)).toEqual(["roomMap:templates.tv55.name", "roomMap:templates.bedroom.name"]);
+    expect(onDisk().roomMap?.zones).toHaveLength(1);
+    cleanup();
+
+    const again = await open({});
+    act(() => draw(again.result.current.map));
+    for (const id of ["tv55", "ldesk", "bedroom"]) {
+      act(() => void again.result.current.rooms.onPick(template(id)));
+      await settle();
+    }
+    expect(again.result.current.rooms.kept).toBe(false);
+  });
+
+  it("is refused in a full list, and still replaces a room nothing was done to", async () => {
+    const rooms = Array.from({ length: ROOM_LAYOUTS_MAX }, (_, i) => ({ id: `r${i}`, ...(i === 0 ? {} : { config: room() }) }));
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: { activeId: "r0", rooms } });
+    expect(result.current.rooms).toMatchObject({ full: true, noSpace: true });
+    act(() => void result.current.rooms.onPick(template("ldesk")));
     await settle();
+    expect(file.writes).toHaveLength(0);
+    expect(result.current.map.config.furniture).toEqual([sofa("mine")]);
+    cleanup();
+
+    const spare = await open({ roomMap: room(template("bedroom")), roomLayouts: { activeId: "r0", rooms } });
+    expect(spare.result.current.rooms.noSpace).toBe(false);
+    act(() => void spare.result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
+  });
+
+  it("is always a new room when it was asked for from the list, and never on the first screen", async () => {
+    const { result } = await open({ roomMap: room(template("bedroom")) });
+    act(() => void result.current.rooms.onPick(template("bedroom"), { to: "beside" }));
+    await settle();
+    expect(result.current.rooms.rooms.map((r) => r.name)).toEqual(["roomMap:templates.bedroom.name", "roomMap:templates.bedroom.name 2"]);
+    expect(line(result)?.text).toBe("roomMap:rooms.opened roomMap:templates.bedroom.name 2,roomMap:templates.bedroom.name");
+    cleanup();
+
+    const first = await open({ roomMap: room(), roomLayouts: { activeId: "a", rooms: [{ id: "a", name: "Salon" }] } });
+    act(() => void first.result.current.rooms.onPick(template("bedroom"), { to: "here" }));
+    await settle();
+    expect(first.result.current.rooms.rooms).toEqual([{ id: "a", name: "Salon", typed: "Salon" }]);
+  });
+
+  it("offers no undo for the blank room over the first map, which has none, and keeps it as picked", async () => {
+    const { result } = await open({});
+    act(() => void result.current.rooms.onPick(template("empty")));
+    await settle();
+    expect(line(result)).toEqual({ text: "roomMap:rooms.replaced roomMap:templates.empty.name" });
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "empty" });
+  });
+
+  it("opens the very room that was on show, so nothing is built twice", async () => {
+    const { result } = await open({ roomMap: room(WORKED) });
+    const shown = applyRoomTemplate(result.current.map.config, template("bedroom"));
+    act(() => void result.current.rooms.onPick(template("bedroom"), { shown }));
+    await settle();
+    expect(result.current.map.config.furniture).toBe(shown.furniture);
+  });
+});
+
+describe("useRooms — going back", () => {
+  const before = room({ ...WORKED, usbStrips: [strip({ stripId: "drawn", startY: 3, endY: 3 }), strip({ portName: "COM3" })], hueChannels: [light(0), light(1, { zoneId: "z", zoneRelativePosition: { x: 0, y: 0, z: 0 } })], zones: [zone([1])] });
+
+  it("leaves the file as it was before the pick, in one write", async () => {
+    const { result } = await open({ roomMap: before, ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    file.writes = [];
+    await press(result);
+    expect(file.writes).toHaveLength(1);
+    expect(onDisk().roomMap).toEqual(before);
+    expect(onDisk().roomLayouts).toEqual({ activeId: FIRST_ROOM_ID, rooms: [{ id: FIRST_ROOM_ID }] });
+    expect(result.current.rooms.kept).toBe(false);
+    expect(line(result)).toBeNull();
+  });
+
+  it("holds through the bridge's answer, whose lights come along", async () => {
+    const { result } = await open({ roomMap: before, ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    act(() => result.current.map.adopt({ hueChannels: [...result.current.map.config.hueChannels, light(2)] }));
+    await settle();
+    expect(line(result)?.action?.label).toBe("roomMap:rooms.back");
+    await press(result);
+    expect(onDisk().roomMap).toEqual({ ...before, hueChannels: [...before.hueChannels, light(2)] });
+    expect(result.current.rooms.kept).toBe(false);
+  });
+
+  it("is offered until something else is done, and the new room then stays", async () => {
+    const { result } = await open({ roomMap: before });
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    act(() => result.current.map.apply((cfg) => ({ furniture: cfg.furniture.slice(1) })));
+    await settle();
+    expect(line(result)).toBeNull();
     act(() => result.current.rooms.onSwitch(FIRST_ROOM_ID));
     await settle();
-    expect(onDisk().roomMap?.hueChannels[0]).toEqual(light(0));
-    expect(kept(result.current.map.layouts!.rooms[1]!.id)?.config?.hueChannels[0]?.x).toBe(-0.4);
+    expect(result.current.rooms.rooms).toHaveLength(2);
+  });
+
+  it("takes a copy away with it, which takes the typed name and counts as worked on", async () => {
+    const { result } = await open({ roomMap: room({ ...template("bedroom"), hueChannels: [light(0)] }), roomLayouts: { activeId: "a", rooms: [{ id: "a", name: "Salon" }] } });
+    const laid = result.current.map.config;
+    act(() => result.current.rooms.onCopy());
+    await settle();
+    expect(result.current.rooms.rooms.map((r) => [r.name, r.typed])).toEqual([["Salon", "Salon"], ["Salon 2", "Salon"]]);
+    expect(onDisk().roomMap).toEqual({ ...laid, laidOut: { template: "bedroom", edited: true } });
+    expect(line(result)?.text).toBe("roomMap:rooms.opened Salon 2,Salon");
+    await press(result);
+    expect(onDisk().roomLayouts?.rooms).toEqual([{ id: "a", name: "Salon" }]);
+    expect(onDisk().roomMap).toEqual(laid);
+  });
+
+  it("copies a room from before the mark without one", async () => {
+    const { result } = await open({ roomMap: room(WORKED) });
+    act(() => result.current.rooms.onCopy());
+    await settle();
+    expect(onDisk().roomMap).not.toHaveProperty("laidOut");
+    expect(result.current.rooms.rooms[1]!.name).toBe("roomMap:rooms.defaultName 2");
+  });
+});
+
+describe("useRooms — a change that fails says so, changes nothing and can be tried again", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  const layouts: StoredRoomLayouts = { activeId: "a", rooms: [{ id: "a", name: "Salon" }, { id: "b", config: room({ furniture: [sofa("b-sofa")] }) }] };
+  type Result = Awaited<ReturnType<typeof open>>["result"];
+
+  it.each<[string, (result: Result) => void, string, (rooms: StoredRoomLayouts) => unknown, unknown]>([
+    ["a pick", (r) => void r.current.rooms.onPick(template("ldesk")), "openFailed", (l) => l.rooms.length, 3],
+    ["a copy", (r) => r.current.rooms.onCopy(), "openFailed", (l) => l.rooms.length, 3],
+    ["a switch", (r) => r.current.rooms.onSwitch("b"), "changeFailed", (l) => l.activeId, "b"],
+    ["a delete of the open room", (r) => r.current.rooms.onDelete("a"), "changeFailed", (l) => l.rooms, [{ id: "b" }]],
+    ["a delete of another", (r) => r.current.rooms.onDelete("b"), "changeFailed", (l) => l.rooms.length, 1],
+    ["a rename", (r) => r.current.rooms.onRename("b", "Ofis"), "changeFailed", (l) => l.rooms[1]!.name, "Ofis"],
+  ])("%s", async (_what, run, said, read, after) => {
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: layouts });
+    act(() => result.current.map.apply(wide(7), { gesture: "resize" }));
+    file.fail = 9;
+    act(() => run(result));
+    await settle();
+    expect(onDisk().roomLayouts).toEqual(layouts);
+    expect(result.current.map).toMatchObject({ roomId: "a", roomSeq: 0, canUndo: true });
+    expect(result.current.map.config.dimensions.widthMeters).toBe(7);
+    expect(result.current.rooms.rooms.map((r) => r.id)).toEqual(["a", "b"]);
+    expect(line(result)).toMatchObject({ text: `roomMap:rooms.${said}`, action: { label: "roomMap:persistRetry" } });
+
+    file.fail = 0;
+    await press(result);
+    expect(read(onDisk().roomLayouts!)).toEqual(after);
+    expect(result.current.rooms.failed).toBe(false);
+  });
+
+  it("a way back, whose old room is still there to go to", async () => {
+    const { result } = await open({ roomMap: room(WORKED) });
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    file.fail = 1;
+    await press(result);
+    expect(result.current.map.config.laidOut).toEqual({ template: "ldesk" });
+    expect(kept(FIRST_ROOM_ID)?.config?.furniture).toEqual([sofa("mine")]);
+    expect(line(result)?.text).toBe("roomMap:rooms.changeFailed");
+    await press(result);
+    expect(result.current.rooms.kept).toBe(false);
+    expect(onDisk().roomMap?.furniture).toEqual([sofa("mine")]);
+  });
+});
+
+describe("useRooms — strips and lights across rooms", () => {
+  it("brings a strip deleted in one room back where the other had it, and leaves that room its own", async () => {
+    const theirs = strip({ stripId: "s-a", portName: "COM3", startY: 2, endY: 2 });
+    const { result } = await open({ roomMap: room({ ...WORKED, usbStrips: [theirs] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("bedroom")));
+    await settle();
+    act(() => result.current.map.apply({ usbStrips: [] }));
+    await settle();
+    expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toEqual([theirs]);
+    act(() => result.current.rooms.onSwitch(FIRST_ROOM_ID));
+    await settle();
+    expect(onDisk().roomMap?.usbStrips).toEqual([theirs]);
+  });
+
+  it("gives a strip connected in another room to the one drawn here", async () => {
+    const drawn = strip({ stripId: "drawn", startY: 2.5, endY: 2.5 });
+    const { result } = await open({ roomMap: room({ ...WORKED, usbStrips: [drawn] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("empty"), { to: "beside" }));
+    await settle();
+    file.state = { ...file.state, roomMap: { ...(file.state.roomMap as RoomMapConfig), usbStrips: [strip({ stripId: "new", portName: "COM3", ledCount: 90 })] } };
+    act(() => result.current.rooms.onSwitch(FIRST_ROOM_ID));
+    await settle();
+    expect(onDisk().roomMap?.usbStrips).toEqual([{ ...drawn, stripId: "new", portName: "COM3", ledCount: 90 }]);
+  });
+
+  // A 1.5.4 save spreads the whole stored state and replaces `roomMap`; its Reset and its templates write
+  // a map with no light, no zone and no port in it.
+  const save154 = (partial: Partial<ShellState>) => {
+    file.state = { ...file.state, ...partial, roomMapVersion: 4 };
+  };
+  const RESET_154: RoomMapConfig = { ...DEFAULT_ROOM_MAP };
+  const TEMPLATE_154: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    tvAnchor: { x: 1.75, y: 0.2, width: 1.2, height: 0.08 },
+    usbStrips: [{ stripId: "usb-tv", startX: 1.85, startY: 0.15, endX: 2.85, endY: 0.15, ledCount: 60 }],
+    furniture: [{ id: "sofa-1", type: "sofa", x: 1.5, y: 2.8, width: 2, height: 0.8, label: "Sofa" }],
+  };
+
+  it.each([["reset", RESET_154], ["laid out from a template", TEMPLATE_154]])("keeps every room's lights, zones and strip when an older build has %s the open one", async (_what, written) => {
+    const keptRoom = (id: string, y: number) =>
+      room({ furniture: [sofa(id)], usbStrips: [strip({ stripId: `s-${id}`, portName: "COM3", startY: y, endY: y })], hueChannels: [light(0, { x: -0.5, zoneId: "z", zoneRelativePosition: { x: 0, y: 0, z: 0 } }), light(1, { x: y / 10 }), light(0, { entertainmentAreaId: "area-2", x: 0.7 })], zones: [zone([0])] });
+    const [b, c] = [keptRoom("b", 2), keptRoom("c", 3)];
+    file.state = { roomMap: keptRoom("a", 1), roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: b }, { id: "c", config: c }] }, ledStrips: saved("COM3") } as Record<string, unknown>;
+    save154({ roomMap: written });
+    expect(onDisk().roomLayouts?.rooms).toHaveLength(3);
+    const { result } = await open(file.state as Rooms);
+    for (const [id, was] of [["b", b], ["c", c], ["b", b]] as const) {
+      act(() => result.current.rooms.onSwitch(id));
+      await settle();
+      expect(onDisk().roomMap).toMatchObject({ furniture: was.furniture, zones: was.zones });
+      const sortLights = (lights: HueChannelPlacement[]) => [...lights].sort((x, y) => `${x.entertainmentAreaId}${x.channelIndex}`.localeCompare(`${y.entertainmentAreaId}${y.channelIndex}`));
+      expect(sortLights(onDisk().roomMap!.hueChannels)).toEqual(sortLights(was.hueChannels));
+      const [own, ...more] = onDisk().roomMap!.usbStrips;
+      expect(more).toEqual([]);
+      expect(own).toMatchObject({ portName: "COM3", startY: was.usbStrips[0]!.startY });
+    }
   });
 });

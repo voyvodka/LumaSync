@@ -18,7 +18,7 @@
   .trigger:hover,
   .trigger[aria-expanded="true"] { color: var(--lm-ink); }
   .trigger:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--lm-line-2), var(--lm-focus-ring); }
-  .value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
   .chevron {
     display: inline-grid;
     flex-shrink: 0;
@@ -90,7 +90,7 @@
   .add {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     height: 32px;
     padding: 0 8px;
     border: 0;
