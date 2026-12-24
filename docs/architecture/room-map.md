@@ -112,7 +112,9 @@ nothing the user did. The surface's own live region reads it out, since a region
 text says nothing. Its first use is a new shape that leaves pieces past the walls: how many, and
 **Show** picks the first (`outsidePieces`, the test the cards say "Outside" by). A typed size says the same,
 or else how many pieces it put over each other (`newlyOverlapping`): over 5 cm, rugs aside, against the room
-the size was worked out from, so what lay over something before is not counted.
+the size was worked out from, so what lay over something before is not counted. After it, on the same line, how
+many Hue lights moved (`movedLights`, by the test Devices compares with the bridge), since the bridge still
+has their old places; with nothing else to say, its press opens Devices. A height moves nothing and says nothing.
 
 **Several rooms are kept, and the lights follow the one that is open.** The open room stays at
 `ShellState.roomMap`, which every Rust reader and every other writer keeps using, and the others wait
@@ -327,13 +329,19 @@ sees which wall moves, and the room stays where it is.
   went from wall to wall stays at the near one, left or TV, since nothing changes its own size: a kitchen row
   stays a row, and a shelf, a desk and a wardrobe 15 cm apart part and keep both walls. What stands on a piece
   or under it (its middle is over the larger one) never leaves it. Only a piece longer than the room is cut.
+- *Nothing goes through an inner corner* (`heldInside` in `insideWalls.ts`). An inner corner goes by half the
+  growth and a share between the outer walls by up to all of it, so in a room that is no rectangle a share alone
+  can end in the wall. What was inside and would not be goes the nearest way one of the walls went instead. A
+  bent strip is read leg by leg: one that lies along an inner wall keeps to it, and lets go of an outer wall it
+  cannot also keep, because its length stays.
 - *A rug, a strip, a lamp follow a piece and join no two* (`goingAlong`): a rug the one it lies under most, a
   strip the one it lies along, a lamp the one it is over or, unless it hangs, within 20 cm of. One that stands
   against a wall itself keeps that wall, but for a lamp over a piece, which stays over it. The rest go by their
   own share, a strip as the box round its run. The screen's strip is seated by the reducer, as after any edit.
 - *Hue lights go along too,* the maintainer's choice, so a typed size can write new places for them and Devices
-  may then say they are not saved to the bridge. A light beside nothing keeps its place in the cube,
-  which is stretched with the room and so is its share already. A zone goes with the lights in
+  may then say they are not saved to the bridge. One within 15 cm of a wall keeps its distance to it, a piece
+  beside it or not. A light by neither keeps its place in the cube, which is stretched with the room and so is
+  its share already; only beside an inner wall is its share another. A zone goes with the lights in
   it that follow a piece, or with the piece its middle is over, and takes its other lights along.
 - *What is built in goes by its own wall* (`sizedStructures`): a window, door, niche or picture by its share along
   it, two that were clear of each other pushed clear again where the wall has room for both; a column by its
@@ -346,7 +354,10 @@ sees which wall moves, and the room stays where it is.
 otherwise start from a room squeezed to 2 m, where the shares are gone. The reducer remembers which room each
 sized room came from (`fromFirstSize`, `roomBeforeSizes`), keyed by the sized room itself, so there is no moment
 to decide when it ends: any other change, the bridge's lights included, makes a room without one, and an undo
-back to a sized room finds its own again. So a size typed back gives the same room, field by field. A patch for
+back to a sized room finds its own again. So a size typed back gives the same room, field by field, until
+another change is made or the room is loaded again. After that it is a size like any other: a rectangle that grew
+comes back as it was, but one that shrank, or a shaped room either way, may differ by some tens of centimetres (a
+chair in Studio by 35 cm after a metre more and back). A patch for
 a size names every list a size can change, moved or not, because it is merged over what the last one left. The
 field applies a number once it is finished, so nothing moves while its digits are typed.
 
