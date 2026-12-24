@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { startBrowser } from "./lib/browser.mjs";
 import { startFakeWled } from "./lib/fakeWled.mjs";
 import {
   BENCH_CONFIG,
@@ -94,20 +95,9 @@ function end(child) {
   spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
 }
 
-/** The browser every Windows has, over the whole screen, with a profile that is thrown away. */
-function show(kind) {
-  const browser = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
-    .map((folder) => folder && path.join(folder, "Microsoft", "Edge", "Application", "msedge.exe"))
-    .find((file) => file && existsSync(file));
-  if (browser === undefined) throw new Error("no browser to put a picture on the screen");
-  return spawn(browser, [
-    `--app=${pathToFileURL(path.join(HERE, "screen.html"))}?${kind}`,
-    `--user-data-dir=${mkdtempSync(path.join(work, "screen-"))}`,
-    "--start-fullscreen",
-    "--no-first-run",
-    "--disable-features=CalculateNativeWinOcclusion",
-  ], { stdio: "ignore" });
-}
+/** Over the whole screen. */
+const show = (kind) =>
+  startBrowser(work, [`--app=${pathToFileURL(path.join(HERE, "screen.html"))}?${kind}`, "--start-fullscreen", "--disable-features=CalculateNativeWinOcclusion"]);
 
 const sizeOf = (file) => (existsSync(file) ? statSync(file).size : 0);
 
@@ -169,7 +159,7 @@ async function measure(program, name, strip) {
     return { name, ...load, seconds: lasted, packetsPerSecond, ...summary(rows, PROGRAM), processes: rows };
   } finally {
     end(app);
-    end(screen);
+    screen?.end();
     strip.seen = strip.packets();
   }
 }
