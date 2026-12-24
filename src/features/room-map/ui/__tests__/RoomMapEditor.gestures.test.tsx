@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
+import { resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { buildFootprint } from "../../model/roomFootprint";
 import { GESTURE_COALESCE_MS } from "../../state/roomMapReducer";
 import { HueChannelOverlay } from "../HueChannelOverlay";
@@ -374,6 +375,51 @@ describe("RoomMapEditor — a held arrow key is one undo step and one save", () 
     fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
     await flush();
     expect(roomMapSaves()).toHaveLength(2);
+  });
+});
+
+describe("RoomMapEditor — a light set on what is under it", () => {
+  const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 2, y: 1.5, width: 1, height: 1 };
+  const DESK_TOP = 0.755;
+  const area = "area-b";
+  /** On the plan 1 m left of the desk's middle, `metres` off the floor. */
+  const lamp = (metres: number) => ({ channelIndex: 0, x: -0.4, y: 0, z: (metres / 2.5) * 2 - 1, zOrigin: "user" as const, entertainmentAreaId: area, label: "Lamp" });
+  const heightOf = (map: RoomMapConfig) => ((resolveHueChannelWorldZ(map.hueChannels[0]!, map.zones) + 1) / 2) * 2.5;
+  const dot = () => screen.getByRole("button", { name: "Lamp" });
+
+  it.each([
+    ["the floor", 0],
+    ["under the desk's top", 0.5],
+  ])("stands on the desk an arrow key takes it over, and is back at %s past it", async (_from, metres) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [DESK], hueChannels: [lamp(metres)] }, { lastHueAreaId: area });
+    const { root } = await renderEditor();
+    fireEvent.click(dot());
+    fireEvent.keyDown(root, { key: "ArrowRight" });
+    for (let i = 1; i < 8; i++) fireEvent.keyDown(root, { key: "ArrowRight", repeat: true });
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.hueChannels[0]!.x).toBeCloseTo(0, 6);
+    expect(heightOf(lastSave()!)).toBeCloseTo(DESK_TOP, 6);
+
+    for (let i = 0; i < 8; i++) fireEvent.keyDown(root, { key: "ArrowRight", repeat: true });
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.hueChannels[0]!.x).toBeCloseTo(0.4, 6);
+    expect(heightOf(lastSave()!)).toBeCloseTo(metres, 6);
+  });
+
+  // It joined at the height it had on the floor, inside the desk, where the same drop in 3D stands on it.
+  it("joins a drawn zone at the desk's height when it is dropped on the desk in it", async () => {
+    const zone = { id: "z", name: "Desk", entertainmentAreaId: area, centerX: 0, centerY: 0, centerZ: -0.2, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [] };
+    stored({ furniture: [DESK], zones: [zone], hueChannels: [lamp(0)] }, { lastHueAreaId: area, roomMapShowHueZones: true });
+    await renderEditor();
+    await flush();
+    const press = { clientX: 300, clientY: 300, pointerId: 1 };
+    fireEvent.pointerDown(dot(), { ...press, button: 0 });
+    fireEvent.pointerMove(dot(), { ...press, clientX: 380 });
+    fireEvent.pointerUp(dot(), { ...press, clientX: 380 });
+    await flush();
+    expect(lastSave()!.hueChannels[0]!.zoneId).toBe("z");
+    expect(heightOf(lastSave()!)).toBeCloseTo(DESK_TOP, 6);
   });
 });
 

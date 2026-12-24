@@ -3,7 +3,7 @@ import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/cont
 
 import { tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
-import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
+import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
@@ -43,15 +43,14 @@ export interface RoomObjectAdapter<K extends RoomObjectKind> {
     | ((config: RoomMapConfig, ref: RoomObjectRef<K>, offset: number) => { patch: Patch; objectId: string } | null)
     | null;
   moveTo: (config: RoomMapConfig, ref: RoomObjectRef<K>, x: number, y: number, ctx: RoomObjectContext) => Patch | null;
-  /** Reads the newest config: a held arrow applies many of these in a row. */
-  nudge: ((config: RoomMapConfig, ref: RoomObjectRef<K>, direction: NudgeDirection, ctx: RoomObjectContext) => Patch) | null;
+  /** Reads the newest config: a held arrow applies many of these in a row. `base` is the map the key was pressed on. */
+  nudge: ((config: RoomMapConfig, ref: RoomObjectRef<K>, direction: NudgeDirection, ctx: RoomObjectContext, base?: RoomMapConfig) => Patch) | null;
   rotateBy: ((config: RoomMapConfig, ref: RoomObjectRef<K>, degrees: number) => Patch) | null;
   /** A new name, from the inspector's name field. */
   rename: ((config: RoomMapConfig, ref: RoomObjectRef<K>, label: string, ctx: RoomObjectContext) => Patch) | null;
   inspect: (config: RoomMapConfig, ref: RoomObjectRef<K>) => InspectorTarget | null;
 }
 
-/** The TV at (`x`, `y`) inside the walls, its backlight carried as a drag carries it. */
 /** Closer than this, one piece hides the other; a stored centimetre and a clamped millimetre differ. */
 const SAME_SPOT_M = 0.05;
 const near = (a: number, b: number) => Math.abs(a - b) < SAME_SPOT_M;
@@ -207,10 +206,13 @@ export const ROOM_OBJECT_KINDS = {
       ),
     }),
     // Hue ignores Shift: its space is [-1, 1], where a metre-sized step would leave the room.
-    nudge: (cfg, ref, { x, y }, { hueAreaId }) => ({
-      hueChannels: updateScopedHueChannel(cfg.hueChannels, hueAreaId, ref.channelIndex, (ch) =>
-        nudgeHueChannel(ch, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP),
-      ),
+    // Seated from the height the key found it at: held across a desk, a light hung lower came down to the floor.
+    nudge: (cfg, ref, { x, y }, { hueAreaId }, base = cfg) => ({
+      hueChannels: updateScopedHueChannel(base.hueChannels, hueAreaId, ref.channelIndex, (was) => {
+        const now = findScopedHueChannel(cfg.hueChannels, hueAreaId, ref.channelIndex) ?? was;
+        const at = resolveHueChannelWorld(nudgeHueChannel(now, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP), cfg.zones);
+        return seatMovedLight(was, moveHueChannelToWorld(was, cfg.zones, at.x, at.y), cfg);
+      }),
     }),
     rotateBy: null,
     rename: (config, ref, label, { hueAreaId }) => ({

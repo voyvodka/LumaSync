@@ -221,7 +221,7 @@ export function useRoomMapObjects({
       if (!ref || !nudge) return;
       // Keyed per object, so a held arrow is one undo step and one save while
       // moving a second object starts a step of its own.
-      apply((cfg) => nudge(cfg, ref, { ...direction, coarse: e.shiftKey }, { hueAreaId }), {
+      apply((cfg, base) => nudge(cfg, ref, { ...direction, coarse: e.shiftKey }, { hueAreaId }, base), {
         gesture: `nudge:${selectedId}`,
         continued: e.repeat,
       });
