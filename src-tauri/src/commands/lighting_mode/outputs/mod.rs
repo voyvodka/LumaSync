@@ -679,14 +679,22 @@ impl OutputsState {
 
     /// The last local output went: takes `usb` out of the session and a ticket, and hands back the
     /// selection as it was. `None` when nothing follows from it: `usb` is neither selected nor
-    /// driven, or it is all there is and nothing runs, which leaves the selection as Off does.
-    fn admit_drop(&self, running: &LightingRuntimeSnapshot) -> Option<(u64, OutputTargets)> {
+    /// driven, or it is all there is and nothing runs, which leaves the selection as Off does. With
+    /// `hue_to_join` the mode still had Hue coming, and goes on with it.
+    fn admit_drop(
+        &self,
+        running: &LightingRuntimeSnapshot,
+        hue_to_join: bool,
+    ) -> Option<(u64, OutputTargets)> {
         let usb = OutputTarget::Usb;
         let mut intent = locked(&self.intent);
         let runs = running.mode.kind != LightingModeKind::Off;
         let concerned = intent.targets.contains(&usb) || running.active_targets.contains(&usb);
         if !intent.known || !concerned || (!runs && intent.targets.len() == 1) {
             return None;
+        }
+        if hue_to_join {
+            intent.targets.insert(OutputTarget::Hue);
         }
         let previous = intent.targets.clone();
         intent.miss_usb();
@@ -788,6 +796,11 @@ impl OutputsState {
         if let Some(wait) = locked(&self.boot_sink_wait).as_mut() {
             wait.deadline = Instant::now();
         }
+    }
+
+    /// A launch restore still waits for the area or the bridge.
+    fn hue_waits_to_join(&self) -> bool {
+        self.boot_retry_pending() || self.boot_hue_parked()
     }
 
     fn pending_retry_is_rejoin(&self) -> bool {

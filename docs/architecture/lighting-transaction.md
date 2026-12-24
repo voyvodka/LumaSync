@@ -266,7 +266,9 @@ and leaves the return in place, so it cannot light a locked screen. A launch res
 and still waits for the bridge or a strip is taken over the same way: leaving cancels the wait and
 keeps its mode, and the return runs it as a launch again (`PutOut::launching`), so it waits once more
 for whatever is still missing. The wait used to run on behind the lock and light the room. One that is
-still running when the user leaves (`LightingIntent::launching`) comes back the same way. Each edge is recorded on the
+still running when the user leaves (`LightingIntent::launching`) comes back the same way. So does one
+whose strip already runs the mode while Hue waits to join it, with `hue` back in the session's selection:
+that lock used to end the wait, and Hue stayed out until it was chosen again. Each edge is recorded on the
 thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
@@ -434,6 +436,11 @@ window save that leaves no Hue pairing behind does too, and a quit is checked be
 runs. The strip's own resume
 (`BootSinkRetry`) leaves Hue to a parked plan as it does to the area wait, so with both outputs late
 either one can land first and the other joins it.
+
+A strip that goes while Hue is still to join (`UsbGone::hue_to_join`) leaves the mode to Hue: `hue` is
+back in the selection, its turn asks the bridge, and a refusal waits as the launch's does, as a resume
+now that nothing runs. The unplug used to read a selection with nothing left in it, and everything
+ended with `hue` saved as on.
 
 **The launch's wait for a strip.** The boot restore runs while Rust is still opening and
 settling the strip (~2 s after the port opens), so it sees no local output about a quarter of

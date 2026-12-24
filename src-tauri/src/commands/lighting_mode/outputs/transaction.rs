@@ -17,10 +17,12 @@ pub(super) enum TxKind {
     SinkJoin {
         asked_again: bool,
     },
-    /// The last local output went. `previous` is the selection before it did.
+    /// The last local output went. `previous` is the selection before it did. `hue_to_join`: a launch
+    /// restore ran on it alone, with Hue still to join.
     UsbGone {
         previous: OutputTargets,
         gone: Gone,
+        hue_to_join: bool,
     },
     Release {
         trigger: HueRuntimeTriggerSource,
@@ -46,6 +48,18 @@ pub(super) enum TxKind {
 impl TxKind {
     fn is_boot(&self) -> bool {
         matches!(self, Self::Boot | Self::BootRetry | Self::BootSinkRetry)
+    }
+
+    /// A Hue that will not start is waited for, as the launch does.
+    fn waits_for_hue(&self) -> bool {
+        matches!(
+            self,
+            Self::Boot
+                | Self::UsbGone {
+                    hue_to_join: true,
+                    ..
+                }
+        )
     }
 
     /// It runs on the newest ticket as it stands, so the request that took it may still be to run.
@@ -548,9 +562,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // held area's wait to bring back, or the unanswered bridge's, not this one's.
         let want_hue = intent.targets.contains(&OutputTarget::Hue)
             && self.kind.release_trigger().is_none()
-            && !(self.kind == TxKind::BootSinkRetry
-                && (self.state.outputs.boot_retry_pending()
-                    || self.state.outputs.boot_hue_parked()));
+            && !(self.kind == TxKind::BootSinkRetry && self.state.outputs.hue_waits_to_join());
         let running_before = running_targets(running);
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
@@ -1031,14 +1043,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         });
     }
 
-    /// A launch whose restore a held area refused waits for it once.
+    /// A launch whose restore a held area refused waits for it once. So does one that ran on the strip
+    /// until that was unplugged.
     fn maybe_schedule_resume(
         &self,
         intent: &LightingIntent,
         running: &LightingModeConfig,
         had_config: bool,
     ) {
-        if self.kind != TxKind::Boot || !had_config || running.kind != LightingModeKind::Off {
+        if !self.kind.waits_for_hue() || !had_config || running.kind != LightingModeKind::Off {
             return;
         }
         let plan = BootRetryPlan::Resume {
@@ -1190,6 +1203,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 }
                 if ended_by_unplug {
                     snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
+                } else if mode.kind != LightingModeKind::Off
+                    && snapshot.usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
+                {
+                    // The launch's wait for Hue brought the mode back without the strip.
+                    snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
                 }
                 if last_outcome.is_some() {
                     snapshot.last_outcome = last_outcome;
@@ -1431,7 +1449,10 @@ async fn take_out_local_output<R: Runtime>(
 ) -> Result<Option<ApplyOutputsResult>, String> {
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
-    let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {
+    // `answer_boot_waits` takes that wait back below; the turn asks Hue itself, and sets its own.
+    let hue_to_join =
+        running.mode.kind != LightingModeKind::Off && state.outputs.pending_retry_is_rejoin();
+    let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
             && state.outputs.intent().usb_missing
@@ -1454,9 +1475,12 @@ async fn take_out_local_output<R: Runtime>(
             snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
         });
     }
-    run_ticketed(app, ticket, TxKind::UsbGone { previous, gone })
-        .await
-        .map(Some)
+    let kind = TxKind::UsbGone {
+        previous,
+        gone,
+        hue_to_join,
+    };
+    run_ticketed(app, ticket, kind).await.map(Some)
 }
 
 /// The body of the settings refresh, over an `AppHandle` so tests drive it

@@ -389,8 +389,7 @@ pub(super) async fn refuse_local_output<R: Runtime>(
         return Ok(None);
     };
     // Hue has a wait of its own, which resumes the launch once the bridge is ready.
-    let hue_waits = state.outputs.boot_retry_pending() || state.outputs.boot_hue_parked();
-    if selected.is_empty() || hue_waits {
+    if selected.is_empty() || state.outputs.hue_waits_to_join() {
         return Ok(None);
     }
     let Some(ticket) = admit_strip_resume(&state, wait) else {

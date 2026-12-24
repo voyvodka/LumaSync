@@ -16,6 +16,7 @@ use super::runtime::LightingRuntimeOwner;
 use super::snapshot::{
     LightingPhase,
     OutputTarget::{self, Hue, Usb},
+    UsbHeldOutReason,
 };
 use super::test_support::{Rig, RigSetup};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
@@ -621,6 +622,99 @@ fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_strip() {
     wait_until("the restore resumed on the strip", || {
         rig.running().kind == LightingModeKind::Solid
     });
+}
+
+/// The next Hue start finds a bridge that is silent, and so does the wait's one look at the area.
+fn bridge_is_silent(rig: &Rig) {
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED",
+    );
+    rig.hue.script_probes(&[HueAreaVerdict::Unreachable]);
+}
+
+fn connect_strip(rig: &Rig) {
+    rig.set_serial_connected(true);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(super::TEST_PORT.to_string()),
+        ConnectedBy::Itself,
+    );
+}
+
+/// A launch on both outputs whose strip runs the mode while Hue waits for the bridge.
+fn launched_on_the_strip_alone(strip_first: bool) -> Rig {
+    let rig = launch_rig(json!(["usb", "hue"]));
+    rig.set_serial_connected(strip_first);
+    bridge_is_silent(&rig);
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    wait_until("Hue waits for the bridge", || {
+        rig.state().outputs.waits_for_the_bridge()
+    });
+    if !strip_first {
+        connect_strip(&rig);
+    }
+    wait_until("the strip runs the mode", || {
+        rig.state().snapshot.read().active_targets == [Usb]
+    });
+    // The turn that lit the strip has ended.
+    drop(block_on(rig.state().transitions.lock()));
+    rig
+}
+
+/// The strip came up first and Hue was still to join it. The lock took that wait back, and the return
+/// asked Hue once or not at all: its lights stayed dark until the user picked Hue again.
+#[test]
+fn a_lock_while_hue_is_still_to_join_the_launch_leaves_it_to_join_on_return() {
+    for strip_first in [true, false] {
+        let rig = launched_on_the_strip_alone(strip_first);
+
+        let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the strip is lit");
+        block_on(leave.run(&rig.handle())).unwrap();
+        assert!(!rig.state().outputs.waits_for_the_bridge());
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+
+        bridge_is_silent(&rig);
+        let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the mode comes back");
+        block_on(back.run(&rig.handle())).unwrap();
+        assert_eq!(rig.state().snapshot.read().active_targets, [Usb]);
+        wait_until("Hue waits for the bridge again", || {
+            rig.state().outputs.waits_for_the_bridge()
+        });
+
+        note_hue_reachable(&rig.handle(), true);
+        wait_until("Hue joined the strip", || {
+            rig.state().snapshot.read().active_targets == [Usb, Hue]
+        });
+    }
+}
+
+/// With the strip gone too, the launch goes on waiting for the light it still has.
+#[test]
+fn an_unplug_while_hue_is_still_to_join_the_launch_leaves_the_mode_to_hue() {
+    for strip_first in [true, false] {
+        let rig = launched_on_the_strip_alone(strip_first);
+        bridge_is_silent(&rig);
+
+        rig.set_serial_connected(false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+        wait_until("Hue still waits for the bridge", || {
+            rig.state().outputs.waits_for_the_bridge()
+        });
+
+        note_hue_reachable(&rig.handle(), true);
+        wait_until("the mode went on with Hue", || {
+            rig.state().snapshot.read().active_targets == [Hue]
+        });
+        assert_eq!(rig.running().kind, LightingModeKind::Solid);
+        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
+        wait_until("the strip is said to be out, not the lights", || {
+            rig.state().snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Unplugged)
+        });
+    }
 }
 
 /// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
