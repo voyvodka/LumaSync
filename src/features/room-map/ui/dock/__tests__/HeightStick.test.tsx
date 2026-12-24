@@ -239,6 +239,24 @@ describe("HeightStick", () => {
       expect(onLeave).not.toHaveBeenCalled();
     });
 
+    // The 3D room can go to the plan under the hand, and the card stays with what it held.
+    it("is dropped when the stick goes away under the hand, its saved steps left as they are", () => {
+      onCancel.mockReturnValue(false);
+      const { unmount } = render(<Harness />);
+      from(210);
+      unmount();
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onRelease).not.toHaveBeenCalled();
+    });
+
+    it("asks for nothing when the stick goes away at rest", () => {
+      const { unmount } = render(<Harness />);
+      unmount();
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(onLeave).not.toHaveBeenCalled();
+    });
+
     it("is no height again where the app picked it itself", () => {
       const onRestore = vi.fn<(held?: boolean) => void>();
       render(<Harness onRestore={onRestore} />);

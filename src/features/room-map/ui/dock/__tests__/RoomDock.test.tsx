@@ -44,18 +44,21 @@ function Harness({
   initial = null,
   initialZone = null,
   onSelectRef,
+  onMapRef,
   group = null,
   followSpot = null,
 }: {
   initial?: string | null;
   initialZone?: string | null;
   onSelectRef?: { current: (id: string | null) => void };
+  onMapRef?: { current: (edit: (map: RoomMapConfig) => RoomMapConfig) => void };
   group?: GroupSelection | null;
   followSpot?: FollowSpot | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initial);
   const [map, setMap] = useState(config);
   if (onSelectRef) onSelectRef.current = setSelectedId;
+  if (onMapRef) onMapRef.current = setMap;
   const actions = {
     ...cardActions(),
     // As the editor does: a copy comes selected, a deleted object leaves nothing selected.
@@ -383,6 +386,28 @@ describe("RoomDock", () => {
       render(<Harness initial="tv" followSpot={follow} group={{ names: ["a", "b"], removable: true, holdsHue: false, movesTogether: false, onDelete: () => {} }} />);
       await act(async () => {});
       expect(screen.queryByTestId("height-stick")).toBeNull();
+    });
+
+    // An undo that locks the light again takes the stick, and focus with it: the next undo went nowhere.
+    it("hands the keys back to the editor when it goes with the focus on it, and only then", async () => {
+      const edit = { current: (_edit: (map: RoomMapConfig) => RoomMapConfig) => {} };
+      const lock = (locked: boolean) => act(() => edit.current((map) => ({ ...map, tvAnchor: { ...map.tvAnchor!, locked } })));
+      render(<Harness initial="tv" followSpot={follow} onMapRef={edit} />);
+      await screen.findByTestId("height-stick");
+      lock(true);
+      expect(screen.queryByTestId("height-stick")).toBeNull();
+      expect(spies.onFocusEditor).not.toHaveBeenCalled();
+      lock(false);
+      act(() => within(screen.getByTestId("height-stick")).getByRole("slider").focus());
+      lock(true);
+      expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
+    });
+
+    it("hands the keys back too when the 3D room gives way to the plan", async () => {
+      const { rerender } = render(<Harness initial="tv" followSpot={follow} />);
+      act(() => within(screen.getByTestId("height-stick")).getByRole("slider").focus());
+      rerender(<Harness initial="tv" />);
+      expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
     });
   });
 

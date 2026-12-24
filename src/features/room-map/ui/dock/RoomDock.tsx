@@ -263,7 +263,8 @@ export function RoomDock(props: RoomDockProps) {
 
   return (
     <BesideContext value={{ id: raised, slot: besideSlot, ceiling: config.dimensions.heightMeters, follow: followSpot, onLeave: onFocusEditor }}>
-      {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
+      {/* On the plan too: taken away with the 3D room, it took the stick's focus before the stick could hand it on. */}
+      <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />
       <DockFrame
         dockRef={dockRef}
         contentRef={contentRef}

@@ -65,6 +65,21 @@ export function HeightStick({
     [follow, id],
   );
 
+  const latest = useRef({ field, onLeave });
+  latest.current = { field, onLeave };
+  // Gone under the hand or with the focus on it: the card may stay, still holding, and the keys go
+  // nowhere. Steps saved as they came stay; writing them back from here could bring a deleted thing back.
+  useLayoutEffect(() => {
+    const stick = stickRef.current;
+    return () => {
+      const holding = grab.current !== null || keyed.current;
+      grab.current = null;
+      keyed.current = false;
+      if (holding) latest.current.field.onCancel?.();
+      if (stick?.contains(document.activeElement)) latest.current.onLeave();
+    };
+  }, []);
+
   // Past the stick's ends too: where the dock or the top row cuts it, the drag goes on.
   const metresAt = (event: PointerEvent<HTMLElement>, offset: number) => {
     const box = event.currentTarget.getBoundingClientRect();
