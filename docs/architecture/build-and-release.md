@@ -148,8 +148,10 @@ after a tag, and two of the eight release runs of 1.5.5 failed. It saves no Rust
 
 **Publication is two-stage.** `publish` checks the files, writes `latest.json` and only then fills a
 *draft*, because anything under `/releases/latest/` is live the instant it is published. It reads the
-draft back, checks the signatures, refreshes the beta feed, and undrafts. Any failure leaves at most a
-draft, and a re-run fills the same one; a release that is already published is never overwritten. A `-`
+draft back, checks the signatures, refreshes the beta feed, and undrafts. A failure before the beta feed leaves
+at most a draft, and a re-run fills the same one. A failure between the last two steps leaves the beta feed
+pointing at files only a draft holds, so beta copies are offered a download that fails until the job is run
+again or the feed is put back. A release that is already published is never overwritten. A `-`
 in the version marks it prerelease. A complete release carries a universal `.dmg` and `.app.tar.gz`, an
 `.msi` and NSIS `-setup.exe`, an `.AppImage`, `.deb` and `.rpm`, a `.sig` beside every updater artefact
 (the `.dmg` has none; it is not an update payload), and `latest.json`. Its links are
@@ -173,6 +175,12 @@ signature covers. It also comes after bundling: the bundler writes into `lumasyn
 in the MSI or in the setup, which is how an installed copy asks for the right one, and that would break
 a signature made earlier. The job hands the signed files on under the same names. If the order is ever
 wrong, the feed is not written.
+
+**That job cannot sign the installed program.** It sees finished installers, and the `lumasync.exe` in them stays
+unsigned. Signing that too takes the bundler's own `signCommand`, which runs after each write into the program and
+before it is packed. It needs a build without `--no-sign`, so the provider's credentials would sit beside every
+dependency's build code; that is a decision to make with the certificate. Taking the installers apart and packing
+them again is the other way.
 
 **Only the updates are signed.** minisign signs the updater artefacts; the builds themselves are
 ad-hoc code-signed on macOS (no Developer ID, not notarized) and unsigned on Windows, where

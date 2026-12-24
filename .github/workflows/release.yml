@@ -406,7 +406,8 @@ jobs:
           name: installers-Windows
           path: out
 
-      # Replace with the provider's step. It signs the files in `out` in place.
+      # Replace with the provider's step. It signs the files in `out` in place, which
+      # does not reach the lumasync.exe inside them: see the release checklist.
       - name: Sign the installers
         run: throw "WINDOWS_CODESIGN is on, but this job has no signing step yet"
 

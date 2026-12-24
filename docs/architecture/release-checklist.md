@@ -12,7 +12,8 @@ before anything is built; a run started by hand only warns.
    - *Required reviewers*: on, with the maintainer. *Prevent self-review*: off while there is one maintainer,
      who would otherwise wait for an approval nobody can give.
    - *Deployment branches and tags*: "Selected branches and tags", then one rule of type **Tag** with the
-     pattern `v*.*.*`. No branch rule.
+     pattern `v*.*.*`. The form starts on *Branch*: with that type GitHub turns the signing job away. No
+     other rule; the check before the build refuses both mistakes.
 2. **Put the updater key into that environment**, not into the repository's secrets. The values come from the
    original key file and its password: GitHub never shows a stored secret again.
 
@@ -65,8 +66,12 @@ chosen in Settings; later candidates do by default.
 
 ## When it goes wrong
 
-**Before the last step nobody sees anything**: a draft is in no feed.
+**Until *Refresh the beta channel feed* has run nobody sees anything**: a draft is in no feed. After that step
+beta copies are offered the new version, and its files can be downloaded only once *Publish the release*,
+the next step, is done too.
 
+- *Publish the release* failed: re-run the failed job at once. If the release is not going out after all, put the
+  beta feed back first, as in step 2 of the next list. Beta copies get a failed download until then.
 - A runner or the network failed: re-run the failed jobs. The draft is filled again.
 - The code or a version is wrong: **first cancel the run, or reject it if it waits for approval.** A run left
   waiting also holds back a new one for the same tag. Then fix it by pull request and take the next number. A
@@ -87,9 +92,15 @@ chosen in Settings; later candidates do by default.
 
 ## When a Windows certificate exists
 
+**The job signs the installers, not the program inside them.** The installed `lumasync.exe` stays unsigned, so
+Smart App Control or an allow-list can still block it. The program can only be signed while the installers are
+made: see `build-and-release.md`.
+
 1. Replace the step *Sign the installers* in `codesign-windows` with the provider's. It signs the files in `out`
    in place and leaves their names alone; the next step fails on any file without a valid signature.
 2. Give its credentials an environment of their own, never `release-signing`.
 3. Set the repository variable `WINDOWS_CODESIGN` to `on`.
+4. Install the result from the MSI and from the setup, and read what the installed program carries:
+   `Get-AuthenticodeSignature <install folder>\lumasync.exe`. Until it says `Valid`, do not call the app signed.
 
 The updater signature is made after it, over the signed files, without further change.
