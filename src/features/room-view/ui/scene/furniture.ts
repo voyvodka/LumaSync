@@ -91,9 +91,7 @@ export function groundShade(item: FurniturePlacement, model: FurnitureModel): Ar
 }
 
 const METALS = new Set<number>([PALETTE.metal, PALETTE.metalSoft, PALETTE.handle]);
-
 const WOODS = new Set<number>([PALETTE.oak, PALETTE.oakDark, PALETTE.walnut]);
-
 const FABRICS = new Set<number>([PALETTE.pillowCamel, PALETTE.pillowCream, PALETTE.sage]);
 
 /** What each part is made of, read from the colour it was given: the piece's upholstery and its
@@ -179,14 +177,11 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
 
 /** A built piece's sides beside its fronts, and its top beside both: one tone read as a block of clay. */
 const CARCASS = 0.84;
-
 const TOP = 1.06;
-
 /** Every shade a model draws its wood in, so each is finished as the wood it is. */
 const WOOD_SHADES = [CARCASS, TOP, 0.4, 0.5, 0.55, 0.7, 0.72, 0.9, 0.94];
 
 const SIDES = [-1, 1] as const;
-
 const CORNERS = SIDES.flatMap((sx) => SIDES.map((sz) => [sx, sz] as const));
 
 /** Four tapered legs, their feet `inset` from the corners and splayed out by `splay` on the way down. */
@@ -216,9 +211,7 @@ function upright(part: Part, y: number): Part {
 }
 
 const ARM_TOP = 0.6;
-
 const SEAT_TOP = 0.43;
-
 const THROW = 0.012;
 
 /** An arm's or a back's rounding: most of its thickness, so it reads as padded, not boxed. */
@@ -509,7 +502,6 @@ function diningTable(w: number, d: number, f: Finish): Part[] {
 type Handle = "bar" | "pull";
 
 const FRONT = 0.018;
-
 const REACH = 0.016;
 
 /** Doors or drawers standing proud of a carcass, a shadow gap round each, their handles at the
@@ -753,7 +745,6 @@ function fitAcross(parts: readonly Part[], hx: number, hz: number) {
 }
 
 const GREENS = [0x3f7a4a, 0x2f5e39, 0x5a9a5f] as const;
-
 const GOLDEN = 2.39996;
 
 /** A pot with soil and foliage in one of three habits: clipped topiary balls, a broad-leaved bush, or

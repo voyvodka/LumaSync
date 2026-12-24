@@ -199,6 +199,26 @@ describe("buildRoomScene — draw budget", () => {
     expect(hemi(furnished, 1)).toBeGreaterThan(hemi(furnished, 0.35));
   });
 
+  // A window stayed a dusk pane at full day.
+  it("shows a brighter sky through its windows by day than by night, whatever the lamps do", () => {
+    const window_ = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
+    const room = buildRoomScene({ ...furnished, structures: [window_] }, OPTIONS);
+    const sky = (daylight: number, level: number) => {
+      room.setMood(0xff0000, { level, ambient: level, strip: level, daylight });
+      const panes: number[] = [];
+      room.scene.traverse((object) => {
+        const material = (object as Mesh).material as MeshBasicMaterial | undefined;
+        if (material?.type === "MeshBasicMaterial" && material.vertexColors && !material.transparent && !(object instanceof InstancedMesh)) panes.push(material.color.b);
+      });
+      expect(panes).toHaveLength(1);
+      return panes[0]!;
+    };
+    expect(sky(1, 0)).toBeGreaterThan(sky(0.35, 0));
+    expect(sky(0.35, 0)).toBeGreaterThan(sky(0, 0));
+    expect(sky(0.35, 1)).toBe(sky(0.35, 0));
+    disposeScene(room.scene);
+  });
+
   // The house has no ceiling, so a pendant's canopy threw its shadow on the floor as a blot.
   it("casts no shadow from a ceiling light's canopy, while the furniture still casts one", () => {
     const pendant = { channelIndex: 0, x: 0, y: 0, z: 0.9, zOrigin: "bridge" as const };

@@ -5,7 +5,6 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
 import {
-  AdditiveBlending,
   BoxGeometry,
   BufferAttribute,
   type BufferGeometry,
@@ -23,7 +22,6 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
   type Quaternion,
   Scene,
   Vector3,
@@ -56,7 +54,7 @@ import { classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitur
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
-import { buildGlow, type Lamp, poolTexture, rimTexture, type WallPlane } from "./scene/glow";
+import { buildGlow, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
@@ -73,8 +71,6 @@ import { type LedTape, ledTape, TAPE_DEPTH as STRIP_DEPTH, TAPE_WIDTH as STRIP_W
 const STRIP_GLOW = 0xffc46b;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
-// At 1.6 with a steep fall-off the halo burnt to a white band with a hard edge.
-const BACKLIGHT_GAIN = 0.9;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
 const LAMP_BOUNCE = 0.35;
 const PALETTE_BOUNCE_SATURATION = 0.5;
@@ -372,9 +368,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
-    const panel = new Mesh(screen.panel, new MeshBasicMaterial({ vertexColors: true }));
-    scene.add(panel);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(panel);
+    scene.add(screen.panel);
+    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(screen.panel);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -547,21 +542,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
-  const backlight = screen?.layout.backlight;
-  let spill: MeshBasicMaterial | null = null;
-  if (backlight) {
-    const texture = rimTexture(128, backlight.screenWidth / backlight.width, backlight.screenHeight / backlight.height);
-    spill = new MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-      blending: AdditiveBlending,
-    });
-    const plane = new Mesh(new PlaneGeometry(backlight.width, backlight.height), spill);
-    plane.position.set(backlight.x, backlight.y, backlight.z);
-    scene.add(plane);
-    liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(plane);
+  if (screen) {
+    const spill = screen.spill({ width: W, top: standing });
+    scene.add(spill);
+    liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(spill);
   }
 
   const mark = buildSelectionMark(pickables);
@@ -591,6 +575,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const unlit = scratchRig();
   const target = scratchRig();
   const bounce = new Color();
+  const glass = new Color();
   const outside = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
   const setMood = (lampColour: number | null, { level, ambient, strip, daylight }: MoodLevels, palette?: readonly number[]) => {
@@ -625,9 +610,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     if (daylight <= DUSK_AT) outside.lerpColors(SKY_OUTSIDE.night, SKY_OUTSIDE.dusk, daylight / DUSK_AT);
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
+    // Only Ambilight holds the lamps far under the strips: the picture is then the film they follow.
+    const film = strip > 0 ? Math.min(Math.max((1 - level / strip) * 1.25, 0), 1) : 0;
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette);
-    spill?.color.set(lampColour ?? STRIP_GLOW).multiplyScalar(strip * BACKLIGHT_GAIN);
+    screen?.paint(lampColour, strip, palette, film, glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
     stripMaterials.forEach((material, i) =>
       material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip),
     );
