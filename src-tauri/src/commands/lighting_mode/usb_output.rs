@@ -57,6 +57,15 @@ impl ActiveUsbSink {
         }
     }
 
+    pub(super) fn send_light(&mut self, light: &[[f32; 3]], saturation: f32) -> Result<(), String> {
+        match self {
+            Self::Serial(s) => s.send_light(light, saturation),
+            Self::Wled(s) => s.send_light(light, saturation),
+        }
+    }
+
+    /// A picture as drawn, for tests that read exact bytes.
+    #[cfg(test)]
     pub(super) fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
         match self {
             Self::Serial(s) => s.send_frame(colors),

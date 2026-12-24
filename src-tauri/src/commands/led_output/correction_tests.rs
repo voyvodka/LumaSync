@@ -2,10 +2,10 @@
 //! gamma — and the single-pixel helper Hue and Solid use.
 
 use super::correction::{
-    apply_color_correction_rgb, apply_kelvin_to_pixel, apply_saturation_to_pixel, build_gamma_luts,
-    kelvin_to_rgb_multipliers, ColorCorrectionConfig, EncoderPlan,
+    apply_color_correction_rgb, gamma_lut_builds_on_this_thread, kelvin_to_rgb_multipliers,
+    light_of_code, saturate_light, ColorCorrectionConfig, EncoderPlan,
 };
-use super::encode::{encode_led_packet, encode_led_packet_with_kelvin, encode_lumasync_v1_packet};
+use super::encode::by_name::{encode_led_packet, encode_lumasync_v1_packet};
 
 // ---------------------------------------------------------------------------
 // Kelvin white-balance
@@ -43,7 +43,11 @@ fn kelvin_9000_produces_cool_tint() {
 fn kelvin_6500_packet_is_byte_exact_with_default_encode() {
     let frame = &[[255_u8, 128, 64]];
     let default_packet = encode_led_packet(1.0, frame);
-    let kelvin_packet = encode_led_packet_with_kelvin(1.0, frame, 6500);
+    let plan = EncoderPlan::new(&ColorCorrectionConfig {
+        kelvin: 6500,
+        ..ColorCorrectionConfig::default()
+    });
+    let kelvin_packet = encode_lumasync_v1_packet(1.0, frame, &plan);
     assert_eq!(
         default_packet, kelvin_packet,
         "6500 K must be byte-exact identity"
@@ -52,8 +56,11 @@ fn kelvin_6500_packet_is_byte_exact_with_default_encode() {
 
 #[test]
 fn kelvin_warm_tint_changes_blue_channel() {
-    let muls = kelvin_to_rgb_multipliers(2700);
-    let out = apply_kelvin_to_pixel([255, 255, 255], &muls);
+    let warm = ColorCorrectionConfig {
+        kelvin: 2700,
+        ..ColorCorrectionConfig::default()
+    };
+    let out = EncoderPlan::new(&warm).correct([255, 255, 255]);
     assert!(
         out[2] < 200,
         "Blue channel should be reduced at 2700 K, got {}",
@@ -65,30 +72,90 @@ fn kelvin_warm_tint_changes_blue_channel() {
 // Saturation correction
 // ---------------------------------------------------------------------------
 
-#[test]
-fn saturation_1_0_is_identity() {
-    let pixel = [200_u8, 100, 50];
-    assert_eq!(apply_saturation_to_pixel(pixel, 1.0), pixel);
+fn oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+/// Every colour a cube of `steps` a side has.
+fn colours(steps: u8) -> impl Iterator<Item = [f32; 3]> {
+    let at = move |i: u8| light_of_code(f32::from(i) * 255.0 / f32::from(steps - 1));
+    (0..steps).flat_map(move |r| {
+        (0..steps).flat_map(move |g| (0..steps).map(move |b| [at(r), at(g), at(b)]))
+    })
 }
 
 #[test]
-fn saturation_0_0_produces_greyscale() {
-    let pixel = [200_u8, 100, 50];
-    let out = apply_saturation_to_pixel(pixel, 0.0);
-    assert_eq!(out[0], out[1], "R and G must be equal at saturation 0");
-    assert_eq!(out[1], out[2], "G and B must be equal at saturation 0");
+fn saturation_1_changes_nothing() {
+    let plan = EncoderPlan::default();
+    for light in colours(6) {
+        assert_eq!(plan.light(light, 1.0), light);
+        // Through the stage itself, for a factor that only comes close.
+        for (is, was) in saturate_light(light, 1.0).into_iter().zip(light) {
+            assert!((is - was).abs() < 1e-4, "{light:?}: {is} for {was}");
+        }
+    }
 }
 
 #[test]
-fn saturation_0_0_grey_matches_bt601_luma() {
-    // Y = 0.299*200 + 0.587*100 + 0.114*50 = 59.8+58.7+5.7 = 124.2 → 124
-    let pixel = [200_u8, 100, 50];
-    let out = apply_saturation_to_pixel(pixel, 0.0);
-    assert_eq!(out[0], 124, "luma should round to 124 for [200,100,50]");
+fn no_saturation_is_a_grey_as_light_to_the_eye() {
+    for light in colours(6) {
+        let [r, g, b] = saturate_light(light, 0.0);
+        assert!((r - g).abs() < 2e-5 && (g - b).abs() < 2e-5, "{light:?}");
+        assert!((0.0..=1.0).contains(&g));
+    }
+}
+
+/// The mode's saturation and the strip's own are one factor, so half of one and twice the other is
+/// the picture as it was.
+#[test]
+fn the_two_saturations_are_one_factor() {
+    let plan = EncoderPlan::new(&ColorCorrectionConfig {
+        saturation: 2.0,
+        ..ColorCorrectionConfig::default()
+    });
+    let light = [0.4, 0.2, 0.1];
+    assert_eq!(plan.light(light, 0.5), light);
+    assert_eq!(plan.light(light, 1.0), saturate_light(light, 2.0));
+}
+
+/// A colour that cannot be made more vivid stops at the edge of what the LEDs can show, at the
+/// lightness and hue it had. A clamp of each channel moved both.
+#[test]
+fn a_colour_at_the_edge_keeps_its_lightness_and_hue() {
+    let [r, g, b] = saturate_light([0.0, 0.0, 0.5], 1.5);
+    assert!(
+        r < 1e-4 && g < 1e-4 && (b - 0.5).abs() < 1e-4,
+        "blue is as blue as it gets"
+    );
+    let (mut off, mut n) = ([0.0f32; 2], 0.0);
+    for factor in [1.2, 1.5, 2.0] {
+        for light in colours(9) {
+            let (is, was) = (oklab(saturate_light(light, factor)), oklab(light));
+            // Hue as a distance across: next to grey an angle says nothing.
+            let across = (is[1] * was[2] - is[2] * was[1]).abs() / was[1].hypot(was[2]).max(1e-3);
+            assert!(
+                (is[0] - was[0]).abs() < 0.003,
+                "{light:?}: {is:?} for {was:?}"
+            );
+            assert!(across < 0.006, "{light:?}: {is:?} for {was:?}");
+            assert!(is[1].hypot(is[2]) + 1e-3 >= was[1].hypot(was[2]));
+            off[0] += (is[0] - was[0]).abs();
+            off[1] += across;
+            n += 1.0;
+        }
+    }
+    assert!(off[0] / n < 2e-5 && off[1] / n < 5e-5, "{off:?} over {n}");
 }
 
 #[test]
-fn saturation_default_packet_is_byte_exact_with_encode_led_packet() {
+fn a_default_plan_packet_is_byte_exact_with_encode_led_packet() {
     let frame = &[[200_u8, 100, 50], [10, 20, 30]];
     let default_packet = encode_led_packet(0.8, frame);
     let corrections_packet = encode_lumasync_v1_packet(0.8, frame, &EncoderPlan::default());
@@ -99,27 +166,25 @@ fn saturation_default_packet_is_byte_exact_with_encode_led_packet() {
 // Per-channel gamma
 // ---------------------------------------------------------------------------
 
-#[test]
-fn per_channel_gamma_luts_are_independent() {
-    let luts = build_gamma_luts(1.0, 2.2, 2.2);
-    assert_eq!(luts.r[128], 128, "R gamma 1.0 must be linear");
-    assert_eq!(luts.g[128], 56, "G gamma 2.2 must match legacy (128→56)");
-    assert_eq!(luts.b[128], 56, "B gamma 2.2 must match legacy (128→56)");
-    assert_ne!(
-        luts.r[128], luts.g[128],
-        "R and G must differ with different gammas"
-    );
+fn at_gamma(gamma_r: f32, gamma_g: f32, gamma_b: f32) -> EncoderPlan {
+    EncoderPlan::new(&ColorCorrectionConfig {
+        gamma_r,
+        gamma_g,
+        gamma_b,
+        ..ColorCorrectionConfig::default()
+    })
 }
 
 #[test]
-fn build_gamma_luts_222_matches_legacy_unified_lut() {
-    let luts = build_gamma_luts(2.2, 2.2, 2.2);
-    // Float-pipeline expected values for `(i/255)^2.2 * 255` rounded to
-    // the nearest u8. The legacy integer LUT this test mirrors used
-    // slightly different precision and recorded 13/148 at the 64/200
-    // breakpoints; the f32 implementation lands at 12/149 — those are
-    // what the wire actually carries today, so the goldens follow it.
-    let checks: &[(usize, u8)] = &[
+fn each_channel_has_its_own_gamma() {
+    assert_eq!(at_gamma(1.0, 2.2, 2.2).correct([128; 3]), [128, 56, 56]);
+}
+
+#[test]
+fn gamma_2_2_is_the_table_that_always_shipped() {
+    // `(i/255)^2.2 * 255` to the nearest byte: what the wire has carried since the first release.
+    let plan = at_gamma(2.2, 2.2, 2.2);
+    for (code, byte) in [
         (0, 0),
         (1, 0),
         (10, 0),
@@ -128,11 +193,8 @@ fn build_gamma_luts_222_matches_legacy_unified_lut() {
         (200, 149),
         (254, 253),
         (255, 255),
-    ];
-    for &(idx, expected) in checks {
-        assert_eq!(luts.r[idx], expected, "R LUT at {idx}");
-        assert_eq!(luts.g[idx], expected, "G LUT at {idx}");
-        assert_eq!(luts.b[idx], expected, "B LUT at {idx}");
+    ] {
+        assert_eq!(plan.correct([code; 3]), [byte; 3], "code {code}");
     }
 }
 
@@ -220,14 +282,10 @@ fn color_correction_rgb_saturation_zero_produces_greyscale() {
 }
 
 #[test]
-fn default_plan_shares_the_static_lut_and_builds_nothing() {
+fn a_default_plan_builds_no_curves() {
+    let before = gamma_lut_builds_on_this_thread();
     let _ = EncoderPlan::default();
-    let before = super::correction::GAMMA_LUT_BUILDS.with(|n| n.get());
-    let a = EncoderPlan::default();
-    let b = EncoderPlan::new(&ColorCorrectionConfig::default());
-    assert_eq!(
-        super::correction::GAMMA_LUT_BUILDS.with(|n| n.get()),
-        before
-    );
-    assert_eq!(a.luts_ptr(), b.luts_ptr());
+    let plan = EncoderPlan::new(&ColorCorrectionConfig::default());
+    assert_eq!(gamma_lut_builds_on_this_thread(), before);
+    assert_eq!(plan.curves_ptr(), None);
 }

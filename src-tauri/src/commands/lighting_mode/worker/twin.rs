@@ -3,7 +3,7 @@
 use super::{OutputStep, WorkerLoop};
 use crate::commands::led_output::scale_brightness;
 use crate::commands::lighting_mode::preview::{PreviewEmitContext, TwinFrameSink};
-use crate::commands::preview::feed::{twin_colour, twin_colour_linear};
+use crate::commands::preview::feed::twin_colour_linear;
 
 /// The twin's feed and the buffers it reuses every twin frame rather than allocating per tick.
 pub(super) struct TwinOutput {
@@ -41,22 +41,20 @@ impl WorkerLoop {
         let Some(sink) = twin.sink.as_ref() else {
             return;
         };
-        // The light the strip makes: the sink's correction, then
-        // brightness, then encoded for a screen. Hue arrives
-        // corrected already, so it takes brightness only.
+        // The light the strip makes, as it is before the wire's steps: the
+        // sink's correction, then brightness, then encoded for a screen. Hue
+        // arrives corrected already, so it takes brightness only.
         twin.leds.clear();
         // The first strip, until the twin draws every strip.
-        twin.leds.extend(
-            pipeline
-                .strip_frame(0)
-                .iter()
-                .map(|&rgb| twin_colour(scale_brightness(pipeline.correct_rgb(rgb), brightness))),
-        );
+        twin.leds
+            .extend(pipeline.strip_light(0).iter().map(|&light| {
+                twin_colour_linear(scale_brightness(pipeline.correct(light), brightness))
+            }));
         twin.lamps.clear();
         twin.lamps.extend(
             twin.hue_colors
                 .iter()
-                .map(|&linear| twin_colour_linear(linear.map(|v| v * brightness))),
+                .map(|&linear| twin_colour_linear(scale_brightness(linear, brightness))),
         );
         sink(&twin.leds, &twin.lamps);
     }

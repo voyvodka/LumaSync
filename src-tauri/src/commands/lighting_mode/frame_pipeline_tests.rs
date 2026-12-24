@@ -37,12 +37,11 @@ use crate::commands::led_calibration::{
     build_led_sequence, sample_frame_for_sequence, sample_frame_within_insets,
     LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem, StripShape,
 };
+use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::{
-    apply_saturation_to_pixel, encode_packet_for_output, ColorCorrectionConfig, EncoderPlan,
-    FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
-    SerialSink, StripWire, WirePixelLayout,
+    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
+    LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender, SerialSink, StripWire,
 };
-use crate::commands::led_sink::LedSink;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
 
@@ -252,9 +251,9 @@ const PORT: &str = "perf-port";
 // yardstick both the threaded worker and the extracted step are held to —
 // change it only together with the worker, and say why. Changed since the
 // extraction: the strip samples inside the black-border insets; smoothing is
-// time-based and runs on the smoothed-then-corrected order for every sink,
-// live saturation reaches Hue, and Hue keeps 16-bit precision (review items
-// 17 and 27, docs/architecture/capture-and-pipeline.md).
+// time-based and runs on the smoothed-then-corrected order for every sink, and
+// what is smoothed goes out as light: the mode's saturation is a factor of each
+// output's correction, and the strip is rounded once, by its sink.
 // ---------------------------------------------------------------------------
 
 /// Time between analysed frames in the lock-step runs: the reference
@@ -266,8 +265,8 @@ type HueSend = (Vec<HueRgb>, f32);
 
 struct ReferenceFrame {
     packet: Vec<u8>,
-    /// Smoothed strip, before encoding.
-    strip: Vec<[u8; 3]>,
+    /// The smoothed strip's light, before its correction.
+    strip: Vec<[f32; 3]>,
     hue: Option<HueSend>,
 }
 
@@ -280,11 +279,9 @@ fn reference_step(state: &mut [[f32; 3]], target: &[[f32; 3]], k: f32) {
     }
 }
 
-fn reference_saturate(colors: &mut [[u8; 3]], saturation: f32) {
-    for pixel in colors.iter_mut() {
-        let saturated = apply_saturation_to_pixel(*pixel, saturation);
-        pixel.copy_from_slice(&saturated);
-    }
+/// The light of smoothed codes.
+fn reference_light(state: &[[f32; 3]]) -> Vec<[f32; 3]> {
+    state.iter().map(|&codes| light_of_codes(codes)).collect()
 }
 
 struct ReferenceLoop {
@@ -391,7 +388,7 @@ impl ReferenceLoop {
         self.sink.set_brightness(live_settings.read_brightness());
         self.sink.set_color_order(live_settings.read_color_order());
         self.sink
-            .send_frame(&initial_sampled)
+            .send_light(&reference_light(&self.strip_state), 1.0)
             .expect("reference send");
         self.take_packet()
     }
@@ -435,7 +432,6 @@ impl ReferenceLoop {
         } else {
             alpha_ceiling
         };
-        reference_saturate(&mut sampled, saturation);
         self.strip_target = sampled.iter().map(|c| c.map(f32::from)).collect();
 
         let hue = if self.hue_channels.is_empty() {
@@ -473,7 +469,6 @@ impl ReferenceLoop {
                     &mut self.hue_scene_state,
                 );
             }
-            reference_saturate(&mut self.hue_scene_scratch, saturation);
             self.hue_target = self
                 .hue_scene_scratch
                 .iter()
@@ -485,19 +480,17 @@ impl ReferenceLoop {
             let colors = self
                 .hue_state
                 .iter()
-                .map(|&rgb| self.plan.correct_precise(rgb))
+                .map(|&codes| self.plan.light(light_of_codes(codes), saturation))
                 .collect();
             Some((colors, brightness))
         };
 
-        let strip: Vec<[u8; 3]> = self
-            .strip_state
-            .iter()
-            .map(|c| c.map(|v| v.round().clamp(0.0, 255.0) as u8))
-            .collect();
+        let strip = reference_light(&self.strip_state);
         self.sink.set_brightness(brightness);
         self.sink.set_color_order(color_order);
-        self.sink.send_frame(&strip).expect("reference send");
+        self.sink
+            .send_light(&strip, saturation)
+            .expect("reference send");
         let packet = self.take_packet();
 
         ReferenceFrame { packet, strip, hue }
@@ -758,7 +751,7 @@ impl PipelineRun {
         self.sink.set_brightness(live_settings.read_brightness());
         self.sink.set_color_order(live_settings.read_color_order());
         self.sink
-            .send_frame(self.pipeline.strip_frame(0))
+            .send_light(self.pipeline.strip_light(0), self.pipeline.saturation())
             .expect("send");
     }
 
@@ -843,7 +836,7 @@ fn assert_step_matches_reference(
             "Hue colours, frame {n} ({profile:?}/{chip_type:?})"
         );
         assert_eq!(
-            run.pipeline.strip_frame(0),
+            run.pipeline.strip_light(0),
             expected.strip.as_slice(),
             "smoothed strip, frame {n} ({profile:?}/{chip_type:?})"
         );
@@ -1178,6 +1171,12 @@ fn letterboxed_frame() -> CapturedFrame {
     CapturedFrame::new(FRAME_W, FRAME_H, pixels_rgb)
 }
 
+/// The codes a screen would need for this light.
+fn codes_of(light: &[[f32; 3]]) -> Vec<[u8; 3]> {
+    let code = |v: f32| (v.powf(1.0 / 2.2) * 255.0).round() as u8;
+    light.iter().map(|rgb| rgb.map(code)).collect()
+}
+
 /// The strip colours the pipeline hands the sink on its first frame. Scene
 /// stage off and alpha 1.0, so they are the samples themselves.
 fn first_strip_frame(
@@ -1230,7 +1229,7 @@ fn first_outputs(
     );
     pipeline.advance(now);
     (
-        pipeline.strip_frame(0).to_vec(),
+        codes_of(pipeline.strip_light(0)),
         pipeline.hue_colors().map(<[HueRgb]>::to_vec),
     )
 }
@@ -1423,8 +1422,7 @@ fn live_saturation_reaches_hue() {
                 let content = BlackBorderInsets::default()
                     .content_bounds(frame.width as usize, frame.height as usize);
                 let (r, g, b) = sample_screen_position_avg(&frame, x, y, &content);
-                let saturated = apply_saturation_to_pixel([r, g, b], saturation);
-                plan.correct_precise(saturated.map(f32::from))
+                plan.light(light_of_codes([r, g, b].map(f32::from)), saturation)
             })
             .collect()
     };
@@ -1510,11 +1508,10 @@ mod alloc_count {
 #[global_allocator]
 static COUNTING_ALLOCATOR: alloc_count::CountingAllocator = alloc_count::CountingAllocator;
 
-/// What one steady-state frame may allocate: the sampled strip and the
-/// encoded packet. The smoothers, the Hue path, the scene stage and the border
-/// cache reuse their buffers and add nothing; the smoothed strip used to be a
-/// third, queued for the sink, and is now read in place.
-const ALLOCS_PER_FRAME: usize = 2;
+/// What one steady-state frame may allocate: the sampled strip. The smoothers,
+/// the Hue path, the scene stage, the border cache and the sink, with its bytes
+/// and its packet, reuse their buffers and add nothing.
+const ALLOCS_PER_FRAME: usize = 1;
 
 /// The twin's feed runs on the capture thread at up to 60 Hz: a frame that
 /// repeats the last one — a still picture — must cost no allocation; a changed
@@ -1539,8 +1536,8 @@ fn an_unchanged_twin_frame_allocates_nothing() {
     assert_eq!(allocs, 0, "an unchanged twin frame allocated");
 }
 
-/// An output step with no new frame re-encodes the strip and nothing else.
-const ALLOCS_PER_TICK: usize = 1;
+/// An output step with no new frame encodes the strip into the packet it has.
+const ALLOCS_PER_TICK: usize = 0;
 
 /// Accepts the packet without keeping it, so the timing report's sink costs
 /// only its encode.
@@ -1705,8 +1702,7 @@ fn assert_steady_frames_within_budget(
     }
 
     let leds = usize::from(led_calibration.total_leds);
-    let packet_bytes = leds * WirePixelLayout::for_output(profile, chip_type).bytes_per_pixel() + 6;
-    let max_bytes = leds * 3 + packet_bytes;
+    let max_bytes = leds * 3;
     let before_steady = lut_builds();
     for (n, frame) in frames[WARM_FRAMES..].iter().enumerate() {
         let (allocs, bytes) = alloc_count::measure(|| {
@@ -1721,11 +1717,9 @@ fn assert_steady_frames_within_budget(
         let (allocs, bytes) = alloc_count::measure(|| {
             run.tick(Duration::from_millis(16), &live);
         });
-        assert!(
-            allocs <= ALLOCS_PER_TICK && bytes <= packet_bytes,
-            "output step after frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) made \
-             {allocs} allocations / {bytes} bytes; the budget is {ALLOCS_PER_TICK} / \
-             {packet_bytes}"
+        assert_eq!(
+            allocs, ALLOCS_PER_TICK,
+            "output step after frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) asked for {bytes} bytes"
         );
         bridge.wait_idle_for_tests(PORT);
     }
@@ -1817,8 +1811,9 @@ fn corrected_wled_sink_frame_allocations_stay_within_budget() {
     // Loopback only; nothing reads it, so UDP simply drops what overflows.
     let receiver = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
     let port = receiver.local_addr().expect("receiver addr").port();
-    let strip: Vec<[u8; 3]> = (0..164_u16)
-        .map(|i| [(i % 256) as u8, (i * 3 % 256) as u8, (i * 7 % 256) as u8])
+    let light = |v: u16| f32::from(v % 256) / 255.0;
+    let strip: Vec<[f32; 3]> = (0..164)
+        .map(|i| [light(i), light(i * 3), light(i * 7)])
         .collect();
 
     for protocol in [WledProtocol::Ddp, WledProtocol::Drgb] {
@@ -1829,11 +1824,11 @@ fn corrected_wled_sink_frame_allocations_stay_within_budget() {
         sink.start().expect("bind");
         sink.set_brightness(0.8);
         for _ in 0..4 {
-            sink.send_frame(&strip).expect("warm-up send");
+            sink.send_light(&strip, 1.2).expect("warm-up send");
         }
         for n in 0..16 {
             let (allocs, _) = alloc_count::measure(|| {
-                sink.send_frame(&strip).expect("send");
+                sink.send_light(&strip, 1.2).expect("send");
             });
             assert_eq!(
                 allocs, WLED_ALLOCS_PER_FRAME,
@@ -2436,7 +2431,7 @@ fn staged_pipeline(
     })
 }
 
-type StripFrame = Vec<[u8; 3]>;
+type StripFrame = Vec<[f32; 3]>;
 
 /// Every stage's smoothed strip and Hue's colours after each of `frames`, `FRAME_GAP` apart.
 fn staged_run(
@@ -2459,7 +2454,7 @@ fn staged_run(
         pipeline.analyze(frame, settings, now);
         pipeline.advance(now);
         for (i, out) in strip_frames.iter_mut().enumerate() {
-            out.push(pipeline.strip_frame(i).to_vec());
+            out.push(pipeline.strip_light(i).to_vec());
         }
         hue.push(pipeline.hue_colors().map(<[HueRgb]>::to_vec));
     }

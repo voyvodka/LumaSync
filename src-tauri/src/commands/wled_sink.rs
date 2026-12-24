@@ -22,7 +22,8 @@
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use super::led_output::{scale_brightness, ColorCorrectionConfig, EncoderPlan};
+use super::led_output::output_stage::{OutputStage, Rounding};
+use super::led_output::{ColorCorrectionConfig, EncoderPlan};
 use super::led_sink::LedSink;
 
 const DDP_FLAGS_VERSION_1: u8 = 0x40;
@@ -238,15 +239,14 @@ impl WledSinkConfig {
 /// or scaled pixels under Adalight) into its own `send_frame`
 /// (`encode_packet_for_output`). WLED has no on-wire
 /// brightness field — DDP/DRGB ship raw RGB and the firmware does not scale
-/// it — so this adapter scales brightness into the RGB values host-side
-/// before sending, mirroring the scaling the ambilight worker already
-/// applies for the LED-twin preview buffer.
+/// it — so this adapter dims the light host-side, before it is rounded: a byte
+/// already rounded and then dimmed had lost most of a dark scene's levels.
 pub struct CorrectedWledSink {
     inner: WledUdpSink,
-    plan: EncoderPlan,
+    stage: OutputStage,
     brightness: f32,
-    /// The corrected frame, rewritten in place each frame.
-    corrected: Vec<[u8; 3]>,
+    /// The frame as it is sent, rewritten in place each frame.
+    pixels: Vec<[u8; 3]>,
 }
 
 impl CorrectedWledSink {
@@ -255,10 +255,17 @@ impl CorrectedWledSink {
     pub fn new(inner: WledUdpSink, corrections: ColorCorrectionConfig) -> Self {
         Self {
             inner,
-            plan: EncoderPlan::new(&corrections),
+            // WLED drives a white LED itself, from the RGB it is sent.
+            stage: OutputStage::new(EncoderPlan::new(&corrections), Rounding::Shared, false),
             brightness: 1.0,
-            corrected: Vec::new(),
+            pixels: Vec::new(),
         }
+    }
+
+    /// How `send_light` settles what a byte cannot say. `Shared` unless told otherwise.
+    pub(crate) fn rounding(mut self, rounding: Rounding) -> Self {
+        self.stage.set_rounding(rounding);
+        self
     }
 
     /// Update brightness without stopping the sink. Mirrors
@@ -270,7 +277,16 @@ impl CorrectedWledSink {
 
     /// Corrects as `corrected` does from the next frame on.
     pub fn follow(&mut self, corrected: &EncoderPlan) {
-        self.plan.follow(corrected);
+        self.stage.plan_mut().follow(corrected);
+    }
+
+    /// One frame of light, 0 to 1, in strip order; `saturation` is the mode's.
+    pub fn send_light(&mut self, light: &[[f32; 3]], saturation: f32) -> Result<(), String> {
+        self.pixels.clear();
+        let bytes = self.stage.render(light, saturation, self.brightness);
+        self.pixels
+            .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
+        self.inner.send_frame(&self.pixels)
     }
 }
 
@@ -280,14 +296,11 @@ impl LedSink for CorrectedWledSink {
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        let brightness = self.brightness;
-        self.corrected.clear();
-        self.corrected.extend(
-            colors
-                .iter()
-                .map(|&pixel| scale_brightness(self.plan.correct(pixel), brightness)),
-        );
-        self.inner.send_frame(&self.corrected)
+        self.pixels.clear();
+        let bytes = self.stage.render_drawn(colors, self.brightness);
+        self.pixels
+            .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
+        self.inner.send_frame(&self.pixels)
     }
 
     fn stop(&mut self) -> Result<(), String> {
@@ -655,6 +668,58 @@ mod tests {
         let mut sink = WledUdpSink::new("127.0.0.1".parse().unwrap(), 4048, 10, WledProtocol::Ddp);
         sink.start().expect("first start must succeed");
         sink.start().expect("second start must be idempotent");
+    }
+
+    /// One output stage for every strip: what a WLED device is sent is what an Adalight one is.
+    #[test]
+    fn light_reaches_wled_as_it_reaches_a_dimmed_serial_strip() {
+        use super::{
+            ColorCorrectionConfig, CorrectedWledSink, EncoderPlan, OutputStage, Rounding, UdpSocket,
+        };
+        use crate::commands::led_output::{FirmwareProfile, LedChipType};
+
+        let device = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        device
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .expect("timeout");
+        let port = device.local_addr().expect("address").port();
+        let correction = ColorCorrectionConfig {
+            gamma_b: 1.8,
+            kelvin: 4000,
+            ..ColorCorrectionConfig::default()
+        };
+        let target = WledUdpSink::new(Ipv4Addr::LOCALHOST, port, 24, WledProtocol::Drgb);
+        let mut sink = CorrectedWledSink::new(target, correction.clone());
+        sink.start().expect("start");
+        sink.set_brightness(0.3);
+        let received = || {
+            let mut datagram = [0u8; 256];
+            let (len, _) = device.recv_from(&mut datagram).expect("a frame");
+            datagram[2..len].to_vec()
+        };
+
+        let codes = [[200u8, 90, 14]; 24];
+        sink.send_frame(&codes).expect("send");
+        let drawn = crate::commands::led_output::encode_packet_for_output(
+            FirmwareProfile::Adalight,
+            LedChipType::Ws2812bGrb,
+            0.3,
+            &codes,
+            &EncoderPlan::new(&correction),
+        );
+        assert_eq!(received(), drawn[6..]);
+
+        let light = [[0.02f32, 0.01, 0.015]; 24];
+        sink.send_light(&light, 1.2).expect("send");
+        let mut stage = OutputStage::new(EncoderPlan::new(&correction), Rounding::Shared, false);
+        // The stage has shown the picture before it, as the sink's has.
+        stage.render_drawn(&codes, 0.3);
+        let expected: Vec<u8> = stage
+            .render(&light, 1.2, 0.3)
+            .iter()
+            .flat_map(|&[r, g, b, _]| [r, g, b])
+            .collect();
+        assert_eq!(received(), expected);
     }
 
     #[test]

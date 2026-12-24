@@ -18,7 +18,7 @@ use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_output::{scale_brightness, ColorCorrectionConfig, EncoderPlan};
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::feed::{refresh, twin_colour};
+use crate::commands::preview::feed::{refresh, twin_colour_linear};
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::shell_state::{patch_as_window, ShellStatePatchRequest, ShellStateStore};
 use crate::events::SHELL_STATE_CHANGED_EVENT;
@@ -122,8 +122,8 @@ fn rig_with(strips: usize, state: serde_json::Value) -> (Rig, Arc<ScriptedCaptur
     (rig, screen)
 }
 
-/// What each frame sent to the strip of `leds` LEDs showed: one colour on every LED.
-fn sent_to(rig: &Rig, leds: usize) -> Vec<[u8; 3]> {
+/// The LEDs of each frame sent to the strip of `leds` LEDs.
+fn sent_to(rig: &Rig, leds: usize) -> Vec<Vec<[u8; 3]>> {
     rig.log
         .packets()
         .into_iter()
@@ -131,17 +131,30 @@ fn sent_to(rig: &Rig, leds: usize) -> Vec<[u8; 3]> {
         .filter(|packet| packet.len() == HEADER + 3 * leds + 1)
         .map(|packet| {
             let pixels = &packet[HEADER..packet.len() - 1];
-            let first = [pixels[0], pixels[1], pixels[2]];
-            assert!(pixels.chunks(3).all(|pixel| pixel == first));
-            first
+            pixels.as_chunks::<3>().0.to_vec()
         })
         .collect()
+}
+
+/// Whether a frame of the still screen went out in `correction`: neighbours share what a byte cannot
+/// say, so each LED is within a step of the light they mix.
+fn shows(frame: &[[u8; 3]], correction: &ColorCorrectionConfig) -> bool {
+    let light = EncoderPlan::new(correction).correct_precise(SHOWN.map(f32::from));
+    let close = |byte: u8, light: f32| (f32::from(byte) - light * 255.0).abs() < 1.05;
+    frame.iter().all(|pixel| {
+        pixel
+            .iter()
+            .zip(light)
+            .all(|(&byte, light)| close(byte, light))
+    })
 }
 
 fn wait_for(rig: &Rig, strips: usize, correction: &ColorCorrectionConfig) {
     for leds in &LEDS[..strips] {
         wait_until("a strip was not sent the correction", || {
-            sent_to(rig, *leds).last() == Some(&corrected(correction))
+            sent_to(rig, *leds)
+                .last()
+                .is_some_and(|frame| shows(frame, correction))
         });
     }
 }
@@ -168,11 +181,8 @@ fn every_strip_is_corrected_by_the_one_saved_correction() {
     choose(&rig, LightingModeKind::Ambilight, &["usb"]);
     for leds in LEDS {
         let sent = sent_to(&rig, leds);
-        assert_eq!(
-            sent.first(),
-            Some(&corrected(&warm())),
-            "from the first frame"
-        );
+        assert!(shows(&sent[0], &warm()), "from the first frame");
+        assert!(!shows(&sent[0], &ColorCorrectionConfig::default()));
     }
 }
 
@@ -207,7 +217,7 @@ fn a_drag_moves_every_light_and_restarts_nothing() {
         wait_for(&rig, strips, &warm());
         for leds in &LEDS[..strips] {
             let sent = sent_to(&rig, *leds);
-            assert!(sent.iter().all(|&pixel| pixel == corrected(&warm())));
+            assert!(sent.iter().all(|frame| shows(frame, &warm())));
         }
         assert_eq!(screen.asked().len(), 1, "on {strips} strips");
         assert_eq!(
@@ -302,7 +312,7 @@ fn an_unsaved_correction_outlasts_a_restart_and_a_save_takes_over() {
     for leds in LEDS {
         let sent = sent_to(&rig, leds);
         assert!(
-            sent.iter().all(|&pixel| pixel == corrected(&warm())),
+            sent.iter().all(|frame| shows(frame, &warm())),
             "the restart showed the saved one"
         );
     }
@@ -337,7 +347,7 @@ fn a_retune_during_a_save_outlasts_that_save() {
     choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
     wait_for(&rig, 1, &cold());
     let sent = sent_to(&rig, LEDS[0]);
-    assert!(sent.iter().all(|&pixel| pixel == corrected(&cold())));
+    assert!(sent.iter().all(|frame| shows(frame, &cold())));
 
     // The drag's own save, and then one from elsewhere.
     for saved in [cold(), warm()] {
@@ -359,7 +369,9 @@ fn a_still_colour_is_sent_again_in_the_new_correction() {
     rig.log.clear();
 
     assert_eq!(retune(&rig, correction_alone(warm())), "RETUNE_APPLIED");
-    assert_eq!(sent_to(&rig, LEDS[0]), [corrected(&warm())]);
+    // A colour we draw is the same byte on every LED.
+    let drawn = |rgb| vec![rgb; LEDS[0]];
+    assert_eq!(sent_to(&rig, LEDS[0]), [drawn(corrected(&warm()))]);
     let on_hue = |correction: &ColorCorrectionConfig| {
         let [r, g, b] = corrected(correction);
         vec![(r, g, b)]
@@ -371,7 +383,7 @@ fn a_still_colour_is_sent_again_in_the_new_correction() {
     assert_eq!(retune(&rig, solid(0.5)), "RETUNE_APPLIED");
     assert_eq!(
         sent_to(&rig, LEDS[0]),
-        [corrected(&warm()), corrected(&warm())]
+        [drawn(corrected(&warm())), drawn(corrected(&warm()))]
     );
     rig.hue.stream_drops();
     rig.hue.stream_up();
@@ -391,7 +403,7 @@ fn a_still_colour_nobody_stored_is_sent_again_as_it_runs() {
     assert_eq!(retune(&rig, correction_alone(warm())), "RETUNE_APPLIED");
 
     let expected = EncoderPlan::new(&warm()).correct([running.r, running.g, running.b]);
-    assert_eq!(sent_to(&rig, LEDS[0]), [expected]);
+    assert_eq!(sent_to(&rig, LEDS[0]), [vec![expected; LEDS[0]]]);
 }
 
 #[test]
@@ -439,7 +451,8 @@ fn the_preview_draws_the_correction_the_lights_show() {
 
         assert_eq!(retune(&rig, correction_alone(warm())), "RETUNE_APPLIED");
         let brightness = rig.state().snapshot.read().brightness;
-        let expected = twin_colour(scale_brightness(corrected(&warm()), brightness));
+        let light = EncoderPlan::new(&warm()).correct_precise(SHOWN.map(f32::from));
+        let expected = twin_colour_linear(scale_brightness(light, brightness));
         let drawn = || {
             let frames = frames.lock().unwrap();
             frames.last().is_some_and(|last| last[16..19] == expected)

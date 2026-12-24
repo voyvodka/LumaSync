@@ -112,19 +112,53 @@ and glides. Smoothing state is `f32`; the `u8` state before it rounded every ste
 floor parked a strip a few levels short of the target for good. `HueIntensityPreset` is a
 deprecated alias kept so pre-v1.4 call sites compile.
 
-**One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every per-pixel
-correction — device-calibration saturation, Kelvin multipliers (computed once, never per pixel),
-per-channel gamma LUTs, colour order — built once per sink or worker, and once for all of them when
-the correction moves. The serial encoders, `CorrectedWledSink`,
-the Hue channels and the twin overlay all go through it; `apply_color_correction_rgb` is a one-off
-wrapper for Solid colours. Saturation has one implementation (`apply_saturation_to_pixel`) and
-host-side brightness one (`scale_brightness`, for Adalight, WLED and the twin). The order is the
-same for every sink: sample → scene stage → live saturation → time-based smoothing (gamma-encoded)
-→ `EncoderPlan` → wire. Hue used to smooth *after* the gamma stage while the strip smoothed
-before it, and never saw the live saturation slider. Hue takes `correct_precise`, the same stages
-without rounding, because its wire is 16-bit: after a 2.2 gamma an 8-bit value has only a handful
-of levels in a dark scene, and a slow fade walked up them in visible steps. For the strip every
-byte is what it was (`strip_bytes_match_the_pipeline_before_item_27` pins it).
+**One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an
+output applies — saturation, gamma, white point, colour order — built once per sink or worker, and
+once for all of them when the correction moves. It works on light: 0 to 1, linear, `code^2.2`, in
+`f32`. The strips' `OutputStage`, the Hue channels, the twin overlay and Solid all go through
+`EncoderPlan::light`; `apply_color_correction_rgb` is a one-off wrapper. The order is the same for
+every output: sample → scene stage → time-based smoothing → light → saturation → gamma → white point →
+brightness → wire.
+
+- *Saturation is one factor*, the mode's times the device's, applied by each output after the smoother.
+  It scales Oklab chroma at the lightness and hue the colour has (`saturate` in `correction.rs`). It used to be a mix
+  with BT.601 grey on the codes, clamped per channel, once for each of the two: at 1.5 that moved hue by
+  three to four degrees and lightness by four hundredths, and vivid colours turned towards whichever
+  channel still had room. A colour that cannot go further stops at the edge of what the LEDs can show.
+- *Gamma is the difference to the picture's 2.2*, so at 2.2 there is nothing to do, and the bytes of
+  the table that always shipped come out. The curve is read by the root of the light; by the light
+  itself, a gamma under 2.2 is too steep for a table at the dark end.
+- *White point after gamma, as `kelvin^gamma`.* Kelvin multiplies the signal, `(v·m)^g = v^g · m^g`, so
+  this is what it always was, for every gamma. Applied to the light before the gamma it would shift
+  with it.
+
+**One rounding, at the end.** `led_output/output_stage.rs`. A strip's byte is linear in light and the eye
+is not: 8 bits leave five levels between black and code 40, and rounding each channel by itself makes
+near-black grey green. Everything up to the byte is floating point, and the byte is decided once, in
+`OutputStage`, from three rules:
+
+- *Eight neighbours share a fraction.* Each LED rounds up at its own place in the step (`SHARES`), the
+  same for its three channels, so the wall they light has eight levels between two bytes. The pattern
+  stands still: at 23 to 60 sends a second a light that took turns would blink at 6 to 15 Hz, where the
+  eye is most sensitive. The way back is a share of one half for every LED.
+- *Under two steps a colour is one decision* (`ONE_DECISION`). The brightest channel says whether the
+  LED is lit, those at least half as bright follow in proportion. With the shared fraction alone,
+  (0.84, 1.05, 0.84) lit one LED in eight green. A channel under half goes on by itself, or a warm brown
+  is pulled to red.
+- *A byte is held against noise* (`HOLD`, a twentieth of a step). It has to stay under the smallest
+  share, a sixteenth: at 0.15 the LED with the largest share kept its last step for good after the
+  picture went black.
+
+Brightness comes before the rounding for WLED and Adalight, which the host dims; dimming a byte already
+rounded lost most of a dark scene. A LumaSync v1 frame carries its brightness and the device applies it
+(`serial-protocol.md`), so its pixels are rounded at full brightness and its brightness byte is what it
+was. An SK6812's white LED takes over the shared light before the rounding.
+
+What we draw is not measured, and arrives as drawn: `Rounding::Drawn` is each byte to its nearest, no
+shared fraction, no hold. Solid, black, the LED test and the latency scene use it, so a held Solid
+frame equals the first and a test pattern shows its exact bytes. A strip of one LED has nobody to
+share with (`Rounding::Alone`). Hue takes the light as it is on its 16-bit wire. The twin draws the
+light before the rounding, which is what the wall shows.
 
 **Effects are drawn at each light, not on a screen, and are a mode of their own.** The first effects
 drew a screen-space frame and let the strip and Hue sample it. On Hue that failed visibly: each
@@ -264,23 +298,23 @@ subtitles. It reads bytes back as light (L\*, Oklab) and copies nothing of the p
 `*_matches_reference_*` tests, which say that nothing changed and not whether it was good. Every limit
 is a ratchet, lowered by the change that earns it; a comment beside it says where it has to arrive.
 
-What the clips read before any of that work, 164 LEDs, Moderate, 30 frames a second:
+What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a second:
 
 | Clip | Reads | Has to arrive at |
 |---|---|---|
-| Grey fade, codes 0 to 40: levels on the wall, largest step | 4, 3.5 L\* | 30, 0.8 |
-| Near-neutral dark colours: single LEDs with a channel missing | 5.7 % | 0.5 % |
-| Same at 30 % brightness: error in lightness (Oklab) | 0.048 | 0.015 |
-| Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8° | 90 %, 2° |
-| Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,170 and 940 ms | 400 |
-| Cut, 16 to 200 | 170 ms | 200 |
-| Flash on 2 % of the screen | 770 ms | 300 |
+| Grey fade, codes 0 to 40: levels on the wall, largest step | 5, 3.5 L\*, now 33, 0.44 | 30, 0.8 |
+| Near-neutral dark colours: single LEDs with a channel missing | 5.7 %, now 0.2 % | 0.5 % |
+| Same at 30 % brightness: error in lightness (Oklab) | 0.048, now 0.005 | 0.015 |
+| Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8°, now 91 %, 0.7° | 90 %, 2° |
+| Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,130 and 960 ms | 400 |
+| Cut, 16 to 200 | 165 ms | 200 |
+| Flash on 2 % of the screen | 760 ms | 300 |
 | Pan at 200 and 800 px/s: behind the picture | 275, 154 ms | 240, 100 |
-| Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74 | 0.05, 0.05 |
+| Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74, now 0.02, 0.05 | 0.05, 0.05 |
 | Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 % | 70 %, 70 to 80 % |
 | Area part white: light off by | 0.28 | 0.01 |
 | Small thing moving along a side of 10 LEDs: variation | 0.77 | 0.2 |
-| Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5° | 0.002, 0.5° |
+| Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5°, now 0.000, 0.0° | 0.002, 0.5° |
 | Two subtitle lines in the bar: rows the crop moves | 32, now 0 | 0 |
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\* | +1, +5 |
 | Two seconds after a cut to black: LEDs still lit | all | none |

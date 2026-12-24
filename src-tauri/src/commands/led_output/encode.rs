@@ -1,138 +1,114 @@
 //! The packet encoders: LumaSync v1, Adalight and SK6812 RGBW framing over
-//! pixels an `EncoderPlan` has already corrected.
+//! pixels an `OutputStage` has already corrected and rounded.
 
-#[cfg(test)]
-use super::correction::ColorCorrectionConfig;
-use super::correction::{scale_brightness, EncoderPlan};
-use super::wire::{FirmwareProfile, LedChipType, WirePixelLayout};
+use super::correction::EncoderPlan;
+use super::output_stage::{OutputStage, Rounding};
+use super::wire::{FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout};
 
-// ---------------------------------------------------------------------------
-// Packet encoders
-// ---------------------------------------------------------------------------
-
-/// Encode using the default profile (LumaSync v1) and default corrections.
-/// This is the backward-compat entry point — its output is byte-exact with
-/// every previous version of `encode_led_packet`.
-///
-/// Used by test helpers only — `#[cfg(test)]` keeps it out of the production
-/// binary while retaining full regression coverage in the test suite.
-#[cfg(test)]
-pub fn encode_led_packet(brightness: f32, rgb_triplets: &[[u8; 3]]) -> Vec<u8> {
-    encode_lumasync_v1_packet(brightness, rgb_triplets, &EncoderPlan::default())
-}
-
-/// The LumaSync v1 frame around pixels of `N` bytes each:
-/// `[0xAA 0x55] [brightness_u8] [led_count_u16_le] [pixels ...] [xor_checksum]`.
-/// `led_count` counts LEDs, not bytes, whatever `N` is.
-fn lumasync_v1_frame<const N: usize>(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    wire_pixel: impl Fn([u8; 3]) -> [u8; N],
-) -> Vec<u8> {
-    let clamped_brightness = (brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
-    let led_count = u16::try_from(rgb_triplets.len()).unwrap_or(u16::MAX);
-
-    let mut packet = Vec::with_capacity(2 + 1 + 2 + (rgb_triplets.len() * N) + 1);
-    packet.push(0xAA);
-    packet.push(0x55);
-    packet.push(clamped_brightness);
-    packet.extend_from_slice(&led_count.to_le_bytes());
-
-    for &pixel in rgb_triplets {
-        packet.extend_from_slice(&wire_pixel(pixel));
-    }
-
-    let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
-    packet.push(checksum);
-    packet
-}
-
-/// Encode a LumaSync v1 packet, applying every correction in `plan`.
-///
-/// Wire format: `[0xAA 0x55] [brightness_u8] [led_count_u16_le] [R G B ...] [xor_checksum]`
-pub fn encode_lumasync_v1_packet(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    plan: &EncoderPlan,
-) -> Vec<u8> {
-    lumasync_v1_frame(brightness, rgb_triplets, |pixel| plan.wire_rgb(pixel))
-}
-
-/// Backward-compat wrapper: Kelvin only, saturation defaults to 1.0.
-/// Used by tests only — kept test-gated to avoid a dead_code warning in
-/// non-test builds while retaining the regression coverage.
-#[cfg(test)]
-pub fn encode_led_packet_with_kelvin(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    kelvin: u16,
-) -> Vec<u8> {
-    let plan = EncoderPlan::new(&ColorCorrectionConfig {
-        kelvin,
-        ..ColorCorrectionConfig::default()
-    });
-    encode_lumasync_v1_packet(brightness, rgb_triplets, &plan)
-}
-
-/// Encode an Adalight-compatible packet.
-///
-/// Wire format (no brightness byte):
-/// `[0x41 0x64 0x61] [HIGH(count-1)] [LOW(count-1)] [HIGH^LOW^0x55] [R G B ...]`
-///
-/// Colour corrections (saturation, Kelvin, gamma) are applied before packing
-/// in the same order as the LumaSync v1 encoder. Brightness is scaled into the
-/// corrected pixels: Adalight firmware has no brightness input from the host,
-/// so without this the brightness slider did nothing under this profile. The
-/// scaling matches `CorrectedWledSink`, and 1.0 leaves every byte unchanged.
-pub fn encode_adalight_packet(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    plan: &EncoderPlan,
-) -> Vec<u8> {
-    let brightness = brightness.clamp(0.0, 1.0);
-    let count = rgb_triplets.len();
-    let count_minus_one = u16::try_from(count.saturating_sub(1)).unwrap_or(u16::MAX);
-    let hi = (count_minus_one >> 8) as u8;
-    let lo = (count_minus_one & 0xFF) as u8;
-    let header_checksum = hi ^ lo ^ 0x55;
-
-    let mut packet = Vec::with_capacity(6 + count * 3);
-    // "Ada" magic
-    packet.push(0x41);
-    packet.push(0x64);
-    packet.push(0x61);
-    packet.push(hi);
-    packet.push(lo);
-    packet.push(header_checksum);
-
-    for &pixel in rgb_triplets {
-        packet.extend_from_slice(&scale_brightness(plan.wire_rgb(pixel), brightness));
-    }
-
-    packet
-}
-
-/// Dispatch encoder based on `FirmwareProfile`.
-///
-/// For `LumaSyncV1` the brightness value is encoded in the packet header and
-/// applied by LumaSync firmware. Adalight has no brightness byte, so the host
-/// scales the pixels instead.
-pub fn encode_packet_for_profile(
+/// One strip's framing and its last colour stage, with the packet they write into.
+pub(super) struct PacketEncoder {
     profile: FirmwareProfile,
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    plan: &EncoderPlan,
-) -> Vec<u8> {
-    match profile {
-        FirmwareProfile::LumaSyncV1 => encode_lumasync_v1_packet(brightness, rgb_triplets, plan),
-        FirmwareProfile::Adalight => encode_adalight_packet(brightness, rgb_triplets, plan),
+    layout: WirePixelLayout,
+    pub(super) stage: OutputStage,
+    packet: Vec<u8>,
+}
+
+impl PacketEncoder {
+    pub(super) fn new(profile: FirmwareProfile, chip_type: LedChipType, plan: EncoderPlan) -> Self {
+        let layout = WirePixelLayout::for_output(profile, chip_type);
+        let white_led = layout == WirePixelLayout::Rgbw;
+        Self {
+            profile,
+            layout,
+            stage: OutputStage::new(plan, Rounding::Shared, white_led),
+            packet: Vec::new(),
+        }
+    }
+
+    /// The packet that shows `light`.
+    pub(super) fn light(&mut self, light: &[[f32; 3]], saturation: f32, brightness: f32) -> &[u8] {
+        let in_pixels = self.brightness_in_pixels(brightness);
+        let order = self.stage.plan().color_order();
+        let pixels = self.stage.render(light, saturation, in_pixels);
+        write_packet(
+            &mut self.packet,
+            self.profile,
+            self.layout,
+            order,
+            brightness,
+            pixels,
+        );
+        &self.packet
+    }
+
+    /// The packet of a picture given in codes, exactly as drawn.
+    pub(super) fn drawn(&mut self, codes: &[[u8; 3]], brightness: f32) -> &[u8] {
+        let in_pixels = self.brightness_in_pixels(brightness);
+        let order = self.stage.plan().color_order();
+        let pixels = self.stage.render_drawn(codes, in_pixels);
+        write_packet(
+            &mut self.packet,
+            self.profile,
+            self.layout,
+            order,
+            brightness,
+            pixels,
+        );
+        &self.packet
+    }
+
+    /// What the pixels themselves are dimmed by. A LumaSync v1 frame carries its brightness and the
+    /// firmware applies it; Adalight has no field for it, and the slider did nothing there until the
+    /// host dimmed the pixels.
+    fn brightness_in_pixels(&self, brightness: f32) -> f32 {
+        match self.profile {
+            FirmwareProfile::LumaSyncV1 => 1.0,
+            FirmwareProfile::Adalight => brightness.clamp(0.0, 1.0),
+        }
     }
 }
 
-/// Dispatch on both wire axes — framing (`FirmwareProfile`) and pixel layout
-/// (`LedChipType`, resolved through `WirePixelLayout`). Every serial write goes
-/// through here so Solid and the ambilight worker can never disagree on the
-/// bytes for the same strip.
+fn write_packet(
+    packet: &mut Vec<u8>,
+    profile: FirmwareProfile,
+    layout: WirePixelLayout,
+    order: LedColorOrder,
+    brightness: f32,
+    pixels: &[[u8; 4]],
+) {
+    packet.clear();
+    packet.reserve(6 + pixels.len() * layout.bytes_per_pixel());
+    match profile {
+        // `[0xAA 0x55] [brightness_u8] [led_count_u16_le] [pixels ...] [xor_checksum]`. The count is
+        // of LEDs, not bytes, whatever a pixel takes.
+        FirmwareProfile::LumaSyncV1 => {
+            let count = u16::try_from(pixels.len()).unwrap_or(u16::MAX);
+            packet.extend_from_slice(&[0xAA, 0x55]);
+            packet.push((brightness.clamp(0.0, 1.0) * 255.0).floor() as u8);
+            packet.extend_from_slice(&count.to_le_bytes());
+        }
+        // `"Ada" [HIGH(count-1)] [LOW(count-1)] [HIGH^LOW^0x55] [R G B ...]`
+        FirmwareProfile::Adalight => {
+            let count = u16::try_from(pixels.len().saturating_sub(1)).unwrap_or(u16::MAX);
+            let [high, low] = count.to_be_bytes();
+            packet.extend_from_slice(&[0x41, 0x64, 0x61, high, low, high ^ low ^ 0x55]);
+        }
+    }
+    for &[r, g, b, w] in pixels {
+        packet.extend_from_slice(&order.permute([r, g, b]));
+        if layout == WirePixelLayout::Rgbw {
+            packet.push(w);
+        }
+    }
+    if profile == FirmwareProfile::LumaSyncV1 {
+        let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
+        packet.push(checksum);
+    }
+}
+
+/// One picture, given in codes, as one strip's packet: every byte the nearest to what was drawn.
+/// Solid is written through here, and the worker's strips through the same encoder kept from frame to
+/// frame.
 pub fn encode_packet_for_output(
     profile: FirmwareProfile,
     chip_type: LedChipType,
@@ -140,58 +116,33 @@ pub fn encode_packet_for_output(
     rgb_triplets: &[[u8; 3]],
     plan: &EncoderPlan,
 ) -> Vec<u8> {
-    match WirePixelLayout::for_output(profile, chip_type) {
-        WirePixelLayout::Rgbw => encode_sk6812_packet(brightness, rgb_triplets, plan),
-        WirePixelLayout::Rgb => encode_packet_for_profile(profile, brightness, rgb_triplets, plan),
+    let mut encoder = PacketEncoder::new(profile, chip_type, plan.clone());
+    encoder.drawn(rgb_triplets, brightness);
+    encoder.packet
+}
+
+/// `encode_packet_for_output` by framing, for the tests that read one.
+#[cfg(test)]
+pub(super) mod by_name {
+    use super::*;
+
+    /// LumaSync v1 at default corrections.
+    pub fn encode_led_packet(brightness: f32, codes: &[[u8; 3]]) -> Vec<u8> {
+        encode_lumasync_v1_packet(brightness, codes, &EncoderPlan::default())
     }
-}
 
-// ---------------------------------------------------------------------------
-// SK6812 RGBW encoder
-//
-// White channel extraction algorithm: W = min(R, G, B) after colour
-// corrections. Remaining channels: R' = R - W, G' = G - W, B' = B - W.
-//
-// The W channel bypasses the gamma/Kelvin/saturation LUTs because the
-// SK6812 white LED has its own native colour temperature and the firmware
-// should control it directly. Applying host-side correction to W would
-// double-correct the warm/cool balance already baked into the emitter.
-// ---------------------------------------------------------------------------
+    pub fn encode_lumasync_v1_packet(b: f32, codes: &[[u8; 3]], plan: &EncoderPlan) -> Vec<u8> {
+        let (profile, chip) = (FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb);
+        encode_packet_for_output(profile, chip, b, codes, plan)
+    }
 
-/// Extract the RGBW pixel bytes from a corrected RGB triple.
-///
-/// Algorithm: `W = min(R, G, B)`, then subtract W from each channel.
-/// Returns `[R', G', B', W]` for direct wire emission.
-///
-/// The caller is responsible for applying colour corrections (saturation,
-/// Kelvin, gamma LUT) to the input before calling this function. The W
-/// channel is intentionally left uncorrected.
-#[inline(always)]
-pub fn extract_rgbw(corrected_rgb: [u8; 3]) -> [u8; 4] {
-    let [r, g, b] = corrected_rgb;
-    let w = r.min(g).min(b);
-    [r - w, g - w, b - w, w]
-}
+    pub fn encode_adalight_packet(b: f32, codes: &[[u8; 3]], plan: &EncoderPlan) -> Vec<u8> {
+        let (profile, chip) = (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
+        encode_packet_for_output(profile, chip, b, codes, plan)
+    }
 
-/// Encode a LumaSync v1 packet for SK6812 RGBW strips.
-///
-/// The framing header is identical to the WS2812B path
-/// (`[0xAA 0x55] [brightness] [led_count_u16_le] ... [xor_checksum]`),
-/// but each pixel occupies 4 bytes instead of 3. The `led_count` field
-/// records the number of LED *pixels* (not bytes), consistent with the
-/// WS2812B encoder.
-///
-/// Colour corrections are applied to the R/G/B channels before W extraction.
-/// The W channel bypasses corrections (see module doc above).
-pub fn encode_sk6812_packet(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    plan: &EncoderPlan,
-) -> Vec<u8> {
-    // W is extracted after correction, so it never passes through the LUT.
-    // min() ignores channel order, so reordering first permutes R'G'B'
-    // exactly and W stays in the fourth slot.
-    lumasync_v1_frame(brightness, rgb_triplets, |pixel| {
-        extract_rgbw(plan.wire_rgb(pixel))
-    })
+    pub fn encode_sk6812_packet(b: f32, codes: &[[u8; 3]], plan: &EncoderPlan) -> Vec<u8> {
+        let (profile, chip) = (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw);
+        encode_packet_for_output(profile, chip, b, codes, plan)
+    }
 }

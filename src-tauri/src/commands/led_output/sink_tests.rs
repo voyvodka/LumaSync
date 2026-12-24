@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
-use super::encode::{encode_led_packet, encode_packet_for_output, encode_sk6812_packet};
+use super::encode::by_name::{encode_led_packet, encode_sk6812_packet};
+use super::encode::encode_packet_for_output;
 use super::serial::LedOutputBridge;
 use super::sink::SerialSink;
 use super::strip_wire::StripWire;
@@ -314,9 +315,9 @@ fn default_corrections_are_byte_identical_to_the_pre_plan_encoders() {
     }
 }
 
-/// Adalight and SK6812 already honoured gamma; only their LUT build moved.
+/// Bytes that move only on purpose: last when saturation came to keep lightness and hue.
 #[test]
-fn custom_corrections_on_adalight_and_sk6812_are_byte_identical_to_before() {
+fn custom_corrections_on_adalight_and_sk6812_are_pinned() {
     let adalight = sink_writes(
         FirmwareProfile::Adalight,
         LedChipType::Ws2812bGrb,
@@ -325,7 +326,7 @@ fn custom_corrections_on_adalight_and_sk6812_are_byte_identical_to_before() {
     );
     assert_eq!(
         adalight,
-        [65, 100, 97, 0, 3, 86, 200, 22, 0, 90, 9, 0, 255, 166, 84, 0, 0, 84]
+        [65, 100, 97, 0, 3, 86, 182, 21, 0, 82, 9, 0, 255, 166, 84, 0, 0, 80]
     );
     let rgbw = sink_writes(
         FirmwareProfile::LumaSyncV1,
@@ -335,7 +336,7 @@ fn custom_corrections_on_adalight_and_sk6812_are_byte_identical_to_before() {
     );
     assert_eq!(
         rgbw,
-        [170, 85, 204, 4, 0, 200, 22, 0, 0, 90, 9, 0, 0, 171, 82, 0, 84, 0, 0, 84, 0, 67]
+        [170, 85, 204, 4, 0, 182, 21, 0, 0, 82, 9, 0, 0, 171, 82, 0, 84, 0, 0, 80, 0, 50]
     );
 }
 
@@ -412,11 +413,11 @@ fn a_sink_that_follows_a_correction_writes_as_one_opened_with_it() {
 }
 
 #[test]
-fn serial_sink_builds_its_gamma_lut_once_not_per_frame() {
+fn serial_sink_builds_its_gamma_curves_once_not_per_frame() {
     for (profile, chip) in ENCODERS {
         let sender = Arc::new(FakeSender::successful());
         let bridge = LedOutputBridge::from_sender(sender.clone());
-        let before = super::correction::GAMMA_LUT_BUILDS.with(|n| n.get());
+        let before = super::correction::gamma_lut_builds_on_this_thread();
         let mut sink = SerialSink::on_wire(
             bridge,
             Some("COM9".into()),
@@ -424,16 +425,16 @@ fn serial_sink_builds_its_gamma_lut_once_not_per_frame() {
             StripWire::of(profile, chip),
             &custom_corrections(),
         );
-        let lut = sink.plan_luts_ptr();
+        let curves = sink.plan().curves_ptr();
         for _ in 0..10 {
             sink.send_frame(&GOLDEN_FRAME).unwrap();
         }
-        let builds = super::correction::GAMMA_LUT_BUILDS.with(|n| n.get()) - before;
+        let builds = super::correction::gamma_lut_builds_on_this_thread() - before;
         assert_eq!(
             builds, 1,
-            "{profile:?} + {chip:?} rebuilt its LUT per frame"
+            "{profile:?} + {chip:?} rebuilt its curves per frame"
         );
-        assert_eq!(sink.plan_luts_ptr(), lut);
+        assert_eq!(sink.plan().curves_ptr(), curves);
         assert_eq!(sender.writes().len(), 10);
     }
 }
@@ -471,8 +472,35 @@ fn adalight_scales_brightness_into_the_corrected_pixels() {
     assert_eq!(&half[..6], &full[..6], "the header carries no brightness");
 }
 
-/// A live order change must not rebuild the LUTs — a non-default gamma
-/// costs 768 `powf`s, and the worker applies the order every frame.
+/// A LumaSync v1 frame carries its brightness and the firmware applies it, so its pixels are those of
+/// full brightness, for light as for a picture we drew. Adalight's are dimmed.
+#[test]
+fn v1_light_is_not_dimmed_by_the_host() {
+    let light = [[0.6f32, 0.2, 0.01]; 8];
+    let packet = |profile, brightness| {
+        let sender = Arc::new(FakeSender::successful());
+        let mut sink = SerialSink::on_wire(
+            LedOutputBridge::from_sender(sender.clone()),
+            Some("COM9".into()),
+            brightness,
+            StripWire::of(profile, LedChipType::Ws2812bGrb),
+            &ColorCorrectionConfig::default(),
+        );
+        sink.send_light(&light, 1.0).expect("send should succeed");
+        sender.writes().remove(0).1
+    };
+    let (full, dim) = (
+        packet(FirmwareProfile::LumaSyncV1, 1.0),
+        packet(FirmwareProfile::LumaSyncV1, 0.3),
+    );
+    assert_eq!(dim[..5], [0xAA, 0x55, 76, 8, 0]);
+    assert_eq!(dim[5..dim.len() - 1], full[5..full.len() - 1]);
+    let adalight = packet(FirmwareProfile::Adalight, 0.3);
+    assert_eq!(adalight[6], 45);
+}
+
+/// A live order change must not rebuild the curves — a gamma other than 2.2
+/// costs three thousand `powf`s, and the worker applies the order every frame.
 #[test]
 fn serial_sink_set_color_order_patches_only_the_order() {
     let sender = Arc::new(FakeSender::successful());
@@ -488,13 +516,13 @@ fn serial_sink_set_color_order_patches_only_the_order() {
             ..ColorCorrectionConfig::default()
         },
     );
-    let luts = sink.plan_luts_ptr();
+    let curves = sink.plan().curves_ptr();
     sink.send_frame(&[[1, 2, 3]]).expect("send");
     sink.set_color_order(LedColorOrder::Bgr);
     assert_eq!(
-        sink.plan_luts_ptr(),
-        luts,
-        "the LUTs are reused, not rebuilt"
+        sink.plan().curves_ptr(),
+        curves,
+        "the curves are reused, not rebuilt"
     );
     sink.send_frame(&[[1, 2, 3]]).expect("send");
 

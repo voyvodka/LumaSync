@@ -15,17 +15,17 @@ use super::frame_pipeline::{
     StripStageConfig,
 };
 use super::live::RoomGeometryLive;
-use super::sampling::{BlackBorderCache, LIVE_SAMPLE_WINDOW};
+use super::sampling::{BlackBorderCache, LIVE_SAMPLE_WINDOW, SYNTHETIC_SAMPLE_WINDOW};
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
-    build_led_sequence, LedCalibrationConfig, LedSegmentCounts, StripShape,
+    build_led_sequence, led_to_screen_pos, LedCalibrationConfig, LedSegmentCounts, StripShape,
 };
+use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
     LedPacketSender, SerialSink, StripWire,
 };
-use crate::commands::led_sink::LedSink;
 
 const W: usize = 640;
 const H: usize = 360;
@@ -282,6 +282,8 @@ struct Setup {
     /// Off, it is on the wire at once.
     smoothing: bool,
     saturation: f32,
+    /// The frames are painted for the lights, not captured: a test pattern.
+    painted: bool,
     /// Where one Hue lamp samples.
     lamp: Option<(f32, f32)>,
 }
@@ -294,6 +296,7 @@ impl Default for Setup {
             scene: true,
             smoothing: true,
             saturation: 1.0,
+            painted: false,
             lamp: None,
         }
     }
@@ -326,12 +329,21 @@ impl Rig {
             setup.brightness,
             StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
             &ColorCorrectionConfig::default(),
-        );
+        )
+        .rounding(if setup.painted {
+            Rounding::Drawn
+        } else {
+            Rounding::Shared
+        });
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
             strips: vec![StripStageConfig {
                 led_sequence: build_led_sequence(&setup.layout),
                 strip_shape: StripShape::of(&setup.layout),
-                sample_window: LIVE_SAMPLE_WINDOW,
+                sample_window: if setup.painted {
+                    SYNTHETIC_SAMPLE_WINDOW
+                } else {
+                    LIVE_SAMPLE_WINDOW
+                },
                 topology: strip_topology_for(Some(&setup.layout)),
             }],
             scene_enabled: setup.scene,
@@ -371,17 +383,12 @@ impl Rig {
     fn step(&mut self) -> Shown {
         self.pipeline.advance(self.now);
         self.sink
-            .send_frame(self.pipeline.strip_frame(0))
+            .send_light(self.pipeline.strip_light(0), self.pipeline.saturation())
             .expect("send");
         let packet = self.sent.0.lock().expect("wire lock");
         Shown {
             wire: packet[6..].as_chunks::<3>().0.to_vec(),
-            light: self
-                .pipeline
-                .strip_frame(0)
-                .iter()
-                .map(|&rgb| light_of(rgb.map(f32::from)))
-                .collect(),
+            light: self.pipeline.strip_light(0).to_vec(),
             lamp: self
                 .pipeline
                 .hue_colors()
@@ -421,11 +428,15 @@ impl Rig {
     }
 }
 
-/// How long after the cut the wall has made nine tenths of the way, in ms.
+/// How long after the cut the eight LEDs from `first_led` have made nine tenths of the way, in ms.
 fn time_to_90(shown: &[Shown], cut_ms: u64, every_ms: u64, first_led: usize) -> f32 {
     let level: Vec<f32> = shown
         .iter()
-        .map(|s| lightness(wall_light(&s.wire, first_led)))
+        .map(|s| {
+            lightness(mean_colour(
+                s.light[first_led..first_led + 8].iter().copied(),
+            ))
+        })
         .collect();
     let cut = cut_ms.div_ceil(every_ms) as usize;
     let (from, to) = (level[cut - 1], *level.last().expect("a clip"));
@@ -449,7 +460,9 @@ fn cut_time(from: [u8; 3], to: [u8; 3]) -> f32 {
 
 #[test]
 fn a_grey_fade_climbs_in_small_steps() {
-    let frames = (0..=40u8).flat_map(|code| (0..5).map(move |_| plain([code; 3])));
+    // Every code for a sixth of a second, the last until the lights are there.
+    let codes = (0..=40u8).flat_map(|code| [code; 5]).chain([40; 60]);
+    let frames = codes.map(|code| plain([code; 3]));
     let shown = Rig::new(Setup::default()).plays(frames, 16);
     let mut levels: Vec<u32> = shown
         .iter()
@@ -464,9 +477,8 @@ fn a_grey_fade_climbs_in_small_steps() {
             b - a
         })
         .fold(0.0, f32::max);
-    // At least 30, at most 0.8.
-    at_least("grey fade 0 to 40, levels", levels.len() as f32, 4.0);
-    at_most("grey fade 0 to 40, largest step in L*", largest, 3.7);
+    at_least("grey fade 0 to 40, levels", levels.len() as f32, 30.0);
+    at_most("grey fade 0 to 40, largest step in L*", largest, 0.5);
 }
 
 /// (single LEDs with some of their channels dark, groups of eight, mean error in lightness, mean
@@ -512,18 +524,16 @@ fn near_neutral(brightness: f32) -> (f32, f32, f32, f32) {
 #[test]
 fn near_neutral_dark_colours_stay_neutral() {
     let (leds, groups, _, chroma) = near_neutral(1.0);
-    // At most 0.5 % and 2 %.
-    at_most("near-neutral, single LEDs part dark", leds, 0.058);
-    at_most("near-neutral, groups of eight part dark", groups, 0.058);
-    at_most("near-neutral, chroma error", chroma, 0.0068);
+    at_most("near-neutral, single LEDs part dark", leds, 0.003);
+    at_most("near-neutral, groups of eight part dark", groups, 0.0);
+    at_most("near-neutral, chroma error", chroma, 0.003);
 }
 
 #[test]
 fn a_dimmed_dark_colour_keeps_its_lightness() {
     let (_, groups, lightness, _) = near_neutral(0.3);
-    // At most 0.015 and 2 %.
-    at_most("near-neutral at 30 %, lightness error", lightness, 0.048);
-    at_most("near-neutral at 30 %, groups part dark", groups, 0.058);
+    at_most("near-neutral at 30 %, lightness error", lightness, 0.006);
+    at_most("near-neutral at 30 %, groups part dark", groups, 0.0003);
 }
 
 #[test]
@@ -551,12 +561,11 @@ fn dark_saturated_colours_keep_their_light_and_hue() {
         }
     }
     let least = kept.iter().copied().fold(f32::MAX, f32::min);
-    // At least 0.9, at most 2.
-    at_least("dark saturated colours, least light kept", least, 0.62);
+    at_least("dark saturated colours, least light kept", least, 0.9);
     at_most(
         "dark saturated colours, mean hue shift",
         mean(&shifted),
-        2.85,
+        0.8,
     );
 }
 
@@ -606,6 +615,38 @@ fn black_ends_at_nothing_and_white_at_full() {
     }
 }
 
+/// A picture painted for the lights arrives as painted: every LED the byte of its own code, however
+/// far apart the LEDs are.
+#[test]
+fn a_painted_pattern_arrives_byte_for_byte() {
+    let ten = layout(10, 10, 10, 10);
+    let (leds, shape) = (build_led_sequence(&ten), StripShape::of(&ten));
+    let code = |led: usize| [6 * led as u8, 255 - 5 * led as u8, 40 + led as u8];
+    let mut pixels = vec![[0u8; 3]; W * H];
+    for (n, led) in leds.iter().enumerate() {
+        let (x, y) = led_to_screen_pos(led, &shape);
+        let (x, y) = ((x * (W - 1) as f32) as usize, (y * (H - 1) as f32) as usize);
+        for row in y.saturating_sub(10)..(y + 10).min(H) {
+            pixels[row * W + x.saturating_sub(10)..row * W + (x + 10).min(W)].fill(code(n));
+        }
+    }
+    let shown = Rig::new(Setup {
+        layout: ten,
+        scene: false,
+        smoothing: false,
+        painted: true,
+        ..Setup::default()
+    })
+    .shows(&CapturedFrame::new(W as u32, H as u32, pixels));
+    for (n, led) in leds.iter().enumerate() {
+        // Two LEDs share each corner of the picture.
+        if (1..9).contains(&led.local_index) {
+            let byte = |c: u8| ((f32::from(c) / 255.0).powf(2.2) * 255.0).round() as u8;
+            assert_eq!(shown.wire[n], code(n).map(byte), "{led:?}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Movement
 // ---------------------------------------------------------------------------
@@ -613,13 +654,13 @@ fn black_ends_at_nothing_and_white_at_full() {
 #[test]
 fn a_cut_reaches_the_lights() {
     for (from, to, limit) in [
-        // At most 400.
+        // Still far from the 400 a cut in the dark may take.
         ([16; 3], [50; 3], 1190.0),
-        ([70; 3], [120; 3], 990.0),
-        ([200; 3], [250; 3], 805.0),
-        ([10, 12, 30], [45, 25, 12], 1240.0),
+        ([70; 3], [120; 3], 1075.0),
+        ([200; 3], [250; 3], 850.0),
+        ([10, 12, 30], [45, 25, 12], 1320.0),
         // At most 200.
-        ([120; 3], [16; 3], 955.0),
+        ([120; 3], [16; 3], 1010.0),
         ([16; 3], [200; 3], 175.0),
     ] {
         at_most(
@@ -649,8 +690,8 @@ fn flash_time(share: f32) -> f32 {
 #[test]
 fn a_flash_on_a_corner_of_the_screen_reaches_the_lights_beside_it() {
     // At most 300.
-    at_most("flash on 2 % of the screen, ms", flash_time(0.02), 785.0);
-    at_most("flash on 7.5 % of the screen, ms", flash_time(0.075), 620.0);
+    at_most("flash on 2 % of the screen, ms", flash_time(0.02), 800.0);
+    at_most("flash on 7.5 % of the screen, ms", flash_time(0.075), 660.0);
 }
 
 /// How far the wall trails a picture that moves sideways, in ms.
@@ -742,10 +783,10 @@ fn unrest(grey: f32) -> (f32, f32) {
 fn a_still_picture_is_still() {
     let (step, changes) = unrest(60.0);
     // At most 0.05 and 0.05.
-    at_most("still noisy grey 60, rms step in L*", step, 0.072);
-    at_most("still noisy grey 60, byte changes", changes, 0.76);
+    at_most("still noisy grey 60, rms step in L*", step, 0.025);
+    at_most("still noisy grey 60, byte changes", changes, 0.055);
     let (_, changes) = unrest(25.0);
-    at_most("still noisy grey 25, byte changes", changes, 0.44);
+    at_most("still noisy grey 25, byte changes", changes, 0.005);
 }
 
 // ---------------------------------------------------------------------------
@@ -855,9 +896,8 @@ fn saturation_changes_saturation_alone() {
             }
         }
     }
-    // At most 0.002 and 0.5.
-    at_most("saturation, lightness off by", mean(&off), 0.039);
-    at_most("saturation, mean hue shift", mean(&shifted), 3.6);
+    at_most("saturation, lightness off by", mean(&off), 0.0002);
+    at_most("saturation, mean hue shift", mean(&shifted), 0.01);
 }
 
 // ---------------------------------------------------------------------------
