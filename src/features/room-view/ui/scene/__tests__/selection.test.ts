@@ -48,6 +48,14 @@ describe("buildSelectionMark", () => {
     expect(box.max.z - box.min.z).toBeCloseTo(1.05, 1);
   });
 
+  it("frames a run straight up a wall along it", () => {
+    const legs = [{ centre: { x: 1, y: 1.05, z: -1.9 }, half: [1.05, 0.006, 0.002] as const, angle: 0, tilt: Math.PI / 2 }];
+    const { box } = frameOf({ id: "usb-s", kind: "light", centre: { x: 1, y: 1.05, z: -1.9 }, half: [0, 1.05, 0], angle: 0, line: true, legs });
+    expect(box.max.y - box.min.y).toBeCloseTo(2.15, 2);
+    expect(box.max.x - box.min.x).toBeLessThan(0.07);
+    expect(box.max.z - box.min.z).toBeLessThan(0.01);
+  });
+
   it("still rings a lamp", () => {
     expect(frameOf({ id: "hue-1", kind: "light", centre: { x: 0, y: 1, z: 0 }, half: [0.1, 0.1, 0.1], angle: 0 }).haloShown).toBe(true);
   });

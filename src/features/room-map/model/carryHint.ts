@@ -1,5 +1,6 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { isBacklightStrip } from "./backlight";
 import { parseObjectId } from "./objectId";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 
@@ -15,6 +16,11 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
       return config.tvAnchor && !ROOM_OBJECT_KINDS.tv.isLocked(config) ? "rise" : null;
     case "hue":
       return config.hueChannels.some((ch) => ch.channelIndex === ref.channelIndex) && !ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx) ? "rise" : null;
+    case "usb": {
+      // Behind the screen it is the screen that is carried.
+      const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
+      return strip && !strip.locked && !isBacklightStrip(strip, config) ? "rise" : null;
+    }
     case "picture":
       return ROOM_OBJECT_KINDS.picture.exists(config, ref) && !ROOM_OBJECT_KINDS.picture.isLocked(config, ref) ? "rise" : null;
     default:

@@ -523,7 +523,7 @@ export default {
     addToSelection: "Add to or take from the selection",
     boxSelect: "Select what the box covers",
     freeDrag: "Move without snapping",
-    raise: "Move a light or the TV up and down",
+    raise: "Move a light, a strip or the TV up and down",
     scrollWheel: "Scroll · pinch",
     // Key caps as printed on the keyboard; the TR caps keep the physical labels.
     keys: {

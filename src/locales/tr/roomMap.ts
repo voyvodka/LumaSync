@@ -526,7 +526,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     addToSelection: "Seçime ekle ya da çıkar",
     boxSelect: "Kutunun kapladığını seç",
     freeDrag: "Yapışmadan taşı",
-    raise: "Işığı ya da TV'yi yukarı aşağı taşı",
+    raise: "Işığı, şeridi ya da TV'yi yukarı aşağı taşı",
     scrollWheel: "Kaydırma · kıstırma",
     keys: {
       delete: "Delete",

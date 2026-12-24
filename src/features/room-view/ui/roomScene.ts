@@ -29,8 +29,6 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
-import { ledsPerLeg, stripLegs } from "@/features/room-map/model/stripCorners";
-import { defaultStripHeight } from "@/features/room-map/model/stripWall";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
   type RoomMapConfig,
@@ -39,14 +37,9 @@ import {
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
-  resolveStripCorners,
-  resolveStripMountHeight,
-  stripCentre,
-  stripPoints,
-  stripRunLength,
 } from "@/shared/contracts/roomMap";
 
-import type { PickLeg, Pickable } from "../model/picking";
+import type { Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
@@ -69,9 +62,9 @@ import { buildScreen } from "./scene/screen";
 import { buildSelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
-import { type LedTape, ledTape, TAPE_DEPTH as STRIP_DEPTH, TAPE_WIDTH as STRIP_WIDTH } from "./scene/ledTape";
+import type { LedTape } from "./scene/ledTape";
+import { drawStrip, STRIP_GLOW, stripsTop } from "./scene/strips";
 
-const STRIP_GLOW = 0xffc46b;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
@@ -391,52 +384,19 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
-    // A leg under a millimetre is a corner dragged onto its neighbour: nothing to draw, and no LEDs
-    // lost to it.
-    const legs = stripLegs(strip).filter((leg) => leg.length >= 1e-3);
-    if (stripRunLength(strip) < 0.05) continue;
-    const height = Math.min(resolveStripMountHeight(strip) ?? defaultStripHeight(config, strip), dims.heightMeters - STRIP_WIDTH);
-    // Away from a wall a strip lies taped flat to the floor; on one it stands flat against it.
-    const lying = height < STRIP_WIDTH;
-    const at = (x: number, y: number) => roomToScene(x, y, lying ? STRIP_DEPTH / 2 + 0.001 : height, dims);
-    const barMaterial = new MeshBasicMaterial({ color: STRIP_GLOW, toneMapped: false });
-    stripMaterials.push(barMaterial);
-    // A bent strip is a tape per leg, its LEDs shared out by length so the pitch holds round a corner.
-    const counts = ledsPerLeg(legs, strip.ledCount);
-    const picked: PickLeg[] = [];
-    const pivot = at(stripCentre(strip).x, stripCentre(strip).y);
-    const own = liftable(id, pivot.x, pivot.z);
-    legs.forEach((leg, i) => {
-      if (counts[i]! < 1) return;
-      const angle = Math.atan2(leg.b.y - leg.a.y, leg.b.x - leg.a.x);
-      const centre = at((leg.a.x + leg.b.x) / 2, (leg.a.y + leg.b.y) / 2);
-      const tape = ledTape(leg.length, counts[i]!, lying, barMaterial);
-      tape.group.position.set(centre.x, centre.y, centre.z);
-      tape.group.rotation.y = -angle;
-      scene.add(tape.group);
-      own.extras.push(tape.group);
-      tapes.push(tape);
-      const half: [number, number, number] = lying ? [leg.length / 2, STRIP_DEPTH / 2, STRIP_WIDTH / 2] : [leg.length / 2, STRIP_WIDTH / 2, STRIP_DEPTH / 2];
-      picked.push({ centre, half, angle });
-    });
-    // A bent strip is carried from the middle of the box round its points, as the plan moves it.
-    if (picked.length === 1 && resolveStripCorners(strip).length === 0) {
-      pickables.push({ id, kind: "light", ...picked[0]!, line: true });
-    } else if (picked.length > 0) {
-      const points = stripPoints(strip);
-      const xs = points.map((p) => p.x);
-      const ys = points.map((p) => p.y);
-      const middle = stripCentre(strip);
-      const across = lying ? STRIP_DEPTH / 2 : STRIP_WIDTH / 2;
-      const half: [number, number, number] = [(Math.max(...xs) - Math.min(...xs)) / 2, across, (Math.max(...ys) - Math.min(...ys)) / 2];
-      pickables.push({ id, kind: "light", centre: at(middle.x, middle.y), half, angle: 0, line: true, legs: picked });
-    }
+    const drawn = drawStrip(strip, config);
+    if (!drawn) continue;
+    stripMaterials.push(drawn.lit);
+    tapes.push(...drawn.tapes);
+    scene.add(...drawn.objects);
+    liftable(id, drawn.pivot.x, drawn.pivot.z).extras.push(...drawn.objects);
+    pickables.push({ id, kind: "light", ...drawn.pick, line: true, rises: true });
   }
 
   // Never below a mounted screen's top edge, nor so low a window's top would notch it.
   const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + 0.12 : 0;
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
-  const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(openingsTop(config), H * WALL_OPENINGS_SHARE)));
+  const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
   for (const list of build.picks.values()) pickables.push(...list);
   for (const { pick, parts } of [...build.pictures.values()].flat()) {

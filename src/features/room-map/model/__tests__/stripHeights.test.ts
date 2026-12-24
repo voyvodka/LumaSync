@@ -54,6 +54,15 @@ describe("a strip's heights", () => {
     expect(kept(landCarried(room(), usbStripObjectId("door"), 1.5, 2, 0, { hueAreaId: null })).startX).toBe(1);
   });
 
+  it("rise and sink together when the strip is carried up in the 3D room, none of them out of it", () => {
+    const at = (rise: number, over: Partial<UsbStripPlacement> = {}) => landCarried(room({ usbStrips: [{ ...door, ...over }] }), usbStripObjectId("door"), 2.5, 0.01, 0, { hueAreaId: null }, { rise, centreY: 0 })!.usbStrips![0]!;
+    expect(heights(at(0.3))).toEqual([0.3, 2.4, 2.4, 0.3].map((z) => expect.closeTo(z, 9)));
+    expect(at(2).mountHeightMeters).toBe(0.5);
+    expect(at(-1).mountHeightMeters).toBe(0);
+    // One with no height of its own is raised from where it was drawn: the skirting here.
+    expect(at(0.4, { mountHeightMeters: undefined, rises: undefined })).toMatchObject({ mountHeightMeters: 0.48, startX: 2 });
+  });
+
   it("stay when a point is dragged round, which turns the strip", () => {
     const turned = { ...door, corners: [door.corners![0]!, { x: 2, y: 1.01 }], endX: 2, endY: 1.01 };
     expect(heights(turned)).toEqual(HEIGHTS);

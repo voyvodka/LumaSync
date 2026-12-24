@@ -1,0 +1,174 @@
+// A USB strip that runs somewhere other than behind the screen: a tape per straight run, turned to it,
+// and what the tape and the run have over each other at the end.
+import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, type Object3D } from "three";
+
+import { type StripLeg, legsThrough } from "@/features/room-map/model/stripCorners";
+import { drawnStripPath, layTape } from "@/features/room-map/model/stripPath";
+import { NEAR_WALL_M, nearestWall } from "@/features/room-map/model/stripWall";
+import { resolveStripDensity, resolveStripRises, type RoomMapConfig, stripCentre, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+
+import type { Pickable, PickLeg } from "../../model/picking";
+import { roomToScene } from "../../model/roomSpace";
+import { type LedTape, ledTape, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
+
+export const STRIP_GLOW = 0xffc46b;
+/** The run the tape does not reach, dashed in the amber the card says it in. */
+const BARE_COLOUR = 0xffb020;
+const DASH = 0.05;
+const DASH_GAP = 0.04;
+const BARE_WIDTH = 0.007;
+const BARE_MIN_PX = 1.5;
+/** Between the middles of two rows of tape folded beside its end, and how long a row is. */
+const FOLD_STEP = TAPE_WIDTH * 1.4;
+const FOLD_MIN = 0.1;
+const FOLD_MAX = 0.5;
+/** Rows a folded end aims at before they get longer. */
+const FOLD_ROWS = 6;
+/** The wall is left standing this far over a strip on it. */
+const WALL_OVER_STRIP = 0.1;
+
+export interface DrawnStrip {
+  lit: MeshBasicMaterial;
+  objects: Object3D[];
+  /** Everything drawn by the view's scale, the folded rows among them. */
+  tapes: LedTape[];
+  pick: Pick<Pickable, "centre" | "half" | "angle" | "legs">;
+  pivot: { x: number; z: number };
+}
+
+const across = ({ a, b }: StripLeg) => Math.hypot(b.x - a.x, b.y - a.y);
+const upright = (leg: StripLeg) => across(leg) < 1e-3;
+const wayOf = ({ a, b }: StripLeg) => Math.atan2(b.y - a.y, b.x - a.x);
+
+/** Which way a run faces, as the turn of the plane it lies in: one straight up lies flat on the wall
+ *  behind it, else in the plane of the runs beside it. */
+function planeOf(leg: StripLeg, i: number, legs: readonly StripLeg[], config: RoomMapConfig): number {
+  if (!upright(leg)) return wayOf(leg);
+  const wall = nearestWall(config, leg.a.x, leg.a.y);
+  if (wall && wall.distance <= NEAR_WALL_M) return wall.alongX ? 0 : Math.PI / 2;
+  const beside = [...legs.slice(0, i).reverse(), ...legs.slice(i + 1)].find((other) => !upright(other));
+  return beside ? wayOf(beside) : 0;
+}
+
+/** The highest a strip goes up a wall, with some wall over it: its light ran on over a wall cut lower. */
+export function stripsTop(config: RoomMapConfig, behindScreen: UsbStripPlacement | undefined): number {
+  let top = 0;
+  for (const strip of config.usbStrips) {
+    if (strip === behindScreen || !resolveStripRises(strip)) continue;
+    for (const { x, y, z } of drawnStripPath(config, strip)) {
+      const wall = nearestWall(config, x, y);
+      if (wall && wall.distance <= NEAR_WALL_M) top = Math.max(top, z + WALL_OVER_STRIP);
+    }
+  }
+  return top;
+}
+
+function dashes(length: number, lying: boolean): LedTape {
+  const count = Math.max(1, Math.floor((length + DASH_GAP) / (DASH + DASH_GAP)));
+  const dash = Math.min(DASH, length);
+  const geometry = lying ? new BoxGeometry(dash, TAPE_DEPTH / 2, BARE_WIDTH) : new BoxGeometry(dash, BARE_WIDTH, TAPE_DEPTH / 2);
+  const mesh = new InstancedMesh(geometry, new MeshBasicMaterial({ color: BARE_COLOUR }), count);
+  const at = new Matrix4();
+  // From the tape's end on, so one short of a dash still shows where it stops.
+  for (let i = 0; i < count; i++) mesh.setMatrixAt(i, at.makeTranslation(-length / 2 + dash / 2 + i * (DASH + DASH_GAP), 0, 0));
+  mesh.instanceMatrix.needsUpdate = true;
+  const group = new Group();
+  group.add(mesh);
+  return {
+    group,
+    setPixelsPerMetre(ppm) {
+      mesh.scale[lying ? "z" : "y"] = ppm > 0 ? Math.max(1, BARE_MIN_PX / ppm / BARE_WIDTH) : 1;
+      return false;
+    },
+  };
+}
+
+/** The strip as its tape, or null with less than 5 cm of run to draw. */
+export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig): DrawnStrip | null {
+  const dims = config.dimensions;
+  const path = drawnStripPath(config, strip);
+  const shaped = resolveStripRises(strip) !== null;
+  // A leg under a millimetre is a corner dragged onto its neighbour: nothing to draw, and no LEDs
+  // lost to it.
+  const legs = legsThrough(path).filter((leg) => leg.length >= 1e-3);
+  if (legs.reduce((sum, leg) => sum + leg.length, 0) < 0.05) return null;
+  // Away from a wall a strip lies taped flat to the floor; on one it stands flat against it.
+  const lies = ({ a, b }: StripLeg) => a.z < TAPE_WIDTH && b.z < TAPE_WIDTH;
+  const at = (x: number, y: number, height: number, lying: boolean) => roomToScene(x, y, lying ? TAPE_DEPTH / 2 + 0.001 : height, dims);
+  const lit = new MeshBasicMaterial({ color: STRIP_GLOW, toneMapped: false });
+  const objects: Object3D[] = [];
+  const tapes: LedTape[] = [];
+  const place = (leg: StripLeg, i: number) => ({
+    centre: at((leg.a.x + leg.b.x) / 2, (leg.a.y + leg.b.y) / 2, (leg.a.z + leg.b.z) / 2, lies(leg)),
+    angle: planeOf(legs[i]!, i, legs, config),
+    tilt: lies(leg) ? 0 : Math.atan2(leg.b.z - leg.a.z, upright(leg) ? 0 : across(leg)),
+  });
+  // Up its slope first, then round: a run straight up keeps the side it is turned to.
+  const turn = (group: Group, { angle, tilt }: { angle: number; tilt: number }) => group.rotation.set(0, -angle, tilt, "YZX");
+  const put = (tape: LedTape, leg: StripLeg, i: number) => {
+    const placed = place(leg, i);
+    tape.group.position.set(placed.centre.x, placed.centre.y, placed.centre.z);
+    turn(tape.group, placed);
+    objects.push(tape.group);
+    tapes.push(tape);
+  };
+
+  // A bent strip is a tape per leg, its LEDs shared out by length so the pitch holds round a corner. A
+  // level one is spread over its run whatever its density says, as it was before points had heights.
+  const lay = layTape(legs, strip.ledCount, shaped ? resolveStripDensity(strip) : undefined);
+  const picked: PickLeg[] = [];
+  lay.taped.forEach(({ leg, leds }, i) => {
+    if (leds >= 1) put(ledTape(leg.length, leds, lies(leg), lit), leg, i);
+  });
+  lay.bare.forEach((leg, i) => put(dashes(leg.length, lies(leg)), leg, legs.length - lay.bare.length + i));
+  legs.forEach((leg, i) => {
+    if ((lay.taped[i]?.leds ?? 1) < 1) return;
+    const half: [number, number, number] = lies(leg) ? [leg.length / 2, TAPE_DEPTH / 2, TAPE_WIDTH / 2] : [leg.length / 2, TAPE_WIDTH / 2, TAPE_DEPTH / 2];
+    const { centre, angle, tilt } = place(leg, i);
+    picked.push({ centre, half, angle, ...(tilt !== 0 && { tilt }) });
+  });
+  if (picked.length === 0) return null;
+
+  // Folded to and fro beside its end, away from the rest of the strip: every LED of it is lit.
+  if (lay.spare && lay.spare.leds > 0) {
+    const last = legs.length - 1;
+    const leg = legs[last]!;
+    const pitch = lay.spare.metres / lay.spare.leds;
+    const row = Math.min(Math.max(lay.spare.metres / FOLD_ROWS, FOLD_MIN), FOLD_MAX, Math.max(leg.length, FOLD_MIN));
+    const perRow = Math.max(1, Math.round(row / pitch));
+    const rows = Math.ceil(lay.spare.leds / perRow);
+    const lying = lies(leg);
+    const fold = new Group();
+    const end = at(leg.b.x, leg.b.y, leg.b.z, lying);
+    const placed = place(leg, last);
+    const { angle, tilt } = placed;
+    fold.position.set(end.x, end.y, end.z);
+    turn(fold, placed);
+    objects.push(fold);
+    const middle = stripCentre(strip);
+    const heights = path.map((p) => p.z);
+    const [low, high] = [Math.min(...heights), Math.max(...heights)];
+    // The rows' own way in the room: across the floor for a tape that lies, else in its plane.
+    const way = lying ? { x: -Math.sin(angle), y: Math.cos(angle), z: 0 } : { x: -Math.cos(angle) * Math.sin(tilt), y: -Math.sin(angle) * Math.sin(tilt), z: Math.cos(tilt) };
+    const out = (leg.b.x - middle.x) * way.x + (leg.b.y - middle.y) * way.y + (leg.b.z - (low + high) / 2) * way.z;
+    const under = !lying && leg.b.z + way.z * FOLD_STEP * rows > dims.heightMeters;
+    const side = under || out < -1e-6 ? -1 : 1;
+    for (let r = 0; r < rows; r++) {
+      const leds = Math.min(perRow, lay.spare.leds - r * perRow);
+      const tape = ledTape(leds * pitch, leds, lying, lit);
+      tape.group.position.set((-leds * pitch) / 2, lying ? 0 : side * (r + 1) * FOLD_STEP, lying ? side * (r + 1) * FOLD_STEP : 0);
+      fold.add(tape.group);
+      tapes.push(tape);
+    }
+  }
+
+  const middle = stripCentre(strip);
+  const pivot = at(middle.x, middle.y, 0, false);
+  // A bent strip is carried from the middle of the box round its points, as the plan moves it.
+  if (picked.length === 1 && path.length === 2 && !shaped) return { lit, objects, tapes, pick: picked[0]!, pivot };
+  const span = (values: number[]) => (Math.max(...values) - Math.min(...values)) / 2;
+  const heights = path.map((p) => p.z);
+  const lying = legs.every(lies);
+  const half: [number, number, number] = [span(path.map((p) => p.x)), Math.max(span(heights), lying ? TAPE_DEPTH / 2 : TAPE_WIDTH / 2), span(path.map((p) => p.y))];
+  return { lit, objects, tapes, pick: { centre: at(middle.x, middle.y, Math.min(...heights) + span(heights), lying), half, angle: 0, legs: picked }, pivot };
+}
