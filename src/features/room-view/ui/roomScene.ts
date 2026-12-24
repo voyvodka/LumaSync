@@ -28,7 +28,7 @@ import {
 } from "three";
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
-import { isBacklightStrip } from "@/features/room-map/model/backlight";
+import { backlightOf } from "@/features/room-map/model/backlight";
 import { ledsPerLeg, stripLegs } from "@/features/room-map/model/stripCorners";
 import { defaultStripHeight } from "@/features/room-map/model/stripWall";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
@@ -376,9 +376,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
   const stripMaterials: MeshBasicMaterial[] = [];
   const tapes: LedTape[] = [];
+  const backlight = backlightOf(config)?.strip;
   for (const strip of config.usbStrips) {
     const id = usbStripObjectId(strip.stripId);
-    if (screen && isBacklightStrip(strip, config)) {
+    if (screen && strip === backlight) {
       const { centre, width, height } = screen.layout;
       pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID });
       continue;

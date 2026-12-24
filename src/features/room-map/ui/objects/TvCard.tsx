@@ -23,7 +23,7 @@ import {
 import { roundTo } from "@/shared/lib/math";
 import { IconTv } from "@/shared/ui/icons";
 
-import { backlightBinding, isBacklightStrip } from "../../model/backlight";
+import { backlightCandidates, backlightOf } from "../../model/backlight";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { defaultTvMountHeight } from "../../model/roomAware";
 import { outsideOutline } from "../../model/roomFootprint";
@@ -75,15 +75,16 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
     [t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }), strip.portName && shortPortName(strip.portName)].filter(Boolean).join(" · ");
-  const near = strips.filter((strip) => isBacklightStrip(strip, { tvAnchor: { ...tv, backlightStripId: undefined }, usbStrips: strips }));
-  const binding = backlightBinding({ tvAnchor: tv, usbStrips: strips });
-  const bound = binding === "none" || binding === "near" ? null : binding.strip;
-  const autoLabel =
-    near.length > 1
-      ? t("roomMap:inspector.backlightAutoMany", { count: near.length })
-      : near[0]
-        ? t("roomMap:inspector.backlightAuto", { name: stripLabel(near[0]) })
-        : t("roomMap:inspector.backlightAutoNone");
+  const shown = backlightOf({ ...config, tvAnchor: tv });
+  const bound = shown?.named ? shown.strip : null;
+  const unnamed = { ...config, tvAnchor: { ...tv, backlightStripId: undefined } };
+  const guess = backlightOf(unnamed);
+  const several = guess ? 0 : backlightCandidates(unnamed).length;
+  const autoLabel = guess
+    ? t("roomMap:inspector.backlightAuto", { name: stripLabel(guess.strip) })
+    : several > 0
+      ? t("roomMap:inspector.backlightAutoMany", { count: several })
+      : t("roomMap:inspector.backlightAutoNone");
   const lock = lockParts(t, locked, () => actions.onToggleLock(TV_ANCHOR_OBJECT_ID));
 
   return children({
@@ -148,7 +149,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
               kind: "pick",
               span: 3,
               rank: 1,
-              value: bound ? bound.stripId : binding === "none" ? NO_BACKLIGHT : AUTO,
+              value: bound ? bound.stripId : tv.backlightStripId === null ? NO_BACKLIGHT : AUTO,
               shown: bound ? t("roomMap:objectPanel.ledLabel", { count: String(bound.ledCount) }) : undefined,
               disabled: locked,
               testId: "tv-backlight",

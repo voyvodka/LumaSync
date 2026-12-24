@@ -88,9 +88,10 @@ export const ROOM_OBJECT_KINDS = {
     remove: () => ({ tvAnchor: undefined }),
     duplicate: null,
     moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvEdited(config, { x, y }) : null),
-    nudge: (cfg, _ref, direction) => {
+    // The strips as the key found them: stepped out and back, the screen puts its backlight back too.
+    nudge: (cfg, _ref, direction, _ctx?: RoomObjectContext, base = cfg) => {
       const { dx, dy } = worldStep(direction);
-      return cfg.tvAnchor ? tvEdited(cfg, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
+      return cfg.tvAnchor ? tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
     },
     rotateBy: null,
     rename: null,

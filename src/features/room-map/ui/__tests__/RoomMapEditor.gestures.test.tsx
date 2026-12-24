@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, stripCentre } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
 import { resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { buildFootprint } from "../../model/roomFootprint";
@@ -692,8 +692,8 @@ describe("RoomMapEditor — several pieces at once", () => {
     const moved = last.furniture[0]!.x - SOFA.x;
     expect(moved).toBeGreaterThan(0);
     expect(last.tvAnchor!.x - TV.x).toBeCloseTo(moved);
-    // The screen's backlight goes with it, as on a drag of the TV alone; a strip elsewhere stays.
-    expect(last.usbStrips[0]!.startX - STRIP.startX).toBeCloseTo(moved);
+    // The screen's backlight goes behind it, as on a drag of the TV alone; a strip elsewhere stays.
+    expect(stripCentre(last.usbStrips[0]!)).toEqual({ x: expect.closeTo(TV.x + 0.6 + moved), y: expect.closeTo(0.15) });
     expect(last.usbStrips[1]!.startX).toBe(FAR.startX);
   });
 

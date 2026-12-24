@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { refitRetapedStrip, stripFitOffer } from "../stripFit";
 
 const strip: UsbStripPlacement = { stripId: "s", ledCount: 60, ledsPerMeter: 60, startX: 1, startY: 2, endX: 2, endY: 2 };
 const tv: TvAnchorPlacement = { x: 1, y: 0, width: 1.2, height: 0.1 };
-const NONE = { usbStrips: [] };
+const NONE = { dimensions: DEFAULT_ROOM_MAP.dimensions, usbStrips: [] };
 
 describe("refitRetapedStrip", () => {
   it("refits to a new LED count or a new density", () => {
@@ -26,7 +26,7 @@ describe("refitRetapedStrip", () => {
   it("never refits the TV's backlight", () => {
     const backlight = { ...strip, startX: 1, startY: 0.1, endX: 2.2, endY: 0.1, ledCount: 100 };
     const retaped = { ...backlight, ledsPerMeter: 30 };
-    expect(refitRetapedStrip(backlight, retaped, { tvAnchor: tv, usbStrips: [] })).toBe(retaped);
+    expect(refitRetapedStrip(backlight, retaped, { ...NONE, tvAnchor: tv, usbStrips: [backlight] })).toBe(retaped);
   });
 });
 
@@ -39,7 +39,8 @@ describe("stripFitOffer", () => {
 
   it("offers nothing a strip could not take: locked, the backlight, or no run to follow", () => {
     expect(stripFitOffer({ ...strip, endX: 3, locked: true }, NONE)).toBeUndefined();
-    expect(stripFitOffer({ ...strip, startX: 1.2, startY: 0.1, endX: 2, endY: 0.1, ledCount: 100 }, { tvAnchor: tv, usbStrips: [] })).toBeUndefined();
+    const backlight = { ...strip, startX: 1.2, startY: 0.1, endX: 2, endY: 0.1, ledCount: 100 };
+    expect(stripFitOffer(backlight, { ...NONE, tvAnchor: tv, usbStrips: [backlight] })).toBeUndefined();
     expect(stripFitOffer({ ...strip, endX: 1 }, NONE)).toBeUndefined();
   });
 

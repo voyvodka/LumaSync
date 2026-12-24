@@ -5,6 +5,7 @@ import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
 
+import { backlightOf } from "../../model/backlight";
 import { deriveHueAreaState } from "../../model/hueAreaState";
 import { driveDecorWithHue } from "../../model/decorLight";
 import { hueChannelObjectId, parseObjectId } from "../../model/objectId";
@@ -150,7 +151,7 @@ export function ViewStage({
         }
         selected={selected}
         strips={scopedConfig.usbStrips}
-        tv={scopedConfig.tvAnchor ?? null}
+        backlight={backlightOf(scopedConfig)?.strip ?? null}
         stripStatus={stripStatus}
         hueBridgeStatus={hueBridgeStatus}
         identify={identify}

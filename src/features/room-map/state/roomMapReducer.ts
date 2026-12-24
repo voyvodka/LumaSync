@@ -134,7 +134,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
       // One place for every writer: whatever moved the screen or its bound strip, the strip ends behind it.
       const room = roomBoxOf(merged);
-      const seated = seatBacklight(merged, (s) => keepStripInside(s, room));
+      const seated = seatBacklight(merged, action.replace ? null : (base ?? state.config), (s) => keepStripInside(s, room));
       const config = seated ? { ...merged, usbStrips: seated } : merged;
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.

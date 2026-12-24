@@ -3,13 +3,12 @@
 // wall takes its colours from the edge of the picture beside it, as the strip behind a screen does.
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
-import { BACKLIGHT_REACH_M, backlightBinding } from "@/features/room-map/model/backlight";
+import { backlightOf } from "@/features/room-map/model/backlight";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
   resolveScreenAspect,
   SCREEN_KINDS,
-  stripCentre,
   stripPoints,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
@@ -288,10 +287,10 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     if (room) roomLight.copy(room);
   };
 
-  const lit = stripsBehind(config);
+  const lit = backlightOf(config)?.strip;
   const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
-    lit.length > 0 && toWall <= SPILL_WALL_MAX
+    lit && toWall <= SPILL_WALL_MAX
       ? {
           x: centre.x,
           y: midY,
@@ -365,26 +364,10 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
 
-/** The strips that light the screen from behind: the one bound to it, else those near it. */
-function stripsBehind(config: RoomMapConfig): UsbStripPlacement[] {
-  const tv = config.tvAnchor;
-  const binding = backlightBinding(config);
-  if (!tv || binding === "none") return [];
-  if (binding !== "near") return [binding.strip];
-  const sx = tv.x + tv.width / 2;
-  const sy = tv.y + tv.height / 2;
-  return config.usbStrips.filter((strip) => {
-    const { x, y } = stripCentre(strip);
-    const xs = stripPoints(strip).map((p) => p.x);
-    const overlaps = Math.max(...xs) >= tv.x && Math.min(...xs) <= tv.x + tv.width;
-    return Math.hypot(x - sx, y - sy) <= BACKLIGHT_REACH_M || (overlaps && Math.abs(y - sy) <= BACKLIGHT_REACH_M);
-  });
-}
-
-/** How far across the screen those strips run, 0 its left edge and 1 its right; one within a tenth of
+/** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */
-function stripRun(strips: readonly UsbStripPlacement[], left: number, width: number): { from: number; to: number } {
-  const xs = strips.flatMap((strip) => stripPoints(strip).map((p) => (p.x - left) / width));
+function stripRun(strip: UsbStripPlacement, left: number, width: number): { from: number; to: number } {
+  const xs = stripPoints(strip).map((p) => (p.x - left) / width);
   const [from, to] = [Math.min(...xs), Math.max(...xs)];
   return { from: Math.abs(from) < 0.1 ? 0 : Math.min(Math.max(from, -0.4), 0.85), to: Math.abs(to - 1) < 0.1 ? 1 : Math.max(Math.min(to, 1.4), 0.15) };
 }

@@ -428,6 +428,21 @@ describe("buildRoomScene — picking and the selection mark", () => {
     disposeScene(room.scene);
   });
 
+  // It was taken for the monitor's light for lying within a metre of it, and drawn nowhere.
+  it("draws a strip along the desk's front edge where it lies, and lights no wall for it", () => {
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      furniture: [{ id: "desk", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 0.75 }],
+      tvAnchor: { x: 1.5, y: 0.16, width: 0.6, height: 0.05, screenKind: "monitor" },
+      usbStrips: [{ stripId: "edge", portName: "COM3", startX: 1, startY: 0.76, endX: 2.6, endY: 0.76, ledCount: 96, ledsPerMeter: 60, mountHeightMeters: 0.7 }],
+    };
+    const room = buildRoomScene(config, OPTIONS);
+    const tape = stripBar(room.scene)!;
+    expect(new Vector3().setFromMatrixPosition(tape.matrixWorld)).toMatchObject({ y: expect.closeTo(0.7), z: expect.closeTo(0.76 - config.dimensions.depthMeters / 2) });
+    expect(room.pickables.find((p) => p.id === "usb-edge")).toMatchObject({ line: true });
+    disposeScene(room.scene);
+  });
+
   it("moves the mark without adding to the scene, and reports only a change", () => {
     const room = buildRoomScene(furnished, OPTIONS);
     const count = () => {

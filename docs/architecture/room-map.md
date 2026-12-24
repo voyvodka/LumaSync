@@ -573,8 +573,7 @@ something nearer (the TV's backlight strip covers the TV). It is dragged across 
 at, so a pendant follows the pointer rather than the floor under it, and it lands through
 `landCarried` (`model/carryLanding.ts`), the same per-kind adapters a typed position uses: a light
 stays in its zone and everything stops at the walls. Only furniture turns. The TV takes its
-backlight with it — a strip whose middle is within a metre of the screen's (`model/backlight.ts`,
-the rule the 3D room draws backlights by) — on the plan too, so moving the screen never leaves its
+backlight with it (`backlightOf`, below), on the plan too, so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
 **In 3D nothing that may not move is lifted.** A drag on a locked selection turns the room, as one on
@@ -640,14 +639,28 @@ clock, so at ten frames a second a turn drifted on, and the still room kept draw
 seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
 60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
 
-**The backlight can be named instead of guessed.** `tvAnchor.backlightStripId` binds one strip, or
-`null` says the screen has none; absent keeps the metre rule, so older files read as they did and
-need no migration. A bound strip is put back behind the screen on every reducer `apply`
-(`seatBacklight`), its own drag included: the binding is the user's word for where it sits, and a
-strip dragged off the screen would light the room as a backlight from across it. A lock does not
-exempt it, for the same reason: the plan would draw it across the room while the 3D room still lit
-and picked it as the screen's. An id naming no
-strip reads as absent, and deleting the strip clears it. Like `screenKind`, the field is the
+**One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, the
+plan, the cards and the density fit all ask it. The screen can name the strip
+(`tvAnchor.backlightStripId`), or say it has none (`null`). With neither, one is guessed from how it lies:
+a straight strip with no height of its own, along the screen, that runs behind it — up to 35 cm back,
+hardly before the glass, and sharing half of the shorter of the two widths, so 3 m behind a 27-inch
+counts and so does half a metre behind a 55-inch. Failing that, one a connect left loose on the floor
+within a metre, of which nothing has been said since: on a port, no density, off every wall. That last
+part is read from the strip as it lies, not from a mark, so a room stored before the rule keeps its light.
+Between several nothing is guessed: each is drawn where it lies and the screen's card asks. The rule was a
+metre round the screen's middle for every strip, and it swallowed a strip along the desk's front edge,
+which was then drawn nowhere and lit the monitor instead.
+
+**The strip goes where its screen goes.** `seatBacklight` runs on every reducer `apply`. A named strip is
+put behind the screen after any edit, its own drag included: the binding is the user's word for where it
+sits, and a strip dragged off the screen would light the room as a backlight from across it. A guessed one
+is put there only when the screen or the room's size changed since the edit began, and is never written
+down as the screen's choice, or it could no longer be dragged away; dragged off on its own it stops being
+the guess. It is read from the room the gesture began in, so a screen dragged out and back leaves the strip
+where it was and no undo step. A template or another room put in place brings strips of its own, and none
+of them is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
+lit and picked it as the screen's. A strip connected now goes straight behind a screen that has none. An id
+naming no strip reads as absent, and deleting the strip clears it. Like `screenKind`, the field is the
 editor's alone — Rust stores it in the file it owns and never reads it — so its card offers
 it with nothing below changing.
 

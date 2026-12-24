@@ -1,81 +1,143 @@
 import {
   type RoomMapConfig,
   resolveBacklightBinding,
+  resolveStripCorners,
+  resolveStripDensity,
+  resolveStripMountHeight,
   stripCentre,
+  stripRunLength,
   translateStrip,
   type TvAnchorPlacement,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepPlacedInside, roomBoxOf } from "./pieceGeometry";
+import { NEAR_WALL_M, nearestWall } from "./stripWall";
 
-/** A strip whose middle is this close to the screen's is its backlight, drawn and picked there. */
+/** How far a strip nobody has said anything about since its connect may lie from the screen's middle
+ *  and still be its light, and how near one has to be for its card to offer it. */
 export const BACKLIGHT_REACH_M = 1.0;
+const BEHIND_M = 0.35;
+/** Before the glass, for a strip drawn on the plan a little in front of the screen it is behind. */
+const BEFORE_M = 0.1;
+const MAX_TURN = Math.tan((10 * Math.PI) / 180);
+const SAME_MIDDLE_M = 0.01;
 
-type BacklightSource = { tvAnchor?: RoomMapConfig["tvAnchor"]; usbStrips: readonly UsbStripPlacement[] };
+type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint">;
 
-/** An id naming no strip — an undo or a deleted strip can leave one — reads as no binding. */
-export function backlightBinding(config: BacklightSource): { strip: UsbStripPlacement } | "none" | "near" {
-  const bound = resolveBacklightBinding(config.tvAnchor?.backlightStripId);
-  if (bound === null) return "none";
-  const strip = bound === undefined ? undefined : config.usbStrips.find((s) => s.stripId === bound);
-  return strip ? { strip } : "near";
-}
+const middleOf = (tv: TvAnchorPlacement) => ({ x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 });
 
-function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   const { x, y } = stripCentre(strip);
-  return Math.hypot(x - (tv.x + tv.width / 2), y - (tv.y + tv.height / 2)) <= BACKLIGHT_REACH_M;
+  const screen = middleOf(tv);
+  return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-export function isBacklightStrip(strip: UsbStripPlacement, config: BacklightSource): boolean {
-  const tv = config.tvAnchor;
-  if (!tv) return false;
-  const binding = backlightBinding(config);
-  if (binding === "none") return false;
-  return binding === "near" ? nearScreen(strip, tv) : binding.strip.stripId === strip.stripId;
+function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+  const { y } = stripCentre(strip);
+  if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
+  const [from, to] = [Math.min(strip.startX, strip.endX), Math.max(strip.startX, strip.endX)];
+  const shared = Math.min(to, tv.x + tv.width) - Math.max(from, tv.x);
+  return shared >= Math.min(to - from, tv.width) / 2;
 }
 
-/** A bound strip is left to `seatBacklight`; a resize carries nothing. */
-export function moveTvWithBacklight(
-  strips: readonly UsbStripPlacement[],
-  tv: TvAnchorPlacement,
-  next: TvAnchorPlacement,
-  keepInside: (strip: UsbStripPlacement) => UsbStripPlacement,
-): UsbStripPlacement[] | null {
-  const dx = next.x - tv.x;
-  const dy = next.y - tv.y;
-  if ((dx === 0 && dy === 0) || next.width !== tv.width || next.height !== tv.height) return null;
-  if (backlightBinding({ tvAnchor: tv, usbStrips: strips }) !== "near") return null;
-  let changed = false;
-  const moved = strips.map((s) => {
-    if (s.locked || !nearScreen(s, tv)) return s;
-    changed = true;
-    return keepInside(translateStrip(s, dx, dy));
-  });
-  return changed ? moved : null;
+/** Read from the strip as it lies, without a mark: a room from before this rule has had its strip
+ *  carried along with the screen since, and keeps its light. */
+function leftByConnect(strip: UsbStripPlacement, tv: TvAnchorPlacement, room: BacklightSource): boolean {
+  if (!strip.portName || resolveStripDensity(strip) !== undefined || !nearScreen(strip, tv)) return false;
+  const { x, y } = stripCentre(strip);
+  const wall = nearestWall(room, x, y);
+  return !wall || wall.distance > NEAR_WALL_M;
 }
 
-/** The screen with `edit` on it, kept inside the room: moved, it takes its backlight along; resized, its
- *  middle stays, which Hue sampling reads. The strips are named even where they stay, for a drag that comes back. */
+/** The strips that could be the screen's light with none named: those behind it, or with none there
+ *  the ones a connect left lying before it. */
+export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] {
+  const tv = room.tvAnchor;
+  if (!tv) return [];
+  const plain = room.usbStrips.filter(
+    (strip) =>
+      resolveStripCorners(strip).length === 0 &&
+      resolveStripMountHeight(strip) === undefined &&
+      stripRunLength(strip) >= 1e-6 &&
+      Math.abs(strip.endY - strip.startY) < Math.abs(strip.endX - strip.startX) * MAX_TURN,
+  );
+  const behind = plain.filter((strip) => liesBehind(strip, tv));
+  return behind.length > 0 ? behind : plain.filter((strip) => leftByConnect(strip, tv, room));
+}
+
+/**
+ * The strip that lights the screen from behind, and whether the screen names it or it was guessed.
+ * The one rule for it: the 3D room, the plan and the cards all ask here. An id naming no strip — an
+ * undo or a deleted strip can leave one — reads as none named; between several nothing is guessed.
+ */
+export function backlightOf(room: BacklightSource): { strip: UsbStripPlacement; named: boolean } | null {
+  const tv = room.tvAnchor;
+  const bound = resolveBacklightBinding(tv?.backlightStripId);
+  if (!tv || bound === null) return null;
+  const named = bound === undefined ? undefined : room.usbStrips.find((s) => s.stripId === bound);
+  if (named) return { strip: named, named: true };
+  const found = backlightCandidates(room);
+  const screen = middleOf(tv);
+  const strip =
+    found.length === 1
+      ? found[0]
+      : found.find((s) => {
+          const { x, y } = stripCentre(s);
+          return Math.hypot(x - screen.x, y - screen.y) <= SAME_MIDDLE_M;
+        });
+  return strip ? { strip, named: false } : null;
+}
+
+export function isBacklightStrip(strip: UsbStripPlacement, room: BacklightSource): boolean {
+  return backlightOf(room)?.strip.stripId === strip.stripId;
+}
+
+/** The screen with `edit` on it, kept inside the room; resized, its middle stays, which Hue sampling
+ *  reads. The strips are named though they stay: `seatBacklight` moves one after, and a drag that comes
+ *  back has to put it back too. */
 export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
   const tv = config.tvAnchor;
   if (!tv) return {};
-  const room = roomBoxOf(config);
-  const tvAnchor = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, room);
-  return { tvAnchor, usbStrips: moveTvWithBacklight(config.usbStrips, tv, tvAnchor, (s) => keepStripInside(s, room)) ?? config.usbStrips };
+  const tvAnchor = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, roomBoxOf(config));
+  return { tvAnchor, usbStrips: config.usbStrips };
 }
 
-/** No lock exemption: the 3D room would still light and pick a locked strip left off the screen. */
+/** Whether the screen, or the room round it, is another size or in another place. */
+function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
+  const [a, b] = [from.tvAnchor, to.tvAnchor];
+  if (!a || !b) return false;
+  if ((["x", "y", "width", "height"] as const).some((key) => a[key] !== b[key])) return true;
+  return from.dimensions.widthMeters !== to.dimensions.widthMeters || from.dimensions.depthMeters !== to.dimensions.depthMeters;
+}
+
+/**
+ * The strips with the screen's own put behind it, or null when it needs no move. A named one after
+ * every edit; a guessed one only when the screen moved from under it since `from`, the room the edit
+ * began in — null for another room altogether. A guess is not written down as the screen's choice, or
+ * the user could no longer drag it away. No lock exemption: the 3D room would still light and pick a
+ * locked strip left off the screen.
+ */
 export function seatBacklight(
   config: BacklightSource,
+  from: BacklightSource | null,
   keepInside: (strip: UsbStripPlacement) => UsbStripPlacement,
 ): UsbStripPlacement[] | null {
   const tv = config.tvAnchor;
-  const binding = backlightBinding(config);
-  if (!tv || typeof binding === "string") return null;
-  const at = stripCentre(binding.strip);
-  const seated = keepInside(translateStrip(binding.strip, tv.x + tv.width / 2 - at.x, tv.y + tv.height / 2 - at.y));
+  const bound = resolveBacklightBinding(tv?.backlightStripId);
+  if (!tv || bound === null) return null;
+  let strip = config.usbStrips.find((s) => s.stripId === bound);
+  if (!strip) {
+    const guessed = from && screenMoved(from, config) ? backlightOf(from) : null;
+    if (!guessed || guessed.named) return null;
+    strip = config.usbStrips.find((s) => s.stripId === guessed.strip.stripId);
+  }
+  if (!strip) return null;
+  const own = strip;
+  const at = stripCentre(own);
+  const screen = middleOf(tv);
+  const seated = keepInside(translateStrip(own, screen.x - at.x, screen.y - at.y));
   const now = stripCentre(seated);
   if (Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6) return null;
-  return config.usbStrips.map((s) => (s === binding.strip ? seated : s));
+  return config.usbStrips.map((s) => (s === own ? seated : s));
 }

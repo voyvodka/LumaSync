@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { ShellState } from "@/shared/contracts/shell";
+import { backlightOf } from "@/features/room-map/model/backlight";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import {
@@ -54,6 +55,22 @@ function roomMap(usbStrips: UsbStripPlacement[]): RoomMapConfig {
 const LAYOUT = { totalLeds: 118 } as LedCalibrationConfig;
 
 describe("withStripForPort", () => {
+  const tv = { x: 2, y: 0.1, width: 1.2, height: 0.1 };
+
+  it("puts a new strip behind a screen that has none, and where it always went otherwise", () => {
+    const placed = (over: Partial<RoomMapConfig>, strips: UsbStripPlacement[] = []) =>
+      withStripForPort({ ...roomMap(strips), ...over }, PORT, 90, () => "usb-new").roomMap;
+    const behind = placed({ tvAnchor: tv });
+    expect(behind.usbStrips[0]).toMatchObject({ startX: 2, endX: 3.2, startY: expect.closeTo(0.15), endY: expect.closeTo(0.15) });
+    expect(backlightOf(behind)).toMatchObject({ strip: { stripId: "usb-new" }, named: false });
+    // One is there already, or the user said the screen has none.
+    const there = strip({ startX: 2, startY: 0.1, endX: 3.2, endY: 0.1, portName: "COM9" });
+    expect(placed({ tvAnchor: tv }, [there]).usbStrips[1]).toMatchObject({ startX: 1, startY: 1 });
+    expect(placed({ tvAnchor: { ...tv, backlightStripId: null } }).usbStrips[0]).toMatchObject({ startX: 1, startY: 1 });
+    const named = strip({ stripId: "own", startY: 3, endY: 3, portName: "COM9" });
+    expect(placed({ tvAnchor: { ...tv, backlightStripId: "own" } }, [named]).usbStrips[1]).toMatchObject({ startX: 1, startY: 1 });
+  });
+
   it("adds one strip for a port the roster has never seen", () => {
     const { roomMap: next, changed } = withStripForPort(roomMap([]), PORT, 90, () => "usb-new");
     expect(changed).toBe(true);
