@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { stripCentre, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, stripCentre, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { backlightBinding, isBacklightStrip, moveTvWithBacklight, seatBacklight } from "../backlight";
+import { backlightBinding, isBacklightStrip, moveTvWithBacklight, seatBacklight, tvEdited } from "../backlight";
 
 const tv: TvAnchorPlacement = { x: 2, y: 0, width: 1.2, height: 0.1 };
 const behind: UsbStripPlacement = { stripId: "bl", startX: 2, startY: 0.1, endX: 3.2, endY: 0.1, ledCount: 40 };
@@ -37,6 +37,25 @@ describe("moveTvWithBacklight", () => {
     expect(moved?.[0]).toMatchObject({ startX: 2.5, endX: 3.7 });
     expect(moved?.[1]).toBe(across);
     expect(moveTvWithBacklight(strips, { ...tv, backlightStripId: "far" }, { ...tv, x: 2.5, backlightStripId: "far" }, same)).toBeNull();
+  });
+});
+
+describe("tvEdited", () => {
+  const room = { ...DEFAULT_ROOM_MAP, tvAnchor: tv, usbStrips: strips };
+
+  it("takes the backlight along with a move, and names the strips where nothing moved", () => {
+    expect(tvEdited(room, { x: 3 })).toEqual({ tvAnchor: { ...tv, x: 3 }, usbStrips: [{ ...behind, startX: 3, endX: 4.2 }, across] });
+    expect(tvEdited(room, { x: tv.x })).toEqual({ tvAnchor: tv, usbStrips: strips });
+  });
+
+  it("keeps the screen's middle at another width, inside the walls, unless it is given a place", () => {
+    expect(tvEdited(room, { width: 2 }).tvAnchor).toEqual({ ...tv, x: 1.6, width: 2 });
+    expect(tvEdited(room, { x: 2, width: 2 }).tvAnchor).toEqual({ ...tv, width: 2 });
+    expect(tvEdited({ ...room, tvAnchor: { ...tv, x: 3.7 } }, { width: 2 }).tvAnchor).toMatchObject({ x: 3, width: 2 });
+  });
+
+  it("changes nothing in a room with no screen", () => {
+    expect(tvEdited({ ...room, tvAnchor: undefined }, { x: 1 })).toEqual({});
   });
 });
 

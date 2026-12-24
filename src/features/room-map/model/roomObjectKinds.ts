@@ -1,13 +1,13 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
 
-import { moveTvWithBacklight } from "./backlight";
+import { tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { editStructure } from "./storedStructures";
 import { findWallItem, movePicture, updateWallItem } from "./wallItems";
@@ -52,14 +52,6 @@ export interface RoomObjectAdapter<K extends RoomObjectKind> {
 }
 
 /** The TV at (`x`, `y`) inside the walls, its backlight carried as a drag carries it. */
-function tvMovedTo(config: RoomMapConfig, x: number, y: number): Patch {
-  const tv = config.tvAnchor!;
-  const room = roomBoxOf(config);
-  const tvAnchor = keepPlacedInside({ ...tv, x, y }, room);
-  const usbStrips = moveTvWithBacklight(config.usbStrips, tv, tvAnchor, (s) => keepStripInside(s, room));
-  return usbStrips ? { tvAnchor, usbStrips } : { tvAnchor };
-}
-
 /** Closer than this, one piece hides the other; a stored centimetre and a clamped millimetre differ. */
 const SAME_SPOT_M = 0.05;
 const near = (a: number, b: number) => Math.abs(a - b) < SAME_SPOT_M;
@@ -96,10 +88,10 @@ export const ROOM_OBJECT_KINDS = {
       config.tvAnchor ? { tvAnchor: { ...config.tvAnchor, locked: !config.tvAnchor.locked } } : null,
     remove: () => ({ tvAnchor: undefined }),
     duplicate: null,
-    moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvMovedTo(config, x, y) : null),
+    moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvEdited(config, { x, y }) : null),
     nudge: (cfg, _ref, direction) => {
       const { dx, dy } = worldStep(direction);
-      return cfg.tvAnchor ? tvMovedTo(cfg, cfg.tvAnchor.x + dx, cfg.tvAnchor.y + dy) : {};
+      return cfg.tvAnchor ? tvEdited(cfg, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
     },
     rotateBy: null,
     rename: null,

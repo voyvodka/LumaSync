@@ -63,8 +63,6 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const aspect = resolveScreenAspect(tv.screenAspect);
   const ratio = screenHeightPerWidth(aspect);
   const update = actions.onUpdateTvAnchor;
-  // The centre stays put: Hue sampling and a backlight strip both read the screen from it.
-  const resize = (width: number, more: Partial<TvAnchorPlacement> = {}) => update({ ...more, width, x: tv.x - (width - tv.width) / 2 });
   const unit = SIZE_UNITS[sizeUnit];
   const otherUnit: SizeUnit = sizeUnit === "inch" ? "cm" : "inch";
   const autoKind = autoScreenKind(config);
@@ -139,7 +137,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         value: screenDiagonal(tv.width, ratio, sizeUnit),
         disabled: locked,
         testId: "tv-size",
-        onCommit: (diagonal) => diagonal !== undefined && resize(widthForDiagonal(diagonal, ratio, sizeUnit)),
+        onCommit: (diagonal, held) => diagonal !== undefined && update({ width: widthForDiagonal(diagonal, ratio, sizeUnit) }, held),
       },
       ...(strips.length > 0
         ? ([
@@ -174,7 +172,8 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         options: Object.values(SCREEN_ASPECTS).map((value) => ({ value, label: value })),
         onChange: (next) => {
           const shape = next as ScreenAspect;
-          resize(widthForDiagonal(screenDiagonal(tv.width, ratio, sizeUnit), screenHeightPerWidth(shape), sizeUnit), {
+          update({
+            width: widthForDiagonal(screenDiagonal(tv.width, ratio, sizeUnit), screenHeightPerWidth(shape), sizeUnit),
             screenAspect: shape === SCREEN_ASPECTS.R16_9 ? undefined : shape,
           });
         },
@@ -210,7 +209,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
         onChange: (next) => update({ screenStyle: next === styles[0] ? undefined : (next as ScreenStyle) }),
       },
-      ...positionFields(t, tv, locked, (to) => update(to)),
+      ...positionFields(t, tv, locked, update),
     ],
     verbs: [deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
     moreVerbs: lock.verbs,

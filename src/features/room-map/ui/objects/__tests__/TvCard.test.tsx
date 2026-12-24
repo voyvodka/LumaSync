@@ -184,12 +184,12 @@ describe("TvCard — screen size", () => {
     expect(screen.getByText("1.20 × 0.68 m")).toBeInTheDocument();
   });
 
-  it("writes the width a typed diagonal makes, keeping the screen's centre", () => {
+  // No place with it: the middle it keeps is `tvEdited`'s, told from where a drag across the field began.
+  it("writes the width a typed diagonal makes, and that alone", () => {
     const { onUpdate } = show();
     commit(size(), "65");
     const patch = onUpdate.mock.lastCall![0];
-    expect(patch.width).toBeCloseTo(1.439, 3);
-    expect(patch.x! + patch.width! / 2).toBeCloseTo(baseTv.x + baseTv.width / 2, 6);
+    expect(patch).toEqual({ width: expect.closeTo(1.439, 3) });
   });
 
   it("shows centimetres where they were chosen, and its unit switches between the two", () => {
@@ -220,7 +220,6 @@ describe("TvCard — screen size", () => {
     const patch = onUpdate.mock.lastCall![0];
     expect(patch.screenAspect).toBe("21:9");
     expect(patch.width! * Math.hypot(1, 9 / 21)).toBeCloseTo(baseTv.width * Math.hypot(1, 9 / 16), 3);
-    expect(patch.x! + patch.width! / 2).toBeCloseTo(baseTv.x + baseTv.width / 2, 6);
     cleanup();
     const again = show({ ...baseTv, screenAspect: "21:9" });
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / }));

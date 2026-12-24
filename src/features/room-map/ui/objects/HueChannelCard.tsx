@@ -253,7 +253,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         locked,
         (to, held) => {
           const next = planMetresToHue(to.x ?? plan.x, to.y ?? plan.y, widthMeters, depthMeters);
-          if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y);
+          if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y, held);
         },
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),

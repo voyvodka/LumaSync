@@ -87,7 +87,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
         onChange: (fixture) => actions.onUpdateDecorLight(light.id, { fixture: fixture as DecorLightFixture }),
       },
     ],
-    more: positionFields(t, light, locked, (to) => actions.onMoveObject(id, to.x ?? light.x, to.y ?? light.y), { bounds: { x: widthMeters, y: depthMeters } }),
+    more: positionFields(t, light, locked, (to, held) => actions.onMoveObject(id, to.x ?? light.x, to.y ?? light.y, held), { bounds: { x: widthMeters, y: depthMeters } }),
     verbs: [deleteVerb(t, () => actions.onDelete(id), locked)],
     moreVerbs: lock.verbs,
   });

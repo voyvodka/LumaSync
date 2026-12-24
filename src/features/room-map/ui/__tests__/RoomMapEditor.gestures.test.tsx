@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { isBacklightStrip } from "../../model/backlight";
 import { GESTURE_COALESCE_MS } from "../../state/roomMapReducer";
 import { HueChannelOverlay } from "../HueChannelOverlay";
 import { FurnitureObject } from "../objects/FurnitureObject";
@@ -781,6 +782,127 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     await wait(700);
     saves = roomMapSaves();
     expect(saves[saves.length - 1]!.usbStrips[0]).toMatchObject({ ledCount: 120, endX: 1.5, endY: 1.5 });
+  });
+});
+
+/** Drags across a number field by `steps` of its step at a time, resting past a gesture's quiet window after each. */
+async function scrubField(field: () => HTMLElement, ...stops: number[]) {
+  const box = () => field().closest("label, [title]") as HTMLElement;
+  fireEvent.pointerDown(box(), { button: 0, clientX: 1000, pointerId: 2 });
+  for (const steps of stops) {
+    fireEvent.pointerMove(box(), { clientX: 1000 + steps * 4, pointerId: 2 });
+    await pause(2 * GESTURE_COALESCE_MS);
+  }
+  fireEvent.pointerUp(box(), { pointerId: 2 });
+}
+const pressOnPlan = (id: string) => {
+  const piece = document.querySelector(`[data-object-id="${id}"] line`) ?? document.querySelector(`[data-object-id="${id}"]`)!;
+  fireEvent.pointerDown(piece, { button: 0, pointerId: 1 });
+  fireEvent.pointerUp(piece, { button: 0, pointerId: 1 });
+  fireEvent.click(piece, { detail: 1 });
+};
+const numberField = (name: string) => () => screen.getByRole("spinbutton", { name: `roomMap:inspector.${name}` });
+
+describe("RoomMapEditor — the screen moved by its card", () => {
+  const TV = { x: 1.9, y: 0, width: 1.2, height: 0.1 };
+  const BEHIND = { stripId: "s1", startX: 2, startY: 0, endX: 3, endY: 0, ledCount: 60 };
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+
+  // The card wrote the screen alone, and the strip it lights by stayed on the wall as a stray one.
+  it("brings the backlight behind it along to a typed place", async () => {
+    stored({ tvAnchor: TV, usbStrips: [BEHIND] });
+    await renderEditor();
+    pressOnPlan("tv");
+    fireEvent.click(screen.getByTestId("dock-more"));
+    const x = numberField("xLabel")();
+    fireEvent.focus(x);
+    fireEvent.change(x, { target: { value: "3.6" } });
+    fireEvent.keyDown(x, { key: "Enter" });
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.tvAnchor!.x).toBe(3.6);
+    expect(lastSave()!.usbStrips[0]!.startX).toBeCloseTo(3.7, 6);
+    expect(isBacklightStrip(lastSave()!.usbStrips[0]!, lastSave()!)).toBe(true);
+  });
+
+  it("puts both back when a drag across the field returns to where it began", async () => {
+    stored({ tvAnchor: TV, usbStrips: [BEHIND] });
+    const { root } = await renderEditor();
+    pressOnPlan("tv");
+    fireEvent.click(screen.getByTestId("dock-more"));
+    await scrubField(numberField("xLabel"), 40, 0);
+    expect(lastSave()).toMatchObject({ tvAnchor: TV, usbStrips: [BEHIND] });
+    const saves = roomMapSaves().length;
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(roomMapSaves()).toHaveLength(saves);
+  });
+
+  it("keeps its middle at a typed size", async () => {
+    stored({ tvAnchor: TV });
+    await renderEditor();
+    pressOnPlan("tv");
+    const size = screen.getByTestId("tv-size");
+    fireEvent.focus(size);
+    fireEvent.change(size, { target: { value: "65" } });
+    fireEvent.keyDown(size, { key: "Enter" });
+    await pause(GESTURE_COALESCE_MS);
+    const { x, width } = lastSave()!.tvAnchor!;
+    expect(width).toBeCloseTo(1.439, 3);
+    expect(x + width / 2).toBeCloseTo(2.5, 3);
+  });
+});
+
+describe("RoomMapEditor — a size dragged up against a wall and back", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+
+  // Each step was held to the walls from the last one, so the piece came back its old size in another place.
+  it.each([
+    { what: "a sofa", id: "furniture-sofa", field: numberField("widthLabel"), steps: 32, map: { furniture: [{ ...SOFA, x: 2.6, width: 2.4 }] } },
+    { what: "the screen", id: "tv", field: () => screen.getByTestId("tv-size"), steps: 40, map: { tvAnchor: { x: 3.7, y: 0, width: 1.2, height: 0.1 } } },
+  ])("leaves $what where it stood, and one undo takes the whole drag back", async ({ id, field, steps, map }) => {
+    stored(map);
+    const { root } = await renderEditor();
+    pressOnPlan(id);
+    const place = (saved: RoomMapConfig) => (id === "tv" ? saved.tvAnchor! : saved.furniture[0]!);
+    const start = place({ ...DEFAULT_ROOM_MAP, ...map } as RoomMapConfig);
+
+    await scrubField(field, steps, 1);
+    expect(place(lastSave()!).x).toBeGreaterThan(start.x - 0.1);
+    expect(place(lastSave()!).x).toBeLessThanOrEqual(start.x);
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(place(lastSave()!)).toEqual(start);
+  });
+});
+
+describe("RoomMapEditor — a number dragged across, a pause included", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+
+  const strip = { stripId: "s1", startX: 1, startY: 2, endX: 3, endY: 2, ledCount: 60 };
+  it.each([
+    { what: "a piece's place", id: "furniture-sofa", name: "xLabel", map: { furniture: [SOFA] }, at: (map: RoomMapConfig) => map.furniture[0]!.x },
+    { what: "a piece's angle", id: "furniture-sofa", name: "furnitureRotationLabel", map: { furniture: [{ ...SOFA, rotation: 10 }] }, at: (map: RoomMapConfig) => map.furniture[0]!.rotation },
+    { what: "a strip's place", id: "usb-s1", name: "xLabel", map: { usbStrips: [strip] }, at: (map: RoomMapConfig) => map.usbStrips[0]!.startX },
+    { what: "a strip's LED count", id: "usb-s1", name: "usbLedCountLabel", map: { usbStrips: [strip] }, at: (map: RoomMapConfig) => map.usbStrips[0]!.ledCount },
+  ])("is one undo step for $what, and the next drag another", async ({ id, name, map, at }) => {
+    stored(map);
+    const { root } = await renderEditor();
+    pressOnPlan(id);
+    if (name === "xLabel") fireEvent.click(screen.getByTestId("dock-more"));
+    const undo = async () => {
+      undoKey(root);
+      await pause(GESTURE_COALESCE_MS);
+      return at(lastSave()!);
+    };
+    const start = at({ ...DEFAULT_ROOM_MAP, ...map } as RoomMapConfig);
+    await scrubField(numberField(name), 4, 8);
+    const first = at(lastSave()!);
+    expect(first).not.toBe(start);
+    await scrubField(numberField(name), 4, 8);
+    expect(at(lastSave()!)).not.toBe(first);
+    expect(await undo()).toBe(first);
+    expect(await undo()).toBe(start);
   });
 });
 

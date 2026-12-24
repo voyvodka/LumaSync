@@ -79,8 +79,8 @@ import {
   outsideOutline,
   type FootprintSide,
 } from "../model/roomFootprint";
-import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
-import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { isBacklightStrip, tvEdited } from "../model/backlight";
+import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
@@ -90,6 +90,7 @@ import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
+import type { ApplyOptions } from "../state/useRoomMapState";
 import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
 import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
@@ -488,28 +489,20 @@ export function RoomMapEditor({
     (id: string, additive = false) => pick(furnitureObjectId(id), additive || shiftHeld.current),
     [pick, shiftHeld],
   );
-  const handleFurnitureChange = useCallback(
-    (updated: FurniturePlacement) => {
-      apply((cfg) => ({
-        furniture: cfg.furniture.map((item) => (item.id === updated.id ? keepEditedInside(item, updated, roomBoxOf(cfg)) : item)),
-      }));
-    },
+  // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
+  const editFurniture = useCallback(
+    (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
+      apply(
+        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
+        options,
+      ),
     [apply],
   );
+  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
   const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
-  const handleTvChange = useCallback(
-    (updated: TvAnchorPlacement) => {
-      const room = roomBoxOf(config);
-      const tvAnchor = keepPlacedInside(updated, room);
-      const strips = config.tvAnchor
-        ? moveTvWithBacklight(config.usbStrips, config.tvAnchor, tvAnchor, (s) => keepStripInside(s, room))
-        : null;
-      apply(strips ? { tvAnchor, usbStrips: strips } : { tvAnchor });
-    },
-    [apply, config],
-  );
+  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
   const handleHueChannelSelect = useCallback(
     (channelIndex: number) => pick(hueChannelObjectId(channelIndex), shiftHeld.current),
     [pick, shiftHeld],
@@ -797,15 +790,9 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      if (!docConfig.tvAnchor) return;
-      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
+      apply((_cfg, base) => tvEdited(base, patch), { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
     },
-    onUpdateFurniture: (id, patch) => {
-      apply(
-        { furniture: docConfig.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(docConfig)) : f)) },
-        { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}` },
-      );
-    },
+    onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, { gesture: `furniture:${id}:${Object.keys(patch).sort().join(",")}`, continued: held }),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
       // under a corner on the way does not drop it for good.
@@ -829,7 +816,7 @@ export function RoomMapEditor({
       );
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
-    onMoveObject: (id, x, y) => handleUpdatePosition(id, x, y, { gesture: `move:${id}` }),
+    onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
     onUpdateHueChannel: (channelIndex, patch, worldZ) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);

@@ -116,6 +116,6 @@ describe("DecorLightCard", () => {
     const { actions } = show();
     openMore();
     type(field("roomMap:inspector.xLabel"), "2.5");
-    expect(actions.onMoveObject).toHaveBeenCalledWith("decor-dining", 2.5, 3);
+    expect(actions.onMoveObject).toHaveBeenCalledWith("decor-dining", 2.5, 3, false);
   });
 });

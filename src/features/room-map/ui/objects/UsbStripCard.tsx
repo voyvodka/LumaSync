@@ -118,7 +118,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       },
     ],
     // By its start point; the end keeps its offset.
-    more: positionFields(t, { x: strip.startX, y: strip.startY }, locked, (to) => actions.onMoveObject(id, to.x ?? strip.startX, to.y ?? strip.startY)),
+    more: positionFields(t, { x: strip.startX, y: strip.startY }, locked, (to, held) => actions.onMoveObject(id, to.x ?? strip.startX, to.y ?? strip.startY, held)),
     verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
     moreVerbs: [
       ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: fitTo.toFixed(2) }), onPress: () => update(fitStripLength(strip)) }]),

@@ -232,10 +232,9 @@ export function useRoomMapObjects({
   const handleUpdatePosition = useCallback(
     (id: string, x: number, y: number, options?: ApplyOptions) => {
       const ref = parseObjectId(id);
-      const patch = ref ? roomObjectAdapter(ref).moveTo(config, ref, x, y, { hueAreaId }) : null;
-      if (patch) apply(patch, options);
+      if (ref) apply((_cfg, base) => roomObjectAdapter(ref).moveTo(base, ref, x, y, { hueAreaId }) ?? {}, options);
     },
-    [config, hueAreaId, apply],
+    [hueAreaId, apply],
   );
 
   const handleRename = useCallback(

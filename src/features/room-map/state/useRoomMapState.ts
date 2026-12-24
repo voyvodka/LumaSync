@@ -17,7 +17,7 @@ export interface ApplyOptions {
   /** Consecutive applies under one key inside the coalescing window are one
    *  undo step and one save — a held arrow key, a slider being dragged. */
   gesture?: string;
-  /** The key auto-repeated, so it belongs to the open gesture regardless of time. */
+  /** The key auto-repeated or the pointer is still down, so it belongs to the open gesture regardless of time. */
   continued?: boolean;
 }
 
@@ -180,14 +180,25 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // Closing the editor mid-gesture must not drop the last nudge.
   useEffect(() => flush, [flush]);
 
+  // `continued` joins however long the wait, so two drags across one field were one undo step.
+  const pressedRef = useRef(false);
+  useEffect(() => {
+    const press = () => {
+      pressedRef.current = true;
+    };
+    window.addEventListener("pointerdown", press, true);
+    return () => window.removeEventListener("pointerdown", press, true);
+  }, []);
+
   const apply = useCallback((patch: RoomMapPatch, options?: ApplyOptions) => {
     dispatch({
       type: "apply",
       patch,
       gesture: options?.gesture
-        ? { key: options.gesture, at: Date.now(), continued: options.continued }
+        ? { key: options.gesture, at: Date.now(), continued: options.continued && !pressedRef.current }
         : undefined,
     });
+    pressedRef.current = false;
   }, []);
 
   const adopt = useCallback((patch: RoomMapPatch) => dispatch({ type: "adopt", patch }), []);

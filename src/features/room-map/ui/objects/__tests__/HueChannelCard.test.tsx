@@ -215,7 +215,7 @@ describe("HueChannelCard — position", () => {
     const { actions } = show({ x: 0.5, y: 0.5 });
     openMore();
     type(field("roomMap:inspector.xLabel"), "1.25");
-    expect(actions.onMoveObject.mock.lastCall).toEqual(["hue-0", expect.closeTo(-0.5, 6), expect.closeTo(0.5, 6)]);
+    expect(actions.onMoveObject.mock.lastCall).toEqual(["hue-0", expect.closeTo(-0.5, 6), expect.closeTo(0.5, 6), false]);
     type(field("roomMap:inspector.yLabel"), "4");
     expect(actions.onMoveObject.mock.lastCall![2]).toBeCloseTo(-1, 6);
   });

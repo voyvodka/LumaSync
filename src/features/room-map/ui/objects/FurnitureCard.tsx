@@ -60,7 +60,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
   const autoName = t(reading ? `roomMap:furniture.variant.${reading}` : `roomMap:furniture.type.${type}`);
   const drawn = model ?? autoModel ?? furnitureTile(type).model;
   const outside = outsideOutline(item.x + item.width / 2, item.y + item.height / 2, resolveRoomFootprint(config));
-  const update = (patch: Partial<FurniturePlacement>) => actions.onUpdateFurniture(item.id, patch);
+  const update = (patch: Partial<FurniturePlacement>, held?: boolean) => actions.onUpdateFurniture(item.id, patch, held);
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const side = (key: "width" | "height", label: string): Field => ({
     key,
@@ -73,7 +73,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     min: MIN_SIDE_METRES,
     value: item[key],
     disabled: locked,
-    onCommit: (next) => next !== undefined && update({ [key]: next }),
+    onCommit: (next, held) => next !== undefined && update({ [key]: next }, held),
   });
 
   return children({
@@ -135,7 +135,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         normalize: wrapDegrees,
         value: item.rotation ?? 0,
         disabled: locked,
-        onCommit: (rotation) => update({ rotation }),
+        onCommit: (rotation, held) => update({ rotation }, held),
       },
     ],
     more: [
@@ -155,7 +155,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
               value: resolveFurnitureTop(item),
               placeholder: modelTop(model).toFixed(2),
               disabled: locked,
-              onCommit: (topMeters) => update({ topMeters }),
+              onCommit: (topMeters, held) => update({ topMeters }, held),
             },
           ] satisfies Field[])
         : []),

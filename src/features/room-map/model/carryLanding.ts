@@ -1,13 +1,13 @@
 import { type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
-import { moveTvWithBacklight } from "./backlight";
+import { tvEdited } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
 import { metresToHue, planMetresToHue, setHueChannelWorldZ } from "./hueChannelPosition";
 import { updateScopedHueChannel } from "./hueChannelScope";
 import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
-import { keepStripInside, landCarriedPiece, roomBoxOf } from "./pieceGeometry";
+import { landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
@@ -39,13 +39,11 @@ export function landCarried(
     case "tv": {
       const tv = config.tvAnchor;
       if (!tv || tv.locked) return null;
-      const slid = ROOM_OBJECT_KINDS.tv.moveTo(config, ref, cx - tv.width / 2, cy - tv.height / 2)?.tvAnchor;
-      if (!slid) return null;
-      const moved = raised ? { ...slid, mountHeightMeters: centimetres(clamp(raised.centreY, 0, config.dimensions.heightMeters)) } : slid;
-      // Its backlight goes with it: left behind, the strip stopped being the screen's.
-      const room = roomBoxOf(config);
-      const strips = moveTvWithBacklight(config.usbStrips, tv, moved, (s) => keepStripInside(s, room));
-      return strips ? { tvAnchor: moved, usbStrips: strips } : { tvAnchor: moved };
+      return tvEdited(config, {
+        x: cx - tv.width / 2,
+        y: cy - tv.height / 2,
+        ...(raised && { mountHeightMeters: centimetres(clamp(raised.centreY, 0, config.dimensions.heightMeters)) }),
+      });
     }
     case "usb": {
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
