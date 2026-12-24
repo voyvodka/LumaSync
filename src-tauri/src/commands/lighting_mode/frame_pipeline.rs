@@ -180,7 +180,7 @@ impl AmbilightFramePipeline {
     pub(super) fn set_hue_channels(&mut self, channels: Option<Vec<HueAreaChannel>>) {
         self.hue_channels = channels;
         self.place_hue();
-        self.held_back.forget_hue();
+        self.held_back.forget(self.hue);
         if let Some(effect) = self.effect.as_mut() {
             effect.invalidate();
         }
@@ -367,14 +367,13 @@ impl AmbilightFramePipeline {
             }
             return;
         }
-        let (stages, hue) = self.stages.split_at(self.hue);
+        let stages = &self.stages;
         let frame = (self.last_seq, captured_at);
         self.held_back.put(frame, (pace, hurry, since), |aim| {
-            aim.strips.resize_with(stages.len(), Vec::new);
-            for (kept, stage) in aim.strips.iter_mut().zip(stages) {
+            aim.lights.resize_with(stages.len(), Vec::new);
+            for (kept, stage) in aim.lights.iter_mut().zip(stages) {
                 kept.clone_from(&stage.related);
             }
-            aim.hue.clone_from(&hue[0].related);
         });
     }
 
@@ -483,8 +482,7 @@ impl AmbilightFramePipeline {
         while let Some((due, held)) = self.held_back.take_due(self.delay, now) {
             let at = self.last_advance.map_or(due, |last| due.max(last));
             self.step_smoothers(at);
-            let lights = held.strips.iter().chain([&held.hue]);
-            for (stage, lights) in self.stages.iter_mut().zip(lights) {
+            for (stage, lights) in self.stages.iter_mut().zip(&held.lights) {
                 let how = (held.pace, held.hurry, held.since);
                 aim(&mut stage.smoother, lights, stage.send_interval, how);
             }
