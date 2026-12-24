@@ -13,6 +13,7 @@ import {
   resolveScreenKind,
   screenHeightPerWidth,
   SCREEN_KINDS,
+  type ScreenAspect,
   type ScreenKind,
 } from "@/shared/contracts/roomMap";
 
@@ -110,6 +111,14 @@ export const cornerFits = (width: number, depth: number) => depth >= 1.3 && widt
 
 /** An L's back run's depth and its chaise's width. */
 export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.98, depth * 0.55), chaiseW: clamp(width * 0.38, 0.8, 1.0) });
+
+/** How much of a TV unit is the open bay between its two wings; a short one is all doors. */
+export const tvUnitBay = (width: number) => (width >= 1.1 ? width * 0.36 : 0);
+
+/** The radius a screen is bent to, or null for a flat one. Only a monitor made much wider than 16:9 is
+ *  bent, and a very wide one more gently: its half width has to fit inside the radius. */
+export const screenBend = (kind: ScreenKind, aspect: ScreenAspect, width: number): number | null =>
+  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? Math.max(1.8, width) : null;
 
 /** A door every half metre or so, on the plan and in the room. */
 export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
@@ -324,6 +333,9 @@ export function autoScreenKind(config: RoomMapConfig): ScreenKind {
   const deskUnder = [...classifyFurniture(unpicked).values()].some((m) => m.kind === "desk" && m.screenX !== null);
   return deskUnder ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV;
 }
+
+/** What the screen is drawn and named as: the user's pick, else how it reads. */
+export const screenKindOf = (config: RoomMapConfig): ScreenKind => resolveScreenKind(config.tvAnchor?.screenKind) ?? autoScreenKind(config);
 
 /** The variant a model reads as, for the inspector's "Auto · …" — null when it has no name of its
  *  own among the type's choices. */

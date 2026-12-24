@@ -16,6 +16,7 @@ import {
   type FurnitureModel,
   furnitureColours,
   modelTop,
+  tvUnitBay,
   wardrobeDoors,
 } from "../../model/furnitureModel";
 import { PALETTE } from "./palette";
@@ -59,7 +60,7 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel):
   const rand = seeded(hashString(item.id));
   const f = finishFor(item, model);
   const top = resolveFurnitureTop(item);
-  const parts = build(w, d, model, f, rand, top);
+  const parts = build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds take it as a dimension instead.
   if (top !== undefined && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
@@ -120,7 +121,7 @@ function tagFinishes(parts: Part[], f: Finish) {
   }
 }
 
-function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () => number, top: number | undefined): Part[] {
+function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
   switch (model.kind) {
     case "upholstered":
       return model.corner !== null && cornerFits(w, d)
@@ -135,7 +136,7 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
     case "bench":
       return bench(w, d, f);
     case "desk":
-      return desk(w, d, model.screenX, f);
+      return desk(w, d, model.screenX, turned, f);
     case "coffeeTable":
       return coffeeTable(w, d, f);
     case "sideTable":
@@ -405,7 +406,7 @@ function bench(w: number, d: number, f: Finish): Part[] {
 }
 
 /** A U of steel under each end, a drawer hung at one side, and what a desk with a screen has on it. */
-function desk(w: number, d: number, screenX: number | null, f: Finish): Part[] {
+function desk(w: number, d: number, screenX: number | null, turned: boolean, f: Finish): Part[] {
   const topY = DESK_TOP - 0.03;
   const frameZ = Math.max(d / 2 - 0.05, 0.02);
   const post = Math.min(0.03, frameZ / 2);
@@ -416,13 +417,15 @@ function desk(w: number, d: number, screenX: number | null, f: Finish): Part[] {
     frame.geometry.translate(sx * Math.max(w / 2 - 0.07, 0.03), 0, 0);
     parts.push(frame);
   }
-  parts.push(block(Math.max(w - 0.16, 0.05), 0.05, 0.018, 0, topY - 0.05, frameZ - 0.03, PALETTE.metal, 0.005));
+  // The screen faces the room however the desk is turned, so that is the side the sitter is on.
+  const sitter = screenX === null || turned ? -1 : 1;
+  parts.push(block(Math.max(w - 0.16, 0.05), 0.05, 0.018, 0, topY - 0.05, -sitter * (frameZ - 0.03), PALETTE.metal, 0.005));
   if (screenX === null) return parts;
   if (w >= 1.1 && d >= 0.45) {
     const dw = 0.42;
     const dx = w / 2 - 0.1 - dw / 2;
-    parts.push(block(dw, 0.09, d - 0.16, dx, topY - 0.09, -0.01, f.woodDark, 0.006), block(dw + 0.01, 0.084, 0.014, dx, topY - 0.09, -d / 2 + 0.055, f.wood, 0.005));
-    parts.push(block(0.12, 0.01, 0.012, dx, topY - 0.05, -d / 2 + 0.043, PALETTE.handle, 0.004));
+    parts.push(block(dw, 0.09, d - 0.16, dx, topY - 0.09, sitter * 0.01, f.woodDark, 0.006), block(dw + 0.01, 0.084, 0.014, dx, topY - 0.09, sitter * (d / 2 - 0.055), f.wood, 0.005));
+    parts.push(block(0.12, 0.01, 0.012, dx, topY - 0.05, sitter * (d / 2 - 0.043), PALETTE.handle, 0.004));
   }
   const kw = Math.min(0.42, w * 0.45);
   const kd = Math.min(0.13, d * 0.28);
@@ -537,6 +540,8 @@ function shell(x: number, w: number, d: number, y: number, h: number, t: number,
     ...SIDES.map((side) => block(t, h, d, x + side * (w / 2 - t / 2), y, 0, colour, 0.004)),
     ...[y, y + h - t].map((at) => block(w - 0.004, t, d - 0.002, x, at, 0.001, colour, 0.004)),
     block(w - t, h - t, 0.014, x, y + t / 2, d / 2 - 0.009, inside, 0),
+    // Its shaded inside showed through the back as a dark patch.
+    block(w - 0.004, h - 0.004, 0.003, x, y + 0.002, d / 2 - 0.0016, colour, 0),
   ];
 }
 
@@ -654,7 +659,7 @@ function tvUnit(w: number, d: number, f: Finish): Part[] {
   const y = 0.1;
   const h = 0.34;
   const side = shade(f.wood, CARCASS);
-  const bay = w >= 1.1 ? w * 0.36 : 0;
+  const bay = tvUnitBay(w);
   const parts: Part[] = [
     ...legs(w, d, y + 0.005, 0.02, PALETTE.metal, 0.015, 0.05),
     block(w, 0.022, d, 0, 0.438, 0, shade(f.wood, TOP), 0.008),
@@ -909,7 +914,9 @@ function counter(w: number, d: number, island: boolean, f: Finish): Part[] {
   const bodyZ = d / 2 - bodyD / 2 - (island ? 0.006 : 0);
   const satin = (part: Part): Part => ({ ...part, finish: "satin" });
   const cols = Math.max(1, Math.round(w / 0.6));
-  const oven = w >= 1.8 ? Math.min(Math.floor(cols * 0.72), cols - 1) : -1;
+  const hob = w >= 1.8 ? Math.min(Math.floor(cols * 0.72), cols - 1) : -1;
+  // The island's fronts are turned round below, end for end: the oven goes in from the other one.
+  const oven = island && hob >= 0 ? cols - 1 - hob : hob;
   const run: Part[] = [];
   for (let i = 0; i < cols; i++) {
     const cw = (w - 0.02) / cols;
@@ -959,7 +966,7 @@ function counter(w: number, d: number, island: boolean, f: Finish): Part[] {
     parts.push(satin(block(0.008, 0.045, sinkD, sinkX + side * (sinkW / 2 - 0.004), topY - 0.002, sinkZ, PALETTE.steel, 0)));
     parts.push(satin(block(sinkW, 0.045, 0.008, sinkX, topY - 0.002, sinkZ + side * (sinkD / 2 - 0.004), PALETTE.steel, 0)));
   }
-  if (oven >= 0) {
+  if (hob >= 0) {
     const hobX = w * 0.22;
     const [hobW, hobD] = [Math.min(0.6, w * 0.25), Math.min(0.5, bodyD - 0.1)];
     parts.push(satin(block(hobW, 0.006, hobD, hobX, topY + 0.04, bodyZ, PALETTE.glassBlack, 0.003)));
