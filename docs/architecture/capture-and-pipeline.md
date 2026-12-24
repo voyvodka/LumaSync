@@ -250,7 +250,10 @@ sides: `tao` multiplies `CGDisplayBounds().origin` by the display's backing scal
 `SCDisplay.frame()` reports points, so `list_displays` divides it back (`logical_origin`,
 `displays.rs`) — without that, a HiDPI display at a non-zero origin never matched and the user
 silently got the primary. Keying on `CGDirectDisplayID` instead would survive a rearrangement, but
-changes the contract shape. All three then go through
+changes the contract shape. A saved id that no display has any more is re-saved as the new id of
+the only display with its name when the displays are next read for LED Setup or a strip's page
+(`currentDisplayId`, `ledSetupSource.ts`); 1.5.4 stored physical pixels, so its id for a second
+display on a scaled screen always comes this way. All three then go through
 `select_display_index`: the exact id, else the primary, else the first display. The fallback is
 what stops a replug failing the start. It is also silent, with no log line and no status code, so
 a user can end up capturing the wrong monitor with nothing saying so. Keep the fallback, and

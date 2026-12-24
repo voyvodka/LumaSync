@@ -36,6 +36,27 @@ export function editedStripFacts(source: LedSetupSource, stripId?: string): Edit
   return { chipType: strip?.hardware.chipType ?? null, wledLedCount: wledCount(strip) };
 }
 
+/** The name in a `"<name>:<x>:<y>"` display id, cut as Rust's `select_named_monitor` cuts it. */
+const nameIn = (displayId: string) => displayId.replace(/:[^:]*:[^:]*$/, "");
+
+/**
+ * The saved display's id as it is now. The id holds where the display stood, so one that was moved, or
+ * saved by 1.5.4 on a scaled screen, matches nothing: this page then opened on the first display while
+ * Windows and Linux still captured the right one, by name. The only display with that name is it, and
+ * its new id is saved, since macOS captures by the position.
+ */
+function currentDisplayId(saved: string | undefined, displays: readonly DisplayInfo[]): string | null {
+  if (!saved || displays.some((display) => display.id === saved)) return saved ?? null;
+  const named = displays.filter((display) => nameIn(display.id) === nameIn(saved));
+  if (named.length !== 1) return saved;
+  const { id } = named[0]!;
+  console.info("[LumaSync] the saved display has a new id; keeping it chosen");
+  void shellStore.save({ selectedDisplayId: id }).catch((error: unknown) => {
+    console.error("[LumaSync] could not save the display's new id:", error);
+  });
+  return id;
+}
+
 let last: LedSetupSource | null = null;
 let reading: Promise<LedSetupSource> | null = null;
 
@@ -53,7 +74,7 @@ export function readLedSetupSource(): Promise<LedSetupSource> {
     .then(([displays, shell]) => {
       last = {
         displays,
-        selectedDisplayId: shell.selectedDisplayId ?? null,
+        selectedDisplayId: currentDisplayId(shell.selectedDisplayId, displays),
         strips: stripsOf(shell),
       };
       return last;

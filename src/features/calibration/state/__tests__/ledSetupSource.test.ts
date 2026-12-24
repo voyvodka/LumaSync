@@ -7,7 +7,10 @@ const listDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplayInfo[]>>())
 const loadMock = vi.hoisted(() => vi.fn<() => Promise<Record<string, unknown>>>());
 
 vi.mock("../../calibrationApi", () => ({ listDisplays: () => listDisplaysMock() }));
-vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
+const saveMock = vi.hoisted(() => vi.fn<(partial: unknown) => Promise<void>>(() => Promise.resolve()));
+vi.mock("@/features/persistence/shellStore", () => ({
+  shellStore: { load: () => loadMock(), save: (partial: unknown) => saveMock(partial) },
+}));
 
 import {
   __resetLedSetupSourceForTests,
@@ -54,6 +57,36 @@ describe("ledSetupSource", () => {
     expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", wledLedCount: undefined });
     expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 90 });
     expect(editedStripFacts(source, "gone")).toEqual({ chipType: null, wledLedCount: undefined });
+  });
+
+  // 1.5.4 put physical pixels in the id, and any build's id changes when the display is moved.
+  describe("a saved display whose id no display has", () => {
+    const at = (id: string, isPrimary = false): DisplayInfo => ({ ...DISPLAY, id, label: id, isPrimary });
+    const MAIN = at("\\\\.\\DISPLAY1:0:0", true);
+    const SECOND = at("\\\\.\\DISPLAY2:1707:0");
+
+    async function read(displays: DisplayInfo[], selectedDisplayId: string) {
+      listDisplaysMock.mockResolvedValue(displays);
+      loadMock.mockResolvedValue({ selectedDisplayId });
+      return (await readLedSetupSource()).selectedDisplayId;
+    }
+
+    it("is the one display with its name, and its new id is saved", async () => {
+      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY2:2560:0")).toBe(SECOND.id);
+      expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: SECOND.id });
+    });
+
+    it("stays as saved when two displays share the name, or none has it", async () => {
+      const twin = "\\\\.\\DISPLAY2:3414:0";
+      expect(await read([MAIN, SECOND, at(twin)], "\\\\.\\DISPLAY2:2560:0")).toBe("\\\\.\\DISPLAY2:2560:0");
+      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY3:0:0")).toBe("\\\\.\\DISPLAY3:0:0");
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing when the saved id is there", async () => {
+      expect(await read([MAIN, SECOND], SECOND.id)).toBe(SECOND.id);
+      expect(saveMock).not.toHaveBeenCalled();
+    });
   });
 
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {
