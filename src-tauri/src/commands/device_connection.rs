@@ -9,7 +9,7 @@ use serde::Serialize;
 use serialport::{available_ports, SerialPortInfo, SerialPortType};
 
 use super::device_handshake::{
-    perform_handshake, probe_firmware, FirmwareProbe, HandshakeError, HandshakePongResponse,
+    perform_handshake, probe_until_answered, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
@@ -38,6 +38,11 @@ const HANDSHAKE_ROUND_TRIP_TIMEOUT: Duration = Duration::from_millis(2_000);
 /// Adalight sketch — pays it on every connect; a LumaSync firmware answers in
 /// about 12 ms once the settle is over.
 const CONNECT_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// The window for a port no strip is on yet, asked again every `CONNECT_HANDSHAKE_TIMEOUT`: what the
+/// controller answers here picks the strip's firmware, and a board still booting must not pass for a
+/// silent one. Paid once, when a strip is added.
+const NEW_STRIP_HANDSHAKE_WINDOW: Duration = Duration::from_millis(2_000);
 
 /// Post-open settle delay before sending any bytes to the device — a PING
 /// sent before the bootloader window closes is a guaranteed
@@ -91,8 +96,8 @@ pub struct SerialPortListResponse {
     pub ports: Vec<SerialPortDescriptor>,
 }
 
-/// A PONG the host accepted, as the frontend sees it. Advisory: nothing on the
-/// host switches profile or chip type from it.
+/// A PONG the host accepted, as the frontend sees it. Advisory: nothing in Rust
+/// switches profile or chip type from it; the window picks a new strip's profile by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialFirmwareInfo {
@@ -404,6 +409,7 @@ impl SerialPortIo for SystemSerialPortIo {
 pub struct SerialPortAccess {
     io: Arc<dyn SerialPortIo>,
     gates: Arc<PortGates>,
+    new_strip_window: Duration,
 }
 
 impl Default for SerialPortAccess {
@@ -411,17 +417,26 @@ impl Default for SerialPortAccess {
         Self {
             io: Arc::new(SystemSerialPortIo),
             gates: Arc::default(),
+            new_strip_window: NEW_STRIP_HANDSHAKE_WINDOW,
         }
     }
 }
 
 impl SerialPortAccess {
+    /// Asks a new strip's board once: a fake that answers nothing would cost every test the window.
     #[cfg(test)]
     pub fn from_io(io: Arc<dyn SerialPortIo>) -> Self {
         Self {
             io,
             gates: Arc::default(),
+            new_strip_window: CONNECT_HANDSHAKE_TIMEOUT,
         }
+    }
+
+    #[cfg(test)]
+    pub fn asking_new_strips_for(mut self, window: Duration) -> Self {
+        self.new_strip_window = window;
+        self
     }
 
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
@@ -491,7 +506,7 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, port_access.io(), by).await
+            attempt_connect(app, port_name, &port_access, by).await
         })
         .await;
     if opened && status.connected {
@@ -507,14 +522,20 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
 async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
-    io: Arc<dyn SerialPortIo>,
+    port_access: &SerialPortAccess,
     by: ConnectedBy,
 ) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
+    let io = port_access.io();
+    let window = if local_reconnect::is_saved(app, port_name) {
+        CONNECT_HANDSHAKE_TIMEOUT
+    } else {
+        port_access.new_strip_window
+    };
     let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
-        connect_serial_port_blocking(io.as_ref(), port_name_for_blocking)
+        connect_serial_port_blocking(io.as_ref(), port_name_for_blocking, window)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
@@ -559,7 +580,11 @@ async fn attempt_connect<R: tauri::Runtime>(
 ///   - `serialport::new(...).open()` (driver call; can stall on permission).
 ///   - `BOOTLOADER_SETTLE_DELAY_MS` (~2 s std::thread::sleep).
 ///   - the PING/PONG firmware probe.
-fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> ConnectOutcome {
+fn connect_serial_port_blocking(
+    io: &dyn SerialPortIo,
+    port_name: String,
+    handshake_window: Duration,
+) -> ConnectOutcome {
     let known_ports = match io.available_ports() {
         Ok(ports) => ports,
         Err(error) => {
@@ -596,11 +621,13 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 
     match io.open_and_settle(&port_name) {
         Ok(mut handle) => {
-            let probe = probe_firmware(handle.as_mut(), CONNECT_HANDSHAKE_TIMEOUT);
+            let probe =
+                probe_until_answered(handle.as_mut(), CONNECT_HANDSHAKE_TIMEOUT, handshake_window);
             // Released before connect returns; the output path opens its own
             // handle and settles again. See docs/architecture/device-output.md.
             drop(handle);
-            let (firmware, details) = connect_firmware_outcome(&port_name, &probe);
+            let (firmware, details) =
+                connect_firmware_outcome(&port_name, &probe, handshake_window);
 
             ConnectOutcome::Connected {
                 status: SerialConnectionStatus {
@@ -634,6 +661,7 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 fn connect_firmware_outcome(
     port_name: &str,
     probe: &FirmwareProbe,
+    window: Duration,
 ) -> (Option<SerialFirmwareInfo>, Option<String>) {
     match probe {
         FirmwareProbe::Answered(pong) => {
@@ -653,7 +681,7 @@ fn connect_firmware_outcome(
             log::info!(
                 "[connect_serial_port] no PONG from {port_name} within {}ms — unknown firmware \
                  (Adalight or a pre-handshake sketch); connected without firmware info",
-                CONNECT_HANDSHAKE_TIMEOUT.as_millis()
+                window.as_millis()
             );
             (None, None)
         }
@@ -1934,8 +1962,11 @@ mod tests {
     #[test]
     fn a_port_another_program_holds_is_not_called_missing() {
         for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
-            let outcome =
-                super::connect_serial_port_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let outcome = super::connect_serial_port_blocking(
+                &RefusedPort::new(vanishes),
+                PORT.to_string(),
+                super::CONNECT_HANDSHAKE_TIMEOUT,
+            );
             let super::ConnectOutcome::Failed { status, admitted } = outcome else {
                 panic!("the open was refused");
             };
@@ -1969,7 +2000,11 @@ mod tests {
 
     #[test]
     fn a_port_lost_during_the_connect_probe_still_connects_and_carries_the_reason() {
-        let outcome = super::connect_serial_port_blocking(&UnpluggedPort, PORT.to_string());
+        let outcome = super::connect_serial_port_blocking(
+            &UnpluggedPort,
+            PORT.to_string(),
+            super::NEW_STRIP_HANDSHAKE_WINDOW,
+        );
         let super::ConnectOutcome::Connected { status } = outcome else {
             panic!("the port opened, so the connect stands");
         };
@@ -1978,6 +2013,82 @@ mod tests {
         assert_eq!(status.firmware, None);
         let details = status.status.details.expect("the reason is carried");
         assert!(details.contains("device not configured"), "got {details}");
+    }
+
+    /// A board still in its bootloader, or greeting on its serial line, when the first PINGs arrive.
+    struct LateBoard {
+        ignores: usize,
+        greeting: Vec<u8>,
+        pings: usize,
+    }
+
+    impl SerialRoundTrip for LateBoard {
+        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            self.pings += 1;
+            Ok(())
+        }
+
+        fn read_with_timeout(&mut self, buf: &mut [u8], _: Duration) -> std::io::Result<usize> {
+            let reply = if self.pings > self.ignores {
+                build_pong(0x0104, 0x01)
+            } else {
+                std::mem::take(&mut self.greeting)
+            };
+            buf[..reply.len()].copy_from_slice(&reply);
+            Ok(reply.len())
+        }
+    }
+
+    impl SerialPortIo for LateBoard {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            Ok(Box::new(LateBoard {
+                ignores: self.ignores,
+                greeting: self.greeting.clone(),
+                pings: 0,
+            }))
+        }
+    }
+
+    fn firmware_after_connect(io: &dyn SerialPortIo, window: Duration) -> Option<String> {
+        let outcome = super::connect_serial_port_blocking(io, PORT.to_string(), window);
+        let super::ConnectOutcome::Connected { status } = outcome else {
+            panic!("the port opened, so the connect stands");
+        };
+        status.firmware.map(|firmware| firmware.version)
+    }
+
+    #[test]
+    fn a_new_strips_board_that_answers_late_is_asked_again() {
+        for greeting in [Vec::new(), b"Ada\n".to_vec()] {
+            let board = LateBoard {
+                ignores: 2,
+                greeting,
+                pings: 0,
+            };
+            assert_eq!(
+                firmware_after_connect(&board, super::NEW_STRIP_HANDSHAKE_WINDOW).as_deref(),
+                Some("1.4")
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_strips_silent_board_costs_one_ping() {
+        let board = LateBoard {
+            ignores: 1,
+            greeting: Vec::new(),
+            pings: 0,
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(
+            firmware_after_connect(&board, super::CONNECT_HANDSHAKE_TIMEOUT),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

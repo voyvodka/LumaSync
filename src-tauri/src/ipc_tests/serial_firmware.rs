@@ -8,13 +8,14 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
-use tauri::App;
+use tauri::{App, Manager};
 
 use super::{invoke, main_webview, mock_app_with_serial_ports, status_code};
 use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
 use crate::commands::device_handshake::{
     encode_handshake_ping, SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG,
 };
+use crate::commands::shell_state::ShellStateStore;
 
 const PORT: &str = "/dev/cu.usbserial-nano";
 
@@ -142,6 +143,47 @@ fn an_answering_firmware_is_reported_on_connect() {
     // One open: the PING goes out on the settled handle, not a reopened one.
     assert_eq!(*device.opens.lock().unwrap(), 1);
     assert_eq!(*device.written.lock().unwrap(), encode_handshake_ping());
+}
+
+/// PINGs written on a connect of a board that answers nothing, with `saved` in the shell state.
+fn pings_to_a_silent_board(saved: Value) -> usize {
+    let device = Nano::replying(Vec::new());
+    let app = mock_app_with_serial_ports(
+        tauri::generate_handler![crate::commands::device_connection::connect_serial_port],
+        SerialPortAccess::from_io(Arc::clone(&device) as Arc<dyn SerialPortIo>)
+            .asking_new_strips_for(Duration::from_millis(600)),
+    );
+    app.state::<ShellStateStore>()
+        .update(
+            None,
+            |state| {
+                state.extend(saved.as_object().expect("an object").clone());
+                true
+            },
+            |_, _| {},
+        )
+        .expect("the state is seeded");
+    invoke(
+        &main_webview(&app),
+        "connect_serial_port",
+        json!({ "portName": PORT, "chipType": null }),
+    )
+    .expect("connect_serial_port must resolve, never reject");
+    let written = device.written.lock().unwrap().len();
+    written / encode_handshake_ping().len()
+}
+
+#[test]
+fn only_a_port_with_no_strip_on_it_is_asked_again() {
+    assert!(pings_to_a_silent_board(json!({})) > 1);
+
+    let saved = json!({ "ledStrips": [{
+        "id": "strip-1",
+        "enabled": true,
+        "transport": { "kind": "serial", "portName": PORT },
+        "hardware": {},
+    }] });
+    assert_eq!(pings_to_a_silent_board(saved), 1);
 }
 
 #[test]
