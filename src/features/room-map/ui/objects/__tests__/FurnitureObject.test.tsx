@@ -9,11 +9,15 @@
  * The tests here pin structural rendering: label visibility, handle presence,
  * and locked-state suppression of handles.
  */
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, it, expect, vi } from "vitest";
 
 import { FurnitureObject } from "../FurnitureObject";
+import styles from "../FurnitureObject.module.css";
 import { SelectionLayerContext } from "../selectionLayer";
 import type { FurniturePlacement } from "@/shared/contracts/roomMap";
 
@@ -242,6 +246,27 @@ describe("FurnitureObject — a resize let go", () => {
     fireEvent.pointerMove(corner, { clientX: -150, clientY: -120, pointerId: 1 });
     fireEvent.pointerUp(corner, { clientX: -150, clientY: -120, pointerId: 1 });
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1, y: 1, width: 1.2, height: 1 }));
+  });
+
+  // A press in the open corner took the desk, and the chair there could not be picked.
+  it("leaves a corner desk's open corner to what stands there: only its drawn top takes a press", () => {
+    const piece = (over: Partial<FurniturePlacement>) => {
+      const desk: FurniturePlacement = { id: "sofa-1", type: "table", variant: "desk", x: 1, y: 1, width: 2, height: 1.6, ...over };
+      const model = { kind: "desk", screenX: null, look: { shape: desk.deskShape ?? "straight", legs: "frame" } } as const;
+      const { container } = render(<FurnitureObject {...BASE_PROPS} placement={desk} model={model} />);
+      return container.querySelector("[data-furniture-id]")!;
+    };
+    expect(styles.open).toBeTruthy();
+    for (const deskShape of ["cornerLeft", "cornerRight"] as const) {
+      const corner = piece({ deskShape });
+      expect(corner).toHaveClass(styles.open!);
+      expect(corner.querySelector("svg path")).not.toBeNull();
+      expect(piece({ deskShape, width: 1, height: 0.8 })).not.toHaveClass(styles.open!);
+    }
+    for (const deskShape of [undefined, "curved"] as const) expect(piece({ deskShape })).not.toHaveClass(styles.open!);
+    const css = readFileSync("src/features/room-map/ui/objects/FurnitureObject.module.css", "utf8");
+    expect(css).toMatch(/\.open \{ pointer-events: none; \}/);
+    expect(css).toMatch(/\.open :global\(path\) \{ pointer-events: auto; \}/);
   });
 
   it("puts the piece back on Escape mid-resize and writes nothing", () => {
