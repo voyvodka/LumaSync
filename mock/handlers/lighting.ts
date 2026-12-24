@@ -386,7 +386,9 @@ export const lightingRuntimeHandlers = {
         : args.tuning.effect
           ? "effect"
           : null;
-    if (kind === null || mode.kind !== kind) {
+    // The shared correction alone reaches whatever runs. Rust takes it only once the outputs read it live.
+    const correction = args.tuning.colorCorrection ?? null;
+    if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };
     }
     shared = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness ?? shared;
@@ -396,6 +398,7 @@ export const lightingRuntimeHandlers = {
         solid: args.tuning.solid ?? w.lighting.mode.solid,
         ambilight: args.tuning.ambilight ?? w.lighting.mode.ambilight,
         effect: args.tuning.effect ?? w.lighting.mode.effect,
+        colorCorrection: correction ?? w.lighting.mode.colorCorrection,
       };
     });
     publish();

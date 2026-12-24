@@ -16,6 +16,7 @@ fn normalize_mode_config_passthrough_color_correction_and_firmware_profile() {
         gamma_b: 2.2,
         kelvin: 4000,
         saturation: 0.8,
+        ..ColorCorrectionConfig::default()
     };
     let profile = FirmwareProfile::Adalight;
 

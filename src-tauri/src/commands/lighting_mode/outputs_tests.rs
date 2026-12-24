@@ -2365,6 +2365,7 @@ fn ambilight_tuning(brightness: f32) -> LightingTuning {
             brightness,
             ..AmbilightPayload::default()
         }),
+        ..LightingTuning::default()
     }
 }
 
@@ -2379,6 +2380,7 @@ fn solid_tuning(r: u8) -> LightingTuning {
             kelvin: None,
         }),
         ambilight: None,
+        ..LightingTuning::default()
     }
 }
 

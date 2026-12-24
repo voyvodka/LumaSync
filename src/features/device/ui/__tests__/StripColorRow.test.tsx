@@ -78,6 +78,33 @@ describe("StripColorRow", () => {
     vi.useRealTimers();
   });
 
+  // A default filled in for drawing and then saved would hold for good, whatever the default becomes.
+  it("saves the fields that were stored and the one that moved, and no default beside them", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stored.state = { colorCorrection: { ...warm, tint: 0.5 } };
+    render(<StripColorRow />);
+    await waitFor(() => expect(screen.getByTestId("strip-color-edit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("strip-color-edit"));
+    fireEvent.change(screen.getByTestId("strip-color-kelvin"), { target: { value: "4000" } });
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(stored.state.colorCorrection).toEqual({ ...warm, kelvin: 4000, tint: 0.5 });
+
+    fireEvent.click(screen.getByTestId("strip-color-reset"));
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(stored.state.colorCorrection).toEqual(DEFAULT_COLOR_CORRECTION);
+    vi.useRealTimers();
+  });
+
+  it("does not call a correction with only a tint the default", async () => {
+    stored.state = { colorCorrection: { ...DEFAULT_COLOR_CORRECTION, tint: 0.5 } };
+    render(<StripColorRow />);
+    await waitFor(() => expect(screen.getByTestId("strip-color-value")).toHaveTextContent("device:strip.color.summary"));
+  });
+
   it("still saves an edit made just before the page is left", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stored.state = { colorCorrection: warm };

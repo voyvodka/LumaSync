@@ -7,7 +7,7 @@
  * `snapshot.rs` and `tuning.rs`.
  */
 
-import type { WledLiveFrameAdvisory } from "./device";
+import type { ColorCorrectionConfig, WledLiveFrameAdvisory } from "./device";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "./hue";
 import type { HueLeftOutReason, LightingModeStatusCode } from "./lighting";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, SolidColorPayload } from "./mode";
@@ -209,11 +209,15 @@ export interface ApplyOutputsResult {
   outcome: ApplyOutputsOutcome;
 }
 
-/** A settings nudge within the running kind. Exactly one of them is read. */
+/** A settings nudge within the running kind. One of the first three is read; the correction may come
+ * alone or beside it. */
 export interface LightingTuning {
   solid?: SolidColorPayload | null;
   ambilight?: AmbilightPayload | null;
   effect?: EffectPayload | null;
+  /** The one correction every light shares. Clamped, never refused, and not saved by a retune. Rust
+   * does not apply it yet, and alone it answers `RETUNE_NOT_RUNNING`. */
+  colorCorrection?: ColorCorrectionConfig | null;
 }
 
 export interface RetuneLightingResult {

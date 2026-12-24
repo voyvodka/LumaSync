@@ -8,6 +8,7 @@ import {
   SATURATION_RANGE,
   type ColorCorrectionConfig,
 } from "@/shared/contracts/device";
+import { resolveColorCorrection } from "@/shared/contracts/mode";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withColorCorrection } from "@/features/strips/model/stripWrites";
 import { clamp } from "@/shared/lib/math";
@@ -19,12 +20,17 @@ import styles from "./StripPage.module.css";
 const PERSIST_DEBOUNCE_MS = 200;
 
 export function isDefaultCorrection(config: ColorCorrectionConfig): boolean {
+  const shown = resolveColorCorrection(config);
+  const standard = resolveColorCorrection(DEFAULT_COLOR_CORRECTION);
+  const same = (key: keyof ColorCorrectionConfig, tolerance = 1e-3) => Math.abs(shown[key] - standard[key]) < tolerance;
   return (
-    Math.abs(config.gammaR - DEFAULT_COLOR_CORRECTION.gammaR) < 1e-3 &&
-    Math.abs(config.gammaG - DEFAULT_COLOR_CORRECTION.gammaG) < 1e-3 &&
-    Math.abs(config.gammaB - DEFAULT_COLOR_CORRECTION.gammaB) < 1e-3 &&
-    Math.abs(config.kelvin - DEFAULT_COLOR_CORRECTION.kelvin) < 1 &&
-    Math.abs(config.saturation - DEFAULT_COLOR_CORRECTION.saturation) < 1e-3
+    same("gammaR") &&
+    same("gammaG") &&
+    same("gammaB") &&
+    same("kelvin", 1) &&
+    same("saturation") &&
+    same("tint") &&
+    same("darkThreshold")
   );
 }
 
@@ -35,7 +41,9 @@ export function isDefaultCorrection(config: ColorCorrectionConfig): boolean {
  */
 export function StripColorRow() {
   const { t } = useTranslation();
-  // `null` until the store answers: the row keeps its value empty rather than showing a default.
+  // As stored, never resolved: a slider saves this object back, and a default filled in here would
+  // be saved as the user's own choice. `null` until the store answers: the row keeps its value empty
+  // rather than showing a default.
   const [config, setConfig] = useState<ColorCorrectionConfig | null>(null);
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -99,15 +107,16 @@ export function StripColorRow() {
     [save],
   );
 
+  const shown = config === null ? null : resolveColorCorrection(config);
   const summary =
-    config === null
+    config === null || shown === null
       ? ""
       : isDefaultCorrection(config)
         ? t("device:strip.color.default")
         : t("device:strip.color.summary", {
-            kelvin: config.kelvin,
-            gamma: [config.gammaR, config.gammaG, config.gammaB].map((g) => g.toFixed(1)).join(" / "),
-            saturation: config.saturation.toFixed(2),
+            kelvin: shown.kelvin,
+            gamma: [shown.gammaR, shown.gammaG, shown.gammaB].map((g) => g.toFixed(1)).join(" / "),
+            saturation: shown.saturation.toFixed(2),
           });
 
   return (
@@ -151,18 +160,20 @@ function CorrectionControls({
   config,
   onChange,
 }: {
+  /** As stored. */
   config: ColorCorrectionConfig;
   onChange: (next: ColorCorrectionConfig) => void;
 }) {
   const { t } = useTranslation();
+  const shown = resolveColorCorrection(config);
   const gamma = (key: "gammaR" | "gammaG" | "gammaB", label: string) => (
     <RangeRow
       label={label}
       min={GAMMA_RANGE.min}
       max={GAMMA_RANGE.max}
       step={0.1}
-      value={config[key]}
-      valueLabel={config[key].toFixed(1)}
+      value={shown[key]}
+      valueLabel={shown[key].toFixed(1)}
       onChange={(next) => onChange({ ...config, [key]: clamp(next, GAMMA_RANGE.min, GAMMA_RANGE.max) })}
       testId={`strip-color-${key}`}
     />
@@ -178,8 +189,8 @@ function CorrectionControls({
         min={KELVIN_RANGE_K.min}
         max={KELVIN_RANGE_K.max}
         step={100}
-        value={config.kelvin}
-        valueLabel={`${config.kelvin} K`}
+        value={shown.kelvin}
+        valueLabel={`${shown.kelvin} K`}
         onChange={(next) =>
           onChange({ ...config, kelvin: clamp(Math.round(next / 100) * 100, KELVIN_RANGE_K.min, KELVIN_RANGE_K.max) })
         }
@@ -190,8 +201,8 @@ function CorrectionControls({
         min={SATURATION_RANGE.min}
         max={SATURATION_RANGE.max}
         step={0.05}
-        value={config.saturation}
-        valueLabel={`×${config.saturation.toFixed(2)}`}
+        value={shown.saturation}
+        valueLabel={`×${shown.saturation.toFixed(2)}`}
         onChange={(next) =>
           onChange({ ...config, saturation: clamp(next, SATURATION_RANGE.min, SATURATION_RANGE.max) })
         }

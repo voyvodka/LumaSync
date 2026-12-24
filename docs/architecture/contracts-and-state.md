@@ -276,6 +276,15 @@ cases. A window chooses through `choose_capture_display`; the picks go out one a
 (`calibrationApi.ts`), since two invokes from one window are not ordered and this write does not go
 through the window's queue.
 
+**An absent field stays absent when its default may change.** `colorCorrection.darkThreshold` is
+optional and its default is 0 today. A row that filled the default in on load and saved what it drew
+would write that 0 into the file the first time any other slider moved, and that user would keep it
+after the default is raised. So `normalizeColorCorrection` leaves an absent field out,
+`resolveColorCorrection` fills it in for drawing and comparing only, and `StripColorRow` holds the
+stored object. The default is one constant per language, compared by `verify:shell-contracts`, and
+`colorCorrection.parity.json` holds both readers to the same result. A new field of the wrong type
+falls back alone: refusing it would drop the whole correction, gamma included.
+
 ## Gotchas
 
 - **A wire union is checked for *equality* with the emitted set, not containment.** `verify:shell-contracts` harvests the codes Rust puts on each status shape and fails in both directions — an emitted code missing from the union, and a union member no producer emits. Containment alone is what let a declared-but-unemitted member sit in a union indefinitely.

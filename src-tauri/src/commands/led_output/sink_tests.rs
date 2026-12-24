@@ -236,6 +236,7 @@ fn custom_corrections() -> ColorCorrectionConfig {
         gamma_b: 2.6,
         kelvin: 4000,
         saturation: 1.3,
+        ..ColorCorrectionConfig::default()
     }
 }
 

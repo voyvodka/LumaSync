@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{normalize_effect, unix_ms_now, EffectId, DEFAULT_SOLID};
+use super::config_check::clamp_color_correction;
 use super::effect_source::{effect_ambilight, EffectLiveSlot};
 use super::live::{retune_ambilight_live, AmbilightLiveSettings};
 use super::runtime::LightingRuntimeOwner;
@@ -40,6 +41,10 @@ pub struct LightingTuning {
     pub ambilight: Option<AmbilightPayload>,
     #[serde(default)]
     pub effect: Option<EffectPayload>,
+    /// The one correction every light shares. Not applied yet: a retune with nothing else reaches
+    /// no kind.
+    #[serde(default)]
+    pub color_correction: Option<ColorCorrectionConfig>,
 }
 
 impl LightingTuning {
@@ -50,6 +55,7 @@ impl LightingTuning {
             solid: self.solid.map(SolidColorPayload::resolved),
             ambilight: self.ambilight,
             effect: self.effect.map(normalize_effect),
+            color_correction: self.color_correction.map(clamp_color_correction),
         }
     }
 

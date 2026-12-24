@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use super::wire::LedColorOrder;
 
@@ -30,6 +31,12 @@ pub struct ColorCorrectionConfig {
     pub kelvin: u16,
     /// Saturation multiplier (0.0 = greyscale, 1.0 = original, >1.0 = boost).
     pub saturation: f32,
+    /// White point across the Kelvin line: −1 green, 1 magenta. No output applies it yet.
+    #[serde(default, deserialize_with = "lenient_tint")]
+    pub tint: f32,
+    /// Light fades to off below this share of the signal, in percent. No output applies it yet.
+    #[serde(default = "default_dark", deserialize_with = "lenient_dark")]
+    pub dark_threshold: f32,
 }
 
 impl Default for ColorCorrectionConfig {
@@ -40,8 +47,36 @@ impl Default for ColorCorrectionConfig {
             gamma_b: 2.2,
             kelvin: 6500,
             saturation: 1.0,
+            tint: 0.0,
+            dark_threshold: DEFAULT_DARK_THRESHOLD,
         }
     }
+}
+
+/// `DEFAULT_DARK_THRESHOLD` in `src/shared/contracts/device.ts`, in percent of the signal: what a
+/// file that never chose one reads as. 0 turns nothing off.
+pub(crate) const DEFAULT_DARK_THRESHOLD: f32 = 0.0;
+
+fn default_dark() -> f32 {
+    DEFAULT_DARK_THRESHOLD
+}
+
+/// A value that is not a number is the default: refusing it would throw away the whole
+/// correction, gamma and all.
+fn number_or<'de, D: Deserializer<'de>>(deserializer: D, default: f32) -> Result<f32, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value
+        .as_ref()
+        .and_then(Value::as_f64)
+        .map_or(default, |n| n as f32))
+}
+
+fn lenient_tint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    number_or(deserializer, 0.0)
+}
+
+fn lenient_dark<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    number_or(deserializer, DEFAULT_DARK_THRESHOLD)
 }
 
 // ---------------------------------------------------------------------------

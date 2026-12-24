@@ -187,6 +187,7 @@ fn color_correction_rgb_pipeline_order_matches_usb_encoder() {
         gamma_b: 2.2,
         kelvin: 3200,
         saturation: 1.5,
+        ..ColorCorrectionConfig::default()
     };
     let pixel = [200_u8, 100, 50];
     let (r_out, g_out, b_out) = apply_color_correction_rgb((pixel[0], pixel[1], pixel[2]), &cfg);
@@ -211,6 +212,7 @@ fn color_correction_rgb_saturation_zero_produces_greyscale() {
         gamma_r: 1.0, // linear gamma so luma is not distorted
         gamma_g: 1.0,
         gamma_b: 1.0,
+        ..ColorCorrectionConfig::default()
     };
     let (r, g, b) = apply_color_correction_rgb((200, 100, 50), &cfg);
     assert_eq!(r, g, "R and G must be equal at saturation 0.0");

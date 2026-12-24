@@ -98,6 +98,7 @@ fn color_correction() -> ColorCorrectionConfig {
         gamma_b: 2.0,
         kelvin: 5000,
         saturation: 1.2,
+        ..ColorCorrectionConfig::default()
     }
 }
 

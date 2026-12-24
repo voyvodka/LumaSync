@@ -210,7 +210,8 @@ fn sk6812_w_channel_bypasses_lut_corrections_are_on_rgb_only() {
         gamma_g: 1.0,
         gamma_b: 1.0,
         kelvin: 6500,    // identity
-        saturation: 1.0, // identity
+        saturation: 1.0, // identity,
+        ..ColorCorrectionConfig::default()
     };
     // With linear gamma + identity Kelvin + identity sat, corrected = input
     // W = min(100, 60, 20) = 20; R'=80, G'=40, B'=0, W=20
@@ -271,6 +272,7 @@ fn linear_plan() -> EncoderPlan {
         gamma_b: 1.0,
         kelvin: 6500,
         saturation: 1.0,
+        ..ColorCorrectionConfig::default()
     })
 }
 

@@ -39,6 +39,46 @@ for (const name of REQUIRED_COLOR_CORRECTION_EXPORTS) {
   );
 }
 
+// Rust refuses a request outside these and clamps a saved value to them, as the frontend does.
+const rustConfigCheckSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/src/commands/lighting_mode/config_check.rs"),
+  "rust config_check"
+);
+const rustCorrectionSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/src/commands/led_output/correction.rs"),
+  "rust led_output/correction"
+);
+/** `[min, max]` of a TS `{ min, max }` constant, or `null`. */
+function tsRange(contract, name) {
+  const m = contract.match(new RegExp(`export const ${name} = \\{ min: (-?[0-9.]+), max: (-?[0-9.]+) \\} as const;`));
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+for (const [tsName, rustName] of [
+  ["GAMMA_RANGE", "GAMMA_RANGE"],
+  ["KELVIN_RANGE_K", "KELVIN_RANGE"],
+  ["SATURATION_RANGE", "SATURATION_RANGE"],
+  ["TINT_RANGE", "TINT_RANGE"],
+  ["DARK_THRESHOLD_RANGE", "DARK_THRESHOLD_RANGE"],
+]) {
+  const m = rustConfigCheckSource.match(new RegExp(`const ${rustName}: RangeInclusive<\\w+> = (-?[0-9.]+?)\\.\\.=(-?[0-9.]+);`));
+  const rust = m ? [Number(m[1]), Number(m[2])] : null;
+  const ts = tsRange(deviceSource, tsName);
+  check(
+    rust !== null && ts !== null && rust[0] === ts[0] && rust[1] === ts[1],
+    `${tsName} matches Rust ${rustName} (${ts?.join("..")})`,
+    `${tsName} DRIFT: Rust ${rustName} ${rust?.join("..") ?? "not found"} vs device.ts ${ts?.join("..") ?? "not found"}`
+  );
+}
+{
+  const rust = rustCorrectionSource.match(/const DEFAULT_DARK_THRESHOLD: f32 = ([0-9.]+);/)?.[1];
+  const ts = deviceSource.match(/export const DEFAULT_DARK_THRESHOLD = ([0-9.]+);/)?.[1];
+  check(
+    rust !== undefined && ts !== undefined && Number(rust) === Number(ts),
+    `DEFAULT_DARK_THRESHOLD matches Rust (${ts})`,
+    `DEFAULT_DARK_THRESHOLD DRIFT: Rust ${rust ?? "not found"} vs device.ts ${ts ?? "not found"}`
+  );
+}
+
 console.log("\n[ Device LED chip type (v1.5 G3) ]");
 checkEnumParity("LedChipType", "LED_CHIP_TYPE");
 check(

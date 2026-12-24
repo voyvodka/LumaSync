@@ -60,6 +60,7 @@ fn corrections() -> Vec<ColorCorrectionConfig> {
                     gamma_b: gamma.2,
                     kelvin,
                     saturation,
+                    ..ColorCorrectionConfig::default()
                 });
             }
         }
@@ -127,6 +128,7 @@ fn adalight_packets_are_unchanged() {
         gamma_b: 2.0,
         kelvin: 5000,
         saturation: 1.2,
+        ..ColorCorrectionConfig::default()
     };
     let plan = EncoderPlan::new(&config);
     let luts = build_gamma_luts(2.4, 2.2, 2.0);

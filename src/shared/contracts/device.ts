@@ -317,7 +317,15 @@ export interface ColorCorrectionConfig {
    * grayscale, `>1.0` boosts chroma (clipped per-channel at the sink).
    */
   saturation: number;
+  /** White point across the Kelvin line: −1 green, 1 magenta. Absent: {@link DEFAULT_TINT}. */
+  tint?: number;
+  /** Light fades to off below this share of the signal, in percent. Absent: {@link DEFAULT_DARK_THRESHOLD},
+   *  which may change, so read it through `resolveColorCorrection` and never save what that filled in. */
+  darkThreshold?: number;
 }
+
+/** A correction with every field filled in. For drawing and comparing, never for saving. */
+export type ResolvedColorCorrection = Required<ColorCorrectionConfig>;
 
 /** Inclusive min/max for each gamma channel. Outside this range firmware clipping is unpredictable. */
 export const GAMMA_RANGE = { min: 1.0, max: 3.0 } as const;
@@ -330,6 +338,18 @@ export const KELVIN_RANGE_K = { min: 2000, max: 8000 } as const;
 
 /** Inclusive min/max for saturation. */
 export const SATURATION_RANGE = { min: 0.0, max: 2.0 } as const;
+
+/** Inclusive min/max for the tint. */
+export const TINT_RANGE = { min: -1, max: 1 } as const;
+
+/** Inclusive min/max for the dark threshold, in percent of the signal. */
+export const DARK_THRESHOLD_RANGE = { min: 0, max: 20 } as const;
+
+export const DEFAULT_TINT = 0;
+
+/** What a correction that never chose one reads as; 0 turns nothing off. `DEFAULT_DARK_THRESHOLD` in
+ *  `correction.rs`. */
+export const DEFAULT_DARK_THRESHOLD = 0;
 
 /** Identity-ish baseline used when the user has never opened the correction panel. */
 export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {

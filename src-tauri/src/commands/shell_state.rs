@@ -1650,6 +1650,31 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_correction_reads_as_the_frontend_reads_it() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/shared/contracts/__tests__/fixtures/colorCorrection.parity.json"
+        ))
+        .expect("fixture parses");
+        let expected = |value: &Value| {
+            serde_json::from_value::<ColorCorrectionConfig>(value.clone()).expect("a correction")
+        };
+        assert_eq!(
+            ColorCorrectionConfig::default(),
+            expected(&fixture["defaults"])
+        );
+        for case in fixture["cases"].as_array().expect("cases") {
+            let mut state = StateMap::new();
+            state.insert("colorCorrection".into(), case["stored"].clone());
+            assert_eq!(
+                PersistedShellState(state).color_correction(),
+                Some(expected(&case["resolved"])),
+                "case: {}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
     fn a_display_record_reads_as_the_shared_cases_say() {
         let fixture: Value = serde_json::from_str(include_str!(
             "../../../src/shared/contracts/__tests__/fixtures/savedDisplay.json"

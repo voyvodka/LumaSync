@@ -15,17 +15,22 @@ import {
   type PaletteId,
 } from "@/shared/contracts/effects";
 import {
+  DARK_THRESHOLD_RANGE,
   DEFAULT_COLOR_CORRECTION,
+  DEFAULT_DARK_THRESHOLD,
+  DEFAULT_TINT,
   FIRMWARE_PROFILE,
   GAMMA_RANGE,
   KELVIN_RANGE_K,
   SATURATION_RANGE,
+  TINT_RANGE,
   type ColorCorrectionConfig,
   type FirmwareProfile,
   LED_CHIP_TYPE,
   LED_COLOR_ORDER,
   type LedChipType,
   type LedColorOrder,
+  type ResolvedColorCorrection,
   type WledLiveFrameAdvisory,
 } from "@/shared/contracts/device";
 
@@ -328,7 +333,14 @@ function normalizeDisplayId(value: unknown): DisplayId | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function normalizeColorCorrection(
+/** An optional number: clamped when it is one, else no key at all. */
+function clampPresent<K extends string>(key: K, value: unknown, range: { min: number; max: number }): { [P in K]?: number } {
+  if (typeof value !== "number" || !Number.isFinite(value)) return {};
+  return { [key]: Math.max(range.min, Math.min(range.max, value)) } as { [P in K]?: number };
+}
+
+/** For the wire and the file: clamps what is there and leaves an absent `tint` or `darkThreshold` absent. */
+export function normalizeColorCorrection(
   value: unknown,
 ): ColorCorrectionConfig | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -339,6 +351,19 @@ function normalizeColorCorrection(
     gammaB: clampFloat(input.gammaB, GAMMA_RANGE.min, GAMMA_RANGE.max, DEFAULT_COLOR_CORRECTION.gammaB),
     kelvin: clampInt(input.kelvin, KELVIN_RANGE_K.min, KELVIN_RANGE_K.max, DEFAULT_COLOR_CORRECTION.kelvin),
     saturation: clampFloat(input.saturation, SATURATION_RANGE.min, SATURATION_RANGE.max, DEFAULT_COLOR_CORRECTION.saturation),
+    ...clampPresent("tint", input.tint, TINT_RANGE),
+    ...clampPresent("darkThreshold", input.darkThreshold, DARK_THRESHOLD_RANGE),
+  };
+}
+
+/** For drawing and comparing: every field filled in. Saving the result would freeze a default the
+ *  user never chose. */
+export function resolveColorCorrection(value: unknown): ResolvedColorCorrection {
+  return {
+    ...DEFAULT_COLOR_CORRECTION,
+    tint: DEFAULT_TINT,
+    darkThreshold: DEFAULT_DARK_THRESHOLD,
+    ...normalizeColorCorrection(value),
   };
 }
 
