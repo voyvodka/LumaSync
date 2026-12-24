@@ -208,8 +208,9 @@ connect status's `details` — and keeps sending v1 frames.
   (`probe_until_answered`): the answer picks the new strip's framing
   ([`device-output.md`](device-output.md), "A new strip's firmware"), a PING sent while the board
   still boots is lost, and a board that greets first must not pass for one that cannot answer.
-  A port that itself fails under the PING, as on an unplug, still connects, with the OS error in
-  the status's `details`.
+  A saved strip's port that itself fails under the PING, as on an unplug, still connects, with the
+  OS error in the status's `details`. On a port no saved strip is on, that connect fails instead, so
+  no strip is made on a firmware nobody was asked about.
   Connect then closes the handle as before; the output path opens its own (§1.1, DTR).
 - **In the serial health check**, on a freshly opened handle, after the settle delay, with a 2 s
   window — it replaced an open-and-close check that passed a board with nothing flashed. The PING
