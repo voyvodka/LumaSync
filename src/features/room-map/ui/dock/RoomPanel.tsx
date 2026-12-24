@@ -13,6 +13,7 @@ import {
   WALL_COLORS,
   type WallColor,
 } from "@/shared/contracts/roomMap";
+import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
@@ -49,16 +50,19 @@ export interface RoomSettings {
   onPlan?: boolean;
   /** What the room is finished in; the 3D room draws it. */
   surfaces: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
+  /** Opens a copy of the room beside it. */
+  onCopy: () => void;
+  /** There is no space for one more room. */
+  copyFull: boolean;
 }
 
-/** The room itself: its size, what the plan draws over it, and starting over. */
+/** The room itself: its size, what the plan draws over it, and ways to another one. */
 export function RoomPanel({
   open,
   onClose,
   anchorRef,
   id,
   settings,
-  onReset,
   onTemplates,
   onAddImage,
 }: {
@@ -67,9 +71,7 @@ export function RoomPanel({
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   settings: RoomSettings;
-  /** Asks first: the panel closes and the question takes its place. */
-  onReset: () => void;
-  /** Opens the template picker over the room; a pick is one undo step. */
+  /** Opens the template picker over the room. */
   onTemplates?: () => void;
   onAddImage?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -185,10 +187,20 @@ export function RoomPanel({
             <FieldHint id={`${hintId}-templates`}>{t("roomMap:settings.templatesHint")}</FieldHint>
           </>
         )}
-        <button type="button" className={styles.reset} aria-describedby={`${hintId}-reset`} onClick={onReset}>
-          {t("roomMap:settings.resetMap")}
+        <button
+          type="button"
+          className={styles.templates}
+          disabled={settings.copyFull}
+          aria-describedby={settings.copyFull ? `${hintId}-copy` : undefined}
+          data-testid="room-panel-copy"
+          onClick={() => {
+            onClose();
+            settings.onCopy();
+          }}
+        >
+          {t("roomMap:rooms.copy")}
         </button>
-        <FieldHint id={`${hintId}-reset`}>{t("roomMap:settings.resetMapHint")}</FieldHint>
+        {settings.copyFull && <FieldHint id={`${hintId}-copy`}>{t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}</FieldHint>}
       </div>
     </Popover>
   );

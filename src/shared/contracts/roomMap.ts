@@ -1025,6 +1025,25 @@ export interface RoomMapConfig {
    *  resize moves every entry's `x`/`y` and `x1`…`y2` by name, an unknown kind's too: a kind keeps
    *  its plan points under those names and gives them no other meaning. */
   structures?: RoomStructure[];
+  /** Laid out from a template, by its id; `edited` once the user changed anything but the room's size
+   *  and finish. It names an unnamed room and says whether the next template may take its place. Absent
+   *  ⇒ made by hand, or before this was kept: worked on. The editor's alone, read through
+   *  `resolveLaidOut`; Rust carries it untouched. */
+  laidOut?: RoomLaidOut;
+}
+
+export interface RoomLaidOut {
+  template: string;
+  edited?: true;
+}
+
+/** The stored mark, or none for one this build cannot read. */
+export function resolveLaidOut(config: { laidOut?: unknown }): RoomLaidOut | undefined {
+  const stored = config.laidOut;
+  if (typeof stored !== "object" || stored === null) return undefined;
+  const { template, edited } = stored as { template?: unknown; edited?: unknown };
+  if (typeof template !== "string" || template.length === 0) return undefined;
+  return edited ? { template, edited: true } : { template };
 }
 
 /** The floor's finish, as one choice: a wood or parquet, carpet, a tile or concrete. The keys' order

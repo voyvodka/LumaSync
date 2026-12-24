@@ -1545,3 +1545,142 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
     expect(drawn(wrapper)).toEqual(before);
   });
 });
+
+describe("RoomMapEditor — Esc in a field", () => {
+  /** Typed into for real, so leaving it blurs it as a browser does. */
+  const typeInto = (input: HTMLInputElement, value: string) => {
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value } });
+  };
+
+  it.each([
+    ["the name", () => screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" }), "Bench", "Couch"],
+    ["a number", () => screen.getByRole("spinbutton", { name: "roomMap:inspector.widthLabel" }), "3", "1.00"],
+  ])("puts %s back and hands the keys to the room, whose next Esc deselects", async (_what, find, typed, shown) => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    const input = find() as HTMLInputElement;
+    typeInto(input, typed);
+    fireEvent.keyDown(input, { key: "Escape" });
+    await flush();
+    expect(input.value).toBe(shown);
+    expect(document.activeElement).toBe(root);
+    expect(roomMapSaves()).toHaveLength(0);
+
+    expect(screen.getByTestId("dock-card")).toBeInTheDocument();
+    fireEvent.keyDown(root, { key: "Escape" });
+    await flush();
+    expect(screen.getByTestId("palette-add")).toBeInTheDocument();
+  });
+
+  it("only leaves a panel's field, and closes the panel at the next", async () => {
+    stored({ furniture: [SOFA] });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    const input = screen.getByTestId("room-width") as HTMLInputElement;
+    typeInto(input, "7");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "roomMap:dock.room" })).toHaveFocus();
+    expect(input.value).toBe("5.00");
+    expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "false");
+    expect(roomMapSaves()).toHaveLength(0);
+  });
+});
+
+describe("RoomMapEditor — turning by the keys", () => {
+  const press = (root: HTMLElement, shiftKey: boolean, repeat = false) => fireEvent.keyDown(root, { key: shiftKey ? "R" : "r", code: "KeyR", shiftKey, repeat });
+  const angle = () => (store.state.roomMap as RoomMapConfig).furniture[0]?.rotation;
+  const settled = () => act(async () => void vi.advanceTimersByTime(GESTURE_COALESCE_MS + 10));
+
+  async function picked(patch: { rotation?: number; locked?: boolean }) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [{ ...SOFA, ...patch }] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    return root;
+  }
+
+  it("turns by 15° with R and by 90° with ⇧R, each press its own undo step", async () => {
+    const root = await picked({ rotation: 15 });
+    press(root, true);
+    press(root, false);
+    await settled();
+    expect(angle()).toBe(120);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(105);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(15);
+  });
+
+  it("is one undo step for a held key", async () => {
+    const root = await picked({ rotation: 0 });
+    press(root, true);
+    press(root, true, true);
+    press(root, true, true);
+    await settled();
+    expect(angle()).toBe(270);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(0);
+  });
+
+  it("refuses a locked piece", async () => {
+    const root = await picked({ rotation: 0, locked: true });
+    press(root, true);
+    await settled();
+    expect(angle()).toBe(0);
+  });
+});
+
+describe("RoomMapEditor — the line over the dock", () => {
+  const under = (id: string, label: string) => ({ ...SOFA, id, label, x: 4, y: 3 });
+  const line = () => screen.queryByTestId("room-notice");
+  const said = () => screen.getByTestId("room-said").textContent;
+
+  async function cutToL(furniture: RoomMapConfig["furniture"]) {
+    stored({ furniture });
+    const view = await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    // The cut opens in the corner the pieces stand in.
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.L" })));
+    return view;
+  }
+  const outside = [under("a", "Grandpa"), SOFA, under("b", "Lamp")];
+
+  it("counts the pieces a new shape leaves outside, once, and Show picks the first", async () => {
+    const { root } = await cutToL(outside);
+    expect(line()).toHaveTextContent("roomMap:notice.outside");
+    expect(said()).toBe("roomMap:notice.outside");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "roomMap:notice.show" })));
+    expect(said()).toBe("");
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Grandpa");
+    expect(document.activeElement).toBe(root);
+  });
+
+  it("says nothing when every piece is still inside", async () => {
+    await cutToL([SOFA]);
+    expect(said()).toBe("");
+  });
+
+  it("goes at an undo, and a rectangle again says nothing", async () => {
+    const { root } = await cutToL(outside);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(said()).toBe("");
+    fireEvent.keyDown(root, { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    await flush();
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.rect" })));
+    expect(said()).toBe("");
+  });
+});

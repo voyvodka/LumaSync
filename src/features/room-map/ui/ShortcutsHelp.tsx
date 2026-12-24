@@ -33,7 +33,8 @@ export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassNa
     { id: "duplicate", keys: [mod, "D"], label: t("roomMap:shortcuts.duplicate") },
     { id: "fit", keys: [mod, "0"], label: room ? t("roomMap:view.resetCamera") : t("roomMap:shortcuts.fitToView") },
     { id: "delete", keys: [t("roomMap:shortcuts.keys.delete")], label: t("roomMap:shortcuts.delete") },
-    { id: "rotate", keys: ["R"], label: t("roomMap:shortcuts.rotate") },
+    // One row for both: a sixteenth made the list scroll in the smallest window.
+    { id: "rotate", keys: ["R"], label: t("roomMap:shortcuts.rotate", { shift }) },
     { id: "deselect", keys: [t("roomMap:shortcuts.keys.escape")], label: t("roomMap:shortcuts.deselect") },
     { id: "nextPoint", keys: [t("roomMap:shortcuts.keys.enter")], label: t("roomMap:shortcuts.nextPoint") },
     { id: "nudge", keys: [arrows], label: t("roomMap:shortcuts.nudge", { shift }) },

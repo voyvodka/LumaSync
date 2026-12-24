@@ -660,7 +660,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (c.rises || c.kind === "furniture") c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
-    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧ the other way);
+    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
     // the TV and the lights keep the axes they have.
     const turnCarry = (by: number, free: boolean) => {
       if (!carry || carry.kind !== "furniture") return;
@@ -692,7 +692,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         event.preventDefault();
         event.stopPropagation();
         if (turns) {
-          turnCarry(event.shiftKey ? -15 : 15, event.altKey);
+          turnCarry(event.shiftKey ? 90 : 15, event.altKey);
           return;
         }
         // Put down where it was picked up: nothing is written.

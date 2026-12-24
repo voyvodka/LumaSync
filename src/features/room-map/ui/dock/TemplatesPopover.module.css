@@ -62,6 +62,13 @@
     white-space: nowrap;
   }
 
+  .card[aria-disabled] { cursor: default; }
+  .full {
+    margin: 8px 4px 2px;
+    color: var(--lm-ink-dim);
+    font: 400 12px/1.4 var(--lm-sans);
+  }
+
   :global(:root[data-reduced-motion]) .card,
   :global(:root[data-reduced-motion]) .thumb { transition: none; }
 

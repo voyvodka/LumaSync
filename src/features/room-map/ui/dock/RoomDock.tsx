@@ -5,7 +5,6 @@ import type { TFunction } from "i18next";
 
 import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
-import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
 import { decorLightNames } from "../../model/decorLight";
 import type { NewPiece } from "../../model/furnitureKinds";
@@ -40,6 +39,8 @@ export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
   onPreview: (template: RoomMapConfig | null) => void;
   onApply: (template: RoomMapConfig) => void;
+  /** A pick would open one more room, and there is no space for it. */
+  full: boolean;
 }
 
 export interface DockAdd {
@@ -68,7 +69,6 @@ export interface RoomDockProps extends CardSource {
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
   hue: PaletteHueArea | null;
   room: RoomSettings;
-  onReset: () => void;
   templates?: DockTemplates;
   onSelect: (objectId: string) => void;
   onSelectZone: (zoneId: string) => void;
@@ -139,10 +139,7 @@ export function RoomDock(props: RoomDockProps) {
   const [objectsWanted, setObjectsWanted] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
   const [roomWanted, setRoomWanted] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  // An applied template is said once, even when the selection it clears says "" in the same commit.
-  const announcing = useRef<string | null>(null);
   const pending = useRef<Pending | null>(null);
   // The button last pressed on the page or in what it opened, until focus is seen to after it.
   const pressed = useRef<{ button: Element; toMore: boolean } | null>(null);
@@ -242,7 +239,7 @@ export function RoomDock(props: RoomDockProps) {
       // back to the editor rather than to nowhere.
       if (focusInDock.current && focusLost()) onFocusEditor();
     }
-    setAnnouncement(announcing.current ?? (asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t)));
+    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t));
   }, [key]);
 
   // Unlock, Lock, "Straighten" or the stick's stop goes with its own press, on a card that stays. Each
@@ -320,7 +317,6 @@ export function RoomDock(props: RoomDockProps) {
               label={t("roomMap:dock.room")}
               icon={<IconRoom />}
               open={roomOpen}
-              lit={confirmReset}
               controls={roomOpen ? roomId : undefined}
               testId="dock-room"
               onReach={() => void loadRoomPanel()}
@@ -379,10 +375,13 @@ export function RoomDock(props: RoomDockProps) {
                   onClose={() => setRoomOpen(false)}
                   anchorRef={roomRef}
                   id={roomId}
-                  settings={props.room}
-                  onReset={() => {
-                    setRoomOpen(false);
-                    setConfirmReset(true);
+                  settings={{
+                    ...props.room,
+                    onCopy: () => {
+                      props.room.onCopy();
+                      // The panel goes with the press; the keys are the new room's.
+                      onFocusEditor();
+                    },
                   }}
                   onTemplates={
                     props.templates &&
@@ -402,22 +401,6 @@ export function RoomDock(props: RoomDockProps) {
                 />
               </Suspense>
             )}
-            <ConfirmPopover
-              open={confirmReset}
-              anchorRef={roomRef}
-              label={t("roomMap:settings.resetMap")}
-              text={t("roomMap:settings.resetMapHint")}
-              confirmLabel={t("roomMap:settings.resetConfirm")}
-              cancelLabel={t("roomMap:settings.resetCancel")}
-              danger
-              testId="room-reset-confirm"
-              confirmTestId="room-reset-confirm-yes"
-              onConfirm={() => {
-                setConfirmReset(false);
-                props.onReset();
-              }}
-              onCancel={() => setConfirmReset(false)}
-            />
             {props.templates && templatesWanted && (
               <Suspense fallback={null}>
                 <TemplatesPopover
@@ -426,15 +409,10 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={templatesAnchor}
                   id={templatesId}
                   onPreview={props.templates.onPreview}
-                  onApply={(template, name) => {
+                  full={props.templates.full}
+                  onApply={(template) => {
                     setTemplatesOpen(false);
                     props.templates?.onApply(template);
-                    const said = t("roomMap:templates.applied", { name });
-                    announcing.current = said;
-                    setAnnouncement(said);
-                    setTimeout(() => {
-                      if (announcing.current === said) announcing.current = null;
-                    }, 0);
                     onFocusEditor();
                   }}
                 />
@@ -487,7 +465,6 @@ function RailButton({
   label,
   icon,
   open,
-  lit = open,
   controls,
   testId,
   onReach,
@@ -497,8 +474,6 @@ function RailButton({
   label: string;
   icon: ReactNode;
   open: boolean;
-  /** Marked while something it opened still asks. */
-  lit?: boolean;
   controls?: string;
   testId: string;
   /** Pointed at or focused, before any press. */
@@ -509,7 +484,7 @@ function RailButton({
     <button
       ref={ref}
       type="button"
-      className={cx(styles.railButton, (open || lit) && styles.railOpen)}
+      className={cx(styles.railButton, open && styles.railOpen)}
       aria-label={label}
       title={label}
       aria-expanded={open}

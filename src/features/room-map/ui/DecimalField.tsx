@@ -5,6 +5,7 @@ import { clamp, roundTo } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
 import styles from "./DecimalField.module.css";
+import { leaveField } from "./leaveField";
 
 interface CommonProps {
   /** The field's name: read out, and its tooltip, since the box itself shows only `prefix`. */
@@ -68,8 +69,8 @@ export function parseDecimal(text: string): number | null {
 /**
  * One number. At rest it reads as a value — no frame, the number in ink — and the
  * box arrives with intent: a tint on hover, a panel and an amber underline while editing. Typing
- * applies on leaving the field or on Enter; Esc puts the value back, and so does a number out of
- * range, with one small shake. ↑/↓ step it and apply at once (⇧ by ten), so a held arrow is one
+ * applies on leaving the field or on Enter; Esc puts the value back and leaves, and a number out of
+ * range is put back too, with one small shake. ↑/↓ step it and apply at once (⇧ by ten), so a held arrow is one
  * gesture for a caller that coalesces its saves. Dragging across the field steps it the same way,
  * a step per few pixels, so a value changes without typing; a press that does not move types.
  * Only a changed number is committed.
@@ -103,6 +104,8 @@ export function DecimalField(props: DecimalFieldProps) {
   // The click that ends a drag reached the label, which focused the input: the next drag then typed.
   const swallowClick = useRef(false);
   const [scrubbing, setScrubbing] = useState(false);
+  // Leaving on Esc blurs, and a blur applies what was typed.
+  const givenUp = useRef(false);
 
   if (!editing && draft !== format(value)) setDraft(format(value));
 
@@ -141,6 +144,7 @@ export function DecimalField(props: DecimalFieldProps) {
 
   const settle = () => {
     setEditing(false);
+    if (givenUp.current) return;
     if (draft.trim() === "") {
       if (props.optional) commit(undefined);
       else setDraft(format(value));
@@ -247,6 +251,7 @@ export function DecimalField(props: DecimalFieldProps) {
         placeholder={props.optional ? props.placeholder : undefined}
         data-testid={testId}
         onFocus={(e) => {
+          givenUp.current = false;
           setEditing(true);
           e.currentTarget.select();
         }}
@@ -265,8 +270,10 @@ export function DecimalField(props: DecimalFieldProps) {
             e.preventDefault();
             settle();
           } else if (e.key === "Escape") {
+            givenUp.current = true;
             setDraft(format(value));
             setEditing(false);
+            leaveField(e.currentTarget);
           }
         }}
       />

@@ -11,6 +11,9 @@
     box-shadow: 0 16px 40px rgb(0 0 0 / 55%);
   }
 
+  /* Focus rests here when a field in it is left by Esc; nothing on it is pressed. */
+  .pop:focus { outline: none; }
+
   .content {
     display: flex;
     flex-direction: column;

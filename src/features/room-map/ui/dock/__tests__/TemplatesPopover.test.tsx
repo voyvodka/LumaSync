@@ -10,16 +10,16 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-type Apply = (template: RoomMapConfig, name: string) => void;
+type Apply = (template: RoomMapConfig) => void;
 
-function Harness(props: { onPreview: (template: RoomMapConfig | null) => void; onApply: Apply; onClose?: () => void; open?: boolean }) {
+function Harness(props: { onPreview: (template: RoomMapConfig | null) => void; onApply: Apply; onClose?: () => void; open?: boolean; full?: boolean }) {
   const anchor = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <button ref={anchor} type="button">
         anchor
       </button>
-      <TemplatesPopover open={props.open ?? true} onClose={props.onClose ?? (() => {})} anchorRef={anchor} id="t" onPreview={props.onPreview} onApply={props.onApply} />
+      <TemplatesPopover open={props.open ?? true} onClose={props.onClose ?? (() => {})} anchorRef={anchor} id="t" onPreview={props.onPreview} onApply={props.onApply} full={props.full} />
     </>
   );
 }
@@ -73,7 +73,7 @@ describe("TemplatesPopover", () => {
     fireEvent.keyDown(card("ldesk"), { key: "ArrowRight" });
     fireEvent.click(card("fullroom"));
     wait(PREVIEW_INTENT_MS * 2);
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 5.5 }) }), "roomMap:templates.fullroom.name");
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 5.5 }), laidOut: { template: "fullroom" } }));
     expect(onPreview).not.toHaveBeenCalled();
   });
 
@@ -103,5 +103,21 @@ describe("TemplatesPopover", () => {
     fireEvent.pointerLeave(screen.getByTestId("templates-cards"));
     wait(PREVIEW_INTENT_MS * 2);
     expect(onPreview).not.toHaveBeenCalled();
+  });
+
+  it("still shows the rooms in a full list, says why none opens, and does nothing on a press", () => {
+    const onPreview = vi.fn<(template: RoomMapConfig | null) => void>();
+    const onApply = vi.fn<Apply>();
+    const { rerender } = render(<Harness onPreview={onPreview} onApply={onApply} full />);
+    fireEvent.pointerMove(card("tv55"));
+    wait(PREVIEW_INTENT_MS);
+    expect(onPreview).toHaveBeenCalledOnce();
+    fireEvent.click(card("tv55"));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(card("tv55")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("templates-full")).toHaveTextContent("roomMap:rooms.full");
+    rerender(<Harness onPreview={onPreview} onApply={onApply} />);
+    expect(screen.queryByTestId("templates-full")).toBeNull();
+    expect(card("tv55")).not.toHaveAttribute("aria-disabled");
   });
 });
