@@ -120,7 +120,10 @@ written out inline — frame for frame, all four wire layouts, with settings, co
 room-map changes landing on fixed frames, one reference interval apart. The threaded run gets a
 scripted smoothing clock (`WorkerPacing::clock`) that moves one interval per frame served, so its
 smoothing is reproducible whenever its output steps land; the repeats those steps send between
-frames are collapsed before comparing. Both sides call the same stage functions, so tuning the
+frames are collapsed before comparing. Which frames reach the strip depends on the machine, and the bytes
+of one depend on the packet before it, since a byte is held against noise ([`picture-quality.md`](picture-quality.md),
+"One rounding, at the end"): so each packet is held to the reference strip that was sent the same frames
+as the real one. Compared with a strip that was sent all of them, it failed on a machine that woke 11 ms late. Both sides call the same stage functions, so tuning the
 scene stage or an encoder leaves it green; changing the glue — what runs in which order, which
 setting is read where — means updating the reference in the same PR, on purpose. The reference was
 last changed for the single rounding at the output, smoothing in Oklab with a speed per light, no strip

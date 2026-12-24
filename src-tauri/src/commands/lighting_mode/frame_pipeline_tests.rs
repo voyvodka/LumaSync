@@ -22,11 +22,11 @@ use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENC
 use super::strip_set::StripSpec;
 use super::test_support::{PushSource, ServesOnce};
 use super::usb_output::UsbOutputPlan;
-use super::worker::{start_ambilight_worker, WorkerPacing};
+use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
 use super::*;
 use crate::commands::ambilight_capture::{
     detect_black_borders, AmbilightCaptureError, AmbilightFrameSource, BlackBorderInsets,
-    CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD,
+    CapturedFrame, LatestFrame, Seen, BLACK_BORDER_THRESHOLD,
 };
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueRgb, HueScreenRegion};
@@ -272,6 +272,36 @@ struct ReferenceFrame {
     /// The smoothed strip as its output gets it, before its correction.
     strip: Vec<Oklab>,
     hue: Option<HueSend>,
+    brightness: f32,
+    color_order: LedColorOrder,
+    saturation: f32,
+}
+
+impl ReferenceFrame {
+    fn send(&self, sink: &mut SerialSink) {
+        sink.set_brightness(self.brightness);
+        sink.set_color_order(self.color_order);
+        sink.send_light(&self.strip, self.saturation)
+            .expect("reference send");
+    }
+}
+
+/// The last packet of a strip that is sent these frames and no other. A byte is held while the light is
+/// close to its step (`OutputStage`), so a packet depends on the one before it on the wire: a frame
+/// that never got there holds nothing.
+fn last_of<'a>(wire: StripWire, frames: impl Iterator<Item = &'a ReferenceFrame>) -> Vec<u8> {
+    let sent = Arc::new(RecordingSender::default());
+    let bridge = LedOutputBridge::from_sender(sent.clone());
+    let mut sink = SerialSink::on_wire(
+        bridge,
+        Some(PORT.to_string()),
+        1.0,
+        wire,
+        &color_correction(),
+    );
+    frames.for_each(|frame| frame.send(&mut sink));
+    let last = sent.packets.lock().expect("packets lock").pop();
+    last.expect("a frame was sent")
 }
 
 /// One set of lights on its way: `state += (1 − e^(−dt/τ)) · (target − state)` on each axis, one three
@@ -469,7 +499,11 @@ impl ReferenceLoop {
 
     /// `start_ambilight_worker` before it spawns: sample, send once, and the
     /// strip smoother starts from it.
-    fn warmup(&mut self, frame: &CapturedFrame, live_settings: &AmbilightLiveSettings) -> Vec<u8> {
+    fn warmup(
+        &mut self,
+        frame: &CapturedFrame,
+        live_settings: &AmbilightLiveSettings,
+    ) -> ReferenceFrame {
         let whole = BlackBorderInsets::default();
         self.strip.start(&sampled_within(
             frame,
@@ -477,12 +511,20 @@ impl ReferenceLoop {
             &self.strip_shape,
             &whole,
         ));
-        self.sink.set_brightness(live_settings.read_brightness());
-        self.sink.set_color_order(live_settings.read_color_order());
-        self.sink
-            .send_light(&self.strip.state, 1.0)
-            .expect("reference send");
-        self.take_packet()
+        self.send(ReferenceFrame {
+            packet: Vec::new(),
+            strip: self.strip.state.clone(),
+            hue: None,
+            brightness: live_settings.read_brightness(),
+            color_order: live_settings.read_color_order(),
+            saturation: 1.0,
+        })
+    }
+
+    fn send(&mut self, mut frame: ReferenceFrame) -> ReferenceFrame {
+        frame.send(&mut self.sink);
+        frame.packet = self.take_packet();
+        frame
     }
 
     /// One frame, `FRAME_GAP` after the previous one.
@@ -558,14 +600,14 @@ impl ReferenceLoop {
         };
 
         let strip = self.strip.ahead(self.send_interval);
-        self.sink.set_brightness(brightness);
-        self.sink.set_color_order(color_order);
-        self.sink
-            .send_light(&strip, saturation)
-            .expect("reference send");
-        let packet = self.take_packet();
-
-        ReferenceFrame { packet, strip, hue }
+        self.send(ReferenceFrame {
+            packet: Vec::new(),
+            strip,
+            hue,
+            brightness,
+            color_order,
+            saturation,
+        })
     }
 }
 
@@ -600,9 +642,27 @@ impl AmbilightFrameSource for ScriptedFrameSource {
     }
 }
 
+/// Real time on a machine that wakes a sleeper this much too late.
+struct LateWaits(Duration);
+
+impl WorkerTime for LateWaits {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        assert!(frames.is_none(), "the scripted source is polled");
+        let wait = until.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            thread::sleep(wait + self.0);
+        }
+        false
+    }
+}
+
 /// A smoothing clock that reads one `FRAME_GAP` per frame served. Frames are
 /// polled slower than the slowest strip's send gate (SK6812, 164 LEDs: 59 ms),
-/// so most of them reach the wire and the packet check below has teeth.
+/// so most of them reach the wire. A wake some milliseconds late passes one over.
 fn scripted_clock(served: &Arc<AtomicU32>) -> WorkerPacing {
     let base = Instant::now();
     let served = Arc::clone(served);
@@ -618,7 +678,7 @@ fn reference_run(
     profile: FirmwareProfile,
     chip_type: LedChipType,
     border_off_at: Option<usize>,
-) -> (Vec<u8>, Vec<ReferenceFrame>) {
+) -> (ReferenceFrame, Vec<ReferenceFrame>) {
     let live = live_settings();
     let room = RoomGeometryLive::new(None);
     apply_script(0, &live, &room, border_off_at);
@@ -652,7 +712,12 @@ fn without_repeats<T: PartialEq>(mut items: Vec<T>) -> Vec<T> {
     items
 }
 
-fn assert_worker_matches_reference(profile: FirmwareProfile, chip_type: LedChipType) {
+/// How many frames were passed over: a later one reached the strip, and they did not.
+fn assert_worker_matches_reference(
+    profile: FirmwareProfile,
+    chip_type: LedChipType,
+    time: Option<Arc<dyn WorkerTime>>,
+) -> usize {
     let _watchdog = Watchdog::arm("worker_output_matches_reference", Duration::from_secs(90));
     let _guard = WORKER_TEST_GUARD
         .lock()
@@ -671,6 +736,10 @@ fn assert_worker_matches_reference(profile: FirmwareProfile, chip_type: LedChipT
         color_sender,
     });
     let served = Arc::new(AtomicU32::new(0));
+    let mut pacing = scripted_clock(&served);
+    if let Some(time) = time {
+        pacing.time = time;
+    }
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(sent.clone()),
         vec![StripSpec {
@@ -693,7 +762,7 @@ fn assert_worker_matches_reference(profile: FirmwareProfile, chip_type: LedChipT
         None,
         None,
         Arc::clone(&room),
-        scripted_clock(&served),
+        pacing,
     )
     .expect("worker starts");
 
@@ -721,29 +790,58 @@ fn assert_worker_matches_reference(profile: FirmwareProfile, chip_type: LedChipT
         "every Hue update must match the reference frame for frame"
     );
 
-    // Pacing decides which frames reach the wire, never what they contain: each
-    // packet must be the reference packet of a later frame than the last one.
+    // Pacing decides which frames reach the wire, never what lights they show: each
+    // packet must be, to the byte, that of a later frame than the last one, sent after those
+    // that were sent before it.
     let packets = without_repeats(sent.packets.lock().expect("packets lock").clone());
     assert!(packets.len() >= 10, "only {} packets sent", packets.len());
-    assert_eq!(packets[0], reference_warmup, "warm-up packet");
-    let mut expected = reference.iter().map(|frame| &frame.packet);
+    assert_eq!(packets[0], reference_warmup.packet, "warm-up packet");
+    let wire = StripWire::of(profile, chip_type);
+    let mut on_the_wire = vec![&reference_warmup];
+    let mut later = reference.iter();
     for (n, packet) in packets[1..].iter().enumerate() {
-        assert!(
-            expected.any(|candidate| candidate == packet),
-            "packet {} is not the reference packet of any later frame",
-            n + 1
-        );
+        let frame = later.find(|&frame| {
+            let sent = on_the_wire.iter().copied().chain([frame]);
+            last_of(wire, sent) == *packet
+        });
+        on_the_wire.push(frame.unwrap_or_else(|| {
+            panic!(
+                "packet {} is not that of any later frame than the last one",
+                n + 1
+            )
+        }));
     }
+    let come_to = reference.len() - later.len();
+    come_to - (on_the_wire.len() - 1)
 }
 
 #[test]
 fn worker_output_matches_reference_v1_sk6812() {
-    assert_worker_matches_reference(FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw);
+    let (profile, chip) = (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw);
+    assert_worker_matches_reference(profile, chip, None);
 }
 
 #[test]
 fn worker_output_matches_reference_adalight_ws2812b() {
-    assert_worker_matches_reference(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
+    let (profile, chip) = (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
+    assert_worker_matches_reference(profile, chip, None);
+}
+
+/// Frame 1 comes before the strip's turn after the warm-up, and the next wake, 60 ms late, finds frame 2
+/// due as well.
+#[test]
+fn worker_output_matches_reference_where_frames_are_passed_over() {
+    for (profile, chip) in [
+        (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw),
+        (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
+    ] {
+        let late = Arc::new(LateWaits(Duration::from_millis(60)));
+        let passed_over = assert_worker_matches_reference(profile, chip, Some(late));
+        assert!(
+            passed_over > 0,
+            "every frame was sent, so this proves nothing"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -895,7 +993,7 @@ fn assert_step_matches_reference(
     );
     let pop = || sent.packets.lock().expect("packets lock").pop();
     run.warmup(&frames[0], &live);
-    assert_eq!(pop(), Some(reference_warmup), "warm-up packet");
+    assert_eq!(pop(), Some(reference_warmup.packet), "warm-up packet");
     for (i, (frame, expected)) in frames[1..].iter().zip(&reference).enumerate() {
         let n = i + 1;
         apply_script(n, &live, &room, Some(BORDER_OFF_AT));
