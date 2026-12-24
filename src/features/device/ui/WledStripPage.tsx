@@ -14,6 +14,7 @@ import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/s
 import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
+import { WledAddressRow } from "./AddStripRows";
 import { StripFlash } from "./StripFlash";
 import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
@@ -74,6 +75,10 @@ export function WledStripPage({
   // A failed launch reconnect is said once, until this page tries again.
   const restoreFailure = !bound && failure === null ? (restore?.status ?? null) : null;
   const shownFailure = useHeldValue(failure ?? restoreFailure, connecting);
+
+  // The device may be on under another address. Recorded on the strip a write with no strip named
+  // lands on, which is this one while it is enabled.
+  const asksAddress = strip.enabled && !bound && shownFailure !== null;
 
   const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
   const [checkRunning, setChecking] = useState(false);
@@ -193,6 +198,20 @@ export function WledStripPage({
               <UnlitHelp />
             </Reveal>
           </DeviceStateRow>
+        </Reveal>
+
+        <Reveal open={asksAddress}>
+          {asksAddress ? (
+            <WledAddressRow
+              label={t("device:strip.add.newAddress")}
+              hint={t("device:strip.add.newAddressHint")}
+              primary={false}
+              onBound={wled.markConnected}
+              onAdded={() => setFailure(null)}
+              blocked={connecting}
+              deps={connectDeps}
+            />
+          ) : null}
         </Reveal>
 
         <Reveal open>

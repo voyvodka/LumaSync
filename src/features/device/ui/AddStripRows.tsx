@@ -159,6 +159,9 @@ interface WledAddressRowProps {
   onBusyChange?: (busy: boolean) => void;
   /** The device already bound: its address opens its strip instead of binding it a second time. */
   boundIp?: string | null;
+  /** The row's name and its ⓘ, where the address is not a new strip's. */
+  label?: string;
+  hint?: string;
   deps?: WledConnectDeps;
 }
 
@@ -170,6 +173,8 @@ export function WledAddressRow({
   blocked = false,
   onBusyChange,
   boundIp = null,
+  label,
+  hint,
   deps,
 }: WledAddressRowProps) {
   const { t } = useTranslation();
@@ -201,8 +206,8 @@ export function WledAddressRow({
 
   return (
     <SettingRow
-      label={t("device:strip.add.wled")}
-      hint={t("device:strip.add.wledHint")}
+      label={label ?? t("device:strip.add.wled")}
+      hint={hint ?? t("device:strip.add.wledHint")}
       testId="wled-address"
       control={
         <>

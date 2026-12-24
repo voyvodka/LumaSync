@@ -20,7 +20,7 @@ describe("useWledBrowse", () => {
     expect(first.result.current.browsing).toBe(true);
 
     await act(async () => answer(ok("10.0.0.5")));
-    expect(first.result.current).toEqual({ browsing: false, devices: [{ ip: "10.0.0.5", ledCount: 30 }] });
+    expect(first.result.current).toMatchObject({ browsing: false, ended: "found", devices: [{ ip: "10.0.0.5", ledCount: 30 }] });
     expect(second.result.current.devices).toHaveLength(1);
 
     first.rerender({ active: false });
@@ -30,6 +30,20 @@ describe("useWledBrowse", () => {
     await act(async () => answer(ok()));
   });
 
+  it("searches again when asked, and forgets how the last one ended meanwhile", async () => {
+    const answers: ((found: WledDiscoveryResponse) => void)[] = [];
+    const browse = vi.fn<() => Promise<WledDiscoveryResponse>>(() => new Promise((resolve) => answers.push(resolve)));
+    const hook = renderHook(() => useWledBrowse(true, browse));
+    await act(async () => answers[0]!(ok()));
+    expect(hook.result.current).toMatchObject({ browsing: false, ended: "none" });
+
+    act(() => hook.result.current.again());
+    expect(hook.result.current).toMatchObject({ browsing: true, ended: null });
+    await act(async () => answers[1]!(ok("10.0.0.5")));
+    expect(hook.result.current).toMatchObject({ browsing: false, ended: "found" });
+    expect(browse).toHaveBeenCalledTimes(2);
+  });
+
   it("stops searching when it goes inactive mid-browse, and ignores the answer that lands after", async () => {
     let answer: (found: WledDiscoveryResponse) => void = () => {};
     const browse = vi.fn<() => Promise<WledDiscoveryResponse>>(() => new Promise((resolve) => (answer = resolve)));
@@ -37,9 +51,9 @@ describe("useWledBrowse", () => {
     expect(hook.result.current.browsing).toBe(true);
 
     hook.rerender({ active: false });
-    expect(hook.result.current).toEqual({ browsing: false, devices: [] });
+    expect(hook.result.current).toMatchObject({ browsing: false, ended: null, devices: [] });
     await act(async () => answer(ok("10.0.0.5")));
-    expect(hook.result.current).toEqual({ browsing: false, devices: [] });
+    expect(hook.result.current).toMatchObject({ browsing: false, ended: null, devices: [] });
   });
 
   it.each([
@@ -50,7 +64,7 @@ describe("useWledBrowse", () => {
         throw new Error("no such export");
       },
     ],
-  ])("does not browse while inactive, and a browse that %s ends with nothing found", async (_, fails) => {
+  ])("does not browse while inactive, and a browse that %s ends as failed", async (_, fails) => {
     const browse = vi.fn<() => Promise<WledDiscoveryResponse>>(fails);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const hook = renderHook(({ active }) => useWledBrowse(active, browse), { initialProps: { active: false } });
@@ -58,7 +72,7 @@ describe("useWledBrowse", () => {
 
     hook.rerender({ active: true });
     await act(async () => {});
-    expect(hook.result.current).toEqual({ browsing: false, devices: [] });
+    expect(hook.result.current).toMatchObject({ browsing: false, ended: "failed", devices: [] });
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { WledDeviceInfo } from "@/shared/contracts/device";
 import { cx } from "@/shared/lib/cx";
-import { useLateFlag } from "@/shared/lib/useHeldFlag";
+import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RevealList } from "@/shared/ui/Reveal/RevealList";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
@@ -34,8 +34,6 @@ interface AddStripPageProps {
   onAdded: (added: AddedOutput) => void;
 }
 
-const NOTHING_FOUND_AFTER_MS = 8000;
-
 /**
  * Adding a strip: a controller plugged in, listed as it appears, a WLED device found on the network,
  * or one by address.
@@ -55,8 +53,14 @@ export function AddStripPage({
   const headingId = useId();
   const browse = useWledBrowse(isActive);
   const found = browse.devices.filter((wled) => wled.ip !== boundWledIp);
-  // A browse finds a device within a second or two; past that "Searching…" reads as stuck.
-  const nothingFound = useLateFlag(browse.browsing && found.length === 0, NOTHING_FOUND_AFTER_MS);
+  // Until the first search has started, too: the row opens on "Searching…", not on an empty value.
+  const searching = useHeldFlag(browse.browsing || browse.ended === null);
+  const searchResult =
+    browse.ended === "failed"
+      ? "device:strip.add.searchFailed"
+      : browse.devices.length > 0
+        ? "device:strip.add.noneOther"
+        : "device:strip.add.noneFound";
   // Which WLED rows are adding, by row: one add at a time across the page.
   const [wledBusy, setWledBusy] = useState<ReadonlySet<string>>(() => new Set());
   // One callback per row for good: a row's effect runs again whenever its callback changes.
@@ -94,12 +98,23 @@ export function AddStripPage({
             <FoundPortRow port={port} device={device} primary={ports.length === 1} blocked={wledBusy.size > 0} onAdded={onAdded} />
           )}
         </RevealList>
-        <Reveal open={browse.browsing && found.length === 0}>
+        <Reveal open={found.length === 0}>
           <SettingRow
             label={t("device:strip.add.network")}
-            value={t(nothingFound ? "device:strip.add.noneFound" : "device:strip.add.searching")}
-            testId="wled-browse-searching"
-          />
+            value={t(searching ? "device:strip.add.searching" : searchResult)}
+            testId="wled-browse"
+            control={
+              searching ? null : (
+                <RowButton onClick={browse.again} data-testid="wled-browse-again">
+                  {t("device:strip.add.searchAgain")}
+                </RowButton>
+              )
+            }
+          >
+            <Reveal open={!searching}>
+              {searching ? null : <RowNote tone="status">{t("device:strip.add.typeAddress")}</RowNote>}
+            </Reveal>
+          </SettingRow>
         </Reveal>
         <RevealList items={found} keyOf={(wled) => wled.ip}>
           {(wled) => (

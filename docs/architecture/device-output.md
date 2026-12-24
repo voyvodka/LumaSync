@@ -307,8 +307,10 @@ it is deliberately not called a round trip.
 advertise and naming a public address would have the app fetch from it unasked. It attaches to the
 shared registry in `network/mdns.rs`, as the Hue browse does — a second mDNS daemon in the process
 makes one responder silently miss replies on macOS. `discover_wled_devices` probes the one address
-typed, for a network that drops multicast. A browse that could not run is logged, not shown: the
-address row is always there.
+typed, for a network that drops multicast. A search ends with a
+word: nothing found, or that it could not run, each with "type its address" and Search again
+(`useWledBrowse`'s `ended`). The row used to vanish with the search, a few seconds in. A strip whose
+device does not answer offers the address row on its own page, since a router can give it another one.
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after the
