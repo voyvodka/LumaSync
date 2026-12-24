@@ -37,5 +37,12 @@ export function useHeldEdit<T extends object>({
     if (same(held)) preview(null);
     else commit(held);
   };
-  return { held, hold, release };
+  /** Drops what is held, unsaved; false when nothing is. */
+  const cancel = () => {
+    if (!held) return false;
+    setHeld(null);
+    preview(null);
+    return true;
+  };
+  return { held, hold, release, cancel };
 }

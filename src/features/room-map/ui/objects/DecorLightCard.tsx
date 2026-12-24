@@ -72,6 +72,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
           if (typed || !drag.hold({ height: metres })) actions.onDecorLightHeightChange(light.id, stop ? undefined : metres, held);
         },
         onRelease: drag.release,
+        onCancel: drag.cancel,
       },
       {
         key: "model",

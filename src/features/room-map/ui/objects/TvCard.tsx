@@ -104,7 +104,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         min: MIN_MOUNT_HEIGHT_M,
         max: ceiling,
         // Kept as "unset", never written: the default follows the room's height.
-        fallback: { inUse: tv.mountHeightMeters === undefined, onRestore: () => update({ mountHeightMeters: undefined }) },
+        fallback: { inUse: tv.mountHeightMeters === undefined, onRestore: (held) => update({ mountHeightMeters: undefined }, held) },
         disabled: locked,
         onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
       },

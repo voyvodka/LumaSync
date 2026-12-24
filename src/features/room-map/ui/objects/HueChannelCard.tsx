@@ -200,6 +200,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z, held);
         },
         onRelease: drag.release,
+        onCancel: drag.cancel,
       },
       {
         key: "zone",

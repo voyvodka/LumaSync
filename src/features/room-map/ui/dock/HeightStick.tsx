@@ -34,6 +34,8 @@ export function HeightStick({
   const stickRef = useRef<HTMLDivElement | null>(null);
   const grab = useRef<{ offset: number; moved: boolean } | null>(null);
   const keyed = useRef(false);
+  /** The height as the drag or the held key found it. */
+  const from = useRef({ metres: 0, stop: false, unset: false });
   // The room's height at the stick's two ends, as the view last placed it.
   const ends = useRef({ low: 0, high: 1 });
   const { stop } = field;
@@ -84,6 +86,20 @@ export function HeightStick({
     field.onRelease?.();
   };
 
+  const markFrom = () => {
+    from.current = { metres: field.value, stop: stop?.on ?? false, unset: field.fallback?.inUse ?? false };
+  };
+  const giveUp = () => {
+    if (!grab.current && !keyed.current) return;
+    grab.current = null;
+    keyed.current = false;
+    if (field.onCancel?.()) return;
+    const { metres, stop: onStop, unset } = from.current;
+    if (unset) {
+      if (!field.fallback?.inUse) field.fallback?.onRestore(true);
+    } else if (metres !== field.value) field.onChange(metres, { stop: onStop, held: true, typed: false });
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? COARSE_STEP_M : STEP_M;
     const to: Record<string, number> = {
@@ -99,7 +115,8 @@ export function HeightStick({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      onLeave();
+      if (grab.current || keyed.current) giveUp();
+      else onLeave();
       return;
     }
     const next = to[event.key];
@@ -109,6 +126,7 @@ export function HeightStick({
     event.stopPropagation();
     const metres = clamp(roundTo(next, 2), field.min, field.max);
     if (metres === field.value) return;
+    if (!keyed.current) markFrom();
     keyed.current = true;
     field.onChange(metres, { stop: false, held: event.repeat, typed: false });
   };
@@ -128,6 +146,7 @@ export function HeightStick({
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
+          markFrom();
           const box = event.currentTarget.getBoundingClientRect();
           const { low, high } = ends.current;
           const light = box.top + ((high - field.value / ceiling) / (high - low)) * box.height;
@@ -138,7 +157,7 @@ export function HeightStick({
         }}
         onPointerMove={dragTo}
         onPointerUp={letGo}
-        onPointerCancel={letGo}
+        onPointerCancel={giveUp}
         onKeyDown={onKeyDown}
         onKeyUp={letGo}
         onBlur={letGo}

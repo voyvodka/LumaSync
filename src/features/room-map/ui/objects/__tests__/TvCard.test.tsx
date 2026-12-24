@@ -92,7 +92,7 @@ describe("TvCard — mount height", () => {
     const { onUpdate, mount } = show({ ...baseTv, mountHeightMeters: 1.1 });
     expect(mount.value).toBe("1.10");
     commit(mount, "");
-    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: undefined });
+    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: undefined }, undefined);
   });
 
   // Out of range puts the old value back rather than writing the nearest bound (design-language.md).
