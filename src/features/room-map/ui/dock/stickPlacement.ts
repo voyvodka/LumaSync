@@ -17,6 +17,9 @@ export interface StickPlace {
   height: number;
   /** The side of the light it stands on, its values on the far side of it. */
   side: "right" | "left";
+  /** Shares of the room's height at its lower and its upper end: 0 and 1 where neither is cut. */
+  low: number;
+  high: number;
 }
 
 /** Beside the light, from its floor to its ceiling as far as the dock and the top row leave free;
@@ -28,9 +31,14 @@ export function placeStick(spot: StandingSpot, insets: FitInsets): StickPlace | 
   if (spot.right < 0 || spot.left > spot.stageWidth || spot.floorY < head || spot.ceilingY > foot) return null;
   const top = Math.min(Math.max(spot.ceilingY, head), foot - SHORTEST_PX);
   const bottom = Math.min(Math.max(spot.floorY, top + SHORTEST_PX), foot);
+  // On the room's own scale, so its thumb is level with the light; a room too small on screen for
+  // that is spread over the stick's length.
+  const room = spot.floorY - spot.ceilingY;
+  const shareAt = (y: number) => (spot.floorY - y) / room;
+  const [low, high] = room >= SHORTEST_PX ? [shareAt(bottom), shareAt(top)] : [0, 1];
   const right = spot.right + GAP_PX;
   const last = spot.stageWidth - EDGE_PX - VALUES_PX - STICK_PX;
   const leftOf = spot.left - GAP_PX - STICK_PX;
   const side = right > last && leftOf - VALUES_PX >= EDGE_PX ? "left" : "right";
-  return { left: Math.round(side === "left" ? leftOf : Math.max(EDGE_PX, Math.min(right, last))), top: Math.round(top), height: Math.round(bottom - top), side };
+  return { left: Math.round(side === "left" ? leftOf : Math.max(EDGE_PX, Math.min(right, last))), top: Math.round(top), height: Math.round(bottom - top), side, low, high };
 }

@@ -25,7 +25,7 @@ const follow: FollowSpot = (next) => {
 };
 
 /** A 2.5 m room, whose stick is 300 px long: 1 cm is 1.2 px. */
-function Harness({ from = 1, stop }: { from?: number; stop?: HeightField["stop"] }) {
+function Harness({ from = 1, stop, min = 0, max = 2.5 }: { from?: number; stop?: HeightField["stop"]; min?: number; max?: number }) {
   renders++;
   const [value, setValue] = useState(from);
   const field: HeightField = {
@@ -35,8 +35,8 @@ function Harness({ from = 1, stop }: { from?: number; stop?: HeightField["stop"]
     span: 4,
     rank: 1,
     value,
-    min: 0,
-    max: 2.5,
+    min,
+    max,
     stop,
     onChange: (metres, change) => {
       onChange(metres, change);
@@ -44,7 +44,7 @@ function Harness({ from = 1, stop }: { from?: number; stop?: HeightField["stop"]
     },
     onRelease,
   };
-  return <HeightStick id="hue-0" field={field} follow={follow} onLeave={onLeave} />;
+  return <HeightStick id="hue-0" field={field} ceiling={2.5} follow={follow} onLeave={onLeave} />;
 }
 
 const slider = () => screen.getByRole("slider");
@@ -140,6 +140,30 @@ describe("HeightStick", () => {
       expect(onChange).not.toHaveBeenCalled();
       fireEvent.pointerMove(slider(), at(328));
       expect(last()[0]).toBeCloseTo(1.1, 2);
+    });
+
+    it("reads against the room's own height where a zone holds the light to a part of it", () => {
+      render(<Harness max={1} />);
+      // The light stands at 1 m, 180 px down the 300; the top of its reach is not the ceiling.
+      fireEvent.pointerDown(slider(), at(330));
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(slider(), at(390));
+      expect(last()[0]).toBe(0.5);
+      fireEvent.pointerMove(slider(), at(200));
+      expect(last()[0]).toBe(1);
+    });
+
+    it("keeps the room's scale where the dock cuts it short, and a drag goes on past its end", () => {
+      render(<Harness />);
+      // 2.5 m from 150 px to 750, of which the dock leaves what is above 612.
+      act(() => place({ ...SPOT, floorY: 750 }));
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 150, 32, 462));
+      fireEvent.pointerDown(slider(), at(510));
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(slider(), at(630));
+      expect(last()[0]).toBe(0.5);
+      fireEvent.pointerMove(slider(), at(900));
+      expect(last()[0]).toBe(0);
     });
 
     it("stops where the light hangs or stands", () => {

@@ -9,6 +9,16 @@
     animation: stick-in var(--lm-dur-base) var(--lm-ease-out);
   }
   .stick[data-away] { visibility: hidden; }
+  /* Heights are shares of the room's; `--low` and `--high` are the ones at the stick's two ends. */
+  .stick > *,
+  .track > *,
+  .line > * {
+    --per: calc(100% / (var(--high, 1) - var(--low, 0)));
+    --at-y: clamp(0%, (var(--high, 1) - var(--at)) * var(--per), 100%);
+    --stop-y: clamp(0%, (var(--high, 1) - var(--stop, 0)) * var(--per), 100%);
+    --from-y: clamp(0%, (var(--high, 1) - var(--from)) * var(--per), 100%);
+    --to-y: clamp(0%, (var(--high, 1) - var(--to)) * var(--per), 100%);
+  }
   @keyframes stick-in { from { opacity: 0; } }
 
   .track {
@@ -25,17 +35,23 @@
     inset: 0 14px;
     overflow: hidden;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--lm-ink) 55%, transparent);
+    background: color-mix(in srgb, var(--lm-ink) 22%, transparent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--lm-bg) 60%, transparent);
+  }
+  /* What the light can reach, where its zone or its cord stops short of the room. */
+  .reach {
+    position: absolute;
+    inset: var(--to-y) 0 calc(100% - var(--from-y));
+    background: color-mix(in srgb, var(--lm-ink) 45%, transparent);
   }
   .fill {
     position: absolute;
-    inset: 0;
+    inset: var(--at-y) 0 calc(100% - var(--from-y));
     background: var(--lm-amber);
-    transform-origin: 50% 100%;
   }
   .notch {
     position: absolute;
+    top: var(--stop-y);
     left: 9px;
     width: 14px;
     height: 2px;
@@ -46,6 +62,7 @@
   }
   .thumb {
     position: absolute;
+    top: var(--at-y);
     left: 7px;
     width: 18px;
     height: 18px;
@@ -58,6 +75,7 @@
 
   .value {
     position: absolute;
+    top: var(--at-y);
     left: 34px;
     padding: 3px 7px;
     border-radius: 6px;
@@ -73,6 +91,8 @@
   /* Words on the room itself, so on a plate of their own, 20 px tall in a 32 px target. */
   .stop {
     position: absolute;
+    /* Clear of the value's own label where the two are close. */
+    top: max(var(--stop-y), var(--at-y) + 28px);
     left: 34px;
     display: flex;
     align-items: center;
@@ -83,6 +103,7 @@
     background: transparent;
     transform: translateY(-50%);
   }
+  .stop[data-over] { top: min(var(--stop-y), var(--at-y) - 28px); }
   .stopWord {
     padding: 3px 7px;
     overflow: hidden;
@@ -101,7 +122,8 @@
   :global(:root[data-reduced-motion]) .stopWord { transition: none; }
 
   @media (forced-colors: active) {
-    .line { background: CanvasText; }
+    .line { background: GrayText; }
+    .reach { background: CanvasText; }
     .fill { background: Highlight; }
     .notch { background: CanvasText; }
     .thumb { border-color: Canvas; background: Highlight; }

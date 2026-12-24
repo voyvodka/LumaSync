@@ -219,7 +219,7 @@ export function RoomDock(props: RoomDockProps) {
   };
 
   return (
-    <BesideContext value={{ id: raised, slot: besideSlot, follow: followSpot, onLeave: onFocusEditor }}>
+    <BesideContext value={{ id: raised, slot: besideSlot, ceiling: config.dimensions.heightMeters, follow: followSpot, onLeave: onFocusEditor }}>
       {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
       <DockFrame
         dockRef={dockRef}
@@ -421,9 +421,10 @@ function RailButton({
   );
 }
 
-const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; follow: FollowSpot | null; onLeave: () => void }>({
+const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; ceiling: number; follow: FollowSpot | null; onLeave: () => void }>({
   id: null,
   slot: null,
+  ceiling: 1,
   follow: null,
   onLeave: () => {},
 });
@@ -431,8 +432,8 @@ const BesideContext = createContext<{ id: string | null; slot: HTMLElement | nul
 /** The height stick, out of the dock and into the room. Through a context, because a card fading out
  *  keeps the props it had: its stick would stand in the room beside the next light's. */
 function Beside({ card }: { card: Card }) {
-  const { id, slot, follow, onLeave } = useContext(BesideContext);
+  const { id, slot, ceiling, follow, onLeave } = useContext(BesideContext);
   const field = card.quick.find((f): f is HeightField => f.kind === "height");
   if (!slot || !follow || !field || field.disabled || card.id !== id) return null;
-  return createPortal(<HeightStick id={card.id} field={field} follow={follow} onLeave={onLeave} />, slot);
+  return createPortal(<HeightStick id={card.id} field={field} ceiling={ceiling} follow={follow} onLeave={onLeave} />, slot);
 }
