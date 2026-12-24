@@ -1,0 +1,42 @@
+{
+  "shell-state": {
+    "schemaVersion": 3,
+    "windowCenterX": 1280,
+    "windowCenterY": 720,
+    "lastSection": "lights",
+    "trayHintShown": true,
+    "startupEnabled": false,
+    "language": "en",
+    "hasCompletedOnboarding": true,
+    "ledCalibration": {
+      "templateId": "monitor-24-16-9",
+      "counts": {
+        "top": 30,
+        "right": 18,
+        "bottom": 28,
+        "left": 18
+      },
+      "bottomMissing": 0,
+      "cornerOwnership": "horizontal",
+      "visualPreset": "vivid",
+      "startAnchor": "top-start",
+      "direction": "cw",
+      "totalLeds": 94
+    },
+    "lastOutputTargets": [
+      "usb"
+    ],
+    "lightingMode": {
+      "kind": "solid",
+      "solid": {
+        "r": 0,
+        "g": 80,
+        "b": 255,
+        "brightness": 0.55
+      },
+      "targets": [
+        "usb"
+      ]
+    }
+  }
+}
