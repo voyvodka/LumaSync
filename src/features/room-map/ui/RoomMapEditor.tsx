@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
 import { autoScreenKind, baseOf, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
-import { hexCss } from "@/features/room-view/model/roomMood";
+import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueFacings } from "../model/hueFacing";
@@ -80,7 +80,8 @@ import {
   outsideOutline,
   type FootprintSide,
 } from "../model/roomFootprint";
-import { isBacklightStrip, tvEdited } from "../model/backlight";
+import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
+import { planBacklight } from "../model/planBacklight";
 import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
@@ -128,6 +129,8 @@ export interface RoomMapEditorProps {
   doc: RoomMapDocument;
   /** Opens Devices, where a bridge is paired, an area picked and a strip managed. */
   onNavigateToDevices?: () => void;
+  /** Opens LED Setup on a saved strip. */
+  onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` (an embed with no source of truth) shows no state. */
   hueReachable?: boolean;
   /** The room-aware chip's state; `null` hides it. */
@@ -179,6 +182,7 @@ function isCanvasKey(e: React.KeyboardEvent<HTMLElement>): boolean {
 export function RoomMapEditor({
   doc,
   onNavigateToDevices,
+  onOpenLedSetup,
   hueReachable,
   roomAware = null,
   focusOnMount = false,
@@ -315,6 +319,9 @@ export function RoomMapEditor({
 
   const furnitureModels = useFurnitureModels(config);
   const hold = useMemo(() => screenHold(config, furnitureModels), [config, furnitureModels]);
+  const backlightId = useMemo(() => backlightOf(config)?.strip.stripId, [config]);
+  const behind = useMemo(() => (inRoom ? null : planBacklight(config, doc.savedStrips)), [inRoom, config, doc.savedStrips]);
+  const stops = useMemo(() => stripStops(mood), [mood]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
     const top = (f: (typeof config.furniture)[number]) => {
@@ -473,8 +480,12 @@ export function RoomMapEditor({
     },
     [handleHueZoneResize, handleHueZoneCenterChange, widthMeters, depthMeters, heightMeters],
   );
+  const screenPlaced = config.tvAnchor;
+  const tapeId = behind?.stripId;
   const handleUsbStripChange = useCallback(
     (updated: UsbStripPlacement) => {
+      // Put down still behind the screen, its tape is drawn where it was: stored, the place was an undo step that showed nothing.
+      if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       apply((cfg) => ({
         // A new LED count on tape of a known density is a new length.
         usbStrips: cfg.usbStrips.map((s) =>
@@ -482,7 +493,7 @@ export function RoomMapEditor({
         ),
       }));
     },
-    [apply],
+    [apply, tapeId, screenPlaced],
   );
   const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
   const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
@@ -883,6 +894,7 @@ export function RoomMapEditor({
     // Deep-links to Devices: no window may call `disconnect_serial_port` until the Devices page
     // carries a strip's Disconnect.
     onManageUsb: onNavigateToDevices,
+    onOpenLedSetup,
   };
 
   // The dock shows the room as it is: a preview is the stage's alone.
@@ -922,6 +934,7 @@ export function RoomMapEditor({
           <RoomView3DHost
             config={scopedConfig}
             lampFamilies={lampFamilies}
+            strips={doc.savedStrips}
             label={t("roomMap:face.editLabel")}
             selectedId={selectedId}
             zones={roomZones}
@@ -1026,7 +1039,9 @@ export function RoomMapEditor({
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
                 room={roomBox}
-                bendable={!isBacklightStrip(strip, config)}
+                bendable={strip.stripId !== backlightId}
+                behind={strip.stripId === behind?.stripId ? behind : null}
+                stops={stops}
                 onSelect={handleUsbStripSelect}
                 onChange={handleUsbStripChange}
               />
@@ -1250,6 +1265,7 @@ export function RoomMapEditor({
           liveChannelIds={liveChannelIds}
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
+          savedStrips={doc.savedStrips}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{

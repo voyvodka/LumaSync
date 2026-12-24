@@ -66,6 +66,8 @@ export function __preloadFacesForTests(): void {
 export interface RoomMapSurfaceProps {
   /** Opens Devices, where a bridge is paired and an area picked. */
   onNavigateToDevices?: () => void;
+  /** Opens LED Setup on a saved strip. */
+  onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` renders no connection chips. */
   hueReachable?: boolean;
   /** Selected outputs; with a TV anchor, a Hue target turns the room-aware chip on. */
@@ -84,6 +86,7 @@ export interface RoomMapSurfaceProps {
  */
 export function RoomMapSurface({
   onNavigateToDevices,
+  onOpenLedSetup,
   hueReachable,
   outputTargets = [],
   hueConfigured = false,
@@ -225,6 +228,7 @@ export function RoomMapSurface({
             <RoomMapEditor
               doc={doc}
               onNavigateToDevices={onNavigateToDevices}
+              onOpenLedSetup={onOpenLedSetup}
               hueReachable={hueReachable}
               roomAware={roomAware}
               focusOnMount={editTakesFocus}

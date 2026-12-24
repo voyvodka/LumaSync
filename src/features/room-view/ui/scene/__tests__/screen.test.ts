@@ -1,6 +1,7 @@
-import { Box3, type BufferAttribute, type Color, type Vector4 } from "three";
+import { Box3, type BufferAttribute, type Color, InstancedMesh, Matrix4, Vector3, type Vector4 } from "three";
 import { describe, expect, it } from "vitest";
 
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import { classifyFurniture, DESK_TOP } from "../../../model/furnitureModel";
@@ -188,6 +189,77 @@ describe("buildScreen — the backlight", () => {
   it("lights no wall from a screen standing far out in the room", () => {
     const far = { ...tv, y: 2.4 };
     expect(backlit(far, [{ ...behind, startY: 2.5, endY: 2.5 }])).toBe(false);
+  });
+});
+
+describe("buildScreen — the tape behind it", () => {
+  const LAYOUT: LedCalibrationConfig = { counts: { top: 34, right: 18, bottom: 26, left: 18 }, bottomMissing: 8, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 96 };
+  const strip = { stripId: "s", startX: 1.45, startY: 0.05, endX: 2.05, endY: 0.05, ledCount: 96 };
+  const build = (tv: Partial<TvAnchorPlacement> = {}, layout: LedCalibrationConfig | null = LAYOUT, over: Partial<RoomMapConfig> = {}) => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: { x: 1.45, y: 0.05, width: 0.6, height: 0.05, screenKind: "monitor", ...tv }, furniture: [desk], usbStrips: [strip], ...over };
+    return buildScreen(config, classifyFurniture(config), undefined, () => layout ?? undefined)!;
+  };
+  const chipsOf = (built: ReturnType<typeof build>) => {
+    const found: Vector3[] = [];
+    const [m, at] = [new Matrix4(), new Matrix4()];
+    built.rim?.group.updateMatrixWorld(true);
+    built.rim?.group.traverse((o) => {
+      if (!(o instanceof InstancedMesh)) return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        found.push(new Vector3().setFromMatrixPosition(at.multiplyMatrices(o.matrixWorld, m)));
+      }
+    });
+    return found;
+  };
+
+  it("draws every LED LED Setup has, on the panel's back, inside its edge and round the stand's gap", () => {
+    for (const tv of [{}, { width: 0.8, screenAspect: "21:9" as const }]) {
+      const built = build(tv);
+      const { centre, width, height } = built.layout;
+      const chips = chipsOf(built);
+      expect(chips).toHaveLength(96);
+      for (const { x, y, z } of chips) {
+        expect(Math.abs(x - centre.x)).toBeLessThan(width / 2);
+        expect(Math.abs(y - centre.y)).toBeLessThan(height / 2);
+        // Behind the glass, whose curve brings its sides forward, and before the wall.
+        expect(z).toBeLessThan(centre.z + (built.layout.width > 0.7 ? 0.06 : -0.008));
+        expect(z).toBeGreaterThan(-dims.depthMeters / 2);
+      }
+      const low = chips.filter(({ y }) => y < centre.y - height / 2 + 0.03).map(({ x }) => Math.abs(x - centre.x));
+      expect(Math.min(...low)).toBeGreaterThan((width * 3.5) / 34);
+    }
+  });
+
+  // It lit the wall under a TV whose strip leaves the bottom out.
+  it("lights the wall from the edges that have LEDs, and from all of them before a layout says", () => {
+    const edgesOf = (counts: Partial<LedCalibrationConfig["counts"]>) => build({}, { ...LAYOUT, counts: { ...LAYOUT.counts, ...counts } }).layout.backlight!;
+    expect(edgesOf({})).toMatchObject({ from: 0, to: 1, edges: [1, 1, 1, 1] });
+    expect(edgesOf({ bottom: 0 }).edges).toEqual([1, 1, 0, 1]);
+    expect(edgesOf({ right: 0, left: 0 }).edges).toEqual([1, 0, 1, 0]);
+    expect(build({}, null).layout.backlight!.edges).toEqual([1, 1, 1, 1]);
+    // The strip's own run on the plan no longer says how far its light goes, once its layout does.
+    expect(build({}, LAYOUT, { usbStrips: [{ ...strip, endX: 1.8 }] }).layout.backlight).toMatchObject({ from: 0, to: 1 });
+  });
+
+  // Twenty LEDs at sixty a metre are a third of a metre in the middle of a TV's top, and the whole edge glowed.
+  it("lights the wall along the tape where its density leaves an edge part bare", () => {
+    const counts = { top: 20, right: 18, bottom: 26, left: 18 };
+    const edges = build({}, { ...LAYOUT, counts }, { usbStrips: [{ ...strip, ledsPerMeter: 60 }] }).layout.backlight!.edges;
+    expect(edges[0]).toBeCloseTo(20 / 60 / (0.6 - 0.032));
+    // The stand's gap is part of its run, and an edge the tape fills is whole.
+    expect(edges[1]).toBeCloseTo(18 / 60 / ((0.6 * 9) / 16 - 0.032));
+    expect(edges[2]).toBeCloseTo(34 / 60 / (0.6 - 0.032));
+    expect(build({}, { ...LAYOUT, counts: { ...counts, top: 60 } }, { usbStrips: [{ ...strip, ledsPerMeter: 60 }] }).layout.backlight!.edges[0]).toBeCloseTo(1);
+    // With none set, one LED is drawn as the whole edge, and lights it.
+    expect(build({}, { ...LAYOUT, counts: { ...counts, top: 1 } }).layout.backlight!.edges[0]).toBeCloseTo(1);
+  });
+
+  it("draws none before LED Setup has a layout, or with no strip behind the screen", () => {
+    expect(build({}, null).rim).toBeNull();
+    expect(build({}, null).layout.backlight).not.toBeNull();
+    expect(build({}, LAYOUT, { usbStrips: [] }).rim).toBeNull();
+    expect(build({ backlightStripId: null }).rim).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, stripCentre } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
 import { resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { buildFootprint } from "../../model/roomFootprint";
@@ -692,8 +692,8 @@ describe("RoomMapEditor — several pieces at once", () => {
     const moved = last.furniture[0]!.x - SOFA.x;
     expect(moved).toBeGreaterThan(0);
     expect(last.tvAnchor!.x - TV.x).toBeCloseTo(moved);
-    // The screen's backlight goes with it, as on a drag of the TV alone; a strip elsewhere stays.
-    expect(last.usbStrips[0]!.startX - STRIP.startX).toBeCloseTo(moved);
+    // The screen's backlight goes behind it, as on a drag of the TV alone; a strip elsewhere stays.
+    expect(stripCentre(last.usbStrips[0]!)).toEqual({ x: expect.closeTo(TV.x + 0.6 + moved), y: expect.closeTo(0.15) });
     expect(last.usbStrips[1]!.startX).toBe(FAR.startX);
   });
 
@@ -1319,6 +1319,25 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
     await flush();
     expect(roomMapSaves()).toHaveLength(saves);
     expect(points()).toBe(seated);
+  });
+
+  // Its tape is drawn at the screen wherever it is stored, so a place kept behind it was an undo step that showed nothing.
+  it("keeps the tape of a strip put down still behind the screen, and lets go of one put down before it", async () => {
+    const strip = { stripId: "s1", portName: "COM3", startX: 0.6, startY: 0.15, endX: 3.6, endY: 0.15, ledCount: 12 };
+    const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
+    stored(
+      { tvAnchor: { x: 1.8, y: 0.1, width: 0.6, height: 0.1 }, usbStrips: [strip] },
+      { ledStrips: [{ id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }] },
+    );
+    await renderEditor();
+    const tape = () => document.querySelector('[data-object-id="usb-s1"] path[stroke="transparent"]');
+    drag(tape()!, 80, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    drag(tape()!, 0, 60);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(1);
+    expect(tape()).toBeNull();
   });
 
   it("puts a light back where it was when the zone it is dropped in has no room for it", async () => {

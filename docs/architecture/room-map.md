@@ -573,8 +573,7 @@ something nearer (the TV's backlight strip covers the TV). It is dragged across 
 at, so a pendant follows the pointer rather than the floor under it, and it lands through
 `landCarried` (`model/carryLanding.ts`), the same per-kind adapters a typed position uses: a light
 stays in its zone and everything stops at the walls. Only furniture turns. The TV takes its
-backlight with it — a strip whose middle is within a metre of the screen's (`model/backlight.ts`,
-the rule the 3D room draws backlights by) — on the plan too, so moving the screen never leaves its
+backlight with it (`backlightOf`, below), on the plan too, so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
 **In 3D nothing that may not move is lifted.** A drag on a locked selection turns the room, as one on
@@ -640,14 +639,40 @@ clock, so at ten frames a second a turn drifted on, and the still room kept draw
 seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
 60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
 
-**The backlight can be named instead of guessed.** `tvAnchor.backlightStripId` binds one strip, or
-`null` says the screen has none; absent keeps the metre rule, so older files read as they did and
-need no migration. A bound strip is put back behind the screen on every reducer `apply`
-(`seatBacklight`), its own drag included: the binding is the user's word for where it sits, and a
-strip dragged off the screen would light the room as a backlight from across it. A lock does not
-exempt it, for the same reason: the plan would draw it across the room while the 3D room still lit
-and picked it as the screen's. An id naming no
-strip reads as absent, and deleting the strip clears it. Like `screenKind`, the field is the
+**One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, the
+plan, the cards and the density fit all ask it. The screen can name the strip
+(`tvAnchor.backlightStripId`), or say it has none (`null`). With neither, one is guessed from how it lies:
+a straight strip with no height of its own, along the screen, that runs behind it — up to 35 cm back,
+hardly before the glass, and sharing half of the shorter of the two widths, so 3 m behind a 27-inch
+counts and so does half a metre behind a 55-inch. A strip on a port is the tape there is, so it comes
+before a drawn one, which most templates put behind their screen: first those on a port that lie behind it,
+then one a connect left loose on the floor within a metre, of which nothing has been said since (off every
+wall, `ledsPerMeter` absent), and a drawn one last. The loose one is read from how it lies, not from a mark
+the connect leaves, so a room stored before the rule keeps its light. Between several of the same rank
+nothing is guessed: each is drawn where it lies and the screen's card asks. A copy of a strip is put
+where it does not take part in this. The rule was a
+metre round the screen's middle for every strip, and it swallowed a strip along the desk's front edge,
+which was then drawn nowhere and lit the monitor instead.
+
+**The strip goes where its screen goes.** `seatBacklight` runs on every reducer `apply`. A named strip is
+put behind the screen after any edit, its own drag included: the binding is the user's word for where it
+sits, and a strip dragged off the screen would light the room as a backlight from across it. A guessed one
+is put there when the screen or the room's size changed since the edit began, and is never written
+down as the screen's choice, or it could no longer be dragged away. One a connect left loose is put there
+as the room is opened, and the next save stores it: drawn at the screen and stored a metre before it, it
+left the screen when its density was typed and jumped at the first arrow key. After that a strip's place
+alone decides: dragged off it stops being the light, put back it is again. A strip on a port that is put
+down off the screen, however far and with or without a screen, is marked with `ledsPerMeter: null`
+(`placedByHand`), and so is a drawn one as a connect links it; else it would be taken for one left loose,
+now or once a screen stands near. All of it is read from the room the gesture began in, so a screen or a strip moved out and
+back leaves no undo step. On the plan a strip with a tape that is put down still behind the screen is not
+moved at all. A template or another room put in place brings strips of its own, and only one lying loose
+like that is moved. A locked one is never taken for loose, since no connect locks a strip. A strip that is
+the screen's follows it locked or not: the plan would draw it across the room while the 3D room still
+lit and picked it as the screen's. A strip connected now goes straight behind a screen that has no connected one. An id
+naming no strip reads as absent, and deleting the strip clears it. The strip's own card says the same from
+its side, under "More": "Not behind the screen" writes `null`, "Put behind the screen" names one near a
+screen that has none. Like `screenKind`, the field is the
 editor's alone — Rust stores it in the file it owns and never reads it — so its card offers
 it with nothing below changing.
 
@@ -800,13 +825,42 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   waves, Ambilight a sunset, the film its lamps follow. The spill, one mesh on the wall and on what the
   screen stands on, reads the same function along the picture's nearest edge, so the wall beside a red
   corner is red. The colour is taken at the mesh's points: read per pixel, one line in the picture drew
-  a stripe across the wall. The wall's part follows the strip's own run and the gap to the wall — the
-  further off, the wider and weaker — and is absent with no strip behind the screen or past 1.6 m; the
-  part on the desk stays, since it is the picture's. A TV stands on two feet or hangs on its plate by how
+  a stripe across the wall. The wall's part follows the gap to the wall — the further off, the wider and
+  weaker — and is absent with no strip behind the screen or past 1.6 m; the part on the desk stays, since it
+  is the picture's. With the strip's layout known it is multiplied at each point by the share of four whole
+  edges' light that the tape on them gives there, each run weighed by its distance: exactly 1 round a whole
+  strip, and an edge without LEDs, or the bare part of one its density leaves, fades out with no ridge. The
+  stand's gap is left out of it. The water's ripples are on the glass alone: read by the tape, they broke
+  its line into bars.
+  Without a layout the glow runs as far as the strip does on the plan. A TV stands on two feet or hangs on its plate by how
   far its lower edge is above what is under it, and a monitor on its own column, or from 21:9 up bent
   to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
   TV unit model. One hung lower than the top it stands over gets no feet: they came out of its glass.
   The spill is an `OVERLAY`, left out of the glow pass, where it cut the halo of a strip on its wall.
+- **The strip behind the screen is drawn in its own shape, from LED Setup's layout and nothing else**
+  (`strips/model/stripShape.ts`, `scene/rimTape.ts`). The edge counts, the stand's gap, the start and the
+  direction give the runs of tape on the panel's back, 16 mm in from its edge, and the cable where the strip
+  crosses an edge that has no LEDs; the order is `buildLedSequence`'s, held to Rust's by the fixture both
+  languages read. With no density on the placement the LEDs are spread over each edge; with one a run has its
+  own length, centred. `placementLayout` finds the layout by the placement's port. A strip without a saved
+  layout, without a port, or sharing its port with a second placement has no shape: its glow is drawn as before
+  and no rectangle is guessed. The colours come from `lmPicture` at each LED's place, so tape, picture and wall
+  agree. From afar each run is one line, and all runs turn to single LEDs at once, by the closest pitch
+  round the screen (`CHIP_DETAIL_PX`); the line gives the glow pass 30 % of itself, since at full it hung round
+  the screen like a neon tube and then dimmed as the LEDs came in. Selected, it is not ringed: the same tape
+  is drawn a second time over everything, on a dark band, since the picture has the strip's own colours along
+  its rim, and half white for the same reason: blue on blue did not read as picked. It is never dimmer than
+  half and grey-white while nothing is lit, and comes in over 120 ms. A strip
+  with no shape is marked by the screen's own frame. The saved strips are read with the map
+  (`useSavedStrips`), or the room was built twice as it opened.
+- **On the plan the strip behind the screen is a thin tape on the panel's back** (`BacklightBand.tsx`,
+  `model/planBacklight.ts`), with the LEDs of its top edge — else its bottom, else its sides — in the running
+  mode's colours (`stripStops`; a film's are a fixed row matched by eye to `lmPicture`). All four edges fall on
+  one line from above, so its shape is on its card and in 3D. The width is in screen pixels, since the real one is
+  under a pixel, and LEDs under 3 px apart are one line. It has no end handles and no port pill, which
+  lay over the screen; carried off, it becomes the ordinary line again. Its card shows the shape, LED Setup's
+  count and the port, with LED Setup as its button. It has no field for the count: that would edit the
+  placement's copy, which nothing about this strip reads.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
   two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the
   desk; the kind's first is stored as nothing, so a room that names none is drawn as it always was. One

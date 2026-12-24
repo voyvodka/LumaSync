@@ -9,8 +9,10 @@
  * positioned at the start and end pixel coordinates.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, it, expect, vi } from "vitest";
 
+import type { PlanBacklight } from "../../../model/planBacklight";
 import { UsbStripObject } from "../UsbStripObject";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 
@@ -134,6 +136,56 @@ describe("UsbStripObject — dragging", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.pointerUp(line, { clientX: 160, clientY: 100, pointerId: 1 });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("UsbStripObject — behind the screen", () => {
+  const BAND: PlanBacklight = { stripId: "strip-1", x: 2.5, y: 0.2, width: 1.232, bend: 0, runs: [{ from: -0.6, to: 0.6, leds: 34 }] };
+  const renderBand = (over: Partial<ComponentProps<typeof UsbStripObject>> = {}) => {
+    const onChange = vi.fn<(updated: UsbStripPlacement) => void>();
+    const onSelect = vi.fn<(id: string) => void>();
+    const { container } = render(
+      <UsbStripObject placement={{ ...PLACEMENT, portName: "COM3" }} pxPerMeter={PX_PER_METER} selected={false} room={{ width: 5, depth: 4 }} connectionStatus="connected" bendable={false} behind={BAND} stops={[0xff0000, 0x0000ff]} onSelect={onSelect} onChange={onChange} {...over} />,
+    );
+    return { onChange, onSelect, container, leds: () => container.querySelector("[data-leds]"), hit: () => container.querySelector('path[stroke="transparent"]')! };
+  };
+
+  // Two handles and the port's name lay over the screen they were behind.
+  it("is a tape on the screen's back, with no handles and no port", () => {
+    const { container, leds } = renderBand();
+    expect(container.querySelector("polyline")).toBeNull();
+    expect(container.querySelector("div")).toBeNull();
+    expect(screen.queryByText("COM3")).toBeNull();
+    expect(leds()!.getAttribute("stroke-dasharray")).toBeNull();
+    const zoomed = renderBand({ zoom: 4 });
+    expect([zoomed.leds()!.getAttribute("pathLength"), zoomed.leds()!.getAttribute("stroke-dasharray")]).toEqual(["34", "0.64 0.36"]);
+    expect([...zoomed.container.querySelectorAll("stop")].map((stop) => stop.getAttribute("stop-color"))).toEqual(["#ff0000", "#0000ff"]);
+  });
+
+  it("is picked there, and carried off from there though it was stored elsewhere", () => {
+    const { container, onChange, onSelect, hit } = renderBand();
+    const press = hit();
+    fireEvent.pointerDown(press, { clientX: 100, clientY: 100, pointerId: 1 });
+    expect(onSelect).toHaveBeenCalledWith("strip-1");
+    fireEvent.pointerMove(press, { clientX: 100, clientY: 180, pointerId: 1 });
+    // The press holds on to the same element, faint, while the strip's own line follows.
+    expect(hit()).toBe(press);
+    expect(container.querySelector("polyline")).not.toBeNull();
+    fireEvent.pointerUp(press, { clientX: 100, clientY: 180, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ startX: 1.5, startY: 1.2, endX: 3.5, endY: 1.2 }));
+    expect(container.querySelector("polyline")).toBeNull();
+  });
+
+  it("writes nothing for a click, or while it is locked", () => {
+    const click = renderBand();
+    fireEvent.pointerDown(click.hit(), { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(click.hit(), { clientX: 100, clientY: 100, pointerId: 1 });
+    expect(click.onChange).not.toHaveBeenCalled();
+    const locked = renderBand({ placement: { ...PLACEMENT, locked: true } });
+    fireEvent.pointerDown(locked.hit(), { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(locked.hit(), { clientX: 100, clientY: 180, pointerId: 1 });
+    fireEvent.pointerUp(locked.hit(), { clientX: 100, clientY: 180, pointerId: 1 });
+    expect(locked.onChange).not.toHaveBeenCalled();
   });
 });
 

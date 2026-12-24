@@ -185,12 +185,12 @@ export function Cell({ field, width, compact = false, tip = false }: { field: Fi
 }
 
 /** Who it is, on the cells' own two lines: how it stands over its name, which is pressed to rename. */
-export function Identity({ card }: { card: Pick<Card, "mark" | "name" | "onRename" | "status" | "roomy"> }) {
+export function Identity({ card }: { card: Pick<Card, "mark" | "wideMark" | "name" | "onRename" | "status" | "roomy"> }) {
   const { t } = useTranslation();
   const { status } = card;
   return (
     <div className={cx(styles.identity, card.roomy && styles.roomy)}>
-      <span className={styles.mark} aria-hidden="true">
+      <span className={cx(styles.mark, card.wideMark && styles.markWide)} aria-hidden="true">
         {card.mark}
       </span>
       <span className={styles.names}>

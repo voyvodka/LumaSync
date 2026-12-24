@@ -43,6 +43,8 @@
     height: 30px;
   }
   .mark > * { scale: 1.3; }
+  .markWide { width: 44px; }
+  .markWide > * { scale: 1; }
   .iconMark { display: grid; }
   .names {
     display: grid;

@@ -182,7 +182,7 @@ describe("RoomDock", () => {
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
     const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: "roomMap:objectPanel.ledLabel {\"count\":\"144\"}" }), { detail: 0 });
-    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
+    expect(field("roomMap:inspector.heightLabel")).toHaveFocus();
     expect(screen.getByRole("button", { name: "roomMap:dock.objects" })).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -298,7 +298,7 @@ describe("RoomDock", () => {
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.objects" }));
     const list = within(await screen.findByRole("dialog", { name: "roomMap:dock.objects" }));
     fireEvent.click(list.getByRole("button", { name: 'roomMap:objectPanel.ledLabel {"count":"60"}' }), { detail: 0 });
-    expect(field("roomMap:inspector.usbLedCountLabel")).toHaveFocus();
+    expect(field("roomMap:inspector.heightLabel")).toHaveFocus();
   });
 
   it("lands a keyboard pick on a card that is still being fetched, once it comes", async () => {

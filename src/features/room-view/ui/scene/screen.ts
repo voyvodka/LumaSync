@@ -3,13 +3,15 @@
 // wall takes its colours from the edge of the picture beside it, as the strip behind a screen does.
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
-import { BACKLIGHT_REACH_M, backlightBinding } from "@/features/room-map/model/backlight";
+import { backlightOf } from "@/features/room-map/model/backlight";
+import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
+import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
   resolveScreenAspect,
+  resolveStripDensity,
   SCREEN_KINDS,
-  stripCentre,
   stripPoints,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
@@ -24,9 +26,13 @@ import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
+import { type RimTape, rimTape } from "./rimTape";
 
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
 const SCREEN_PICTURE = 0.85;
+/** What the glow takes of a strip drawn as one line. */
+const LINE_GLOW = 0.3;
+const UNLIT_LED = 0.024;
 /** Past this from the wall, a strip behind the screen lights no wall that could be told from the room's light. */
 const SPILL_WALL_MAX = 1.6;
 
@@ -35,8 +41,10 @@ export interface ScreenLayout {
   width: number;
   height: number;
   /** The strip's light on the wall behind, when one lights the screen: where the screen's middle falls
-   *  on it, how far off it stands and the strip's run across the screen, 0 its left edge and 1 its right. */
-  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number } | null;
+   *  on it, how far off it stands, the strip's run across the screen, 0 its left edge and 1 its right,
+   *  and how much of each edge its tape runs along (top, right, bottom, left), 0 to 1: all of it until
+   *  its layout is known. */
+  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number; edges: readonly [number, number, number, number] } | null;
 }
 
 export interface ScreenBuild {
@@ -55,6 +63,8 @@ export interface ScreenBuild {
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
   /** The desk a monitor stands on, which carries it when it is carried. */
   deskId: string | null;
+  /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
+  rim: RimTape | null;
 }
 
 // `p` runs over the screen from its lower left, 0 to 1. Still pictures all three: nothing here takes
@@ -65,9 +75,10 @@ uniform vec4 lmShow;
 uniform vec3 lmRoom;
 uniform vec2 lmSize;
 uniform vec4 lmStrip;
+uniform vec4 lmEdges;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
-  // strip throws the colour whole.
+  // strip throws the colour whole, and none of the water's ripples: they broke its line into bars.
   float fold = p.y + 0.34 * p.x + 0.11 * sin(p.x * 4.2 + 0.6);
   vec3 folds = smoothstep(vec3(0.36, 0.68, 1.0), vec3(0.372, 0.692, 1.012), vec3(fold));
   vec3 card = lmTone[0] * (0.13 + 0.17 * folds.x + 0.24 * folds.y + 0.3 * folds.z - 0.09 * fract((fold - 0.04) / 0.32));
@@ -86,7 +97,7 @@ vec3 lmPicture(vec2 p, float rim) {
   float near = 0.27 + 0.08 * sin(q.x * 4.3 + 2.6) + 0.015 * sin(q.x * 31.0);
   sky = mix(sky, mix(vec3(0.3, 0.1, 0.24), lmTone[0] * 0.2, q.x < 0.66 ? 0.66 - q.x : q.x - 0.66), smoothstep(0.006, -0.006, q.y - far));
   sky = mix(sky, vec3(0.03, 0.02, 0.06), smoothstep(0.006, -0.006, q.y - near));
-  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0));
+  if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0) * (1.0 - rim));
   return mix(mix(plain, waves, lmShow.z), sky, lmShow.y);
 }
 `;
@@ -124,7 +135,17 @@ const SPILL = /* glsl */ `
   float away = length((lmAt - clamp(lmAt, vec2(run.x, 0.0), vec2(run.y, 1.0))) * lmSize);
   float reach = wall ? 0.12 + 0.7 * lmStrip.z : 0.12;
   float close = clamp(1.0 - away / vColor.r, 0.0, 1.0);
-  diffuseColor = vec4(lmLight * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
+  // Of what four whole edges would give here, the part the tape on them does: exactly all of it round a
+  // whole strip, and no ridge where a run ends. Squared distances, top, right, bottom and left, each run
+  // in the middle of its edge.
+  vec2 at = (lmAt - 0.5) * lmSize;
+  vec2 past = max(abs(at) - 0.5 * lmSize, 0.0);
+  vec4 edge = vec4(at.y, at.x, -at.y, -at.x) - 0.5 * lmSize.yxyx;
+  vec4 give = 1.0 / (edge * edge + past.xyxy * past.xyxy + reach * reach);
+  vec4 end = max(abs(at).xyxy - 0.5 * lmSize.xyxy * lmEdges, 0.0);
+  vec4 given = step(0.001, lmEdges) / (edge * edge + end * end + reach * reach);
+  float share = wall ? dot(given, vec4(1.0)) / dot(give, vec4(1.0)) : 1.0;
+  diffuseColor = vec4(lmLight * share * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
 }
 `;
 
@@ -143,10 +164,49 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
   return material;
 }
 
+// An LED is drawn lit however dark the picture beside it: read as it is, half of them looked broken.
+const LED = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.85 / max(max(light.r, light.g), max(light.b, 0.001)));
+  diffuseColor.rgb = mix(vec3(lmLed.y), light * lmLed.x, lmStrip.w);
+}
+`;
+
+// Seen through the screen it is never dimmer than half, and grey-white while nothing lights it. Part
+// white: the picture beside it has its colours, and blue on blue did not read as picked.
+const LED_THROUGH = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001)));
+  light = mix(light, vec3(1.0), 0.5) * max(lmStrip.w, 0.5);
+  diffuseColor.rgb = mix(vec3(0.7), light, smoothstep(0.0, 0.12, lmStrip.w));
+}
+`;
+
+function ledMaterial(uniforms: Record<string, { value: unknown }>, through = false): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ toneMapped: false, transparent: through, depthTest: !through, depthWrite: !through });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nvarying vec2 lmAt;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", through ? LED_THROUGH : LED);
+  };
+  material.customProgramCacheKey = () => `lm-led-${through}`;
+  return material;
+}
+
 /** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
 const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
 
-export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, accents?: typeof Accents): ScreenBuild | null {
+/** `layoutOf` is LED Setup's layout of a strip on the map, where it has one. */
+export function buildScreen(
+  config: RoomMapConfig,
+  models: ReadonlyMap<string, FurnitureModel>,
+  accents?: typeof Accents,
+  layoutOf: (strip: UsbStripPlacement) => LedCalibrationConfig | undefined = () => undefined,
+): ScreenBuild | null {
   const tv = config.tvAnchor;
   const hold = screenHold(config, models, !accents);
   if (!tv || !hold) return null;
@@ -262,6 +322,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   const tones = [0, 1, 2, 3].map(() => new Color());
   const show = new Vector4(0, 0, 0, 1);
   const strip = new Vector4(0, 1, 0, 0);
+  const edges = new Vector4(1, 1, 1, 1);
   const roomLight = new Color(0x8088a0);
   const uniforms = {
     lmTone: { value: tones },
@@ -269,6 +330,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     lmRoom: { value: roomLight },
     lmSize: { value: new Vector2(glassW, glassH) },
     lmStrip: { value: strip },
+    lmEdges: { value: edges },
   };
   const panel = new Mesh<BufferGeometry, MeshBasicMaterial>(glass, pictureMaterial(uniforms, false));
   panel.layers.enable(BLOOM_LAYER);
@@ -288,20 +350,38 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     if (room) roomLight.copy(room);
   };
 
-  const lit = stripsBehind(config);
+  const lit = backlightOf(config)?.strip;
+  const layout = lit && layoutOf(lit);
+  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
   const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
-    lit.length > 0 && toWall <= SPILL_WALL_MAX
+    lit && toWall <= SPILL_WALL_MAX
       ? {
           x: centre.x,
           y: midY,
           z: wallZ + 0.012,
           gap: Math.max(toWall + rear, 0.01),
-          // As far as the strip runs, and never less than a hand of it.
-          ...stripRun(lit, tv.x, width),
+          // Round the whole screen by its layout; without one as far as the strip runs, and never less than a hand of it.
+          ...(shape ? { from: 0, to: 1, edges: tapedEdges(shape, width, height) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
         }
       : null;
-  if (backlight) strip.set(backlight.from, backlight.to, backlight.gap, 1);
+  if (backlight) {
+    strip.set(backlight.from, backlight.to, backlight.gap, 1);
+    edges.set(...backlight.edges);
+  }
+
+  // Lit, and unlit. The glow takes less of one line, which is many times the light of the LEDs it stands
+  // for and hung round the screen like a neon tube, and nothing of an unlit LED.
+  const led = new Vector2();
+  const lmLed = {
+    get value() {
+      return glowPass.on ? led.set(rim?.detailed() ? 1 : LINE_GLOW, 0) : led.set(1, UNLIT_LED);
+    },
+  };
+  const rim: RimTape | null = shape
+    ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
+    : null;
+  for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
 
   // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
   const rail = styled?.rail ?? 0;
@@ -359,32 +439,28 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
 
-/** The strips that light the screen from behind: the one bound to it, else those near it. */
-function stripsBehind(config: RoomMapConfig): UsbStripPlacement[] {
-  const tv = config.tvAnchor;
-  const binding = backlightBinding(config);
-  if (!tv || binding === "none") return [];
-  if (binding !== "near") return [binding.strip];
-  const sx = tv.x + tv.width / 2;
-  const sy = tv.y + tv.height / 2;
-  return config.usbStrips.filter((strip) => {
-    const { x, y } = stripCentre(strip);
-    const xs = stripPoints(strip).map((p) => p.x);
-    const overlaps = Math.max(...xs) >= tv.x && Math.min(...xs) <= tv.x + tv.width;
-    return Math.hypot(x - sx, y - sy) <= BACKLIGHT_REACH_M || (overlaps && Math.abs(y - sy) <= BACKLIGHT_REACH_M);
-  });
+const EDGES = ["top", "right", "bottom", "left"] as const satisfies readonly LedSegmentKey[];
+
+/** How much of each edge the tape runs along; the stand's gap counts as run, as it is not told on the wall. */
+function tapedEdges({ runs }: StripShape, width: number, height: number): [number, number, number, number] {
+  return EDGES.map((edge, i) => {
+    const ends = runs.filter((run) => run.edge === edge).flatMap(({ x0, y0, x1, y1 }) => (i % 2 === 0 ? [x0, x1] : [y0, y1]));
+    if (ends.length === 0) return 0;
+    const share = (Math.max(...ends) - Math.min(...ends)) / ((i % 2 === 0 ? width : height) - 2 * TAPE_INSET_M);
+    return share > 0.999 ? 1 : share;
+  }) as [number, number, number, number];
 }
 
-/** How far across the screen those strips run, 0 its left edge and 1 its right; one within a tenth of
+/** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */
-function stripRun(strips: readonly UsbStripPlacement[], left: number, width: number): { from: number; to: number } {
-  const xs = strips.flatMap((strip) => stripPoints(strip).map((p) => (p.x - left) / width));
+function stripRun(strip: UsbStripPlacement, left: number, width: number): { from: number; to: number } {
+  const xs = stripPoints(strip).map((p) => (p.x - left) / width);
   const [from, to] = [Math.min(...xs), Math.max(...xs)];
   return { from: Math.abs(from) < 0.1 ? 0 : Math.min(Math.max(from, -0.4), 0.85), to: Math.abs(to - 1) < 0.1 ? 1 : Math.max(Math.min(to, 1.4), 0.15) };
 }
