@@ -245,8 +245,8 @@ fn a_forgotten_port_is_no_longer_asked_for() {
 #[test]
 fn a_strip_that_came_back_is_asked_for_again_unless_it_runs() {
     let mut records = a_and_b_running();
-    records.came_back(&serial("B", 20).plan);
-    records.came_back(&serial("C", 10).plan);
+    assert!(!records.came_back(&serial("B", 20).plan));
+    assert!(!records.came_back(&serial("C", 10).plan));
     let asked: Vec<_> = records.asked_beside().cloned().collect();
     assert_eq!(asked, [serial("B", 20)]);
     assert_eq!(records.running().count(), 2);
@@ -260,7 +260,8 @@ fn an_unplugged_strip_is_never_painted_unless_it_came_back() {
         let mut records = a_and_b_running();
         records.forget("A");
         if back {
-            records.came_back(&serial("A", 30).plan);
+            assert!(records.came_back(&serial("A", 30).plan));
+            assert!(!records.came_back(&serial("A", 30).plan), "told once");
         }
         records.begin_apply(true, true);
         records.release_others(&bridge, &ports(&["B"]));

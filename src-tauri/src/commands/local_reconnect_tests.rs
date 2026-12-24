@@ -21,7 +21,7 @@ use crate::commands::device_connection::{
 use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::led_output::{LedOutputBridge, LedOutputError};
 use crate::commands::lighting_mode::outputs::{
-    apply_outputs_with, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
+    apply_outputs_with, restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
 };
 use crate::commands::lighting_mode::snapshot::{
     LightingRuntimeSnapshot,
@@ -942,6 +942,67 @@ fn a_strip_that_bounces_and_then_goes_is_told_of_as_unplugged() {
         shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
     });
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+}
+
+/// Start again on the Hue page, with a bridge that takes its time: the turn at the lights is held, and
+/// the strip is not what it is about, so nothing in it writes the strip.
+fn hue_holds_the_lights(rig: &Rig) -> Arc<tokio::sync::Semaphore> {
+    let gate = rig.hue.hold_starts();
+    let asked = rig.hue.starts_entered();
+    let handle = rig.handle();
+    tauri::async_runtime::spawn(async move { restart_hue_with(&handle).await });
+    wait_until("the restart reached the bridge", || {
+        rig.hue.starts_entered() > asked
+    });
+    gate
+}
+
+/// The unplug waited behind the bridge and found the strip back: the same mode on the same outputs, so
+/// it wrote nothing, and the controller had started again dark.
+#[test]
+fn a_solid_strip_unplugged_and_back_while_hue_holds_the_lights_is_lit_again() {
+    let ports = Ports::with(&[FIRST]);
+    let (rig, mut watch) = lit_solid(&ports, &["usb", "hue"]);
+    let sent = || rig.log.packets().len();
+    let colour = rig.log.packets().last().expect("a frame").1.clone();
+    let before = sent();
+    let gate = hue_holds_the_lights(&rig);
+
+    ports.unplug(FIRST);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    wait_until("the unplug is recorded", || {
+        !rig.state().outputs.intent().targets.contains(&Usb)
+    });
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+    wait_until("the strip is selected again", || {
+        connected(&rig) == [FIRST] && rig.state().outputs.intent().targets.contains(&Usb)
+    });
+    gate.add_permits(8);
+
+    wait_until("the colour is sent again", || sent() > before);
+    assert_eq!(rig.log.packets().last().expect("a frame").1, colour);
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);
+    assert_eq!(shown(&rig).active_targets, vec![Usb, Hue]);
+}
+
+/// Both tries fell inside the bridge's turn, and a restart leaves the strip as it is.
+#[test]
+fn a_strip_that_bounces_while_hue_holds_the_lights_gets_its_solid_colour_after() {
+    let ports = Ports::with(&[FIRST]);
+    let (rig, _watch) = lit_solid(&ports, &["usb", "hue"]);
+    let sent = || rig.log.packets().len();
+    let colour = rig.log.packets().last().expect("a frame").1.clone();
+    let before = sent();
+    let gate = hue_holds_the_lights(&rig);
+
+    paused(send_solid_again(&rig.handle(), FIRST));
+    assert_eq!(sent(), before);
+    gate.add_permits(8);
+
+    wait_until("the colour is sent again", || sent() > before);
+    assert_eq!(rig.log.packets().last().expect("a frame").1, colour);
 }
 
 /// A check holds the port for some seconds, and the lights can be switched on meanwhile.

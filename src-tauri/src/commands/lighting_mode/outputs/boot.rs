@@ -484,17 +484,21 @@ pub(crate) fn output_connected<R: Runtime>(
     let output = output.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let asked_again = blocking(&app, move |app| {
-            app.state::<LightingRuntimeState>()
-                .lock_owner_recovered()
-                .strips
-                .came_back(&output);
-            Ok(())
+        let lost_colour = blocking(&app, move |app| {
+            let state = app.state::<LightingRuntimeState>();
+            let mut owner = state.lock_owner_recovered();
+            let dark = owner.strips.came_back(&output);
+            let mode = &owner.active_mode;
+            Ok((dark && mode.kind == LightingModeKind::Solid).then(|| mode.solid.clone()))
         });
-        if let Err(error) = asked_again.await {
-            warn!("[outputs] strip join: {error}");
-        }
         let state = app.state::<LightingRuntimeState>();
+        match lost_colour.await {
+            // The unplug's own turn can find the strip back and nothing to change. A worker lights it
+            // with its next frame; Solid sends none by itself.
+            Ok(Some(colour)) => state.tuning.resend_solid(colour).await,
+            Ok(None) => {}
+            Err(error) => warn!("[outputs] strip join: {error}"),
+        }
         // In the turn both ask whether they are due: an unplug still on its way when the strip came
         // back leaves a mode running without it only once it has run.
         let kinds: &[TxKind] = if resumed {

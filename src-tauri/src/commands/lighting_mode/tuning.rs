@@ -13,7 +13,7 @@ use log::warn;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::config::{normalize_effect, unix_ms_now, EffectId};
+use super::config::{normalize_effect, unix_ms_now, EffectId, DEFAULT_SOLID};
 use super::effect_source::{effect_ambilight, EffectLiveSlot};
 use super::live::{retune_ambilight_live, AmbilightLiveSettings};
 use super::runtime::LightingRuntimeOwner;
@@ -219,6 +219,8 @@ struct TuningInner {
     /// The stored generation the running mode already carries. `None` once a
     /// mode command outside the transaction has changed what runs.
     applied: Option<u64>,
+    /// The Solid colour a strip lost while a transaction held the outputs; its commit sends it.
+    owed_solid: Option<SolidColorPayload>,
 }
 
 /// `turn` orders retunes against each other and against a transaction's
@@ -394,11 +396,37 @@ impl TuningCell {
             inner.applied = Some(inner.stored.generation);
         }
         let moved = inner.stored.generation != applied_generation;
-        inner
+        let owed = inner.owed_solid.take();
+        let accepting = inner
             .accepting
             .clone()
-            .filter(|_| moved)
-            .map(|accepting| (accepting, inner.stored.clone().stamped()))
+            .filter(|_| moved || owed.is_some())?;
+        let mut stored = inner.stored.clone();
+        stored.solid = stored.solid.or(owed);
+        Some((accepting, stored.stamped()))
+    }
+
+    /// Writes the Solid colour once more, for a strip that came back dark; `running` is what runs
+    /// where none was ever stored. A transaction holding the outputs does it when it commits, since it
+    /// may leave the strip as it was. A write that fails is logged and changes nothing else.
+    pub(crate) async fn resend_solid(&self, running: Option<SolidColorPayload>) {
+        let running = running.unwrap_or(DEFAULT_SOLID);
+        let turn = Arc::clone(&self.turn).lock_owned().await;
+        let (accepting, solid) = {
+            let mut inner = self.lock();
+            let Some(accepting) = inner.accepting.clone() else {
+                inner.owed_solid = Some(running);
+                return;
+            };
+            let mut stored = inner.stored.clone();
+            stored.solid = stored.solid.or(Some(running));
+            (accepting, stored.stamped().solid)
+        };
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _turn = turn;
+            accepting.apply(solid.as_ref(), None, None);
+        })
+        .await;
     }
 
     pub(crate) async fn retune(&self, tuning: LightingTuning) -> RetuneOutcome {
