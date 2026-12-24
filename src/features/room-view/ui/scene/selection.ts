@@ -133,8 +133,8 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
       haloThrough.quaternion.copy(q);
     },
     select(objectId) {
-      const item = objectId ? pickables.find((p) => p.id === objectId) : undefined;
-      const next = item ? item.id : null;
+      const own = objectId ? pickables.find((p) => p.id === objectId) : undefined;
+      const next = own ? own.id : null;
       if (next === current) return false;
       current = next;
       liftAt = null;
@@ -146,10 +146,13 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
         });
         floor = null;
       }
-      if (!item) {
+      // A strip behind the screen shows through it (`rimTape`); a ring round the screen hid what it was about.
+      if (!own || own.through) {
         group.visible = false;
         return true;
       }
+      // One without a shape to show is marked by the screen it is behind.
+      const item = pickables.find((p) => p.id === own.around) ?? own;
       group.visible = true;
       const [hx, hy, hz] = item.half;
       const sorted = [...item.half].sort((a, b) => b - a);

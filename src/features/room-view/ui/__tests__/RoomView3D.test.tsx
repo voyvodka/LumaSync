@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
-import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
+import { type Camera, InstancedMesh, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -14,6 +14,7 @@ import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
 import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
@@ -1051,6 +1052,77 @@ describe("RoomView3D", () => {
       const before = looking();
       rerender(view("furniture-sofa", 88));
       expect(looking()[1]).toBeLessThan(before[1]!);
+      unmount();
+    });
+  });
+
+  describe("the strip behind the screen", () => {
+    const config = {
+      ...DEFAULT_ROOM_MAP,
+      tvAnchor: { x: 1.5, y: 0, width: 1.4, height: 0.1 },
+      usbStrips: [{ stripId: "s", portName: "COM3", startX: 1.5, startY: 0.05, endX: 2.9, endY: 0.05, ledCount: 12 }],
+    };
+    const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal" as const, visualPreset: "subtle" as const, startAnchor: "top-start" as const, direction: "cw" as const, totalLeds: 12 };
+    const saved = (): LedStrip[] => [{ id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }];
+    const view = (selectedId: string | null, strips: readonly LedStrip[]) => <RoomView3D config={config} strips={strips} label="Room" selectedId={selectedId} onFail={() => {}} />;
+    const pass = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    /** How far the strip shows through the screen; null while it does not. */
+    const through = () => {
+      let share: number | null = null;
+      builds.scene!.traverseVisible((o) => {
+        if (o instanceof InstancedMesh && o.userData.overlay) share = (o.material as Material).opacity;
+        else if (o instanceof Mesh && o.userData.overlay && (o.material as Material).customProgramCacheKey().startsWith("lm-led")) share = (o.material as Material).opacity;
+      });
+      return share;
+    };
+    beforeEach(() => void sized());
+    afterEach(() => void delete document.documentElement.dataset.reducedMotion);
+
+    it("comes through the screen in a moment once it is selected, and then draws nothing more", async () => {
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      expect(through()).toBeNull();
+      rerender(view("usb-s", strips));
+      expect(through()).toBe(0);
+      await pass(60);
+      expect(through()).toBeGreaterThan(0);
+      expect(through()).toBeLessThan(1);
+      await pass(1500);
+      expect(through()).toBe(1);
+      const { render: draw } = gl.renderers[gl.renderers.length - 1]!;
+      const drawn = draw.mock.calls.length;
+      await pass(3000);
+      expect(draw.mock.calls.length).toBe(drawn);
+      rerender(view(null, strips));
+      expect(through()).toBeNull();
+      unmount();
+    });
+
+    it("is there at once under reduced motion", async () => {
+      document.documentElement.dataset.reducedMotion = "";
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      rerender(view("usb-s", strips));
+      expect(through()).toBe(1);
+      unmount();
+    });
+
+    it("is built again when LED Setup saves another layout, and not for the same strips", async () => {
+      const strips = saved();
+      const { rerender, unmount } = render(view(null, strips));
+      await pass(1500);
+      const count = builds.count;
+      rerender(view(null, strips));
+      await pass(500);
+      expect(builds.count).toBe(count);
+      rerender(view(null, saved()));
+      await pass(500);
+      expect(builds.count).toBe(count + 1);
       unmount();
     });
   });

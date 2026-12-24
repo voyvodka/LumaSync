@@ -813,9 +813,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   waves, Ambilight a sunset, the film its lamps follow. The spill, one mesh on the wall and on what the
   screen stands on, reads the same function along the picture's nearest edge, so the wall beside a red
   corner is red. The colour is taken at the mesh's points: read per pixel, one line in the picture drew
-  a stripe across the wall. The wall's part follows the strip's own run and the gap to the wall — the
-  further off, the wider and weaker — and is absent with no strip behind the screen or past 1.6 m; the
-  part on the desk stays, since it is the picture's. A TV stands on two feet or hangs on its plate by how
+  a stripe across the wall. The wall's part follows the gap to the wall — the further off, the wider and
+  weaker — and is absent with no strip behind the screen or past 1.6 m; the part on the desk stays, since it
+  is the picture's. With the strip's layout known it is multiplied at each point by the share of the four
+  edges' light that the edges with LEDs give there, each weighed by its distance: exactly 1 round a whole
+  strip, and an edge without LEDs fades out with no ridge where it begins. The stand's gap is left out of it.
+  Without a layout the glow runs as far as the strip does on the plan. A TV stands on two feet or hangs on its plate by how
   far its lower edge is above what is under it, and a monitor on its own column, or from 21:9 up bent
   to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
   TV unit model. One hung lower than the top it stands over gets no feet: they came out of its glass.
@@ -830,7 +833,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   and no rectangle is guessed. The colours come from `lmPicture` at each LED's place, so tape, picture and wall
   agree. From afar each run is one line, and all runs turn to single LEDs at once, by the closest pitch
   round the screen (`CHIP_DETAIL_PX`); the line gives the glow pass 30 % of itself, since at full it hung round
-  the screen like a neon tube and then dimmed as the LEDs came in. The saved strips are read with the map
+  the screen like a neon tube and then dimmed as the LEDs came in. Selected, it is not ringed: the same tape
+  is drawn a second time over everything, on a dark band, since the picture has the strip's own colours along
+  its rim. It is never dimmer than half and grey-white while nothing is lit, and comes in over 120 ms. A strip
+  with no shape is marked by the screen's own frame. The saved strips are read with the map
   (`useSavedStrips`), or the room was built twice as it opened.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
   two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the

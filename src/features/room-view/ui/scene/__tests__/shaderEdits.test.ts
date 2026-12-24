@@ -66,8 +66,8 @@ describe("the room's shader edits", () => {
     };
     const layout: LedCalibrationConfig = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
     const screen = buildScreen(config, classifyFurniture(config), undefined, () => layout)!;
-    const leds = materialsIn(screen.rim!.group).filter((material) => material.customProgramCacheKey() === "lm-led");
-    expect(leds).toHaveLength(1);
+    const leds = [screen.rim!.group, screen.rim!.through].flatMap(materialsIn).filter((material) => material.customProgramCacheKey().startsWith("lm-led"));
+    expect(leds).toHaveLength(2);
     const beams = buildBeams([{ at: { x: 0, y: 1, z: 0 }, radii: [0.05, 0.05, 0.05], color: 0xffffff, beam: { aim: new Vector3(0, 0, -1), spread: 0.4 } }], { w: 4, d: 4, h: 2.5 })!;
     const cones = materialsIn(beams.group);
     expect(cones.length).toBeGreaterThan(0);

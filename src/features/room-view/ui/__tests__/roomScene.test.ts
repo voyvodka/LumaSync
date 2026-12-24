@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, type Scene, type Texture, Vector3 } from "three";
+import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, RingGeometry, type Scene, type Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
@@ -437,7 +437,7 @@ describe("buildRoomScene — picking and the selection mark", () => {
     const saved = (portName: string): LedStrip[] => [{ id: "x", enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }];
     const chips = (scene: Object3D) => {
       let n = 0;
-      scene.traverse((o) => (n += o instanceof InstancedMesh ? o.count : 0));
+      scene.traverse((o) => (n += o instanceof InstancedMesh && !o.userData[OVERLAY] ? o.count : 0));
       return n;
     };
     const config = { ...furnished, hueChannels: [], usbStrips: [own] };
@@ -451,6 +451,47 @@ describe("buildRoomScene — picking and the selection mark", () => {
     expect(carried.position.x).toBeCloseTo(0);
     lifted.restore();
     for (const { scene } of [bare, other, room]) disposeScene(scene);
+  });
+
+  // A ring as wide as the screen was drawn round it, and another on the floor.
+  it("shows a selected strip through the screen it is behind, and rings nothing", () => {
+    const tv = furnished.tvAnchor!;
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: tv.x, startY: 0.05, endX: tv.x + tv.width, endY: 0.05, ledCount: 100 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const strips: LedStrip[] = [{ id: "x", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }];
+    const marks = (scene: Scene) => {
+      const seen = { ring: false, frames: 0, through: 0 };
+      scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh)) return;
+        if (o.geometry instanceof RingGeometry) seen.ring = true;
+        if (o.geometry.name === "floorBand") seen.frames += 1;
+        if ((o.material as Material).depthTest === false && o.userData[OVERLAY] && !(o.geometry instanceof RingGeometry)) seen.through += 1;
+      });
+      return seen;
+    };
+    const room = buildRoomScene({ ...furnished, usbStrips: [own] }, { ...OPTIONS, strips });
+    expect(room.showThrough(0.5)).toBe(false);
+    expect(room.select("usb-s")).toBe(true);
+    expect(marks(room.scene)).toEqual({ ring: false, frames: 0, through: expect.toSatisfy((n: number) => n >= 4) });
+    expect(room.showThrough(0.5)).toBe(true);
+    expect(room.select("usb-s")).toBe(false);
+    expect(room.select("tv")).toBe(true);
+    expect(marks(room.scene)).toMatchObject({ frames: 1, through: 0 });
+    // With no layout there is no shape to show: the screen is framed, as it is for itself.
+    const bare = buildRoomScene({ ...furnished, usbStrips: [own] }, OPTIONS);
+    bare.select("usb-s");
+    expect(marks(bare.scene)).toEqual({ ring: false, frames: 1, through: 0 });
+    const frame = () => {
+      let box = new Box3();
+      bare.scene.traverseVisible((o) => {
+        if (o instanceof Mesh && o.geometry.name === "floorBand") box = new Box3().setFromObject(o);
+      });
+      return box;
+    };
+    const round = frame();
+    bare.select("tv");
+    expect(round).toEqual(frame());
+    for (const { scene } of [room, bare]) disposeScene(scene);
   });
 
   // It was taken for the monitor's light for lying within a metre of it, and drawn nowhere.

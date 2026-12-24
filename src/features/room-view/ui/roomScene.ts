@@ -178,6 +178,8 @@ export interface RoomScene {
   pickables: readonly Pickable[];
   /** Marks the object with this id, or nothing; true when the mark changed. */
   select(objectId: string | null): boolean;
+  /** How far the selected strip shows through the screen it is behind, over 0 to 1; false when none does. */
+  showThrough(share: number): boolean;
   /** Outlines the Hue zones being edited, or none; true when that changed. */
   markZones(marks: ZoneMarks | null): boolean;
   /** A zone carried or resized, as its whole box on the plan rectangle; null sets it down. */
@@ -373,7 +375,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
-    const own = [screen.panel, ...(screen.rim ? [screen.rim.group] : [])];
+    const own = [screen.panel, ...(screen.rim ? [screen.rim.group, screen.rim.through] : [])];
     scene.add(...own);
     liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(...own);
   }
@@ -386,7 +388,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const id = usbStripObjectId(strip.stripId);
     if (screen && strip === backlight) {
       const { centre, width, height } = screen.layout;
-      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID });
+      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
     // A leg under a millimetre is a corner dragged onto its neighbour: nothing to draw, and no LEDs
@@ -643,7 +645,20 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   return {
     scene,
     pickables,
-    select: mark.select,
+    select(objectId) {
+      const marked = mark.select(objectId);
+      const seen = pickables.some((p) => p.through && p.id === objectId);
+      const rim = screen?.rim;
+      if (!rim || seen === rim.through.visible) return marked;
+      rim.through.visible = seen;
+      rim.showThrough(1);
+      return true;
+    },
+    showThrough(share) {
+      if (!screen?.rim?.through.visible) return false;
+      screen.rim.showThrough(share);
+      return true;
+    },
     markZones: zoneBoxes.mark,
     holdZone: zoneBoxes.hold,
     holdLight(objectId, at, facing) {

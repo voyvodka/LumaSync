@@ -5,7 +5,7 @@ import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, Me
 
 import { backlightOf } from "@/features/room-map/model/backlight";
 import { stripShape } from "@/features/strips/model/stripShape";
-import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import type { LedCalibrationConfig, LedSegmentCounts } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
@@ -41,8 +41,9 @@ export interface ScreenLayout {
   width: number;
   height: number;
   /** The strip's light on the wall behind, when one lights the screen: where the screen's middle falls
-   *  on it, how far off it stands and the strip's run across the screen, 0 its left edge and 1 its right. */
-  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number } | null;
+   *  on it, how far off it stands, the strip's run across the screen, 0 its left edge and 1 its right,
+   *  and which edges carry LEDs (top, right, bottom, left): all of them until its layout is known. */
+  backlight: { x: number; y: number; z: number; gap: number; from: number; to: number; edges: readonly [number, number, number, number] } | null;
 }
 
 export interface ScreenBuild {
@@ -73,6 +74,7 @@ uniform vec4 lmShow;
 uniform vec3 lmRoom;
 uniform vec2 lmSize;
 uniform vec4 lmStrip;
+uniform vec4 lmEdges;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
   // strip throws the colour whole.
@@ -132,7 +134,14 @@ const SPILL = /* glsl */ `
   float away = length((lmAt - clamp(lmAt, vec2(run.x, 0.0), vec2(run.y, 1.0))) * lmSize);
   float reach = wall ? 0.12 + 0.7 * lmStrip.z : 0.12;
   float close = clamp(1.0 - away / vColor.r, 0.0, 1.0);
-  diffuseColor = vec4(lmLight * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
+  // Of what all four edges would give here, the part of those with LEDs: exactly all of it round a whole
+  // strip, and no ridge where an edge without any begins. Squared distances, top, right, bottom and left.
+  vec2 at = (lmAt - 0.5) * lmSize;
+  vec2 past = max(abs(at) - 0.5 * lmSize, 0.0);
+  vec4 edge = vec4(at.y, at.x, -at.y, -at.x) - 0.5 * lmSize.yxyx;
+  vec4 give = 1.0 / (edge * edge + past.xyxy * past.xyxy + reach * reach);
+  float share = wall ? dot(give, lmEdges) / dot(give, vec4(1.0)) : 1.0;
+  diffuseColor = vec4(lmLight * share * close * close / (1.0 + away / reach + pow2(away / reach)), 1.0);
 }
 `;
 
@@ -160,16 +169,25 @@ const LED = /* glsl */ `
 }
 `;
 
-function ledMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({ toneMapped: false });
+// Seen through the screen it is never dimmer than half, and grey-white while nothing lights it.
+const LED_THROUGH = /* glsl */ `
+{
+  vec3 light = lmPicture(lmAt, 1.0);
+  light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001))) * max(lmStrip.w, 0.5);
+  diffuseColor.rgb = mix(vec3(0.7), light, smoothstep(0.0, 0.12, lmStrip.w));
+}
+`;
+
+function ledMaterial(uniforms: Record<string, { value: unknown }>, through = false): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ toneMapped: false, transparent: through, depthTest: !through, depthWrite: !through });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nvarying vec2 lmAt;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", LED);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", through ? LED_THROUGH : LED);
   };
-  material.customProgramCacheKey = () => "lm-led";
+  material.customProgramCacheKey = () => `lm-led-${through}`;
   return material;
 }
 
@@ -298,6 +316,7 @@ export function buildScreen(
   const tones = [0, 1, 2, 3].map(() => new Color());
   const show = new Vector4(0, 0, 0, 1);
   const strip = new Vector4(0, 1, 0, 0);
+  const edges = new Vector4(1, 1, 1, 1);
   const roomLight = new Color(0x8088a0);
   const uniforms = {
     lmTone: { value: tones },
@@ -305,6 +324,7 @@ export function buildScreen(
     lmRoom: { value: roomLight },
     lmSize: { value: new Vector2(glassW, glassH) },
     lmStrip: { value: strip },
+    lmEdges: { value: edges },
   };
   const panel = new Mesh<BufferGeometry, MeshBasicMaterial>(glass, pictureMaterial(uniforms, false));
   panel.layers.enable(BLOOM_LAYER);
@@ -325,6 +345,7 @@ export function buildScreen(
   };
 
   const lit = backlightOf(config)?.strip;
+  const layout = lit && layoutOf(lit);
   const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
     lit && toWall <= SPILL_WALL_MAX
@@ -333,13 +354,15 @@ export function buildScreen(
           y: midY,
           z: wallZ + 0.012,
           gap: Math.max(toWall + rear, 0.01),
-          // As far as the strip runs, and never less than a hand of it.
-          ...stripRun(lit, tv.x, width),
+          // Round the whole screen by its layout; without one as far as the strip runs, and never less than a hand of it.
+          ...(layout ? { from: 0, to: 1, edges: litEdges(layout.counts) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
         }
       : null;
-  if (backlight) strip.set(backlight.from, backlight.to, backlight.gap, 1);
+  if (backlight) {
+    strip.set(backlight.from, backlight.to, backlight.gap, 1);
+    edges.set(...backlight.edges);
+  }
 
-  const layout = lit && layoutOf(lit);
   // Lit, and unlit. The glow takes less of one line, which is many times the light of the LEDs it stands
   // for and hung round the screen like a neon tube, and nothing of an unlit LED.
   const led = new Vector2();
@@ -349,9 +372,9 @@ export function buildScreen(
     },
   };
   const rim: RimTape | null = layout
-    ? rimTape(stripShape(layout, { width, height }, resolveStripDensity(lit)), { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }))
+    ? rimTape(stripShape(layout, { width, height }, resolveStripDensity(lit)), { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
     : null;
-  rim?.group.position.set(centre.x, mount, centre.z + back);
+  for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
 
   // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
   const rail = styled?.rail ?? 0;
@@ -414,6 +437,8 @@ export function buildScreen(
 
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
+
+const litEdges = ({ top, right, bottom, left }: LedSegmentCounts) => [top, right, bottom, left].map((leds) => (leds > 0 ? 1 : 0)) as [number, number, number, number];
 
 /** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */

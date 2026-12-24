@@ -231,6 +231,17 @@ describe("buildScreen — the tape behind it", () => {
     }
   });
 
+  // It lit the wall under a TV whose strip leaves the bottom out.
+  it("lights the wall from the edges that have LEDs, and from all of them before a layout says", () => {
+    const edgesOf = (counts: Partial<LedCalibrationConfig["counts"]>) => build({}, { ...LAYOUT, counts: { ...LAYOUT.counts, ...counts } }).layout.backlight!;
+    expect(edgesOf({})).toMatchObject({ from: 0, to: 1, edges: [1, 1, 1, 1] });
+    expect(edgesOf({ bottom: 0 }).edges).toEqual([1, 1, 0, 1]);
+    expect(edgesOf({ right: 0, left: 0 }).edges).toEqual([1, 0, 1, 0]);
+    expect(build({}, null).layout.backlight!.edges).toEqual([1, 1, 1, 1]);
+    // The strip's own run on the plan no longer says how far its light goes, once its layout does.
+    expect(build({}, LAYOUT, { usbStrips: [{ ...strip, endX: 1.8 }] }).layout.backlight).toMatchObject({ from: 0, to: 1 });
+  });
+
   it("draws none before LED Setup has a layout, or with no strip behind the screen", () => {
     expect(build({}, null).rim).toBeNull();
     expect(build({}, null).layout.backlight).not.toBeNull();

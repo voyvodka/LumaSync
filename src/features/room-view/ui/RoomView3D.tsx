@@ -198,6 +198,8 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A selected strip coming through the screen. */
+const THROUGH_MS = 120;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const DOLLY_MS = 760;
 const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
@@ -416,6 +418,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
     let stopThrowEase = () => {};
+    let stopThrough = () => {};
     const easeThrows = () => {
       stopThrowEase();
       const from = editing;
@@ -1512,6 +1515,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const mine = nudged && nudged.id === objectId ? nudged : null;
         room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0);
         if (room?.select(objectId) || nudged) request();
+        stopThrough();
+        if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
+          stopThrough = play(THROUGH_MS, (t) => {
+            room?.showThrough(t);
+            request();
+          });
+        }
         if (ready) focusOn(objectId, previous);
       },
       zones(marks) {

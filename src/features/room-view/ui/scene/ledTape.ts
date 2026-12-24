@@ -33,6 +33,8 @@ export interface TapeOn {
   bend?: (along: number) => number;
   /** The closest pitch round the screen, by which all its runs show their LEDs at once. */
   pitch: number;
+  /** The least the line is wide on screen, where that is not `LINE_MIN_PX`. */
+  minPx?: number;
 }
 /** Straight pieces a tape on a curved panel is made of. */
 const BENT_PIECES = 16;
@@ -85,7 +87,7 @@ export function ledTape(length: number, ledCount: number, lying: boolean, lit: M
   group.add(line, tape, chips);
   let detailed: boolean | null = null;
   const setPixelsPerMetre = (ppm: number) => {
-    const thicken = ppm > 0 ? Math.max(1, LINE_MIN_PX / ppm / TAPE_WIDTH) : 1;
+    const thicken = ppm > 0 ? Math.max(1, (on?.minPx ?? LINE_MIN_PX) / ppm / TAPE_WIDTH) : 1;
     line.scale[across] = thicken;
     const next = (on?.pitch ?? pitch) * ppm >= CHIP_DETAIL_PX;
     if (next === detailed) return false;
