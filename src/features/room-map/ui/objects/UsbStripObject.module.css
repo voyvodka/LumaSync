@@ -1,9 +1,7 @@
-/* Unlayered: over the handles' own white. */
-.picked {
-  background: var(--lm-amber);
-}
-
 @layer components {
+  /* In place of the handle's white. */
+  .picked { background: var(--lm-amber); }
+
   /* One size on screen at any zoom, under the handle, which grows with it: the port's pill is over the start. */
   .height {
     position: absolute;
@@ -22,10 +20,7 @@
   }
 
   @media (forced-colors: active) {
+    .picked { background: Highlight; }
     .height { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
   }
-}
-
-@media (forced-colors: active) {
-  .picked { background: Highlight; }
 }

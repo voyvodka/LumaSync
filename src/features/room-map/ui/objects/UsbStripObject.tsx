@@ -375,9 +375,9 @@ export const UsbStripObject = memo(function UsbStripObject({
       <div
         className={`absolute rounded-full cursor-grab active:cursor-grabbing ${
           selected
-            ? "bg-white ring-2 ring-white/50"
+            ? `${point === 0 ? styles.picked : "bg-white"} ring-2 ring-white/50`
             : "bg-cyan-500 ring-2 ring-zinc-950"
-        } ${point === 0 ? styles.picked : ""}`}
+        }`}
         data-strip-point={0}
         style={{
           width: 12,
@@ -395,9 +395,9 @@ export const UsbStripObject = memo(function UsbStripObject({
       <div
         className={`absolute rounded-full cursor-grab active:cursor-grabbing ${
           selected
-            ? "bg-white ring-2 ring-white/50"
+            ? `${point === last ? styles.picked : "bg-white"} ring-2 ring-white/50`
             : "bg-cyan-500 ring-2 ring-zinc-950"
-        } ${point === last ? styles.picked : ""}`}
+        }`}
         data-strip-point={last}
         style={{
           width: 12,
@@ -418,7 +418,7 @@ export const UsbStripObject = memo(function UsbStripObject({
             key={i}
             data-strip-corner={i}
             data-strip-point={i + 1}
-            className={`absolute rounded-sm cursor-grab active:cursor-grabbing bg-white ring-2 ring-zinc-950 ${point === i + 1 ? styles.picked : ""}`}
+            className={`absolute rounded-sm cursor-grab active:cursor-grabbing ring-2 ring-zinc-950 ${point === i + 1 ? styles.picked : "bg-white"}`}
             style={{ width: 10, height: 10, left: p.x - 5, top: p.y - 5, zIndex: point === i + 1 ? 21 : 20, touchAction: "none" }}
             onPointerDown={(e) => handlePointPointerDown(e, i + 1)}
             {...drag.bind}
