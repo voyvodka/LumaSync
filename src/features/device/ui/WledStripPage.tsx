@@ -203,8 +203,7 @@ export function WledStripPage({
         <Reveal open={asksAddress}>
           {asksAddress ? (
             <WledAddressRow
-              label={t("device:strip.add.newAddress")}
-              hint={t("device:strip.add.newAddressHint")}
+              moves
               primary={false}
               onBound={wled.markConnected}
               onAdded={() => setFailure(null)}
