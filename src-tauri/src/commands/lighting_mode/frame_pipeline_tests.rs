@@ -2015,15 +2015,19 @@ fn report_scenario(
             std::hint::black_box(&lights);
         }),
     );
-    let subtitled = with_letters(frame_at(0));
-    print_timing(
-        "  strip sampling, letters in the picture",
-        &time_calls(ITERATIONS, |_| {
-            sampler.read(&subtitled, &content, false, true, |_| true);
-            sampler.strip(&sequence, &shape, &mut lights);
-            std::hint::black_box(&lights);
-        }),
-    );
+    // Grain is the most there can be: nearly all of it stands out, and little is beside it.
+    let grain = (0..width * height).map(|i| [60 + (i.wrapping_mul(2_654_435_761) >> 25) as u8; 3]);
+    let grain = CapturedFrame::new(width, height, grain.collect());
+    for (what, frame) in [("letters", with_letters(frame_at(0))), ("grain", grain)] {
+        print_timing(
+            &format!("  strip sampling, {what} in the picture"),
+            &time_calls(ITERATIONS, |_| {
+                sampler.read(&frame, &content, false, true, |_| true);
+                sampler.strip(&sequence, &shape, &mut lights);
+                std::hint::black_box(&lights);
+            }),
+        );
+    }
     print_timing(
         "  black-border detection (every 0.5 s)",
         &time_calls(ITERATIONS, |i| {

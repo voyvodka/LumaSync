@@ -25,12 +25,6 @@ fn is_ink([r, g, b]: [u8; 3]) -> bool {
             || u16::from(b) * 9 < u16::from(g) * 4 + 120)
 }
 
-/// The code of the grey a pixel is about as bright as.
-#[inline(always)]
-fn level([r, g, b]: [u8; 3]) -> u8 {
-    g.max(r / 2).max(b / 4)
-}
-
 /// No stroke of a letter is this many cells wide both ways. What is, a lamp, a moon or a page, is the
 /// picture, however white.
 const THICK: usize = 6;
@@ -98,8 +92,9 @@ pub(super) struct TextGuard {
     cols: std::ops::Range<usize>,
     /// `u64`s a row of cells takes.
     words: usize,
-    /// How bright each cell is, and the `RIM` cells round them all: whatever thick thing reaches in from
-    /// there is thick. Black outside the frame.
+    /// How bright each cell is, by its green alone, which ink has as much of as of anything. With the
+    /// `RIM` cells round them all: whatever thick thing reaches in from there is thick. Black outside
+    /// the frame.
     levels: Vec<u8>,
     /// Cells from one line of `levels` to the next.
     padded: usize,
@@ -161,36 +156,45 @@ impl TextGuard {
             let row = self.rows.start + line * self.step;
             if (rim..rows.end + rim).contains(&row) {
                 let pixels = &frame.pixels_rgb[(row - rim) * w + left..(row - rim + 1) * w];
-                for (cell, &px) in levels[first..]
-                    .iter_mut()
-                    .zip(pixels.iter().step_by(self.step))
-                {
-                    *cell = level(px);
-                }
+                let cells = levels[first..].iter_mut().zip(pixels.chunks(self.step));
+                cells.for_each(|(cell, pixels)| *cell = pixels[0][1]);
             }
         }
         self.behind.clone_from(&self.levels);
         let square = [1, self.padded];
         take_off_thin(&mut self.behind, &mut self.spare, &[1, 2, 2], &square);
+        let width = self.cells();
         let cells = self.rows.clone().step_by(self.step);
         for (line, (row, ink)) in cells.zip(self.ink.chunks_mut(self.words)).enumerate() {
-            let levels = &self.levels[(line + RIM) * self.padded + RIM..];
-            let behind = &self.behind[line * self.padded..];
-            let pixels = frame.pixels_rgb[row * w + self.cols.start..row * w + self.cols.end]
-                .iter()
-                .step_by(self.step);
-            for (cell, ((&level, &behind), &px)) in
-                levels.iter().zip(behind).zip(pixels).enumerate()
+            let levels = (line + RIM) * self.padded + RIM;
+            let levels = self.levels[levels..levels + width].chunks(64);
+            let behind = line * self.padded;
+            let behind = self.behind[behind..behind + width].chunks(64);
+            for (word, (bits, (levels, behind))) in
+                ink.iter_mut().zip(levels.zip(behind)).enumerate()
             {
-                let thin = stands_out(level, behind) && is_ink(px);
-                ink[cell / 64] |= u64::from(thin) << (cell % 64);
-                self.found |= thin;
+                let mut pairs = levels.iter().zip(behind).map(|(&l, &b)| stands_out(l, b));
+                // Most of a picture has nothing thin in it, and all of the pairs at once are one look.
+                if !pairs.clone().fold(false, |any, out| any | out) {
+                    continue;
+                }
+                let first = row * w + self.cols.start + word * 64 * self.step;
+                for cell in 0..levels.len() {
+                    if pairs.next() == Some(true)
+                        && is_ink(frame.pixels_rgb[first + cell * self.step])
+                    {
+                        *bits |= 1 << cell;
+                    }
+                }
+                self.found |= *bits != 0;
             }
         }
         if self.found {
-            self.keep_short();
+            let brightest = self.keep_short();
             self.spread();
-            self.keep_full();
+            // More letter than edge: at least half the light of the brightest.
+            let half = (f32::from(brightest) * 0.5f32.powf(1.0 / 2.2)) as u8;
+            self.keep(|_, _, _, level| level >= half);
         }
     }
 
@@ -200,8 +204,8 @@ impl TextGuard {
         &self.levels[start..start + self.cells()]
     }
 
-    /// Leaves as ink what is no part of something long.
-    fn keep_short(&mut self) {
+    /// Leaves as ink what is no part of something long, and says how bright the brightest of it is.
+    fn keep_short(&mut self) -> u8 {
         let mut long = std::mem::take(&mut self.long);
         long.clear();
         long.resize(LONG - 1, 0);
@@ -212,20 +216,13 @@ impl TextGuard {
         }
         take_off_thin(&mut long, &mut self.spare, &[1, 2, 4, 8, 8], &[1]);
         self.long = long;
+        let (apart, mut brightest) = (self.cells() + 1, 0);
         self.keep(|guard, line, cell, level| {
-            stands_out(level, guard.long[line * (guard.cells() + 1) + cell])
+            let short = stands_out(level, guard.long[line * apart + cell]);
+            brightest = brightest.max(if short { level } else { 0 });
+            short
         });
-    }
-
-    /// Leaves as ink what is more letter than edge: at least half the light of the brightest.
-    fn keep_full(&mut self) {
-        let mut brightest = 0;
-        self.keep(|_, _, _, level| {
-            brightest = brightest.max(level);
-            true
-        });
-        let half = (f32::from(brightest) * 0.5f32.powf(1.0 / 2.2)) as u8;
-        self.keep(|_, _, _, level| level >= half);
+        brightest
     }
 
     /// Leaves the ink that `still` is, asked with its line, cell and level.
