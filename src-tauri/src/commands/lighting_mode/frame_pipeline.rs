@@ -1,8 +1,8 @@
 //! The ambilight worker's computation with every I/O edge cut off: no capture,
 //! no sink, no telemetry. Two halves, run at different rates: `analyze` once
-//! per new frame (sampling, the scene stage, live saturation, the smoothing
-//! targets), and `advance` on every output step (time-based smoothing, then
-//! the colour pipeline for Hue). Time comes in as an argument, so the checks in
+//! per new frame (sampling, the scene stage, the smoothing targets), and
+//! `advance` on every output step (time-based smoothing, then the colour
+//! pipeline for Hue). Time comes in as an argument, so the checks in
 //! `frame_pipeline_tests` drive the same code the worker does —
 //! docs/architecture/capture-and-pipeline.md.
 
@@ -14,30 +14,32 @@ use log::info;
 use super::effects::{EffectDraw, EffectStage};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{
-    hue_sample_table, sample_screen_position_avg, BlackBorderCache, HueSampleTable,
+    hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow,
 };
-use super::smoothing::{TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
+use super::smoothing::{Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueRgb};
 use crate::commands::led_calibration::{
     sample_frame_within_insets, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
-use crate::commands::led_output::{apply_saturation_to_pixel, ColorCorrectionConfig, EncoderPlan};
+use crate::commands::led_output::correction::light_of_codes;
+use crate::commands::led_output::correction::oklab::Oklab;
+use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
+
+mod delay;
+
+use delay::DelayLine;
 
 const SCENE_LOG_EVERY: u32 = 600;
+
+/// Without a new frame for this long the screen stands still: twice the gap of a film's frames and more.
+const STILL_AFTER: Duration = Duration::from_millis(100);
 
 /// Hue's smoothing under an effect, per reference interval: τ ≈ 200 ms. The
 /// bridge does not blend between 50 ms updates, so without it every update is
 /// a visible step; the strip gets none, the patterns being continuous.
 const EFFECT_HUE_ALPHA: f32 = 1.0 / 6.0;
-
-fn saturate(colors: &mut [[u8; 3]], factor: f32) {
-    for pixel in colors {
-        let saturated = apply_saturation_to_pixel(*pixel, factor);
-        pixel.copy_from_slice(&saturated);
-    }
-}
 
 /// Chain topology of the calibrated strip: closed only for a full perimeter.
 pub(super) fn strip_topology_for(led_calibration: Option<&LedCalibrationConfig>) -> LightTopology {
@@ -52,12 +54,19 @@ pub(super) fn strip_topology_for(led_calibration: Option<&LedCalibrationConfig>)
     }
 }
 
+fn light_of_all(codes: &[[f32; 3]], out: &mut Vec<[f32; 3]>) {
+    out.clear();
+    out.extend(codes.iter().map(|&codes| light_of_codes(codes)));
+}
+
 /// What one strip samples and how its lights are chained, fixed for the worker's lifetime.
 pub(super) struct StripStageConfig {
     pub led_sequence: Vec<LedSequenceItem>,
     pub strip_shape: StripShape,
-    pub sample_window: f32,
+    pub sample_window: SampleWindow,
     pub topology: LightTopology,
+    /// Between two sends of its output; zero for a strip nothing is sent to.
+    pub send_interval: Duration,
 }
 
 /// Everything fixed for a worker's lifetime. A change to any of it restarts
@@ -76,6 +85,9 @@ pub(super) struct FramePipelineConfig {
     pub room_geometry: Arc<RoomGeometryLive>,
     pub black_border_detection: bool,
     pub color_correction: ColorCorrectionConfig,
+    /// The frames are drawn to be shown as they are, a test pattern or the latency scene: what looks
+    /// like letters in one is none.
+    pub painted: bool,
     /// An effect drawn per light instead of a frame sampled.
     pub effect: Option<EffectDraw>,
 }
@@ -87,6 +99,8 @@ pub(super) struct FrameSettings {
     pub black_border_detection: bool,
     pub alpha_ceiling: f32,
     pub saturation: f32,
+    /// The lights show a frame this long after it was captured.
+    pub output_delay: Duration,
 }
 
 impl FrameSettings {
@@ -96,6 +110,7 @@ impl FrameSettings {
             black_border_detection: live_settings.read_black_border_detection(),
             alpha_ceiling: live_settings.read_smoothing_alpha(),
             saturation: live_settings.read_saturation(),
+            output_delay: live_settings.read_output_delay(),
         }
     }
 }
@@ -106,14 +121,18 @@ impl FrameSettings {
 struct StripStage {
     led_sequence: Vec<LedSequenceItem>,
     strip_shape: StripShape,
-    sample_window: f32,
+    sample_window: SampleWindow,
     topology: LightTopology,
+    send_interval: Duration,
     scene_state: LightSetState,
     smoother: TimeSmoother,
-    out: Vec<[u8; 3]>,
     /// The newest frame's samples, taken by `sample` while the worker still
-    /// held the frame source, and turned into the target by `analyze`.
-    sampled: Vec<[u8; 3]>,
+    /// held the frame source. Light, 0 to 1, never rounded.
+    fresh: Vec<[f32; 3]>,
+    /// Those of the frame analysed last, as they were taken.
+    sampled: Vec<[f32; 3]>,
+    /// What the scene stage made of them: the smoother's target.
+    related: Vec<[f32; 3]>,
 }
 
 impl StripStage {
@@ -123,21 +142,13 @@ impl StripStage {
             strip_shape: config.strip_shape,
             sample_window: config.sample_window,
             topology: config.topology,
+            send_interval: config.send_interval,
             scene_state: LightSetState::default(),
-            smoother: TimeSmoother::default(),
-            out: Vec::new(),
+            smoother: TimeSmoother::leading(config.send_interval),
+            fresh: Vec::new(),
             sampled: Vec::new(),
+            related: Vec::new(),
         }
-    }
-
-    fn refresh_out(&mut self) {
-        self.out.clear();
-        self.out.extend(
-            self.smoother
-                .state()
-                .iter()
-                .map(|rgb| rgb.map(|v| v.round().clamp(0.0, 255.0) as u8)),
-        );
     }
 }
 
@@ -147,22 +158,33 @@ pub(super) struct AmbilightFramePipeline {
     scene: SceneAnalyzer,
     scene_frame_count: u32,
     border_cache: BlackBorderCache,
+    sampler: FrameSampler,
+    painted: bool,
     hue_channels: Option<Vec<HueAreaChannel>>,
     room_geometry: Arc<RoomGeometryLive>,
     room_generation: u64,
     hue_table: HueSampleTable,
     hue_scene_state: LightSetState,
-    hue_scene_scratch: Vec<[u8; 3]>,
+    /// What each Hue channel took of the frame analysed last, and what the scene stage made of it.
+    hue_sampled: Vec<[f32; 3]>,
+    hue_related: Vec<[f32; 3]>,
     plan: EncoderPlan,
-    /// The scene stage's α for the newest frame, per reference interval.
-    frame_alpha: f32,
+    /// The mode's, applied by each output on its way out, as one factor with its own.
+    saturation: f32,
+    delay: Duration,
+    held_back: DelayLine,
+    /// When the last frame was analysed, or taken up again because none came after it.
     last_analysis: Option<Instant>,
+    last_seq: u64,
+    /// No frame has come for `STILL_AFTER`.
+    still: bool,
+    pace: Pace,
     last_advance: Option<Instant>,
     hue: TimeSmoother,
     hue_out: Vec<HueRgb>,
     effect: Option<EffectStage>,
-    /// Hue's own smoothing rate, when it differs from the frame's (an effect).
-    hue_alpha: Option<f32>,
+    /// What an effect draws in codes, as light.
+    effect_light: Vec<[f32; 3]>,
 }
 
 impl AmbilightFramePipeline {
@@ -180,20 +202,29 @@ impl AmbilightFramePipeline {
             scene: SceneAnalyzer::new(),
             scene_frame_count: 0,
             border_cache: BlackBorderCache::new(config.black_border_detection),
+            sampler: FrameSampler::default(),
+            painted: config.painted,
             hue_channels: config.hue_channels,
             room_geometry: config.room_geometry,
             room_generation,
             hue_table,
             hue_scene_state: LightSetState::default(),
-            hue_scene_scratch: Vec::new(),
-            plan: EncoderPlan::new(&config.color_correction),
-            frame_alpha: 1.0,
+            hue_sampled: Vec::new(),
+            hue_related: Vec::new(),
+            plan: EncoderPlan::new(&config.color_correction)
+                .for_drawn(config.painted || config.effect.is_some()),
+            saturation: 1.0,
+            delay: Duration::ZERO,
+            held_back: DelayLine::default(),
             last_analysis: None,
+            last_seq: 0,
+            still: false,
+            pace: Pace::AtOnce,
             last_advance: None,
             hue: TimeSmoother::default(),
             hue_out: Vec::new(),
-            hue_alpha: config.effect.is_some().then_some(EFFECT_HUE_ALPHA),
             effect: config.effect.map(EffectStage::new),
+            effect_light: Vec::new(),
         }
     }
 
@@ -207,6 +238,8 @@ impl AmbilightFramePipeline {
             self.hue_table = hue_sample_table(channels, geometry.as_ref());
         }
         self.hue_channels = channels;
+        self.hue_sampled.clear();
+        self.held_back.forget_hue();
         if let Some(effect) = self.effect.as_mut() {
             effect.invalidate();
         }
@@ -239,34 +272,48 @@ impl AmbilightFramePipeline {
         }
         self.border_cache.update_if_due(frame);
         let insets = self.border_cache.insets();
+        let content = insets.content_bounds(frame.width as usize, frame.height as usize);
+        let lamps = self.hue_channels.as_ref().is_some_and(|c| !c.is_empty());
+        let stages = &self.stages;
+        self.sampler
+            .read(frame, &content, self.painted, lamps, |segment| {
+                stages.iter().any(|stage| {
+                    stage.sample_window == SampleWindow::Edge
+                        && stage.strip_shape.pitches(segment) > 0
+                })
+            });
         for stage in &mut self.stages {
-            stage.sampled = sample_frame_within_insets(
-                frame,
-                &stage.led_sequence,
-                &stage.strip_shape,
-                stage.sample_window,
-                insets,
-            );
+            let (leds, shape) = (&stage.led_sequence, &stage.strip_shape);
+            match stage.sample_window {
+                SampleWindow::Edge => self.sampler.strip(leds, shape, &mut stage.fresh),
+                SampleWindow::Box(share) => {
+                    let out = &mut stage.fresh;
+                    sample_frame_within_insets(frame, leds, shape, share, insets, out);
+                }
+            }
         }
     }
 
     /// The warm-up frame the worker sent before the pipeline existed, one per
     /// strip in stage order: each smoother starts from its own, at `now`.
-    pub(super) fn seed_strips(&mut self, sampled: &[Vec<[u8; 3]>], now: Instant) {
+    pub(super) fn seed_strips(&mut self, sampled: &[Vec<[f32; 3]>], now: Instant) {
         for (stage, sampled) in self.stages.iter_mut().zip(sampled) {
             stage.smoother.seed(sampled);
-            stage.refresh_out();
         }
         self.last_advance = Some(now);
     }
 
-    /// The correction the strip's sink applies, for the twin overlay's feed.
-    pub(super) fn correct_rgb(&self, rgb: [u8; 3]) -> [u8; 3] {
-        self.plan.correct(rgb)
+    /// The light the first strip's sink makes of a colour, for the twin overlay's feed.
+    pub(super) fn correct(&self, colour: Oklab) -> [f32; 3] {
+        self.plan.light(colour, self.saturation)
     }
 
-    /// One new frame, after `sample`: the scene stage, live saturation, and the
-    /// new smoothing targets for every strip and Hue. Call once per `sample`;
+    /// The mode's saturation, for the outputs.
+    pub(super) fn saturation(&self) -> f32 {
+        self.saturation
+    }
+
+    /// One new frame, after `sample`: the scene stage, and the new smoothing targets for every strip and Hue. Call once per `sample`;
     /// `now` is the smoothing clock.
     pub(super) fn analyze(
         &mut self,
@@ -286,34 +333,40 @@ impl AmbilightFramePipeline {
         if self.border_cache.take_changed() {
             self.scene.forget_previous_frame();
         }
+        self.delay = if self.painted {
+            Duration::ZERO
+        } else {
+            settings.output_delay
+        };
+        // The old targets held until this moment: the smoothers get there
+        // under them before the switch, so when an output step happens to run
+        // never changes what the lights show.
+        self.move_to(now);
         let since_previous = self
             .last_analysis
             .map_or(SMOOTHING_REFERENCE_INTERVAL, |at| {
                 now.saturating_duration_since(at)
             });
         self.last_analysis = Some(now);
-        // The old targets held until this moment: the smoothers get there
-        // under them before the switch, so when an output step happens to run
-        // never changes what the lights show.
-        self.step_smoothers(now);
-        // The preset is a ceiling; the scene stage decides how much of it this
-        // frame gets to use, and every sink reads the same answer.
-        let alpha_ceiling = settings.alpha_ceiling;
-        self.frame_alpha = if self.scene_enabled {
+        (self.last_seq, self.still) = (raw_frame.seq, false);
+        for stage in &mut self.stages {
+            std::mem::swap(&mut stage.sampled, &mut stage.fresh);
+        }
+        self.sample_hue(raw_frame);
+        // The preset is the speed of a cut; the scene stage says how much of one this
+        // frame is, every sink reads the same answer, and a light far from its target may
+        // go faster than that.
+        self.saturation = settings.saturation;
+        if self.scene_enabled {
+            let pace = Pace::of_preset(settings.alpha_ceiling);
+            self.pace = pace;
             self.scene.observe_frame_after(
                 raw_frame,
                 self.border_cache.insets(),
-                alpha_ceiling,
+                pace,
                 since_previous,
             );
-            for stage in &mut self.stages {
-                self.scene.process(
-                    &mut stage.sampled,
-                    &stage.topology,
-                    &[],
-                    &mut stage.scene_state,
-                );
-            }
+            self.relate();
             self.scene_frame_count += 1;
             if self.scene_frame_count <= 2 || self.scene_frame_count.is_multiple_of(SCENE_LOG_EVERY)
             {
@@ -324,30 +377,102 @@ impl AmbilightFramePipeline {
                 );
                 let (hs, hm, hp, hl) = self.hue_scene_state.debug_tuple();
                 info!(
-                    "[ambilight-worker] scene #{scene_frame_count} — alpha={:.3}/{alpha_ceiling:.3} change={:.3} env={:.3} ambience={:?} strip[sigma={ss:.2} med={sm:.2} spread={sp:.2} lean={sl:.2}] hue[sigma={hs:.2} med={hm:.2} spread={hp:.2} lean={hl:.2}]",
-                    self.scene.alpha(),
+                    "[ambilight-worker] scene #{scene_frame_count} — hurry={:.3} change={:.3} env={:.3} ambience={:?} strip[sigma={ss:.2} med={sm:.2} spread={sp:.2} lean={sl:.2}] hue[sigma={hs:.2} med={hm:.2} spread={hp:.2} lean={hl:.2}]",
+                    self.scene.hurry(),
                     self.scene.last_change(),
                     self.scene.change_envelope(),
-                    self.scene.ambience_srgb()
+                    self.scene.ambience_codes()
                 );
             }
-            self.scene.alpha()
         } else {
-            alpha_ceiling
-        };
-        // Live saturation lands on the smoothing target, before the smoother,
-        // for every sink alike; the device calibration's own saturation is a
-        // stage of `plan` and comes after it.
-        for stage in &mut self.stages {
-            saturate(&mut stage.sampled, settings.saturation);
-            stage.smoother.set_target(&stage.sampled);
+            self.pace = Pace::steady(settings.alpha_ceiling);
+            self.relate();
         }
-        self.retarget_hue(raw_frame, settings.saturation);
+        self.aim(raw_frame.captured_at, since_previous);
+        // A frame that is late already, or shown and analysed again, waits for nothing.
+        self.show_due(now);
     }
 
-    /// Runs after the strip, so the scene stage has already observed this
-    /// frame and resolved its alpha.
-    fn retarget_hue(&mut self, raw_frame: &CapturedFrame, saturation: f32) {
+    /// Every light's target from what was sampled of the last frame, and what the scene stage makes
+    /// of it now.
+    fn relate(&mut self) {
+        for stage in &mut self.stages {
+            stage.related.clone_from(&stage.sampled);
+            if self.scene_enabled {
+                let (lights, state) = (&mut stage.related, &mut stage.scene_state);
+                self.scene.process(lights, &stage.topology, &[], state);
+            }
+        }
+        self.hue_related.clone_from(&self.hue_sampled);
+        if self.scene_enabled {
+            self.scene.process(
+                &mut self.hue_related,
+                &self.hue_table.topology,
+                &self.hue_table.affinity,
+                &mut self.hue_scene_state,
+            );
+        }
+    }
+
+    /// Sends the smoothers to what `relate` found, or holds it back for a screen that shows a frame of
+    /// `captured_at` later.
+    fn aim(&mut self, captured_at: Instant, since: Duration) {
+        let pace = self.pace;
+        let hurry = if self.scene_enabled {
+            self.scene.hurry()
+        } else {
+            0.0
+        };
+        if self.delay.is_zero() {
+            for stage in &mut self.stages {
+                let pace = pace.for_sends_every(stage.send_interval);
+                stage.smoother.aim(&stage.related, pace, hurry, since);
+            }
+            if !self.hue_related.is_empty() {
+                self.hue.aim(&self.hue_related, pace, hurry, since);
+            }
+            return;
+        }
+        let (stages, hue) = (&self.stages, &self.hue_related);
+        let frame = (self.last_seq, captured_at);
+        self.held_back.put(frame, (pace, hurry, since), |aim| {
+            aim.strips.resize_with(stages.len(), Vec::new);
+            for (kept, stage) in aim.strips.iter_mut().zip(stages) {
+                kept.clone_from(&stage.related);
+            }
+            aim.hue.clone_from(hue);
+        });
+    }
+
+    /// When the last frame is to be looked at again because no other came: a screen that stands still
+    /// sends none, and the scene stage's memory of what was there before is still in the lights. On a
+    /// beat of its own, so that it is no matter when the outputs are stepped. `None` once it is gone.
+    fn next_still_look(&self) -> Option<Instant> {
+        let looked = self
+            .last_analysis
+            .filter(|_| self.effect.is_none() && !self.scene.ambience_arrived())?;
+        let wait = if self.still {
+            SMOOTHING_REFERENCE_INTERVAL
+        } else {
+            STILL_AFTER
+        };
+        Some(looked + wait)
+    }
+
+    fn look_again(&mut self, at: Instant) {
+        let since = self
+            .last_analysis
+            .map_or(STILL_AFTER, |last| at.saturating_duration_since(last));
+        (self.last_analysis, self.still) = (Some(at), true);
+        self.scene.observe_still(self.pace, since);
+        self.relate();
+        // No time passes for a light's own hurry, which would let it go and slow the light down.
+        self.aim(at, Duration::ZERO);
+    }
+
+    /// What every Hue channel gets of the frame, into `hue_sampled`; nothing without any.
+    fn sample_hue(&mut self, raw_frame: &CapturedFrame) {
+        self.hue_sampled.clear();
         let Some(channels) = self
             .hue_channels
             .as_deref()
@@ -364,28 +489,10 @@ impl AmbilightFramePipeline {
             .border_cache
             .insets()
             .content_bounds(raw_frame.width as usize, raw_frame.height as usize);
-        self.hue_scene_scratch.clear();
-        self.hue_scene_scratch
-            .extend(
-                self.hue_table
-                    .sample_points
-                    .iter()
-                    .map(|&(sample_x, sample_y)| {
-                        let (r, g, b) =
-                            sample_screen_position_avg(raw_frame, sample_x, sample_y, &content);
-                        [r, g, b]
-                    }),
-            );
-        if self.scene_enabled {
-            self.scene.process(
-                &mut self.hue_scene_scratch,
-                &self.hue_table.topology,
-                &self.hue_table.affinity,
-                &mut self.hue_scene_state,
-            );
+        for &(x, y) in &self.hue_table.sample_points {
+            let light = self.sampler.lamp(raw_frame, x, y, &content);
+            self.hue_sampled.push(light);
         }
-        saturate(&mut self.hue_scene_scratch, saturation);
-        self.hue.set_target(&self.hue_scene_scratch);
     }
 
     /// The effect's step in place of an analysis: every light coloured where
@@ -393,7 +500,6 @@ impl AmbilightFramePipeline {
     /// capture-and-pipeline.md, "Effects").
     fn draw_effect(&mut self, now: Instant) {
         self.step_smoothers(now);
-        self.frame_alpha = 1.0;
         let (generation, geometry) = self.room_geometry.snapshot();
         let effect = self.effect.as_mut().expect("checked by the caller");
         if generation != self.room_generation {
@@ -425,14 +531,18 @@ impl AmbilightFramePipeline {
             geometry.as_ref(),
         );
         if let Some(stage) = self.stages.first_mut() {
-            stage.smoother.set_target(drawn.strip);
+            light_of_all(drawn.strip, &mut self.effect_light);
+            let smoother = &mut stage.smoother;
+            smoother.aim(&self.effect_light, Pace::AtOnce, 0.0, Duration::ZERO);
         }
         if self
             .hue_channels
             .as_deref()
             .is_some_and(|channels| channels.len() == drawn.hue.len() && !channels.is_empty())
         {
-            self.hue.set_target(drawn.hue);
+            light_of_all(drawn.hue, &mut self.effect_light);
+            let pace = Pace::steady(EFFECT_HUE_ALPHA);
+            self.hue.aim(&self.effect_light, pace, 0.0, Duration::ZERO);
         }
     }
 
@@ -442,38 +552,66 @@ impl AmbilightFramePipeline {
             .map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
         self.last_advance = Some(now);
         for stage in &mut self.stages {
-            stage.smoother.advance(dt, self.frame_alpha);
+            stage.smoother.advance(dt);
         }
-        self.hue
-            .advance(dt, self.hue_alpha.unwrap_or(self.frame_alpha));
+        self.hue.advance(dt);
+    }
+
+    /// Moves the lights to `now`, by way of every look at a still picture that was due before it.
+    fn move_to(&mut self, now: Instant) {
+        while let Some(at) = self.next_still_look().filter(|&at| at <= now) {
+            self.show_due(at);
+            self.look_again(at);
+        }
+        self.show_due(now);
+    }
+
+    /// Moves the lights to `now`, by way of every frame that was due before it: each takes over at its
+    /// own moment, whenever the step that finds it runs.
+    fn show_due(&mut self, now: Instant) {
+        while let Some((due, aim)) = self.held_back.take_due(self.delay, now) {
+            let at = self.last_advance.map_or(due, |last| due.max(last));
+            self.step_smoothers(at);
+            for (stage, lights) in self.stages.iter_mut().zip(&aim.strips) {
+                let pace = aim.pace.for_sends_every(stage.send_interval);
+                stage.smoother.aim(lights, pace, aim.hurry, aim.since);
+            }
+            if !aim.hue.is_empty() {
+                self.hue.aim(&aim.hue, aim.pace, aim.hurry, aim.since);
+            }
+            self.held_back.through(aim);
+        }
+        self.step_smoothers(now);
     }
 
     /// When something held back is due, on the clock frames are stamped with: the loop steps the
     /// outputs then, though nothing else is due. `None` while nothing is held back.
     pub(super) fn next_due(&self) -> Option<Instant> {
-        None
+        self.held_back.next_due(self.delay)
     }
 
     /// Every light has arrived at its last target and none is on its way, so the loop need not look
-    /// for another step. Never, until the smoothers say when they have arrived.
+    /// for another step: until a frame or a setting changes, `advance` gives what it gave last. Never
+    /// under an effect, which is drawn anew each time.
     pub(super) fn at_rest(&self) -> bool {
-        false
+        self.effect.is_none()
+            && self.held_back.is_empty()
+            && self.next_still_look().is_none()
+            && self.hue.at_rest()
+            && self.stages.iter().all(|stage| stage.smoother.at_rest())
     }
 
     /// Move every smoother to `now` — by the time that passed, not by the
-    /// number of calls — and refresh what `strip_frame` and `hue_colors` read.
+    /// number of calls — and refresh what `hue_colors` reads.
     pub(super) fn advance(&mut self, now: Instant) {
-        self.step_smoothers(now);
-        for stage in &mut self.stages {
-            stage.refresh_out();
-        }
+        self.move_to(now);
         self.hue_out.clear();
-        let plan = &self.plan;
+        let (plan, saturation) = (&self.plan, self.saturation);
         self.hue_out.extend(
             self.hue
                 .state()
                 .iter()
-                .map(|&rgb| plan.correct_precise(rgb)),
+                .map(|&colour| plan.light(colour, saturation)),
         );
         self.hold_hue_floor();
     }
@@ -495,15 +633,19 @@ impl AmbilightFramePipeline {
         }
     }
 
+    /// Where a stage's lights are, which its output is ahead of.
     #[cfg(test)]
-    pub(super) fn strip_state(&self, stage: usize) -> &[[f32; 3]] {
+    pub(super) fn state_of(&self, stage: usize) -> &[Oklab] {
         self.stages[stage].smoother.state()
     }
 
-    /// The smoothed strip of a stage, for its sink (which corrects and encodes
-    /// it) and the twin overlay; empty for a stage the pipeline does not have.
-    pub(super) fn strip_frame(&self, stage: usize) -> &[[u8; 3]] {
-        self.stages.get(stage).map_or(&[], |stage| &stage.out)
+    /// The smoothed colours of a stage, for its sink (which corrects and rounds
+    /// them) and the twin overlay, as they will be when the strip is served next;
+    /// empty for a stage the pipeline does not have.
+    pub(super) fn strip(&self, stage: usize) -> &[Oklab] {
+        self.stages
+            .get(stage)
+            .map_or(&[], |stage| stage.smoother.shown())
     }
 
     /// Smoothed, corrected colour per Hue channel on the wire's 0–1 scale;

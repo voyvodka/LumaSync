@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_COLOR_CORRECTION, type DrivenOutputRef, type LocalOutputsSnapshot } from "@/shared/contracts/device";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
-import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import type {
+  LightingOutputsStatusCode,
+  LightingTuning,
+  RetuneLightingResult,
+} from "@/shared/contracts/lightingRuntime";
 import type { ShellState } from "@/shared/contracts/shell";
 import { shellStore } from "@/features/persistence/shellStore";
 import { DevicesPage } from "../DevicesPage";
@@ -22,6 +26,11 @@ const useHueOnboardingMock = vi.fn();
 // Mutable so individual tests can override port list without re-declaring the mock.
 const useDeviceConnectionMock = vi.fn();
 let activeWledIpMock: string | null = null;
+const retuneLightingMock = vi.fn(
+  async (_tuning: LightingTuning): Promise<RetuneLightingResult> => ({
+    status: { code: "RETUNE_APPLIED", message: "", details: null },
+  }),
+);
 const wledSinkDepsMock = vi.fn<(deps: UseActiveWledSinkDeps | undefined) => void>();
 
 vi.mock("react-i18next", () => ({
@@ -32,6 +41,7 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/features/mode/modeApi", () => ({
   stopHue: (...args: Parameters<typeof stopHueMock>) => stopHueMock(...args),
+  retuneLighting: (tuning: LightingTuning) => retuneLightingMock(tuning),
 }));
 
 vi.mock("@/features/device/useDeviceConnection", () => ({
@@ -257,6 +267,7 @@ describe("DevicesPage — Hue page states", () => {
       fireEvent.click(within(row).getByTestId("strip-color-edit"));
       fireEvent.click(await screen.findByTestId("strip-color-reset"));
       expect(row).toHaveTextContent("device:strip.color.default");
+      expect(retuneLightingMock).toHaveBeenLastCalledWith({ colorCorrection: DEFAULT_COLOR_CORRECTION });
       await waitFor(() => expect(shellStore.update).toHaveBeenCalled());
       const write = vi.mocked(shellStore.update).mock.lastCall![0];
       expect(write({ ledStrips: [], colorCorrection: warm } as unknown as ShellState)).toEqual({

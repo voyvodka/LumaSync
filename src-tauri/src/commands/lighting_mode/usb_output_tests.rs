@@ -1,9 +1,13 @@
 use std::net::UdpSocket;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::config::SolidColorPayload;
-use super::usb_output::SolidHold;
-use crate::commands::led_output::ColorCorrectionConfig;
+use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
+use crate::commands::led_output::{
+    ColorCorrectionConfig, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
+    StripWire,
+};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 const TICK: Duration = Duration::from_millis(20);
@@ -110,4 +114,49 @@ fn a_published_correction_is_what_the_next_resend_carries() {
         .find(|_| next(&socket)[2..] == [128; 12])
         .expect("the published correction within a few resends");
     assert_eq!(next(&socket)[2..], [128; 12], "and it stays");
+}
+
+/// The first frame of a colour and every one the hold repeats are the same bytes, dark colours and
+/// low brightness included: rounded otherwise, a still colour would step half a second after it was
+/// chosen.
+#[test]
+fn a_held_frame_is_the_frame_that_was_sent() {
+    let (socket, config) = receiver();
+    let dark = SolidColorPayload {
+        brightness: 0.37,
+        ..colour(31, 24, 52)
+    };
+    let correction = ColorCorrectionConfig {
+        kelvin: 4000,
+        saturation: 1.4,
+        ..ColorCorrectionConfig::default()
+    };
+    let strip = ActiveStrip {
+        plan: UsbOutputPlan::Wled(config),
+        layout: None,
+        led_count: 4,
+        wire: StripWire::default(),
+        color_order: LedColorOrder::default(),
+    };
+    let bridge = LedOutputBridge::from_sender(Arc::new(NoPort));
+    SolidUsbOutput::for_strip(&bridge, &strip)
+        .send(&dark, &correction)
+        .unwrap();
+    let first = next(&socket);
+    assert!(first[2..].chunks(3).all(|led| led == &first[2..5]));
+
+    let _hold = SolidHold::start_every(&config, correction, 4, &dark, TICK).unwrap();
+    for _ in 0..3 {
+        assert_eq!(next(&socket), first);
+    }
+}
+
+struct NoPort;
+
+impl LedPacketSender for NoPort {
+    fn send(&self, _port_name: &str, _packet: &[u8]) -> Result<(), LedOutputError> {
+        unreachable!("nothing here is on a serial port")
+    }
+
+    fn disconnect_session(&self, _port_name: &str) {}
 }

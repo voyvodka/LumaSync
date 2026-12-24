@@ -2,14 +2,16 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
 use super::WorkerPacing;
-use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::hue::frame::HueAreaChannel;
-use crate::commands::led_calibration::sample_frame_for_sequence;
+use crate::commands::led_calibration::sample_frame_within_insets;
+use crate::commands::led_output::correction::oklab::{oklab_of_lights, Oklab};
+use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{
     strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, StripStageConfig,
@@ -17,7 +19,9 @@ use crate::commands::lighting_mode::frame_pipeline::{
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
 use crate::commands::lighting_mode::output_profile::OutputProfile;
 use crate::commands::lighting_mode::pacing::StripPace;
-use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
+use crate::commands::lighting_mode::sampling::{
+    sample_window_for, strip_for_worker, FrameSampler, SampleWindow,
+};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::usb_output::{ActiveUsbSink, UsbOutputPlan};
 use crate::commands::lighting_mode::AMBILIGHT_FRAME_ATTEMPTS;
@@ -42,12 +46,18 @@ impl StripOutput {
         live_settings: &AmbilightLiveSettings,
         brightness: f32,
     ) -> Result<(), String> {
-        self.send_colours(pipeline.strip_frame(self.stage), live_settings, brightness)
+        self.send_light(
+            pipeline.strip(self.stage),
+            pipeline.saturation(),
+            live_settings,
+            brightness,
+        )
     }
 
-    fn send_colours(
+    fn send_light(
         &mut self,
-        colours: &[[u8; 3]],
+        colours: &[Oklab],
+        saturation: f32,
         live_settings: &AmbilightLiveSettings,
         brightness: f32,
     ) -> Result<(), String> {
@@ -57,7 +67,7 @@ impl StripOutput {
                 .unwrap_or_else(|| live_settings.read_color_order()),
         );
         AMBILIGHT_FRAME_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
-        self.sink.send_frame(colours)
+        self.sink.send_light(colours, saturation)
     }
 
     pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
@@ -75,9 +85,9 @@ impl StripOutput {
     }
 }
 
-/// The strips' first colours, by their place in `strips`: sent before the pipeline exists, which then
+/// The strips' first lights, by their place in `strips`: sent before the pipeline exists, which then
 /// starts from them.
-pub(super) struct WarmUp(Vec<Vec<[u8; 3]>>);
+pub(super) struct WarmUp(Vec<Vec<[f32; 3]>>);
 
 impl WarmUp {
     pub(super) fn seed(&self, pipeline: &mut AmbilightFramePipeline, now: Instant) {
@@ -92,6 +102,27 @@ pub(super) struct OpenedStrips {
     pub(super) outputs: Vec<StripOutput>,
 }
 
+/// A test pattern and the latency scene: they reach the strip byte for byte as painted.
+fn is_painted(pacing: &WorkerPacing) -> bool {
+    pacing.synthetic && pacing.effect.is_none() || pacing.latency.is_some()
+}
+
+/// Everything but a picture: an effect too. Its dark colours are meant.
+fn is_drawn(pacing: &WorkerPacing) -> bool {
+    pacing.synthetic || pacing.latency.is_some()
+}
+
+/// A picture, and an effect, are light that neighbours share.
+fn rounding_for(pacing: &WorkerPacing, neighbours: bool) -> Rounding {
+    if is_painted(pacing) {
+        Rounding::Drawn
+    } else if neighbours {
+        Rounding::Shared
+    } else {
+        Rounding::Alone
+    }
+}
+
 pub(super) fn open_strips(
     strips: &[StripSpec],
     output_bridge: &LedOutputBridge,
@@ -103,9 +134,15 @@ pub(super) fn open_strips(
     let mut stages = Vec::with_capacity(strips.len());
     let mut initial_sampled = Vec::with_capacity(strips.len());
     let mut outputs: Vec<StripOutput> = Vec::new();
+    // No border detection for the initial warmup frame — detection runs in the worker loop.
+    let whole = BlackBorderInsets::default();
+    let mut sampler = FrameSampler::default();
+    let size = (initial_frame.width as usize, initial_frame.height as usize);
+    let content = whole.content_bounds(size.0, size.1);
+    sampler.read(initial_frame, &content, is_painted(pacing), false, |_| true);
     for (stage, spec) in strips.iter().enumerate() {
         // Per-LED calibration: build the strip sequence once at worker start. Each iteration calls
-        // sample_frame_for_sequence to produce per-LED colours from edge regions of the captured frame.
+        // the sampler to produce per-LED colours from edge regions of the captured frame.
         let (led_sequence, strip_shape, total_leds) =
             strip_for_worker(spec.layout.as_ref(), spec.plan.is_some());
         info!(
@@ -113,49 +150,60 @@ pub(super) fn open_strips(
             led_sequence.len(),
             spec.layout.is_some()
         );
-        // A synthetic test paints exact per-LED blocks; the live 0.05 box is wider
+        // A synthetic test paints exact per-LED blocks; the live window is wider
         // than the whole comet, so it averaged in unlit screen and dimmed the head.
         let sample_window =
             sample_window_for(synthetic, spec.layout.is_some(), spec.plan.is_some());
         info!(
-            "[start_ambilight_worker] sample_window={sample_window} synthetic={synthetic} calibration_present={} strip_output={}",
+            "[start_ambilight_worker] sample_window={sample_window:?} synthetic={synthetic} calibration_present={} strip_output={}",
             spec.layout.is_some(),
             spec.plan.is_some()
         );
-        // No border detection for the initial warmup frame — detection runs in the worker loop.
-        initial_sampled.push(sample_frame_for_sequence(
-            initial_frame,
-            &led_sequence,
-            &strip_shape,
-            sample_window,
-        ));
+        let mut sampled = Vec::with_capacity(led_sequence.len());
+        let (leds, shape) = (&led_sequence, &strip_shape);
+        match sample_window {
+            SampleWindow::Edge => sampler.strip(leds, shape, &mut sampled),
+            SampleWindow::Box(share) => {
+                let out = &mut sampled;
+                sample_frame_within_insets(initial_frame, leds, shape, share, &whole, out);
+            }
+        }
+        initial_sampled.push(sampled);
         stages.push(StripStageConfig {
             led_sequence,
             strip_shape,
             sample_window,
             topology: strip_topology_for(spec.layout.as_ref()),
+            send_interval: Duration::ZERO,
         });
         let Some(plan) = spec.plan.as_ref() else {
             continue;
         };
         let pace = StripPace::of(plan, total_leds, spec.wire);
         let profile = OutputProfile::of_strip(spec, total_leds, pace.limits());
+        let neighbours = profile.colour.neighbours;
+        stages[stage].send_interval = profile.limits.interval;
 
         // Built once at worker start; brightness and colour order are synced each
         // output step via `set_brightness` / `set_color_order` before `send_frame`,
         // the correction when it moves.
         let mut sink = match plan {
-            UsbOutputPlan::Serial(port) => ActiveUsbSink::Serial(SerialSink::on_wire(
-                output_bridge.clone(),
-                Some(port.clone()),
-                live_settings.read_brightness(),
-                spec.wire,
-                &profile.colour.correction,
-            )),
-            UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(CorrectedWledSink::new(
-                cfg.build(),
-                profile.colour.correction,
-            )),
+            UsbOutputPlan::Serial(port) => ActiveUsbSink::Serial(
+                SerialSink::on_wire(
+                    output_bridge.clone(),
+                    Some(port.clone()),
+                    live_settings.read_brightness(),
+                    spec.wire,
+                    &profile.colour.correction,
+                )
+                .rounding(rounding_for(pacing, neighbours))
+                .drawn(is_drawn(pacing)),
+            ),
+            UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(
+                CorrectedWledSink::new(cfg.build(), profile.colour.correction)
+                    .rounding(rounding_for(pacing, neighbours))
+                    .drawn(is_drawn(pacing)),
+            ),
         };
         if let Err(reason) = sink.start() {
             if stage == 0 {
@@ -211,6 +259,7 @@ pub(super) fn build_pipeline(
             .first()
             .map(|spec| spec.correction.clone())
             .unwrap_or_default(),
+        painted: is_painted(pacing),
         effect: pacing.effect.clone(),
     })
 }
@@ -227,8 +276,10 @@ pub(super) fn send_first_frame(
     let mut first_frame_failed = Vec::new();
     for (index, output) in outputs.iter_mut().enumerate() {
         if output.pace.take_turn(now) {
-            let colours = &warm_up.0[output.stage];
-            match output.send_colours(colours, live_settings, live_settings.read_brightness()) {
+            let mut colours = Vec::new();
+            oklab_of_lights(&warm_up.0[output.stage], &mut colours);
+            let brightness = live_settings.read_brightness();
+            match output.send_light(&colours, 1.0, live_settings, brightness) {
                 Ok(()) => warmed = true,
                 Err(reason) if output.stage == 0 => return Err(reason),
                 Err(reason) => {
@@ -245,4 +296,36 @@ pub(super) fn send_first_frame(
         outputs.remove(index).stop();
     }
     Ok(warmed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_painted_for_the_strip_is_rounded_as_drawn() {
+        let live = || WorkerPacing::live(Duration::from_millis(33));
+        assert_eq!(rounding_for(&live(), true), Rounding::Shared);
+        assert_eq!(rounding_for(&live(), false), Rounding::Alone);
+
+        let pattern = WorkerPacing {
+            synthetic: true,
+            ..live()
+        };
+        assert_eq!(rounding_for(&pattern, true), Rounding::Drawn);
+        let latency = WorkerPacing {
+            latency: Some(Arc::new(|_| {})),
+            ..live()
+        };
+        assert_eq!(rounding_for(&latency, true), Rounding::Drawn);
+
+        let effect = crate::commands::lighting_mode::effects::EffectDraw {
+            live: Arc::new(std::sync::Mutex::new(
+                crate::commands::lighting_mode::config::DEFAULT_EFFECT,
+            )),
+            clock: Default::default(),
+        };
+        let effect = WorkerPacing::drawn(Duration::from_millis(16), effect);
+        assert_eq!(rounding_for(&effect, true), Rounding::Shared);
+    }
 }

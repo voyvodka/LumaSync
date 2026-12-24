@@ -1,9 +1,9 @@
 //! `SerialSink`: the `LedSink` the ambilight worker drives for a serial strip.
 
-#[cfg(test)]
-use super::correction::GammaLuts;
+use super::correction::oklab::Oklab;
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
-use super::encode::encode_packet_for_output;
+use super::encode::PacketEncoder;
+use super::output_stage::Rounding;
 use super::serial::LedOutputBridge;
 use super::strip_wire::StripWire;
 use super::wire::LedColorOrder;
@@ -27,10 +27,10 @@ pub struct SerialSink {
     bridge: LedOutputBridge,
     port_name: Option<String>,
     brightness: f32,
-    wire: StripWire,
-    // Never built per frame. A running sink is handed a new correction as a plan
+    baud: u32,
+    // Its plan is never built per frame. A running sink is handed a new correction as a plan
     // already built, and its colour order is patched in place.
-    plan: EncoderPlan,
+    encoder: PacketEncoder,
 }
 
 impl SerialSink {
@@ -41,13 +41,13 @@ impl SerialSink {
     /// Production code uses `on_wire` to pass explicit settings.
     #[cfg(test)]
     pub fn new(bridge: LedOutputBridge, port_name: Option<String>, brightness: f32) -> Self {
-        Self {
+        Self::on_wire(
             bridge,
             port_name,
             brightness,
-            wire: StripWire::default(),
-            plan: EncoderPlan::default(),
-        }
+            StripWire::default(),
+            &ColorCorrectionConfig::default(),
+        )
     }
 
     pub fn on_wire(
@@ -61,9 +61,26 @@ impl SerialSink {
             bridge,
             port_name,
             brightness,
-            wire,
-            plan: EncoderPlan::new(corrections),
+            baud: wire.baud,
+            encoder: PacketEncoder::new(
+                wire.profile,
+                wire.chip,
+                EncoderPlan::new(corrections).with_white_tone(wire.white_tone),
+            ),
         }
+    }
+
+    /// How `send_light` settles what a byte cannot say. `Shared` unless told otherwise.
+    pub(crate) fn rounding(mut self, rounding: Rounding) -> Self {
+        self.encoder.stage.set_rounding(rounding);
+        self
+    }
+
+    /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
+    pub(crate) fn drawn(mut self, drawn: bool) -> Self {
+        let plan = self.encoder.stage.plan_mut();
+        *plan = plan.clone().for_drawn(drawn);
+        self
     }
 
     /// Update brightness without stopping the sink.
@@ -81,44 +98,46 @@ impl SerialSink {
 
     /// Retune the colour order in place, next to `set_brightness`.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
-        self.plan.set_color_order(order);
+        self.encoder.stage.plan_mut().set_color_order(order);
     }
 
     /// Corrects as `corrected` does from the next frame on.
     pub fn follow(&mut self, corrected: &EncoderPlan) {
-        self.plan.follow(corrected);
+        self.encoder.stage.plan_mut().follow(corrected);
+    }
+
+    /// One frame of a picture in strip order; `saturation` is the mode's.
+    pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
+        let packet = self.encoder.light(colours, saturation, self.brightness);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet)
+    }
+
+    fn write(bridge: &LedOutputBridge, port: Option<&str>, packet: &[u8]) -> Result<(), String> {
+        let Some(port) = port else {
+            return Ok(());
+        };
+        bridge
+            .send_packet_to_port(port, packet)
+            .map_err(|e| e.as_reason())
     }
 
     #[cfg(test)]
-    pub(super) fn plan_luts_ptr(&self) -> *const GammaLuts {
-        self.plan.luts_ptr()
+    pub(super) fn plan(&self) -> &EncoderPlan {
+        self.encoder.stage.plan()
     }
 }
 
 impl crate::commands::led_sink::LedSink for SerialSink {
     fn start(&mut self) -> Result<(), String> {
         if let Some(port) = self.port_name.as_deref() {
-            self.bridge.set_speed(port, self.wire.baud);
+            self.bridge.set_speed(port, self.baud);
         }
         Ok(())
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        let Some(port) = self.port_name.as_deref() else {
-            return Ok(());
-        };
-
-        let packet = encode_packet_for_output(
-            self.wire.profile,
-            self.wire.chip,
-            self.brightness,
-            colors,
-            &self.plan,
-        );
-
-        self.bridge
-            .send_packet_to_port(port, &packet)
-            .map_err(|e| e.as_reason())
+        let packet = self.encoder.drawn(colors, self.brightness);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet)
     }
 
     fn stop(&mut self) -> Result<(), String> {

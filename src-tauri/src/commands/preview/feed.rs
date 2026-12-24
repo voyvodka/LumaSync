@@ -18,7 +18,7 @@
 //! worker (Solid, Off) get their one frame here, from the mode itself.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -101,23 +101,18 @@ pub struct TwinSubscribeResult {
     pub status: CommandStatus,
 }
 
-/// The LED's light as an sRGB screen would need to show it. The wire value is
-/// what the PWM gets, so the light it makes is linear in it, while a screen's
-/// light is its value to the 2.2: drawing the wire value would show every
-/// colour darker and more saturated than the strip. The 2.2 is the screen's,
-/// not the strip's — the user's LED gamma is already in the wire value.
-static SCREEN_ENCODE: LazyLock<[u8; 256]> = LazyLock::new(|| {
-    std::array::from_fn(|i| ((i as f32 / 255.0).powf(1.0 / 2.2) * 255.0).round() as u8)
-});
-
-/// A wire value (corrected, brightness applied) as the twin draws it.
+/// `twin_colour_linear` for a light given in the bytes of a wire.
+#[cfg(test)]
 pub fn twin_colour(wire: [u8; 3]) -> [u8; 3] {
-    wire.map(|v| SCREEN_ENCODE[v as usize])
+    twin_colour_linear(wire.map(|v| f32::from(v) / 255.0))
 }
 
-/// A linear 0–1 light level (Hue's wire values) as the twin draws it, encoded
-/// from the float: rounding to a byte first leaves the dark end a handful of
-/// steps, which the encode stretches into visible bands.
+/// A light an output makes, 0 to 1, as the twin draws it. What a strip or a lamp
+/// is given is linear in the light it makes, while a screen's light is its value
+/// to the 2.2: drawing the wire value would show every colour darker and more
+/// saturated than the wall. The 2.2 is the screen's, not the strip's — the
+/// user's LED gamma is in the light already. Encoded from the float: rounding to
+/// a byte first leaves the dark end a handful of steps, stretched into bands.
 pub fn twin_colour_linear(linear: [f32; 3]) -> [u8; 3] {
     linear.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8)
 }
@@ -303,10 +298,8 @@ fn static_frame(mode: &crate::commands::lighting_mode::LightingModeConfig) -> [u
     match (&mode.kind, &mode.solid) {
         (LightingModeKind::Solid, Some(solid)) => {
             let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
-            twin_colour(scale_brightness(
-                plan.correct([solid.r, solid.g, solid.b]),
-                solid.brightness,
-            ))
+            let light = plan.correct_precise([solid.r, solid.g, solid.b].map(f32::from));
+            twin_colour_linear(scale_brightness(light, solid.brightness))
         }
         _ => [0, 0, 0],
     }
@@ -516,11 +509,12 @@ mod tests {
     fn the_twin_shows_the_light_not_the_pwm_byte() {
         // Gamma 2.2 sends mid grey as 56; the strip makes about a fifth of full
         // light, which a screen shows at 128 again.
-        let wire = EncoderPlan::default().correct([128, 128, 128]);
-        assert_eq!(wire, [56, 56, 56]);
-        assert_eq!(twin_colour(wire), [128, 128, 128]);
-        assert_eq!(twin_colour([0, 0, 0]), [0, 0, 0]);
-        assert_eq!(twin_colour([255, 255, 255]), [255, 255, 255]);
+        let plan = EncoderPlan::default();
+        assert_eq!(plan.correct([128; 3]), [56; 3]);
+        for code in [0u8, 128, 255] {
+            let light = plan.correct_precise([f32::from(code); 3]);
+            assert_eq!(twin_colour_linear(light), [code; 3]);
+        }
     }
 
     /// Solid has no worker, so its frame comes from the mode: the colour as the

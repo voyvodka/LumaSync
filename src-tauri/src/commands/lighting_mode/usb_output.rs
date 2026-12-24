@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::config::{LightingModeConfig, SolidColorPayload};
 use super::strip_set::StripSpec;
 use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, LedColorOrder, LedOutputBridge,
     SerialSink, StripWire,
@@ -57,6 +58,15 @@ impl ActiveUsbSink {
         }
     }
 
+    pub(super) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
+        match self {
+            Self::Serial(s) => s.send_light(colours, saturation),
+            Self::Wled(s) => s.send_light(colours, saturation),
+        }
+    }
+
+    /// A picture as drawn, for tests that read exact bytes.
+    #[cfg(test)]
     pub(super) fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
         match self {
             Self::Serial(s) => s.send_frame(colors),
@@ -201,7 +211,9 @@ impl SolidUsbOutput {
                     self.wire.chip,
                     payload.brightness,
                     &triplets,
-                    &EncoderPlan::new(correction).with_color_order(self.color_order),
+                    &EncoderPlan::new(correction)
+                        .with_color_order(self.color_order)
+                        .with_white_tone(self.wire.white_tone),
                 );
                 // A cached session can be dead after an unplug and replug: its write fails and the
                 // sender drops it, so one more try opens the port afresh. Once, and only for this

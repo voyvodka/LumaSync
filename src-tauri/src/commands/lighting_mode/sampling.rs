@@ -6,15 +6,23 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
+use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead};
 use crate::commands::ambilight_capture::{
-    detect_black_borders, BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
+    BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
 };
-use crate::commands::ambilight_scene::{hue_default_screen_affinity, LightTopology};
+use crate::commands::ambilight_scene::{hue_default_screen_affinity, luminance, LightTopology};
 use crate::commands::led_calibration::{
-    build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
+    build_led_sequence, LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem,
+    StripShape,
 };
+use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
+use edges::Edges;
+use text::{one_in, Region, TextGuard, Under, BEHIND};
+
+mod edges;
+mod text;
 
 #[cfg(test)]
 thread_local! {
@@ -33,16 +41,20 @@ pub(super) fn border_detections_on_this_thread() -> usize {
 /// measure (black, a fade) changes nothing, and a new answer moves an axis —
 /// the letterbox rows or the pillarbox columns, each on its own — only once
 /// `STABLE_READS` reads in a row agree on it to within a scan step, so a
-/// subtitle, a logo or one dark shot does not move the crop. The first answer
-/// after detection is switched on is taken at once. When disabled all insets
-/// stay zero (full-frame sampling).
+/// logo or one dark shot does not move the crop. The first answer after
+/// detection is switched on is taken at once. When disabled all insets stay
+/// zero (full-frame sampling).
+///
+/// A settled letterbox outlasts whatever is written over its bottom bar, however
+/// long it stays (see `absorb`): bars come in pairs, and the top one still stands.
 pub(super) struct BlackBorderCache {
     insets: BlackBorderInsets,
     rows: AxisCandidate,
     cols: AxisCandidate,
     settled: bool,
     changed: bool,
-    last_updated: Instant,
+    /// The capture time of the last frame read; `None` reads the next one.
+    last_read: Option<Instant>,
     enabled: bool,
 }
 
@@ -82,16 +94,9 @@ impl BlackBorderCache {
             cols: AxisCandidate::default(),
             settled: false,
             changed: false,
-            last_updated: Self::due_now(),
+            last_read: None,
             enabled,
         }
-    }
-
-    /// An `Instant` one interval ago, so the next frame triggers a detection pass.
-    fn due_now() -> Instant {
-        Instant::now()
-            .checked_sub(Self::UPDATE_INTERVAL)
-            .unwrap_or_else(Instant::now)
     }
 
     pub(super) fn set_enabled(&mut self, enabled: bool) {
@@ -103,7 +108,7 @@ impl BlackBorderCache {
         self.cols = AxisCandidate::default();
         self.settled = false;
         if enabled {
-            self.last_updated = Self::due_now();
+            self.last_read = None;
         } else if self.insets != BlackBorderInsets::default() {
             self.insets = BlackBorderInsets::default();
             self.changed = true;
@@ -111,22 +116,31 @@ impl BlackBorderCache {
     }
 
     pub(super) fn update_if_due(&mut self, frame: &CapturedFrame) {
-        if !self.enabled || self.last_updated.elapsed() < Self::UPDATE_INTERVAL {
+        let too_soon = |at| frame.captured_at.saturating_duration_since(at) < Self::UPDATE_INTERVAL;
+        if !self.enabled || self.last_read.is_some_and(too_soon) {
             return;
         }
-        self.last_updated = Instant::now();
+        self.last_read = Some(frame.captured_at);
         #[cfg(test)]
         BORDER_DETECTIONS.with(|n| n.set(n.get() + 1));
         // One scan step of the detector, as a fraction of each axis.
-        let step = |len: u32| 8.0 / len.max(1) as f32;
+        let step = |len: u32| scan_step(len as usize) as f32 / len.max(1) as f32;
         self.absorb(
-            detect_black_borders(frame, BLACK_BORDER_THRESHOLD),
+            read_bars(frame, BLACK_BORDER_THRESHOLD),
             (step(frame.height), step(frame.width)),
         );
     }
 
-    fn absorb(&mut self, read: Option<BlackBorderInsets>, (row_step, col_step): (f32, f32)) {
-        let Some(read) = read else {
+    /// The shallower crop a frame asks for is not taken while the top bar still stands and nothing
+    /// over the bottom one reaches the sides: that is writing on the bar, one line, two, or one
+    /// across its edge. Content at the sides, or a top bar that is gone, ends it.
+    fn absorb(&mut self, read: Option<BarRead>, (row_step, col_step): (f32, f32)) {
+        let Some(BarRead {
+            insets: read,
+            top,
+            bottom_free,
+        }) = read
+        else {
             return;
         };
         let mut next = self.insets.clone();
@@ -134,7 +148,15 @@ impl BlackBorderCache {
             self.settled = true;
             next = read;
         } else {
-            if self.rows.holds(self.insets.top, read.top, row_step) {
+            let bars_stand = self.insets.top > 0.0
+                && top + row_step >= self.insets.top
+                && bottom_free + row_step >= self.insets.bottom;
+            let asked = if bars_stand {
+                read.top.max(self.insets.top)
+            } else {
+                read.top
+            };
+            if self.rows.holds(self.insets.top, asked, row_step) {
                 (next.top, next.bottom) = (read.top, read.bottom);
             }
             if self.cols.holds(self.insets.left, read.left, col_step) {
@@ -161,94 +183,134 @@ impl BlackBorderCache {
 
 /// The picture inside the black-border bars as half-open `(rows, cols)` pixel
 /// ranges — what [`BlackBorderInsets::content_bounds`] returns.
-pub(super) type ContentBounds = (Range<usize>, Range<usize>);
+pub(crate) type ContentBounds = (Range<usize>, Range<usize>);
 
-/// Continuous position-based colour sampling for Hue entertainment channels.
-///
-/// Instead of mapping to 5 discrete regions (Top/Bottom/Left/Right/Center),
-/// this uses the channel's exact (x, y) position to define a sampling window
-/// on the screen. Channels at different positions always sample different areas,
-/// even when positions are close together.
-///
-/// Coordinate system:
-///   x: -1.0 (left edge) ... +1.0 (right edge)
-///   y: -1.0 (bottom edge) ... +1.0 (top edge)
-///
-/// The sampling window is 30% of content area dimensions, centered on the
-/// position. Sub-sampled every 8 pixels for speed.
-///
-/// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
-/// caller computes it once per frame and hands it to every channel, rather
-/// than each channel re-deriving the same rectangle from the insets.
-pub(super) fn sample_screen_position_avg(
-    frame: &CapturedFrame,
-    pos_x: f32,
-    pos_y: f32,
-    content: &ContentBounds,
-) -> (u8, u8, u8) {
-    let w = frame.width as usize;
-    let h = frame.height as usize;
-    if w == 0 || h == 0 || frame.pixels_rgb.is_empty() {
-        return (0, 0, 0);
-    }
+/// Reads along the longer edge of a frame for a lamp's window: every fourth pixel of 640.
+const LAMP_READS: usize = 160;
 
-    const WINDOW_FRAC: f32 = 0.30; // 30% of content dimension
-    const STEP: usize = 8;
-
-    let (rows, cols) = content;
-    let (ct, cb, cl, cr) = (rows.start, rows.end, cols.start, cols.end);
-    let cw = (cr - cl) as f32;
-    let ch = (cb - ct) as f32;
-
-    // Map Hue position [-1, +1] to content area.
-    // x: -1 → left edge, +1 → right edge
-    // y: +1 → top edge (screen row 0), -1 → bottom edge
-    let norm_x = (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0; // [0, 1]
-    let norm_y = (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0; // [0, 1], flipped for screen coords
-
-    let center_col = cl as f32 + norm_x * cw;
-    let center_row = ct as f32 + norm_y * ch;
-
-    let half_w = (cw * WINDOW_FRAC / 2.0).max(1.0);
-    let half_h = (ch * WINDOW_FRAC / 2.0).max(1.0);
-
-    let row_start = (center_row - half_h).max(ct as f32) as usize;
-    let row_end = (center_row + half_h).min(cb as f32) as usize;
-    let col_start = (center_col - half_w).max(cl as f32) as usize;
-    let col_end = (center_col + half_w).min(cr as f32) as usize;
-
-    let mut sum_r = 0u32;
-    let mut sum_g = 0u32;
-    let mut sum_b = 0u32;
-    let mut count = 0u32;
-
-    let mut row = row_start;
-    while row < row_end {
-        let mut col = col_start;
-        while col < col_end {
-            if let Some(pixel) = frame.pixels_rgb.get(row * w + col) {
-                sum_r += u32::from(pixel[0]);
-                sum_g += u32::from(pixel[1]);
-                sum_b += u32::from(pixel[2]);
-                count += 1;
-            }
-            col += STEP;
-        }
-        row += STEP;
-    }
-
-    if count == 0 {
-        return (0, 0, 0);
-    }
-    (
-        (sum_r / count) as u8,
-        (sum_g / count) as u8,
-        (sum_b / count) as u8,
-    )
+/// What a frame shows at each light: the light of a part of the picture, meant as light and not as
+/// codes, unrounded. A tenth of white in black is a tenth of the light, and its mean code says a
+/// two-hundredth.
+#[derive(Default)]
+pub(super) struct FrameSampler {
+    text: TextGuard,
+    edges: Edges,
+    scratch: Vec<f32>,
 }
 
-/// Sampling box for live capture — deliberately wide so screen noise averages out.
-pub const LIVE_SAMPLE_WINDOW: f32 = 0.05;
+impl FrameSampler {
+    /// Reads what the lights below ask for of the picture inside `content`: the edges `used` by strips,
+    /// and where letters stand under the lamps. `painted` for the lights, there are no letters in it.
+    pub(super) fn read(
+        &mut self,
+        frame: &CapturedFrame,
+        content: &ContentBounds,
+        painted: bool,
+        lamps: bool,
+        used: impl Fn(LedSegment) -> bool,
+    ) {
+        let strips = LedSegment::ORDER.into_iter().any(&used);
+        let under_lamps = frame.height as usize * 3 / 4;
+        let from_row = if lamps {
+            under_lamps
+        } else {
+            edges::bottom_rows(&content.0).start.max(under_lamps)
+        };
+        if painted || !(lamps || used(LedSegment::Bottom)) {
+            self.text.clear();
+        } else {
+            self.text.read(frame, content, from_row);
+        }
+        if strips {
+            self.edges.read(frame, content, &self.text, used);
+        }
+    }
+
+    /// The light of every LED of a strip, `read` before, into `out`.
+    pub(super) fn strip(
+        &mut self,
+        sequence: &[LedSequenceItem],
+        shape: &StripShape,
+        out: &mut Vec<[f32; 3]>,
+    ) {
+        self.edges.strip(sequence, shape, out);
+    }
+
+    /// The light of the picture where a Hue channel sits, `read` before. Channels at different
+    /// positions always sample different areas, even when they are close together.
+    ///
+    /// Coordinate system:
+    ///   x: -1.0 (left edge) ... +1.0 (right edge)
+    ///   y: -1.0 (bottom edge) ... +1.0 (top edge)
+    ///
+    /// The window is 30 % of the content's size, centred on the position.
+    ///
+    /// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
+    /// caller computes it once per frame and hands it to every channel, rather
+    /// than each channel re-deriving the same rectangle from the insets.
+    pub(super) fn lamp(
+        &mut self,
+        frame: &CapturedFrame,
+        pos_x: f32,
+        pos_y: f32,
+        content: &ContentBounds,
+    ) -> [f32; 3] {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        if w == 0 || h == 0 || frame.pixels_rgb.len() < w * h {
+            return [0.0; 3];
+        }
+
+        const WINDOW_FRAC: f32 = 0.30;
+        let step = ((w.max(h) + LAMP_READS / 2) / LAMP_READS).max(1);
+
+        // Map Hue position [-1, +1] to content area.
+        // x: -1 → left edge, +1 → right edge
+        // y: +1 → top edge (screen row 0), -1 → bottom edge
+        let window = |range: &Range<usize>, at: f32| {
+            let (start, end) = (range.start as f32, range.end as f32);
+            let middle = start + at * range.len() as f32;
+            let half = (range.len() as f32 * WINDOW_FRAC / 2.0).max(1.0);
+            (middle - half).max(start) as usize..(middle + half).min(end) as usize
+        };
+        let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
+        let cols = window(&content.1, (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0);
+
+        let light_of = light_of_bytes();
+        let letters = self.text.found();
+        let mut region = Region::default();
+        for row in rows.clone().step_by(step) {
+            for col in cols.clone().step_by(step) {
+                let light = frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]);
+                let under = if letters {
+                    self.text.at(row, col)
+                } else {
+                    Under::Picture
+                };
+                region.add(light, 1.0, under);
+            }
+        }
+        region.light(|| {
+            self.scratch.clear();
+            for row in rows.step_by(step) {
+                let pixels = cols.clone().step_by(step).map(|col| {
+                    luminance(frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]))
+                });
+                self.scratch.extend(pixels);
+            }
+            one_in(BEHIND, &mut self.scratch)
+        })
+    }
+}
+
+/// What part of a frame one LED of a strip takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SampleWindow {
+    /// The edge of the picture beside it (`edges.rs`): anything captured.
+    Edge,
+    /// A box round its place, this share of the picture each way, every pixel of it counting alike.
+    Box(f32),
+}
+
 /// Sampling box for synthetic test frames. Must stay NARROWER than one LED's
 /// pitch or neighbouring LEDs blend into each other and no LED can reach the
 /// intensity the pattern asked for.
@@ -294,17 +356,21 @@ pub(super) fn strip_for_worker(
     )
 }
 
-/// Which box the strip samples with. A synthetic test paints exact per-LED blocks; a strip with no
-/// layout takes the whole picture; anything else the live box. Without a strip output (Hue only)
-/// the strip sample is thrown away, so it keeps the cheap live box rather than averaging the frame
-/// for nothing.
-pub(super) fn sample_window_for(synthetic: bool, has_layout: bool, has_strip: bool) -> f32 {
+/// What each LED of the strip samples. A synthetic test paints exact per-LED blocks; a strip with no
+/// layout takes the whole picture; anything else the picture's edge. Without a strip output (Hue
+/// only) the strip sample is thrown away, so it keeps to the edge rather than averaging the frame for
+/// nothing.
+pub(super) fn sample_window_for(
+    synthetic: bool,
+    has_layout: bool,
+    has_strip: bool,
+) -> SampleWindow {
     if synthetic {
-        SYNTHETIC_SAMPLE_WINDOW
+        SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)
     } else if !has_layout && has_strip {
-        WHOLE_FRAME_SAMPLE_WINDOW
+        SampleWindow::Box(WHOLE_FRAME_SAMPLE_WINDOW)
     } else {
-        LIVE_SAMPLE_WINDOW
+        SampleWindow::Edge
     }
 }
 
@@ -406,10 +472,15 @@ mod tests {
     use super::*;
 
     /// One scan step of a 640x360 frame.
-    const STEP: (f32, f32) = (8.0 / 360.0, 8.0 / 640.0);
+    const STEP: (f32, f32) = (5.0 / 360.0, 8.0 / 640.0);
 
     impl BlackBorderCache {
         fn absorb_read(&mut self, read: Option<BlackBorderInsets>) {
+            let read = read.map(|insets| BarRead {
+                top: insets.top,
+                bottom_free: insets.bottom,
+                insets,
+            });
             self.absorb(read, STEP);
         }
     }
@@ -471,7 +542,10 @@ mod tests {
         assert_eq!(cache.insets(), &BlackBorderInsets::default());
         assert!(cache.take_changed());
         cache.set_enabled(true);
-        assert!(cache.last_updated.elapsed() >= BlackBorderCache::UPDATE_INTERVAL);
+        assert_eq!(
+            cache.last_read, None,
+            "the next frame is read, however soon"
+        );
         cache.absorb_read(Some(bars(0.13)));
         assert_eq!(cache.insets(), &bars(0.13));
     }
@@ -493,6 +567,48 @@ mod tests {
             "a step's wobble does not move the crop"
         );
         assert!(!cache.take_changed());
+    }
+
+    /// What a frame says when something is written over the bottom bar down to `text`.
+    fn written_over(text: f32, bottom_free: f32) -> Option<BarRead> {
+        Some(BarRead {
+            insets: bars(text),
+            top: 0.13,
+            bottom_free,
+        })
+    }
+
+    #[test]
+    fn a_settled_crop_outlasts_what_is_written_over_its_bottom_bar() {
+        let mut cache = BlackBorderCache::new(true);
+        cache.absorb_read(Some(bars(0.13)));
+        for _ in 0..100 {
+            cache.absorb(written_over(0.04, 0.13), STEP);
+        }
+        assert_eq!(cache.insets(), &bars(0.13));
+        // Content out to the sides is picture, and is believed after the usual three reads.
+        for _ in 0..3 {
+            assert_eq!(cache.insets(), &bars(0.13));
+            cache.absorb(written_over(0.04, 0.04), STEP);
+        }
+        assert_eq!(cache.insets(), &bars(0.04));
+    }
+
+    #[test]
+    fn a_top_bar_that_is_gone_ends_the_crop() {
+        let mut cache = BlackBorderCache::new(true);
+        cache.absorb_read(Some(bars(0.13)));
+        for _ in 0..3 {
+            cache.absorb(
+                Some(BarRead {
+                    insets: bars(0.0),
+                    top: 0.0,
+                    bottom_free: 0.13,
+                }),
+                STEP,
+            );
+        }
+        assert_eq!(cache.insets(), &bars(0.0));
     }
 
     // A letterbox settling must not wait on, or be reset by, the pillarbox columns.

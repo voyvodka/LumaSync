@@ -1,13 +1,16 @@
 //! The colour pipeline every output shares: the correction settings, the
-//! per-channel gamma, Kelvin and saturation stages, and `EncoderPlan`, which
-//! derives them once and applies them per pixel.
+//! saturation, per-channel gamma and Kelvin stages, and `EncoderPlan`, which
+//! derives them once and applies them to light in floating point.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::wire::LedColorOrder;
+use super::wire::{LedColorOrder, LedWhiteTone};
+use oklab::{light_of_oklab, Lanes, Oklab};
+
+pub(crate) mod oklab;
 
 // ---------------------------------------------------------------------------
 // ColorCorrectionConfig — per-channel colour correction parameters
@@ -31,10 +34,10 @@ pub struct ColorCorrectionConfig {
     pub kelvin: u16,
     /// Saturation multiplier (0.0 = greyscale, 1.0 = original, >1.0 = boost).
     pub saturation: f32,
-    /// White point across the Kelvin line: −1 green, 1 magenta. No output applies it yet.
+    /// White point across the Kelvin line: −1 green, 1 magenta.
     #[serde(default, deserialize_with = "lenient_tint")]
     pub tint: f32,
-    /// Light fades to off below this share of the signal, in percent. No output applies it yet.
+    /// Light fades to off below this share of the signal, in percent. 0 turns nothing off.
     #[serde(default = "default_dark", deserialize_with = "lenient_dark")]
     pub dark_threshold: f32,
 }
@@ -80,63 +83,83 @@ fn lenient_dark<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Er
 }
 
 // ---------------------------------------------------------------------------
-// Per-channel gamma lookup tables
+// Codes and light
 // ---------------------------------------------------------------------------
 
-/// Per-channel gamma lookup tables for WS2812B LEDs.
-///
-/// Splits the previously unified `GAMMA_LUT` into three independent tables so
-/// that each channel can be corrected with a different exponent. The default
-/// tables use gamma 2.2 for all three channels, preserving the existing wire
-/// behaviour until the user selects different values.
-#[derive(Clone)]
-pub struct GammaLuts {
-    pub r: [u8; 256],
-    pub g: [u8; 256],
-    pub b: [u8; 256],
+/// Steps the table takes between two whole codes; a whole code is read, never estimated.
+const STEPS_PER_CODE: usize = 4;
+
+/// What light a code makes on a 2.2 screen, 0 to 1. One entry past the last code, for the estimate
+/// that starts there.
+static CODE_LIGHT: LazyLock<[f32; 255 * STEPS_PER_CODE + 2]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        (i as f32 / (255 * STEPS_PER_CODE) as f32)
+            .min(1.0)
+            .powf(2.2)
+    })
+});
+
+static BYTE_LIGHT: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|code| (code as f32 / 255.0).powf(2.2)));
+
+/// `light_of_code` for the bytes of a picture, as the table itself: a loop over pixels takes it once.
+pub(crate) fn light_of_bytes() -> &'static [f32; 256] {
+    &BYTE_LIGHT
 }
 
-/// Build three independent gamma LUTs from the supplied per-channel exponents.
-/// Each entry: `round((i / 255)^gamma * 255)`.
-pub fn build_gamma_luts(gamma_r: f32, gamma_g: f32, gamma_b: f32) -> GammaLuts {
+/// The light of a code between 0 and 255, whole or not, as the picture means it.
+#[inline]
+pub(crate) fn light_of_code(code: f32) -> f32 {
+    read_between(&CODE_LIGHT, code.clamp(0.0, 255.0) * STEPS_PER_CODE as f32)
+}
+
+pub(crate) fn light_of_codes(codes: [f32; 3]) -> [f32; 3] {
+    codes.map(light_of_code)
+}
+
+/// `at` between two entries of `table`, which has one past the last it is asked for.
+#[inline(always)]
+fn read_between<const N: usize>(table: &[f32; N], at: f32) -> f32 {
+    let below = at as i32;
+    let i = (below as usize).min(N - 2);
+    table[i] + (at - below as f32) * (table[i + 1] - table[i])
+}
+
+// ---------------------------------------------------------------------------
+// Per-channel gamma
+// ---------------------------------------------------------------------------
+
+const CURVE_STEPS: usize = 1024;
+
+/// What a strip with another gamma than the picture's 2.2 has to be given for a light, `v^(g/2.2)`.
+/// Read by the root of the light: by the light itself an exponent under one leaves the dark end too
+/// steep for any table.
+type GammaCurve = [f32; CURVE_STEPS + 2];
+
+fn gamma_curve(gamma: f32) -> GammaCurve {
+    std::array::from_fn(|i| (i as f32 / CURVE_STEPS as f32).min(1.0).powf(gamma / 1.1))
+}
+
+fn gamma_curves(corrections: &ColorCorrectionConfig) -> [GammaCurve; 3] {
     #[cfg(test)]
     GAMMA_LUT_BUILDS.with(|n| n.set(n.get() + 1));
-    let mut r = [0u8; 256];
-    let mut g = [0u8; 256];
-    let mut b = [0u8; 256];
-    for i in 0..=255usize {
-        let v = i as f32 / 255.0_f32;
-        r[i] = (v.powf(gamma_r) * 255.0_f32).round() as u8;
-        g[i] = (v.powf(gamma_g) * 255.0_f32).round() as u8;
-        b[i] = (v.powf(gamma_b) * 255.0_f32).round() as u8;
-    }
-    GammaLuts { r, g, b }
+    [
+        gamma_curve(corrections.gamma_r),
+        gamma_curve(corrections.gamma_g),
+        gamma_curve(corrections.gamma_b),
+    ]
 }
 
 // Per-thread so the plan-is-built-once tests are not disturbed by other tests
-// building LUTs concurrently.
+// building curves concurrently.
 #[cfg(test)]
 thread_local! {
-    pub(super) static GAMMA_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static GAMMA_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
 pub(crate) fn gamma_lut_builds_on_this_thread() -> usize {
     GAMMA_LUT_BUILDS.with(|n| n.get())
-}
-
-/// Default gamma 2.2 / 2.2 / 2.2 tables — identical to the old unified
-/// `GAMMA_LUT`, kept as a static to avoid re-computing on every frame.
-static DEFAULT_GAMMA_LUTS: std::sync::LazyLock<Arc<GammaLuts>> =
-    std::sync::LazyLock::new(|| Arc::new(build_gamma_luts(2.2, 2.2, 2.2)));
-
-// EXACT comparison (`== 2.2_f32`): a near-2.2 user gamma must still go through
-// `build_gamma_luts` to stay byte-identical with what a full build would have
-// produced. Do NOT use a tolerance here.
-fn uses_default_gamma(corrections: &ColorCorrectionConfig) -> bool {
-    corrections.gamma_r == 2.2_f32
-        && corrections.gamma_g == 2.2_f32
-        && corrections.gamma_b == 2.2_f32
 }
 
 // ---------------------------------------------------------------------------
@@ -190,91 +213,90 @@ pub fn kelvin_to_rgb_multipliers(kelvin: u16) -> [f32; 3] {
     [r, g, b]
 }
 
-/// Apply Kelvin white-balance multipliers to a single pixel.
-#[inline(always)]
-pub fn apply_kelvin_to_pixel(rgb: [u8; 3], multipliers: &[f32; 3]) -> [u8; 3] {
-    [
-        (rgb[0] as f32 * multipliers[0]).round().clamp(0.0, 255.0) as u8,
-        (rgb[1] as f32 * multipliers[1]).round().clamp(0.0, 255.0) as u8,
-        (rgb[2] as f32 * multipliers[2]).round().clamp(0.0, 255.0) as u8,
-    ]
+// ---------------------------------------------------------------------------
+// Saturation
+// ---------------------------------------------------------------------------
+
+/// `light` with its Oklab chroma times `factor`.
+pub(crate) fn saturate_light(light: [f32; 3], factor: f32) -> [f32; 3] {
+    light_of_oklab(&Oklab::of_light(light).0.map(|v| [v]), factor).map(|[v]| v)
 }
 
-// ---------------------------------------------------------------------------
-// Saturation correction
-// ---------------------------------------------------------------------------
-
-/// Apply saturation correction to a single pixel using BT.601 luminance blend.
-///
-/// `saturation = 1.0` is the identity (epsilon fast-path, no arithmetic).
-/// `saturation = 0.0` produces a pure greyscale output.
-/// Values above 1.0 boost saturation beyond the original.
-#[inline(always)]
+/// `saturate_light` for a colour in codes, rounded. No output rounds this early any more.
+#[allow(dead_code)]
 pub fn apply_saturation_to_pixel(rgb: [u8; 3], saturation: f32) -> [u8; 3] {
-    if (saturation - 1.0_f32).abs() < f32::EPSILON {
-        return rgb;
-    }
-
-    let r = rgb[0] as f32;
-    let g = rgb[1] as f32;
-    let b = rgb[2] as f32;
-
-    let luma = 0.299_f32 * r + 0.587_f32 * g + 0.114_f32 * b;
-
-    let out_r = (luma + saturation * (r - luma)).round().clamp(0.0, 255.0) as u8;
-    let out_g = (luma + saturation * (g - luma)).round().clamp(0.0, 255.0) as u8;
-    let out_b = (luma + saturation * (b - luma)).round().clamp(0.0, 255.0) as u8;
-
-    [out_r, out_g, out_b]
+    saturate_light(light_of_codes(rgb.map(f32::from)), saturation)
+        .map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8)
 }
 
-// ---------------------------------------------------------------------------
-// Single-pixel colour correction
-// ---------------------------------------------------------------------------
-
-/// One pixel through a plan built for the call. For one-off colours (Solid,
-/// the Hue solid path); anything per frame keeps an `EncoderPlan` instead, or
-/// it pays for the plan (and, off 2.2, 768 `powf`s) on every call.
-pub fn apply_color_correction_rgb(
-    rgb: (u8, u8, u8),
-    corrections: &ColorCorrectionConfig,
-) -> (u8, u8, u8) {
-    let [r, g, b] = EncoderPlan::new(corrections).correct([rgb.0, rgb.1, rgb.2]);
-    (r, g, b)
-}
+// Keeps the façade's re-export of it from warning; both go with that line.
+#[allow(unused_imports)]
+use super::apply_saturation_to_pixel as _;
 
 /// Host-side brightness, for the outputs whose wire has no brightness field:
-/// Adalight, WLED, and the twin overlay's copy of the strip.
+/// Adalight, WLED, and the twin overlay's copy of the strip. On light, so
+/// nothing of a dark scene is rounded away before it is dimmed.
 #[inline(always)]
-pub fn scale_brightness(pixel: [u8; 3], brightness: f32) -> [u8; 3] {
-    pixel.map(|v| (v as f32 * brightness).round().clamp(0.0, 255.0) as u8)
+pub fn scale_brightness(light: [f32; 3], brightness: f32) -> [f32; 3] {
+    light.map(|v| v * brightness)
 }
 
 // ---------------------------------------------------------------------------
-// Encoder plan — colour corrections derived once, applied per pixel
+// Dark areas
 // ---------------------------------------------------------------------------
 
-/// Every colour correction an output applies per pixel, derived from a
-/// `ColorCorrectionConfig` once: the serial encoders, `CorrectedWledSink`, the
-/// Hue channels and the twin overlay all go through one. See
-/// docs/architecture/capture-and-pipeline.md, "One colour pipeline".
+/// Fades out what lies about `dark` and turns off what is under half of it, at the hue it has.
+/// Measured by the brightest channel: by its luminance a pure blue would go at three times the level.
+#[inline(always)]
+fn fade_dark<const N: usize>(light: Lanes<N>, dark: f32) -> Lanes<N> {
+    let kept: [f32; N] = std::array::from_fn(|i| {
+        let brightest = light[0][i].max(light[1][i]).max(light[2][i]);
+        let t = (brightest / dark - 0.5).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    });
+    light.map(|channel| std::array::from_fn(|i| channel[i] * kept[i]))
+}
+
+// ---------------------------------------------------------------------------
+// White LED
+// ---------------------------------------------------------------------------
+
+/// What a white LED makes at full, its brightest channel at 1: the light of the temperature strips of
+/// that name are sold at, 3000 K and 8000 K, as nobody has measured one yet. Neutral is what red, green
+/// and blue make together, which is what every white LED was taken for.
+fn white_led_light(tone: LedWhiteTone) -> Option<[f32; 3]> {
+    match tone {
+        LedWhiteTone::Neutral => None,
+        LedWhiteTone::Warm => Some([1.0, 0.477, 0.154]),
+        LedWhiteTone::Cool => Some([0.766, 0.802, 1.0]),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Encoder plan — colour corrections derived once, applied per light
+// ---------------------------------------------------------------------------
+
+/// Every colour correction an output applies, derived from a `ColorCorrectionConfig` once: the
+/// strips' output stages, the Hue channels and the twin overlay all go through one. See
+/// docs/architecture/picture-quality.md, "One colour pipeline".
 ///
-/// Build it when the corrections change — sink or worker construction, or once
-/// per Solid write — never per frame: a non-default gamma costs 768 `powf`s,
-/// and a non-6500 K white point a `powf` and a `ln`. A new per-pixel stage is
-/// one more field here plus one line in `correct` and `correct_precise`, and no
-/// output can skip it.
+/// Build it when the corrections change — sink or worker construction, or once per Solid write —
+/// never per frame: a gamma other than 2.2 costs three thousand `powf`s. A new stage is one more field
+/// here and one more line in `light`, and no output can skip it.
 #[derive(Clone)]
 pub struct EncoderPlan {
-    // Arc, not inline: 768 bytes inline would make `SerialSink` dwarf the
-    // boxed WLED variant of the worker's `ActiveUsbSink`.
-    luts: Arc<GammaLuts>,
-    /// `None` at 6500 K, the identity.
-    kelvin_muls: Option<[f32; 3]>,
-    /// `None` at 1.0, the identity.
-    saturation: Option<f32>,
-    /// The exponents behind `luts`, for `correct_precise`.
-    gamma: [f32; 3],
+    /// `None` at 2.2 on all three, where the light itself is what the strip has to be given.
+    curves: Option<Arc<[GammaCurve; 3]>>,
+    /// Per channel, white point and tint in one; `None` at 6500 K and no tint, the identity.
+    white: Option<[f32; 3]>,
+    saturation: f32,
+    /// The light of the dark threshold; `None` at 0.
+    dark: Option<f32>,
+    /// What it is given was drawn, not measured: a dark colour in it is meant.
+    drawn: bool,
+    /// The light of its white LED at full, for an output that has one; `None` where that is what red,
+    /// green and blue make together.
+    white_led: Option<[f32; 3]>,
     /// Unlike the fields above, retunable on a running sink: it costs nothing
     /// to change, so it is patched in place rather than rebuilding the plan.
     color_order: LedColorOrder,
@@ -282,28 +304,29 @@ pub struct EncoderPlan {
 
 impl EncoderPlan {
     pub fn new(corrections: &ColorCorrectionConfig) -> Self {
-        let luts = if uses_default_gamma(corrections) {
-            Arc::clone(&DEFAULT_GAMMA_LUTS)
-        } else {
-            Arc::new(build_gamma_luts(
-                corrections.gamma_r,
-                corrections.gamma_g,
-                corrections.gamma_b,
-            ))
-        };
-        let kelvin_muls =
-            (corrections.kelvin != 6500).then(|| kelvin_to_rgb_multipliers(corrections.kelvin));
-        let saturation = ((corrections.saturation - 1.0_f32).abs() >= f32::EPSILON)
-            .then_some(corrections.saturation);
+        let gamma = [
+            corrections.gamma_r,
+            corrections.gamma_g,
+            corrections.gamma_b,
+        ];
+        let neutral = corrections.kelvin == 6500 && corrections.tint == 0.0;
+        let white = (!neutral).then(|| {
+            // Multipliers on the signal, so its gamma applies to them as it does to the signal. The
+            // tint is on the light, and is the same at every gamma.
+            let [r, g, b] = kelvin_to_rgb_multipliers(corrections.kelvin);
+            let green = (-corrections.tint / 2.0).exp2();
+            let white = [r.powf(gamma[0]), g.powf(gamma[1]) * green, b.powf(gamma[2])];
+            let largest = white.into_iter().fold(0.0, f32::max);
+            white.map(|v| v / largest)
+        });
         Self {
-            luts,
-            kelvin_muls,
-            saturation,
-            gamma: [
-                corrections.gamma_r,
-                corrections.gamma_g,
-                corrections.gamma_b,
-            ],
+            curves: (gamma != [2.2; 3]).then(|| Arc::new(gamma_curves(corrections))),
+            white,
+            saturation: corrections.saturation,
+            dark: (corrections.dark_threshold > 0.0)
+                .then(|| (corrections.dark_threshold / 100.0).powf(2.2)),
+            drawn: false,
+            white_led: None,
             color_order: LedColorOrder::Rgb,
         }
     }
@@ -313,70 +336,95 @@ impl EncoderPlan {
         self
     }
 
-    /// Patches only the order; the LUTs and the other stages are untouched.
+    /// The plan of an output that shows what was drawn for it — an effect, a test: its dark areas stay.
+    pub(crate) fn for_drawn(mut self, drawn: bool) -> Self {
+        self.drawn = drawn;
+        self
+    }
+
+    /// The plan of an output whose white LED has this colour.
+    pub(crate) fn with_white_tone(mut self, tone: LedWhiteTone) -> Self {
+        self.white_led = white_led_light(tone);
+        self
+    }
+
+    pub(super) fn white_led(&self) -> Option<[f32; 3]> {
+        self.white_led
+    }
+
+    /// Patches only the order; the curves and the other stages are untouched.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
         self.color_order = order;
     }
 
-    /// The corrections of `corrected` from here on, in the wire order this one has.
+    pub(super) fn color_order(&self) -> LedColorOrder {
+        self.color_order
+    }
+
+    /// The corrections of `corrected` from here on, for the same output: its wire order, its white
+    /// LED, and what kind of picture it shows stay.
     pub fn follow(&mut self, corrected: &EncoderPlan) {
-        *self = corrected.clone().with_color_order(self.color_order);
+        *self = Self {
+            color_order: self.color_order,
+            white_led: self.white_led,
+            drawn: self.drawn,
+            ..corrected.clone()
+        };
     }
 
-    /// Corrected pixel in wire slot order. `Rgb` returns `correct` unchanged.
+    /// What the output has to be given to show `colour`, 0 to 1 in the steps of its wire: saturation,
+    /// the mode's and the output's as one factor, then the dark areas, gamma, and the white point.
+    pub(crate) fn light(&self, colour: Oklab, saturation: f32) -> [f32; 3] {
+        self.lanes(&colour.0.map(|v| [v]), saturation).map(|[v]| v)
+    }
+
+    /// `light` for several at once.
     #[inline(always)]
-    pub(super) fn wire_rgb(&self, pixel: [u8; 3]) -> [u8; 3] {
-        let corrected = self.correct(pixel);
-        match self.color_order {
-            LedColorOrder::Rgb => corrected,
-            order => order.permute(corrected),
+    pub(crate) fn lanes<const N: usize>(&self, colour: &Lanes<N>, saturation: f32) -> Lanes<N> {
+        let light = light_of_oklab(colour, self.saturation * saturation);
+        match self.dark {
+            Some(dark) if !self.drawn => self.after_saturation(fade_dark(light, dark)),
+            _ => self.after_saturation(light),
         }
     }
 
-    /// Pipeline order: saturation → Kelvin → gamma LUT.
     #[inline(always)]
+    fn after_saturation<const N: usize>(&self, mut light: Lanes<N>) -> Lanes<N> {
+        if let Some(curves) = &self.curves {
+            for (channel, curve) in light.iter_mut().zip(curves.iter()) {
+                let at = channel.map(|v| v.clamp(0.0, 1.0).sqrt() * CURVE_STEPS as f32);
+                *channel = at.map(|at| read_between(curve, at));
+            }
+        }
+        if let Some(white) = &self.white {
+            for (channel, white) in light.iter_mut().zip(white) {
+                *channel = channel.map(|v| v * white);
+            }
+        }
+        light
+    }
+
+    /// `light` for a colour given in codes, 0 to 255, and meant as it is: a Solid colour, a drawn
+    /// frame. No dark area of it is turned off.
+    pub fn correct_precise(&self, codes: [f32; 3]) -> [f32; 3] {
+        let light = light_of_codes(codes);
+        let light = if self.saturation == 1.0 {
+            light
+        } else {
+            saturate_light(light, self.saturation)
+        };
+        self.after_saturation(light.map(|v| [v])).map(|[v]| v)
+    }
+
+    /// `correct_precise` to the nearest byte.
     pub fn correct(&self, pixel: [u8; 3]) -> [u8; 3] {
-        let pixel = match self.saturation {
-            Some(saturation) => apply_saturation_to_pixel(pixel, saturation),
-            None => pixel,
-        };
-        let [r, g, b] = match &self.kelvin_muls {
-            Some(muls) => apply_kelvin_to_pixel(pixel, muls),
-            None => pixel,
-        };
-        [
-            self.luts.r[r as usize],
-            self.luts.g[g as usize],
-            self.luts.b[b as usize],
-        ]
-    }
-
-    /// `correct` without rounding between or after the stages, for Hue's
-    /// 16-bit wire: `u8` there would step visibly in a dark fade, where gamma
-    /// 2.2 leaves only a handful of levels. In 0–255 (gamma-encoded), out 0–1.
-    pub fn correct_precise(&self, pixel: [f32; 3]) -> [f32; 3] {
-        let [mut r, mut g, mut b] = pixel.map(|v| v.clamp(0.0, 255.0));
-        if let Some(saturation) = self.saturation {
-            let luma = 0.299_f32 * r + 0.587_f32 * g + 0.114_f32 * b;
-            r = (luma + saturation * (r - luma)).clamp(0.0, 255.0);
-            g = (luma + saturation * (g - luma)).clamp(0.0, 255.0);
-            b = (luma + saturation * (b - luma)).clamp(0.0, 255.0);
-        }
-        if let Some(muls) = &self.kelvin_muls {
-            r = (r * muls[0]).clamp(0.0, 255.0);
-            g = (g * muls[1]).clamp(0.0, 255.0);
-            b = (b * muls[2]).clamp(0.0, 255.0);
-        }
-        [
-            (r / 255.0).powf(self.gamma[0]),
-            (g / 255.0).powf(self.gamma[1]),
-            (b / 255.0).powf(self.gamma[2]),
-        ]
+        self.correct_precise(pixel.map(f32::from))
+            .map(|v| (v * 255.0).round() as u8)
     }
 
     #[cfg(test)]
-    pub(super) fn luts_ptr(&self) -> *const GammaLuts {
-        Arc::as_ptr(&self.luts)
+    pub(super) fn curves_ptr(&self) -> Option<*const [GammaCurve; 3]> {
+        self.curves.as_ref().map(Arc::as_ptr)
     }
 }
 
@@ -384,4 +432,14 @@ impl Default for EncoderPlan {
     fn default() -> Self {
         Self::new(&ColorCorrectionConfig::default())
     }
+}
+
+/// One colour through a plan built for the call. For one-off colours; anything per frame keeps an
+/// `EncoderPlan` instead, or it pays for the plan on every call.
+pub fn apply_color_correction_rgb(
+    rgb: (u8, u8, u8),
+    corrections: &ColorCorrectionConfig,
+) -> (u8, u8, u8) {
+    let [r, g, b] = EncoderPlan::new(corrections).correct([rgb.0, rgb.1, rgb.2]);
+    (r, g, b)
 }

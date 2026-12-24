@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { setPreference, usePreference } from "@/features/persistence/preferences";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
-import type { AmbilightPayload } from "@/shared/contracts/mode";
+import { OUTPUT_DELAY_RANGE_MS, type AmbilightPayload } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
@@ -32,7 +32,8 @@ interface AmbilightStageProps {
 
 const pct = (v: number | null | undefined, fallback: number) => Math.round((v ?? fallback) * 100);
 
-/** Ambilight's stage: how bright and how vivid the screen's colours land, and how fast they follow. */
+/** Ambilight's stage: how bright and how vivid the screen's colours land, how fast they follow, and how
+ *  much later, for a screen that shows its picture late. */
 export function AmbilightStage({
   ambilight,
   dense = false,
@@ -107,6 +108,21 @@ export function AmbilightStage({
               data-testid="ambilight-black-border"
             />
           </StageRow>
+        )}
+        {dense ? null : (
+          <RangeRow
+            label={t("lights:signal.profile.delay")}
+            ariaLabel={`${t("lights:signal.profile.delay")} — ${t("lights:signal.profile.delayHint")}`}
+            title={t("lights:signal.profile.delayHint")}
+            valueLabel={(v) => t("lights:signal.profile.delayValue", { ms: Math.round(v) })}
+            min={OUTPUT_DELAY_RANGE_MS.min}
+            max={OUTPUT_DELAY_RANGE_MS.max}
+            step={10}
+            value={ambilight.outputDelayMs ?? 0}
+            disabled={disabled}
+            onChange={(v) => onChange({ ...ambilight, outputDelayMs: v })}
+            testId="ambilight-delay"
+          />
         )}
         {screenRow}
       </StageGrid>

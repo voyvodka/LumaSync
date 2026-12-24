@@ -95,7 +95,9 @@ fn run_hue(
                     None,
                 )
                 .hue
-                .to_vec()
+                .iter()
+                .map(|codes| codes.map(|c| c.round() as u8))
+                .collect()
         })
         .collect()
 }
@@ -473,7 +475,7 @@ fn a_strip_without_a_room_map_shows_the_whole_palette() {
         .strip
         .to_vec();
     assert_eq!(drawn.len(), 120);
-    let distinct: HashSet<[u8; 3]> = drawn.iter().copied().collect();
+    let distinct: HashSet<[u8; 3]> = drawn.iter().map(|rgb| rgb.map(|c| c as u8)).collect();
     assert!(distinct.len() > 20, "{} colours", distinct.len());
 }
 
@@ -643,10 +645,9 @@ fn a_comet_a_month_in_draws_the_colours_it_drew_at_the_same_phase_on_day_one() {
     let off = day_one
         .iter()
         .zip(&a_month_in)
-        .flat_map(|(a, b)| (0..3).map(move |c| a[c].abs_diff(b[c])))
-        .max()
-        .unwrap();
-    assert!(off <= 2, "a month in, a colour moved by {off}");
+        .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
+        .fold(0.0, f32::max);
+    assert!(off <= 2.0, "a month in, a colour moved by {off}");
 }
 
 #[test]
@@ -700,7 +701,7 @@ fn the_lights_are_resolved_again_only_when_invalidated() {
 fn every_direction_draws_the_strip_its_own_way() {
     let (seq, counts) = strip(120);
     let at = Instant::now();
-    let drawn: Vec<(EffectDirection, Vec<[u8; 3]>)> = [
+    let drawn: Vec<(EffectDirection, Vec<[f32; 3]>)> = [
         EffectDirection::LeftToRight,
         EffectDirection::RightToLeft,
         EffectDirection::BottomToTop,
