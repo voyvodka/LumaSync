@@ -243,8 +243,9 @@ describe("buildShellNotices", () => {
     const missing = (over: Partial<MissingDisplay> = {}): MissingDisplay => ({
       state: CAPTURE_DISPLAY_STATE.MISSING,
       name: "TV",
-      standIn: "MSI",
+      standIn: null,
       only: null,
+      main: { id: "msi", name: "MSI" },
       ...over,
     });
     const COPY = "shell:notices.messages.captureDisplay";
@@ -261,28 +262,51 @@ describe("buildShellNotices", () => {
     });
 
     it.each([
-      [missing(), `${COPY}.standsIn[name=TV,display=MSI]`, false],
-      [missing({ standIn: null }), `${COPY}.waits[name=TV]`, false],
-      [missing({ name: null, standIn: null }), `${COPY}.waits[name=${COPY}.unnamed]`, false],
-      [missing({ state: CAPTURE_DISPLAY_STATE.UNSURE }), `${COPY}.unsure`, false],
-      [missing({ state: CAPTURE_DISPLAY_STATE.EARLIER_MISSING, name: null }), `${COPY}.earlier[display=MSI]`, true],
-    ])("says where the light comes from meanwhile (%#)", (missingDisplay, message, dismissible) => {
+      [missing(), `${COPY}.waits[name=TV]`, false],
+      [missing({ name: null }), `${COPY}.waits[name=${COPY}.unnamed]`, false],
+      [missing({ state: CAPTURE_DISPLAY_STATE.UNSURE, standIn: "MSI" }), `${COPY}.unsure`, false],
+      [missing({ state: CAPTURE_DISPLAY_STATE.EARLIER_MISSING, name: null, standIn: "MSI" }), `${COPY}.earlier[display=MSI]`, true],
+    ])("says what the lights wait for or follow meanwhile (%#)", (missingDisplay, message, dismissible) => {
       const notice = byId({ missingDisplay }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY);
       expect(notice.message).toBe(message);
       expect(notice.dismissible).toBe(dismissible);
     });
 
-    it("takes the only connected one in place, and leaves a choice of several to LED Setup", () => {
+    it("takes the only connected one in place", () => {
       const handlers = makeHandlers();
       const one = missing({ only: { id: "msi", name: "MSI" } });
-      const use = byId({ missingDisplay: one }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers).action;
-      expect(use?.label).toBe("shell:notices.actions.useScreen[display=MSI]");
-      use?.onClick();
+      const { action, secondaryAction } = byId({ missingDisplay: one }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
+      expect(action?.label).toBe("shell:notices.actions.useScreen[display=MSI]");
+      expect(secondaryAction).toBeUndefined();
+      action?.onClick();
       expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
+    });
 
-      byId({ missingDisplay: missing() }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers).action?.onClick();
+    it("of several, takes the main one in place and leaves the others to LED Setup", () => {
+      const handlers = makeHandlers();
+      const { action, secondaryAction } = byId({ missingDisplay: missing() }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
+      expect(action?.label).toBe("shell:notices.actions.useScreen[display=MSI]");
+      action?.onClick();
+      expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
+      expect(handlers.openLedSetup).not.toHaveBeenCalled();
+
+      expect(secondaryAction?.label).toBe("shell:notices.actions.chooseScreen");
+      secondaryAction?.onClick();
       expect(handlers.openLedSetup).toHaveBeenCalledOnce();
     });
+
+    it.each([CAPTURE_DISPLAY_STATE.UNSURE, CAPTURE_DISPLAY_STATE.EARLIER_MISSING])(
+      "asks which one where the main one stands in already (%s)",
+      (state) => {
+        const handlers = makeHandlers();
+        const standsIn = missing({ state, standIn: "MSI" });
+        const { action, secondaryAction } = byId({ missingDisplay: standsIn }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
+        expect(action?.label).toBe("shell:notices.actions.chooseScreen");
+        expect(secondaryAction).toBeUndefined();
+        action?.onClick();
+        expect(handlers.openLedSetup).toHaveBeenCalledOnce();
+      },
+    );
   });
 
   describe("Hue", () => {

@@ -83,7 +83,6 @@ const shell: Catalogue<typeof enShell> = {
         genericNoReason: "Ekran yakalama kare göndermeyi bıraktı",
       },
       captureDisplay: {
-        standsIn: "{{name}} bağlı değil — ışıklar şimdilik şu ekranı izliyor: {{display}}",
         waits: "{{name}} bağlı değil — ışıklar onu bekliyor",
         unsure: "Bazı ekranlar birbirinin aynı görünüyor — ışıkların izleyeceği ekranı seç",
         earlier: "Daha önce seçtiğin ekran bağlı değil — ışıklar şu ekranı izliyor: {{display}}",

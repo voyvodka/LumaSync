@@ -82,7 +82,6 @@ export default {
         genericNoReason: "Screen capture stopped delivering frames",
       },
       captureDisplay: {
-        standsIn: "{{name}} isn't connected — the lights follow {{display}} for now",
         waits: "{{name}} isn't connected — the lights are waiting for it",
         unsure: "Some screens look the same — choose the one the lights follow",
         earlier: "The screen you chose before isn't connected — the lights follow {{display}}",

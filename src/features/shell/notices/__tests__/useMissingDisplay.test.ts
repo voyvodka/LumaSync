@@ -26,7 +26,7 @@ const MSI: DisplayInfo = { id: "msi", label: "MSI", builtIn: false, width: 1920,
 const TV: DisplayInfo = { ...MSI, id: "tv", label: "TV", x: 1920, isPrimary: false };
 
 function without(state: DisplaySnapshot["capture"]["state"], displays: DisplayInfo[], revision: number): DisplaySnapshot {
-  const displayId = state === CAPTURE_DISPLAY_STATE.MISSING ? "msi" : null;
+  const displayId = state === CAPTURE_DISPLAY_STATE.UNSURE ? "msi" : null;
   return { revision, displays, capture: { state, displayId, name: "TV", width: 3840, height: 2160 }, saveFailed: false };
 }
 
@@ -43,10 +43,14 @@ describe("useMissingDisplay", () => {
     expect(result.current).toBeNull();
 
     act(() => announce(without(CAPTURE_DISPLAY_STATE.WAITING, [MSI], 2)));
-    expect(result.current).toEqual({ state: "waiting", name: "TV", standIn: null, only: { id: "msi", name: "MSI" } });
-    act(() => announce(without(CAPTURE_DISPLAY_STATE.MISSING, [MSI, { ...TV, id: "other" }], 3)));
-    expect(result.current).toMatchObject({ state: "missing", standIn: "MSI", only: null });
-    act(() => announce(displaySnapshot([MSI, TV], "tv", 4)));
+    const msi = { id: "msi", name: "MSI" };
+    expect(result.current).toEqual({ state: "waiting", name: "TV", standIn: null, only: msi, main: msi });
+    const other = { ...TV, id: "other", label: "LG" };
+    act(() => announce(without(CAPTURE_DISPLAY_STATE.MISSING, [other, MSI], 3)));
+    expect(result.current).toEqual({ state: "missing", name: "TV", standIn: null, only: null, main: msi });
+    act(() => announce(without(CAPTURE_DISPLAY_STATE.UNSURE, [other, MSI], 4)));
+    expect(result.current).toMatchObject({ state: "unsure", standIn: "MSI", only: null });
+    act(() => announce(displaySnapshot([MSI, TV], "tv", 5)));
     expect(result.current).toBeNull();
   });
 
