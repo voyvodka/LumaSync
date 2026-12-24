@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/voyvodka/LumaSync/issues"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "author": "voyvodka",
   "packageManager": "bun@1.5.0",
   "type": "module",
