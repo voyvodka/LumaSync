@@ -108,6 +108,8 @@ function areaListFailure(response: AreaListResponse) {
   });
 }
 
+type HeldPairing = Pick<HueOnboardingState, "selectedBridgeId" | "credentials" | "credentialState">;
+
 /** One-shot cleanup for pre-keychain installs; deliberately not a store
  * migration — see docs/architecture/hue.md. */
 async function migrateStoredCredentialsToKeychain(storedState: ShellState): Promise<void> {
@@ -183,6 +185,35 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         !state.isValidatingCredential,
     );
   }, [selectedBridge, selectedArea, state.credentials, state.credentialState, isReadinessStale, state.isValidatingCredential]);
+
+  // The saved pairing while the card shows something else: another bridge, or a pairing run that has
+  // not brought a new key. Letting go of that brings it back (docs/architecture/hue.md).
+  const setAsideRef = useRef<HeldPairing | null>(null);
+
+  const setPairingAside = useCallback(({ selectedBridgeId, credentials, credentialState }: HeldPairing) => {
+    if (credentials !== null) setAsideRef.current = { selectedBridgeId, credentials, credentialState };
+  }, []);
+
+  /** What the card holds once it shows `bridgeId`: a key stays with the bridge that issued it. */
+  const holdBridge = useCallback(
+    (bridgeId: string): Partial<HueOnboardingState> => {
+      const current = stateRef.current;
+      if (current.selectedBridgeId === null || sameBridgeId(current.selectedBridgeId, bridgeId)) {
+        return { selectedBridgeId: bridgeId };
+      }
+      setPairingAside(current);
+      const setAside = setAsideRef.current;
+      const comesBack = setAside?.selectedBridgeId != null && sameBridgeId(setAside.selectedBridgeId, bridgeId);
+      if (comesBack) setAsideRef.current = null;
+      return {
+        selectedBridgeId: bridgeId,
+        credentials: comesBack ? setAside.credentials : null,
+        credentialState: comesBack ? setAside.credentialState : HUE_CREDENTIAL_STATUS.UNKNOWN,
+        bridgeUnreachable: false,
+      };
+    },
+    [setPairingAside],
+  );
 
   const patchState = useCallback((updater: (prev: HueOnboardingState) => HueOnboardingState) => {
     setState(updater);
@@ -395,7 +426,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     moved: boolean,
     current: HueOnboardingState,
   ) => {
-    if (moved) {
+    // An unpaired bridge on show must not replace the saved one, whose key is set aside.
+    const pairedId = setAsideRef.current?.selectedBridgeId ?? bridge.id;
+    if (moved && sameBridgeId(pairedId, bridge.id)) {
       await shellStore.save({ lastHueBridge: bridge });
     }
     if (current.credentials && (moved || current.bridgeUnreachable)) {
@@ -429,7 +462,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       const fresh = dedupeBridges(response.bridges);
 
       patchState((prev) => {
-        const merged = dedupeBridges([...(moved ? [moved] : []), ...fresh, ...prev.bridges]);
+        // The selected bridge first: the scan may spell its id in the other case.
+        const merged = dedupeBridges([...(found ? [found] : []), ...fresh, ...prev.bridges]);
         const selectedExists = prev.selectedBridgeId && merged.some((bridge) => bridge.id === prev.selectedBridgeId);
         // Selecting a bridge hides the list of found ones, so a scan only
         // picks one for the user when there is nothing to choose between.
@@ -491,13 +525,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
   useEffect(() => stopPairingPoll, [stopPairingPoll]);
 
-  // The paired bridge a pairing of another one set aside, until that pairing lands. Letting go of
-  // the new one (Cancel) brings it back, key and all: the key is still saved, and without this the
-  // bridge read as unpaired until a restart.
-  const setAsideRef = useRef<Pick<HueOnboardingState, "selectedBridgeId" | "credentials" | "credentialState"> | null>(
-    null,
-  );
-
   const selectBridge = useCallback(
     (bridgeId: string | null) => {
       const stopsPairing = pairingBridgeIdRef.current !== null && pairingBridgeIdRef.current !== bridgeId;
@@ -510,17 +537,22 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         patchState((prev) => ({
           ...prev,
           ...setAside,
+          // A scan since may list it under the other spelling of its id.
+          selectedBridgeId:
+            prev.bridges.find((bridge) => setAside.selectedBridgeId && sameBridgeId(bridge.id, setAside.selectedBridgeId))
+              ?.id ?? setAside.selectedBridgeId,
           bridgeUnreachable: false,
           isPairing: false,
           status: isPairingStatus(prev.status) ? null : prev.status,
         }));
         return;
       }
+      const held = bridgeId === null ? { selectedBridgeId: null } : holdBridge(bridgeId);
       patchState((prev) => {
         const bridgeChanged = bridgeId === null || bridgeId !== prev.selectedBridgeId;
         return {
           ...prev,
-          selectedBridgeId: bridgeId,
+          ...held,
           // Clear unreachable flag when bridge is removed or a different bridge is selected.
           bridgeUnreachable: bridgeChanged ? false : prev.bridgeUnreachable,
           isPairing: stopsPairing ? false : prev.isPairing,
@@ -530,7 +562,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         };
       });
     },
-    [patchState, stopPairingPoll],
+    [holdBridge, patchState, stopPairingPoll],
   );
 
   // Rust clears the saved pairing and the keychain pair; this clears what the
@@ -554,6 +586,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       console.warn(`[LumaSync] Hue bridge not forgotten: ${response.details ?? response.message}`);
       return response;
     }
+    setAsideRef.current = null;
     setReadinessById(new Map());
     setReadinessCheckedAtById(new Map());
     patchState((prev) => ({
@@ -595,33 +628,27 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       const response = await verifyHueBridgeIp(manualIp);
       const current = stateRef.current;
       const bridge = response.bridge;
-      const selected = current.bridges.find((candidate) => candidate.id === current.selectedBridgeId) ?? null;
-      const sameAsSelected = bridge !== null && selected !== null && sameBridgeId(bridge.id, selected.id);
-      const moved = sameAsSelected && selected ? relocatedBridge(selected, [bridge]) : null;
-      // Typed from the offline card while another bridge is paired: the key
-      // belongs to that one, so this bridge starts unpaired and the saved
-      // bridge stays until the new one is paired.
-      const otherBridge = bridge !== null && selected !== null && !sameAsSelected;
+      // The bridge on show, or the paired one set aside: either may have moved to this address.
+      const isKnown =
+        bridge !== null
+        && [current.selectedBridgeId, setAsideRef.current?.selectedBridgeId].some((id) => id && sameBridgeId(id, bridge.id));
+      const known = isKnown ? (current.bridges.find(({ id }) => sameBridgeId(id, bridge.id)) ?? null) : null;
+      const moved = known && bridge ? relocatedBridge(known, [bridge]) : null;
+      const kept = moved ?? known ?? bridge;
+      const held = kept ? holdBridge(kept.id) : {};
 
-      patchState((prev) => {
-        const kept = moved ?? (sameAsSelected ? selected : bridge);
-        const bridges = kept ? dedupeBridges([kept, ...prev.bridges]) : prev.bridges;
-        return {
-          ...prev,
-          bridges,
-          selectedBridgeId: kept?.id ?? prev.selectedBridgeId,
-          credentials: otherBridge ? null : prev.credentials,
-          credentialState: otherBridge ? HUE_CREDENTIAL_STATUS.UNKNOWN : prev.credentialState,
-          bridgeUnreachable: otherBridge ? false : prev.bridgeUnreachable,
-          isDiscovering: false,
-          status: response.status,
-        };
-      });
+      patchState((prev) => ({
+        ...prev,
+        ...held,
+        bridges: kept ? dedupeBridges([kept, ...prev.bridges]) : prev.bridges,
+        isDiscovering: false,
+        status: response.status,
+      }));
 
-      if (bridge && selected === null) {
+      if (kept && known) {
+        await adoptBridgeAddress(kept, moved !== null, { ...current, ...held });
+      } else if (bridge && current.selectedBridgeId === null) {
         await shellStore.save({ lastHueBridge: bridge });
-      } else if (sameAsSelected && selected) {
-        await adoptBridgeAddress(moved ?? selected, moved !== null, current);
       }
     } catch (error) {
       patchState((prev) => ({
@@ -634,7 +661,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         },
       }));
     }
-  }, [adoptBridgeAddress, patchState, state.manualIp]);
+  }, [adoptBridgeAddress, holdBridge, patchState, state.manualIp]);
 
   const pair = useCallback(async (bridgeId?: string) => {
     const bridge = bridgeId === undefined
@@ -649,28 +676,17 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     pairingBridgeIdRef.current = bridge.id;
     const deadline = Date.now() + HUE_PAIRING_POLL_WINDOW_MS;
 
-    // Pairing another bridge than the one in use: the key belongs to that one, so this bridge
-    // starts unpaired, as a typed address does. The saved bridge stays until this one is paired.
-    const before = stateRef.current;
-    if (bridge.id !== before.selectedBridgeId && before.credentials !== null) {
-      setAsideRef.current = {
-        selectedBridgeId: before.selectedBridgeId,
-        credentials: before.credentials,
-        credentialState: before.credentialState,
-      };
-    }
-    patchState((prev) => {
-      const same = bridge.id === prev.selectedBridgeId;
-      return {
-        ...prev,
-        selectedBridgeId: bridge.id,
-        credentials: same ? prev.credentials : null,
-        credentialState: same ? prev.credentialState : HUE_CREDENTIAL_STATUS.UNKNOWN,
-        bridgeUnreachable: same ? prev.bridgeUnreachable : false,
-        isPairing: true,
-        status: isPairingStatus(prev.status) ? null : prev.status,
-      };
-    });
+    // Until a new key arrives the old pairing is the saved one, a re-pair of the same bridge included.
+    const current = stateRef.current;
+    setPairingAside(current);
+    const held = holdBridge(bridge.id);
+    if (held.credentials) setPairingAside({ ...current, ...held });
+    patchState((prev) => ({
+      ...prev,
+      ...held,
+      isPairing: true,
+      status: isPairingStatus(prev.status) ? null : prev.status,
+    }));
 
     const attempt = async (): Promise<void> => {
       try {
@@ -708,7 +724,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         pairingBridgeIdRef.current = null;
         patchState((prev) => ({
           ...prev,
-          credentials: response.credentials,
+          credentials: response.credentials ?? prev.credentials,
           credentialState: response.credentials
             ? HUE_CREDENTIAL_STATUS.VALID
             : HUE_CREDENTIAL_STATUS.NEEDS_REPAIR,
@@ -760,7 +776,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     };
 
     await attempt();
-  }, [patchState, refreshAreasWith, selectedBridge, state.bridges, stopPairingPoll]);
+  }, [holdBridge, patchState, refreshAreasWith, selectedBridge, setPairingAside, state.bridges, stopPairingPoll]);
 
   const selectArea = useCallback(
     (areaId: string | null) => {
