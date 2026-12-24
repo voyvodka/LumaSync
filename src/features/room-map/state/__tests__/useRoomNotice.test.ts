@@ -1,7 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { useRoomNotice } from "../useRoomNotice";
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 type Followed = Parameters<typeof useRoomNotice>[0];
 const REST: Followed = { editSeq: 0, selectedId: null, activeHueZoneId: null };
@@ -39,6 +41,22 @@ describe("useRoomNotice", () => {
     });
     rerender({ editSeq: 1 });
     expect(result.current.line?.text).toBe("line");
+  });
+
+  it("puts what can be tried again first, the other line after it, and the next edit ends both", () => {
+    const { result, rerender } = open();
+    const run = vi.fn<() => void>();
+    act(() => {
+      result.current.retry("b", () => ({ run }));
+      result.current.show({ text: "other" });
+    });
+    expect(result.current.line).toMatchObject({ text: "roomMap:rooms.changeFailed", failed: true });
+    act(() => result.current.press());
+    expect(run).toHaveBeenCalledOnce();
+    expect(result.current.line?.text).toBe("other");
+    act(() => result.current.retry("b", () => ({ run })));
+    rerender({ editSeq: 1 });
+    expect(result.current.line).toBeNull();
   });
 
   it("goes when it is cleared", () => {

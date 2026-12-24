@@ -105,7 +105,7 @@ once and fits it.
 
 **One line over the dock says what just happened, with at most one press.** `useRoomNotice` holds it in
 the surface and `RoomNotice` draws it in either face, where the key hints stand; while it is up the
-hints wait. A newer line takes its place. It goes at its press, at the user's next edit, undo or redo,
+hints wait. A newer line takes its place, unless it offers a failed change to the list again. It goes at its press, at the user's next edit, undo or redo,
 at a pick, and at a change of face or stage — never on a timer, which a slow reader misses. It follows
 `editSeq`, not `saveSeq`: the bridge's lights land through `adopt` a moment after a room opens, and are
 nothing the user did. The surface's own live region reads it out, since a region that mounts with its
@@ -127,17 +127,22 @@ room's panel.
   part three templates tried would be three rooms. A template keeps a connected strip but not its place, so
   one the user bent, raised, locked or moved is something held (`liesAsConnected`): the rule once passed it
   over, and a pick took a strip bent along the walls back to a straight line. A strip put down by hand is
-  marked now (`placedByHand`), but one dragged in an older build is not, so it is told by its place:
-  straight, on one of the lines a connect uses, whatever other strips there are, since builds up to 1.5.4
-  laid every strip on the first. Where that cannot be told, a room too many is kept rather than a place
-  lost. The template's place is not the user's, so the mark stays behind with the old one. **A blank room
-  takes the strips as they lay in the room before it,** so an untouched one counts too once no other kept
-  room holds such a strip the same way (`liesAsHeld`: port, place, corners, height): with the old room
-  deleted, a pick took the last copy of a strip bent along the walls. A strip that a template nobody changed
-  had put behind its screen is not the user's to keep: the blank room lays it as a connect would
-  (`withoutScreen`), or a blank room tried between two templates would stay in the list. The first screen
-  always lays out in place, and "From a template…" in the list always adds a room. In a full list the drawer
-  says why nothing opens.
+  marked now (`placedByHand`), but one moved in an older build is not, so it is told by its place: straight,
+  and where as many connects as there are strips, and one more for a strip gone since, would lay one. That
+  covers two an older build laid on one line and one left alone on the second. The trade: 1.5.5-rc.6 moved a
+  strip 10 cm a key press, so a lone one three presses down reads as unmoved and a pick straightens it back;
+  six or nine presses do not. Where it cannot be told otherwise, a room too many is kept rather than a place
+  lost. **A blank room takes the strips as they lay in the room before it,** so an untouched one counts too
+  once no other kept room holds such a strip the same way (`liesAsHeld`: port, place, corners, height): with
+  the old room deleted, a pick took the last copy of a strip bent along the walls. **A strip nobody placed
+  is laid anew in each room a template makes** (`bringStrips`), as a connect lays it there: it lies as its
+  connect left it, or behind the screen of a template nobody changed. Carried along instead, it was pushed
+  in by a smaller room or left where a screen had been, read as placed, and a blank room tried between two
+  templates stayed in the list. The mark stays behind too, where a template gives a marked strip its own
+  place. **Which it is, is decided inside the queued write,** on the rooms the file lists then (`onPick`):
+  decided at the press, a room whose delete was still on its way counted as holding the strip. The first
+  screen always lays out in place, and "From a template…" in the list always adds a room. In a full list the
+  drawer says why nothing opens.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the
   room's size and finish changed. The reducer sets it on every edit; the three callers that must not mark it
   pass `keepsLaidOut` (a typed size, an outer wall dragged, the floor and walls), so a new kind of edit counts
@@ -151,17 +156,24 @@ room's panel.
   each time, deleting the first of three made "Room 3" "Room 2", and a second press deleted the wrong room. The table
   is apart from the templates so the surface does not load them, and keeps the name of a template no longer
   offered.
-- **A change of rooms is one write.** The room's last edits, its move into the list and the room that
-  opens go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another
-  window and Rust read the old pair or the new one, never half of each. If it fails the old room is
-  still open, its edits still in it, and the line over the dock says so and tries again. An edit still owed
-  to a room already left goes in with the next change of rooms, before the room opens: opened without it, the
-  next save from the screen took the edit away again.
-- **An edit is saved into the room it was made in.** Every save names its room and `writeIntoRoom`
-  looks up where that room is kept by the time the write runs: `roomMap`, or its own entry. An edit
-  made while the switch was being written goes to the old room, and so does one from a callback that
-  outlived it, such as an image still being copied. One that outlives the map itself is written the same way: the
-  reducer of a closed map saves nothing.
+- **A change of rooms is one write.** The room's last edits, its move into the list and the room that opens
+  go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another window and Rust
+  read the old pair or the new one, never half of each. If it fails the old room is still open, its edits
+  still in it, and the line over the dock says so and tries again. An edit still owed to a room already left
+  goes in with the next change of rooms, before the room opens: opened without it, the next save from the
+  screen took the edit away again. **A change to the list that failed is never made later on its own:** a
+  delete the user was told had failed must not go through with some other save. It is offered again, all of
+  them in one line, which goes before any other (`useRoomNotice`): the line of a copy that got through right
+  after a failed name took its place, and the name was nowhere else. The other line waits behind it. A later
+  change about the same room, or going to a room whose delete failed, ends the offer, and so does the next
+  edit, as with any line.
+- **An edit is saved into the room it was made in.** Every save names its room and `writeIntoRoom` looks up
+  where that room is kept by the time the write runs: `roomMap`, or its own entry. An edit made while the
+  switch was being written goes to the old room, and so does one from a callback that outlived it, such as
+  an image still being copied. One that outlives the map itself is written the same way, since the reducer
+  of a closed map saves nothing; if the room is on screen again by then, in a map opened since, it goes
+  through that map, or its next save would take the edit away. A map is read in the same queue, so there is
+  no moment between the two.
 - **One change at a time.** A second change of rooms is refused from the first press until its write settles.
   A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
   window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.
@@ -183,8 +195,9 @@ room's panel.
   - *A strip only the opened room has keeps its port* while a saved strip (`stripsOf`) is on it. Its absence
     next door means it was deleted there, not unplugged here.
   - *A strip only the room being left has* comes in as a first connect does: it takes the one strip drawn
-    there when no other could be meant, held where it was drawn as a connect holds it, else it is laid new by
-    `newStripPlace`, the rule a connect uses, which keeps inside the room. Left at its old coordinates, a strip 4.5 m long stuck out of a 3.2 m room.
+    there when no other could be meant, held where it was drawn as a connect holds it, unless it had a port
+    of its own until now, else it is laid new by `newStripPlace`, the rule a connect uses, which keeps
+    inside the room. Left at its old coordinates, a strip 4.5 m long stuck out of a 3.2 m room.
   - *A light the opened room never knew* stays at its place in the bridge's cube, out of any zone.
 - **A new room keeps the lights where they are.** `lightsOnSpots` (`model/hueSpots.ts`) is not called: it
   moves locked lights and takes lights out of their zones, and nobody asked for either.
@@ -825,7 +838,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   position. A template does the same.
 - **A blank room is an empty template, not the empty map.** It goes through `applyRoomTemplate`
   with `DEFAULT_ROOM_MAP`, so the Hue channels and zones (the bridge sync's) and every port-linked
-  strip (Devices') survive, the first one keeping its placement unless an untouched template gave it. Writing `DEFAULT_ROOM_MAP` over the
+  strip (Devices') survive, the first one keeping its placement unless nobody had placed it. Writing `DEFAULT_ROOM_MAP` over the
   config once wiped all three, and the map then disagreed with both owners until they re-synced.
 - **Undo never takes a Hue light away.** No edit adds or removes one, so a light the bridge named after an
   edit is carried over the undo of it (`keepNamedLights`). Without that the lights went with the undo of a

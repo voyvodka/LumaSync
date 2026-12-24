@@ -23,10 +23,9 @@ export function RoomNotice({ notice, hidden = false, onLeave, children }: { noti
                 type="button"
                 className={styles.press}
                 onClick={() => {
-                  notice.clear();
                   // The button goes with the line; the keys go back to the room.
                   onLeave();
-                  line.action?.onPress();
+                  notice.press();
                 }}
               >
                 {line.action.label}

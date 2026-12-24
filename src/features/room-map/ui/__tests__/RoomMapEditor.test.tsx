@@ -10,6 +10,7 @@ import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contr
 import { resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import { isCubeZone, zoneEdge } from "../../model/zoneCube";
 import type { RoomMapPatch } from "../../state/roomMapReducer";
+import type { RoomChange } from "../../state/useRoomMapState";
 
 import { __resetEditStage } from "../RoomMapEditor";
 import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
@@ -117,10 +118,13 @@ vi.mock("../../state/useRoomMapState", async () => {
         roomId: "room-1",
         roomSeq: persistState.roomSeq,
         layouts: null,
-        changeRoom: () => Promise.resolve("refused" as const),
+        // Nothing is written: a pick only learns whether it takes the room's place.
+        changeRoom: async (change: RoomChange) => {
+          change({ activeId: "room-1", rooms: [{ id: "room-1" }] }, persistState.config!, []);
+          return "refused" as const;
+        },
         editLayouts: () => Promise.resolve(true),
         roomBusy: false,
-        roomFailed: false,
         selectedId,
         activeHueZoneId,
         apply: persistState.apply,

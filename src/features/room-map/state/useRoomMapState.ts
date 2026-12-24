@@ -55,8 +55,6 @@ export interface UseRoomMapStateReturn {
   editLayouts: (edit: RoomListEdit) => Promise<boolean>;
   /** Another room is being opened. A change to the list alone holds nothing up: both go through the queue. */
   roomBusy: boolean;
-  /** The last change of rooms, or to their list, did not reach the file. */
-  roomFailed: boolean;
   config: RoomMapConfig;
   selectedId: string | null;
   activeHueZoneId: string | null;
@@ -148,7 +146,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const [loadTry, setLoadTry] = useState(0);
   const [layouts, setLayouts] = useState<StoredRoomLayouts | null>(null);
   const [request, setRequest] = useState<RoomRequest | null>(null);
-  const [roomFailed, setRoomFailed] = useState(false);
   // Each room as the editor last loaded or wrote it: a save writes only what changed since, so a
   // strip, LED count or channel another writer stored meanwhile survives (`mergeEditorSave`).
   // Read when a save runs, not when it is asked for: a save queued behind one that fails must
@@ -243,9 +240,8 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   );
 
   // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
-  // goes to that room's stored copy. The room open now never sees it. One whose room has opened again
-  // by its turn is that map's: written past it, the next save from the screen would take it away. With
-  // the map closed there is no screen, and the edit is written wherever its room is.
+  // goes to that room's stored copy. The room open now never sees it. One whose room is on screen again by
+  // its turn, in this map or one opened since, is that map's.
   const editLeftRoom = useCallback(
     (roomId: string, action: RoomMapAction) =>
       enqueue(async () => {
@@ -353,6 +349,8 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     const waiting = takePending() !== null;
     enqueue(async () => {
       const base = writtenRef.current.get(leaving.roomId) ?? null;
+      // The edits still waiting, or an earlier failed save's.
+      const unsaved = waiting || base === null;
       const due = owedRef.current;
       let result: RoomChangeResult = "refused";
       try {
@@ -364,6 +362,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           const known = normalizeRoomLayouts(current.roomLayouts);
           write.opened = known.activeId === leaving.roomId ? request.change(known, room, stripsOf(current)) : null;
           if (write.opened) return write.opened;
+          if (!unsaved && due.length === 0) return null;
           const own = writeIntoRoom(current, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
           return due.length > 0 ? { roomMap: current.roomMap, roomLayouts: current.roomLayouts, ...own } : own;
         });
@@ -377,14 +376,12 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           dispatch({ type: "open", roomId: roomLayouts.activeId, config: openedRoom(roomMap), written: leaving.config });
           setLayouts(roomLayouts);
         }
-        setRoomFailed(false);
         saved();
       } catch (err) {
         result = "failed";
-        setRoomFailed(true);
         console.error(`[LumaSync] Room change failed: ${parseCommandError(err).message}`);
-        // The room's own edits went down with it: the ones still waiting, or an earlier failed save's.
-        if (waiting || base === null) failedToSave(err);
+        // The room's own edits went down with it.
+        if (unsaved) failedToSave(err);
       }
       changingRef.current = false;
       setRequest(null);
@@ -403,11 +400,9 @@ export function useRoomMapState(): UseRoomMapStateReturn {
             return write.edited && { roomLayouts: write.edited };
           });
           if (write.edited) setLayouts(write.edited);
-          setRoomFailed(false);
         } catch (err) {
           ok = false;
           console.error(`[LumaSync] Room list save failed: ${parseCommandError(err).message}`);
-          setRoomFailed(true);
         }
         resolve(ok);
       });
@@ -465,7 +460,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     changeRoom,
     editLayouts,
     roomBusy: request !== null,
-    roomFailed,
     config: state.config,
     selectedId: state.selection.objectId,
     activeHueZoneId: state.selection.hueZoneId,

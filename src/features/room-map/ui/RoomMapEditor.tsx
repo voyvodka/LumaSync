@@ -397,14 +397,8 @@ export function RoomMapEditor({
       onApply: (next: RoomMapConfig) => {
         const done = rooms.onPick(next, { shown: layOut(docConfig, next) });
         followTemplate.current = true;
-        if (done === "replaced") {
-          planView.current = null;
-          setTemplate(null);
-          setMorphKey((key) => key + 1);
-          return;
-        }
-        // It opens beside this room: on show until its write settles, or the room being left flashed up in
-        // between. The room that opens takes it down; one that did not open leaves this one as it was.
+        // On show until it is known whether it opens beside this room and that is written, or the room being
+        // left flashed up in between. The room that opens takes it down; a failure leaves this one as it was.
         if (next !== template) {
           planView.current ??= { zoom, pan: panOffset };
           setTemplate(next);
@@ -412,6 +406,7 @@ export function RoomMapEditor({
         }
         void done.then((result) => {
           if (result === "opened") return;
+          if (result === "replaced") planView.current = null;
           followTemplate.current = true;
           setTemplate(null);
           setMorphKey((key) => key + 1);

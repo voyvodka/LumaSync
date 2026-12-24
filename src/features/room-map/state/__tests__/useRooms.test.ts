@@ -579,11 +579,7 @@ const template = (id: string) => ROOM_TEMPLATES.find((one) => one.id === id)!.co
 const line = (result: { current: { notice: RoomNoticeControls } }) => result.current.notice.line;
 /** Presses the line's button as `RoomNotice` does. */
 const press = async (result: { current: { notice: RoomNoticeControls } }) => {
-  act(() => {
-    const { action } = line(result)!;
-    result.current.notice.clear();
-    action!.onPress();
-  });
+  act(() => result.current.notice.press());
   await settle();
 };
 const WORKED: Partial<RoomMapConfig> = { furniture: [sofa("mine")] };
@@ -749,6 +745,26 @@ describe("useRooms — a pick of a template", () => {
     expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
   });
 
+  it.each<[string, number, boolean]>([
+    ["is still being written", 0, true],
+    ["failed, and the room is still there", 1, false],
+  ])("picks by the rooms there are once the delete before it %s", async (_how, refused, beside) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await open({ roomMap: room({ usbStrips: [bent] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("empty")));
+    await settle();
+    const blank = result.current.map.roomId;
+    const release = hold();
+    file.fail = refused;
+    act(() => result.current.rooms.onDelete(FIRST_ROOM_ID));
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    release();
+    await settle();
+    expect(kept(beside ? blank : FIRST_ROOM_ID)?.config?.usbStrips).toEqual([bent]);
+    expect(onDisk().roomLayouts?.rooms).toHaveLength(2);
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
+  });
+
   it.each([5, 7])("lets a template take that blank room's place while the room %i m wide it came from holds the strip", async (width) => {
     const { result } = await open({ roomMap: room({ ...wide(width), usbStrips: [{ ...bent, startX: width - 0.1, endX: width - 0.1 }] }), ledStrips: saved("COM3") });
     act(() => void result.current.rooms.onPick(template("empty")));
@@ -792,6 +808,7 @@ describe("useRooms — a pick of a template", () => {
     const draw = (map: ReturnType<typeof useRoomMapState>) => map.apply({ zones: [zone([])] });
     const { result } = await open({});
     act(() => void result.current.rooms.onPick(template("tv55")));
+    await settle();
     act(() => draw(result.current.map));
     for (const id of ["ldesk", "bedroom"]) {
       act(() => void result.current.rooms.onPick(template(id)));
@@ -950,6 +967,82 @@ describe("useRooms — a change that fails says so, changes nothing and can be t
     await press(result);
     expect(read(onDisk().roomLayouts!)).toEqual(after);
     expect(result.current.rooms.failed).toBe(false);
+  });
+
+  it("a typed name, kept over the line of the copy that got through after it", async () => {
+    const { result } = await open({ roomMap: room(WORKED) });
+    file.fail = 1;
+    act(() => {
+      result.current.rooms.onRename(FIRST_ROOM_ID, "Ofis");
+      result.current.rooms.onCopy();
+    });
+    await settle();
+    expect(result.current.rooms.rooms.map((r) => r.name)).toEqual(["roomMap:rooms.defaultName 1", "roomMap:rooms.defaultName 2"]);
+    expect(line(result)).toMatchObject({ text: "roomMap:rooms.changeFailed", action: { label: "roomMap:persistRetry" } });
+    expect(result.current.rooms.failed).toBe(true);
+    await press(result);
+    expect(onDisk().roomLayouts?.rooms.map((r) => r.name)).toEqual(["Ofis", undefined]);
+    expect(result.current.rooms.failed).toBe(false);
+    // The copy's own line had waited, and says the names as they are now.
+    expect(line(result)).toMatchObject({ text: "roomMap:rooms.opened roomMap:rooms.defaultName 2,Ofis", action: { label: "roomMap:rooms.back" } });
+  });
+
+  it("two names that failed, and the copy after them", async () => {
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: layouts });
+    file.fail = 3;
+    act(() => {
+      result.current.rooms.onRename("a", "Ofis");
+      result.current.rooms.onRename("b", "Kiler");
+      result.current.rooms.onCopy();
+    });
+    await settle();
+    await press(result);
+    expect(onDisk().roomLayouts?.rooms.map((r) => r.name)).toEqual(["Ofis", "Kiler"]);
+    expect(line(result)?.text).toBe("roomMap:rooms.openFailed");
+    await press(result);
+    expect(onDisk().roomLayouts?.rooms.map((r) => r.name)).toEqual(["Ofis", "Kiler", "Ofis"]);
+    expect(line(result)?.text).toBe("roomMap:rooms.opened Ofis 2,Ofis");
+  });
+
+  it("a name, but not once a later one for the same room is in", async () => {
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: layouts });
+    file.fail = 1;
+    act(() => {
+      result.current.rooms.onRename("b", "Ofis");
+      result.current.rooms.onRename("b", "Kiler");
+    });
+    await settle();
+    expect(kept("b")?.name).toBe("Kiler");
+    expect(line(result)).toBeNull();
+    expect(result.current.rooms.failed).toBe(false);
+  });
+
+  it("a name, but not of a room deleted since", async () => {
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: layouts });
+    file.fail = 1;
+    act(() => result.current.rooms.onRename("a", "Ofis"));
+    await settle();
+    act(() => result.current.rooms.onDelete("a"));
+    await settle();
+    expect(result.current.map.roomId).toBe("b");
+    expect(line(result)).toBeNull();
+  });
+
+  it("a delete, which nothing but its own retry makes, and not once the user goes to that room", async () => {
+    const { result } = await open({ roomMap: room(WORKED), roomLayouts: layouts });
+    file.fail = 2;
+    act(() => result.current.rooms.onDelete("b"));
+    await settle();
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    expect(line(result)?.text).toBe("roomMap:rooms.changeFailed");
+    act(() => result.current.map.adopt({ hueChannels: [light(0)] }));
+    await settle();
+    expect(onDisk().roomMap?.hueChannels).toHaveLength(1);
+    expect(onDisk().roomLayouts?.rooms.map((r) => r.id)).toEqual(["a", "b"]);
+    await press(result);
+    expect(result.current.map.roomId).toBe("b");
+    expect(onDisk().roomLayouts?.rooms.map((r) => r.id)).toEqual(["a", "b"]);
   });
 
   it("a way back, whose old room is still there to go to", async () => {
