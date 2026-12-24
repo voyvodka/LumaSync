@@ -52,12 +52,13 @@ function shownRooms({ rooms, activeId }: ListedRooms, open: OpenRoom, t: TFuncti
   const shown = new Map<string, ShownRoom>();
   const take = (room: (typeof listed)[number], n: number) => {
     const name = room.nameOf(n);
-    if (taken.has(name)) return false;
+    // As many tries as there are names in the way: a translation that leaves the number out would never end.
+    if (taken.has(name) && n - room.alone <= rooms.length) return false;
     taken.add(name);
     shown.set(room.id, { name, of: room.of, n, alone: room.alone });
     return true;
   };
-  for (const room of listed) if (room.kept !== undefined) take(room, room.kept);
+  for (const room of listed) if (room.kept !== undefined && !taken.has(room.nameOf(room.kept))) take(room, room.kept);
   // The open room last: a template laid out in its place gave it a name the others may have already.
   for (const room of [...listed].sort((a, b) => Number(a.id === activeId) - Number(b.id === activeId))) {
     if (shown.has(room.id)) continue;
