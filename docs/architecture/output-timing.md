@@ -165,7 +165,8 @@ the slot and the worker ever hold between them. On Windows the copy out of the c
 texture for the life of the capture (`Readback`), and the rows are read by their pitch, straight from it:
 a card pads them, an NVIDIA one the 13,760 bytes of a 3440-pixel row to 13,824. The tests of all this run
 on Windows' software device, so they need neither a card nor a screen; `report_cost_of_a_frame` measures
-a real one.
+a real one. On an RTX 4060 Ti, in release and taken in turn, a frame made small on the card took 0.24 ms
+at 1080p, 0.38 at 1440p and 0.38 at 4K, and one copied whole 3.0, 3.9 and 6.8.
 
 **A small pixel is the light of four, not one of its cell.** Where the processor makes the picture small (X11,
 and a Windows card that cannot), `Reducer` takes one pixel for every `stride` × `stride` of the screen, and a single one of them flickered wherever fine detail moved under
