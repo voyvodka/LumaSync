@@ -15,8 +15,8 @@ Code comments that name this file mean one of these headings; it is here or on t
 | Page | Headings |
 |---|---|
 | [`capture-source.md`](capture-source.md) — which display, starting, losing it | Capture is per-platform and native · Frames are downscaled before analysis · `macos-private-api` · The preview keeps its own windows out of the capture · The macOS screen-recording permission · The display list · The chosen display is a monitor, not a name · A missing display · Displays are looked at when the system says they changed · One source per worker · A capture comes back by itself · A black picture is said, once · A push source that dies · Windows' capture-control `Drop` · The yellow frame · A setting this Windows refuses is left out · The pointer · Capture failures, the stall notice and the capture-rate history in telemetry |
-| [`picture-quality.md`](picture-quality.md) — pixels to colours | One frame, a stage per strip · Every sampler crops the same black borders · Strip geometry is one answer · Smoothing is time-based · One colour pipeline · Effects (drawn at each light; "A few lamps are never all dark") · Test patterns are synthetic frames · Scene-adaptive stage |
-| [`output-timing.md`](output-timing.md) — when each output is sent to | Each captured frame is analysed once · Every output has its own beat · When and what are two files · What the worker reads wakes it · A strip is sent on its beat · Capture rate follows the output plan · The latency scene |
+| [`picture-quality.md`](picture-quality.md) — pixels to colours | One frame, a stage per strip · Every sampler crops the same black borders · What a light samples is a mean of light · Text is not light · Strip geometry is one answer · Smoothing is time-based · A strip is given its light ahead by one packet · A screen that shows its picture late · One colour pipeline (tint, dark areas) · One rounding, at the end · Effects (drawn at each light; "A few lamps are never all dark") · Test patterns are synthetic frames · Scene-adaptive stage · Judging the picture |
+| [`output-timing.md`](output-timing.md) — when each output is sent to | Each captured frame is analysed once · Every output has its own beat · A new picture goes to WLED ahead of the beat · When and what are two files · What the worker reads wakes it · A still screen is sent twice a second · A strip is sent on its beat · Capture rate follows the output plan · Windows makes the picture small on the graphics card · A small pixel is the light of four · The latency scene · The threads that send run ahead of a busy processor |
 | This page | One capture worker drives every configured output · Measuring the frame budget · starting, retuning and stopping the worker |
 
 ## Decisions
@@ -39,9 +39,9 @@ command thread, never the worker, or a rapid mode switch crashes macOS — must 
 ### Measuring the frame budget
 
 Everything the worker computes after capture is one type, `AmbilightFramePipeline` in
-`src-tauri/src/commands/lighting_mode/frame_pipeline.rs`: per frame the black-border cache, strip
+`src-tauri/src/commands/lighting_mode/frame_pipeline.rs`: per frame the black-border cache,
 sampling, the scene stage and the smoothing targets; per output step the smoothers and Hue's colour
-pipeline. Smoothing time is an argument; the pipeline reads no clock. The worker keeps only the I/O and the
+pipeline. A strip's colours are corrected and rounded in its sink (`OutputStage`). Smoothing time is an argument; the pipeline reads no clock. The worker keeps only the I/O and the
 timing around it — capture, waking, the sends, telemetry, the twin feed. That split is what lets the real
 code be measured with no display and no hardware, from `lighting_mode/frame_pipeline_tests.rs`.
 
@@ -55,14 +55,11 @@ cd src-tauri
 cargo test --release --lib frame_budget_report -- --ignored --nocapture
 ```
 
-Quote release numbers: the whole step was ~40 µs (164 LEDs) and ~74 µs (300 LEDs) when this
-landed, under 0.5 % of a 60 Hz frame. When analysis and output steps were split (review items 17
-and 27) an interleaved A/B against the previous build on one machine put the new frame step at
-23.9–26.1 µs median (164 LEDs) and 42.2–49.6 µs (300) against 24.0–28.0 and 42.1–52.5 µs for the
-old whole step — the same within noise — with an output step between frames at 1.1 and 2.0 µs.
-What changed is how often the full step runs: once per captured frame (20 or 30 a second), where
-the old loop ran it on every pass, ~120 passes a second next to a WLED strip. Next to WLED that is
-roughly 0.8 ms of work a second where it was ~2.9. Debug runs about 16× slower overall and up to 50× on the
+Quote release numbers. On a Ryzen 5 5600 the frame step takes 59 µs in the median for 164 LEDs and 87 for
+300, under 0.6 % of a 60 Hz frame, and an output step between frames 4.0 and 7.5; with saturation at 1.5 in
+both places the output step is 5.2 and 9.6. The frame step runs once per captured frame, 20 or 30 a second.
+Looking for letters is a part of it, and a picture that is all coarse grain is its worst case: 76 and 91 µs
+for the strip's samples instead of 27 and 33. Debug runs about 16× slower overall and up to 50× on the
 encoders, so it only compares two builds of the same profile. A release build (test or
 `tauri build`) failing with `can't find crate for ctor_proc_macro` on macOS 27 is an old toolchain:
 rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-aligned LINKEDIT string
@@ -93,22 +90,20 @@ test binary installs a counting global allocator — it counts only on a thread 
 every steady-state frame through the pipeline and `SerialSink::send_frame`, over the production
 serial writer with a counting port behind it, asserts:
 
-- **at most two heap allocations** per new frame — the sampled strip and the encoded packet — and
-  **one** (the packet) per output step between frames, and no more bytes than those need. The
-  smoothed strip is read in place; it used to be a third allocation, queued for the sink. A copy of
+- **no heap allocation** per new frame, nor per output step between frames. The sampled strip, the
+  smoothers, the output stage's bytes and the packet are buffers that are filled again. A copy of
   the frame, a rebuilt Hue sample table, a `collect()` on the Hue path or a cloned port name each
   fails it. Handing the packet to the writer is a copy into a buffer it gives back, not an
   allocation.
 - **none on the writer thread.** The port counts from inside `write`, on the writer thread, what
   that thread allocated since its previous write.
-- **no gamma or sRGB LUT tabulation.** Both tables live on the stack, so the allocator cannot see a
-  rebuild; the thread-local build counters in `led_output/correction.rs` and `ambilight_scene.rs`
-  can.
+- **no gamma curve tabulated.** A steady frame may not build one again; a thread-local counter in
+  `led_output/correction.rs` tells. What light a code is comes from tables made once for the process.
 
 `CorrectedWledSink` has its own pin, `WLED_ALLOCS_PER_FRAME` (none: its buffers are reused), over a
 loopback socket nothing reads.
 
-A change that genuinely needs another per-frame allocation raises `ALLOCS_PER_FRAME` in the same
+A change that genuinely needs a per-frame allocation raises `ALLOCS_PER_FRAME` in the same
 PR and says why. The worker's check of the Hue output slot (`hue.md`, "The worker follows the live
 stream") is one relaxed atomic load per frame; it locks and clones only on the frame after a Hue
 start, reconnect, restart or stop. Outside the guard: the Hue send's `to_vec()` (the sender thread takes an owned
@@ -124,7 +119,8 @@ smoothing is reproducible whenever its output steps land; the repeats those step
 frames are collapsed before comparing. Both sides call the same stage functions, so tuning the
 scene stage or an encoder leaves it green; changing the glue — what runs in which order, which
 setting is read where — means updating the reference in the same PR, on purpose. The reference was
-last changed for review items 17 and 27. `outputs_are_the_same_whatever_the_output_rate` holds the
+last changed for the single rounding at the output, smoothing in Oklab with a speed per light, no strip
+smoothed faster than it is sent, and the light given ahead by one packet. `outputs_are_the_same_whatever_the_output_rate` holds the
 pipeline to one answer at 20, 25 and 60 output steps a second.
 
 ## Gotchas

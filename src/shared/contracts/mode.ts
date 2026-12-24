@@ -144,7 +144,7 @@ export interface LightingModeConfig {
   displayId?: DisplayId | null;
   /**
    * Per-channel color correction. Absent ⇒ backend uses
-   * ColorCorrectionConfig defaults (gamma 2.2 / 6500 K / saturation 1.0).
+   * ColorCorrectionConfig defaults (gamma 2.2 / 6500 K / saturation 1.0 / dark areas 4 %).
    * Applied to every output: the strip's encoder and the Hue sender alike.
    */
   colorCorrection?: ColorCorrectionConfig | null;

@@ -103,8 +103,8 @@ pub fn effective_serial_baud(profile: Option<FirmwareProfile>, saved: Option<u32
 /// firmware already reorders into — not the strip's datasheet order. `Rgb` is
 /// the identity and leaves every byte as it was before the setting existed.
 ///
-/// Wire slot `i` carries logical channel `order[i]`, after the correction
-/// LUTs. On SK6812 RGBW it permutes R'G'B' only; W stays in the fourth slot.
+/// Wire slot `i` carries logical channel `order[i]`, after every
+/// correction. On SK6812 RGBW it permutes R'G'B' only; W stays in the fourth slot.
 /// Serial only: WLED owns its colour order on the device.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]

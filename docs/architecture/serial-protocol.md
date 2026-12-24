@@ -98,18 +98,20 @@ channel `order[i]`, so `grb` sends G, R, B. It is *relative* — a correction ap
 whatever the firmware already does, not the strip's datasheet order — so the right value for a
 strip with red and green swapped is `grb` whatever the chip's data sheet says. `rgb` is the
 identity and every byte stays as it was before the setting existed. On RGBW only R'G'B' move; W
-stays fourth, because `W = min(R, G, B)` does not depend on order. Both framings honour it; the
+stays fourth, because it is taken out before the order is applied. Both framings honour it; the
 firmware never sees anything but three (or four) bytes per pixel. The variant order matches the
 proposed TLV `0x02` numbering in §2.1.
 
-**Pixels arrive fully corrected.** The host applies saturation, then Kelvin white balance, then a
-gamma lookup table, before packing, for every encoder (`EncoderPlan::correct`, `led_output/correction.rs`). A device must
-not apply gamma again.
+**Pixels arrive fully corrected.** For every encoder the host applies saturation, dark areas, gamma, then
+white point and tint, all in floating point (`EncoderPlan`, `led_output/correction.rs`), and decides each
+byte once at the end (`OutputStage`, `led_output/output_stage.rs`; `picture-quality.md`, "One rounding, at
+the end"). The bytes are light, so a device must not apply gamma again.
 
-**RGBW** is produced after correction by `extract_rgbw` (`led_output/encode.rs`):
-`W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. W itself is not passed through
-the gamma table; the device drives it at the white emitter's native temperature. Pinned by
-`sk6812_w_channel_bypasses_lut_corrections_are_on_rgb_only` (`led_output/encode_tests.rs`).
+**RGBW** is split after every correction and before the rounding (`take_white`, `led_output/output_stage.rs`).
+With a neutral white LED `W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. A strip whose
+white was set to warm or cool (`hardware.whiteTone`) has a white that is a colour `(r, g, b)` of its own:
+`W = min(R/r, G/g, B/b)`, and W times that colour comes off the three. Pinned by
+`a_white_led_takes_over_the_shared_light` and `a_white_led_of_its_own_colour_takes_over_what_it_can_make`.
 
 **RGBW exists only under LumaSync v1.** Adalight has no four-byte pixel, so Adalight with an SK6812
 chip type falls back to the three-byte Adalight frame rather than dropping output
@@ -117,7 +119,7 @@ chip type falls back to the three-byte Adalight frame rather than dropping outpu
 
 ### 1.4 Adalight frame, for comparison
 
-Opt-in via `FirmwareProfile::Adalight`, encoded by `encode_adalight_packet` (`led_output/encode.rs`).
+Opt-in via `FirmwareProfile::Adalight`, encoded by `PacketEncoder` (`led_output/encode.rs`), as every serial frame is.
 It exists so LumaSync can drive firmware that already speaks Adalight; it is not LumaSync's own
 format, and the two are not interchangeable.
 
@@ -126,7 +128,7 @@ Offset  Width   Field
 0       3       magic      = 41 64 61   ("Ada")
 3       2       count − 1  u16 big-endian
 5       1       header_chk = HIGH ^ LOW ^ 0x55   (header only)
-6       N × 3   pixels     R G B, corrected as in 1.3, then scaled by brightness
+6       N × 3   pixels     R G B, corrected as in 1.3 and dimmed by brightness
 ```
 
 | | LumaSync v1 | Adalight |
@@ -138,8 +140,9 @@ Offset  Width   Field
 | RGBW | yes | no |
 | Handshake | PING / PONG | none |
 
-Adalight has no brightness field, so the host scales the corrected pixels by brightness before
-packing them, the same way `CorrectedWledSink` does; brightness 1.0 leaves every byte unchanged.
+Adalight has no brightness field, so the host dims the corrected light before it is rounded to bytes,
+the same way `CorrectedWledSink` does: bytes scaled afterwards lost most of a dark scene. Brightness 1.0
+leaves every byte unchanged.
 Before that the brightness setting never reached an Adalight device. Pinned by
 `adalight_header_is_byte_exact` (`led_output/encode_tests.rs`), `adalight_has_no_brightness_byte`
 (`led_output/encode_tests.rs`) and `adalight_scales_brightness_into_the_corrected_pixels`
@@ -391,6 +394,6 @@ a sink over UDP — DDP by default, or DRGB/DNRGB (`WledProtocol`, `commands/wle
   The host-side colour order (§1.3) is serial-only and never applied to WLED output; applying both
   would correct the order twice.
 
-Over WLED the host sends RGB with brightness scaled into the pixel values, because DDP and DRGB have
+Over WLED the host sends RGB with the brightness in the pixel values, because DDP and DRGB have
 no brightness field (`CorrectedWledSink`, `wled_sink.rs`). The serial link budget does not
 apply. WLED is driven over its documented protocols only; no WLED code is used.

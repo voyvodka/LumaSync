@@ -23,12 +23,17 @@ captured frame. Now the frame and the output steps are separate:
   are called at the capture rate; the synthetic pattern at the output rate, since it animates per
   call. A frame whose `seq` was already seen is not sampled or analysed again.
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
-  stage, live saturation, the smoothing targets for the strip and Hue.
+  stage, the smoothing targets for the strips and Hue.
 - **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
   target every 25 ms, the preview's twin every 16 ms while it is open — and
   right after each new frame: the smoothers move by the time that passed, and each output that is
   due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps
-  the strip refreshed without re-analysing anything.
+  the strip refreshed without sampling anything.
+- **A screen that stands still is looked at again** (`next_still_look`). It sends no frame, and the scene
+  stage may still hold some of the picture before. After 100 ms without a frame the pipeline takes up the
+  samples of the last one every 40 ms until the room's colour has arrived (`picture-quality.md`,
+  "Scene-adaptive stage"). A step of the outputs catches up on every look that was due before it, at the
+  look's own time, so the beat of the outputs changes nothing and no look needs a wake of its own.
 - **A change to what the analysis reads re-analyses the frame on hand** — saturation, the smoothing
   ceiling, border detection, a room-map move, a Hue stream swapped under the worker. A still screen
   brings no new frame, so without this a slider dragged over a paused film would do nothing; the old
@@ -59,9 +64,9 @@ step that made it.
 until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
 (`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
 95th percentile, for 67 to 75 packets a second instead of 62 while the picture moves. What that buys is
-the quickest colours: with no smoothing a cut shows 2 ms after its frame instead of 8 (`cut_lag_report`).
-With the presets it is even, 72 ms against 71 to half a cut on Moderate, since the packet that leaves
-with a frame carries almost nothing of it. A strip whose LEDs take longer to show than the beat gets
+the quickest colours: with no smoothing a cut shows 3 ms after its frame instead of 8 (`cut_lag_report`).
+With the presets it is even, 54 ms against 53 to half a cut on Moderate, since each packet has the light
+ahead by the time to the next one, whenever it leaves. A strip whose LEDs take longer to show than the beat gets
 nothing ahead of it, and keeps the beat, because a controller may drive it over several outputs at once.
 A serial strip has no such turn: its packet would wait for the wire in the writer's slot.
 
@@ -69,14 +74,16 @@ A serial strip has no such turn: its packet would wait for the wire in the write
 `OutputSchedule` and each strip's `StripPace` whose turn it is and calls `StripOutput::send`,
 `feed_twin` or `push_hue`; those (`worker/strips.rs`, `twin.rs`) know the colours and no clock. The
 numbers an output is served by are in its `OutputProfile` (`output_profile.rs`) as `OutputLimits`, beside
-what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Today each strip
-still runs by the rules in `pacing.rs` and the limits are read off them. A link that knows when its last
+what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Each strip runs by
+the rules in `pacing.rs` and the limits are read off them. The rate counts for the colours too: no light
+is smoothed faster than its strip is sent, and a strip gets its light ahead by one interval
+(`picture-quality.md`). A delay of an output's own has no reader. A link that knows when its last
 byte is out says so through `last_byte_at`; the serial writer does.
 
 **Whatever the worker reads besides frames wakes it.** A still screen brings no frame, so a changed
 setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
 reads now pokes the slot it waits on: the live settings, the room map, the Hue stream coming or going,
-the preview's gate, a stop. A bare notify would be lost between the loop's reading and its wait, so
+the preview's gate, a capture that fails, a stop. A bare notify would be lost between the loop's reading and its wait, so
 `poke` raises a counter under the slot's lock; the loop notes it *before* it reads anything, the stop
 included, and the wait ends when it differs. The wait for an early frame's turn hears pokes too, and
 nothing else (`Seen::seq` is `None`): that frame is in the slot already, and another would end it at
@@ -85,9 +92,13 @@ before the slot is or outlive it. A poke moves no beat: a strip is still sent on
 target or a new analysis comes sooner. A worker that fetches its frames (X11, an effect) has no slot;
 it looks at its settings before every fetch.
 
-The pipeline answers two questions for the loop: `next_due`, when something it holds back is due, and
-`at_rest`, whether nothing moves any more. For now nothing is held back and nothing rests; the rules
-below are held to by a script that says so in its place (`WorkerTime::lights_have_arrived`).
+The pipeline answers two questions for the loop. `next_due` is when a frame held back for a late screen is
+due, and ends the wait. `at_rest` says that nothing moves any more: every light is on its target to the
+last bit, nothing is held back, and the looks at a still picture have ended. A cut ends in rest within
+0.9 s on Moderate and 2.2 on Subtle; a fade to black, whose last part goes at the preset's slowest, in 3.4
+and 7.2 (`the_pipelines_own_lights_come_to_rest`). The other tests of the rules below let a script say so
+in its place (`WorkerTime::lights_have_arrived`), or their numbers would move with every change to the
+smoothing.
 
 **A still screen is sent twice a second.** Once every light has arrived, each strip gets those colours
 three times at its beat (`FINAL_SENDS`: WLED listens on UDP, and a lost last packet must not leave it
@@ -106,13 +117,15 @@ brings a new frame at every fetch, so its outputs keep their beat.
 holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that
 frame then finds the wire free within a millisecond. It was built and taken out again. For every frame
 gap between one interval and nearly two it cut the strip to one packet a frame (164 LEDs at 80 ms: 12.5
-a second where the link carries 22), and it bought no speed: the packet that leaves with a new frame
-carries almost nothing of it, because the smoothers move to the moment the frame arrived before they
-take its colours, so the frame first shows in the packet after. Measured on the test clock, from the
+a second where the link carries 22), and it bought no speed: the packet that left with a new frame
+carried almost nothing of it, because the smoothers move to the moment the frame arrived before they
+take its colours, so the frame first showed in the packet after. Measured on the test clock, from the
 frame that brings a cut to a strip that shows it, on Moderate and 164 LEDs, half and nine tenths of a
 cut took 164 and 244 ms at an 80 ms gap with the hold and 126 and 248 without, and 119 and 244 against
-124 and 249 at 50 ms. The time a frame waits for the wire is not what a user sees; `cut_lag_report` is
-the number to judge a change of timing by.
+124 and 249 at 50 ms. Those numbers are from before a strip was given its light ahead by one packet. Since
+then the packet that leaves with a frame carries a good part of it, and with no hold it is 88 and 174 ms
+at an 80 ms gap and 93 and 166 at 50. The time a frame waits for the wire is not what a user sees;
+`cut_lag_report` is the number to judge a change of timing by.
 
 **Capture rate follows the output plan.** `capture_interval_for` in `lighting_mode/pacing.rs`: 20 Hz with
 Hue alone — the bridge takes 20 frames a second, so more would be read back and thrown away — and
@@ -132,8 +145,7 @@ frame is new information arriving ~8 ms sooner on average, at 1.5 times the capt
 and WGC are asked
 for the rate; X11 is polled at it. The scene stage's per-frame rates (the change envelope's
 release, the ambience memory, the σ envelope) are rescaled to the real gap between analysed
-frames, so they mean the same at 20 and 30 Hz. The histogram change signal is not: it compares
-consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
+frames, so they mean the same at 20 and 30 Hz. The change signal is not: it compares consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
 
 **Windows makes the picture small on the graphics card.** A whole frame is 8 MB at 1080p and 33 MB at 4K,
 and all but one pixel in 9 or 36 was thrown away once it had been copied to memory. The frame is now

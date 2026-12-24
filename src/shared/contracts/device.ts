@@ -205,10 +205,9 @@ export type FirmwareProfile = (typeof FIRMWARE_PROFILE)[keyof typeof FIRMWARE_PR
  *
  * - `ws2812b-grb`: 3-byte RGB pixels (default). Backward-compatible with all
  *   v1.x firmware.
- * - `sk6812-rgbw`: 4-byte RGBW pixels. White channel `W = min(R, G, B)` is
- *   extracted on the host after colour corrections are applied to R/G/B; the
- *   W channel bypasses the LUT so that the firmware's native white
- *   temperature is preserved.
+ * - `sk6812-rgbw`: 4-byte RGBW pixels. The host takes white out after all
+ *   colour corrections: `W = min(R, G, B)`, or for a warm or a cool white LED
+ *   (`LED_WHITE_TONE`) as much of its own colour as the light holds.
  *
  * APA102 is deferred to v2.0 (firmware companion repo decision pending).
  *
