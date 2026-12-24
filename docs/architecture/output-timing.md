@@ -1,0 +1,103 @@
+# Output timing
+
+When an output is sent to: the capture rate, each output's own beat, and the delay that is measured. What
+is sent is in [`picture-quality.md`](picture-quality.md), the wires themselves in
+[`device-output.md`](device-output.md) and [`hue.md`](hue.md);
+[`capture-and-pipeline.md`](capture-and-pipeline.md) is the way in, and says how the frame budget is
+measured.
+
+Implementation in `src-tauri/src/commands/lighting_mode/worker.rs`, `pacing.rs` and `latency.rs`, and in
+`runtime_quality.rs`.
+
+## Decisions
+
+**Each captured frame is analysed once; the outputs step on their own clock.** `CapturedFrame`
+carries a `seq` (unique per frame, kept by a clone) and a `captured_at`. The worker used to sleep a
+fixed `interval / 2` and re-run the whole step on whatever the source held — with a strip that was
+three to five passes over each 20 Hz frame, and each pass was smoothed again and counted as a
+captured frame. Now the frame and the output steps are separate:
+
+- **Push sources wake the worker.** ScreenCaptureKit and WGC publish into a `LatestFrame` (slot plus
+  condvar); the worker waits on it with a timeout no longer than its next output step (and never
+  over 50 ms, so a stop is seen). **Pull sources** — X11 via `xcap`, the synthetic test pattern —
+  are called at the capture rate; the synthetic pattern at the output rate, since it animates per
+  call. A frame whose `seq` was already seen is not sampled or analysed again.
+- **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
+  stage, live saturation, the smoothing targets for the strip and Hue.
+- **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
+  target every 25 ms, the preview's twin every 16 ms while it is open — and
+  right after each new frame: the smoothers move by the time that passed, and each output that is
+  due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps the strip refreshed (WLED drops out of realtime mode
+  without packets) without re-analysing anything.
+- **A change to what the analysis reads re-analyses the frame on hand** — saturation, the smoothing
+  ceiling, border detection, a room-map move, a Hue stream swapped under the worker. A still screen
+  brings no new frame, so without this a slider dragged over a paused film would do nothing; the old
+  loop only hid that by re-processing the same frame forever.
+- **Telemetry counts unique frames.** `capture_fps` is analysed frames per second, `send_fps` strip
+  sends (or, with Hue alone, frames handed to Hue). A replaced frame that never reached an output is
+  what queue health counts as an overwrite.
+
+**Every output has its own beat, counted from when it was due.** `SendBeat` (`runtime_quality.rs`)
+moves its next turn on by one interval from the last one, whenever the wake came, and the loop sleeps
+until the earliest turn. It used to walk a fixed grid and then ask each gate whether a whole interval
+had passed since the last *send*: any wake less late than the one before it — half of them — failed
+that by microseconds and waited for the next grid point. WLED got about 42 frames a second instead of
+62, a still 164-LED strip 14 instead of 22, Hue 25 targets instead of 40, the twin 40 frames instead
+of 62. A tolerance in the gate would only move that edge. A turn taken late brings the next one closer,
+never closer than 8 ms for WLED (`RuntimeQualityConfig::closest_ms`), and a long stall is followed by
+one turn, not by all it missed.
+
+A serial strip's interval is the writer's own pace rounded up to a millisecond
+(`SerialSendBudget::pace_ms`, from the writer's `link_pacing`), not the bare wire time: sent a hair
+faster than the writer writes, every packet waits longer for it than the last, up to a whole interval,
+and then one is replaced unsent. The writer alone keeps the promise that no packet starts before the
+wire is free, so a turn may come up to 3 ms closer after a late wake and wait those out in its slot.
+A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
+step that made it.
+
+**A strip is sent on its beat whether or not a frame is about to come.** A repeat of the smoothed colours
+holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that
+frame then finds the wire free within a millisecond. It was built and taken out again. For every frame
+gap between one interval and nearly two it cut the strip to one packet a frame (164 LEDs at 80 ms: 12.5
+a second where the link carries 22), and it bought no speed: the packet that leaves with a new frame
+carries almost nothing of it, because the smoothers move to the moment the frame arrived before they
+take its colours, so the frame first shows in the packet after. Measured on the test clock, from the
+frame that brings a cut to a strip that shows it, on Moderate and 164 LEDs, half and nine tenths of a
+cut took 164 and 244 ms at an 80 ms gap with the hold and 126 and 248 without, and 119 and 244 against
+124 and 249 at 50 ms. The time a frame waits for the wire is not what a user sees; `cut_lag_report` is
+the number to judge a change of timing by.
+
+**Capture rate follows the output plan.** `capture_interval_for` in `lighting_mode/pacing.rs`: 20 Hz with
+Hue alone — the bridge takes 20 frames a second, so more would be read back and thrown away — and
+30 Hz when a strip (serial or WLED) is in the plan, never faster than a serial strip's link takes a
+frame. A push source that brings frames faster than it was asked to (Windows before 11 24H2, which
+paces none) is read once per interval (`WorkerLoop::capture_beat`): the slot keeps the newest until its
+turn, so nothing is analysed for no one and the last frame before a still screen is never the one
+passed over. A frame may wait up to an interval for that, which on the test clock made a cut show 10
+to 17 ms later on Moderate than analysing every frame. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
+WLED strip counts as 30 Hz) and a slower serial strip skips frames at its own send gate rather than
+holding the others to its wire — `two_strips_keep_their_own_send_gates_for_ten_minutes` pins it. The link budget the telemetry reports is the slowest strip's,
+and a strip beside the mode's that cannot start is left out rather than failing the run. The capture
+interval is chosen before the strips open, from every strip asked for, so a fast strip that then
+fails to start leaves the capture at its pace until the run is replanned — a few wasted frames, never
+a slower one. 30 rather than 60: with the strip smoothed between frames on every output step, the next
+frame is new information arriving ~8 ms sooner on average, at 1.5 times the capture cost on
+Windows, where every frame is a full-resolution GPU readback. ScreenCaptureKit and WGC are asked
+for the rate; X11 is polled at it. The scene stage's per-frame rates (the change envelope's
+release, the ambience memory, the σ envelope) are rescaled to the real gap between analysed
+frames, so they mean the same at 20 and 30 Hz. The histogram change signal is not: it compares
+consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
+
+**The latency scene measures pipeline delay, and says only that.** The scene flips the whole
+screen between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame
+on the far side of a flip as the start of a sample and the first send after it — the strip's
+write, or with no strip the hand-off to the Hue sender, whose own 50 ms pace is not in the number —
+as its end, and reports the median of the last fifteen to the
+popup on `preview://latency`. A flip whose send has not come within 500 ms, or that the next flip
+overtakes, counts as dropped rather than slow. The scene runs with smoothing off — the alpha at 1 and the saved presets cleared, since a preset
+wins over an alpha in the worker's live settings — no black-border crop, no scene-adaptive stage and Hue snapping, because each would hold the flip back and the
+number would measure them instead. On macOS the frame's time is when the display showed it
+(`SCStreamFrameInfo.displayTime`, host clock), so the compositor's hand-off is inside the number;
+elsewhere it is when the frame reached the app, a few milliseconds later. The strip's own response
+and the display's are outside it: those need a camera or a photodiode, so the popup calls the number
+"pipeline delay" and claims nothing about light.

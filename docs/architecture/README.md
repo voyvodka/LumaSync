@@ -18,7 +18,10 @@ in an area needs both.
 | Working on Hue — pairing, streaming, zones, colour | [`hue.md`](hue.md) |
 | Working on USB serial, WLED, or any output sink | [`device-output.md`](device-output.md) |
 | Changing the serial wire format, the handshake, or writing firmware | [`serial-protocol.md`](serial-protocol.md) |
-| Touching screen capture, the worker, or anything per frame | [`capture-and-pipeline.md`](capture-and-pipeline.md) |
+| Touching the worker or anything per frame, or looking for a heading a comment names | [`capture-and-pipeline.md`](capture-and-pipeline.md), the index of the three below |
+| Changing which display is captured, how a capture starts, or what happens when it is lost | [`capture-source.md`](capture-source.md) |
+| Changing sampling, black borders, smoothing, the scene stage, effects or colour correction | [`picture-quality.md`](picture-quality.md) |
+| Changing when an output is sent to, the capture rate, or the measured delay | [`output-timing.md`](output-timing.md) |
 | Changing how a mode choice reaches the outputs — order, Hue start/stop, retunes, the runtime snapshot | [`lighting-transaction.md`](lighting-transaction.md) |
 | Adding or changing a Tauri command, a status code, persisted state, or an i18n key | [`contracts-and-state.md`](contracts-and-state.md) |
 | Building for the first time, changing CI, or cutting a release | [`build-and-release.md`](build-and-release.md) |

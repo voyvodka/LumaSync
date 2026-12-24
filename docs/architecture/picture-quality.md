@@ -1,0 +1,241 @@
+# Picture quality
+
+From the pixels of a captured frame to the colours an output is given: black borders, sampling, the
+scene stage, smoothing, colour correction, and what is drawn instead of captured. Where the frame comes
+from is in [`capture-source.md`](capture-source.md), when a colour is sent in
+[`output-timing.md`](output-timing.md); [`capture-and-pipeline.md`](capture-and-pipeline.md) is the way
+in.
+
+Implementation in `src-tauri/src/commands/lighting_mode/frame_pipeline.rs` and the files it calls:
+`sampling.rs`, `smoothing.rs` and `effects/` beside it, `ambilight_capture/borders.rs`,
+`ambilight_scene.rs`, `led_calibration.rs` and `led_output/correction.rs`.
+
+## Decisions
+
+**One frame, a stage per strip.** The pipeline holds one stage per strip it drives: each samples the
+frame with its own LED sequence and window, keeps its own scene-stage state (a strip's spread and
+lean are its own lights', not the room's) and its own smoother. The frame-wide parts are shared — the
+border cache, the scene stage's view of the frame and its α, Hue and an effect — so a second strip
+adds its sampling and smoothing and nothing else, and each strip runs exactly as it would alone
+(`each_strip_runs_as_it_would_alone`). The worker gives each output its own sink and send gate,
+steps when any of them is due, counts one send per step however many strips took it (strips of different
+lengths rarely share a step, so `send_fps` reads close to their sum), and
+reports the slowest strip's cost. Until the fan-out lands the mode apply hands it one strip, so one
+strip runs byte for byte as before; an effect draws on the first stage only, and the twin shows it.
+
+**Every sampler crops the same black borders.** `BlackBorderCache` re-detects letterbox and
+pillarbox bars at most every 0.5 s, and the strip, the scene stage and Hue all sample inside those
+insets: `sample_frame_within_insets` maps each LED onto the picture rectangle and keeps its window
+out of the bars, so on a 2.39:1 film the top and bottom LEDs take the picture's edge instead of
+black. `AmbilightFramePipeline::sample` is where the cache is refreshed, because it is the
+first thing the pipeline sees of a frame; the consumers therefore read one answer per frame, however
+many strips sample it (`two_strips_share_one_border_detection_per_frame`).
+From the per-LED sampler in 1.4.0 until this was fixed the strip sampled the whole frame while Hue
+was cropped. These edges are deliberate:
+
+- The detector reads what real films put in the bars, not only clean black
+  (`detect_black_borders`). A black frame — a fade, a cut through black — measures nothing
+  (`None`) and the crop stays. On a flat dark edge the threshold follows that edge's own black, so
+  limited-range video's 16 is still bar; an uneven one (a dim game, a dark interface) keeps the
+  fixed threshold, and an edge brighter than 24 means no bar. A line is picture only with two
+  samples on it, so a cursor or one bright pixel in a bar is not. Bars come in pairs: a dark band
+  on one side only is a dark shot, and a pair that disagrees takes the shallower depth, so no
+  picture is cropped — except a bottom bar whose extra content stays in the middle of the width
+  with bar again above it, which reads as subtitles and takes the top's depth.
+- The cache moves an axis — the letterbox rows or the pillarbox columns, each on its own — only
+  when three reads in a row agree on a new depth to within a scan step (about 1.5 s), so a subtitle
+  or a shot does not make the edge LEDs jump; the first read after detection is switched on is
+  taken at once. When the crop moves, the scene stage skips that frame's change measure
+  (`forget_previous_frame`): a histogram read in a different rectangle would look like a cut.
+- The setting is read after capture, so switching detection off reaches the strip one frame after
+  Hue and the scene stage.
+- The worker's warm-up frame is sampled before the pipeline exists and is never cropped; the
+  strip's smoother fades away from it over roughly the first second.
+- A synthetic test frame is mostly black and the detector would crop it. Test patterns stay exact
+  only because `start_led_test_pattern` builds its payload from `AmbilightPayload::default()`,
+  which leaves detection off.
+
+**Strip geometry is one answer, pinned on both sides.** Where each LED sits in strip order
+(`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos` /
+`ledScreenPosition`) are held to one fixture,
+`src/features/preview/__tests__/ledScreenGeometry.golden.json`, read by `cargo test` through
+`include_str!` and by vitest. Rust is the authority — it decides what the LEDs show — and the
+fixture is regenerated from it by the ignored `write_led_screen_geometry_golden` test. The twin
+overlay draws each dot at its LED's sampling position, pulled in from the viewport edge. Each
+edge's pitches spread end to end, and the bottom counts the stand gap (`bottomMissing`) among them
+(`StripShape`): its LEDs sit either side of the gap where LED Setup draws them, the right-hand run
+`floor(bottom / 2)` long, so each samples the screen above where it really is. Spreading them over
+the whole edge instead, as the sampler once did, put the LEDs beside the stand under screen several
+pitches away and showed the twin a strip with no gap. A one-LED edge samples the middle of its edge,
+where LED Setup draws it: its lone LED stands for the whole edge, and it used to take the edge's
+start corner, which is a colour from a neighbouring edge's end. A strip with no layout on record
+runs as one LED (the legacy single-zone path), and since it shows one colour for the whole strip it
+samples the whole picture inside any black bars (`WHOLE_FRAME_SAMPLE_WINDOW` via
+`sample_window_for`: a window that reaches the whole content rectangle from the LED's place). It
+once took the top-left corner, so a red corner tile lit a strip whose screen was blue. With neither a layout nor a
+strip output (Hue alone) there is no strip at all (`strip_for_worker`): the fallback LED there was
+sampled every frame for nothing and stood in an effect's bounds as a light that does not exist. The
+twin's Hue lamps follow the same rule: `TwinLayout.lamps` puts each where it samples the screen, from
+the room map's placements over the stream's channels as the worker's sample table reads them
+(`hue_lamp_screen_points`), and lines them up along the bottom only when no room map places them —
+the bridge's own x/y are depth and side, not a place on the screen.
+
+**Smoothing is time-based.** `lighting_mode/smoothing.rs`. A step closes `1 − exp(−dt/τ)` of the
+gap to the target, `dt` being the time since the previous step, so a preset gives the same answer
+at 20, 25 or 60 output steps a second and whatever sinks are on — the per-iteration EWMA it
+replaces moved a strip-on session several times faster than a Hue-only one. The pipeline advances
+the smoothers to the moment a new frame is analysed *before* switching targets, so what the lights
+show at any instant depends on when frames arrived and not on when output steps happened to run.
+`LightingSmoothingPreset` (`src/shared/contracts/lighting.ts`) still maps three names to three
+alpha values, and the scene-adaptive stage below still picks each frame's alpha under that ceiling.
+The alpha is read as the coefficient of the per-frame filter on the reference cadence, the ~25 Hz
+Hue-only loop the presets and the scene stage were tuned on (`SMOOTHING_REFERENCE_INTERVAL`,
+40 ms), and turned into `τ = 40 ms · (1 − a)/a`: that per-frame filter trails a steady ramp by
+exactly that, so each preset keeps its lag — Subtle 227 ms, Moderate 74 ms, Intense 27 ms, and the
+scene stage's floor on Moderate (a = 0.105) 341 ms. It is the mean delay that is kept, not the
+shape: the old filter jumped by `a` the moment a frame came in, the new one starts from that moment
+and glides. Smoothing state is `f32`; the `u8` state before it rounded every step and at the
+floor parked a strip a few levels short of the target for good. `HueIntensityPreset` is a
+deprecated alias kept so pre-v1.4 call sites compile.
+
+**One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every per-pixel
+correction — device-calibration saturation, Kelvin multipliers (computed once, never per pixel),
+per-channel gamma LUTs, colour order — built once per sink or worker. The serial encoders, `CorrectedWledSink`,
+the Hue channels and the twin overlay all go through it; `apply_color_correction_rgb` is a one-off
+wrapper for Solid colours. Saturation has one implementation (`apply_saturation_to_pixel`) and
+host-side brightness one (`scale_brightness`, for Adalight, WLED and the twin). The order is the
+same for every sink: sample → scene stage → live saturation → time-based smoothing (gamma-encoded)
+→ `EncoderPlan` → wire. Hue used to smooth *after* the gamma stage while the strip smoothed
+before it, and never saw the live saturation slider. Hue takes `correct_precise`, the same stages
+without rounding, because its wire is 16-bit: after a 2.2 gamma an 8-bit value has only a handful
+of levels in a dark scene, and a slow fade walked up them in visible steps. For the strip every
+byte is what it was (`strip_bytes_match_the_pipeline_before_item_27` pins it).
+
+**Effects are drawn at each light, not on a screen, and are a mode of their own.** The first effects
+drew a screen-space frame and let the strip and Hue sample it. On Hue that failed visibly: each
+channel averages a box 30% of the frame wide, a rainbow drawn around the centre averaged to grey, and
+a two-channel area showed two slow blobs. So the Effect mode's engine (`lighting_mode/effects/`)
+colours every light where it is. The pipeline's effect stage replaces the analysis for an effect —
+no sampling, no scene stage, no border crop — and writes the strip's and Hue's smoothing targets
+straight from what it drew; `sample` takes nothing from the tick frame the effect's source
+(`effect_source.rs`) hands the worker so its pacing and loop run unchanged.
+
+- *Lights.* Every strip LED and Hue channel is an emitter in the room map's cube (`[-1, 1]`, y the
+  depth with +1 the TV wall): strip LEDs on the screen's rectangle — the room map's TV anchor when
+  there is one, a virtual screen on the TV wall when not — and Hue channels where the room map or
+  the bridge puts them. Each has an order `u` along its output (Hue: its rank around the screen,
+  evenly spaced, so a travelling effect hops lamp to lamp without a dark gap) and a seed. Extents
+  are taken over all of them, so a wave crosses the strip and the room's lamps as one field. Nothing
+  derives a sampling region from a light's distance to a surface.
+- *A few lamps are never all dark.* An effect drawn for many lights went fully dark for seconds on a
+  two-bulb area: a scanner's head in the gap between the lamps, a chase whose gaps lined up for
+  both, a twinkle round where neither lit, a sunrise's first minutes. A set of at most eight whole
+  lamps (`is_sparse`: every channel its own light) gets its own rules. The scanner walks the lamps'
+  order and a chase makes the lamps its slots, so they take turns. The floor itself is held where
+  it counts — on the smoothed, corrected Hue output (`hold_hue_floor`), not only in the engine: a
+  floor set in the engine's light reached the wire about a fifth short (sRGB out, the correction's
+  gamma 2.2 back in), and a smoother handing over between two lamps dipped under it. When even the
+  brightest lamp would show under 2 % on the wire (after brightness), every lamp is raised by one
+  factor, so the frame keeps its shape and nothing jumps when another lamp becomes the brightest;
+  the engine seeds an all-black frame with the palette's colours. Hue's own dimming floor is
+  0.2–5 % by model and the entertainment stream documents nothing below it, so 2 % of the peak
+  channel is a working floor, not a measured one, and a deep colour shows dimmer than a pale one at
+  it. A strip and a Hue gradient light (its segments share one light, so it is a strip of its own)
+  keep the native look, as does an area of nine or more lamps. Brightness 0 is off and stays off.
+- *Patterns and palettes.* A pattern (`patterns.rs`) gives each light a palette position and a
+  perceptual level; the level is applied in linear light. Palettes blend in OKLCh — lightness and
+  chroma move evenly and the hue takes the short way — because a straight OKLab line between distant
+  hues cuts through grey. A palette that does not wrap plays there and back under a moving pattern,
+  so nothing jumps from the last stop to the first. Effects and palettes are listed once, in
+  `src/shared/contracts/effectCatalogue.json`, which the frontend imports and Rust reads.
+- *Time.* Loops accumulate (`loops += dt × rate(speed)`), so a speed change never jumps; sunrise
+  counts real seconds and natural light reads the local time. The clock lives on the runtime owner
+  (`effect_clock`), so a worker rebuild carries the effect on; the payload is re-read every step, so
+  a retune changes it in place. Stochastic patterns use seeded smooth noise per light.
+- *Smoothing.* Hue gets its own short smoothing under an effect (τ ≈ 200 ms) because the bridge does
+  not blend between 50 ms updates; the strip gets none, the patterns being continuous.
+- *Cost.* `effect_budget_report` (ignored; run in release) measured 3–19 µs median per step for 164
+  or 300 LEDs plus six Hue channels, inside the 40–74 µs of the Ambilight path.
+
+Nothing is captured, so no screen-recording permission is asked for and none of the capture notices
+can fire; the worker is told it is drawn (`WorkerPacing::drawn`) and paced at the output rate, while
+the preview still reports it live. It is its own `LightingModeKind` rather than an Ambilight source,
+or the capture preflight, the retune fast path and the tray check would all have taken an effect for
+Ambilight. The payload reads one field at a time: an unknown kind is Off, an unknown effect the wave,
+an unknown palette or direction the effect's default, so a mode saved by a newer build still reads.
+
+**Test patterns are synthetic frames, not a window that capture then sees.** The LED test renders
+its pattern straight into a `CapturedFrame` (`test_pattern.rs`, `SyntheticFrameSource`) with capture
+off. That gives the strip exact bytes — the scene stage and the black-border crop are bypassed —
+needs no screen-recording permission, and runs the same pipeline rather than a fork of it. The
+original concept drew a full-screen animation for capture to sample, which needs the twin and the
+popup excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
+The cost is that a test says nothing about capture or its latency. The LED preview's scenes are that
+original concept, built now that the exclusion exists: a full-screen window capture sees, through
+the whole pipeline and the user's own settings — black-border crop and scene stage included — with
+the twin and the popup kept out (`ui-and-shell.md`). They are kept out of the capture-rate history:
+what they measure is a test, not the user's screen.
+
+### Scene-adaptive stage
+
+`src-tauri/src/commands/ambilight_scene.rs`. One sink-agnostic step between the region samplers and
+the per-sink smoothers, driven by the maintainer's side-by-side against Hue Sync: sampling every
+light on its own reads as many independent samples rather than one lit room, while a fixed
+smoothing constant is either too sluggish on a cut or too jittery on a still shot. Every reference
+implementation we read (Hyperion.ng, Prismatik, Luciferin) has exactly two positions — every light
+independent, or every light identical — and the middle ground had to be built. The stage does four
+things, in this order, per frame:
+
+1. **One subsampled pass over the frame** (stride 8, inside the black-border insets) yields the
+   frame mean and a 64-bin colour histogram. The histogram's L1 distance to the previous frame's is
+   the *change* signal — the classical shot-boundary measure, chosen because the edge-based
+   alternatives cost far more for no better hit rate.
+2. **Coherence** is an edge-preserving (bilateral) filter over the *chain of lights* — neighbours by
+   strip order for a USB strip, by position for a Hue set. Two lights blend in proportion to how
+   close they are *and* how similar their colours are, so a uniform sky wraps around a corner but a
+   sky-over-grass boundary stays a step. "Similar" is measured in Y and CIE u′v′ — the unit CIE
+   specifies for light-source chromaticity difference; ΔE00 needs a white reference and RGB
+   distance changes meaning with hue — and the scale of "similar" is set **per frame** from the
+   median difference between adjacent lights: only what is unusual *in this frame* survives as an
+   edge. Chroma is related over a wider neighbourhood than luminance, because chromatic contrast
+   sensitivity is low-pass and luminance sensitivity is not — smoothing hue across neighbours is
+   nearly free perceptually, smoothing brightness the same way flattens visible structure.
+3. **Ambience blend.** The stage keeps a slow memory of the room's ambience colour and mixes a
+   little of it into every light. How much depends on two things: *what the frame is* (a flat frame
+   leans more, since nothing is lost; a structured one keeps its region colours) and *where the
+   light is* — `screen_affinity`, `1.0` for a strip LED on the screen edge and lower for a Hue
+   channel placed away from the TV wall. A bulb behind the viewer therefore shows mostly the room's
+   colour with a hint of its side of the screen, instead of a hard sample of the bottom of the
+   frame; that is the "defensible colour for a light with no screen region" the product bar asks
+   for. Without a TV anchor, affinity for Hue comes from the bridge's own `y`; with one, the room map
+   supplies a metre-based value through the same per-light `f32` (`room-map.md`).
+
+   The ambience colour is the frame's chroma-weighted mean held at the plain mean's luminance: in
+   the same stride-8 pass each sample counts `1 + 2·(max − min)/255`, the weighted mean gives the
+   hue, and it is rescaled to the plain mean's Y, capped so no channel leaves the gamut. A plain mean
+   went grey wherever neutral areas diluted the frame's colour — a fifth of the screen in red over
+   grey averaged to a pale pink — and that colour is most of what a light far from the screen shows.
+   Keeping the plain luminance stops one saturated element from setting the room's brightness, and a
+   uniform frame comes out as its plain mean exactly. It is one continuous method for every frame and
+   every light, never a choice between methods; hue cancellation (teal and orange, red and blue) is
+   not something any weighted mean undoes, and is not attempted. The extra work is a max/min and
+   three multiply-adds per sample inside the pass that already computes the plain mean.
+4. **Alpha as a continuous function of change.** The change signal is run through an envelope with
+   instant attack and slow release; alpha is interpolated between a floor (30 % of the preset) and
+   the preset ceiling by that envelope. A hard cut lifts every sink to the ceiling for a few frames
+   and the lights follow decisively; a still or slowly drifting scene sits at the floor and steers
+   gently. There is deliberately **no cut detector and no state reset** — nothing is declared, the
+   filter simply moves as fast as the content did, so a pan or an explosion raises alpha for a
+   moment without ever producing a discontinuity. The strip's and Hue's smoothers read the same
+   alpha.
+
+Cost, measured with the `#[ignore]`d `cost_on_a_full_frame` test on a 640×360 frame and 200 LEDs:
+about 22 µs per frame in release, ~160 µs in debug — three orders of magnitude under the frame
+budget. Every threshold in the module is a tuning constant expressed in u′v′ / Y, not a derived
+one; no published number exists for how far apart two adjacent lights may be before a wall stops
+reading as one surface, and the module header says so.
+
+Two things stay outside the stage: **synthetic test frames** bypass it (a test pattern must reach
+the strip exactly as painted), and **`LUMASYNC_AMBILIGHT_LEGACY=1`** in the environment at worker
+start bypasses it for a live session — a development A/B switch for bisecting a report, not a
+setting, and it is read once when the worker starts.

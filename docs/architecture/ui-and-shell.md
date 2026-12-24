@@ -303,7 +303,7 @@ absent ⇒ off) gates by *mounting*: off, the status bar leaves out the FPS pill
 `nerdStat` (CAP), and Settings → Appearance leaves out the telemetry readout, so no subscriber of the
 shared telemetry loop exists and nothing polls. Hiding them with CSS would have kept the IPC running.
 What must show regardless — the capture-stall notice and the serial link-budget note — reads the
-pushed `RuntimeHealth` instead ([`capture-and-pipeline.md`](capture-and-pipeline.md)). The preferences
+pushed `RuntimeHealth` instead ([`capture-source.md`](capture-source.md)). The preferences
 store (`persistence/preferences.ts`, one row per preference) holds the value for both readers and
 follows other windows' writes, so a flip takes effect at once.
 
