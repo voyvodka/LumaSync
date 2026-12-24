@@ -14,6 +14,15 @@ use super::list_macos as platform;
 #[cfg(target_os = "windows")]
 use super::list_windows as platform;
 
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+mod platform {
+    use super::{Described, Placed};
+
+    pub(super) fn describe(monitors: &[Placed<'_>]) -> Vec<Option<Described>> {
+        monitors.iter().map(|_| None).collect()
+    }
+}
+
 /// Starts the id of a display the system does not say which monitor it is. Never saved.
 const UNIDENTIFIED: &str = "unidentified:";
 
