@@ -104,6 +104,8 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
   const roomTarget = target(multisample ? 4 : 0, true);
   const bulbs = target(0, true);
   const levels = Array.from({ length: LEVELS }, () => target());
+  /** The levels a small canvas has room for: one a pixel or two across veiled the whole picture. */
+  let used = LEVELS;
 
   const pass = (fragmentShader: string) =>
     new ShaderMaterial({
@@ -167,9 +169,9 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
         restore();
         renderer.shadowMap.enabled = shadowsWere;
       }
-      levels.forEach((level, i) => run(down, (levels[i - 1] ?? bulbs).texture, level, levels[i - 1] ?? bulbs));
+      for (let i = 0; i < used; i++) run(down, (levels[i - 1] ?? bulbs).texture, levels[i]!, levels[i - 1] ?? bulbs);
       renderer.autoClear = false;
-      for (let i = LEVELS - 1; i > 0; i--) run(up, levels[i]!.texture, levels[i - 1]!, levels[i]!);
+      for (let i = used - 1; i > 0; i--) run(up, levels[i]!.texture, levels[i - 1]!, levels[i]!);
       renderer.autoClear = true;
       renderer.setRenderTarget(roomTarget);
       renderer.render(scene, camera);
@@ -203,6 +205,7 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
       roomTarget.setSize(...at(1));
       bulbs.setSize(...at(1 / 2));
       levels.forEach((level, i) => level.setSize(...at(1 / 2 ** (i + 2))));
+      used = Math.max(1, levels.filter((level) => Math.min(level.width, level.height) > 2).length);
     },
     dispose() {
       for (const each of [roomTarget, bulbs, ...levels, down, up, mix, black, screen.geometry]) each.dispose();
