@@ -289,7 +289,7 @@ impl TextGuard {
             self.near.len()
         };
         let near = self.near[line..].iter().take(self.words).enumerate();
-        near.flat_map(move |(word, &near)| {
+        let letters = near.flat_map(move |(word, &near)| {
             let ink = self.ink[line + word];
             let next = |left: u64| (left != 0).then_some(left);
             let bits = std::iter::successors(next(near), move |left| next(left & (left - 1)));
@@ -298,7 +298,9 @@ impl TextGuard {
                 let col = self.cols.start + (word * 64 + bit) * self.step;
                 (col, ink >> bit & 1 == 1)
             })
-        })
+        });
+        // The soft edge of the last cell may lie past it.
+        letters.take_while(|&(col, _)| col < self.cols.end)
     }
 
     pub(super) fn at(&self, row: usize, col: usize) -> Under {

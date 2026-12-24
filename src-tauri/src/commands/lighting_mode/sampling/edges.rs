@@ -442,6 +442,22 @@ mod tests {
                 );
             }
         }
+        // White at the end of the last row, where a letter's soft edge would lie past the frame.
+        for (w, h) in [
+            (2usize, 2usize),
+            (3, 9),
+            (5, 3),
+            (64, 36),
+            (127, 36),
+            (641, 361),
+        ] {
+            let mut pixels = vec![[20; 3]; w * h];
+            pixels[w * h - 1] = [255; 3];
+            let frame = CapturedFrame::new(w as u32, h as u32, pixels);
+            let leds = self::leds(LedSegment::Bottom, 7);
+            let seen = light(&frame, (0..h, 0..w), &leds, &shape(0, 0, 7, 0));
+            assert!(seen.iter().flatten().all(|v| v.is_finite()), "{w}x{h}");
+        }
         let nothing = CapturedFrame::new(0, 0, Vec::new());
         let leds = leds(LedSegment::Top, 3);
         let seen = light(&nothing, (0..1, 0..1), &leds, &shape(3, 0, 0, 0));
