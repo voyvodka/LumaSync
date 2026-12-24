@@ -19,7 +19,7 @@ import {
 } from "../../model/furnitureModel";
 import { PALETTE } from "./palette";
 import type { FinishKind } from "./finishes";
-import { ball, bar, block, crown, cushion, hashString, oldLeaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
+import { ball, bar, block, cushion, hashString, oldLeaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
 
 /** The colours one piece is built from: its upholstery and its wood, each a base and two shades. */
 interface Finish {
@@ -665,52 +665,53 @@ function tvUnit(w: number, d: number, f: Finish): Part[] {
   return parts;
 }
 
-/** A bed with its head at +z: frame, headboard, mattress, a duvet folded back, one pillow per
- *  sleeper. */
+/** Covers fall over both long sides: a strap from one side rail up, over the sleeper's fill and down. */
+function cover(w: number, top: number, drop: number, depth: number, z: number, thick: number, colour: number): Part {
+  const x = w / 2 - thick / 2;
+  const over = Array.from({ length: 7 }, (_, i) => (i / 3 - 1) * (x - 0.08)).map((at) => [at, top + 0.035 * (1 - (at / x) ** 2)] as const);
+  return { ...strap([...rounded([[-x, drop], [-x, top], over[0]!], 0.07), ...over.slice(1, -1), ...rounded([over[6]!, [x, top], [x, drop]], 0.07)], thick, depth, z, colour, thick * 0.48), finish: "fabric" };
+}
+
+/** A bed with its head at +z: a channelled headboard, a low frame, covers that fall over the sides,
+ *  a throw across the foot and two rows of pillows. */
 function bed(w: number, d: number, f: Finish): Part[] {
-  const legH = 0.06;
-  const frameTop = 0.32;
-  const mattressTop = 0.54;
-  const headD = Math.min(0.08, d * 0.06);
-  const mattressD = Math.max(d - headD - 0.04, 0.1);
+  const headD = Math.min(0.1, d * 0.07);
+  const mattressD = Math.max(d - headD - 0.03, 0.08);
   const mattressZ = -d / 2 + 0.02 + mattressD / 2;
+  const top = 0.52;
   const parts: Part[] = [
-    block(w, frameTop - legH, d - headD, 0, legH, -headD / 2, PALETTE.walnut, 0.02),
-    block(w, Math.min(1.05, mattressTop + 0.45), headD, 0, 0, d / 2 - headD / 2, f.fabricDeep, 0.03),
-    { ...block(w - 0.06, mattressTop - frameTop, mattressD, 0, frameTop, mattressZ, PALETTE.paper, 0.07), finish: "fabric" },
+    ...legs(w, d, 0.12, 0.026, PALETTE.walnut, 0.02, 0.05),
+    block(w - 0.01, 0.16, d - headD / 2, 0, 0.11, -headD / 4, PALETTE.walnut, 0.018),
+    { ...block(w - 0.075, top - 0.27, mattressD, 0, 0.26, mattressZ, PALETTE.paper, 0.055), finish: "fabric" },
+    block(w - 0.02, 0.3, headD * 0.5, 0, 0.05, d / 2 - headD * 0.5, f.fabricDeep, 0.01),
   ];
-  for (const sx of [-1, 1]) parts.push(block(0.05, legH, 0.05, sx * (w / 2 - 0.06), 0, -d / 2 + 0.06, PALETTE.walnut, 0.006));
-  // The duvet covers the foot two thirds, its folded edge a soft roll.
-  const duvetD = mattressD * 0.68;
-  const duvetZ = -d / 2 + 0.02 + duvetD / 2;
-  parts.push(block(w - 0.03, 0.05, duvetD + 0.01, 0, mattressTop - 0.02, duvetZ, f.fabric, 0.03));
-  // Its fill: a low dome, so the duvet lies soft over the mattress instead of as a board.
-  parts.push(crown(w - 0.08, duvetD - 0.06, 0.04, 0, mattressTop + 0.024, duvetZ, f.fabric));
-  parts.push(block(w - 0.03, 0.07, 0.12, 0, mattressTop - 0.02, -d / 2 + 0.02 + duvetD - 0.04, f.cushion, 0.035));
-  // A throw across the foot, falling over both sides.
-  const throwD = Math.min(0.45, duvetD * 0.42);
-  const throwZ = -d / 2 + 0.03 + throwD / 2;
-  parts.push({ ...block(w - 0.004, 0.014, throwD, 0, mattressTop + 0.05, throwZ, PALETTE.pillowCamel, 0.006), finish: "fabric" });
-  for (const sx of [-1, 1]) {
-    parts.push({ ...block(0.012, 0.2, throwD, sx * (w / 2 - 0.008), mattressTop - 0.14, throwZ, PALETTE.pillowCamel, 0.005), finish: "fabric" });
+  const channels = Math.max(2, Math.round(w / 0.2));
+  for (let i = 0; i < channels; i++) {
+    parts.push(block(w / channels - 0.002, 0.69, headD, -w / 2 + (w * (i + 0.5)) / channels, 0.3, d / 2 - headD / 2, f.fabric, headD * 0.42));
   }
+  const duvetD = mattressD * 0.66;
+  const foot = -d / 2 + 0.012;
+  parts.push(cover(w - 0.026, top + 0.016, 0.3, duvetD, foot + duvetD / 2, 0.034, f.fabric));
+  // The sheet turned back over its edge.
+  const fold = Math.min(0.2, duvetD * 0.25);
+  parts.push(cover(w - 0.012, top + 0.032, 0.32, fold, foot + duvetD - fold / 2 + 0.01, 0.026, PALETTE.paper));
+  const throwD = Math.min(0.42, duvetD * 0.4);
+  parts.push(cover(w - 0.001, top + 0.05, 0.25, throwD, foot + throwD * 0.62, 0.012, PALETTE.pillowCamel));
   const sleepers = w >= 1.2 ? 2 : 1;
-  const pillowW = Math.max(Math.min(0.62, (w - 0.18) / sleepers - 0.05), 0.05);
-  // The pillow's depth follows the bed's, so a short bed keeps its pillows on it.
-  const pillowD = Math.min(0.34, mattressD * 0.24);
+  const pillowW = Math.max(Math.min(0.62, (w - 0.14) / sleepers - 0.04), 0.05);
+  const pillowD = Math.min(0.4, mattressD * 0.22);
+  const plump = Math.min(0.065, pillowD * 0.17);
+  const headZ = d / 2 - headD;
   for (let i = 0; i < sleepers; i++) {
-    const x = sleepers === 1 ? 0 : (i === 0 ? -1 : 1) * (w / 4 - 0.02);
-    const pillow = block(pillowW, Math.min(0.11, pillowD * 0.5), pillowD, 0, 0, 0, PALETTE.pillowCream, 0.05);
-    pillow.geometry.rotateX(-0.2);
-    pillow.geometry.translate(x, mattressTop - 0.01, d / 2 - headD - 0.03 - pillowD / 2);
-    parts.push(pillow);
+    const x = sleepers === 1 ? 0 : (i === 0 ? -1 : 1) * (w / 4 - 0.015);
+    // One propped on the headboard, one leaning on that.
+    for (const [k, colour] of [PALETTE.paper, PALETTE.pillowCream].entries()) {
+      const pillow = stood(cushion(pillowW - k * 0.05, plump * 0.6, pillowD, 0, plump * -0.3, 0, colour, 0.018, plump, true), 0.5 + k * 0.35, x, top + pillowD * (0.42 - k * 0.09), headZ - pillowD * (0.3 + k * 0.33));
+      parts.push({ ...pillow, finish: "fabric" });
+    }
   }
-  if (w >= 0.9 && mattressD > 0.8) {
-    // A lumbar cushion propped against the pillows.
-    const lumbar = block(Math.min(0.5, w * 0.32), 0.2, 0.09, 0, 0, 0, PALETTE.sage, 0.04);
-    lumbar.geometry.rotateX(-0.35);
-    lumbar.geometry.translate(0, mattressTop + 0.02, d / 2 - headD - 0.06 - pillowD);
-    parts.push(lumbar);
+  if (w >= 0.8 && mattressD > 0.8) {
+    parts.push(stood(cushion(Math.min(0.5, w * 0.34), 0.03, 0.26, 0, -0.015, 0, PALETTE.sage, 0.014, 0.055, true), 0.75, 0, top + 0.14, headZ - pillowD * 1.02));
   }
   return parts;
 }

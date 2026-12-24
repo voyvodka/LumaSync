@@ -305,14 +305,6 @@ export function oldLeaf(
   return { geometry, color, finish: "leaf" };
 }
 
-/** A soft dome over a cushion's top: a squashed half-ellipsoid `w` × `d`, rising `h` above `y`. */
-export function crown(w: number, d: number, h: number, x: number, y: number, z: number, color: number): Part {
-  const geometry = new SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-  geometry.scale(Math.max(w, MIN_SIZE) / 2, Math.max(h, MIN_SIZE), Math.max(d, MIN_SIZE) / 2);
-  geometry.translate(x, y, z);
-  return { geometry, color };
-}
-
 export function transformParts(parts: readonly Part[], matrix: Matrix4): void {
   for (const part of parts) part.geometry.applyMatrix4(matrix);
 }
