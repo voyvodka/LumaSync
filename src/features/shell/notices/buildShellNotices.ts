@@ -196,6 +196,13 @@ export function buildShellNotices(
     navigates: true,
   };
 
+  const captureSettingsAction = {
+    label: t("shell:notices.actions.systemSettings"),
+    onClick: handlers.openCaptureSettings,
+    navigates: true,
+    testId: "capture-permission-settings-button",
+  };
+
   const permission =
     input.startFailure?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION ? input.startFailure : null;
   const startFailure = permission === null ? input.startFailure : null;
@@ -227,12 +234,7 @@ export function buildShellNotices(
       severity: NOTICE_SEVERITY.ERROR,
       kind: "condition",
       message: t("shell:notices.messages.capturePermission"),
-      action: {
-        label: t("shell:notices.actions.systemSettings"),
-        onClick: handlers.openCaptureSettings,
-        navigates: true,
-        testId: "capture-permission-settings-button",
-      },
+      action: captureSettingsAction,
       dismissible: false,
       source: permission,
       testId: "capture-start-failed-notice",
@@ -309,7 +311,9 @@ export function buildShellNotices(
           ? ledSetupAction
           : startFailure.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT
             ? devicesAction("strips")
-            : undefined,
+            : startFailure.bucket === CAPTURE_FAILURE_BUCKET.REFUSED
+              ? captureSettingsAction
+              : undefined,
       dismissible: true,
       source: startFailure,
       testId: "capture-start-failed-notice",

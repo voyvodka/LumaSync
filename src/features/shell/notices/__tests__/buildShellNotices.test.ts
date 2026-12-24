@@ -134,6 +134,18 @@ describe("buildShellNotices", () => {
       expect(handlers.openLedSetup).toHaveBeenCalledTimes(2);
     });
 
+    it("sends a capture Windows refused to the system's page about it", () => {
+      const handlers = makeHandlers();
+      const notice = byId(
+        { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.REFUSED, reason: "AMBILIGHT_CAPTURE_ACCESS_REFUSED" } },
+        SHELL_NOTICE_IDS.START_FAILED,
+        handlers,
+      );
+      expect(notice.action?.label).toBe("shell:notices.actions.systemSettings");
+      notice.action?.onClick();
+      expect(handlers.openCaptureSettings).toHaveBeenCalledOnce();
+    });
+
     it("sends a missing output port to the USB devices", () => {
       const handlers = makeHandlers();
       byId(

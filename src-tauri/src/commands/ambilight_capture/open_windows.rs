@@ -1,10 +1,13 @@
 //! Opens a Windows Graphics Capture session on a display.
 
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use windows_capture::capture::{
     CaptureControl, GraphicsCaptureApiError, GraphicsCaptureApiHandler,
 };
+use windows_capture::d3d11::Error as DeviceError;
 use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::{
     Error as CaptureApiError, GraphicsCaptureApi, InternalCaptureControl,
@@ -12,7 +15,7 @@ use windows_capture::graphics_capture_api::{
 use windows_capture::monitor::Monitor;
 use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
-    MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+    GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
 
 use super::reduce_windows::FrameReducer;
@@ -22,7 +25,8 @@ use super::start_order::{
 };
 use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
 use super::target::{select_named_monitor, CaptureTarget, DisplayCandidate, NativeDisplay};
-use super::AmbilightCaptureError;
+use super::{reasons, AmbilightCaptureError};
+use crate::commands::preview::exclusion::windows_build;
 
 fn monitor_of(target: &CaptureTarget) -> Result<Monitor, AmbilightCaptureError> {
     match target {
@@ -95,8 +99,13 @@ fn start_session(
     // 144 Hz display this is roughly a sevenfold reduction in readback for
     // byte-identical output.
     let start = |settings: StartSettings| {
-        WindowsLiveCaptureHandler::start_free_threaded(Settings::new(
+        let refused = Arc::new(AtomicI32::new(0));
+        let item = AskedMonitor {
             monitor,
+            refused: Arc::clone(&refused),
+        };
+        WindowsLiveCaptureHandler::start_free_threaded(Settings::new(
+            item,
             CursorCaptureSettings::Default,
             if settings.borderless {
                 DrawBorderSettings::WithoutBorder
@@ -113,8 +122,13 @@ fn start_session(
             ColorFormat::Rgba8,
             (frames.clone(), order.interval),
         ))
-        .inspect_err(|error| {
-            log::warn!("[ambilight-capture/windows] start with {settings:?} refused: {error}");
+        .map_err(|error| StartError::new(error, refused.load(Ordering::SeqCst)))
+        .inspect_err(|StartError { error, system }| {
+            log::warn!(
+                "[ambilight-capture/windows] start with {settings:?} refused: {error} ({:#010x}, build {})",
+                system.unwrap_or_default(),
+                windows_build()
+            );
         })
     };
 
@@ -123,7 +137,8 @@ fn start_session(
         paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
     };
     let (capture_control, settings) =
-        start_in_order(&SETTLED, supported, start_refusal, start).map_err(map_start_error)?;
+        start_in_order(&SETTLED, supported, StartError::refusal, start)
+            .map_err(|error| AmbilightCaptureError::InvalidFrame(error.reason()))?;
     // A build denying the Borderless access windows-capture never requests keeps the frame
     // without an error. See docs/architecture/capture-and-pipeline.md.
     match left_out(supported.borderless, settings.borderless) {
@@ -150,46 +165,112 @@ fn start_session(
     })
 }
 
-fn start_refusal(error: &GraphicsCaptureApiError<&'static str>) -> Refusal {
-    let GraphicsCaptureApiError::GraphicsCaptureApiError(session) = error else {
-        return Refusal::Final;
-    };
-    match session {
-        CaptureApiError::BorderConfigUnsupported => Refusal::Borderless,
-        CaptureApiError::MinimumUpdateIntervalUnsupported => Refusal::Pacing,
-        // The frame pool, the session and both settings all fail as this one.
-        CaptureApiError::WindowsError(error) if !is_device_loss(error.code().0) => Refusal::Unnamed,
-        _ => Refusal::Final,
+/// The display a start asks for. Keeps Windows' own answer when it hands none out:
+/// `windows-capture` drops it, and a refused app, a display that has just gone and a real fault
+/// would read the same.
+struct AskedMonitor {
+    monitor: Monitor,
+    refused: Arc<AtomicI32>,
+}
+
+impl TryFrom<AskedMonitor> for GraphicsCaptureItemType {
+    type Error = windows::core::Error;
+
+    fn try_from(asked: AskedMonitor) -> Result<Self, Self::Error> {
+        asked
+            .monitor
+            .try_into()
+            .inspect_err(|error: &windows::core::Error| {
+                asked.refused.store(error.code().0, Ordering::SeqCst);
+            })
     }
 }
 
-fn map_start_error(error: GraphicsCaptureApiError<&'static str>) -> AmbilightCaptureError {
-    let code = match error {
-        GraphicsCaptureApiError::FailedToJoinThread => "AMBILIGHT_CAPTURE_THREAD_JOIN_FAILED",
-        GraphicsCaptureApiError::FailedToInitWinRT => "AMBILIGHT_CAPTURE_WINRT_INIT_FAILED",
-        GraphicsCaptureApiError::FailedToCreateDispatcherQueueController => {
-            "AMBILIGHT_CAPTURE_DISPATCHER_INIT_FAILED"
-        }
-        GraphicsCaptureApiError::FailedToShutdownDispatcherQueue => {
-            "AMBILIGHT_CAPTURE_DISPATCHER_SHUTDOWN_FAILED"
-        }
-        GraphicsCaptureApiError::FailedToSetDispatcherQueueCompletedHandler => {
-            "AMBILIGHT_CAPTURE_DISPATCHER_CALLBACK_FAILED"
-        }
-        GraphicsCaptureApiError::ItemConvertFailed => "AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED",
-        GraphicsCaptureApiError::DirectXError(_) => "AMBILIGHT_CAPTURE_D3D_INIT_FAILED",
-        GraphicsCaptureApiError::GraphicsCaptureApiError(_) => {
-            "AMBILIGHT_CAPTURE_SESSION_START_FAILED"
-        }
-        GraphicsCaptureApiError::FailedToRunMessageLoop => "AMBILIGHT_CAPTURE_MESSAGE_LOOP_FAILED",
-        GraphicsCaptureApiError::FailedToStartCaptureThread => {
-            "AMBILIGHT_CAPTURE_THREAD_START_FAILED"
-        }
-        GraphicsCaptureApiError::NewHandlerError(code)
-        | GraphicsCaptureApiError::FrameHandlerError(code) => code,
-    };
+/// `E_ACCESSDENIED`.
+const ACCESS_DENIED: u32 = 0x8007_0005;
+/// `E_INVALIDARG`, which is what a handle that names no display any more gets, and
+/// `ERROR_INVALID_MONITOR_HANDLE`.
+const NO_SUCH_DISPLAY: [u32; 2] = [0x8007_0057, 0x8007_05B5];
 
-    AmbilightCaptureError::InvalidFrame(code)
+/// A failed start with the system's own number, where there is one.
+struct StartError {
+    error: GraphicsCaptureApiError<&'static str>,
+    system: Option<i32>,
+}
+
+impl StartError {
+    /// `refused`: what `AskedMonitor` was answered, 0 for nothing.
+    fn new(error: GraphicsCaptureApiError<&'static str>, refused: i32) -> Self {
+        let system = match &error {
+            GraphicsCaptureApiError::ItemConvertFailed => Some(refused).filter(|&code| code != 0),
+            GraphicsCaptureApiError::DirectXError(DeviceError::WindowsError(error))
+            | GraphicsCaptureApiError::GraphicsCaptureApiError(CaptureApiError::WindowsError(
+                error,
+            )) => Some(error.code().0),
+            _ => None,
+        };
+        Self { error, system }
+    }
+
+    fn device_lost(&self) -> bool {
+        self.system.is_some_and(is_device_loss)
+    }
+
+    fn refusal(&self) -> Refusal {
+        let GraphicsCaptureApiError::GraphicsCaptureApiError(session) = &self.error else {
+            return Refusal::Final;
+        };
+        match session {
+            CaptureApiError::BorderConfigUnsupported => Refusal::Borderless,
+            CaptureApiError::MinimumUpdateIntervalUnsupported => Refusal::Pacing,
+            // The frame pool, the session and the settings all fail as this one.
+            CaptureApiError::WindowsError(_) if !self.device_lost() => Refusal::Unnamed,
+            _ => Refusal::Final,
+        }
+    }
+
+    fn reason(&self) -> &'static str {
+        if self.device_lost() {
+            return reasons::DEVICE_LOST;
+        }
+        match &self.error {
+            GraphicsCaptureApiError::ItemConvertFailed => {
+                match self.system.map(i32::cast_unsigned) {
+                    Some(ACCESS_DENIED) => reasons::ACCESS_REFUSED,
+                    Some(code) if NO_SUCH_DISPLAY.contains(&code) => {
+                        "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"
+                    }
+                    _ => "AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED",
+                }
+            }
+            GraphicsCaptureApiError::FailedToJoinThread => "AMBILIGHT_CAPTURE_THREAD_JOIN_FAILED",
+            GraphicsCaptureApiError::FailedToInitWinRT => "AMBILIGHT_CAPTURE_WINRT_INIT_FAILED",
+            GraphicsCaptureApiError::FailedToCreateDispatcherQueueController => {
+                "AMBILIGHT_CAPTURE_DISPATCHER_INIT_FAILED"
+            }
+            GraphicsCaptureApiError::FailedToShutdownDispatcherQueue => {
+                "AMBILIGHT_CAPTURE_DISPATCHER_SHUTDOWN_FAILED"
+            }
+            GraphicsCaptureApiError::FailedToSetDispatcherQueueCompletedHandler => {
+                "AMBILIGHT_CAPTURE_DISPATCHER_CALLBACK_FAILED"
+            }
+            GraphicsCaptureApiError::DirectXError(_) => "AMBILIGHT_CAPTURE_D3D_INIT_FAILED",
+            GraphicsCaptureApiError::GraphicsCaptureApiError(CaptureApiError::Unsupported) => {
+                "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM"
+            }
+            GraphicsCaptureApiError::GraphicsCaptureApiError(_) => {
+                "AMBILIGHT_CAPTURE_SESSION_START_FAILED"
+            }
+            GraphicsCaptureApiError::FailedToRunMessageLoop => {
+                "AMBILIGHT_CAPTURE_MESSAGE_LOOP_FAILED"
+            }
+            GraphicsCaptureApiError::FailedToStartCaptureThread => {
+                "AMBILIGHT_CAPTURE_THREAD_START_FAILED"
+            }
+            GraphicsCaptureApiError::NewHandlerError(code)
+            | GraphicsCaptureApiError::FrameHandlerError(code) => code,
+        }
+    }
 }
 
 struct WindowsCaptureSession {
@@ -254,8 +335,6 @@ impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
 
 #[cfg(test)]
 mod tests {
-    use windows_capture::settings::GraphicsCaptureItemType;
-
     use super::super::{CapturedFrame, LatestFrame};
     use super::*;
 
@@ -279,33 +358,99 @@ mod tests {
         assert!(monitor_of(&CaptureTarget::Waiting).is_err());
     }
 
+    type Failure = GraphicsCaptureApiError<&'static str>;
+
+    fn windows_error(code: u32) -> windows::core::Error {
+        windows::core::Error::from_hresult(windows::core::HRESULT(code.cast_signed()))
+    }
+
+    fn session(error: CaptureApiError) -> StartError {
+        StartError::new(Failure::GraphicsCaptureApiError(error), 0)
+    }
+
     #[test]
     fn a_refused_setting_is_told_from_a_refused_display() {
-        let session =
-            |error| start_refusal(&GraphicsCaptureApiError::GraphicsCaptureApiError(error));
+        let refusal = |error| session(error).refusal();
         assert_eq!(
-            session(CaptureApiError::BorderConfigUnsupported),
+            refusal(CaptureApiError::BorderConfigUnsupported),
             Refusal::Borderless
         );
         assert_eq!(
-            session(CaptureApiError::MinimumUpdateIntervalUnsupported),
+            refusal(CaptureApiError::MinimumUpdateIntervalUnsupported),
             Refusal::Pacing
         );
-        assert_eq!(session(CaptureApiError::Unsupported), Refusal::Final);
+        assert_eq!(refusal(CaptureApiError::Unsupported), Refusal::Final);
         assert_eq!(
-            start_refusal(&GraphicsCaptureApiError::ItemConvertFailed),
-            Refusal::Final
-        );
-        // A real Windows error, from a display handle that names nothing.
-        let nowhere: Result<GraphicsCaptureItemType, _> =
-            Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)).try_into();
-        let Err(error) = nowhere else {
-            panic!("a display handle that names nothing was accepted");
-        };
-        assert_eq!(
-            session(CaptureApiError::WindowsError(error)),
+            refusal(CaptureApiError::WindowsError(windows_error(0x8000_4005))),
             Refusal::Unnamed
         );
+        assert_eq!(
+            refusal(CaptureApiError::WindowsError(windows_error(0x887A_0005))),
+            Refusal::Final
+        );
+        assert_eq!(
+            StartError::new(Failure::ItemConvertFailed, ACCESS_DENIED.cast_signed()).refusal(),
+            Refusal::Final
+        );
+    }
+
+    #[test]
+    fn each_failed_start_is_told_by_the_systems_own_number() {
+        let item = |code: u32| StartError::new(Failure::ItemConvertFailed, code.cast_signed());
+        let device = |code| {
+            StartError::new(
+                Failure::DirectXError(DeviceError::WindowsError(windows_error(code))),
+                0,
+            )
+        };
+        let in_session = |code| session(CaptureApiError::WindowsError(windows_error(code)));
+        let rows = [
+            (item(0x8007_0005), "AMBILIGHT_CAPTURE_ACCESS_REFUSED"),
+            (item(0x8007_0057), "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+            (item(0x8007_05B5), "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+            (item(0x887A_0005), "AMBILIGHT_CAPTURE_DEVICE_LOST"),
+            (
+                item(0x8000_4005),
+                "AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED",
+            ),
+            (item(0), "AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED"),
+            (device(0x887A_0007), "AMBILIGHT_CAPTURE_DEVICE_LOST"),
+            (device(0x8000_4005), "AMBILIGHT_CAPTURE_D3D_INIT_FAILED"),
+            (in_session(0x887A_0006), "AMBILIGHT_CAPTURE_DEVICE_LOST"),
+            (in_session(0x887A_0020), "AMBILIGHT_CAPTURE_DEVICE_LOST"),
+            // Refused to one setting, not to the app.
+            (
+                in_session(0x8007_0005),
+                "AMBILIGHT_CAPTURE_SESSION_START_FAILED",
+            ),
+            (
+                session(CaptureApiError::Unsupported),
+                "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM",
+            ),
+        ];
+        for (error, reason) in rows {
+            assert_eq!(
+                error.reason(),
+                reason,
+                "{:?} {:#x?}",
+                error.error,
+                error.system
+            );
+        }
+    }
+
+    /// What Windows answers for a handle that names no display, through the wrapper the library is
+    /// handed.
+    #[test]
+    fn a_display_that_is_gone_is_told_by_windows_itself() {
+        let refused = Arc::new(AtomicI32::new(0));
+        let nowhere = GraphicsCaptureItemType::try_from(AskedMonitor {
+            monitor: Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)),
+            refused: Arc::clone(&refused),
+        });
+        assert!(nowhere.is_err(), "a handle that names nothing was accepted");
+        let error = StartError::new(Failure::ItemConvertFailed, refused.load(Ordering::SeqCst));
+        assert_eq!(error.reason(), "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
     }
 
     #[test]
