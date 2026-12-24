@@ -1,13 +1,13 @@
 /** Edit's 3D stage on the editor's real state path: the room stands in as the props it is given. */
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, hueChannelObjectId } from "../../model/objectId";
 import { __resetEditStage } from "../RoomMapEditor";
-import { __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
+import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
@@ -66,6 +66,11 @@ const openEdit = async (roomMap: Partial<RoomMapConfig>) => {
 };
 const press = (root: HTMLElement, key: string, init: Partial<KeyboardEventInit> = {}) => act(async () => void fireEvent.keyDown(root, { key, ...init }));
 const furniture = () => room.props!.config.furniture[0]!;
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   room.azimuth = Math.PI / 4;

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -7,7 +7,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import type { RoomFailure } from "../RoomMapEditor";
-import { __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
+import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -93,6 +93,11 @@ async function renderSurface() {
 }
 
 const radio = (name: string) => screen.getByRole("radio", { name });
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   stored({ tvAnchor: TV });

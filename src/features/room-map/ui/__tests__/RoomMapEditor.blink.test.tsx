@@ -6,7 +6,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { useRoomMapHueChannels as realHueChannels } from "../../state/useRoomMapHueChannels";
-import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 import { fetchHueCards } from "../dock/DockCard";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -52,6 +52,11 @@ const openOnLight = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
   return screen.getByTestId("dock-blink");
 };
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   identify.call = vi.fn<HueIdentify["identify"]>();

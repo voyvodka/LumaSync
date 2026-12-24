@@ -7,10 +7,10 @@
  */
 import type React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 
 const RoomMapEditor = () => {
   __openOnPlanForTests();
@@ -88,6 +88,11 @@ class StubResizeObserver {
 }
 
 let realResizeObserver: typeof globalThis.ResizeObserver;
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   for (const key of Object.keys(renders) as (keyof typeof renders)[]) renders[key] = 0;

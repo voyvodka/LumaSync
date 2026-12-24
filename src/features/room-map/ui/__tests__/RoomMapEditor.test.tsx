@@ -3,7 +3,7 @@
  */
 import type React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -12,7 +12,7 @@ import { isCubeZone, zoneEdge } from "../../model/zoneCube";
 import type { RoomMapPatch } from "../../state/roomMapReducer";
 
 import { __resetEditStage } from "../RoomMapEditor";
-import { __openOnPlanForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
 
 // The editor on the surface that owns its map; the 3D face and its switch are RoomMapSurface's tests.
 const RoomMapEditor = (props: RoomMapSurfaceProps) => {
@@ -291,6 +291,11 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
     return <div data-testid="room-view-3d" />;
   },
 }));
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 // ---------------------------------------------------------------------------
 // Fit-to-view wiring

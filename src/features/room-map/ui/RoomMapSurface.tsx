@@ -1,10 +1,11 @@
-import { type CSSProperties, type Ref, useCallback, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type Ref, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
+import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
@@ -12,13 +13,20 @@ import { roomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
-import { RoomMapEditor } from "./RoomMapEditor";
 import styles from "./RoomMapSurface.module.css";
-import { TemplateSelector } from "./TemplateSelector";
 import { ViewStage } from "./view/ViewStage";
 
 export const ROOM_FACES = { VIEW: "view", EDIT: "edit" } as const;
 export type RoomFace = (typeof ROOM_FACES)[keyof typeof ROOM_FACES];
+
+// The map opens on the room, so the plan and its tools are read as Edit is reached, and the templates
+// by a map with nothing in it.
+const { Component: RoomMapEditor, preload: preloadEditor } = preloadableComponent("RoomMapEditor", () =>
+  import("./RoomMapEditor").then((m) => m.RoomMapEditor),
+);
+const { Component: TemplateSelector, preload: preloadTemplates } = preloadableComponent("TemplateSelector", () =>
+  import("./TemplateSelector").then((m) => m.TemplateSelector),
+);
 
 // Kept for the session: a machine with no WebGL has none a moment later either, so the map opens on
 // the plan until the user asks for the room again. `from` is the face to bring back.
@@ -31,6 +39,12 @@ export function __resetRoomViewFailure(): void {
 /** The surface as a machine with no WebGL opens it: on the plan, its notice already closed. */
 export function __openOnPlanForTests(): void {
   failure = { from: ROOM_FACES.VIEW, dismissed: true };
+}
+
+/** Both, for a suite that is about what they do and not how they arrive. */
+export function __preloadFacesForTests(): void {
+  preloadEditor();
+  preloadTemplates();
 }
 
 export interface RoomMapSurfaceProps {
@@ -80,11 +94,16 @@ export function RoomMapSurface({
 
   const handleFace = useCallback(
     (next: RoomFace) => {
-      setArrival("chrome");
-      setEditTakesFocus(false);
-      // Asking for the room again is the way to try it again.
-      if (next === ROOM_FACES.VIEW) noteFailure(null);
-      setFace(next);
+      const swap = () => {
+        setArrival("chrome");
+        setEditTakesFocus(false);
+        // Asking for the room again is the way to try it again.
+        if (next === ROOM_FACES.VIEW) noteFailure(null);
+        setFace(next);
+      };
+      // The room stays up while the plan's chunk is read, instead of giving way to a loading line.
+      if (next === ROOM_FACES.EDIT) startTransition(swap);
+      else swap();
     },
     [noteFailure],
   );
@@ -129,13 +148,12 @@ export function RoomMapSurface({
     [config, replace],
   );
 
-  if (doc.loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <span className="text-sm text-ink-faint">{t("roomMap:loading")}</span>
-      </div>
-    );
-  }
+  const waiting = (
+    <div className="flex h-full items-center justify-center">
+      <span className="text-sm text-ink-faint">{t("roomMap:loading")}</span>
+    </div>
+  );
+  if (doc.loading) return waiting;
 
   // A map that could not be read is not an empty one: a template or an edit would write over it.
   if (doc.loadFailed) {
@@ -151,7 +169,13 @@ export function RoomMapSurface({
   // An empty map with no edit history opens on the templates, in either face. Undo back past a
   // template keeps the editor: its Redo is the way back, and the picker had none.
   if (isRoomMapEmpty(config) && !doc.canUndo && !doc.canRedo) {
-    return <TemplateSelector onSelect={handleTemplateSelect} />;
+    return (
+      // The line the map was read under stays until the templates are in.
+      <Suspense fallback={waiting}>
+        <TemplateSelector onSelect={handleTemplateSelect} />
+        <PlanAhead />
+      </Suspense>
+    );
   }
 
   const roomAware = roomAwareStatus(config.tvAnchor, outputTargets, {
@@ -162,54 +186,65 @@ export function RoomMapSurface({
 
   return (
     <div className={styles.surface}>
-      <FaceSwitch ref={switchRef} face={face} viewFailed={failed !== null} onChange={handleFace} />
-      <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
-        {face === ROOM_FACES.VIEW ? (
-          <ViewStage
-            doc={doc}
-            lampFamilies={lampFamilies}
-            roomAware={roomAware}
-            hueReachable={hueReachable}
-            onEdit={() => {
-              handleFace(ROOM_FACES.EDIT);
-              setEditTakesFocus(true);
-            }}
-            onNavigateToDevices={onNavigateToDevices}
-            onFail={handleViewFail}
-          />
-        ) : (
-          <RoomMapEditor
-            doc={doc}
-            onNavigateToDevices={onNavigateToDevices}
-            hueReachable={hueReachable}
-            roomAware={roomAware}
-            focusOnMount={editTakesFocus}
-            lampFamilies={lampFamilies}
-            onApplyTemplate={replace}
-            room3d={!failed}
-            onRoomFail={handleViewFail}
-            roomFailure={roomFailure}
-          />
-        )}
-      </div>
+      <FaceSwitch ref={switchRef} onReach={preloadEditor} face={face} viewFailed={failed !== null} onChange={handleFace} />
+      <Suspense fallback={waiting}>
+        <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
+          {face === ROOM_FACES.VIEW ? (
+            <ViewStage
+              doc={doc}
+              lampFamilies={lampFamilies}
+              roomAware={roomAware}
+              hueReachable={hueReachable}
+              onEdit={() => {
+                handleFace(ROOM_FACES.EDIT);
+                setEditTakesFocus(true);
+              }}
+              onNavigateToDevices={onNavigateToDevices}
+              onFail={handleViewFail}
+            />
+          ) : (
+            <RoomMapEditor
+              doc={doc}
+              onNavigateToDevices={onNavigateToDevices}
+              hueReachable={hueReachable}
+              roomAware={roomAware}
+              focusOnMount={editTakesFocus}
+              lampFamilies={lampFamilies}
+              onApplyTemplate={replace}
+              room3d={!failed}
+              onRoomFail={handleViewFail}
+              roomFailure={roomFailure}
+            />
+          )}
+        </div>
+      </Suspense>
     </div>
   );
+}
+
+/** A blank room opens on the plan, so it is read while the templates are being looked at. */
+function PlanAhead() {
+  useEffect(preloadEditor, []);
+  return null;
 }
 
 function FaceSwitch({
   ref,
   face,
   viewFailed,
+  onReach,
   onChange,
 }: {
   ref: Ref<HTMLDivElement>;
   face: RoomFace;
   viewFailed: boolean;
+  /** Pointed at or focused, before any press. */
+  onReach: () => void;
   onChange: (face: RoomFace) => void;
 }) {
   const { t } = useTranslation();
   return (
-    <div ref={ref} className={styles.switch} style={{ "--i": face === ROOM_FACES.VIEW ? 0 : 1 } as CSSProperties}>
+    <div ref={ref} className={styles.switch} onPointerEnter={onReach} onFocus={onReach} style={{ "--i": face === ROOM_FACES.VIEW ? 0 : 1 } as CSSProperties}>
       <span className={styles.mark} aria-hidden="true" />
       <Segmented
         className={styles.group}

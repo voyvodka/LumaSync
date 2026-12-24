@@ -16,7 +16,7 @@ import { HueChannelOverlay } from "../HueChannelOverlay";
 import { FurnitureObject } from "../objects/FurnitureObject";
 import { TvAnchorObject } from "../objects/TvAnchorObject";
 import { UsbStripObject } from "../objects/UsbStripObject";
-import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 import { fetchHueCards } from "../dock/DockCard";
 
 const RoomMapEditor = () => {
@@ -108,6 +108,11 @@ async function renderEditor() {
 }
 
 let realResizeObserver: typeof globalThis.ResizeObserver;
+
+beforeAll(async () => {
+  __preloadFacesForTests();
+  await vi.dynamicImportSettled();
+});
 
 beforeEach(() => {
   store.save.mockReset();
