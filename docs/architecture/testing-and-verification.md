@@ -148,6 +148,15 @@ What the program and its page use as a whole, with windows and a tray, is `scrip
 The bench is a child of `lighting_mode`, mounted from `src/bench/`, because the types it drives are
 private to it. A second program would see none of them, and would make a plain `cargo run` ambiguous.
 
+## What the page does at rest
+
+`mock/__tests__/restBudget.test.tsx` mounts the whole app on the mock's furnished world and lets ten
+minutes pass on a fake clock. In either window it renders nothing, asks Rust for nothing and keeps one
+timer, the next check for an update; Rust saying what it said before changes none of that. In the tray
+the statistics' poll is gone too. The 3D room draws nothing over the same ten minutes
+(`RoomView3D.test.tsx`). Nothing of the page is doubled there, so a poll, a timer or a render added
+anywhere in it fails the test. If one is meant to run at rest, it belongs in the test by name.
+
 ## The act() warning ratchet
 
 React logs *"An update to X inside a test was not wrapped in act(...)"* when a component changes
