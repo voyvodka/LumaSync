@@ -649,6 +649,27 @@ impl MigrationOutcome {
     }
 }
 
+/// Delete both keys and their owner, naming each slot the store refused.
+fn delete_pair(store: &dyn SecretStore) -> Vec<String> {
+    [KEY_HUE_APP_KEY, KEY_HUE_CLIENT_KEY, KEY_HUE_BRIDGE_ID]
+        .into_iter()
+        .filter_map(|slot| store.delete(slot).err().map(|err| format!("{slot}: {err}")))
+        .collect()
+}
+
+/// A pair left behind would win over the plaintext one the caller now keeps:
+/// docs/architecture/hue.md (keychain rollback).
+fn roll_back_migration(store: &dyn SecretStore) -> MigrationOutcome {
+    let failures = delete_pair(store);
+    if !failures.is_empty() {
+        warn!(
+            "[hue-cred] migration rollback left a pair behind ({})",
+            failures.join("; ")
+        );
+    }
+    MigrationOutcome::Failed
+}
+
 /// Migrate a `(username, client_key)` pair into the keychain.
 ///
 /// Idempotent + downgrade-safe:
@@ -656,7 +677,8 @@ impl MigrationOutcome {
 /// - If a different value is there → overwritten (Hue treats every pairing
 ///   as a fresh credential pair, so overwriting with the latest pair is the
 ///   correct behaviour for re-pair flows).
-/// - If the write fails → `Failed`; caller keeps plaintext fallback.
+/// - If the write fails → `Failed`, with any older pair deleted; caller keeps
+///   plaintext fallback.
 pub fn migrate_hue_credentials_to_keychain(
     store: &dyn SecretStore,
     bridge_id: &str,
@@ -688,13 +710,11 @@ pub fn migrate_hue_credentials_to_keychain(
 
     if let Err(err) = store.set(KEY_HUE_APP_KEY, username) {
         warn!("[hue-cred] migration SET app-key failed ({err}) — keeping plaintext");
-        return MigrationOutcome::Failed;
+        return roll_back_migration(store);
     }
     if let Err(err) = store.set(KEY_HUE_CLIENT_KEY, client_key) {
         warn!("[hue-cred] migration SET client-key failed ({err}) — keeping plaintext");
-        // Roll back the partial write so we never end with mismatched halves.
-        let _ = store.delete(KEY_HUE_APP_KEY);
-        return MigrationOutcome::Failed;
+        return roll_back_migration(store);
     }
 
     // Record whose pair this is. Best-effort: a store that refuses this but
@@ -710,8 +730,8 @@ pub fn migrate_hue_credentials_to_keychain(
         let _ = store.delete(KEY_HUE_BRIDGE_ID);
     }
 
-    // Rollback deletes BOTH halves, and the read-back is not optional —
-    // see docs/architecture/hue.md (keychain rollback).
+    // The read-back is not optional — see docs/architecture/hue.md (keychain
+    // rollback).
     match resolve_hue_credentials(store, bridge_id, "", "") {
         Some(resolved)
             if resolved.username == username
@@ -723,9 +743,7 @@ pub fn migrate_hue_credentials_to_keychain(
         }
         _ => {
             warn!("[hue-cred] migration read-back mismatch — rolling back, keeping plaintext");
-            let _ = store.delete(KEY_HUE_APP_KEY);
-            let _ = store.delete(KEY_HUE_CLIENT_KEY);
-            MigrationOutcome::Failed
+            roll_back_migration(store)
         }
     }
 }
@@ -825,10 +843,7 @@ pub(crate) fn forget_pair_for_bridge(store: &dyn SecretStore, bridge_id: &str) -
             return PairForget::OtherBridge;
         }
     }
-    let failures: Vec<String> = [KEY_HUE_APP_KEY, KEY_HUE_CLIENT_KEY, KEY_HUE_BRIDGE_ID]
-        .into_iter()
-        .filter_map(|slot| store.delete(slot).err().map(|err| format!("{slot}: {err}")))
-        .collect();
+    let failures = delete_pair(store);
     if failures.is_empty() {
         info!("[hue-cred] forget: pair deleted");
         PairForget::Deleted
@@ -1435,6 +1450,58 @@ pub(crate) mod tests {
         // First set was the app-key, which failed before any write happened.
         assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
         assert_eq!(store.get(KEY_HUE_CLIENT_KEY).unwrap(), None);
+    }
+
+    /// The resolver prefers a complete keychain pair, so an older one left
+    /// behind would hide the pair the caller now keeps in plaintext.
+    #[test]
+    fn a_refused_write_leaves_no_older_pair_to_hide_the_new_one() {
+        struct RefusesSet {
+            inner: InMemoryStore,
+            slot: &'static str,
+        }
+        impl SecretStore for RefusesSet {
+            fn set(&self, slot: &str, value: &str) -> Result<(), String> {
+                if slot == self.slot {
+                    return Err("KEYCHAIN_SET_FAILED: simulated".into());
+                }
+                self.inner.set(slot, value)
+            }
+            fn get(&self, slot: &str) -> Result<Option<String>, String> {
+                self.inner.get(slot)
+            }
+            fn delete(&self, slot: &str) -> Result<(), String> {
+                self.inner.delete(slot)
+            }
+            fn backend(&self) -> CredentialBackend {
+                CredentialBackend::Keychain
+            }
+        }
+        for refused in [KEY_HUE_APP_KEY, KEY_HUE_CLIENT_KEY] {
+            let store = RefusesSet {
+                inner: InMemoryStore::default(),
+                slot: refused,
+            };
+            migrate_hue_credentials_to_keychain(
+                &store.inner,
+                "001788fffe000a01",
+                "old-user",
+                "0011",
+            );
+
+            let outcome =
+                migrate_hue_credentials_to_keychain(&store, "001788fffe000a02", "new-user", "ffee");
+
+            assert_eq!(outcome, MigrationOutcome::Failed);
+            assert_eq!(
+                resolve_hue_app_key(&store, "new-user").map(|key| key.username),
+                Some("new-user".to_string()),
+                "{refused} refused"
+            );
+            for slot in [KEY_HUE_APP_KEY, KEY_HUE_CLIENT_KEY, KEY_HUE_BRIDGE_ID] {
+                assert_eq!(store.get(slot).unwrap(), None, "{slot}, {refused} refused");
+            }
+        }
     }
 
     #[test]
