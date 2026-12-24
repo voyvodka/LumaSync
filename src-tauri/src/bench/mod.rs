@@ -14,6 +14,8 @@ mod machine;
 mod report;
 mod sends;
 mod steps;
+#[cfg(target_os = "windows")]
+mod tray;
 mod yardstick;
 
 use report::Report;

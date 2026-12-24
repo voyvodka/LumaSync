@@ -285,13 +285,28 @@ covered (`room-map.md`) and a poll should not care which of the two it is.
 
 **Every window with a page is shown and hidden through `window_visibility.rs`** (`show_page`,
 `hide_page`), the preview's windows included, so what a page does while nobody sees it can be decided
-in one place. For now they show and hide the window and nothing else.
+in one place. On Windows that takes two requests of our own, since Tauri's `hide()` hides the native
+window only; WebKit on macOS and Linux follows the window by itself.
 
-**`document.visibilityState` alone is not enough on Windows.** WebView2 can keep reporting
-`visible` while the window sits hidden in the tray — Tauri's `WebviewWindow::hide()` hides the
-native window only and never sets the WebView2 controller's `IsVisible` to false, which is the
-signal WebView2 uses to throttle and report the page hidden; WebKit on macOS and Linux follows
-window occlusion on its own. So the telemetry loop and
+- **At once: the page is hidden** (`IsVisible` on WebView2's controller). It stops drawing, its timers
+  slow down and its document reads `hidden`. A show tells the page first and the window second, or
+  the window would open on what the page drew last.
+- **After a minute: give memory back** (`MemoryUsageTargetLevel`), and take it again on show. The
+  minute spares a window that is closed and opened at once. It is counted in Rust, one count per
+  window, and asked again on the main thread, where a show that came first wins. A launch into the
+  tray starts the same minute, because most computers start the app that way and its window was never
+  hidden by anybody.
+- **The page is not suspended** (`TrySuspend`). The update check and some notices still live in it,
+  and Rust's events would pile up. It fits once Rust owns all of that.
+
+What it gives back is modest for a page this small: the compact window's page went from about 385 to
+300 MB of working set and from 250 to 235 MB of private memory, and opened again within 40 ms either
+way. `tray_page` measures it, with 50 hides and shows that each have to end in the picture drawn
+meanwhile (`testing-and-verification.md`, "The bench").
+
+**`document.visibilityState` alone is not enough on Windows.** Nothing tells WebView2 of a window that
+is minimised, or that a launch into the tray has not shown yet, and it goes on reporting `visible`.
+So the telemetry loop and
 `useCapturePermissionRecheck` read `isWindowVisible` / `useWindowVisible`
 (`features/shell/windowVisibility.ts`) instead: the document *and* Rust's answer for the native main
 window (shown and not minimised). Rust re-reads the window after every show or hide it makes itself,

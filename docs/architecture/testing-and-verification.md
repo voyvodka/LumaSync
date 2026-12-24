@@ -117,6 +117,12 @@ cd src-tauri && cargo test --release --lib -- --ignored --nocapture --test-threa
   captures it. Windows only, and only when named (`--only live`), because somebody may be looking at
   that screen. It is an ignored test and not a hook of the running app, so it measures release code
   without a window, a tray or anybody's settings.
+- **`tray`** (`cargo test --release --lib -- --ignored --nocapture tray_page`) hides and shows a real
+  WebView2 page 50 times. The hidden page draws a new picture each time, and the window has to show
+  that one: a blank window or an old picture fails it. It notes how long each opening took and the
+  memory of the page's processes, for an empty page or for the app's own from
+  `LUMASYNC_BENCH_PAGE=http://localhost:1420` and `bun run dev:mock`. The window stands beside the
+  screens and takes no focus. Windows only, and not part of `bench.mjs`.
 
 **A number counts only from a quiet machine, and the bench decides whether it was one.** A fixed piece
 of work, the yardstick, runs between the measured ones. When its 95th percentile is more than a fifth

@@ -1,10 +1,12 @@
-//! Whether the main window is on screen, as the native window reports it.
-//! WebView2 can keep `document.visibilityState` at "visible" while the window
-//! sits hidden in the tray, so a frontend poll that trusts only the document
-//! keeps running for nobody. See docs/architecture/ui-and-shell.md,
+//! What a page of ours is told when its window is shown or hidden, and whether the main window is on
+//! screen, as the native window reports it. WebView2 keeps `document.visibilityState` at "visible"
+//! for a window that is minimised, or that a launch into the tray never showed, so a frontend poll
+//! that trusts only the document keeps running for nobody. See docs/architecture/ui-and-shell.md,
 //! "Background polls are visibility-aware".
 
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
@@ -39,16 +41,178 @@ impl MainWindowVisibilityState {
     }
 }
 
+/// How long a page is hidden before it is asked for its memory: a window closed and opened again at
+/// once does not pay for that.
+const REST_AFTER: Duration = Duration::from_secs(60);
+
+/// What the pages were last told, by window label.
+pub struct PageRest {
+    after: Duration,
+    pages: Mutex<HashMap<String, HiddenPage>>,
+}
+
+#[derive(Default)]
+struct HiddenPage {
+    hidden: bool,
+    /// Which hide this is, so a wait begun by an earlier one ends in nothing.
+    turn: u64,
+}
+
+impl Default for PageRest {
+    fn default() -> Self {
+        Self::after(REST_AFTER)
+    }
+}
+
+impl PageRest {
+    pub(crate) fn after(after: Duration) -> Self {
+        Self {
+            after,
+            pages: Mutex::default(),
+        }
+    }
+
+    fn hide(&self, label: &str) -> u64 {
+        let mut pages = self.pages.lock().unwrap_or_else(|p| p.into_inner());
+        let page = pages.entry(label.to_string()).or_default();
+        page.hidden = true;
+        page.turn += 1;
+        page.turn
+    }
+
+    fn show(&self, label: &str) {
+        let mut pages = self.pages.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(page) = pages.get_mut(label) {
+            page.hidden = false;
+        }
+    }
+
+    fn still_hidden(&self, label: &str, turn: u64) -> bool {
+        let pages = self.pages.lock().unwrap_or_else(|p| p.into_inner());
+        pages
+            .get(label)
+            .is_some_and(|page| page.hidden && page.turn == turn)
+    }
+}
+
 /// Puts a window with a page of ours on screen. Every show and hide of one goes through this and
 /// `hide_page`, so what its page does while nobody sees it is decided here. A window the frontend
 /// shows itself (the boot show in `windowLifecycle.ts`) was never hidden by `hide_page`.
+///
+/// The page is told first, or the window would open on what it drew last, or on nothing.
 pub(crate) fn show_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    if let Some(rest) = window.try_state::<PageRest>() {
+        rest.show(window.label());
+    }
+    #[cfg(windows)]
+    webview2::tell(window, webview2::Page::Awake);
     window.show()
 }
 
 /// The page keeps running: the update check and some notices live in it.
 pub(crate) fn hide_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    window.hide()
+    window.hide()?;
+    #[cfg(windows)]
+    webview2::tell(window, webview2::Page::Hidden);
+    rest_unless_shown(window);
+    Ok(())
+}
+
+/// Asks a page nobody sees for its memory once it has been hidden for a while. Of its own for a
+/// launch into the tray, whose window was never on screen to be hidden.
+pub(crate) fn rest_unless_shown<R: Runtime>(window: &WebviewWindow<R>) {
+    let Some(rest) = window.try_state::<PageRest>() else {
+        return;
+    };
+    let turn = rest.hide(window.label());
+    let after = rest.after;
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(after).await;
+        if let Some(window) = app.get_webview_window(&label) {
+            rest_now(&window, turn);
+        }
+    });
+}
+
+/// WebKit throttles a hidden page by itself, and has no such request.
+#[cfg(not(windows))]
+fn rest_now<R: Runtime>(_window: &WebviewWindow<R>, _turn: u64) {}
+
+#[cfg(windows)]
+fn rest_now<R: Runtime>(window: &WebviewWindow<R>, turn: u64) {
+    let rest = window.app_handle().clone();
+    let label = window.label().to_string();
+    // Asked again on the main thread, where a show puts its own request behind this one: a page is
+    // never left resting in a window on screen.
+    webview2::tell_if(window, webview2::Page::Resting, move || {
+        rest.state::<PageRest>().still_hidden(&label, turn)
+    });
+}
+
+/// Tauri hides the native window alone. WebView2 is told through its controller, or it goes on
+/// drawing and keeps every cache for a page in the tray.
+#[cfg(windows)]
+mod webview2 {
+    use tauri::{Runtime, WebviewWindow};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Controller, ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::{Interface, Result};
+
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum Page {
+        Awake,
+        Hidden,
+        /// Hidden, and with its caches given back.
+        Resting,
+    }
+
+    pub(super) fn tell<R: Runtime>(window: &WebviewWindow<R>, page: Page) {
+        tell_if(window, page, || true);
+    }
+
+    pub(super) fn tell_if<R: Runtime>(
+        window: &WebviewWindow<R>,
+        page: Page,
+        still: impl FnOnce() -> bool + Send + 'static,
+    ) {
+        let label = window.label().to_string();
+        let asked = window.with_webview(move |webview| {
+            if !still() {
+                return;
+            }
+            if let Err(error) = apply(&webview.controller(), page) {
+                log::warn!(
+                    "[window-visibility] the page of {label} was not told {page:?}: {error}"
+                );
+            }
+        });
+        if let Err(error) = asked {
+            log::warn!(
+                "[window-visibility] the page of {} was not reached: {error}",
+                window.label()
+            );
+        }
+    }
+
+    fn apply(controller: &ICoreWebView2Controller, page: Page) -> Result<()> {
+        // SAFETY: `with_webview` runs this on the main thread, where the controller lives.
+        unsafe {
+            controller.SetIsVisible(matches!(page, Page::Awake))?;
+            let level = match page {
+                Page::Awake => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+                Page::Resting => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+                Page::Hidden => return Ok(()),
+            };
+            // An older runtime has no such request; its page is hidden and keeps its memory.
+            match controller.CoreWebView2()?.cast::<ICoreWebView2_19>() {
+                Ok(webview) => webview.SetMemoryUsageTargetLevel(level),
+                Err(_) => Ok(()),
+            }
+        }
+    }
 }
 
 /// Minimised counts as hidden. A failed read answers visible: the frontend
@@ -94,7 +258,22 @@ pub fn get_main_window_visibility<R: Runtime>(app: AppHandle<R>) -> MainWindowVi
 
 #[cfg(test)]
 mod tests {
-    use super::MainWindowVisibilityState;
+    use super::{MainWindowVisibilityState, PageRest};
+
+    #[test]
+    fn a_page_rests_only_after_the_hide_that_still_holds() {
+        let rest = PageRest::default();
+        let first = rest.hide("main");
+        assert!(rest.still_hidden("main", first));
+
+        rest.show("main");
+        assert!(!rest.still_hidden("main", first));
+
+        let second = rest.hide("main");
+        assert!(!rest.still_hidden("main", first), "its minute began again");
+        assert!(rest.still_hidden("main", second));
+        assert!(!rest.still_hidden("led-twin-overlay-1", second));
+    }
 
     #[test]
     fn the_first_read_is_always_a_change() {

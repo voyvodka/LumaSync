@@ -146,6 +146,10 @@ tauri = { version = "2", features = ["test"] }
 # `test-util` is `tokio::time::pause` for the boot Hue retry's 25 s window.
 tokio = { version = "1.52.3", features = ["rt", "macros", "sync", "time", "test-util"] }
 
+# What the bench alone asks Windows: a window's picture, and the memory of the page's processes.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Storage_Xps", "Win32_System_ProcessStatus"] }
+
 # Debug info is most of a debug build's size. Our code keeps file and line numbers, which is what a
 # backtrace and a panic need; dependencies keep none. docs/architecture/build-and-release.md
 [profile.dev]

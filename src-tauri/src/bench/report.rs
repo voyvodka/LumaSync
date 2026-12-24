@@ -35,6 +35,7 @@ pub(super) enum Unit {
     Micros,
     Millis,
     PerSecond,
+    Megabytes,
 }
 
 impl Unit {
@@ -43,6 +44,7 @@ impl Unit {
             Self::Micros => "us",
             Self::Millis => "ms",
             Self::PerSecond => "/s",
+            Self::Megabytes => "MB",
         }
     }
 }
