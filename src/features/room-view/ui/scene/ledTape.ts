@@ -17,7 +17,7 @@ const TAPE_COLOUR = 0x1c1c20;
 const LINE_MIN_PX = 2;
 /** How much wider the glow pass draws the line: at half size its two pixels were one, and its halo came
  *  out thin and beaded. */
-const GLOW_WIDTH = 1.6;
+const GLOW_WIDTH = 2.4;
 
 export interface LedTape {
   group: Group;

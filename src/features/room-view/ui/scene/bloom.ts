@@ -39,7 +39,7 @@ export function glowPassHides(object: Object3D): boolean {
 const LEVELS = 6;
 /** What each wider level keeps of the glow beside the one under it: the halo's reach. */
 const SPREAD = 1;
-const STRENGTH = 1.5;
+const STRENGTH = 1;
 
 /** On while the glow pass draws, for what must give it less than the room sees. */
 export const glowPass = { on: false };
