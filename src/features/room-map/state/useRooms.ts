@@ -5,10 +5,10 @@ import { FIRST_ROOM_ID, ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts"
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, renameRoom, switchRoom } from "../model/roomLayouts";
-import { roomNames, templateName } from "../model/roomNames";
+import { keepRoomNumbers, roomNames, templateName } from "../model/roomNames";
 import { applyRoomTemplate, isRoomWorkedOn } from "../model/roomTemplate";
 import { changesNothing } from "./roomMapReducer";
-import type { RoomChange, RoomChangeResult, UseRoomMapStateReturn } from "./useRoomMapState";
+import type { RoomChange, RoomChangeResult, RoomListEdit, UseRoomMapStateReturn } from "./useRoomMapState";
 import type { RoomNoticeControls } from "./useRoomNotice";
 
 const newStripId = () => `usb-${crypto.randomUUID()}`;
@@ -64,7 +64,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
   const list = useMemo(() => layouts?.rooms ?? [{ id: FIRST_ROOM_ID }], [layouts]);
   const { laidOut } = config;
   const rooms = useMemo<RoomEntry[]>(() => {
-    const names = roomNames(list, roomId, { laidOut }, t);
+    const names = roomNames({ rooms: list, activeId: roomId }, { laidOut }, t);
     return list.map((room) => ({ id: room.id, name: names.get(room.id) ?? "", ...(room.name !== undefined ? { typed: room.name } : {}) }));
   }, [list, roomId, laidOut, t]);
 
@@ -79,22 +79,29 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
   const failedLine = useCallback((text: string, again: () => void) => show({ text, action: { label: t("roomMap:persistRetry"), onPress: again } }), [show, t]);
 
   const change = useCallback(
-    async (next: RoomChange): Promise<RoomChangeResult> => {
+    async (next: RoomChange): Promise<{ result: RoomChangeResult; names: ReadonlyMap<string, string> }> => {
       // A way back to a room this change may take away.
       clear();
       setSaid(false);
-      const result = await changeRoom(next);
+      let names: ReadonlyMap<string, string> = new Map();
+      const result = await changeRoom((kept, room, strips) => {
+        const write = next(kept, room, strips);
+        if (!write) return null;
+        const roomLayouts = keepRoomNumbers(kept, room, write.roomLayouts, write.roomMap, t);
+        names = roomNames(roomLayouts, write.roomMap, t);
+        return { ...write, roomLayouts };
+      });
       setSaid(result === "opened");
-      return result;
+      return { result, names };
     },
-    [changeRoom, clear],
+    [changeRoom, clear, t],
   );
 
   /** Another room opens, or the change is said to have failed with a way to try again. */
   const move = useCallback(
     (next: RoomChange) => {
       const run = () =>
-        void change(next).then((result) => {
+        void change(next).then(({ result }) => {
           if (result === "failed") failedLine(t("roomMap:rooms.changeFailed"), run);
         });
       run();
@@ -104,20 +111,17 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
 
   /** A new room beside this one, and the way back to it. */
   const add = useCallback(
-    async (laid: Pick<RoomMapConfig, "laidOut"> & { name?: string }, next: (id: string) => RoomChange): Promise<RoomChangeResult> => {
-      const { open: left, list: now, state: at } = latest.current;
+    async (next: (id: string) => RoomChange): Promise<RoomChangeResult> => {
+      const { open: left } = latest.current;
       if (!left) return "refused";
-      // The open room's own entry holds no config; its name is still one to number the new one after.
-      const before = now.map((room) => (room.id === left.id ? { ...room, config: at.config } : room));
       const id = crypto.randomUUID();
-      const result = await change(next(id));
-      if (result === "failed") failedLine(t("roomMap:rooms.openFailed"), () => void add(laid, next));
+      const { result, names } = await change(next(id));
+      if (result === "failed") failedLine(t("roomMap:rooms.openFailed"), () => void add(next));
       if (result !== "opened") return result;
-      const name = roomNames([...before, { id, name: laid.name }], id, laid, t).get(id) ?? "";
       const back = () => move((kept, room, strips) => goBack(kept, room, left.id, strips, newStripId));
       // Read out with the line, which names the room.
       setSaid(false);
-      show({ text: t("roomMap:rooms.opened", { name, old: left.name }), action: { label: t("roomMap:rooms.back"), onPress: back }, undo: back });
+      show({ text: t("roomMap:rooms.opened", { name: names.get(id) ?? "", old: names.get(left.id) ?? "" }), action: { label: t("roomMap:rooms.back"), onPress: back }, undo: back });
       return result;
     },
     [change, failedLine, move, show, t],
@@ -132,14 +136,16 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
         const undoable = !changesNothing(now.config, next);
         now.replace(next);
         setSaid(false);
+        // One room shows no name of its own, so the line says the template's.
+        const name = before.length > 1 ? roomNames({ rooms: before, activeId: now.roomId }, next, t).get(now.roomId) : templateName(template, t);
         show({
-          text: t("roomMap:rooms.replaced", { name: templateName(template, t) ?? t("roomMap:rooms.defaultName", { N: "1" }) }),
+          text: t("roomMap:rooms.replaced", { name: name ?? t("roomMap:rooms.defaultName", { N: "1" }) }),
           ...(undoable ? { action: { label: t("roomMap:rooms.undo"), onPress: () => latest.current.state.undo() } } : {}),
         });
         return "replaced";
       }
       if (before.length >= ROOM_LAYOUTS_MAX) return Promise.resolve<RoomChangeResult>("refused");
-      return add(template, (id) => (kept, room) => {
+      return add((id) => (kept, room) => {
         const laid = applyRoomTemplate(room, template);
         return addRoom(kept, room, { id, config: shown && changesNothing(shown, laid) ? shown : laid });
       });
@@ -148,18 +154,21 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
   );
 
   const onCopy = useCallback(() => {
-    const { state: now, open: from } = latest.current;
-    void add({ laidOut: now.config.laidOut, name: from?.typed }, (id) => (kept, room) => copyRoom(kept, room, id));
+    void add((id) => (kept, room) => copyRoom(kept, room, id));
   }, [add]);
 
   const onSwitch = useCallback((id: string) => move((kept, room, strips) => switchRoom(kept, room, id, strips, newStripId)), [move]);
 
   const edit = useCallback(
-    (next: Parameters<typeof editLayouts>[0]) => {
+    (next: RoomListEdit) => {
       const run = () => {
         clear();
         setSaid(false);
-        void editLayouts(next).then((ok) => {
+        const numbered: RoomListEdit = (kept, room) => {
+          const edited = next(kept, room);
+          return edited && keepRoomNumbers(kept, room, edited, room, t);
+        };
+        void editLayouts(numbered).then((ok) => {
           if (!ok) failedLine(t("roomMap:rooms.changeFailed"), run);
         });
       };

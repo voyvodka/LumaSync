@@ -57,6 +57,13 @@ describe("normalizeRoomLayouts", () => {
     expect(normalizeRoomLayouts(stored)).toEqual({ activeId: "a", rooms: [{ id: "a", name: "Salon" }, { id: "b", config: room() }] });
   });
 
+  it("keeps the number a room is shown with, and none it cannot read", () => {
+    const [a, b] = [{ of: "room", n: 3 }, { of: "name:Salon", n: 2 }];
+    const bad = [{ of: "room", n: 0 }, { of: "room", n: 1.5 }, { n: 2 }, 2, null].map((number, i) => ({ id: `x${i}`, number, config: room() }));
+    const read = normalizeRoomLayouts({ activeId: "a", rooms: [{ id: "a", number: a }, { id: "b", name: "Salon", number: b, config: room() }, ...bad] });
+    expect(read.rooms.map((entry) => entry.number)).toEqual([a, b, undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it("brings back an active room the list lost, and keeps it when cutting to the limit", () => {
     const many = Array.from({ length: ROOM_LAYOUTS_MAX + 3 }, (_, i) => ({ id: `r${i}`, config: room() }));
     const read = normalizeRoomLayouts({ activeId: "lost", rooms: many });

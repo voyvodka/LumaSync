@@ -33,6 +33,8 @@ export interface ApplyOptions {
 /** Makes another room the open one: handed the layouts, this room and the saved strips as they are
  *  stored, the room's last edits in it. `null` when there is no such change to make. */
 export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig, strips: readonly LedStrip[]) => RoomLayoutsWrite | null;
+/** A change to the list, handed it and the open room as they are stored. */
+export type RoomListEdit = (layouts: StoredRoomLayouts, open: RoomMapConfig) => StoredRoomLayouts | null;
 /** `refused`: another change was under way, or this one no longer applies. */
 export type RoomChangeResult = "opened" | "failed" | "refused";
 
@@ -50,8 +52,8 @@ export interface UseRoomMapStateReturn {
   layouts: StoredRoomLayouts | null;
   changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
   /** A change to the list that opens no room; false when it did not reach the file. */
-  editLayouts: (edit: (layouts: StoredRoomLayouts) => StoredRoomLayouts | null) => Promise<boolean>;
-  /** A change of rooms, or to their list, is being written. */
+  editLayouts: (edit: RoomListEdit) => Promise<boolean>;
+  /** Another room is being opened. A change to the list alone holds nothing up: both go through the queue. */
   roomBusy: boolean;
   /** The last change of rooms, or to their list, did not reach the file. */
   roomFailed: boolean;
@@ -142,7 +144,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const [loadTry, setLoadTry] = useState(0);
   const [layouts, setLayouts] = useState<StoredRoomLayouts | null>(null);
   const [request, setRequest] = useState<RoomRequest | null>(null);
-  const [layoutWrites, setLayoutWrites] = useState(0);
   const [roomFailed, setRoomFailed] = useState(false);
   // Each room as the editor last loaded or wrote it: a save writes only what changed since, so a
   // strip, LED count or channel another writer stored meanwhile survives (`mergeEditorSave`).
@@ -374,15 +375,14 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     });
   }, [request]);
 
-  const editLayouts = useCallback((edit: (layouts: StoredRoomLayouts) => StoredRoomLayouts | null) => {
-    setLayoutWrites((n) => n + 1);
+  const editLayouts = useCallback((edit: RoomListEdit) => {
     return new Promise<boolean>((resolve) => {
       enqueue(async () => {
         let ok = true;
         try {
           const write: { edited: StoredRoomLayouts | null } = { edited: null };
           await shellStore.update((current) => {
-            write.edited = edit(normalizeRoomLayouts(current.roomLayouts));
+            write.edited = edit(normalizeRoomLayouts(current.roomLayouts), current.roomMap ?? DEFAULT_ROOM_MAP);
             return write.edited && { roomLayouts: write.edited };
           });
           if (write.edited) setLayouts(write.edited);
@@ -392,7 +392,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           console.error(`[LumaSync] Room list save failed: ${parseCommandError(err).message}`);
           setRoomFailed(true);
         }
-        setLayoutWrites((n) => n - 1);
         resolve(ok);
       });
     });
@@ -448,7 +447,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     layouts,
     changeRoom,
     editLayouts,
-    roomBusy: request !== null || layoutWrites > 0,
+    roomBusy: request !== null,
     roomFailed,
     config: state.config,
     selectedId: state.selection.objectId,

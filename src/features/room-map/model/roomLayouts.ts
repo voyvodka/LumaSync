@@ -4,6 +4,7 @@ import {
   ROOM_NAME_MAX,
   type StoredRoomLayout,
   type StoredRoomLayouts,
+  type StoredRoomNumber,
 } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
@@ -23,6 +24,11 @@ export function roomName(raw: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function roomNumber(raw: unknown): StoredRoomNumber | undefined {
+  if (!isRecord(raw) || typeof raw.of !== "string" || !Number.isSafeInteger(raw.n) || (raw.n as number) < 1) return undefined;
+  return { of: raw.of, n: raw.n as number };
+}
+
 /**
  * The layouts as this build reads them, the active room first known by id. Absent or unreadable ⇒
  * the one implicit room. The active entry never keeps a config (`roomMap` is that room), an
@@ -38,7 +44,8 @@ export function normalizeRoomLayouts(stored: unknown): StoredRoomLayouts {
   for (const raw of stored.rooms) {
     if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length === 0 || seen.has(raw.id)) continue;
     const name = roomName(raw.name);
-    const base: StoredRoomLayout = { id: raw.id, ...(name !== undefined ? { name } : {}) };
+    const number = roomNumber(raw.number);
+    const base: StoredRoomLayout = { id: raw.id, ...(name !== undefined ? { name } : {}), ...(number ? { number } : {}) };
     if (raw.id === activeId) rooms.push(base);
     else if (isRecord(raw.config) && isRecord(raw.config.dimensions)) rooms.push({ ...base, config: raw.config as unknown as RoomMapConfig });
     else continue;

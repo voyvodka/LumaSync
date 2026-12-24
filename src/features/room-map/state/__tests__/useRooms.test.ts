@@ -472,13 +472,13 @@ describe("useRooms — the list", () => {
     act(() => result.current.rooms.onDelete("b"));
     await settle();
     expect(file.writes).toHaveLength(1);
-    expect(onDisk().roomLayouts).toEqual({ activeId: "a", rooms: [{ id: "a" }, { id: "c", config: room(wide(11)) }] });
+    expect(onDisk().roomLayouts).toEqual({ activeId: "a", rooms: [{ id: "a" }, { id: "c", number: { of: "room", n: 3 }, config: room(wide(11)) }] });
     expect(onDisk().roomMap?.dimensions.widthMeters).toBe(9);
     expect(result.current.map).toMatchObject({ roomId: "a", canUndo: false });
 
     act(() => result.current.rooms.onDelete("a"));
     await settle();
-    expect(onDisk().roomLayouts).toEqual({ activeId: "c", rooms: [{ id: "c" }] });
+    expect(onDisk().roomLayouts).toEqual({ activeId: "c", rooms: [{ id: "c", number: { of: "room", n: 3 } }] });
   });
 
   it("refuses a delete of the room a switch still being written opens", async () => {
@@ -534,7 +534,7 @@ const press = async (result: { current: { notice: RoomNoticeControls } }) => {
 const WORKED: Partial<RoomMapConfig> = { furniture: [sofa("mine")] };
 
 describe("useRooms — names", () => {
-  it("are the typed one, the template's or the room's number, and a second of the same is numbered", async () => {
+  it("are the typed one, the template's or the room's number, and a second of the same is numbered, the open one after the others", async () => {
     const laid = (id: string, edited?: true) => room({ laidOut: { template: id, ...(edited ? { edited } : {}) } });
     const rooms: StoredRoomLayouts["rooms"] = [
       { id: "a" },
@@ -549,15 +549,79 @@ describe("useRooms — names", () => {
     const { result } = await open({ roomMap: laid("bedroom"), roomLayouts: { activeId: "a", rooms } });
     const names = result.current.rooms.rooms.map((r) => [r.name.replace("roomMap:", ""), r.typed]);
     expect(names).toEqual([
-      ["templates.bedroom.name", undefined],
-      ["Salon", "Salon"],
       ["templates.bedroom.name 2", undefined],
+      ["Salon", "Salon"],
+      ["templates.bedroom.name", undefined],
       ["rooms.defaultName 4", undefined],
       ["rooms.defaultName 5", undefined],
       ["Salon 2", "Salon"],
       ["rooms.defaultName 7", undefined],
       ["templates.showroom.name", undefined],
     ]);
+  });
+});
+
+describe("useRooms — a name stays while its room does", () => {
+  const laid = (id: string) => room({ laidOut: { template: id, edited: true } });
+  const list = (result: Opened) => result.current.rooms.rooms.map((r) => r.name.replace("roomMap:rooms.defaultName", "Room").replace(/roomMap:templates\.(\w+)\.name/, "$1"));
+  const three = (config?: RoomMapConfig, name?: string): StoredRoomLayouts => ({
+    activeId: "c",
+    rooms: [{ id: "a", name, config: config ?? room() }, { id: "b", name, config: config ?? room() }, { id: "c", name }],
+  });
+
+  it.each<[string, Rooms, string[]]>([
+    ["with no name", { roomMap: room(), roomLayouts: three() }, ["Room 1", "Room 2", "Room 3"]],
+    ["from one template", { roomMap: laid("bedroom"), roomLayouts: three(laid("bedroom")) }, ["bedroom", "bedroom 2", "bedroom 3"]],
+    ["with one typed name", { roomMap: room(), roomLayouts: three(room(), "Salon") }, ["Salon", "Salon 2", "Salon 3"]],
+  ])("when another of three %s goes, or takes another name, and in a file read again", async (_what, state, names) => {
+    const { result } = await open(state);
+    expect(list(result)).toEqual(names);
+    act(() => result.current.rooms.onDelete("a"));
+    await settle();
+    expect(list(result)).toEqual(names.slice(1));
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    expect(list(result)).toEqual(names.slice(1));
+    act(() => result.current.rooms.onRename("b", "Ofis"));
+    await settle();
+    expect(list(result)).toEqual(["Ofis", names[2]]);
+    act(() => result.current.rooms.onDelete("b"));
+    await settle();
+    expect(list(result)).toEqual([names[2]]);
+    cleanup();
+    const again = await open(onDisk());
+    expect(list(again.result)).toEqual([names[2]]);
+  });
+
+  it("and a new room never takes one that is in use", async () => {
+    const { result } = await open({ roomMap: room(), roomLayouts: three() });
+    act(() => result.current.rooms.onDelete("a"));
+    await settle();
+    act(() => result.current.rooms.onCopy());
+    await settle();
+    expect(list(result)).toEqual(["Room 2", "Room 3", "Room 4"]);
+    expect(line(result)?.text).toBe("roomMap:rooms.opened roomMap:rooms.defaultName 4,roomMap:rooms.defaultName 3");
+  });
+
+  it("when a template takes the open room's place, whose old number comes back with an undo", async () => {
+    const { result } = await open({ roomMap: laid("empty"), roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: laid("bedroom") }] } });
+    act(() => void result.current.rooms.onPick(template("bedroom")));
+    await settle();
+    expect(list(result)).toEqual(["bedroom 2", "bedroom"]);
+    expect(line(result)?.text).toBe("roomMap:rooms.replaced roomMap:templates.bedroom.name 2");
+    act(() => result.current.rooms.onRename("b", "Ofis"));
+    await settle();
+    expect(list(result)).toEqual(["bedroom 2", "Ofis"]);
+    act(() => result.current.map.undo());
+    await settle();
+    expect(list(result)).toEqual(["Room 1", "Ofis"]);
+  });
+
+  it("and the line about a blank room put in its place says the name beside it", async () => {
+    const { result } = await open({ roomMap: template("bedroom"), roomLayouts: { activeId: "b", rooms: [{ id: "a", config: laid("ldesk") }, { id: "b" }] } });
+    act(() => void result.current.rooms.onPick(template("empty")));
+    await settle();
+    expect(line(result)?.text).toBe("roomMap:rooms.replaced roomMap:rooms.defaultName 2");
   });
 });
 
@@ -768,7 +832,7 @@ describe("useRooms — a change that fails says so, changes nothing and can be t
     ["a pick", (r) => void r.current.rooms.onPick(template("ldesk")), "openFailed", (l) => l.rooms.length, 3],
     ["a copy", (r) => r.current.rooms.onCopy(), "openFailed", (l) => l.rooms.length, 3],
     ["a switch", (r) => r.current.rooms.onSwitch("b"), "changeFailed", (l) => l.activeId, "b"],
-    ["a delete of the open room", (r) => r.current.rooms.onDelete("a"), "changeFailed", (l) => l.rooms, [{ id: "b" }]],
+    ["a delete of the open room", (r) => r.current.rooms.onDelete("a"), "changeFailed", (l) => l.rooms, [{ id: "b", number: { of: "room", n: 2 } }]],
     ["a delete of another", (r) => r.current.rooms.onDelete("b"), "changeFailed", (l) => l.rooms.length, 1],
     ["a rename", (r) => r.current.rooms.onRename("b", "Ofis"), "changeFailed", (l) => l.rooms[1]!.name, "Ofis"],
   ])("%s", async (_what, run, said, read, after) => {

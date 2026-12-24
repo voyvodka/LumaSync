@@ -1,10 +1,8 @@
 import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import type { StoredRoomLayout } from "@/shared/contracts/roomLayouts";
+import type { StoredRoomLayout, StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
-
-import { numberedNames } from "./numberedNames";
 
 export const BLANK_TEMPLATE_ID = "empty";
 
@@ -27,15 +25,63 @@ export function templateName(config: Pick<RoomMapConfig, "laidOut"> | undefined,
   return id !== undefined && Object.keys(TEMPLATE_NAMES).includes(id) ? t(TEMPLATE_NAMES[id as keyof typeof TEMPLATE_NAMES]) : null;
 }
 
-/** Every room's name as shown: the one the user typed, else its template's in the current language, else
- *  "Room N" by its place in the list. The same name twice is numbered. `open` is the open room's config,
- *  which its entry does not hold. */
-export function roomNames(rooms: readonly StoredRoomLayout[], activeId: string, open: Pick<RoomMapConfig, "laidOut">, t: TFunction): Map<string, string> {
-  const at = new Map(rooms.map((room, index) => [room.id, index]));
-  return numberedNames(rooms, (room) => {
-    if (room.name !== undefined) return room.name;
+interface ShownRoom {
+  name: string;
+  of: string;
+  n: number;
+  /** The number it would have with no other room of its name, which is not stored. */
+  alone: number;
+}
+
+type OpenRoom = Pick<RoomMapConfig, "laidOut">;
+export interface ListedRooms {
+  rooms: readonly StoredRoomLayout[];
+  activeId: string;
+}
+
+function shownRooms({ rooms, activeId }: ListedRooms, open: OpenRoom, t: TFunction): Map<string, ShownRoom> {
+  const listed = rooms.map((room, index) => {
     const config = room.id === activeId ? open : room.config;
-    const blank = config && resolveLaidOut(config)?.template === BLANK_TEMPLATE_ID;
-    return (!blank && templateName(config, t)) || t("roomMap:rooms.defaultName", { N: String((at.get(room.id) ?? 0) + 1) });
+    const template = config && resolveLaidOut(config)?.template;
+    const text = room.name ?? (template === BLANK_TEMPLATE_ID ? null : templateName(config, t));
+    const of = room.name !== undefined ? `name:${room.name}` : text === null ? "room" : `template:${template}`;
+    const nameOf = (n: number) => (text === null ? t("roomMap:rooms.defaultName", { N: String(n) }) : n === 1 ? text : `${text} ${n}`);
+    return { id: room.id, of, nameOf, alone: text === null ? index + 1 : 1, kept: room.number?.of === of ? room.number.n : undefined };
   });
+  const taken = new Set<string>();
+  const shown = new Map<string, ShownRoom>();
+  const take = (room: (typeof listed)[number], n: number) => {
+    const name = room.nameOf(n);
+    if (taken.has(name)) return false;
+    taken.add(name);
+    shown.set(room.id, { name, of: room.of, n, alone: room.alone });
+    return true;
+  };
+  for (const room of listed) if (room.kept !== undefined) take(room, room.kept);
+  // The open room last: a template laid out in its place gave it a name the others may have already.
+  for (const room of [...listed].sort((a, b) => Number(a.id === activeId) - Number(b.id === activeId))) {
+    if (shown.has(room.id)) continue;
+    let n = room.alone;
+    while (!take(room, n)) n++;
+  }
+  return shown;
+}
+
+/** Every room's name as shown: the one the user typed, else its template's in the current language, else
+ *  "Room N". The same name twice is numbered, and a room keeps its number while it keeps its name. `open`
+ *  is the open room's config, which its entry does not hold. */
+export function roomNames(list: ListedRooms, open: OpenRoom, t: TFunction): Map<string, string> {
+  return new Map([...shownRooms(list, open, t)].map(([id, { name }]) => [id, name]));
+}
+
+/** `to` with each room's number written where it can no longer be told from the list, so a room that is
+ *  deleted, renamed or added changes no other's name. Each side with its own open room's config. */
+export function keepRoomNumbers(from: ListedRooms, fromOpen: OpenRoom, to: StoredRoomLayouts, toOpen: OpenRoom, t: TFunction): StoredRoomLayouts {
+  const numbered = (shown: ReadonlyMap<string, ShownRoom>, all: boolean) =>
+    to.rooms.map(({ number: _number, ...room }): StoredRoomLayout => {
+      const own = shown.get(room.id);
+      return own && (all || own.n !== own.alone) ? { ...room, number: { of: own.of, n: own.n } } : room;
+    });
+  const before = numbered(shownRooms(from, fromOpen, t), true);
+  return { ...to, rooms: numbered(shownRooms({ ...to, rooms: before }, toOpen, t), false) };
 }
