@@ -95,6 +95,13 @@ what stops a replug failing the start. It is also silent, with no log line and n
 a user can end up capturing the wrong monitor with nothing saying so. Keep the fallback, and
 surface it rather than remove it.
 
+`get_displays` answers the list together with where the light comes from (`DisplaySnapshot.capture`),
+so no window makes up a fallback of its own: a saved id that matches nothing is `earlierMissing`, with
+the main display standing in. The state says which display was matched, never that its capture opened;
+that is `RuntimeHealth`'s. No window shows it yet. It compares the whole id, while Windows and Linux
+capture by name alone, so after a display was moved it can name the main one while capture still
+follows the old.
+
 ## Gotchas
 
 - **A push source that dies says so through its slot.** No frame wakes the worker any more, and a
