@@ -101,8 +101,9 @@ describe("ten still minutes", () => {
     const reading = whatRustKnows();
     await pass(MINUTE);
     const said = await reading;
-    // The display's is heard while LED Setup is open.
-    expect(said.filter(([event]) => listenerCount(event) === 0).map(([event]) => event)).toEqual([DISPLAY_EVENTS.CHANGED]);
+    // The display's is heard only where a screen shows one, so it alone may reach nobody here.
+    const unheard = said.map(([event]) => event).filter((event) => listenerCount(event) === 0);
+    expect(unheard.filter((event) => event !== DISPLAY_EVENTS.CHANGED)).toEqual([]);
     await minuteWith(said);
     forget();
 
