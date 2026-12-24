@@ -223,7 +223,7 @@ const LATCH: Duration = Duration::from_micros(300);
 /// How long a board shows a frame of `bytes`. One that drives the strip by software hears nothing
 /// meanwhile, and what arrives is lost. Counted above the default speed alone, whose frames always
 /// went back to back; there every frame is Adalight's, three bytes a pixel.
-fn deaf_for(bytes: usize, baud: u32) -> Duration {
+pub(super) fn deaf_for(bytes: usize, baud: u32) -> Duration {
     if baud <= DEFAULT_SERIAL_BAUD {
         return Duration::ZERO;
     }

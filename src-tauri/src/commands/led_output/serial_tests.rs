@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender};
+use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender, WriterPacing};
 use super::test_support::{connected_state, FakePort, FakeSender};
 
 // ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ impl Drop for ScriptedPort {
 /// script; the returned logs are per open, in order.
 fn scripted_sender(
     script: PortScript,
-    pacing: super::serial::WriterPacing,
+    pacing: WriterPacing,
 ) -> (
     super::serial::SerialLedPacketSender,
     Arc<Mutex<Vec<Arc<PortLog>>>>,
@@ -321,21 +321,20 @@ fn first_log(logs: &Mutex<Vec<Arc<PortLog>>>) -> Arc<PortLog> {
     Arc::clone(&logs.lock().expect("logs lock")[0])
 }
 
-fn no_pacing(_: usize, _: u32) -> Duration {
-    Duration::ZERO
-}
+const PACING_100MS: WriterPacing = WriterPacing {
+    after_start: |_, _| Duration::from_millis(100),
+    ..WriterPacing::NONE
+};
 
-fn pacing_100ms(_: usize, _: u32) -> Duration {
-    Duration::from_millis(100)
-}
+const PACING_1S: WriterPacing = WriterPacing {
+    after_start: |_, _| Duration::from_secs(1),
+    ..WriterPacing::NONE
+};
 
-fn pacing_1s(_: usize, _: u32) -> Duration {
-    Duration::from_secs(1)
-}
-
-fn pacing_10s(_: usize, _: u32) -> Duration {
-    Duration::from_secs(10)
-}
+const PACING_10S: WriterPacing = WriterPacing {
+    after_start: |_, _| Duration::from_secs(10),
+    ..WriterPacing::NONE
+};
 
 #[test]
 fn a_slow_link_never_blocks_the_sender() {
@@ -345,7 +344,7 @@ fn a_slow_link_never_blocks_the_sender() {
         write_takes: Duration::from_millis(150),
         ..PortScript::default()
     };
-    let (sender, logs) = scripted_sender(script, no_pacing);
+    let (sender, logs) = scripted_sender(script, WriterPacing::NONE);
 
     sender
         .send("COM1", &[1])
@@ -371,7 +370,7 @@ fn a_slow_link_never_blocks_the_sender() {
 fn packets_queued_while_the_link_is_busy_collapse_to_the_newest() {
     // A second of wire time, so a stalled CI runner cannot let packet 2 out
     // on its own between the sends below.
-    let (sender, logs) = scripted_sender(PortScript::default(), pacing_1s);
+    let (sender, logs) = scripted_sender(PortScript::default(), PACING_1S);
 
     sender.send("COM1", &[1]).expect("send");
     // Wait for the writer to take packet 1, so 2..=5 all land inside its wire time.
@@ -390,7 +389,7 @@ fn packets_queued_while_the_link_is_busy_collapse_to_the_newest() {
 
 #[test]
 fn the_next_packet_waits_out_the_previous_one_on_the_wire() {
-    let (sender, logs) = scripted_sender(PortScript::default(), pacing_100ms);
+    let (sender, logs) = scripted_sender(PortScript::default(), PACING_100MS);
 
     sender.send("COM1", &[1]).expect("send");
     sender.wait_idle("COM1");
@@ -421,11 +420,11 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
 /// really went and not for the moment it was handed over.
 #[test]
 fn a_packet_is_out_its_wire_time_after_the_writer_starts_it() {
-    use super::wire::{link_pacing, wire_duration};
+    use super::wire::wire_duration;
     let frame = [0u8; 498];
     let wire = wire_duration(frame.len(), 115_200);
     assert!((43.2..43.3).contains(&(wire.as_secs_f64() * 1000.0)));
-    let (sender, _logs) = scripted_sender(PortScript::default(), link_pacing);
+    let (sender, _logs) = scripted_sender(PortScript::default(), WriterPacing::LINK);
     assert_eq!(sender.last_byte_at("COM8"), None, "nothing was sent");
 
     let before = Instant::now();
@@ -543,6 +542,27 @@ fn packets_keep_the_distance_of_their_speed() {
     }
 }
 
+/// Solid is sent once and not repeated, so the last packet of a drag must find the board listening.
+#[test]
+fn a_packet_after_a_drained_one_waits_until_the_board_has_shown_it() {
+    let frame = [0u8; 498];
+    for baud in super::wire::SERIAL_BAUD_RATES {
+        let (sender, opens) = sender_that_notes_speeds();
+        sender.set_speed("COM1", baud);
+        for _ in 0..2 {
+            sender.send_and_wait("COM1", &frame).expect("written");
+        }
+        let started = opens.lock().unwrap()[0].2.write_times();
+        let shows = super::wire::deaf_for(frame.len(), baud);
+        assert_eq!(shows.is_zero(), baud == 115_200);
+        assert!(
+            started[1] - started[0] >= shows,
+            "{baud}: {:?} for a board that shows for {shows:?}",
+            started[1] - started[0]
+        );
+    }
+}
+
 #[test]
 fn the_writer_runs_ahead_of_what_fills_the_processor_and_its_caller_does_not() {
     use crate::commands::thread_priority::has_asked;
@@ -579,7 +599,7 @@ fn the_writer_runs_ahead_of_what_fills_the_processor_and_its_caller_does_not() {
 #[test]
 fn the_writer_wakes_for_its_packets_alone() {
     const PACKETS: usize = 50;
-    let (sender, logs) = scripted_sender(PortScript::default(), no_pacing);
+    let (sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
     for n in 0..PACKETS {
         sender.send("COM7", &[n as u8]).expect("queued");
         sender.wait_idle("COM7");
@@ -591,7 +611,7 @@ fn the_writer_wakes_for_its_packets_alone() {
 
 #[test]
 fn streaming_never_drains_the_port() {
-    let (sender, logs) = scripted_sender(PortScript::default(), no_pacing);
+    let (sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
     for byte in 0..5_u8 {
         sender.send("COM1", &[byte]).expect("send");
         sender.wait_idle("COM1");
@@ -605,7 +625,7 @@ fn a_failed_write_reaches_the_next_send_and_the_one_after_reopens() {
         fail_writes: true,
         ..PortScript::default()
     };
-    let (sender, logs) = scripted_sender(script, no_pacing);
+    let (sender, logs) = scripted_sender(script, WriterPacing::NONE);
 
     sender
         .send("COM1", &[1])
@@ -625,7 +645,7 @@ fn a_failed_write_reaches_the_next_send_and_the_one_after_reopens() {
 
 #[test]
 fn send_and_wait_reports_its_own_outcome() {
-    let (sender, logs) = scripted_sender(PortScript::default(), pacing_100ms);
+    let (sender, logs) = scripted_sender(PortScript::default(), PACING_100MS);
     sender
         .send_and_wait("COM1", &[7])
         .expect("written and drained");
@@ -637,7 +657,7 @@ fn send_and_wait_reports_its_own_outcome() {
         fail_writes: true,
         ..PortScript::default()
     };
-    let (sender, _) = scripted_sender(failing, no_pacing);
+    let (sender, _) = scripted_sender(failing, WriterPacing::NONE);
     let error = sender.send_and_wait("COM1", &[7]).expect_err("write fails");
     assert_eq!(error.code, "LED_OUTPUT_WRITE_FAILED");
 
@@ -645,7 +665,7 @@ fn send_and_wait_reports_its_own_outcome() {
         fail_flushes: true,
         ..PortScript::default()
     };
-    let (sender, logs) = scripted_sender(failing_drain, no_pacing);
+    let (sender, logs) = scripted_sender(failing_drain, WriterPacing::NONE);
     let error = sender.send_and_wait("COM1", &[7]).expect_err("drain fails");
     assert_eq!(error.code, "LED_OUTPUT_FLUSH_FAILED");
     sender
@@ -656,7 +676,7 @@ fn send_and_wait_reports_its_own_outcome() {
 
 #[test]
 fn disconnect_interrupts_a_pacing_wait_and_closes_the_port() {
-    let (sender, logs) = scripted_sender(PortScript::default(), pacing_10s);
+    let (sender, logs) = scripted_sender(PortScript::default(), PACING_10S);
     sender.send("COM1", &[1]).expect("send");
     sender.wait_idle("COM1");
     sender
@@ -688,7 +708,7 @@ fn a_wedged_write_is_detached_instead_of_stalling_disconnect() {
         write_takes: Duration::from_secs(3),
         ..PortScript::default()
     };
-    let (sender, logs) = scripted_sender(script, no_pacing);
+    let (sender, logs) = scripted_sender(script, WriterPacing::NONE);
     sender.send("COM1", &[1]).expect("send");
     let deadline = Instant::now() + Duration::from_secs(5);
     while first_log(&logs).writes_started.load(Ordering::SeqCst) == 0 {
@@ -727,7 +747,7 @@ fn a_failed_write_is_reported_even_to_a_waiter_woken_while_the_port_closes() {
         close_takes: Duration::from_millis(300),
         ..PortScript::default()
     };
-    let (sender, _logs) = scripted_sender(script, no_pacing);
+    let (sender, _logs) = scripted_sender(script, WriterPacing::NONE);
     let sender = Arc::new(sender);
     let waiter = {
         let sender = Arc::clone(&sender);

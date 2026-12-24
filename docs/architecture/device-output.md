@@ -65,7 +65,8 @@ speed its board does not listen at is simply dark. A new strip starts at 115,200
 The beat stops at 60 a second, so past 500,000 this strip gains delay alone. Above 115,200 the pace also
 leaves the board the time it needs to show a frame, 30 µs an LED and 0.3 ms (`deaf_for`,
 `led_output/wire.rs`): a board that drives its strip by software hears nothing meanwhile, and a faster
-link would lose more bytes to it. At 115,200 frames always went back to back, and still do.
+link would lose more bytes to it. After a drained packet, as every Solid write is, that time counts from
+the end of the drain (`WriterPacing::after_drain`). At 115,200 frames always went back to back, and still do.
 
 **How a strip's frames go out is one value.** `StripWire` (`led_output/strip_wire.rs`) carries the
 firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the

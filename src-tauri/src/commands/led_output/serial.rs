@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::wire::{link_pacing, wire_duration, DEFAULT_SERIAL_BAUD};
+use super::wire::{deaf_for, link_pacing, wire_duration, DEFAULT_SERIAL_BAUD};
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
@@ -88,9 +88,27 @@ pub trait LedPacketSender: Send + Sync {
 /// Opens a port at a speed.
 type PortFactory = dyn Fn(&str, u32) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync;
 
-/// How long a writer waits, after starting a packet of this many bytes at this
-/// speed, before it starts the next one.
-pub(super) type WriterPacing = fn(usize, u32) -> Duration;
+/// How long a writer waits before it starts the next packet, for one of this many bytes at this speed.
+#[derive(Clone, Copy)]
+pub(super) struct WriterPacing {
+    /// From the start of one that is still going out.
+    pub after_start: fn(usize, u32) -> Duration,
+    /// From the end of one that was drained: the wire is free then, and the board may still be busy.
+    pub after_drain: fn(usize, u32) -> Duration,
+}
+
+impl WriterPacing {
+    pub(super) const LINK: Self = Self {
+        after_start: link_pacing,
+        after_drain: deaf_for,
+    };
+
+    #[cfg(test)]
+    pub(super) const NONE: Self = Self {
+        after_start: |_, _| Duration::ZERO,
+        after_drain: |_, _| Duration::ZERO,
+    };
+}
 
 /// What a writer knows of its link.
 #[derive(Clone, Copy)]
@@ -319,7 +337,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link
                 if slot.pending && now >= slot.wire_free_at {
                     slot.last_byte_at = Some(now + wire_duration(slot.packet.len(), baud));
                     // For what is queued while this one is written; what the write took is seen after it.
-                    slot.wire_free_at = now + pacing(slot.packet.len(), baud);
+                    slot.wire_free_at = now + (pacing.after_start)(slot.packet.len(), baud);
                     break;
                 }
                 #[cfg(test)]
@@ -360,9 +378,9 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link
         // A drained packet is already off the wire; anything else is still
         // shifting out for its wire time from when it started.
         let wire_free_at = if drain {
-            Instant::now()
+            Instant::now() + (pacing.after_drain)(packet.len(), baud)
         } else {
-            started + pacing(packet.len(), baud)
+            started + (pacing.after_start)(packet.len(), baud)
         };
 
         let mut slot = shared.lock();
@@ -453,7 +471,7 @@ impl SerialLedPacketSender {
     where
         F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
     {
-        Self::new(at_any_speed(factory), Duration::ZERO, |_, _| Duration::ZERO)
+        Self::new(at_any_speed(factory), Duration::ZERO, WriterPacing::NONE)
     }
 
     #[cfg(test)]
@@ -461,7 +479,7 @@ impl SerialLedPacketSender {
     where
         F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
     {
-        Self::new(at_any_speed(factory), settle, |_, _| Duration::ZERO)
+        Self::new(at_any_speed(factory), settle, WriterPacing::NONE)
     }
 
     #[cfg(test)]
@@ -478,7 +496,7 @@ impl SerialLedPacketSender {
     where
         F: Fn(&str, u32) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
     {
-        Self::new(Arc::new(factory), Duration::ZERO, link_pacing)
+        Self::new(Arc::new(factory), Duration::ZERO, WriterPacing::LINK)
     }
 
     #[cfg(test)]
@@ -606,7 +624,7 @@ impl Default for SerialLedPacketSender {
             // this open is a second DTR assert and a second auto-reset. Frame 1
             // is written into the bootloader without it.
             Duration::from_millis(BOOTLOADER_SETTLE_DELAY_MS),
-            link_pacing,
+            WriterPacing::LINK,
         )
     }
 }
@@ -720,7 +738,7 @@ impl LedOutputBridge {
         Self {
             sender: Arc::new(SerialLedPacketSender::with_pacing_for_tests(
                 factory,
-                link_pacing,
+                WriterPacing::LINK,
             )),
         }
     }
