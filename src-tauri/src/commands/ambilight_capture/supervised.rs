@@ -812,7 +812,7 @@ impl Shared {
         }
         let renewed = match care.outage.as_mut() {
             Some(outage) if !outage.waits_for_display => match outage.cause() {
-                Some(Cause::Passing | Cause::Refused) => {
+                Some(Cause::Passing | Cause::StartRefused | Cause::Refused) => {
                     outage.next = Next::Open(now);
                     true
                 }
@@ -1158,11 +1158,12 @@ impl Drop for SupervisedSource {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::channel;
 
     use super::super::reasons;
     use super::super::scripted::{HeldOpens, ManualTime, ScriptedCapture};
+    use super::super::start_order::{start_in_order, Refusal, Settled, StartSettings};
     use super::super::target::NativeDisplay;
     use super::*;
 
@@ -1398,7 +1399,7 @@ mod tests {
     fn our_own_fade_is_no_picture_of_a_silent_capture() {
         let bench = Bench::new();
         let mut source = bench.running();
-        bench.platform.refuse(Some(START_FAILED));
+        bench.platform.refuse(Some(LOST));
         dies(&bench, &mut source, LOST);
         for by in [0.5, 1.0, 2.0] {
             bench.later(&source, secs(by));
@@ -1500,6 +1501,75 @@ mod tests {
             level(&mut source) == Ok(200)
         });
         assert_eq!(bench.opens(), 2);
+    }
+
+    /// Every start Windows refuses without a reason leaves graphics memory behind, and one open can
+    /// make five of them.
+    #[test]
+    fn a_windows_that_refuses_every_start_is_not_asked_for_ever() {
+        struct Refuses {
+            settled: Settled,
+            starts: AtomicUsize,
+            time: Arc<ManualTime>,
+        }
+        impl OpenCapture for Refuses {
+            fn open(
+                &self,
+                order: &OpenOrder,
+                _: SessionWriter,
+            ) -> Result<OpenedCapture, AmbilightCaptureError> {
+                start_in_order(
+                    &self.settled,
+                    StartSettings::ALL,
+                    order.started_by == StartedBy::Unattended,
+                    |_: &AmbilightCaptureError| Refusal::Unnamed,
+                    |_| {
+                        self.starts.fetch_add(1, Ordering::SeqCst);
+                        Err::<OpenedCapture, _>(code(START_FAILED))
+                    },
+                )
+                .map(|(capture, _)| capture)
+            }
+
+            fn time(&self) -> Arc<dyn RecoveryTime> {
+                self.time.clone()
+            }
+        }
+        let bench = Bench::new();
+        let windows = Arc::new(Refuses {
+            settled: Settled::new(),
+            starts: AtomicUsize::new(0),
+            time: Arc::clone(&bench.time),
+        });
+        let opener: Arc<dyn OpenCapture> = windows.clone();
+        let plan = CapturePlan {
+            target: Arc::clone(&bench.target),
+            interval: INTERVAL,
+        };
+        let source = SupervisedSource::open(
+            &(Arc::new(ForRun {
+                platform: opener,
+                started_by: StartedBy::Launch,
+                watch: Arc::clone(&bench.watch),
+            }) as Arc<dyn OpenCapture>),
+            &plan,
+        )
+        .expect("the mode is on");
+        let starts = || windows.starts.load(Ordering::SeqCst);
+        assert_eq!(starts(), 5, "a launch tries every setting");
+        for _ in 0..360 {
+            bench.later(&source, secs(10.0));
+        }
+        assert_eq!(starts(), 10, "then one setting five times, in an hour");
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::NeedsUser));
+        assert_eq!(source.state(), SourceState::NeedsUser);
+
+        // A display that comes or goes is worth the same few again, a press every setting.
+        bench.watch.changed();
+        bench.later(&source, secs(0.0));
+        wait_until("a change was not heard", || starts() == 11);
+        source.retry_now();
+        wait_until("the press did not try every setting", || starts() >= 16);
     }
 
     /// Where an open can raise the system's question, an outage has two of them at most, and none

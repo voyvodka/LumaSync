@@ -25,7 +25,7 @@ use super::slot::SessionWriter;
 use super::start_order::{
     is_device_loss, left_out, start_in_order, LeftOut, Refusal, StartSettings, SETTLED,
 };
-use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
+use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture, StartedBy};
 use super::target::{select_named_monitor, CaptureTarget, DisplayCandidate, NativeDisplay};
 use super::{reasons, AmbilightCaptureError};
 use crate::commands::preview::exclusion::windows_build;
@@ -144,9 +144,14 @@ fn start_session(
         paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
         pointerless: GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false),
     };
-    let (capture_control, settings) =
-        start_in_order(&SETTLED, supported, StartError::refusal, start)
-            .map_err(|error| AmbilightCaptureError::InvalidFrame(error.reason()))?;
+    let (capture_control, settings) = start_in_order(
+        &SETTLED,
+        supported,
+        order.started_by == StartedBy::Unattended,
+        StartError::refusal,
+        start,
+    )
+    .map_err(|error| AmbilightCaptureError::InvalidFrame(error.reason()))?;
     // A build denying the Borderless access windows-capture never requests keeps the frame
     // without an error. See docs/architecture/capture-and-pipeline.md.
     match left_out(supported.borderless, settings.borderless) {

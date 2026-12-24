@@ -40,6 +40,16 @@ const FLAP_WINDOW: Duration = Duration::from_secs(600);
 /// A refusal is asked about once more, in case it was a passing fault.
 const REFUSED_AGAIN: Duration = Duration::from_secs(5);
 
+/// A start that Windows refuses without a reason leaves graphics memory behind (`start_order.rs`), so
+/// these are all of them without the user: long enough for a driver to come up, and then no more.
+const START_REFUSED_AGAIN: [Duration; 5] = [
+    LADDER[0],
+    Duration::from_secs(2),
+    Duration::from_secs(8),
+    Duration::from_secs(30),
+    Duration::from_secs(120),
+];
+
 /// How often a missing permission is looked at, without asking for it.
 const CONSENT_AGAIN: Duration = Duration::from_secs(10);
 
@@ -52,6 +62,8 @@ const WHERE_AN_OPEN_CAN_ASK: [Duration; 2] = [Duration::from_secs(2), Duration::
 pub(super) enum Cause {
     /// It may work the next time.
     Passing,
+    /// The same, at a price.
+    StartRefused,
     Refused,
     /// The macOS permission is missing.
     Permission,
@@ -65,6 +77,7 @@ impl Cause {
             return Self::Passing;
         };
         match *code {
+            "AMBILIGHT_CAPTURE_SESSION_START_FAILED" => Self::StartRefused,
             reasons::ACCESS_REFUSED => Self::Refused,
             reasons::STOPPED_BY_USER => Self::StoppedByUser,
             "AMBILIGHT_CAPTURE_PERMISSION_DENIED" => Self::Permission,
@@ -75,7 +88,7 @@ impl Cause {
 
     /// Trying again by itself is not what brings this one back.
     pub(super) fn needs_the_user(self) -> bool {
-        self != Self::Passing
+        !matches!(self, Self::Passing | Self::StartRefused)
     }
 }
 
@@ -95,6 +108,7 @@ pub(super) struct Policy {
     /// When the newest capture showed its first picture.
     showed_at: Option<Instant>,
     refusals: usize,
+    refused_starts: usize,
     /// Opens in this outage that nobody asked for, where one can raise a question.
     could_ask: usize,
 }
@@ -103,6 +117,7 @@ impl Policy {
     pub(super) fn showed(&mut self, now: Instant) {
         self.showed_at = Some(now);
         self.refusals = 0;
+        self.refused_starts = 0;
         self.could_ask = 0;
     }
 
@@ -163,7 +178,7 @@ impl Policy {
                     Next::Open(now + REFUSED_AGAIN)
                 }
             }
-            Cause::Passing if open_can_ask => {
+            Cause::Passing | Cause::StartRefused if open_can_ask => {
                 let pause = if self.keeps_stopping(now) {
                     SLOWEST
                 } else {
@@ -174,6 +189,11 @@ impl Policy {
                     .map_or(Next::Nothing, |&after| {
                         Next::Open((since + after).max(now + pause))
                     })
+            }
+            Cause::StartRefused => {
+                let again = START_REFUSED_AGAIN.get(self.refused_starts);
+                self.refused_starts += 1;
+                again.map_or(Next::Nothing, |&pause| Next::Open(now + pause))
             }
             Cause::Passing if self.keeps_stopping(now) => Next::Open(now + SLOWEST),
             Cause::Passing => {
@@ -188,6 +208,7 @@ impl Policy {
     pub(super) fn renew(&mut self) {
         self.rung = 0;
         self.refusals = 0;
+        self.refused_starts = 0;
         self.could_ask = 0;
     }
 
@@ -232,7 +253,7 @@ mod tests {
             (code("AMBILIGHT_CAPTURE_DEVICE_LOST"), Cause::Passing),
             (
                 code("AMBILIGHT_CAPTURE_SESSION_START_FAILED"),
-                Cause::Passing,
+                Cause::StartRefused,
             ),
             (code("AMBILIGHT_CAPTURE_STREAM_STOPPED"), Cause::Passing),
             (code("AMBILIGHT_CAPTURE_D3D_INIT_FAILED"), Cause::Passing),
@@ -354,6 +375,21 @@ mod tests {
         assert_eq!(after(&mut policy), Next::Nothing);
         policy.renew();
         assert_eq!(after(&mut policy), Next::Open(now + secs(5.0)));
+    }
+
+    #[test]
+    fn a_start_refused_without_a_reason_is_tried_five_times_more() {
+        let now = Instant::now();
+        let mut policy = Policy::default();
+        let after = |policy: &mut Policy| policy.after(Cause::StartRefused, now, now, false);
+        for _ in 0..2 {
+            for pause in [0.5, 2.0, 8.0, 30.0, 120.0] {
+                assert_eq!(after(&mut policy), Next::Open(now + secs(pause)));
+            }
+            assert_eq!(after(&mut policy), Next::Nothing);
+            policy.renew();
+        }
+        assert!(!Cause::StartRefused.needs_the_user());
     }
 
     #[test]
