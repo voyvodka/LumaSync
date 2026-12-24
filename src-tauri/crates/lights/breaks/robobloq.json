@@ -1,0 +1,30 @@
+[
+  {
+    "rule": "no LED it does not have is named",
+    "file": "src/drivers/robobloq.rs",
+    "find": "(1..=*count).zip(light)",
+    "put": "(1..=MOST as u8).zip(light)",
+    "test": "robobloq"
+  },
+  {
+    "rule": "a frame fits two reports",
+    "file": "src/drivers/robobloq.rs",
+    "find": "const RUNS: usize = 24;",
+    "put": "const RUNS: usize = 99;",
+    "test": "robobloq"
+  },
+  {
+    "rule": "an old firmware gets no frame it does not know",
+    "file": "src/drivers/robobloq.rs",
+    "find": "old: answer[21..24] <= LAST_OLD[..]",
+    "put": "old: false",
+    "test": "robobloq"
+  },
+  {
+    "rule": "an old firmware gets no message longer than it can take",
+    "file": "src/drivers/robobloq.rs",
+    "find": "const OLD_RUNS: usize = 11;",
+    "put": "const OLD_RUNS: usize = 24;",
+    "test": "robobloq"
+  }
+]

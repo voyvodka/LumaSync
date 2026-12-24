@@ -1,0 +1,30 @@
+[
+  {
+    "rule": "no sum looks like the start of a frame",
+    "file": "src/drivers/awa.rs",
+    "find": "if placed == u32::from(b'A')",
+    "put": "if placed == 999",
+    "test": "awa"
+  },
+  {
+    "rule": "the third sum counts its places in one byte",
+    "file": "src/drivers/awa.rs",
+    "find": "*byte ^ place as u8)",
+    "put": "*byte) ^ place as u32",
+    "test": "awa"
+  },
+  {
+    "rule": "a chip with USB of its own opens with DTR high",
+    "file": "src/drivers/awa.rs",
+    "find": "dtr: true,",
+    "put": "dtr: false,",
+    "test": "awa"
+  },
+  {
+    "rule": "only its own firmware is taken",
+    "file": "src/drivers/awa.rs",
+    "find": "text == b\"Awa driver\"",
+    "put": "text.starts_with(b\"Awa\")",
+    "test": "awa"
+  }
+]

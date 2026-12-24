@@ -493,6 +493,9 @@ and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all thre
 the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
 steps test `runner.os`, never a runner image name, so they survive the next image move.
 
+`src-tauri/crates/lights` is a workspace member. Clippy and fmt reach its code through the app, but not its
+tests: those need `-p lights`, which has a step of its own in `ci.yml`.
+
 **`CHANGELOG.md` is what a user reads in two minutes, not an audit log** — the commit history is the
 audit log. The same text is the GitHub release, the website's changelog page and the in-app update
 prompt.

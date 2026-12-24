@@ -1,0 +1,100 @@
+[
+  {
+    "rule": "only the header's own length is changed",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "*byte = *byte & !(0x0F << shift) | (code & 0x0F) << shift;",
+    "put": "*byte = (code & 0x0F) << shift;",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "the effects are kept off",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "check: Some(secs(2)),",
+    "put": "check: None,",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "nothing is left alight behind the layout",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "blacken(link, session.header, session.length)",
+    "put": "Ok(())",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "the board says which colour goes first",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "setup.order.unwrap_or(order)",
+    "put": "setup.order.unwrap_or([0, 1, 2])",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "an Off starts no effect on a header that is off",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "switch_effects(link, effects(&others) | HEADERS[header].effect)?;",
+    "put": "switch_effects(link, HEADERS[header].effect)?;",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "a board that was given back to Windows is taken again",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "        if session.has_lamp_array {",
+    "put": "        if session.has_lamp_array && session.held == 0 {",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "a header nobody lights keeps its effect",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "headers.fold(0, |all",
+    "put": "headers.fold(0x10, |all",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "the switch that is said again knows of a header that came later",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "        session.held = effects(held) | HEADERS[session.header].effect;",
+    "put": "        let _ = held;",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "a header that leaves does not stop the others",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "        switch_effects(link, effects(&others))?;",
+    "put": "        switch_effects(link, 0)?;",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "no frame of any header comes while the effects are switched",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "        out.rest(SWITCHES);\n",
+    "put": "",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "Windows gets the board from the last header to leave",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "before[\"windows\"] == true && others.is_empty()",
+    "put": "before[\"windows\"] == true",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "the length from before an Off is remembered",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "was_long.unwrap_or(chip.length(header).into())",
+    "put": "was_long.map_or(chip.length(header).into(), |_| u64::from(chip.length(header)))",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "one header says the switch for all",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "        if session.is_spoken_for {\n            return;\n        }\n",
+    "put": "",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "a header that is dark does not speak for the others",
+    "file": "src/drivers/gigabyte.rs",
+    "find": "held.lit && usize::from(held.part)",
+    "put": "usize::from(held.part)",
+    "test": "gigabyte"
+  }
+]

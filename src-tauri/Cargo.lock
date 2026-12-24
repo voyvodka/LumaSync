@@ -2485,6 +2485,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "lights",
+ "serde_json",
+]
+
+[[package]]
 name = "link-section"
 version = "0.19.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2530,6 +2539,7 @@ dependencies = [
  "block2",
  "chrono",
  "keyring",
+ "lights",
  "log",
  "mdns-sd",
  "objc2",

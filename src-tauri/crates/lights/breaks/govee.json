@@ -1,0 +1,205 @@
+[
+  {
+    "rule": "the length is the data's own",
+    "file": "src/drivers/govee.rs",
+    "find": "(data.len() as u16).to_be_bytes()",
+    "put": "(data.len().min(32) as u16).to_be_bytes()",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp in our black gets its own colour back",
+    "file": "src/drivers/govee.rs",
+    "find": "keeps_picture || is_left_black(&state(link)?, before)",
+    "put": "keeps_picture",
+    "test": "govee"
+  },
+  {
+    "rule": "after a crash a lamp in our black is ours",
+    "file": "src/drivers/govee.rs",
+    "find": "if is_left_black(&now, before) => Some(true)",
+    "put": "if is_left_black(&now, before) => armed",
+    "test": "govee"
+  },
+  {
+    "rule": "a picture that stays is painted over",
+    "file": "src/drivers/govee.rs",
+    "find": "keeps_picture || is_left_black(&state(link)?, before)",
+    "put": "is_left_black(&state(link)?, before)",
+    "test": "govee"
+  },
+  {
+    "rule": "after a crash a picture that stays is ours",
+    "file": "src/drivers/govee.rs",
+    "find": "            {\n                None\n            }",
+    "put": "            {\n                armed\n            }",
+    "test": "govee"
+  },
+  {
+    "rule": "Off does not show the lamp's own colour first",
+    "file": "src/drivers/govee.rs",
+    "find": "if off && !keeps_picture",
+    "put": "if off && keeps_picture",
+    "test": "govee"
+  },
+  {
+    "rule": "a colour that got lost is still owed",
+    "file": "src/drivers/govee.rs",
+    "find": "if !paint(link, &colour)? {",
+    "put": "if !paint(link, &colour)? && link.fresh() == 0 {",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp may keep another white than it was given",
+    "file": "src/drivers/govee.rs",
+    "find": "Ok(took || white > 0 && kelvin(&state(link)?) > 0)",
+    "put": "Ok(took)",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp in white is taken out of it first",
+    "file": "src/drivers/govee.rs",
+    "find": "is_off(state) || kelvin(state) > 0",
+    "put": "is_off(state)",
+    "test": "govee"
+  },
+  {
+    "rule": "any other lamp is not painted, or its scene would be lost",
+    "file": "src/drivers/govee.rs",
+    "find": "if hides_a_stream(now) && own_colour(now).is_some()",
+    "put": "if own_colour(now).is_some()",
+    "test": "govee"
+  },
+  {
+    "rule": "commands have their gap",
+    "file": "src/drivers/govee.rs",
+    "find": "link.pause(ms(250))?;\n        if holds",
+    "put": "link.pause(ms(0))?;\n        if holds",
+    "test": "govee"
+  },
+  {
+    "rule": "a frame waits for the stream to begin",
+    "file": "src/drivers/govee.rs",
+    "find": "link.pause(ms(100))?;",
+    "put": "link.pause(ms(0))?;",
+    "test": "govee"
+  },
+  {
+    "rule": "a start that was taken is not sent again",
+    "file": "src/drivers/govee.rs",
+    "find": "if says_armed(link)? != Some(false) {",
+    "put": "if says_armed(link)? == Some(false) {",
+    "test": "govee"
+  },
+  {
+    "rule": "a start that got lost is sent again",
+    "file": "src/drivers/govee.rs",
+    "find": "if !tells {\n            return Ok(());",
+    "put": "if !tells || link.pause(ms(0)).is_ok() {\n            return Ok(());",
+    "test": "govee"
+  },
+  {
+    "rule": "firmware that never says its mode is told the start twice",
+    "file": "src/drivers/govee.rs",
+    "find": "if !tells {\n        link.send(&start)?;",
+    "put": "if !tells && link.fresh() == 0 {\n        link.send(&start)?;",
+    "test": "govee"
+  },
+  {
+    "rule": "firmware that never says its mode is told the end twice",
+    "file": "src/drivers/govee.rs",
+    "find": "told < 2 + u8::from(tells)",
+    "put": "told < 1 + u8::from(tells)",
+    "test": "govee"
+  },
+  {
+    "rule": "silence after the end is told it again",
+    "file": "src/drivers/govee.rs",
+    "find": "                    return Ok(());\n                }\n            }",
+    "put": "                    return Ok(());\n                }\n                return Err(trouble);\n            }",
+    "test": "govee"
+  },
+  {
+    "rule": "firmware that never says its mode is asked for its state",
+    "file": "src/drivers/govee.rs",
+    "find": "        out.push(question(\"devStatus\"));",
+    "put": "        if session.tells {\n            out.push(question(\"devStatus\"));\n        }",
+    "test": "govee"
+  },
+  {
+    "rule": "a mute lamp that speaks is out of the stream",
+    "file": "src/drivers/govee.rs",
+    "find": "} else if session.mute {",
+    "put": "} else if session.mute && session.tells {",
+    "test": "govee"
+  },
+  {
+    "rule": "a mute lamp we owe its end is woken",
+    "file": "src/drivers/govee.rs",
+    "find": "Err(Trouble::Silent) if ours => {",
+    "put": "Err(Trouble::Silent) if ours && link.fresh() == 0 => {",
+    "test": "govee"
+  },
+  {
+    "rule": "a mute lamp that is not ours is left as it is",
+    "file": "src/drivers/govee.rs",
+    "find": "Err(Trouble::Silent) if ours => {",
+    "put": "Err(Trouble::Silent) if ours || link.fresh() > 0 => {",
+    "test": "govee"
+  },
+  {
+    "rule": "no lamp gets more colours than it takes",
+    "file": "src/drivers/govee.rs",
+    "find": ".min(session.most)",
+    "put": ".min(255)",
+    "test": "govee"
+  },
+  {
+    "rule": "a mode with a wrong sum is no news",
+    "file": "src/drivers/govee.rs",
+    "find": "armed, sum] if sum == armed ^ 0x08 =>",
+    "put": "armed, _] =>",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp that somebody switched off keeps its own colour",
+    "file": "src/drivers/govee.rs",
+    "find": "if is_left_black(&now, before) {",
+    "put": "if is_left_black(&now, before) && now.is_null() {",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp that somebody switched off is not left in the stream",
+    "file": "src/drivers/govee.rs",
+    "find": "        end_stream(link, session.tells)?;\n        let now",
+    "put": "        let _ = session;\n        let now",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp in a white somebody chose is not called lit",
+    "file": "src/drivers/govee.rs",
+    "find": "session.coloured && session.armed && kelvin(&now) > 0",
+    "put": "session.coloured && !session.armed && kelvin(&now) > 0",
+    "test": "govee"
+  },
+  {
+    "rule": "a picture that stays is painted over for somebody else too",
+    "file": "src/drivers/govee.rs",
+    "find": "            give_colour_back(link, &now)",
+    "put": "            Ok(())",
+    "test": "govee"
+  },
+  {
+    "rule": "a lamp that a search finds and nobody hears is told apart",
+    "file": "src/drivers/govee.rs",
+    "find": "if link.seek().is_ok() =>",
+    "put": "if link.seek().is_ok() && setup.before.is_some() =>",
+    "test": "govee"
+  },
+  {
+    "rule": "only counts that look right are offered",
+    "file": "src/drivers/govee.rs",
+    "find": "whole.is_multiple_of(*zones)",
+    "put": "whole >= *zones",
+    "test": "govee"
+  }
+]

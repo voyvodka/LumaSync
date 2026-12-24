@@ -1,0 +1,44 @@
+[
+  {
+    "rule": "a receiver that remembers the last count shows the first picture",
+    "file": "src/drivers/sacn.rs",
+    "find": "[1, 86, 171]",
+    "put": "[1, 2, 3]",
+    "test": "sacn"
+  },
+  {
+    "rule": "the count of each universe goes up by one",
+    "file": "src/drivers/sacn.rs",
+    "find": "            for index in 0..self.universes {",
+    "put": "            for index in 0..self.universes {\n                self.count();",
+    "test": "sacn"
+  },
+  {
+    "rule": "the end of a stream has no colours",
+    "file": "src/drivers/sacn.rs",
+    "find": "                } else {\n                    0\n                };",
+    "put": "                } else {\n                    3\n                };",
+    "test": "sacn"
+  },
+  {
+    "rule": "a light that is given back does not keep our picture",
+    "file": "src/drivers/sacn.rs",
+    "find": "if end == End::PutBack {",
+    "put": "if end == End::PutBack && false {",
+    "test": "sacn"
+  },
+  {
+    "rule": "a pixel with a white LED is never split",
+    "file": "src/drivers/sacn.rs",
+    "find": "UNIVERSE / self.channels",
+    "put": "510 / 3",
+    "test": "sacn"
+  },
+  {
+    "rule": "only universes of the standard are sent to",
+    "file": "src/drivers/sacn.rs",
+    "find": "if session.first == 0 || last > LAST_UNIVERSE {",
+    "put": "let _ = last;\n        if session.first == 0 {",
+    "test": "sacn"
+  }
+]

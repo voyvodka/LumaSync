@@ -1,0 +1,135 @@
+[
+  {
+    "rule": "a login is renewed before it runs out",
+    "file": "src/drivers/twinkly.rs",
+    "find": "if news == News::Alive && session.left == 0 {",
+    "put": "if news == News::Alive && session.left == u64::MAX {",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a restart is no person",
+    "file": "src/drivers/twinkly.rs",
+    "find": "!now.is_some_and(|now| self.restarted(now) || self.has_run_out(now))",
+    "put": "!now.is_some_and(|now| self.has_run_out(now))",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a second restart shortly after is no person either",
+    "file": "src/drivers/twinkly.rs",
+    "find": "if self.refused { sure } else { 0 }",
+    "put": "if self.refused { sure / 1000 } else { 0 }",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a login that ran out is no person",
+    "file": "src/drivers/twinkly.rs",
+    "find": "!now.is_some_and(|now| self.restarted(now) || self.has_run_out(now))",
+    "put": "!now.is_some_and(|now| self.restarted(now))",
+    "test": "twinkly"
+  },
+  {
+    "rule": "lights that do not tell their uptime count as taken",
+    "file": "src/drivers/twinkly.rs",
+    "find": "!now.is_some_and(|now| self.restarted(now) || self.has_run_out(now))",
+    "put": "now.is_some_and(|now| !self.restarted(now) && !self.has_run_out(now))",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a press on the button gets the user's brightness back",
+    "file": "src/drivers/twinkly.rs",
+    "find": "own.filter(|_| !session.refused)",
+    "put": "own.filter(|_| session.refused)",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a brightness somebody has just chosen stays",
+    "file": "src/drivers/twinkly.rs",
+    "find": "now[\"mode\"] == \"enabled\" && now[\"value\"] == 100",
+    "put": "now[\"mode\"] == \"enabled\"",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a string that needs an update is refused before the login",
+    "file": "src/drivers/twinkly.rs",
+    "find": "Err(Trouble::Refused(401)) => None,",
+    "put": "Err(Trouble::Refused(_)) | Ok(_) => None,",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a family of two letters is not of the first generation",
+    "file": "src/drivers/twinkly/about.rs",
+    "find": "FIRST_FAMILIES.contains(&family)",
+    "put": "FIRST_FAMILIES.concat().contains(family)",
+    "test": "twinkly"
+  },
+  {
+    "rule": "an Off signs in again",
+    "file": "src/drivers/twinkly.rs",
+    "find": "Err(Trouble::Refused(401)) => {}",
+    "put": "Err(Trouble::Cancelled) => {}",
+    "test": "twinkly"
+  },
+  {
+    "rule": "another app is not signed out to put something back",
+    "file": "src/drivers/twinkly.rs",
+    "find": "if end == End::PutBack && session.is_taken(uptime(&about)) {",
+    "put": "if end != end && session.is_taken(uptime(&about)) {",
+    "test": "twinkly"
+  },
+  {
+    "rule": "the movie after a crash may be ours",
+    "file": "src/drivers/twinkly.rs",
+    "find": "Some(\"movie\") => None,",
+    "put": "Some(\"movie\") => Some(false),",
+    "test": "twinkly"
+  },
+  {
+    "rule": "the user's brightness comes back",
+    "file": "src/drivers/twinkly.rs",
+    "find": "Some(percent @ ..=100) =>",
+    "put": "Some(percent @ 101..=102) =>",
+    "test": "twinkly"
+  },
+  {
+    "rule": "the white light goes first",
+    "file": "src/drivers/twinkly.rs",
+    "find": "                        packet.push(*white);\n                        packet.extend(colour);",
+    "put": "                        packet.extend(colour);\n                        packet.push(*white);",
+    "test": "twinkly"
+  },
+  {
+    "rule": "what cannot be lit one by one is refused",
+    "file": "src/drivers/twinkly/about.rs",
+    "find": "Some(_) => return Err(Trouble::Unsupported),",
+    "put": "Some(_) => false,",
+    "test": "twinkly"
+  },
+  {
+    "rule": "old firmware gets no frame that would be cut by the network",
+    "file": "src/drivers/twinkly/about.rs",
+    "find": "count * self.bytes() <= WHOLE_FRAME",
+    "put": "count * self.bytes() <= 100 * WHOLE_FRAME",
+    "test": "twinkly"
+  },
+  {
+    "rule": "an unmapped light is a chain",
+    "file": "src/drivers/twinkly/about.rs",
+    "find": "(places.len() == count).then_some(())?;",
+    "put": "(!places.is_empty()).then_some(())?;",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a map has no measure",
+    "file": "src/drivers/twinkly.rs",
+    "find": "to_scale: false,",
+    "put": "to_scale: true,",
+    "test": "twinkly"
+  },
+  {
+    "rule": "a frame is no longer than any light we drive",
+    "file": "src/drivers/twinkly/about.rs",
+    "find": ".filter(|count| (1..=MOST_ZONES).contains(&usize::from(*count)))",
+    "put": ".filter(|count| *count > 0)",
+    "test": "twinkly"
+  }
+]
