@@ -128,9 +128,9 @@ ten seconds (`MISSING_AFTER`), as long as the lights hold the last picture: a mo
 or a changed input is back by then, and nothing jumps to another screen for it. Then it is `missing`,
 and the main display stands in (`WITHOUT_THE_CHOSEN`; staying dark instead is one constant away and
 tested). It is waited for from the moment it was last there, so an app that starts, or a mode that
-starts, while the choice already reads as missing uses the stand-in at once. While it is waited for the
-displays are looked at again after 1, 2, 4, 8, 15 and 30 seconds, in case the system reports a late
-monitor in none of its messages. A choice of an older version that was never matched is
+starts, while the choice already reads as missing uses the stand-in at once. While it is not there the
+displays are looked at again after 1, 2, 4, 8, 15 and 30 seconds, a minute in all, in case the system
+reports a late monitor in none of its messages; that goes on when the main display already stands in. A choice of an older version that was never matched is
 `earlierMissing`. The notices say each but `waiting`, and offer the one display that is connected or the
 way to LED Setup. LED Setup keeps the missing display as its title and lays the strip out at its last
 seen shape; its test runs on the strip without the overlay, which is refused for a display that is not

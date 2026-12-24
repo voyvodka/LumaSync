@@ -21,8 +21,8 @@ const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_secs(5),
 ];
 
-/// The same for one that lacks the display the lights wait for: a monitor that joins can be listed
-/// before the system has read who it is, and no second report follows.
+/// The same for one that lacks the chosen display, whether or not another stands in: a monitor that
+/// joins can be listed before the system has read who it is, and no second report follows.
 const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
     Duration::from_secs(1),
     Duration::from_secs(2),
@@ -38,7 +38,7 @@ pub(super) enum Seen {
     Whole,
     /// The list could not be read, or named no monitor.
     Partly,
-    /// Whole, and the display the lights wait for is not in it.
+    /// Whole, and the chosen display is not in it.
     WithoutTheChosen,
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn changed<R: Runtime>(app: &AppHandle<R>) {
 
 /// Looks once, after every change, and a few times more where a look came to less than it should.
 /// Ends with the sender.
-async fn listen<L, F>(mut changes: UnboundedReceiver<()>, mut look: L)
+pub(super) async fn listen<L, F>(mut changes: UnboundedReceiver<()>, mut look: L)
 where
     L: FnMut() -> F,
     F: Future<Output = Seen>,

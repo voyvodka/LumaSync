@@ -542,9 +542,14 @@ fn look_again<R: Runtime>(app: &AppHandle<R>) -> Seen {
             false
         }
     };
-    let waits = settle(app, look.ok())
-        .is_some_and(|snapshot| snapshot.capture.state == CaptureDisplayState::Waiting);
-    match (whole, waits) {
+    // Given up for now or not, it can still join without a word.
+    let without = settle(app, look.ok()).is_some_and(|snapshot| {
+        !matches!(
+            snapshot.capture.state,
+            CaptureDisplayState::Main | CaptureDisplayState::Chosen
+        )
+    });
+    match (whole, without) {
         (false, _) => Seen::Partly,
         (true, true) => Seen::WithoutTheChosen,
         (true, false) => Seen::Whole,
@@ -950,6 +955,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+    }
+
+    /// A TV that is listed twenty seconds after the wake, with no second report. The main display
+    /// stands in by then.
+    #[tokio::test(start_paused = true)]
+    async fn a_display_that_joins_unreported_after_it_was_given_up_is_still_found() {
+        let main = || monitor("D1", "p1", "a", 1);
+        let desk = Desk::new(json!({}), vec![main(), monitor("D2", "p2", "b", 2)]);
+        desk.choose("p2");
+        desk.connect(vec![main()]);
+        let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+        let handle = desk.app.handle();
+        let looking = watch::listen(changes, || std::future::ready(look_again(handle)));
+        let joins = async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            assert_eq!(desk.target(), stand_in("p2", 1));
+            desk.connect(vec![main(), monitor("D2", "p2", "b", 2)]);
+            tokio::time::sleep(Duration::from_secs(40)).await;
+            drop(report);
+        };
+        tokio::join!(looking, joins);
+        assert_eq!(desk.target(), chosen("p2", 2));
     }
 
     #[test]
