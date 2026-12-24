@@ -163,6 +163,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "windows", test))]
+mod start_order;
+
 pub trait AmbilightFrameSource: Send {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError>;
 
@@ -448,6 +451,7 @@ mod platform {
         MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
     };
 
+    use super::start_order::{is_device_loss, start_in_order, Refusal, StartSettings};
     use super::{
         frame_from_rgba, select_named_monitor, AmbilightCaptureError, AmbilightFrameSource,
         CapturedFrame, DisplayCandidate, LatestFrame,
@@ -495,43 +499,68 @@ mod platform {
         // the frame budget while being by far the largest thing in it. On a
         // 144 Hz display this is roughly a sevenfold reduction in readback for
         // byte-identical output.
-        let start = |border| {
+        let start = |settings: StartSettings| {
             WindowsLiveCaptureHandler::start_free_threaded(Settings::new(
                 monitor,
                 CursorCaptureSettings::Default,
-                border,
+                if settings.borderless {
+                    DrawBorderSettings::WithoutBorder
+                } else {
+                    DrawBorderSettings::Default
+                },
                 SecondaryWindowSettings::Default,
-                MinimumUpdateIntervalSettings::Custom(interval),
+                if settings.paced {
+                    MinimumUpdateIntervalSettings::Custom(interval)
+                } else {
+                    MinimumUpdateIntervalSettings::Default
+                },
                 DirtyRegionSettings::Default,
                 ColorFormat::Rgba8,
                 Arc::clone(&latest_frame),
             ))
+            .inspect_err(|error| {
+                log::warn!("[ambilight-capture/windows] start with {settings:?} refused: {error}");
+            })
         };
 
+        let supported = StartSettings {
+            borderless: GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false),
+            paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
+        };
+        let (capture_control, settings) =
+            start_in_order(supported, start_refusal, start).map_err(map_start_error)?;
         // A build denying the Borderless access windows-capture never requests keeps the frame
         // without an error. See docs/architecture/capture-and-pipeline.md.
-        let border = if GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false) {
-            DrawBorderSettings::WithoutBorder
-        } else {
-            DrawBorderSettings::Default
-        };
-        let capture_control = match start(border) {
-            Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
-                CaptureApiError::BorderConfigUnsupported,
-            )) => {
-                log::warn!(
-                    "[ambilight-capture/windows] this build cannot drop the capture frame; capturing with it"
-                );
-                start(DrawBorderSettings::Default)
-            }
-            started => started,
+        if !settings.borderless {
+            log::warn!(
+                "[ambilight-capture/windows] this build cannot drop the capture frame; capturing with it"
+            );
         }
-        .map_err(map_start_error)?;
+        if !settings.paced {
+            log::info!(
+                "[ambilight-capture/windows] this build cannot pace a capture; frames come at the screen's rate"
+            );
+        }
 
         Ok(Box::new(WindowsLiveFrameSource {
             latest_frame,
             capture_control: Some(capture_control),
         }))
+    }
+
+    fn start_refusal(error: &GraphicsCaptureApiError<&'static str>) -> Refusal {
+        let GraphicsCaptureApiError::GraphicsCaptureApiError(session) = error else {
+            return Refusal::Final;
+        };
+        match session {
+            CaptureApiError::BorderConfigUnsupported => Refusal::Borderless,
+            CaptureApiError::MinimumUpdateIntervalUnsupported => Refusal::Pacing,
+            // The frame pool, the session and both settings all fail as this one.
+            CaptureApiError::WindowsError(error) if !is_device_loss(error.code().0) => {
+                Refusal::Unnamed
+            }
+            _ => Refusal::Final,
+        }
     }
 
     fn map_start_error(error: GraphicsCaptureApiError<&'static str>) -> AmbilightCaptureError {
@@ -660,7 +689,38 @@ mod platform {
 
     #[cfg(test)]
     mod tests {
+        use windows_capture::settings::GraphicsCaptureItemType;
+
         use super::*;
+
+        #[test]
+        fn a_refused_setting_is_told_from_a_refused_display() {
+            let session =
+                |error| start_refusal(&GraphicsCaptureApiError::GraphicsCaptureApiError(error));
+            assert_eq!(
+                session(CaptureApiError::BorderConfigUnsupported),
+                Refusal::Borderless
+            );
+            assert_eq!(
+                session(CaptureApiError::MinimumUpdateIntervalUnsupported),
+                Refusal::Pacing
+            );
+            assert_eq!(session(CaptureApiError::Unsupported), Refusal::Final);
+            assert_eq!(
+                start_refusal(&GraphicsCaptureApiError::ItemConvertFailed),
+                Refusal::Final
+            );
+            // A real Windows error, from a display handle that names nothing.
+            let nowhere: Result<GraphicsCaptureItemType, _> =
+                Monitor::from_raw_hmonitor(std::ptr::without_provenance_mut(1)).try_into();
+            let Err(error) = nowhere else {
+                panic!("a display handle that names nothing was accepted");
+            };
+            assert_eq!(
+                session(CaptureApiError::WindowsError(error)),
+                Refusal::Unnamed
+            );
+        }
 
         #[test]
         fn a_closed_display_fails_the_frame_slot() {
