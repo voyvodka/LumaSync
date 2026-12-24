@@ -245,7 +245,7 @@ fn the_card_and_the_processor_make_the_same_picture() {
     }
 }
 
-/// Within eight rows of the small picture, the step the detector took while every one had 360.
+/// Within a step of the detector, which is a share of the picture's height.
 #[test]
 fn the_bars_of_a_film_are_found_in_the_small_picture() {
     let device = Device::software();
@@ -263,7 +263,7 @@ fn the_bars_of_a_film_are_found_in_the_small_picture() {
         let drawn = (bar * small.height).div_ceil(screen.1) as usize;
         for depth in [rows.start, small.height as usize - rows.end] {
             assert!(
-                (drawn.saturating_sub(1)..=drawn + 8).contains(&depth),
+                (drawn.saturating_sub(1)..=drawn + 4).contains(&depth),
                 "{screen:?}: {depth} rows for a bar of {drawn}"
             );
         }
