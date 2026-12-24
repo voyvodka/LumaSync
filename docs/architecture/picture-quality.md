@@ -152,6 +152,17 @@ old filter jumped by `a` the moment a frame came in, the new one starts from tha
 
 `HueIntensityPreset` is a deprecated alias kept so pre-v1.4 call sites compile.
 
+**A screen that shows its picture late gets lights that wait for it.** `frame_pipeline/delay.rs`. The
+delay (0 to 300 ms, live) sits between the analysis and the smoothers: what a frame asks of every light
+waits in a line until `captured_at` plus the delay, with the hurry of its cut beside it, or the lights
+would speed up before the cut is there. When one becomes due the smoothers are moved to that moment first
+and aimed then, so the lights show exactly what they would have shown, that much later, however often the
+outputs are stepped. The loop asks for the next one that is due (`next_due`) and ends its wait for it. A
+frame analysed again, for a slider or a moved room map, takes the place of what was waiting of it: one
+more in the line instead would push a frame out. Targets are held and not frames, 58 kB against 11 MB.
+At 0 nothing goes through the line. A test pattern and the latency scene ignore it, or the number it
+measures would mean something else.
+
 **One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an output
 applies — saturation, gamma, white point, colour order — built once per sink or worker, and once for all
 of them when the correction moves. It takes the smoother's Oklab and gives light: 0 to 1, linear,

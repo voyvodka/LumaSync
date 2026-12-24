@@ -179,6 +179,9 @@ export default {
       brightness: "Brightness",
       saturation: "Saturation",
       saturationNeutral: "Back to 100%",
+      delay: "Delay",
+      delayHint: "For a TV that shows its picture later than the lights",
+      delayValue: "{{ms}} ms",
       blackBorder: "Ignore black bars",
       blackBorderTipLabel: "About black bars",
       blackBorderTip:

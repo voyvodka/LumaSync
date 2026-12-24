@@ -378,6 +378,7 @@ impl Rig {
                 black_border_detection: false,
                 alpha_ceiling: if setup.smoothing { CEILING } else { 1.0 },
                 saturation: setup.saturation,
+                output_delay: Duration::ZERO,
             },
             now: Instant::now(),
         }

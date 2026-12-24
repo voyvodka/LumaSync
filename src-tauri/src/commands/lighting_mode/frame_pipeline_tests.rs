@@ -827,6 +827,7 @@ impl PipelineRun {
             black_border_detection: live_settings.read_black_border_detection(),
             alpha_ceiling: live_settings.read_smoothing_alpha(),
             saturation: live_settings.read_saturation(),
+            output_delay: Duration::ZERO,
         };
         self.pipeline.analyze(raw_frame, settings, self.now);
         self.pipeline.advance(self.now);
@@ -930,6 +931,7 @@ fn outputs_are_the_same_whatever_the_output_rate() {
         black_border_detection: true,
         alpha_ceiling: 0.35,
         saturation: 1.0,
+        output_delay: Duration::ZERO,
     };
     // Frames, output steps and checkpoints merged in time order, as the
     // worker meets them.
@@ -1273,6 +1275,7 @@ fn first_outputs(
             black_border_detection,
             alpha_ceiling: 1.0,
             saturation: 1.0,
+            output_delay: Duration::ZERO,
         },
         now,
     );
@@ -1456,6 +1459,7 @@ fn live_saturation_reaches_hue() {
             black_border_detection: false,
             alpha_ceiling: 1.0,
             saturation,
+            output_delay: Duration::ZERO,
         };
         pipeline.analyze(&frame, settings, now);
         pipeline.advance(now);
@@ -2136,6 +2140,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
             black_border_detection: false,
             alpha_ceiling: 1.0,
             saturation: 1.0,
+            output_delay: Duration::ZERO,
         };
         let start = Instant::now();
         for n in 0..400u64 {
@@ -2207,6 +2212,7 @@ fn a_steady_effect_step_allocates_nothing() {
             black_border_detection: false,
             alpha_ceiling: 1.0,
             saturation: 1.0,
+            output_delay: Duration::ZERO,
         };
         let start = Instant::now();
         let mut step = |n: u64| {
@@ -2509,6 +2515,7 @@ fn staged_run(
         black_border_detection: true,
         alpha_ceiling: 0.35,
         saturation: 1.1,
+        output_delay: Duration::ZERO,
     };
     let mut now = Instant::now();
     let mut strip_frames = vec![Vec::new(); strips.len()];
@@ -2536,6 +2543,7 @@ fn a_still_picture_comes_to_rest_and_a_new_one_ends_it() {
         black_border_detection: true,
         alpha_ceiling: 0.35,
         saturation: 1.0,
+        output_delay: Duration::ZERO,
     };
     let show = |pipeline: &mut AmbilightFramePipeline, n: u32, now: Instant| {
         let frame = scene_frame(FRAME_W, FRAME_H, n);
@@ -2609,4 +2617,245 @@ fn hue_is_the_same_with_no_strip_one_or_two() {
     assert!(none.iter().all(Option::is_some), "hue colours every frame");
     assert_eq!(one, none);
     assert_eq!(two, none);
+}
+
+// ---------------------------------------------------------------------------
+// The output delay
+// ---------------------------------------------------------------------------
+
+/// A pipeline on a clock of its own, given frames that say when they were captured.
+struct Delayed {
+    pipeline: AmbilightFramePipeline,
+    settings: FrameSettings,
+    start: Instant,
+}
+
+type Showing = (Vec<Oklab>, Option<Vec<HueRgb>>);
+
+impl Delayed {
+    fn by(delay_ms: u64) -> Self {
+        Self {
+            pipeline: staged_pipeline(&[&strip_164()], Some(hue_channels())),
+            settings: FrameSettings {
+                black_border_detection: false,
+                alpha_ceiling: 0.35,
+                saturation: 1.0,
+                output_delay: Duration::from_millis(delay_ms),
+            },
+            start: Instant::now(),
+        }
+    }
+
+    fn at(&self, ms: u64) -> Instant {
+        self.start + Duration::from_millis(ms)
+    }
+
+    /// Frame `n`, captured at `ms` and seen at once.
+    fn sees(&mut self, n: u64, code: u8, ms: u64) {
+        self.sees_at(n, code, ms, ms);
+    }
+
+    fn sees_at(&mut self, n: u64, code: u8, captured: u64, ms: u64) {
+        let mut frame = CapturedFrame::new(64, 36, vec![[code, code / 2, 40]; 64 * 36]);
+        (frame.seq, frame.captured_at) = (n, self.at(captured));
+        let now = self.at(ms);
+        self.pipeline.sample(&frame);
+        self.pipeline.analyze(&frame, self.settings, now);
+    }
+
+    fn shows(&mut self, ms: u64) -> Showing {
+        self.pipeline.advance(self.at(ms));
+        (
+            self.pipeline.strip(0).to_vec(),
+            self.pipeline.hue_colors().map(<[HueRgb]>::to_vec),
+        )
+    }
+}
+
+fn apart(a: &Showing, b: &Showing) -> f32 {
+    let strips = a.0.iter().zip(&b.0).flat_map(|(a, b)| {
+        let axes = a.0.into_iter().zip(b.0);
+        axes.map(|(a, b)| (a - b).abs())
+    });
+    let lamps = a.1.iter().flatten().zip(b.1.iter().flatten());
+    let lamps = lamps.flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).abs()));
+    strips.chain(lamps).fold(0.0, f32::max)
+}
+
+/// Two dark scenes and a cut to a bright one, a frame every 33 ms.
+fn scene_code(n: u64) -> u8 {
+    match n {
+        0..=9 => 30 + (n % 3) as u8,
+        10..=19 => 60,
+        _ => 200,
+    }
+}
+
+/// What the lights show is what they show without a delay, that much later — a cut included, which
+/// speeds nothing up before it is there — however often the outputs are stepped.
+#[test]
+fn a_delay_shows_the_same_picture_later() {
+    let run = |delay: u64, every: u64| {
+        let mut run = Delayed::by(delay);
+        let mut shown = Vec::new();
+        for ms in 0..1400 {
+            if ms % 33 == 0 {
+                run.sees(ms / 33, scene_code(ms / 33), ms);
+            }
+            if ms % every == 0 {
+                shown.push((ms, run.shows(ms)));
+            }
+        }
+        shown
+    };
+    let prompt = run(0, 5);
+    for (delay, every) in [(200, 5), (300, 5), (200, 40)] {
+        let mut compared = 0;
+        for (ms, late) in run(delay, every) {
+            let Some(before) = ms.checked_sub(delay) else {
+                continue;
+            };
+            // The warm-up seeds the strip in the app; here both start from their first frame, the
+            // delayed one with nothing to show before it.
+            let (_, prompt) = prompt.iter().find(|(at, _)| *at == before).expect("a step");
+            assert!(
+                apart(&late, prompt) < 2e-4,
+                "{delay} ms, at {ms}: {}",
+                apart(&late, prompt)
+            );
+            compared += 1;
+        }
+        assert!(compared > 20);
+    }
+}
+
+/// A slider moved twenty times a second analyses the frame on hand again and again. Each takes the
+/// place of what waits of the same frame, so every frame is still shown, at its time.
+#[test]
+fn a_setting_moved_during_a_delay_loses_no_frame() {
+    let run = |drag: bool| {
+        let mut run = Delayed::by(300);
+        let mut shown = Vec::new();
+        for ms in 0..1400 {
+            if ms % 33 == 0 {
+                run.sees(ms / 33, scene_code(ms / 33), ms);
+            }
+            if drag && ms % 50 == 21 {
+                run.settings.saturation = 1.0 + (ms % 7) as f32 / 10.0;
+                let n = ms / 33;
+                run.sees_at(n, scene_code(n), n * 33, ms);
+            }
+            if ms % 16 == 0 {
+                shown.push(run.shows(ms).0);
+            }
+        }
+        shown
+    };
+    let (still, dragged) = (run(false), run(true));
+    for (step, (a, b)) in still.iter().zip(&dragged).enumerate() {
+        for (a, b) in a.iter().zip(b) {
+            // The scene stage relates a frame seen twice a little differently.
+            assert!(
+                (a.0[0] - b.0[0]).abs() < 0.01,
+                "step {step}: {a:?} and {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_delay_asked_for_is_a_setting_of_the_analysis() {
+    let live = live_settings();
+    assert_eq!(FrameSettings::read(&live).output_delay, Duration::ZERO);
+    let payload: AmbilightPayload =
+        serde_json::from_str(r#"{"brightness": 1.0, "outputDelayMs": 120}"#).expect("a payload");
+    super::live::retune_ambilight_live(&live, &payload);
+    let delay = FrameSettings::read(&live).output_delay;
+    assert_eq!(delay, Duration::from_millis(120));
+}
+
+#[test]
+fn a_frame_held_back_is_due_at_its_time_and_keeps_the_loop_awake() {
+    let mut run = Delayed::by(100);
+    run.sees(1, 60, 0);
+    assert_eq!(run.pipeline.next_due(), Some(run.at(100)));
+    assert!(!run.pipeline.at_rest());
+    run.shows(99);
+    assert!(run.pipeline.next_due().is_some());
+    let shown = run.shows(100);
+    assert_eq!(run.pipeline.next_due(), None);
+    assert!(run.pipeline.at_rest(), "the first frame is started from");
+    assert!(shown.1.is_some());
+
+    // The same frame again, for a setting: it is late already, and shown at once.
+    run.sees_at(1, 60, 0, 120);
+    assert_eq!(run.pipeline.next_due(), None);
+
+    // A shorter delay counts for what waits.
+    run.sees(2, 200, 200);
+    run.settings.output_delay = Duration::ZERO;
+    run.sees(3, 60, 233);
+    assert_eq!(run.pipeline.next_due(), None);
+    let mut plain = Delayed::by(0);
+    plain.sees(3, 60, 233);
+    let gap = apart(&run.shows(5000), &plain.shows(5000));
+    assert!(gap < 1e-4, "the newest frame is where they end up: {gap}");
+}
+
+/// Hue comes back with other channels while frames wait: none of what was meant for the old ones
+/// reaches the new.
+#[test]
+fn channels_that_change_during_a_delay_get_their_own_light() {
+    let mut run = Delayed::by(100);
+    run.sees(1, 60, 0);
+    run.shows(120);
+    run.sees(2, 200, 130);
+    run.pipeline
+        .set_hue_channels(Some(vec![hue_channel(7, 0.0, 0.0, None)]));
+    run.shows(235);
+    run.sees(3, 200, 240);
+    let (_, hue) = run.shows(345);
+    assert_eq!(hue.expect("the new channel").len(), 1);
+}
+
+#[test]
+fn a_painted_picture_is_never_held_back() {
+    let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
+        strips: vec![stage(&strip_164())],
+        scene_enabled: false,
+        hue_channels: None,
+        room_geometry: RoomGeometryLive::new(None),
+        black_border_detection: false,
+        color_correction: ColorCorrectionConfig::default(),
+        painted: true,
+        effect: None,
+    });
+    let mut run = Delayed::by(300);
+    std::mem::swap(&mut run.pipeline, &mut pipeline);
+    run.sees(1, 60, 0);
+    assert_eq!(run.pipeline.next_due(), None);
+    assert_eq!(run.shows(0).0.len(), 164);
+}
+
+#[test]
+fn a_steady_delay_allocates_nothing() {
+    let mut run = Delayed::by(300);
+    let frames: Vec<CapturedFrame> = (0..80u64)
+        .map(|n| {
+            let mut frame = scene_frame(FRAME_W, FRAME_H, n as u32);
+            (frame.seq, frame.captured_at) = (n, run.at(n * 33));
+            frame
+        })
+        .collect();
+    for (n, frame) in frames.iter().enumerate() {
+        let now = run.at(n as u64 * 33);
+        let (allocs, _) = alloc_count::measure(|| {
+            run.pipeline.sample(frame);
+            run.pipeline.analyze(frame, run.settings, now);
+            run.pipeline.advance(now);
+        });
+        if n > 40 {
+            assert_eq!(allocs, 0, "frame {n}");
+        }
+    }
 }

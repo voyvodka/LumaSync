@@ -182,6 +182,9 @@ const lights: Catalogue<typeof enLights> = {
       brightness: "Parlaklık",
       saturation: "Doygunluk",
       saturationNeutral: "%100'e döndür",
+      delay: "Gecikme",
+      delayHint: "Görüntüyü ışıklardan sonra gösteren TV'ler için",
+      delayValue: "{{ms}} ms",
       blackBorder: "Siyah bantları yok say",
       blackBorderTipLabel: "Siyah bantlar hakkında",
       blackBorderTip:

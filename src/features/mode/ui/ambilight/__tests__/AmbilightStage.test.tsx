@@ -57,6 +57,14 @@ describe("AmbilightStage", () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...ambilight, saturation: 1.5 });
   });
 
+  // Left out by who saved it before there was one: no delay.
+  it("holds the lights back by what is asked, and by nothing until then", () => {
+    const onChange = renderStage();
+    expect(screen.getByTestId("ambilight-delay")).toHaveValue("0");
+    fireEvent.change(screen.getByTestId("ambilight-delay"), { target: { value: "120" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...ambilight, outputDelayMs: 120 });
+  });
+
   it("stores a smoothing choice as the preference, and the black-bar switch on the payload", () => {
     const onChange = renderStage();
     fireEvent.click(screen.getByTestId("smoothing-subtle"));
@@ -70,6 +78,7 @@ describe("AmbilightStage", () => {
     expect(screen.getByTestId("ambilight-brightness")).toBeInTheDocument();
     expect(screen.getByTestId("smoothing-moderate")).toBeInTheDocument();
     expect(screen.queryByTestId("ambilight-saturation")).toBeNull();
+    expect(screen.queryByTestId("ambilight-delay")).toBeNull();
     expect(screen.queryByTestId("ambilight-black-border")).toBeNull();
   });
 
