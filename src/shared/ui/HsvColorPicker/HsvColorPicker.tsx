@@ -54,6 +54,14 @@ function rgbToHsv({ r, g, b }: Rgb): Hsv {
   return { h, s, v: max };
 }
 
+/**
+ * A hue taken from the ring. White, grey and black have none, so turning theirs changes nothing one can
+ * see: a press from there takes the colour itself, as strong as it goes.
+ */
+function withHue({ s, v }: Hsv, h: number): Hsv {
+  return { h, s: s === 0 || v === 0 ? 1 : s, v: v === 0 ? 1 : v };
+}
+
 function hsvToRgb({ h, s, v }: Hsv): Rgb {
   const c = v * s;
   const hh = (h % 360) / 60;
@@ -224,7 +232,7 @@ export function HsvColorPicker({
       const target = e.currentTarget;
       target.setPointerCapture(e.pointerId);
       setDraggingHue(true);
-      if (ringRef.current) commitImmediate({ ...hsv, h: hueAtPointer(ringRef.current, e) });
+      if (ringRef.current) commitImmediate(withHue(hsv, hueAtPointer(ringRef.current, e)));
     },
     [disabled, hsv, commitImmediate],
   );
@@ -232,7 +240,7 @@ export function HsvColorPicker({
   const handleHuePointerMove = useCallback(
     (e: React.PointerEvent<SVGElement>) => {
       if (!draggingHue || !ringRef.current) return;
-      commitDrag({ ...hsv, h: hueAtPointer(ringRef.current, e) });
+      commitDrag(withHue(hsv, hueAtPointer(ringRef.current, e)));
     },
     [draggingHue, hsv, commitDrag],
   );
@@ -303,7 +311,7 @@ export function HsvColorPicker({
       if (e.key === "ArrowRight" || e.key === "ArrowUp") next = (hsv.h + step) % 360;
       if (next !== null) {
         e.preventDefault();
-        commitImmediate({ ...hsv, h: next });
+        commitImmediate(withHue(hsv, next));
       }
     },
     [disabled, hsv, commitImmediate],
