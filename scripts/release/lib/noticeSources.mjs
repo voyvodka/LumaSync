@@ -113,9 +113,11 @@ export async function bundledPackages({ root }) {
 }
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"' };
+// For a text file: what stands between the tags, with its entities read.
 const plain = (html) =>
   html
-    .replace(/<[^>]*>/g, "")
+    .split(/<[^>]*>/)
+    .join("")
     .replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) => (code ? String.fromCodePoint(Number(code)) : (ENTITIES[name] ?? all)));
 
 /** The packages in the notice each Rust toolchain brings for its standard library. */
