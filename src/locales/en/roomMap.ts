@@ -18,6 +18,8 @@ export default {
     deleteAllHue: "Hue lights stay: they belong to the bridge",
     close: "Close",
     selected: "{{type}}: {{name}}",
+    locked: "Locked",
+    unlocked: "Unlocked",
   },
   library: {
     label: "Library",
@@ -75,7 +77,9 @@ export default {
     identifyHint: "Make the real light blink for a few seconds",
     identifyUnavailable: "Pair a Hue Bridge in Devices to blink this light",
     identifyUnmatched: "This channel is not matched to a bridge light",
+    identifyOther: "Another light is blinking. Try again in a few seconds",
     blinkFailed: "Did not blink",
+    blinkPartial: "Some did not blink",
     blinkOffline: "Connect the strip in Devices to blink it",
     blinkNoBacklight: "This screen has no backlight strip to blink",
     edit: "Edit",

@@ -71,13 +71,15 @@ export interface HeightField extends FieldPlace {
   min: number;
   max: number;
   /** Set where the height is the app's own until one is given: clearing the field goes back to it. */
-  fallback?: { inUse: boolean; onRestore: () => void };
+  fallback?: { inUse: boolean; onRestore: (held?: boolean) => void };
   disabled?: boolean;
   valueText?: string;
   stop?: HeightStop;
   onChange: (next: number, change: HeightChange) => void;
   /** Let go after a drag. */
   onRelease?: () => void;
+  /** Given up mid-drag: drops a height only shown; false when its steps were saved as they came. */
+  onCancel?: () => boolean;
 }
 
 export interface PickField extends FieldPlace {

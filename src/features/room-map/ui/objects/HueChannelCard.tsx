@@ -30,7 +30,7 @@ import type { CardSource } from "../dock/DockCard";
 import { IconIdentify } from "../dock/dockIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
-import { blinkMain } from "../view/hueBlink";
+import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
 const NO_ZONE = "none";
@@ -162,9 +162,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     ),
     name: hueChannelName(channel, t),
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
-    status: blink.failure
-      ? { text: t("roomMap:view.blinkFailed"), warn: true, title: blink.failure }
-      : ghost
+    status:
+      blinkStatus(blink, t) ??
+      (ghost
         ? { text: t("roomMap:inspector.hueGhostShort"), warn: true, title: t("roomMap:inspector.hueChannelGhostNote") }
         : channelId == null
           ? { text: t("roomMap:inspector.hueChannelUnresolved"), warn: true }
@@ -177,7 +177,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
                 .join(" · "),
               tone: hueBridgeStatus === "unknown" ? undefined : online ? "live" : "idle",
               title: hueChannelIdLabel(channelId) ?? undefined,
-            },
+            }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
     quick: [
       {
@@ -197,11 +197,12 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         disabled: locked || range.max <= range.min,
         valueText: t("roomMap:inspector.hueHeightValueText", { metres: height.toFixed(2), label: band }),
         stop,
-        onChange: (m, { typed }) => {
+        onChange: (m, { held, typed }) => {
           const z = toZ(m);
-          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z);
+          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z, held);
         },
         onRelease: drag.release,
+        onCancel: drag.cancel,
       },
       {
         key: "zone",

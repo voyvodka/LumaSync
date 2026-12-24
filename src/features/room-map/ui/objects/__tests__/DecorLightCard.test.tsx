@@ -87,18 +87,25 @@ describe("DecorLightCard", () => {
       const { actions } = show({ ...pendant, dropMeters: 1.5 });
       fireEvent.pointerDown(slider());
       fireEvent.change(slider(), { target: { value: "1.73" } });
-      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", undefined);
+      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", undefined, false);
       fireEvent.pointerUp(slider());
       fireEvent.change(slider(), { target: { value: "1.73" } });
-      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.73);
+      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.73, false);
       type(field("roomMap:inspector.heightLabel"), "1.76");
-      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.76);
+      expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.76, false);
+    });
+
+    it("is one change through a drag on the plan, which cannot hold it", () => {
+      const { actions } = show({ ...pendant, dropMeters: 1.5 });
+      fireEvent.pointerDown(slider());
+      for (const value of ["1.2", "1.3", "1.4"]) fireEvent.change(slider(), { target: { value } });
+      expect(actions.onDecorLightHeightChange.mock.calls.map(([, , held]) => held)).toEqual([false, true, true]);
     });
 
     it("saves a typed height at once even where a drag would be held", () => {
       const { actions } = show(pendant, { actions: { ...cardActions(), onPreviewLightRise: vi.fn<() => boolean>(() => true) } });
       type(field("roomMap:inspector.heightLabel"), "1.2");
-      expect(actions.onDecorLightHeightChange).toHaveBeenCalledWith("dining", 1.2);
+      expect(actions.onDecorLightHeightChange).toHaveBeenCalledWith("dining", 1.2, false);
     });
   });
 

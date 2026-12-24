@@ -16,12 +16,11 @@ import { screenName } from "../../model/screenName";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
-import { cardKey, type CardSource, type CardTarget, DockCard } from "./DockCard";
+import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
-import { HeightStick } from "./HeightStick";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
@@ -30,6 +29,8 @@ import type { RoomSettings } from "./RoomPanel";
 // Its own chunk, fetched when its button is reached: the room map's chunk has no room for its fields.
 const loadRoomPanel = () => import("./RoomPanel");
 const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
+// Only a light or the screen picked in 3D has one.
+const HeightStick = lazy(() => import("./HeightStick").then((m) => ({ default: m.HeightStick })));
 const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 export interface DockTemplates {
@@ -73,6 +74,12 @@ export interface RoomDockProps extends CardSource {
 }
 
 type Pending = "first" | "root";
+
+/** Focus with nothing live under it: on the page itself, or on what is on its way out. */
+function focusLost(): boolean {
+  const at = document.activeElement;
+  return !at || at === document.body || !at.isConnected || at.closest('[inert], [aria-hidden="true"]') !== null;
+}
 
 /** The selection in a sentence, for the polite announcement a canvas selection makes. */
 function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): string {
@@ -120,6 +127,8 @@ export function RoomDock(props: RoomDockProps) {
   // An applied template is said once, even when the selection it clears says "" in the same commit.
   const announcing = useRef<string | null>(null);
   const pending = useRef<Pending | null>(null);
+  // The button last pressed on the page or in what it opened, until focus is seen to after it.
+  const pressed = useRef<{ button: Element; toMore: boolean } | null>(null);
   // Whether the last focus anywhere was inside the dock, so a swap that takes the focused control
   // away can give the keys back without touching focus that was elsewhere.
   const focusInDock = useRef(false);
@@ -150,16 +159,18 @@ export function RoomDock(props: RoomDockProps) {
     resolved.kind === "hueZone" && !zones.some((zone) => zone.id === resolved.zone.id) ? { kind: "empty" } : resolved;
   const key = target.kind === "empty" ? "palette" : group ? `group:${group.names.length}` : cardKey(target);
 
+  /** What `selector` finds on the page that is staying: the one leaving is inert while it fades, and
+   *  its controls must not take the focus. */
+  const onPage = (selector: string) =>
+    Array.from(contentRef.current?.querySelectorAll<HTMLElement>(selector) ?? []).filter((element) => !element.closest("[inert]"));
+
   /** Where focus goes once a dock-made selection is up: the card's first field, or the editor. */
   const land = (asked: Pending) => {
     if (asked === "root") {
       onFocusEditor();
       return;
     }
-    // The page leaving is inert while it fades; its fields must not take the focus.
-    const live = Array.from(contentRef.current?.querySelectorAll<HTMLElement>("[data-dock-first], button, input") ?? []).filter(
-      (element) => !element.closest("[inert]"),
-    );
+    const live = onPage("[data-dock-first], button, input");
     (live.find((element) => element.hasAttribute("data-dock-first")) ?? live[0])?.focus();
   };
 
@@ -178,6 +189,7 @@ export function RoomDock(props: RoomDockProps) {
     const forget = (event: Event) => {
       const inside = dockRef.current?.contains(event.target as Node) ?? false;
       if (event.type === "focusin") focusInDock.current = inside;
+      else pressed.current = null;
       if (!inside) pending.current = null;
     };
     document.addEventListener("pointerdown", forget, true);
@@ -197,17 +209,42 @@ export function RoomDock(props: RoomDockProps) {
     }
     const asked = pending.current;
     pending.current = null;
+    pressed.current = null;
     if (asked !== null) {
       land(asked);
     } else {
       // Duplicate or delete from the card takes the focused button away with it; the keys go
       // back to the editor rather than to nowhere.
-      const focused = document.activeElement;
-      const lost = !focused || focused === document.body || !focused.isConnected || focused.closest("[inert]") !== null;
-      if (lost && focusInDock.current) onFocusEditor();
+      if (focusInDock.current && focusLost()) onFocusEditor();
     }
     setAnnouncement(announcing.current ?? (asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t)));
   }, [key]);
+
+  // Unlock, Lock, "Straighten" or the stick's stop goes with its own press, on a card that stays. Each
+  // render, since what takes a button away is whatever the press changed.
+  useLayoutEffect(() => {
+    const press = pressed.current;
+    if (!press || (press.button.isConnected && press.button.closest("[inert]") === null)) return;
+    pressed.current = null;
+    if (!focusLost()) return;
+    const more = press.toMore && onPage("[data-dock-more]")[0];
+    if (more) more.focus();
+    else onFocusEditor();
+  });
+  const onPageClick = (event: MouseEvent<HTMLElement>) => {
+    const button = (event.target as Element).closest("button");
+    // From the keyboard, or out of the open sheet, the keys stay with the card; a pointer's press on
+    // the bar or the stick gives them back to the room.
+    pressed.current = button && { button, toMore: event.detail === 0 || button.closest('[role="dialog"]') !== null };
+  };
+
+  const locked = target.kind !== "empty" && group === null && cardLocked(target);
+  const lockSeen = useRef({ key, locked });
+  useLayoutEffect(() => {
+    const before = lockSeen.current;
+    lockSeen.current = { key, locked };
+    if (before.key === key && before.locked !== locked) setAnnouncement(locked ? t("roomMap:dock.locked") : t("roomMap:dock.unlocked"));
+  }, [key, locked, t]);
 
   const [besideSlot, setBesideSlot] = useState<HTMLElement | null>(null);
   const raised = group === null && target.kind !== "empty" && RAISED.has(target.kind) ? selectedId : null;
@@ -225,7 +262,7 @@ export function RoomDock(props: RoomDockProps) {
   };
 
   return (
-    <BesideContext value={{ id: raised, slot: besideSlot, follow: followSpot, onLeave: onFocusEditor }}>
+    <BesideContext value={{ id: raised, slot: besideSlot, ceiling: config.dimensions.heightMeters, follow: followSpot, onLeave: onFocusEditor }}>
       {followSpot && <div ref={setBesideSlot} className={styles.beside} data-room-beside="" />}
       <DockFrame
         dockRef={dockRef}
@@ -233,6 +270,10 @@ export function RoomDock(props: RoomDockProps) {
         label={t("roomMap:dock.label")}
         page={group ? "group" : target.kind}
         onKeyDown={onKeyDown}
+        onPageFocus={() => {
+          focusInDock.current = true;
+        }}
+        onPageClick={onPageClick}
         rail={
           <div className={styles.rail}>
             <RailButton
@@ -440,9 +481,10 @@ function RailButton({
   );
 }
 
-const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; follow: FollowSpot | null; onLeave: () => void }>({
+const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; ceiling: number; follow: FollowSpot | null; onLeave: () => void }>({
   id: null,
   slot: null,
+  ceiling: 1,
   follow: null,
   onLeave: () => {},
 });
@@ -450,8 +492,13 @@ const BesideContext = createContext<{ id: string | null; slot: HTMLElement | nul
 /** The height stick, out of the dock and into the room. Through a context, because a card fading out
  *  keeps the props it had: its stick would stand in the room beside the next light's. */
 function Beside({ card }: { card: Card }) {
-  const { id, slot, follow, onLeave } = useContext(BesideContext);
+  const { id, slot, ceiling, follow, onLeave } = useContext(BesideContext);
   const field = card.quick.find((f): f is HeightField => f.kind === "height");
   if (!slot || !follow || !field || field.disabled || card.id !== id) return null;
-  return createPortal(<HeightStick id={card.id} field={field} follow={follow} onLeave={onLeave} />, slot);
+  return createPortal(
+    <Suspense fallback={null}>
+      <HeightStick id={card.id} field={field} ceiling={ceiling} follow={follow} onLeave={onLeave} />
+    </Suspense>,
+    slot,
+  );
 }

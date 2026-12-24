@@ -75,9 +75,20 @@ describe("HueChannelCard — height", () => {
   it("is saved in the cube, from the slider and from the typed number", () => {
     const { actions } = show();
     fireEvent.change(slider(), { target: { value: "2" } });
-    expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(0.6, 6)]);
+    expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(0.6, 6), false]);
     type(field("roomMap:inspector.heightLabel"), "0.5");
-    expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(-0.6, 6)]);
+    expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(-0.6, 6), false]);
+  });
+
+  it("is held in the room while its number is dragged across, and saved once when let go", () => {
+    const actions = held();
+    show({}, { actions });
+    // Four pixels a step: ten steps of 5 cm up from 1.25 m.
+    const box = drag(field("roomMap:inspector.heightLabel"), 40, false);
+    expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ z: expect.closeTo(cube(1.75), 6) }));
+    expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(actions.onHueChannelHeightChange).toHaveBeenCalledExactlyOnceWith(0, expect.closeTo(cube(1.75), 6));
   });
 
   it("is off on a locked light", () => {
@@ -326,7 +337,7 @@ describe("HueChannelCard — standing on a piece", () => {
     const { actions } = seated(-1);
     fireEvent.pointerDown(slider());
     fireEvent.change(slider(), { target: { value: "0.78" } });
-    expect(actions.onHueChannelHeightChange).toHaveBeenLastCalledWith(0, cube(0.75));
+    expect(actions.onHueChannelHeightChange).toHaveBeenLastCalledWith(0, cube(0.75), false);
   });
 
   it("keeps the ceiling for More, since a light over a piece is mostly a lamp's", () => {
@@ -375,7 +386,7 @@ describe("HueChannelCard — a drag across its values", () => {
     const actions = held();
     show({}, { actions });
     type(field("roomMap:inspector.heightLabel"), "2");
-    expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, expect.closeTo(0.6, 6));
+    expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, expect.closeTo(0.6, 6), false);
   });
 
   it("turns a light while its facing is dragged and saves the turn once, when let go", () => {

@@ -78,7 +78,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
               value: height ?? defaultStripHeight(config, strip),
               min: 0,
               max: config.dimensions.heightMeters,
-              fallback: { inUse: height === undefined, onRestore: () => update({ mountHeightMeters: null }) },
+              fallback: { inUse: height === undefined, onRestore: (held) => update({ mountHeightMeters: null }, held) },
               disabled: locked,
               onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
             },

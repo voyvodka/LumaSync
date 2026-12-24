@@ -15,7 +15,7 @@ import parts from "../dock/CardParts.module.css";
 import { IconBack, IconIdentify } from "../dock/dockIcons";
 import { Disc } from "../dock/DockParts";
 import { DecorGlyph } from "../objects/DecorGlyph";
-import { type Blink, blinkMain } from "./hueBlink";
+import { type Blink, blinkMain, blinkStatus } from "./hueBlink";
 import styles from "./ViewLightCard.module.css";
 import { useViewLightFacts } from "./viewLightLabel";
 
@@ -44,7 +44,8 @@ export function ViewLightCard({ light, connection, port = null, level, blink, on
 
   const status = (): Card["status"] => {
     if (light.ghost) return { text: t("roomMap:inspector.hueGhostShort"), warn: true };
-    if (blink?.failure) return { text: t("roomMap:view.blinkFailed"), warn: true, title: blink.failure };
+    const failed = blinkStatus(blink, t);
+    if (failed) return failed;
     if (light.kind === "decor") return { text: facts };
     // What stops it comes first, since a narrow card cuts the line's end.
     const away =

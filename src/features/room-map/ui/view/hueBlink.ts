@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { HUE_IDENTIFY_STATUS } from "@/shared/contracts/hue";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
-import type { Main } from "../dock/card";
+import type { Card, Main } from "../dock/card";
 
 export interface BlinkTarget {
   /** The room map's object id. */
@@ -21,6 +21,8 @@ export interface Blink {
   /** Why it cannot be blinked, or null when it can. */
   blocked: string | null;
   failure: string | null;
+  /** The failure is that only some of its bulbs blinked. */
+  partial?: boolean;
   onPress: () => void;
 }
 
@@ -38,7 +40,9 @@ export function hueBlink(
       : target.lightIds.length === 0
         ? t("roomMap:view.identifyUnmatched")
         : canIdentify
-          ? null
+          ? identify.busyId !== null && identify.busyId !== target.id
+            ? t("roomMap:view.identifyOther")
+            : null
           : t("roomMap:view.identifyUnavailable"),
     failure:
       failed === null
@@ -48,8 +52,15 @@ export function hueBlink(
           : failed === HUE_IDENTIFY_STATUS.PARTIAL
             ? t("hue:channelMap.identifyPartial")
             : t("hue:channelMap.identifyFailed"),
+    partial: failed === HUE_IDENTIFY_STATUS.PARTIAL,
     onPress: () => identify.identify(target.id, target.lightIds),
   };
+}
+
+/** How a card's own state line says that a blink went wrong; null when none did. */
+export function blinkStatus(blink: Blink | null, t: TFunction): Card["status"] {
+  if (!blink?.failure) return null;
+  return { text: blink.partial ? t("roomMap:view.blinkPartial") : t("roomMap:view.blinkFailed"), warn: true, title: blink.failure };
 }
 
 export function blinkMain(blink: Blink, t: TFunction, icon: Main["icon"]): Main {

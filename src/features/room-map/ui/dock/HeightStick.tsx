@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { clamp, roundTo } from "@/shared/lib/math";
@@ -15,18 +15,36 @@ const COARSE_STEP_M = 0.5;
 /** A press this close to the thumb takes hold of it; one further off moves it there. */
 const GRAB_PX = 14;
 
-/** The card's height as a stick beside the light in the room, from its floor to its ceiling. */
-export function HeightStick({ id, field, follow, onLeave }: { id: string; field: HeightField; follow: FollowSpot; onLeave: () => void }) {
+/** The card's height as a stick beside the light in the room, from its floor to its ceiling at
+ *  `ceiling` metres; what the light can reach of that is marked on it. */
+export function HeightStick({
+  id,
+  field,
+  ceiling,
+  follow,
+  onLeave,
+}: {
+  id: string;
+  field: HeightField;
+  ceiling: number;
+  follow: FollowSpot;
+  onLeave: () => void;
+}) {
   const { t } = useTranslation();
   const stickRef = useRef<HTMLDivElement | null>(null);
   const grab = useRef<{ offset: number; moved: boolean } | null>(null);
   const keyed = useRef(false);
-  const span = Math.max(1e-6, field.max - field.min);
-  const share = clamp((field.value - field.min) / span, 0, 1) * 100;
+  /** The height as the drag or the held key found it. */
+  const from = useRef({ metres: 0, stop: false, unset: false });
+  // The room's height at the stick's two ends, as the view last placed it.
+  const ends = useRef({ low: 0, high: 1 });
   const { stop } = field;
-  const stopShare = stop ? clamp((stop.at - field.min) / span, 0, 1) * 100 : 0;
-  // Clear of the value's own label where the two are close.
-  const stopTop = stopShare >= share ? `min(${100 - stopShare}%, ${100 - share}% - 28px)` : `max(${100 - stopShare}%, ${100 - share}% + 28px)`;
+  const shares = {
+    "--at": field.value / ceiling,
+    "--from": field.min / ceiling,
+    "--to": field.max / ceiling,
+    "--stop": stop && stop.at / ceiling,
+  } as CSSProperties;
 
   useLayoutEffect(
     () =>
@@ -37,6 +55,9 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
         const place = spot?.id === id ? placeStick(spot, ROOM_MAP_FIT_INSETS) : null;
         stick.toggleAttribute("data-away", place === null);
         if (!place) return;
+        ends.current = place;
+        stick.style.setProperty("--low", String(place.low));
+        stick.style.setProperty("--high", String(place.high));
         stick.dataset.side = place.side;
         stick.style.height = `${place.height}px`;
         stick.style.transform = `translate(${place.left}px, ${place.top}px)`;
@@ -44,9 +65,11 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
     [follow, id],
   );
 
+  // Past the stick's ends too: where the dock or the top row cuts it, the drag goes on.
   const metresAt = (event: PointerEvent<HTMLElement>, offset: number) => {
     const box = event.currentTarget.getBoundingClientRect();
-    return field.min + (1 - clamp((event.clientY + offset - box.top) / Math.max(1, box.height), 0, 1)) * span;
+    const { low, high } = ends.current;
+    return (high - ((event.clientY + offset - box.top) / Math.max(1, box.height)) * (high - low)) * ceiling;
   };
   const dragTo = (event: PointerEvent<HTMLElement>) => {
     const held = grab.current;
@@ -61,6 +84,20 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
     grab.current = null;
     keyed.current = false;
     field.onRelease?.();
+  };
+
+  const markFrom = () => {
+    from.current = { metres: field.value, stop: stop?.on ?? false, unset: field.fallback?.inUse ?? false };
+  };
+  const giveUp = () => {
+    if (!grab.current && !keyed.current) return;
+    grab.current = null;
+    keyed.current = false;
+    if (field.onCancel?.()) return;
+    const { metres, stop: onStop, unset } = from.current;
+    if (unset) {
+      if (!field.fallback?.inUse) field.fallback?.onRestore(true);
+    } else if (metres !== field.value) field.onChange(metres, { stop: onStop, held: true, typed: false });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -78,7 +115,8 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      onLeave();
+      if (grab.current || keyed.current) giveUp();
+      else onLeave();
       return;
     }
     const next = to[event.key];
@@ -88,12 +126,13 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
     event.stopPropagation();
     const metres = clamp(roundTo(next, 2), field.min, field.max);
     if (metres === field.value) return;
+    if (!keyed.current) markFrom();
     keyed.current = true;
     field.onChange(metres, { stop: false, held: event.repeat, typed: false });
   };
 
   return (
-    <div ref={stickRef} className={styles.stick} data-away="" data-testid="height-stick">
+    <div ref={stickRef} className={styles.stick} style={shares} data-away="" data-testid="height-stick">
       <div
         role="slider"
         tabIndex={0}
@@ -107,32 +146,38 @@ export function HeightStick({ id, field, follow, onLeave }: { id: string; field:
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
+          markFrom();
           const box = event.currentTarget.getBoundingClientRect();
-          const toThumb = box.top + (1 - share / 100) * box.height - event.clientY;
-          grab.current = { offset: Math.abs(toThumb) <= GRAB_PX ? toThumb : 0, moved: false };
+          const { low, high } = ends.current;
+          const light = box.top + ((high - field.value / ceiling) / (high - low)) * box.height;
+          // The thumb waits at the stick's end while the light is past it.
+          const near = Math.abs(clamp(light, box.top, box.bottom) - event.clientY) <= GRAB_PX;
+          grab.current = { offset: near ? light - event.clientY : 0, moved: false };
           dragTo(event);
         }}
         onPointerMove={dragTo}
         onPointerUp={letGo}
-        onPointerCancel={letGo}
+        onPointerCancel={giveUp}
         onKeyDown={onKeyDown}
         onKeyUp={letGo}
         onBlur={letGo}
       >
         <span className={styles.line} aria-hidden="true">
-          <span className={styles.fill} style={{ transform: `scaleY(${share / 100})` }} />
+          <span className={styles.reach} />
+          <span className={styles.fill} />
         </span>
-        {stop && <span className={styles.notch} style={{ top: `${100 - stopShare}%` }} aria-hidden="true" />}
-        <span className={styles.thumb} style={{ top: `${100 - share}%` }} aria-hidden="true" />
+        {stop && <span className={styles.notch} aria-hidden="true" />}
+        <span className={styles.thumb} aria-hidden="true" />
       </div>
       {/* The card has the same button in its row; here it is the pointer's. */}
       {stop && !stop.on && (
-        <button type="button" tabIndex={-1} aria-hidden="true" className={styles.stop} style={{ top: stopTop }} title={stop.title} onClick={stop.onPress}>
+        <button type="button" tabIndex={-1} aria-hidden="true" className={styles.stop} data-over={stop.at >= field.value || undefined} title={stop.title} onClick={stop.onPress}>
           <span className={styles.stopWord}>{stop.label}</span>
         </button>
       )}
-      <span className={styles.value} style={{ top: `${100 - share}%` }} aria-hidden="true">
-        {field.value.toFixed(2)} m{stop?.on ? ` · ${stop.label}` : ""}
+      <span className={styles.value} aria-hidden="true">
+        <span>{`${field.value.toFixed(2)} m`}</span>
+        {stop?.on && <span className={styles.standing}>{`· ${stop.label}`}</span>}
       </span>
     </div>
   );

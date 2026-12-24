@@ -369,7 +369,11 @@ The height never changes with what it shows, so nothing above it moves, and `ROO
 keeps a fit's room clear of both bands. The objects list is the keyboard's way to select furniture,
 the TV, strips and images at all, and the way to reach a piece the dock covers. A selection made
 from the dock lands keyboard focus on the card's first field and gives pointer focus back to
-the editor root; one made on the canvas leaves focus alone and is announced instead. Escape in the
+the editor root; one made on the canvas leaves focus alone and is announced instead. A button that
+goes with its own press (Unlock, Lock, "Straighten") would drop the keys on the page body: pressed by
+keyboard or out of the open sheet it hands them to More, otherwise to the editor. A value typed in the
+dock is saved before a press on the room or outside a popover takes its field away (`leaveFieldIn`),
+since React reports no blur for a field it unmounts. Escape in the
 dock goes back to the editor without letting go; on the canvas, and on ✕, it steps back one
 selection — an object, then the zone it was picked over, then the palette — and a click on empty
 ground lets go of both (`clearSelection`), since `select(null)` alone left a zone selected under the
@@ -392,8 +396,8 @@ own:
   its stop button in a narrow one. More is the same button on every card, and the place on the floor
   is always its last pair: it is mostly dragged, so typing it can wait a press.
 - *A height is dragged or typed, and knows where it stops.* Within 4 cm of where the lamp hangs, or
-  of the top of the piece under it, a drag is taken there. A key and a typed number are not: 5 cm
-  steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
+  of the top of the piece under it, a drag of the slider or the stick is taken there. A key and the
+  number, typed or dragged across, are not: 5 cm steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
   the skirting) shows as a placeholder and is never written.
 - *A locked object says so by its main button*, which unlocks it, and holds everything else.
 - *Several selected are one card*: how many, which, and one bin. That bin, Delete and the menu's
@@ -405,10 +409,15 @@ under the light to its ceiling, on the card's own height field, so both move as 
 the same way. It is a slider to a reader and to the keys. The view reports where the selection stands
 after each frame it draws (`onSpot`, `standingSpot.ts`), and the stick writes its transform straight to
 its element: no loop of its own, no render while the camera turns, nothing at all while the room is
-still. It is held between the top row and the dock, changes sides at the window's edge, never gets
-shorter than a hand can stop on, and goes while the light is carried or out of sight. It is drawn
+still. It is read against the room, so its thumb is level with the light: a zone that holds the light
+to a part of the height marks that part on it, and where the top row or the dock cuts it short it
+keeps the scale and a drag goes on past its end. Only a room too small on screen for a hand to stop a
+centimetre in is spread over a stick of its own length. Escape or a lost pointer mid-drag puts the
+height back, as with a carried piece, and a drag brought back to its start leaves no undo step. It
+changes sides at the window's edge and goes while the light is carried or out of sight. It is drawn
 outside the dock through a context, not props: a card fading out keeps the props it had, and its
-stick would have stood beside the next light. A strip has none, since its height is drawing-only.
+stick would have stood beside the next light. A strip has none, since its height is drawing-only. It is a chunk
+of its own, fetched with the first light picked in 3D, to keep the room map's under its budget.
 
 **A furniture or TV card dragged out of the library is the piece itself until it is let go.** Past
 the click slop the drawer closes and the card's real model floats on the 3D floor under the pointer
@@ -443,7 +452,8 @@ View dock is the editor's box (`ui/dock/DockFrame.tsx`) without a rail: the ligh
 light's card in the editor's parts, with Blink, how it stands now, and the way to its place in Edit. What stops
 a light (offline, no port) comes before how bright it is, since a narrow card cuts the line's end.
 Edit's Hue card has the same Blink from the same answer (`view/hueBlink.ts`): a running stream blinks its own
-lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and what a stream
+lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and while another
+light blinks, as on the Devices page: two at once would not tell which is which. What a stream
 cannot reach is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks through the Devices page's

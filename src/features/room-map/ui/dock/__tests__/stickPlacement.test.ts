@@ -20,13 +20,25 @@ const spot = (over: Partial<StandingSpot> = {}): StandingSpot => ({
 
 describe("placeStick", () => {
   it("runs from the floor under the light to the ceiling over it, on its right", () => {
-    expect(placeStick(spot(), INSETS)).toEqual({ left: 474, top: 120, height: 300, side: "right" });
+    expect(placeStick(spot(), INSETS)).toEqual({ left: 474, top: 120, height: 300, side: "right", low: 0, high: 1 });
   });
 
   it("stops at the dock and at the top row", () => {
     const place = placeStick(spot({ floorY: 690, ceilingY: -40 }), INSETS)!;
     expect(place.top).toBe(48);
     expect(place.top + place.height).toBe(700 - 88);
+    // Its ends are where the room's 730 px are cut, not the floor and the ceiling.
+    expect(place.low).toBeCloseTo(78 / 730, 6);
+    expect(place.high).toBeCloseTo(642 / 730, 6);
+  });
+
+  it("has a scale of its own only where the whole room is lower than a hand can stop in", () => {
+    expect(placeStick(spot({ floorY: 300, ceilingY: 270 }), INSETS)).toMatchObject({ low: 0, high: 1 });
+    // Mostly out of sight, but 540 px high: the stick reaches past the floor rather than change scale.
+    const place = placeStick(spot({ floorY: 140, ceilingY: -400 }), INSETS)!;
+    expect(place).toMatchObject({ top: 48, height: 120 });
+    expect(place.low).toBeCloseTo(-28 / 540, 6);
+    expect(place.high).toBeCloseTo(92 / 540, 6);
   });
 
   it("changes sides where its values would leave the stage", () => {

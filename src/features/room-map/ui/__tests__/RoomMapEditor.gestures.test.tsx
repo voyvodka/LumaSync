@@ -648,6 +648,75 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
   });
 });
 
+describe("RoomMapEditor — a height scrubbed on its number", () => {
+  it.each([
+    { what: "the screen", id: "tv", map: { tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1, mountHeightMeters: 1 } }, at: (map: RoomMapConfig) => map.tvAnchor?.mountHeightMeters },
+    {
+      what: "a strip",
+      id: "usb-s1",
+      map: { usbStrips: [{ stripId: "s1", startX: 1, startY: 2, endX: 3, endY: 2, ledCount: 60, mountHeightMeters: 1 }] },
+      at: (map: RoomMapConfig) => map.usbStrips[0]?.mountHeightMeters,
+    },
+    {
+      what: "a Hue light",
+      id: "hue-0",
+      // 1 m in the 2.5 m room.
+      map: { furniture: [SOFA], hueChannels: [{ channelIndex: 0, channelId: 0, x: 0, y: 0, z: -0.2 }] },
+      at: (map: RoomMapConfig) => ((map.hueChannels[0]!.z + 1) / 2) * 2.5,
+    },
+  ])("is one undo step for $what, a pause included, and the next drag another", async ({ id, map, at }) => {
+    vi.useFakeTimers();
+    stored(map);
+    const { root } = await renderEditor();
+    const piece = document.querySelector(`[data-object-id="${id}"] :is(line, [role="button"]), [data-object-id="${id}"]:not(:has(line, [role="button"]))`)!;
+    fireEvent.pointerDown(piece, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(piece, { button: 0, pointerId: 1 });
+    fireEvent.click(piece, { detail: 1 });
+    const box = () => screen.getByRole("spinbutton", { name: "roomMap:inspector.heightLabel" }).closest("label")!;
+    const pause = () => act(async () => vi.advanceTimersByTimeAsync(GESTURE_COALESCE_MS + 100));
+    const scrub = async () => {
+      fireEvent.pointerDown(box(), { button: 0, clientX: 100, pointerId: 2 });
+      for (const clientX of [108, 116]) {
+        fireEvent.pointerMove(box(), { clientX, pointerId: 2 });
+        await pause();
+      }
+      fireEvent.pointerUp(box(), { clientX: 116, pointerId: 2 });
+      await pause();
+      return at(roomMapSaves().pop()!);
+    };
+    const undo = async () => {
+      fireEvent.keyDown(root, { code: "KeyZ", key: "z", ctrlKey: true });
+      await flush();
+      return at(roomMapSaves().pop()!);
+    };
+    expect(await scrub()).toBeCloseTo(1.2, 6);
+    expect(await scrub()).toBeCloseTo(1.4, 6);
+    expect(await undo()).toBeCloseTo(1.2, 6);
+    expect(await undo()).toBeCloseTo(1, 6);
+  });
+});
+
+describe("RoomMapEditor — a value typed and left for the plan", () => {
+  // The press selects at once and takes the card away, before the browser would have left the field.
+  it("is saved when another piece is pressed", async () => {
+    stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 } });
+    await renderEditor();
+    fireEvent.pointerDown(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
+    const height = screen.getByRole("spinbutton", { name: "roomMap:inspector.heightLabel" });
+    act(() => height.focus());
+    fireEvent.change(height, { target: { value: "1.5" } });
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { button: 0, pointerId: 2 });
+    fireEvent.pointerUp(sofa, { button: 0, pointerId: 2 });
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Couch");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, GESTURE_COALESCE_MS + 100));
+    });
+    expect(roomMapSaves().pop()?.tvAnchor?.mountHeightMeters).toBe(1.5);
+  });
+});
+
 describe("RoomMapEditor — the frame's knob at a wall", () => {
   it("keeps the turned piece inside the room, at its own size", async () => {
     stored({ furniture: [{ ...SOFA, y: 0, width: 2, height: 0.9 }] });

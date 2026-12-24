@@ -25,7 +25,7 @@ import {
   ROOM_MAP_BACKGROUND_ERROR,
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
-import { isEditableTarget } from "@/shared/lib/editableTarget";
+import { isEditableTarget, leaveFieldIn } from "@/shared/lib/editableTarget";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
@@ -842,13 +842,13 @@ export function RoomMapEditor({
       apply(next);
       select(hueChannelObjectId(channelIndex));
     },
-    onHueChannelHeightChange: (channelIndex, worldZ) => {
+    onHueChannelHeightChange: (channelIndex, worldZ, held) => {
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       // A slider, like the opacity one.
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, setHueChannelWorldZ(target, docConfig.zones, worldZ)) },
-        { gesture: `hue-height:${channelIndex}` },
+        { gesture: `hue-height:${channelIndex}`, continued: held },
       );
     },
     onRename: handleRename,
@@ -912,6 +912,10 @@ export function RoomMapEditor({
         data-stage={inRoom ? EDIT_STAGES.ROOM : EDIT_STAGES.PLAN}
         data-switched={stageSwitched || undefined}
         data-previewing={preview ? "" : undefined}
+        // A piece is selected on the press, which takes the card and its field away.
+        onPointerDownCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest(`[${ROOM_MAP_VIEWPORT_ATTR}]`)) leaveFieldIn(rootRef.current);
+        }}
       >
         {inRoom ? (
           <RoomView3DHost
