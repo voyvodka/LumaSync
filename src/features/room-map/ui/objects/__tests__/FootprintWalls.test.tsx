@@ -16,7 +16,7 @@ const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.
 const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
   const onMove = vi.fn<(corners: RoomCorner[], gesture: string) => void>();
   const onNotch = vi.fn<(corners: RoomCorner[]) => void>();
-  const onResizeStart = vi.fn<(side: FootprintSide) => void>();
+  const onDragStart = vi.fn<() => void>();
   const onResize = vi.fn<(side: FootprintSide, delta: number, gesture: string) => void>();
   const onShapeChange = vi.fn<(shape: FootprintShape, gesture?: string) => void>();
   const onPress = vi.fn<(at: RoomCorner) => void>();
@@ -30,13 +30,13 @@ const renderWalls = (corners: readonly RoomCorner[], panMode = false) => {
       panMode={panMode}
       onMove={onMove}
       onNotch={onNotch}
-      onResizeStart={onResizeStart}
+      onDragStart={onDragStart}
       onResize={onResize}
       onShapeChange={onShapeChange}
       onPress={onPress}
     />,
   );
-  return { onMove, onNotch, onResizeStart, onResize, onShapeChange, onPress };
+  return { onMove, onNotch, onDragStart, onResize, onShapeChange, onPress };
 };
 
 describe("FootprintWalls", () => {
@@ -65,12 +65,12 @@ describe("FootprintWalls", () => {
 
   // The room's size was a number field only; its walls did not move.
   it("pulls an outer wall out by the drag in metres, as one gesture", () => {
-    const { onResize, onResizeStart } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+    const { onResize, onDragStart } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
     const left = screen.getByTestId("room-wall-left");
     fireEvent.pointerDown(left, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(left, { clientX: 200, clientY: 100, pointerId: 1 });
     fireEvent.pointerUp(left, { pointerId: 1 });
-    expect(onResizeStart).toHaveBeenCalledWith("left");
+    expect(onDragStart).toHaveBeenCalledTimes(1);
     // 100 px left at zoom 2 and 100 px/m is half a metre outward.
     expect(onResize).toHaveBeenCalledWith("left", 0.5, expect.stringMatching(/^room-wall:/));
   });

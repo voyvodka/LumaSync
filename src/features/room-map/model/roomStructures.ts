@@ -69,11 +69,18 @@ const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCT
 
 type Outline = Pick<RoomMapConfig, "footprint" | "dimensions">;
 
-/** A wall item goes back on its own wall: shifted alone, a moved wall left it nearer another. */
+const heading = (corners: readonly RoomCorner[], i: number) => {
+  const [a, b] = [corners[i]!, corners[(i + 1) % corners.length]!];
+  return `${Math.sign(b.x - a.x)}${Math.sign(b.y - a.y)}`;
+};
+
+/** A wall item goes back on its own wall: shifted alone, a moved wall left it nearer another, and past the
+ *  end of one pulled in under it as near the next. An outline whose walls run other ways has others. */
 export function moveStructures(stored: unknown, shift: { x: number; y: number }, from: Outline, to: Outline): unknown[] | undefined {
   if (!Array.isArray(stored)) return undefined;
   const before = resolveRoomFootprint(from);
   const after = resolveRoomFootprint(to);
+  const same = before.length === after.length && before.every((_, i) => heading(before, i) === heading(after, i));
   return stored.map((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return entry;
     const was = entry as Record<string, unknown>;
@@ -83,14 +90,16 @@ export function moveStructures(stored: unknown, shift: { x: number; y: number },
       if (typeof value === "number" && Number.isFinite(value)) next[key] = value + (key.startsWith("x") ? shift.x : shift.y);
     }
     const { x, y, width } = was;
-    if (!WALL_KINDS.has(was.kind) || !finite(x) || !finite(y) || !finite(width) || width <= 0 || before.length !== after.length) return next;
+    if (!WALL_KINDS.has(was.kind) || !finite(x) || !finite(y) || !finite(width) || width <= 0 || !same) return next;
     const anchor = anchorWallItem({ x, y, width }, from);
     if (!anchor) return next;
     const a = after[anchor.edge]!;
     const b = after[(anchor.edge + 1) % after.length]!;
-    if ((a.y === b.y) !== anchor.alongX) return next;
-    if (anchor.alongX) next.y = a.y;
-    else next.x = a.x;
+    const [axis, across] = anchor.alongX ? (["x", "y"] as const) : (["y", "x"] as const);
+    const [lo, hi] = [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])];
+    const half = Math.min(width, hi - lo) / 2;
+    next[axis] = Math.min(Math.max(next[axis] as number, lo + half), hi - half);
+    next[across] = a[across];
     return next;
   });
 }

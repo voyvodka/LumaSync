@@ -166,6 +166,30 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   });
 });
 
+describe("RoomMapEditor — a picture and the walls", () => {
+  const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
+  const picture = { id: "p", kind: "picture" as const, x: 3, y: 3.4, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+
+  it("takes it along with the inner wall it hangs on, and back on Esc", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ footprint: L, structures: [picture] });
+    await renderEditor();
+    const drag = async (escape: boolean) => {
+      const wall = screen.getByTestId("room-wall-3");
+      fireEvent.pointerDown(wall, { button: 0, clientX: 300, clientY: 300, pointerId: 1 });
+      for (const clientX of [320, 340, 360]) fireEvent.pointerMove(wall, { clientX, clientY: 300, pointerId: 1 });
+      if (escape) fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.pointerUp(wall, { clientX: 360, clientY: 300, pointerId: 1 });
+      await act(async () => void vi.advanceTimersByTime(GESTURE_COALESCE_MS));
+      return roomMapSaves()[roomMapSaves().length - 1];
+    };
+    const moved = (await drag(false))!;
+    expect(moved.footprint![3]!.x).toBeGreaterThan(3.3);
+    expect(moved.structures).toEqual([{ ...picture, x: moved.footprint![3]!.x }]);
+    expect((await drag(true))!.structures).toEqual(moved.structures);
+  });
+});
+
 describe("RoomMapEditor — a piece the user adds comes in", () => {
   const landing = () => document.querySelectorAll('[class*="landing"]');
   const pieces = () => document.querySelectorAll("[data-furniture-id]");

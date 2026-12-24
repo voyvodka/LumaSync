@@ -84,7 +84,7 @@ import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToS
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
-import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
+import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
@@ -633,11 +633,11 @@ export function RoomMapEditor({
     [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
-  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
-  const handleWallResizeStart = useCallback(() => {
+  const handleWallDragStart = useCallback(() => {
     wallDragStart.current = { config, pan: panOffset };
   }, [config, panOffset]);
+  // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
   const handleWallResize = useCallback(
     (side: FootprintSide, delta: number, gesture: string) => {
       const start = wallDragStart.current;
@@ -700,8 +700,8 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   const handleShapeChange = useCallback(
-    (shape: FootprintShape) => apply({ footprint: buildFootprint(shape, docConfig.dimensions) }),
-    [apply, docConfig.dimensions],
+    (shape: FootprintShape) => apply(reshaped(docConfig, buildFootprint(shape, docConfig.dimensions))),
+    [apply, docConfig],
   );
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
@@ -984,12 +984,12 @@ export function RoomMapEditor({
               zoom={zoom}
               panMode={spaceHeld}
               shape={roomShape}
-              onMove={(footprint, gesture) => apply({ footprint }, { gesture })}
+              onMove={(footprint, gesture) => apply(reshaped(wallDragStart.current?.config ?? config, footprint), { gesture })}
               onNotch={(footprint) => apply({ footprint })}
-              onResizeStart={handleWallResizeStart}
+              onDragStart={handleWallDragStart}
               onResize={handleWallResize}
               onShapeChange={(shape, gesture) =>
-                apply({ footprint: buildFootprint(shape, config.dimensions) }, gesture ? { gesture } : undefined)
+                apply(reshaped((gesture && wallDragStart.current?.config) || config, buildFootprint(shape, config.dimensions)), gesture ? { gesture } : undefined)
               }
               onPress={(at) => {
                 const under = windowAt(config, at.x, at.y);

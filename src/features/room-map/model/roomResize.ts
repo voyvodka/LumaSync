@@ -79,6 +79,12 @@ export function shiftedContents(
   return patch;
 }
 
+/** The patch for another outline in the same box; what hangs on its walls goes with them. */
+export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
+  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, { ...from, footprint });
+  return { footprint, ...(structures?.length ? { structures: structures as typeof from.structures } : {}) };
+}
+
 /** The patch for the room's size typed in the dock: everything keeps its place from the room's middle. */
 export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> {
   const { widthMeters: savedWidth, depthMeters: savedDepth } = config.dimensions;

@@ -30,8 +30,9 @@ export interface FootprintWallsProps {
   onMove: (corners: RoomCorner[], gesture: string) => void;
   /** A notch cut into a plain room's wall by a double-click. */
   onNotch: (corners: RoomCorner[]) => void;
+  /** A wall or the grip pressed: what a drag changes is told from the room as it is now. */
+  onDragStart: () => void;
   /** An outer wall pulled out (positive) or in, by `delta` metres since the press. */
-  onResizeStart: (side: FootprintSide) => void;
   onResize: (side: FootprintSide, delta: number, gesture: string) => void;
   /** The shape moved by its grip, or removed (`rect`). */
   onShapeChange: (shape: FootprintShape, gesture?: string) => void;
@@ -68,7 +69,7 @@ export function FootprintWalls({
   panMode,
   onMove,
   onNotch,
-  onResizeStart,
+  onDragStart,
   onResize,
   onShapeChange,
   onPress,
@@ -96,6 +97,7 @@ export function FootprintWalls({
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drags.current += 1;
+    onDragStart();
     return true;
   };
   const move = (event: PointerEvent<HTMLElement>) => {
@@ -161,7 +163,6 @@ export function FootprintWalls({
           onPointerDown={(event) => {
             if (!capture(event)) return;
             drag.current = { kind: "outer", side: s.side, startX: event.clientX, startY: event.clientY, id: drags.current };
-            onResizeStart(s.side);
           }}
           {...handlers}
           onClick={(event) => {
