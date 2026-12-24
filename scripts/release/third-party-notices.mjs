@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { walkFiles } from "../verify/lib/source.mjs";
 import { failWith } from "./lib/args.mjs";
-import { describePackage, protocolLicence, protocolNotices, renderNotices } from "./lib/notices.mjs";
+import { describePackage, protocolFile, renderNotices } from "./lib/notices.mjs";
 import { bundledPackages, hostTarget, linkedCrates, standardLibrary } from "./lib/noticeSources.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -35,7 +35,7 @@ export function readEntries(dir = TEXTS) {
   const text = (file) => readFileSync(join(dir, file), "utf8");
   const entries = JSON.parse(text("entries.json"));
   for (const id of Object.keys(entries.standard)) entries.standard[id] = text(entries.standard[id]);
-  for (const entry of [...entries.packages, ...entries.extras, ...entries.quoted]) entry.text = text(entry.file);
+  for (const entry of [...entries.packages, ...entries.extras, ...entries.named, ...entries.quoted]) entry.text = text(entry.file);
   return entries;
 }
 
@@ -73,17 +73,17 @@ export function noticesFor({ system, crates, npm, rust, libraries, entries, used
       const result = describePackage(pkg, entries, used);
       problems.push(...result.problems);
       if (!result.component) return [];
-      for (const notice of new Set((pkg.protocols ?? []).flatMap(protocolNotices))) {
-        const { text, problem } = protocolLicence(notice, entries);
+      for (const xml of pkg.protocols ?? []) {
+        const { texts, problem } = protocolFile(pkg.name, xml, entries, used);
         if (problem) problems.push(`${pkg.name} ${pkg.version}: a protocol file ${problem}`);
-        result.component.texts.push(notice, ...(text ? [text] : []));
+        result.component.texts.push(...texts);
       }
       return [result.component];
     });
 
   const extras = entries.extras.filter((extra) => {
     if (extra.library) return libraries.has(extra.library);
-    return extra.with ? crates.some(({ name }) => name === extra.with) : extra.system === system;
+    return extra.with ? [...crates, ...npm].some(({ name }) => name === extra.with) : extra.system === system;
   });
   for (const extra of extras) used.add(extra);
   const listed = (chosen) =>
@@ -126,7 +126,7 @@ export function noticesFor({ system, crates, npm, rust, libraries, entries, used
 export function unusedEntries(entries, used) {
   return [
     ...entries.packages.flatMap(({ names }) => names).filter((name) => !used.has(name)),
-    ...[...entries.skip, ...entries.extras].filter((entry) => !used.has(entry)).map(({ name }) => name),
+    ...[...entries.skip, ...entries.extras, ...entries.named].filter((entry) => !used.has(entry)).map(({ name }) => name),
   ].map((name) => `entries.json has an entry for ${name} that nothing needs any more; remove it`);
 }
 

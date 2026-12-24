@@ -4,14 +4,25 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
 import { walkFiles } from "../../verify/lib/source.mjs";
+import { noticeComments } from "./sourceNotices.mjs";
 
-const NOTICE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|ofl)/i;
+const NOTICE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|ofl|patents|attribution|credits|third[-_ ]?party)/i;
 const CODE_FILE = /\.(rs|js|mjs|cjs|ts|c|cc|h|py|json|html|css)$/i;
-const isNotice = (name) => NOTICE_FILE.test(name) && !CODE_FILE.test(name);
+export const isNotice = (name) => NOTICE_FILE.test(name) && !CODE_FILE.test(name);
 
 const read = (path) => readFileSync(path, "utf8");
 const noticesUnder = (dir) =>
   walkFiles(dir, isNotice).map((path) => ({ path: relative(dir, path).replaceAll("\\", "/"), text: read(path) }));
+
+/** Source that can end up in the program. What only tests, shows or builds a package is left out. */
+const SOURCE_FILE = /\.(rs|c|cc|cpp|h|hpp|inc|s|asm|pl|m|mm|swift)$/i;
+const NOT_LINKED = /(^|\/)(tests?|benches|examples?|fuzz|docs?|demos|apps|android|ios|mobile)\/|(^|\/)build\.rs$|_test\.\w+$/i;
+
+const commentsUnder = (dir) =>
+  walkFiles(dir, (name) => SOURCE_FILE.test(name))
+    .map((path) => ({ path: relative(dir, path).replaceAll("\\", "/"), full: path }))
+    .filter(({ path }) => !NOT_LINKED.test(path))
+    .flatMap(({ path, full }) => noticeComments(read(full), path).map((text) => ({ path, text })));
 
 function run(command, args, cwd) {
   const { status, stdout, stderr, error } = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 1 << 28 });
@@ -27,6 +38,19 @@ export function treePackages(listing) {
     if (match) found.add(`${match[1]} ${match[2]}`);
   }
   return found;
+}
+
+const contents = new Map();
+/** Kept per folder: `--check` meets most crates once for each system. */
+function contentsOf(dir) {
+  if (!contents.has(dir)) {
+    contents.set(dir, {
+      files: noticesUnder(dir),
+      comments: commentsUnder(dir),
+      protocols: walkFiles(dir, (name) => name.endsWith(".xml")).map(read),
+    });
+  }
+  return contents.get(dir);
 }
 
 /** The crates linked into the program for `targets`, the project's own left out. A build script's
@@ -57,8 +81,7 @@ export function linkedCrates({ root, targets }) {
         version: pkg.version,
         licence: pkg.license,
         source: `https://crates.io/crates/${pkg.name}/${pkg.version}`,
-        files: noticesUnder(dir),
-        protocols: walkFiles(dir, (name) => name.endsWith(".xml")).map(read),
+        ...contentsOf(dir),
       },
     ];
   });
@@ -75,21 +98,29 @@ export function packageDir(id, root) {
   return /^([a-z]:)?\//i.test(path) ? match[0] : join(root, match[0]);
 }
 
-function npmPackage(dir) {
+function npmPackage([dir, modules]) {
   const { name, version, license } = JSON.parse(read(join(dir, "package.json")));
   const files = readdirSync(dir)
     .filter(isNotice)
     .map((path) => ({ path, text: read(join(dir, path)) }));
   // Vite's file goes on with the licences of what is inside Vite itself, none of which it puts in a build.
   if (name === "vite") for (const file of files) file.text = file.text.split(/^# Licenses of bundled dependencies/m)[0];
-  return { name, version, licence: license, source: `https://www.npmjs.com/package/${name}/v/${version}`, files };
+  return {
+    name,
+    version,
+    licence: license,
+    source: `https://www.npmjs.com/package/${name}/v/${version}`,
+    files,
+    comments: modules.flatMap((path) => noticeComments(read(path), path).map((text) => ({ path: relative(dir, path).replaceAll("\\", "/"), text }))),
+  };
 }
 
 /** The packages in the frontend, read from a build of it: what was bundled, not what is installed. */
 export async function bundledPackages({ root }) {
   const { build } = await import("vite");
   const results = await build({ root, configFile: join(root, "vite.config.ts"), logLevel: "error", build: { write: false } });
-  const dirs = new Set();
+  const dirs = new Map();
+  const add = (dir, module) => dirs.set(dir, [...(dirs.get(dir) ?? []), ...(module ? [module] : [])]);
   const top = (name) => realpathSync(join(root, "node_modules", name));
 
   for (const file of [results].flat().flatMap(({ output }) => output)) {
@@ -98,16 +129,16 @@ export async function bundledPackages({ root }) {
       if (id.startsWith("\0")) {
         const tool = VIRTUAL.exec(id)?.[1];
         if (!tool) throw new Error(`the build contains ${JSON.stringify(id)}, which belongs to no known package`);
-        dirs.add(tool === "vite" ? top("vite") : realpathSync(join(top("vite"), "..", tool)));
+        add(tool === "vite" ? top("vite") : realpathSync(join(top("vite"), "..", tool)));
         continue;
       }
       const dir = packageDir(id, root);
-      if (dir) dirs.add(realpathSync(dir));
+      if (dir) add(realpathSync(dir), file.type === "chunk" ? realpathSync(id.replace(/[?#].*$/, "")) : undefined);
     }
   }
   // A stylesheet that is imported by name is merged in before the build could name it.
   for (const path of walkFiles(join(root, "src"), (name) => name.endsWith(".css"))) {
-    for (const [, name] of read(path).matchAll(/@import\s+(?:url\()?["']((?:@[\w.-]+\/)?[\w-][\w.-]*)/g)) dirs.add(top(name));
+    for (const [, name] of read(path).matchAll(/@import\s+(?:url\()?["']((?:@[\w.-]+\/)?[\w-][\w.-]*)/g)) add(top(name));
   }
   return [...dirs].map(npmPackage).sort((a, b) => (a.name < b.name ? -1 : 1));
 }

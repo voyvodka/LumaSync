@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { bundlesFor } from "../lib/bundles.mjs";
 import { isCovered, licencesIn, parseExpression } from "../lib/licences.mjs";
-import { describePackage, protocolLicence, protocolNotices, renderNotices } from "../lib/notices.mjs";
+import { describePackage, protocolFile, renderNotices } from "../lib/notices.mjs";
 import { outsideLibraries, packageDir, standardLibraryPackages, treePackages } from "../lib/noticeSources.mjs";
 import { noticesFor, quotedProblems, readEntries, systemOf, unusedEntries } from "../third-party-notices.mjs";
 
@@ -13,7 +13,7 @@ const APACHE = real.standard["Apache-2.0"];
 const mit = (holder) =>
   `Copyright (c) ${holder}\n\nPermission is hereby granted, free of charge, to any person.\n\nThe above copyright notice and this permission notice shall be included.`;
 
-const entries = (over = {}) => ({ standard: { "Apache-2.0": APACHE }, packages: [], extras: [], skip: [], quoted: [], ...over });
+const entries = (over = {}) => ({ standard: { "Apache-2.0": APACHE }, packages: [], extras: [], skip: [], quoted: [], named: [], ...over });
 const pkg = (over = {}) => ({
   name: "some-crate",
   version: "1.2.3",
@@ -125,12 +125,13 @@ describe("where the packages come from", () => {
   });
 
   it("keeps the notice inside a Wayland protocol, and adds the licence it only names", () => {
-    const [notice] = protocolNotices("<protocol><copyright><![CDATA[\n  SPDX-License-Identifier: MIT OR Apache-2.0\n]]></copyright></protocol>");
+    const wayland = (body) => protocolFile("w", `<protocol><copyright>${body}</copyright></protocol>`, entries());
+    const [notice, licence] = wayland("<![CDATA[\n  SPDX-License-Identifier: MIT OR Apache-2.0\n]]>").texts;
     expect(notice).toBe("  SPDX-License-Identifier: MIT OR Apache-2.0");
-    expect(protocolLicence(notice, entries()).text).toContain("Apache License");
-    expect(protocolLicence("SPDX-License-Identifier: GPL-2.0-only", entries()).problem).toMatch(/has no text here/);
-    expect(protocolLicence("Copyright 2020 A", entries()).problem).toMatch(/names no licence/);
-    expect(protocolLicence("Copyright 2020 A. Permission to use, copy", entries())).toEqual({ text: null, problem: null });
+    expect(licence).toContain("Apache License");
+    expect(wayland("SPDX-License-Identifier: GPL-2.0-only").problem).toMatch(/has no text here/);
+    expect(wayland("Copyright 2020 A").problem).toMatch(/names no licence/);
+    expect(wayland("Copyright 2020 A. Permission to use, copy, modify").texts).toHaveLength(1);
   });
 });
 

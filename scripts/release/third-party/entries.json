@@ -103,6 +103,13 @@
       "from": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47"
     },
     {
+      "name": "tslib (inside @tauri-apps/api)",
+      "with": "@tauri-apps/api",
+      "licence": "0BSD",
+      "file": "tslib.txt",
+      "from": "https://github.com/microsoft/tslib"
+    },
+    {
       "name": "NSIS (the program around the -setup.exe installer)",
       "system": "windows",
       "licence": "Zlib, bzip2 and CPL-1.0",
@@ -124,7 +131,31 @@
       "from": "https://github.com/wixtoolset/wix3"
     }
   ],
+  "named": [
+    {
+      "name": "brotli-decompressor",
+      "licence": "MIT",
+      "file": "brotli.txt",
+      "from": "https://github.com/dropbox/rust-brotli/blob/master/LICENSE.MIT"
+    },
+    {
+      "name": "xcb",
+      "says": "See the file COPYING in this directory",
+      "file": "xcbproto.txt",
+      "from": "https://gitlab.freedesktop.org/xorg/proto/xcbproto"
+    }
+  ],
   "skip": [
+    {
+      "name": "keyboard-types",
+      "path": "docs/ATTRIBUTION.md",
+      "because": "pictures in the documentation, which are not compiled"
+    },
+    {
+      "name": "security-framework",
+      "path": "THIRD_PARTY",
+      "because": "Apple's licence for texts in the documentation comments, which are not compiled"
+    },
     {
       "name": "libdbus-sys",
       "path": "vendor/dbus/",

@@ -244,13 +244,20 @@ them.
 
 **Every installer carries the notices of the packages in it, made while it is built.** `beforeBuildCommand`
 runs `scripts/release/third-party-notices.mjs`, which writes `THIRD-PARTY-NOTICES.txt` for the system being
-built; `bundle.resources` packs it beside `LICENSE` and `NOTICE.md`. About 610 kB on Windows (255 works), 660 on
-macOS and 880 on Linux, some 40 kB of it left once packed.
+built; `bundle.resources` packs it beside `LICENSE` and `NOTICE.md`. About 690 kB on Windows (256 works), 750 on
+macOS and 1000 on Linux, some 45 kB of it left once packed.
 
 - **It reads what is linked, not what is installed.** Crates come from `cargo tree` for the target, without build
   scripts and macros, plus the `*-src` crates (OpenSSL) whose C code is linked. npm packages and fonts come from
   a Vite build of the frontend, held in memory. Rust's own library comes from the notice in the toolchain, cut
   down to the `lib*.rlib` files the target has: that notice leaves out four crates linked on macOS and Linux.
+- **Notices that stand only in a source file are taken in without a list.** `sourceNotices.mjs` reads the
+  comments of each linked crate and bundled module. A grant that the package's licence files do not say goes in
+  whole (Dmitry Vyukov's queue in `futures-channel`, the W3C's licence in `tao`); a holder they do not name
+  becomes a line; a licence that is only named gets its text. The build stops only when that text is nowhere:
+  then `named` in `entries.json` holds it, as for `brotli-decompressor`. Holders are compared without years and
+  punctuation. Tests, examples, build scripts and mobile code are not read. The X11 and Wayland protocol files
+  have to carry a notice; any other XML may.
 - **A missing notice stops the build.** A package needs a licence file whose text covers the licence it declares.
   One without a file needs an entry in `scripts/release/third-party/entries.json`, which holds the text and the
   licence it was written for; if the package changes its licence, the entry no longer counts. The same file
