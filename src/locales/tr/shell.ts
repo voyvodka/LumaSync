@@ -94,7 +94,7 @@ const shell: Catalogue<typeof enShell> = {
       workerStopped: "Işıklar güncellenmeyi bıraktı",
       wledLengthMismatch: "WLED cihazında {{panel}} LED var ama düzende {{frame}} — şeridin bir kısmı ışığı takip etmeyecek",
       startFailed: {
-        display: "Aydınlatma başlamadı — seçili ekran artık yok",
+        display: "Aydınlatma başlamadı — izlenecek ekran bağlı değil",
         transient: "Aydınlatma başlamadı — ekran yakalama hazır değildi",
         unsupported: "Aydınlatma başlamadı — ekran yakalama burada desteklenmiyor",
         output: "Aydınlatma başlamadı — bağlı LED şerit yok",

@@ -325,7 +325,9 @@ the wait.
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
 (`LAUNCH_PICTURE_WAIT`, counted anew by every turn that carries it on, a lock and an unlock among them),
 or is waiting for the user, the mode ends as a start that failed would have
-(`TxKind::NoPicture`), and why is said the way a choice's answer is.
+(`TxKind::NoPicture`), and why is said the way a choice's answer is: a screen that is not connected
+too, which only the launch's own reply keeps quiet. The notice waits for a window that is still in the
+tray, and a start that goes through takes it down.
 
 **Effects** run through the transaction like any mode: `payload_for` takes the newest effect from
 the retune store, then the saved one, and stamps the room geometry as for Ambilight, since an

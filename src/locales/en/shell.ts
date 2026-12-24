@@ -93,7 +93,7 @@ export default {
       workerStopped: "The lights stopped updating",
       wledLengthMismatch: "The WLED device has {{panel}} LEDs but the layout has {{frame}} — part of the strip won't follow",
       startFailed: {
-        display: "Lighting didn't start — the selected display is gone",
+        display: "Lighting didn't start — the screen it follows isn't connected",
         transient: "Lighting didn't start — screen capture wasn't ready",
         unsupported: "Lighting didn't start — screen capture isn't supported here",
         output: "Lighting didn't start — no LED strip is connected",
