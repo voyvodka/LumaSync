@@ -66,7 +66,7 @@ const settings: Catalogue<typeof enSettings> = {
     site: "Site",
     source: "Kaynak kod",
     notes: "Sürüm notları",
-    license: "MIT lisansı",
+    license: "GPL-3.0 lisansı",
   },
   nav: {
     switchToCompact: "Kompakt pencere",
