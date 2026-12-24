@@ -31,7 +31,7 @@ where
         .any(|arg| arg.as_ref() == AUTOSTART_TRAY_ARG)
 }
 
-/// Read once by `initWindowLifecycle` before its one `show()`.
+/// Read by `showAtLaunch` before the launch's one `show()`, and by the updater for `e2e_build`.
 #[tauri::command]
 pub fn get_launch_context<R: Runtime>(app: AppHandle<R>) -> LaunchContext {
     LaunchContext {
