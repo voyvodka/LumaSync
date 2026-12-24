@@ -117,7 +117,9 @@ it through. What the pieces promise:
   still publishes or fails is ignored; so is a frame that was in flight when its own session failed.
   A failure stands until the next session delivers its first frame.
 - **The failure and the picture are two facts.** A frame put in with `hold` is handed out while the
-  failure stays set, so the lights can fade while the capture still reads as lost. It never covers a
+  failure stays set, so the lights can fade while the capture still reads as lost: while one is shown
+  the worker goes on reporting the failure behind it, or the notice would be gone after three seconds
+  (`report_failure_behind_held_frame`). It never covers a
   live picture, which on a still screen it would do for good, and it counts as no capture in the
   frame rate or the history.
 - **The target sits in a cell with a revision** (`TargetCell`), which changes only for another target.

@@ -17,6 +17,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) struct SourceWatch {
     failures: u32,
+    failed_at: Option<Instant>,
     looked_at: Instant,
     state: SourceState,
 }
@@ -25,6 +26,7 @@ impl SourceWatch {
     pub(super) fn new(now: Instant) -> Self {
         Self {
             failures: 0,
+            failed_at: None,
             looked_at: now,
             state: SourceState::default(),
         }
@@ -53,7 +55,25 @@ impl WorkerLoop {
         }
     }
 
+    /// A held frame is read like any other, so nothing but the slot still says that the capture it
+    /// stands in for is gone. As often as a failed read says it, however fast such frames come.
+    pub(super) fn report_failure_behind_held_frame(&mut self) {
+        let now = self.time.now();
+        let told = self
+            .source_watch
+            .failed_at
+            .is_some_and(|at| now.saturating_duration_since(at) < FAILED_CAPTURE_INTERVAL);
+        if told {
+            return;
+        }
+        let failure = self.frame_signal.as_ref().and_then(|slot| slot.failure());
+        if let Some(failure) = failure {
+            self.report_capture_failure(&failure.as_reason());
+        }
+    }
+
     pub(super) fn report_capture_failure(&mut self, reason: &str) {
+        self.source_watch.failed_at = Some(self.time.now());
         self.source_watch.failures += 1;
         let count = self.source_watch.failures;
         if is_logged_failure(count) {

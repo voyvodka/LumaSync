@@ -369,17 +369,24 @@ impl WorkerLoop {
             Ok(mut src) => {
                 AMBILIGHT_CAPTURE_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
                 src.capture_frame().map_err(|e| e.as_reason()).map(|frame| {
+                    let held = frame.held;
                     // A frame already analysed is not sampled again.
-                    (frame.seq != self.seen_seq).then(|| {
+                    let new = (frame.seq != self.seen_seq).then(|| {
                         self.pipeline.sample(&frame);
                         frame
-                    })
+                    });
+                    (new, held)
                 })
             }
             Err(_) => Err("AMBILIGHT_CAPTURE_FRAME_LOCK_FAILED".to_string()),
         };
         let frame = match captured {
-            Ok(frame) => frame?,
+            Ok((new, held)) => {
+                if held {
+                    self.report_failure_behind_held_frame();
+                }
+                new?
+            }
             Err(reason) => {
                 self.report_capture_failure(&reason);
                 return None;

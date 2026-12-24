@@ -22,7 +22,7 @@ use super::usb_output::UsbOutputPlan;
 use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
 use super::AMBILIGHT_FRAME_ATTEMPTS;
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
+    reasons, AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
 use crate::commands::hue::frame::{
     HueAreaChannel, HueColorSender, HueColorUpdate, HueScreenRegion,
@@ -35,7 +35,8 @@ use crate::commands::led_output::{
     LedPacketSender, StripWire, LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::runtime_telemetry::{
-    read_runtime_telemetry, RuntimeTelemetrySnapshot, SharedRuntimeTelemetry, TelemetryQueueHealth,
+    read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
+    SharedRuntimeTelemetry, TelemetryQueueHealth,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
@@ -51,6 +52,8 @@ const SECOND_PORT: &str = "COM-BESIDE";
 /// The one wake of a run with a stall that comes this late, and when.
 const STALL: Duration = Duration::from_millis(500);
 const STALL_AT: Duration = Duration::from_secs(20);
+
+const LOSS_AT: Duration = Duration::from_secs(20);
 
 fn ms(value: f64) -> Duration {
     Duration::from_secs_f64(value / 1000.0)
@@ -151,6 +154,7 @@ struct Script {
     longest_wait: Duration,
     pulls: usize,
     stall_at: Option<Duration>,
+    loss_at: Option<Duration>,
     ends: Duration,
     finished: Option<Sender<()>>,
 }
@@ -239,6 +243,11 @@ impl WorkerTime for TestTime {
             let shade = script.picture.shade(arrival, script.arrivals.len());
             self.slot
                 .publish(picture_frame(shade, self.started + arrival));
+        }
+        if script.loss_at.take_if(|at| *at <= now).is_some() {
+            self.slot
+                .fail(AmbilightCaptureError::InvalidFrame(reasons::DEVICE_LOST));
+            assert!(self.slot.hold(picture_frame([0; 3], self.started + now)));
         }
         drop(script);
         frames.is_some_and(|(slot, seen)| slot.wait_beyond(seen, Duration::ZERO))
@@ -339,6 +348,8 @@ struct Case {
     /// A USB strip of so many LEDs driven beside the first.
     beside: Option<u16>,
     stalls: bool,
+    /// The capture stops at `LOSS_AT`, with one dark frame held in its place from then on.
+    loses_capture: bool,
 }
 
 impl Case {
@@ -353,6 +364,7 @@ impl Case {
             smoothing: Some(LightingSmoothingPreset::Moderate),
             beside: None,
             stalls: false,
+            loses_capture: false,
         }
     }
 
@@ -378,6 +390,7 @@ struct Ran {
     /// The worker's looks at a pushed source.
     looks: usize,
     telemetry: RuntimeTelemetrySnapshot,
+    health: RuntimeHealth,
 }
 
 fn budget_of(leds: u16) -> SerialSendBudget {
@@ -467,6 +480,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             longest_wait: Duration::ZERO,
             pulls: 0,
             stall_at: case.stalls.then_some(STALL_AT),
+            loss_at: case.loses_capture.then_some(LOSS_AT),
             ends,
             finished: Some(finished),
         }),
@@ -549,6 +563,7 @@ fn run(case: Case) -> Ran {
     let running = start(case, RUN, false);
     running.ended.recv().expect("the run ends");
     let telemetry = read_runtime_telemetry(&running.telemetry).expect("telemetry");
+    let health = read_runtime_health(&running.telemetry).expect("health");
     running.worker.stop();
 
     let mut script = running.time.lock();
@@ -566,6 +581,7 @@ fn run(case: Case) -> Ran {
         pulls: script.pulls,
         looks: running.looks.load(Ordering::SeqCst),
         telemetry,
+        health,
     }
 }
 
@@ -897,6 +913,19 @@ fn a_stall_is_not_made_up_for() {
             );
         }
     }
+}
+
+/// One picture stands in for the rest of the run: reading it is no sign that the capture is back.
+#[test]
+fn a_lost_capture_is_told_for_as_long_as_a_held_frame_stands_in_for_it() {
+    let ran = run(Case {
+        loses_capture: true,
+        ..Case::new(Strip::Wled, Picture::Every(33.3), 1.0)
+    });
+    assert_eq!(
+        ran.health.capture_failure_code.as_deref(),
+        Some(reasons::DEVICE_LOST)
+    );
 }
 
 /// Off comes while the worker waits: it goes without another send, whatever is due.
