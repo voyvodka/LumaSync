@@ -39,6 +39,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
@@ -133,9 +134,15 @@ export interface RoomDropTarget {
   azimuth(): number;
 }
 
+/** What the room is drawn by beside its map. */
+interface DrawnBy {
+  lampFamilies: ReadonlyMap<number, LampFamily>;
+  strips: readonly LedStrip[];
+}
+
 interface RoomView extends RoomDropTarget {
   /** `morph`: the room becomes this one piece by piece, as a template does, instead of at once. */
-  show(config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morph?: boolean): void;
+  show(config: RoomMapConfig, by: DrawnBy, morph?: boolean): void;
   select(objectId: string | null): void;
   zones(marks: ZoneMarks | null): void;
   /** Called once the room that answers a landing has been handed over: one that changed nothing puts
@@ -191,6 +198,8 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A selected strip coming through the screen. */
+const THROUGH_MS = 120;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const DOLLY_MS = 760;
 const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
@@ -409,6 +418,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
     let stopThrowEase = () => {};
+    let stopThrough = () => {};
     const easeThrows = () => {
       stopThrowEase();
       const from = editing;
@@ -1117,7 +1127,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     observer.observe(host);
 
     let shownConfig: RoomMapConfig | null = null;
-    let shownFamilies: ReadonlyMap<number, LampFamily> | null = null;
+    let shownBy: DrawnBy | null = null;
     let builtConfig: RoomMapConfig | null = null;
     let builtAt = 0;
     // A piece slid in place while the room it was built in waits to be built again.
@@ -1156,19 +1166,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     // Off `show`'s own guard, so a failed deferred build is reported as an immediate one is.
     const buildShown = () => {
       try {
-        if (shownConfig && shownFamilies) build(shownConfig, shownFamilies);
+        if (shownConfig && shownBy) build(shownConfig, shownBy);
       } catch (error) {
         handlers.fail(error);
       }
     };
-    const show = (config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>, morphing = false) => {
+    const show = (config: RoomMapConfig, by: DrawnBy, morphing = false) => {
       if (closed) return;
       // Adopted across a face switch, or an applied preview's copy: rebuilding would cut its morph short.
-      if (shownConfig && sameRoom(config, shownConfig) && lampFamilies === shownFamilies) return;
+      const sameBy = by.lampFamilies === shownBy?.lampFamilies && by.strips === shownBy.strips;
+      if (shownConfig && sameRoom(config, shownConfig) && sameBy) return;
       undoLanding = null;
-      const sameFamilies = lampFamilies === shownFamilies;
       shownConfig = config;
-      shownFamilies = lampFamilies;
+      shownBy = by;
       if (morphing) morphNext = true;
       if (accents === undefined && needsAccents(config)) {
         // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
@@ -1177,7 +1187,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         });
         return;
       }
-      if (room && builtConfig && sameFamilies && !carry && !morphNext) {
+      if (room && builtConfig && sameBy && !carry && !morphNext) {
         const nudge = pieceNudge(builtConfig, config);
         // A gliding piece is already lifted out; lifting it again would copy its emptied spans.
         if (nudge) endMorph();
@@ -1197,9 +1207,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           return;
         }
       }
-      build(config, lampFamilies);
+      build(config, by);
     };
-    const build = (config: RoomMapConfig, lampFamilies: ReadonlyMap<number, LampFamily>) => {
+    const build = (config: RoomMapConfig, by: DrawnBy) => {
       if (settle !== null) clearTimeout(settle);
       settle = null;
       const slid = nudged;
@@ -1231,7 +1241,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         replaced.push(room.scene);
       }
       lent = false;
-      room = buildRoomScene(config, { shadows, lambert, lampFamilies, accents: accents ?? undefined });
+      room = buildRoomScene(config, { shadows, lambert, ...by, accents: accents ?? undefined });
       room.setThrows(editing);
       // Only on opening, or when the room is resized: an edit (a piece carried, a light moved)
       // rebuilds the scene, and taking the target back to the middle threw the view across the room.
@@ -1505,6 +1515,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         const mine = nudged && nudged.id === objectId ? nudged : null;
         room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0);
         if (room?.select(objectId) || nudged) request();
+        // Told the same again, as an adopted view is, it goes on coming in.
+        if (objectId !== previous) stopThrough();
+        if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
+          stopThrough = play(THROUGH_MS, (t) => {
+            room?.showThrough(t);
+            request();
+          });
+        }
         if (ready) focusOn(objectId, previous);
       },
       zones(marks) {
@@ -1517,9 +1535,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         undo?.();
         if (undo) request();
       },
-      show(config, lampFamilies, morphing) {
+      show(config, by, morphing) {
         try {
-          show(config, lampFamilies, morphing);
+          show(config, by, morphing);
         } catch (error) {
           handlers.fail(error);
         }
@@ -1563,6 +1581,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
 }
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_STRIPS: readonly LedStrip[] = [];
 
 /** `raised`: ⇧ took the piece up or down by `rise` metres, its centre then `centreY` high. */
 export type MovePiece = (
@@ -1675,6 +1694,8 @@ export interface RoomView3DProps {
   config: RoomMapConfig;
   /** Each Hue channel's fixture, by channel index; absent ones draw as bulbs. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** The saved strips: LED Setup's layout gives the one behind the screen its shape. */
+  strips?: readonly LedStrip[];
   label: string;
   /** The room map's selection, marked in the room. */
   selectedId?: string | null;
@@ -1714,7 +1735,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -1803,7 +1824,7 @@ export default function RoomView3D(props: RoomView3DProps) {
       dress(view);
       const next = latest.current;
       view.setInsets(next.bottomInset ?? 0, next.topInset ?? 0);
-      view.show(next.config, next.lampFamilies ?? NO_FAMILIES);
+      view.show(next.config, { lampFamilies: next.lampFamilies ?? NO_FAMILIES, strips: next.strips ?? NO_STRIPS });
       if (next.dropRef) next.dropRef.current = view;
     };
     return () => {
@@ -1828,8 +1849,8 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     const morphing = morphKey !== shownMorph.current;
     shownMorph.current = morphKey;
-    viewRef.current?.show(config, lampFamilies, morphing);
-  }, [config, lampFamilies, morphKey]);
+    viewRef.current?.show(config, { lampFamilies, strips }, morphing);
+  }, [config, lampFamilies, strips, morphKey]);
 
   // After `show`: the map may clamp a landing back to where the piece stood, or refuse it, and then no
   // new room comes to draw it there.

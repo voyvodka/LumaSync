@@ -46,7 +46,7 @@ by other work, and its `shell-state.json` is always a fresh file the job's own r
 maintainer's real one.
 
 It is **deliberately not a required check** — branch protection pins the `Build and
-Check (<os>)`, `Analyze (javascript-typescript)` and, once added, `Frontend checks` contexts by name, and this job must never take one
+Check (<os>)`, `Analyze (javascript-typescript)` and `Frontend checks` contexts by name, and this job must never take one
 of those names: renaming a workflow job renames its status context, and a required context that
 no job reports any more blocks every PR.
 
@@ -217,7 +217,8 @@ npx wdio run wdio.conf.ts --spec e2e/specs/ui-audit.probe.ts
 LUMASYNC_AUDIT_SECTION=devices npx wdio run wdio.conf.ts --spec e2e/specs/ui-audit.probe.ts
 ```
 
-Probes end in `.probe.ts`, outside the `*.e2e.ts` spec glob, so CI never runs them.
+Probes end in `.probe.ts`, outside the `*.e2e.ts` spec glob, so the suite never runs them. CI's `e2e-macos`
+job names this one after the suite; no other probe runs there.
 
 ## What this layer cannot see
 

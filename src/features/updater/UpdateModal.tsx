@@ -92,6 +92,7 @@ export function UpdateModal({ state, onInstall, onDismiss, onRetry, leaving = fa
   const busy = state.status === "downloading" || state.status === "installing";
   const { containerRef, handleKeyDown } = useDialogFocus(state.status !== "idle" && !leaving, {
     onClose: busy ? undefined : onDismiss,
+    contentKey: state.status === "error" && state.retrying ? "retrying" : state.status,
   });
 
   if (!isUpdateModalStatus(state)) return null;

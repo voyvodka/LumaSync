@@ -1,5 +1,6 @@
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { shellStore } from "@/features/persistence/shellStore";
+import { backlightCandidates, heldInPlace } from "@/features/room-map/model/backlight";
 import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { primaryStripOf } from "@/features/strips/model/stripSelectors";
@@ -26,6 +27,9 @@ function ledCountFromTotal(total: number | undefined): number {
  * other port was driving the strip until now. `previousPort` is that port (the
  * one connected, or last connected, before this connect); a second controller
  * on another port gets its own strip instead of relabelling the first one's.
+ *
+ * A new one goes behind the screen when no connected strip is there: a drawn one gives way to it, as
+ * `backlightOf` would have it.
  */
 export function withStripForPort(
   roomMap: RoomMapConfig,
@@ -44,19 +48,21 @@ export function withStripForPort(
     return {
       roomMap: {
         ...roomMap,
-        usbStrips: strips.map((strip) => (strip === placement ? { ...strip, portName } : strip)),
+        usbStrips: strips.map((strip) => (strip === placement ? { ...heldInPlace(strip, roomMap.tvAnchor), portName } : strip)),
       },
       changed: true,
     };
   }
 
   const widthMeters = roomMap.dimensions?.widthMeters ?? DEFAULT_ROOM_MAP.dimensions.widthMeters;
+  const { tvAnchor: tv } = roomMap;
+  const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(roomMap).every((s) => !s.portName) && !strips.some((s) => s.stripId === tv.backlightStripId);
+  const middle = tv ? tv.y + tv.height / 2 : 0;
   const strip: UsbStripPlacement = {
     stripId: newStripId(),
-    startX: 1,
-    startY: 1,
-    endX: Math.max(2, widthMeters - 1),
-    endY: 1,
+    ...(bare
+      ? { startX: tv.x, startY: middle, endX: tv.x + tv.width, endY: middle }
+      : { startX: 1, startY: 1, endX: Math.max(2, widthMeters - 1), endY: 1 }),
     ledCount,
     portName,
   };

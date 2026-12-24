@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
+import { raiseModal } from "./modalOpen";
+
 const FOCUSABLE = [
   "a[href]",
   "button:not([disabled])",
@@ -14,7 +16,8 @@ const FOCUSABLE = [
 
 function focusableWithin(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (element) => element.offsetParent !== null || element === document.activeElement,
+    (element) =>
+      (element.offsetParent !== null || element === document.activeElement) && element.closest("[inert]") === null,
   );
 }
 
@@ -22,6 +25,8 @@ export interface UseDialogFocusOptions {
   /** Escape, and the backdrop click if the caller wires one. Omit for a dialog
    *  that must be answered — Escape then does nothing rather than guessing. */
   onClose?: () => void;
+  /** Names what the dialog shows. A change that took the focused control away brings focus back in. */
+  contentKey?: string;
 }
 
 /**
@@ -30,7 +35,7 @@ export interface UseDialogFocusOptions {
  */
 export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
   open: boolean,
-  { onClose }: UseDialogFocusOptions = {},
+  { onClose, contentKey }: UseDialogFocusOptions = {},
 ) {
   const containerRef = useRef<T | null>(null);
   const restoreToRef = useRef<HTMLElement | null>(null);
@@ -43,6 +48,7 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
   useEffect(() => {
     if (!open) return;
     const container = containerRef.current;
+    const lowerModal = raiseModal();
     restoreToRef.current = document.activeElement as HTMLElement | null;
 
     if (container) {
@@ -53,11 +59,33 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
     }
 
     return () => {
+      lowerModal();
       const restoreTo = restoreToRef.current;
       restoreToRef.current = null;
-      if (restoreTo?.isConnected) restoreTo.focus();
+      if (!restoreTo?.isConnected) return;
+      if (restoreTo.closest("[inert]") === null) {
+        restoreTo.focus();
+        return;
+      }
+      // What `useModalOpen` made inert behind the dialog takes focus only after the render `lowerModal`
+      // asked for, which React runs before this task ends.
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        const unclaimed = active === null || active === document.body || container?.contains(active);
+        if (unclaimed && restoreTo.isConnected) restoreTo.focus();
+      });
     };
   }, [open]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the content changing is what can drop focus
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!open || !container) return;
+    const active = document.activeElement;
+    // The container holds focus only for want of a control; a disabled one hears no keys.
+    if (active && active !== container && container.contains(active) && !active.matches(":disabled")) return;
+    (focusableWithin(container)[0] ?? container).focus();
+  }, [open, contentKey]);
 
   const handleKeyDown = useCallback((event: React.KeyboardEvent<T>) => {
     if (event.key === "Escape") {

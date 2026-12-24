@@ -47,7 +47,8 @@ on the commit that will be tagged.
 
 1. `main` is green, and every device check that a merged change left open is done.
 2. Bump the four versions and `Cargo.lock`. A candidate reads `X.Y.Z-rc.N` in three of them and `X.Y.Z` in
-   `bundle.windows.wix.version`; **a stable release has no suffix left anywhere**.
+   `bundle.windows.wix.version`; **a stable release has no suffix left anywhere**. In `SECURITY.md` the range
+   beside the version has to hold it: `2.0.x (current: 2.0.0)`.
 3. Write the changelog: `## [X.Y.Z]` against the last stable version, and for a candidate `## [X.Y.Z-rc.N]`
    under it. The stable release gets its date and drops the candidate's section.
 4. `bun run verify:version-parity`, `bun run check:all`, `bun run test`. Merge the pull request on green CI.

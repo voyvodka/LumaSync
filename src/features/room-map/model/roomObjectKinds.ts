@@ -1,7 +1,7 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
 
-import { tvEdited } from "./backlight";
+import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
@@ -88,9 +88,10 @@ export const ROOM_OBJECT_KINDS = {
     remove: () => ({ tvAnchor: undefined }),
     duplicate: null,
     moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvEdited(config, { x, y }) : null),
-    nudge: (cfg, _ref, direction) => {
+    // The strips as the key found them: stepped out and back, the screen puts its backlight back too.
+    nudge: (cfg, _ref, direction, _ctx?: RoomObjectContext, base = cfg) => {
       const { dx, dy } = worldStep(direction);
-      return cfg.tvAnchor ? tvEdited(cfg, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
+      return cfg.tvAnchor ? tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
     },
     rotateBy: null,
     rename: null,
@@ -154,10 +155,13 @@ export const ROOM_OBJECT_KINDS = {
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
       const { portName: _port, ...drawn } = src;
       const stripId = crypto.randomUUID();
+      const light = backlightOf(config)?.strip;
       const dup = besideOriginal(
         (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
         offset,
+        // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>
+          backlightOf({ ...config, usbStrips: [...config.usbStrips, copy] })?.strip !== light ||
           config.usbStrips.some(
             (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
           ),

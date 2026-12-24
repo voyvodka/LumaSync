@@ -4,9 +4,22 @@ import { EFFECT_IDS, PALETTE_IDS } from "@/shared/contracts/effects";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 
 import { LAMP_COLOURS } from "../lampColours";
-import { paletteColour, roomMood } from "../roomMood";
+import { paletteColour, roomMood, stripStops } from "../roomMood";
 
 const channels = (hex: number) => [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
+
+describe("stripStops", () => {
+  it("gives the strip behind the screen the mode's own colours, a film's for Ambilight, and none while off", () => {
+    const stops = (mode: Parameters<typeof roomMood>[0]) => stripStops(roomMood(mode));
+    expect(stops({ kind: LIGHTING_MODE_KIND.SOLID, solid: { r: 255, g: 0, b: 0, brightness: 0.4 } })).toEqual([0xff0000]);
+    const film = stops({ kind: LIGHTING_MODE_KIND.AMBILIGHT });
+    expect(new Set(film).size).toBeGreaterThan(3);
+    const effect = roomMood({ kind: LIGHTING_MODE_KIND.EFFECT });
+    expect(stripStops(effect)).toEqual(effect.palette ?? [effect.lamp]);
+    const [r, g, b] = channels(stops({ kind: LIGHTING_MODE_KIND.OFF })[0]!);
+    expect(Math.max(r!, g!, b!)).toBeLessThan(0x60);
+  });
+});
 
 describe("roomMood", () => {
   it("leaves the room's lamps dark under a night sky when the lights are off", () => {

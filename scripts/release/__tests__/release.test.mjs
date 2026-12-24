@@ -330,4 +330,11 @@ describe("the release workflow", () => {
     expect(used.length).toBeGreaterThan(0);
     for (const action of used) expect(action).toMatch(/@[0-9a-f]{40}$/);
   });
+
+  // Unpinned, the newest release of the tool ran beside the installers, whoever had published it.
+  it.each(readdirSync(".github/workflows"))("installs no tool without a version in %s", (name) => {
+    const text = readFileSync(join(".github/workflows", name), "utf8");
+    const tools = [...text.matchAll(/(?:cargo install (?:--\S+ )*|\bbunx )(\S+)/g)].map(([, tool]) => tool);
+    expect(tools.filter((tool) => !/@\d+\.\d+\.\d+$/.test(tool))).toEqual([]);
+  });
 });

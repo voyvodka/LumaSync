@@ -8,14 +8,14 @@
  * here.
  *
  * ## Layout safety
- * Detection uses `event.code` (`Digit1` / `Digit2` / `Digit3` / `Comma`),
- * not `event.key`. On TR keyboards `Alt+1` produces `event.key === "¡"`
- * while `event.code` remains `Digit1`, so `event.code`-based matching is
- * layout-independent.
+ * The mode digits are matched by `event.code`, not `event.key`. On TR keyboards
+ * `Alt+1` produces `event.key === "¡"` while `event.code` remains `Digit1`.
+ * The settings comma is the other way round, matched by the character: the key
+ * that prints it is `Backslash` on TR-Q, where the `Comma` key types `ö`.
  *
  * ## Focus suppression
- * Editable fields (`<input>`, `<textarea>`, `contenteditable`) swallow the
- * shortcut. Without this guard `⌥1` while a rename input is focused would
+ * Fields that take text (a text `<input>`, `<textarea>`, `contenteditable`)
+ * swallow the shortcut; a slider or a checkbox does not. Without this guard `⌥1` while a rename input is focused would
  * flip the lighting mode mid-edit.
  *
  * ## Consumers
@@ -34,7 +34,8 @@ import {
   getKeybindDefinition,
   resolveKeybindPlatform,
 } from "@/shared/contracts/shell";
-import { isEditableTarget } from "@/shared/lib/editableTarget";
+import { takesText } from "@/shared/lib/editableTarget";
+import { isModalOpen } from "@/shared/lib/modalOpen";
 
 /**
  * Callback map — each action in `KEYBIND_ACTIONS` maps to a handler the
@@ -50,10 +51,14 @@ interface UseGlobalKeybindsOptions {
    */
   platform?: KeybindPlatform;
   /**
-   * Disable the hook entirely — used while a modal owns the keyboard or
-   * during the UI-mode fade so shortcuts do not fire mid-transition.
+   * Disable the hook entirely — used during the UI-mode fade so shortcuts
+   * do not fire mid-transition.
    */
   disabled?: boolean;
+}
+
+function keyMatches(event: KeyboardEvent, definition: KeybindDefinition): boolean {
+  return definition.key === undefined ? event.code === definition.code : event.key === definition.key;
 }
 
 function modifierMatches(event: KeyboardEvent, definition: KeybindDefinition): boolean {
@@ -96,10 +101,11 @@ export function useGlobalKeybinds(
     ).map((action) => [action, getKeybindDefinition(action, resolvedPlatform)]);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) return;
+      // A modal owns the keyboard: its focus trap holds Tab and Escape only.
+      if (isModalOpen() || takesText(event.target)) return;
 
       for (const [action, definition] of definitions) {
-        if (event.code !== definition.code) continue;
+        if (!keyMatches(event, definition)) continue;
         if (!modifierMatches(event, definition)) continue;
         const handler = handlersRef.current[action];
         if (!handler) continue;

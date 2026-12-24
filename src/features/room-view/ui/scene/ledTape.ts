@@ -1,6 +1,6 @@
 // A USB strip as its tape: from across the room one lit line, close enough that its LEDs stand apart
 // on screen, the dark tape with each LED a chip of its own — 60 LEDs saved, 60 drawn.
-import { BoxGeometry, Group, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial } from "three";
+import { BoxGeometry, type BufferGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial } from "three";
 
 import { BLOOM_LAYER, glowPass } from "./bloom";
 
@@ -25,15 +25,41 @@ export interface LedTape {
   setPixelsPerMetre(ppm: number): boolean;
 }
 
+/** For a tape behind a screen: each asked `along` metres from its middle. */
+export interface TapeOn {
+  /** Where on the picture that is, handed to `lit` as the attribute `lmPlace`. */
+  place: (along: number) => readonly [number, number];
+  /** How far forward a curved panel takes the tape there. */
+  bend?: (along: number) => number;
+  /** The closest pitch round the screen, by which all its runs show their LEDs at once. */
+  pitch: number;
+  /** The least the line is wide on screen, where that is not `LINE_MIN_PX`. */
+  minPx?: number;
+}
+/** Straight pieces a tape on a curved panel is made of. */
+const BENT_PIECES = 16;
+
 /**
  * `length` along local x, centred on the origin; `lying` lays it flat on the floor, else it stands
  * flat against a wall. `lit` is the strip's glow, shared with the line so a mood paints both.
  */
-export function ledTape(length: number, ledCount: number, lying: boolean, lit: Material): LedTape {
+export function ledTape(length: number, ledCount: number, lying: boolean, lit: Material, on?: TapeOn): LedTape {
+  /** Along the whole run, so it takes the panel's curve and the picture beside it. */
+  const whole = (deep: number): BufferGeometry => {
+    if (!on) return size(length, TAPE_WIDTH, deep);
+    const geometry = new BoxGeometry(length, TAPE_WIDTH, deep, on.bend ? BENT_PIECES : 1);
+    const at = geometry.getAttribute("position");
+    const places: number[] = [];
+    for (let i = 0; i < at.count; i++) {
+      places.push(...on.place(at.getX(i)));
+      if (on.bend) at.setZ(i, at.getZ(i) + on.bend(at.getX(i)));
+    }
+    return geometry.setAttribute("lmPlace", new Float32BufferAttribute(places, 2));
+  };
   const size = (along: number, across: number, deep: number) => (lying ? new BoxGeometry(along, deep, across) : new BoxGeometry(along, across, deep));
   const group = new Group();
 
-  const line = new Mesh(size(length, TAPE_WIDTH, TAPE_DEPTH), lit);
+  const line = new Mesh(whole(TAPE_DEPTH), lit);
   line.layers.enable(BLOOM_LAYER);
   const across = lying ? "z" : "y";
   line.onBeforeRender = () => {
@@ -47,21 +73,23 @@ export function ledTape(length: number, ledCount: number, lying: boolean, lit: M
     line.updateWorldMatrix(false, false);
   };
 
-  const tape = new Mesh(size(length, TAPE_WIDTH, TAPE_DEPTH * 0.6), new MeshBasicMaterial({ color: TAPE_COLOUR }));
+  const tape = new Mesh(whole(TAPE_DEPTH * 0.6), new MeshBasicMaterial({ color: TAPE_COLOUR }));
   const count = Math.max(1, Math.round(ledCount));
   const pitch = length / count;
   const chips = new InstancedMesh(size(Math.min(CHIP, pitch * 0.7), Math.min(CHIP, TAPE_WIDTH * 0.6), TAPE_DEPTH), lit, count);
   chips.layers.enable(BLOOM_LAYER);
   const at = new Matrix4();
-  for (let i = 0; i < count; i++) chips.setMatrixAt(i, at.makeTranslation(-length / 2 + pitch * (i + 0.5), 0, 0));
+  const along = (i: number) => -length / 2 + pitch * (i + 0.5);
+  for (let i = 0; i < count; i++) chips.setMatrixAt(i, at.makeTranslation(along(i), 0, on?.bend?.(along(i)) ?? 0));
+  if (on) chips.geometry.setAttribute("lmPlace", new InstancedBufferAttribute(Float32Array.from(Array.from({ length: count }, (_, i) => on.place(along(i))).flat()), 2));
   chips.instanceMatrix.needsUpdate = true;
 
   group.add(line, tape, chips);
   let detailed: boolean | null = null;
   const setPixelsPerMetre = (ppm: number) => {
-    const thicken = ppm > 0 ? Math.max(1, LINE_MIN_PX / ppm / TAPE_WIDTH) : 1;
+    const thicken = ppm > 0 ? Math.max(1, (on?.minPx ?? LINE_MIN_PX) / ppm / TAPE_WIDTH) : 1;
     line.scale[across] = thicken;
-    const next = pitch * ppm >= CHIP_DETAIL_PX;
+    const next = (on?.pitch ?? pitch) * ppm >= CHIP_DETAIL_PX;
     if (next === detailed) return false;
     detailed = next;
     line.visible = !next;

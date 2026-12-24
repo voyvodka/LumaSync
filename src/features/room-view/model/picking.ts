@@ -28,6 +28,8 @@ export interface Pickable {
   outline?: ReadonlyArray<readonly [number, number]>;
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */
   around?: string;
+  /** Selected, it is seen through what it stands behind instead of being marked. */
+  through?: boolean;
   /** On a wall cut away: drawn nowhere, so not picked either. */
   hidden?: boolean;
   /** The piece it stands beneath, whose box holds its own: a ray in by that one's side picks this. */

@@ -54,6 +54,12 @@ vi.mock("@/features/device/state/localOutputsStore", () => ({
   useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
+// Read already, as the map itself is here.
+vi.mock("../../state/useSavedStrips", () => {
+  const strips: never[] = [];
+  return { useSavedStrips: () => strips };
+});
+
 // Mutable so a test can start the editor in its loading state and flip it.
 const persistState = vi.hoisted(() => ({
   loading: false,

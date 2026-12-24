@@ -19,6 +19,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { specifiersUnder } from "./lib/imports.mjs";
 import { createReport } from "./lib/report.mjs";
 import { stripComments, walkFiles as walk } from "./lib/source.mjs";
 
@@ -55,7 +56,7 @@ const marker = sentinel();
   const named = [];
   for (const file of files) {
     const src = readFileSync(file, "utf-8");
-    if (/["'`][^"'`]*\/?mock\/(boot|dispatch|tauriCoreShim)/.test(src) || (marker !== null && src.includes(marker))) {
+    if (specifiersUnder(ROOT, "mock", file, src).length > 0 || (marker !== null && src.includes(marker))) {
       named.push(file.replace(ROOT, ""));
     }
   }

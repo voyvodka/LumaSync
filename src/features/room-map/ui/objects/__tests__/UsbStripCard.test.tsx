@@ -1,7 +1,9 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import type { RoomMapConfig, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { stickStripToWall } from "../../../model/stripWall";
 import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
@@ -22,6 +24,61 @@ const show = (
   return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripStatus: () => ({ status, port }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
+
+describe("UsbStripCard — behind the screen", () => {
+  const tv = { x: 1, y: 0, width: 2, height: 0.1 };
+  const layout: LedCalibrationConfig = { counts: { top: 34, right: 18, bottom: 34, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 104 };
+  const saved = (over: Partial<LedStrip> = {}): LedStrip[] => [{ id: "own", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout, ...over }];
+  const behind = (over: Partial<UsbStripPlacement> = {}, screenOver: Partial<TvAnchorPlacement> = {}, savedStrips = saved()) => {
+    const one = { ...strip, portName: "COM3", ...over };
+    return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, tvAnchor: { ...tv, ...screenOver }, usbStrips: [one] }, savedStrips, stripStatus: () => ({ status: "connected", port: "COM3" }) });
+  };
+
+  it("shows its shape and says what it is, with LED Setup as its one button", () => {
+    const { actions, unmount } = behind();
+    expect(screen.getByTestId("strip-thumb").querySelectorAll("line")).toHaveLength(4);
+    expect(screen.getByTestId("dock-card-name").textContent).toBe('roomMap:inspector.usbLeds {"count":104}');
+    expect(screen.getByText("roomMap:inspector.usbBehind.tv · COM3")).toBeInTheDocument();
+    // LED Setup's total is the count: the field here changed a copy no light and no drawing reads.
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    fireEvent.click(main("roomMap:inspector.usbLedSetup")!);
+    // The saved strip's own id: the placement's can name another one.
+    expect(actions.onOpenLedSetup).toHaveBeenCalledWith("own");
+    unmount();
+    behind({ ledsPerMeter: 60 }, { screenKind: "monitor" });
+    expect(screen.getByTestId("dock-card-name").textContent).toBe('roomMap:inspector.usbLedsLength {"count":104,"metres":"1.73"}');
+    expect(screen.getByText("roomMap:inspector.usbBehind.monitor · COM3")).toBeInTheDocument();
+  });
+
+  it("asks for LED Setup first while the strip has no layout, and draws no shape for it", () => {
+    const { actions } = behind({}, {}, saved({ layout: undefined }));
+    expect(screen.queryByTestId("strip-thumb")).toBeNull();
+    fireEvent.click(main("roomMap:inspector.usbLedSetup")!);
+    expect(actions.onOpenLedSetup).toHaveBeenCalledWith("own");
+  });
+
+  it("lets the user say it is not behind the screen, and put one near a bare screen there", () => {
+    const { actions, unmount } = behind();
+    openMore();
+    fireEvent.click(screen.getByText("roomMap:inspector.usbNotBehind"));
+    expect(actions.onUpdateTvAnchor).toHaveBeenLastCalledWith({ backlightStripId: null });
+    unmount();
+    const bare = behind({}, { backlightStripId: null });
+    expect(screen.queryByTestId("strip-thumb")).toBeNull();
+    openMore();
+    fireEvent.click(screen.getByText("roomMap:inspector.usbPutBehind"));
+    expect(bare.actions.onUpdateTvAnchor).toHaveBeenLastCalledWith({ backlightStripId: "s" });
+    bare.unmount();
+    // Across the room, or with the screen locked, it is not offered.
+    behind({ startY: 3, endY: 3 }, { backlightStripId: null });
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbPutBehind")).toBeNull();
+    cleanup();
+    behind({}, { locked: true });
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbNotBehind")).toBeNull();
+  });
+});
 
 describe("UsbStripCard", () => {
   it("offers a height, except to the screen's backlight", () => {

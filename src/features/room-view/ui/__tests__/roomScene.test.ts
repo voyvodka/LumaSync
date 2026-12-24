@@ -1,8 +1,10 @@
-import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, type Scene, type Texture, Vector3 } from "three";
+import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, RingGeometry, type Scene, type Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 import { pickObject } from "../../model/picking";
 import * as accents from "../scene/accents";
@@ -457,6 +459,85 @@ describe("buildRoomScene — picking and the selection mark", () => {
     const behind = room.pickables.find((p) => p.id === "usb-behind")!;
     const tv = room.pickables.find((p) => p.id === "tv")!;
     expect(behind.centre).toEqual(tv.centre);
+    disposeScene(room.scene);
+  });
+
+  it("shapes the strip behind the screen by the layout saved for its port, and carries it with the screen", () => {
+    const tv = furnished.tvAnchor!;
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: tv.x, startY: 0.05, endX: tv.x + tv.width, endY: 0.05, ledCount: 100 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const saved = (portName: string): LedStrip[] => [{ id: "x", enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }];
+    const chips = (scene: Object3D) => {
+      let n = 0;
+      scene.traverse((o) => (n += o instanceof InstancedMesh && !o.userData[OVERLAY] ? o.count : 0));
+      return n;
+    };
+    const config = { ...furnished, hueChannels: [], usbStrips: [own] };
+    const bare = buildRoomScene(config, OPTIONS);
+    const other = buildRoomScene(config, { ...OPTIONS, strips: saved("COM9") });
+    const room = buildRoomScene(config, { ...OPTIONS, strips: saved("COM3") });
+    expect([bare, other, room].map(({ scene }) => chips(scene))).toEqual([0, 0, 100]);
+    const lifted = room.lift(TV_ANCHOR_OBJECT_ID)!;
+    const carried = room.scene.children.find((child) => child instanceof Group && chips(child) === 100)!;
+    lifted.moveTo(0, 0);
+    expect(carried.position.x).toBeCloseTo(0);
+    lifted.restore();
+    for (const { scene } of [bare, other, room]) disposeScene(scene);
+  });
+
+  // A ring as wide as the screen was drawn round it, and another on the floor.
+  it("shows a selected strip through the screen it is behind, and rings nothing", () => {
+    const tv = furnished.tvAnchor!;
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: tv.x, startY: 0.05, endX: tv.x + tv.width, endY: 0.05, ledCount: 100 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const strips: LedStrip[] = [{ id: "x", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }];
+    const marks = (scene: Scene) => {
+      const seen = { ring: false, frames: 0, through: 0 };
+      scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh)) return;
+        if (o.geometry instanceof RingGeometry) seen.ring = true;
+        if (o.geometry.name === "floorBand") seen.frames += 1;
+        if ((o.material as Material).depthTest === false && o.userData[OVERLAY] && !(o.geometry instanceof RingGeometry)) seen.through += 1;
+      });
+      return seen;
+    };
+    const room = buildRoomScene({ ...furnished, usbStrips: [own] }, { ...OPTIONS, strips });
+    expect(room.showThrough(0.5)).toBe(false);
+    expect(room.select("usb-s")).toBe(true);
+    expect(marks(room.scene)).toEqual({ ring: false, frames: 0, through: expect.toSatisfy((n: number) => n >= 4) });
+    expect(room.showThrough(0.5)).toBe(true);
+    expect(room.select("usb-s")).toBe(false);
+    expect(room.select("tv")).toBe(true);
+    expect(marks(room.scene)).toMatchObject({ frames: 1, through: 0 });
+    // With no layout there is no shape to show: the screen is framed, as it is for itself.
+    const bare = buildRoomScene({ ...furnished, usbStrips: [own] }, OPTIONS);
+    bare.select("usb-s");
+    expect(marks(bare.scene)).toEqual({ ring: false, frames: 1, through: 0 });
+    const frame = () => {
+      let box = new Box3();
+      bare.scene.traverseVisible((o) => {
+        if (o instanceof Mesh && o.geometry.name === "floorBand") box = new Box3().setFromObject(o);
+      });
+      return box;
+    };
+    const round = frame();
+    bare.select("tv");
+    expect(round).toEqual(frame());
+    for (const { scene } of [room, bare]) disposeScene(scene);
+  });
+
+  // It was taken for the monitor's light for lying within a metre of it, and drawn nowhere.
+  it("draws a strip along the desk's front edge where it lies, and lights no wall for it", () => {
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      furniture: [{ id: "desk", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 0.75 }],
+      tvAnchor: { x: 1.5, y: 0.16, width: 0.6, height: 0.05, screenKind: "monitor" },
+      usbStrips: [{ stripId: "edge", portName: "COM3", startX: 1, startY: 0.76, endX: 2.6, endY: 0.76, ledCount: 96, ledsPerMeter: 60, mountHeightMeters: 0.7 }],
+    };
+    const room = buildRoomScene(config, OPTIONS);
+    const tape = stripBar(room.scene)!;
+    expect(new Vector3().setFromMatrixPosition(tape.matrixWorld)).toMatchObject({ y: expect.closeTo(0.7), z: expect.closeTo(0.76 - config.dimensions.depthMeters / 2) });
+    expect(room.pickables.find((p) => p.id === "usb-edge")).toMatchObject({ line: true });
     disposeScene(room.scene);
   });
 
