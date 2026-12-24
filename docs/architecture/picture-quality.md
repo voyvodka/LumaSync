@@ -69,6 +69,22 @@ These edges are deliberate:
   only because `start_led_test_pattern` builds its payload from `AmbilightPayload::default()`,
   which leaves detection off.
 
+**A display in HDR reads as the same desktop without it.** Windows hands such a display over as light,
+in units of 80 nits (`capture-source.md`, "A display in HDR is captured in floating point").
+`reduce_windows/tone.rs` turns the small picture into the sRGB codes everything after it reads, so
+nothing else knows of HDR:
+- The light is divided by that of ordinary white, which the user sets in Windows. Up to three quarters of
+  white a pixel then has the code it would have without HDR, to within one, whatever the slider says.
+- What is brighter is taken in ever less, `0.75 + 0.25 · (1 − e^(−(x − 0.75) / 0.25))`: white itself comes
+  to 0.91 of the light (code 244), one and a half times white to 0.99, five times to 1. A highlight can so
+  be told from paper, for 3.7 L\* of white. There is no table to choose and nothing to set.
+- One share for all three channels, by the brightest. Each on its own would turn a bright orange yellow.
+- A channel below zero is a colour outside sRGB, and becomes nothing. So does what is no number, which a
+  program can leave in its picture.
+- It is done after the card has averaged, on some 130,000 pixels instead of 8 million, and because light
+  averages before a curve and not after it. A star of 2,000 nits on one pixel in sixteen is as much light
+  as a flat 125 nits, and reads as that.
+
 **What a light samples is a mean of light.** `lighting_mode/sampling.rs` and `sampling/`. A code is not
 an amount of light: half white and half black is half the light, and the mean of the codes says a
 fifth. So every pixel is decoded first (`light_of_bytes`, `code^2.2`) and means are taken after that.

@@ -156,6 +156,15 @@ No screen costs more than 2 MB a frame (`at_most_two_megabytes_a_frame_leave_the
 it reads the size off the frame, so nothing may count in pixels of a 640-pixel picture. The texture is of
 an sRGB format, so the card averages light and not codes.
 
+A display in HDR comes with eight bytes a pixel, as light already. It takes the same way under the same
+2 MB, so an ultrawide is halved once more than without HDR: 430 × 180 for 3440 × 1440. A whole
+picture of 66 MB at 4K is never copied to memory; a card that cannot make it small has the display
+captured in 8 bits instead ([`capture-source.md`](capture-source.md)). On the card it takes twice the
+memory. A made-up frame, partly too bright for the straight part of the curve, took 1.0 ms at 1080p, 2.3
+at 1440p and 1.8 at 4K on an RTX 4060 Ti: most of that is the curve, once for each small pixel on the
+capture's own thread. Without HDR a frame goes the way it always did, and nothing in it is new but a
+comparison.
+
 **A card that cannot is found out before the first frame.** Averaging returns no error, and a driver that
 does nothing, or averages codes, would only make wrong colours. So a checkerboard is drawn into a corner
 of each new texture and read back small: half the light of white is code 188. The first frame itself
@@ -170,7 +179,8 @@ every refresh whatever it was asked for. Only one in each gap is copied to memor
 inside the card, each over the one before. Dropping them instead would lose the last one, which may be
 what the screen shows for the next hour, so a thread of the capture (`last-frame`) reads it 20 ms after
 its turn if nothing newer has come. The thread starts with the first frame that comes early, so a
-capture that Windows paces has none. Whether a frame is early is told by the stamps of the frames, not by
+capture that Windows paces has none, unless its display is in HDR: there the same thread reads the last
+frame again when the brightness of white is moved. Whether a frame is early is told by the stamps of the frames, not by
 when they arrive: a late wake must not hold back a frame that Windows did pace.
 
 **A frame is fetched into memory that is used again.** `Reducer` (`reduce.rs`) fills the block of an old

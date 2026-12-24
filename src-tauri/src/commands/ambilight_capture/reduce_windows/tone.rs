@@ -1,5 +1,6 @@
 //! A small picture of a display in HDR as the codes the rest of the app reads.
-//! docs/architecture/picture-quality.md, "A display in HDR".
+//! docs/architecture/picture-quality.md, "A display in HDR reads as the same desktop
+//! without it".
 
 use std::sync::LazyLock;
 
