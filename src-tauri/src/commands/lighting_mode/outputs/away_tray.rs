@@ -52,7 +52,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             } else {
                 PutOut {
                     kind: intent.kind,
-                    launching: false,
+                    launching: intent.launching,
                 }
             };
             // A choice still on its way in is saved now: the Off below takes
@@ -62,7 +62,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             }
             locked(&outputs.away).replace(put_out);
             let ticket = outputs.admit_mode(|intent| {
-                intent.kind = LightingModeKind::Off;
+                intent.run(LightingModeKind::Off);
                 intent.persist_mode = false;
                 intent.switch_off = true;
             });
@@ -73,13 +73,13 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
             let back = locked(&outputs.away).take()?;
-            let ticket = outputs.admit_mode(|intent| intent.run(back.kind));
-            let kind = if back.launching {
-                TxKind::Boot
+            if back.launching {
+                let ticket = outputs.admit_mode(|intent| intent.launch(back.kind));
+                (ticket, TxKind::Boot)
             } else {
-                TxKind::Away { resume: true }
-            };
-            (ticket, kind)
+                let ticket = outputs.admit_mode(|intent| intent.run(back.kind));
+                (ticket, TxKind::Away { resume: true })
+            }
         }
     };
     Some(AwayTurn { ticket, kind })

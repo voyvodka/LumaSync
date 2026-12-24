@@ -217,6 +217,9 @@ pub(crate) struct LightingIntent {
     /// The user pressed Off, or went away, and nothing has run it yet. Level, as `persist_mode` is:
     /// whichever transaction ends the mode switches the lights off rather than letting them go back.
     switch_off: bool,
+    /// `kind` comes from a launch restore that is still running: a leave that puts it out hands it back
+    /// as one, which waits for a bridge or a strip that is not there yet.
+    launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
     /// The user has `usb` on, and it left `targets` only because its output went away or would not
@@ -229,6 +232,13 @@ impl LightingIntent {
     fn run(&mut self, kind: LightingModeKind) {
         self.kind = kind;
         self.switch_off = false;
+        self.launching = false;
+    }
+
+    /// `run`, for a launch restore or its resume.
+    fn launch(&mut self, kind: LightingModeKind) {
+        self.run(kind);
+        self.launching = true;
     }
 
     /// An Off the user is owed: the lights end dark, whatever else ends the mode.
@@ -386,8 +396,8 @@ struct BootSinkWait {
 #[derive(Clone, Copy, Debug)]
 struct PutOut {
     kind: LightingModeKind,
-    /// It was still a launch restore waiting for the bridge or a strip; it comes back as one, so it
-    /// waits again for whichever is still missing.
+    /// It was still a launch restore, running or waiting for the bridge or a strip; it comes back as
+    /// one, so it waits again for whichever is still missing.
     launching: bool,
 }
 
@@ -615,6 +625,7 @@ impl OutputsState {
                 targets: request.targets.clone().unwrap_or_else(saved),
                 persist_mode: false,
                 switch_off: false,
+                launching: true,
                 mode_ticket: 0,
                 usb_missing: false,
             });
@@ -630,12 +641,13 @@ impl OutputsState {
                 targets: saved(),
                 persist_mode: false,
                 switch_off: false,
+                launching: false,
                 mode_ticket: 0,
                 usb_missing: false,
             });
         }
         if let Some(mode) = &request.mode {
-            intent.kind = mode.kind;
+            intent.run(mode.kind);
             intent.persist_mode = request.origin.is_choice();
             intent.switch_off = intent.persist_mode && mode.kind == LightingModeKind::Off;
         }

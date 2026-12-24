@@ -533,6 +533,66 @@ fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_bridge() {
     assert!(rig.hue.streaming());
 }
 
+/// Locked a few seconds earlier, while the restore was still asking: the return ran it as an ordinary
+/// one, which waits for nothing, and a bridge still silent then left the room dark for good.
+#[test]
+fn a_lock_during_the_launchs_hue_start_brings_the_restore_back_as_a_launch() {
+    let rig = launch_rig(json!(["hue"]));
+    let refuse = || {
+        rig.hue.script_start_with_details(
+            "CONFIG_NOT_READY_GATE_BLOCKED",
+            "Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED",
+        );
+        rig.hue.script_probes(&[HueAreaVerdict::Unreachable]);
+    };
+    refuse();
+    let gate = rig.hue.hold_starts();
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    let launch = send(&rig, launch);
+    wait_until("the launch reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("a mode is coming up");
+    gate.add_permits(8);
+    answer(launch);
+    block_on(leave.run(&rig.handle())).unwrap();
+    assert!(!rig.state().outputs.waits_for_the_bridge());
+
+    refuse();
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the restore comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    wait_until("the restore waits for the bridge again", || {
+        rig.state().outputs.waits_for_the_bridge()
+    });
+    note_hue_reachable(&rig.handle(), true);
+    wait_until("the restore resumed", || {
+        rig.running().kind == LightingModeKind::Solid
+    });
+}
+
+/// A launch that has ended is no launch any more: what runs comes back as it ran.
+#[test]
+fn a_lock_after_the_launch_ended_brings_its_mode_back_without_a_wait() {
+    let rig = launch_rig(json!(["hue"]));
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the lights were on");
+    block_on(leave.run(&rig.handle())).unwrap();
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED",
+    );
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the mode comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(rig.hue.probes_made(), 0);
+}
+
 /// The same with the strip as what the restore waits for.
 #[test]
 fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_strip() {

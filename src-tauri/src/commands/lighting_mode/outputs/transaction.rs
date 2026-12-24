@@ -45,6 +45,14 @@ impl TxKind {
         matches!(self, Self::Boot | Self::BootRetry | Self::BootSinkRetry)
     }
 
+    /// It runs on the newest ticket as it stands, so the request that took it may still be to run.
+    fn shares_a_ticket(&self) -> bool {
+        matches!(
+            self,
+            Self::SinkJoin { .. } | Self::StripJoin | Self::Refresh
+        )
+    }
+
     /// Someone pressed something and reads the answer.
     fn is_a_press(&self) -> bool {
         matches!(self, Self::Choice(_) | Self::HueRestart)
@@ -1207,7 +1215,12 @@ pub(super) async fn run_ticketed<R: Runtime>(
         return Ok(transaction.finish(Ending::Superseded));
     }
     match transaction.reconcile().await {
-        Ok(ending) => Ok(transaction.finish(ending)),
+        Ok(ending) => {
+            if !matches!(ending, Ending::Superseded) && !transaction.kind.shares_a_ticket() {
+                transaction.settle(|intent| intent.launching = false);
+            }
+            Ok(transaction.finish(ending))
+        }
         Err(error) => {
             let ticket = transaction.ticket;
             state.snapshot.publish(app, |snapshot| {

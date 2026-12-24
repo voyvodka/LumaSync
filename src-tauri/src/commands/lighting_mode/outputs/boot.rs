@@ -188,7 +188,7 @@ pub(super) async fn resume_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRe
     let admitted = state
         .outputs
         .admit_resume(plan.since(), |intent| match plan {
-            BootRetryPlan::Resume { kind, .. } if ended_off => intent.run(kind),
+            BootRetryPlan::Resume { kind, .. } if ended_off => intent.launch(kind),
             BootRetryPlan::Resume { .. } => {}
             BootRetryPlan::Rejoin { .. } => {
                 intent.targets.insert(OutputTarget::Hue);
@@ -365,7 +365,7 @@ fn admit_strip_resume(state: &LightingRuntimeState, wait: BootSinkWait) -> Optio
     let ended_off = state.snapshot.read().mode.kind == LightingModeKind::Off;
     state.outputs.admit_resume(wait.since, |intent| {
         if ended_off {
-            intent.run(wait.kind);
+            intent.launch(wait.kind);
         }
     })
 }
