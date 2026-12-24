@@ -197,6 +197,17 @@ describe("reconcileRoomSwitch", () => {
     expect(next.tvAnchor?.backlightStripId).toBe("s-live");
   });
 
+  // Linked with no word on its place it read as one a connect left loose, and went behind the screen at the next open.
+  it("holds a strip drawn off the screen there as it takes the port, as a connect does", () => {
+    const drawn = run("drawn", { startX: 1.6, endX: 3, startY: 0.75, endY: 0.75 });
+    const target = room({ tvAnchor: { x: 2, y: 0.1, width: 1.2, height: 0.1 }, usbStrips: [drawn] });
+    const adopt = (live: Partial<UsbStripPlacement>) =>
+      reconcileRoomSwitch(room({ usbStrips: [run("s-live", { portName: "/dev/a", ...live })] }), target, [saved("/dev/a")], newStripId);
+    expect(adopt({}).usbStrips).toEqual([{ ...drawn, stripId: "s-live", portName: "/dev/a", ledsPerMeter: null }]);
+    expect(backlightOf(adopt({}))).toBeNull();
+    expect(adopt({ ledsPerMeter: 60 }).usbStrips[0]!.ledsPerMeter).toBe(60);
+  });
+
   it.each([
     ["two drawn strips could each be it", [run("d1"), run("d2", { startY: 1.5, endY: 1.5 })], [run("s-live", { portName: "/dev/a" })]],
     ["two are connected", [run("d1")], [run("s-live", { portName: "/dev/a" }), run("s-b", { portName: "/dev/b" })]],

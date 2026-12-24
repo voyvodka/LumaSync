@@ -11,6 +11,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 import { placementLayout } from "@/features/strips/model/placementStrip";
 
+import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
 import { newStripPlace } from "./newStripPlace";
 import { isUntouched } from "./roomTemplate";
@@ -175,7 +176,7 @@ function reconcileStrips(
   const missing = linked.filter((strip) => onPort(own, strip.portName!).length === 0);
   const drawn = strips.filter((entry) => !entry.strip.portName);
   const only = drawn.length === strips.length && drawn.length === 1 && linked.length === 1 ? missing[0] : undefined;
-  if (only) strips = strips.map((entry) => ({ ...entry, strip: onDevice(entry.strip, only), device: true }));
+  if (only) strips = strips.map((entry) => ({ ...entry, strip: onDevice(heldInPlace(entry.strip, target.tvAnchor), only), device: true }));
   else {
     for (const device of missing) {
       const room = { ...target, usbStrips: strips.map((entry) => entry.strip) };

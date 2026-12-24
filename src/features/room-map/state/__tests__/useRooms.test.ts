@@ -674,7 +674,7 @@ describe("useRooms — a pick of a template", () => {
     await settle();
     act(() => void result.current.rooms.onPick(template("ldesk")));
     await settle();
-    expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toEqual([along]);
+    expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toEqual([{ ...along, ledsPerMeter: null }]);
     expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
   });
 
@@ -890,7 +890,7 @@ describe("useRooms — strips and lights across rooms", () => {
     file.state = { ...file.state, roomMap: { ...(file.state.roomMap as RoomMapConfig), usbStrips: [strip({ stripId: "new", portName: "COM3", ledCount: 90 })] } };
     act(() => result.current.rooms.onSwitch(FIRST_ROOM_ID));
     await settle();
-    expect(onDisk().roomMap?.usbStrips).toEqual([{ ...drawn, stripId: "new", portName: "COM3", ledCount: 90 }]);
+    expect(onDisk().roomMap?.usbStrips).toEqual([{ ...drawn, stripId: "new", portName: "COM3", ledCount: 90, ledsPerMeter: null }]);
   });
 
   // A 1.5.4 save spreads the whole stored state and replaces `roomMap`; its Reset and its templates write

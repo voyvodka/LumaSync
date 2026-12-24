@@ -156,6 +156,13 @@ describe("applyRoomTemplate", () => {
     expect(applyRoomTemplate(map({ usbStrips: [connected] }), TV_TEMPLATE).usbStrips[0]?.ledsPerMeter).toBe(60);
   });
 
+  // `null` is the user's word on the place it had, and the template gives it another.
+  it("leaves the word on its old place behind, unless it keeps that place", () => {
+    const held = strip({ stripId: "usb-conn", portName: PORT, ledsPerMeter: null });
+    expect(applyRoomTemplate(map({ usbStrips: [held] }), TV_TEMPLATE).usbStrips[0]).not.toHaveProperty("ledsPerMeter");
+    expect(applyRoomTemplate(map({ usbStrips: [held] }), DEFAULT_ROOM_MAP).usbStrips).toEqual([held]);
+  });
+
   it("keeps a second controller's strip beside it", () => {
     const first = strip({ stripId: "usb-1", portName: PORT });
     const second = strip({ stripId: "usb-2", portName: "/dev/cu.usbserial-9" });

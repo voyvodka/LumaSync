@@ -80,8 +80,9 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
         stripId: first.stripId,
         portName: first.portName,
         ledCount: first.ledCount,
-        // The density is the tape's, like its LED count; the template's run is still drawn as is.
-        ...(first.ledsPerMeter !== undefined ? { ledsPerMeter: first.ledsPerMeter } : {}),
+        // The density is the tape's, like its LED count; the template's run is still drawn as is. A `null`
+        // is the word on the place it had (`placedByHand`), and stays there.
+        ...(typeof first.ledsPerMeter === "number" ? { ledsPerMeter: first.ledsPerMeter } : {}),
       },
       ...others.map((strip) => keepStripInside(strip, room)),
       ...otherTemplateStrips,

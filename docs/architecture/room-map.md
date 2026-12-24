@@ -126,8 +126,10 @@ room's panel.
   the zones and the finish; any other room is, unless it is still as its template left it. Without that last
   part three templates tried would be three rooms. A template keeps a connected strip but not its place, so
   one the user bent, raised, locked or moved is something held (`liesAsConnected`): the rule once passed it
-  over, and a pick took a strip bent along the walls back to a straight line. A dragged strip carries no mark, so
-  it is told by its place; where that cannot be told, a room too many is kept rather than a place lost. The
+  over, and a pick took a strip bent along the walls back to a straight line. A strip put down by hand is marked
+  now (`placedByHand`), but one dragged in an older build is not, so it is told by its place; where that cannot be
+  told, a room too many is kept rather than a place lost. The template's place is not the user's, so the mark
+  stays behind with the old one. The
   first screen always lays out in place, and "From a template…" in the list always adds a room. In a full list the drawer says why nothing opens.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the
   room's size and finish changed. The reducer sets it on every edit; the three callers that must not mark it
@@ -173,8 +175,8 @@ room's panel.
   - *A strip only the opened room has keeps its port* while a saved strip (`stripsOf`) is on it. Its absence
     next door means it was deleted there, not unplugged here.
   - *A strip only the room being left has* comes in as a first connect does: it takes the one strip drawn
-    there when no other could be meant, else it is laid new by `newStripPlace`, the rule a connect uses,
-    which keeps inside the room. Left at its old coordinates, a strip 4.5 m long stuck out of a 3.2 m room.
+    there when no other could be meant, held where it was drawn as a connect holds it, else it is laid new by
+    `newStripPlace`, the rule a connect uses, which keeps inside the room. Left at its old coordinates, a strip 4.5 m long stuck out of a 3.2 m room.
   - *A light the opened room never knew* stays at its place in the bridge's cube, out of any zone.
 - **A new room keeps the lights where they are.** `lightsOnSpots` (`model/hueSpots.ts`) is not called: it
   moves locked lights and takes lights out of their zones, and nobody asked for either.
