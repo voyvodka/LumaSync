@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use xcap::Monitor;
 use xcb::{randr, x, Connection};
 
-use super::reduce::{NativePicture, Reducer};
+use super::reduce::{grab_failure_log_due, NativePicture, Reducer};
 use super::slot::SessionWriter;
 use super::supervised::OpenedCapture;
 use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
@@ -21,6 +21,7 @@ pub(super) fn start_grabbing(
         screen: Screen::showing(&monitor),
         monitor,
         reducer: Reducer::default(),
+        told: None,
     })))
 }
 
@@ -37,6 +38,8 @@ struct LinuxFrameSource {
     screen: Option<Screen>,
     monitor: Monitor,
     reducer: Reducer,
+    /// The failure the log was told of last.
+    told: Option<String>,
 }
 
 impl AmbilightFrameSource for LinuxFrameSource {
@@ -49,12 +52,15 @@ impl AmbilightFrameSource for LinuxFrameSource {
             screen,
             monitor,
             reducer,
+            told,
         } = self;
         let reduced = if let Some(shown) = screen {
             match shown.grab(|picture| reducer.reduce(picture, captured_at)) {
                 Ok(reduced) => reduced,
                 Err(error) => {
-                    log::warn!("[ambilight-capture/linux] the grab failed: {error}");
+                    if grab_failure_log_due(told, &error) {
+                        log::warn!("[ambilight-capture/linux] the grab failed: {error}");
+                    }
                     // A closed connection stays closed. The next call takes a new one, or xcap.
                     if shown.connection.has_error().is_err() {
                         *screen = Screen::showing(monitor);

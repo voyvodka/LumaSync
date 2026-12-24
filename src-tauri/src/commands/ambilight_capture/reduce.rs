@@ -51,6 +51,18 @@ fn downscale_log_due(
     due
 }
 
+/// Whether a failed grab says something else than the last one the log was told of. A monitor that is
+/// gone fails every grab, up to thirty a second, and the worker counts those itself. A good grab in
+/// between does not make the same words news, or one that fails every other time would flood it too.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn grab_failure_log_due(told: &mut Option<String>, error: &str) -> bool {
+    let due = told.as_deref() != Some(error);
+    if due {
+        *told = Some(error.to_owned());
+    }
+    due
+}
+
 /// A native picture as it lies in memory: four bytes a pixel, and each row `pitch` bytes after the one
 /// before, which a driver may make longer than the row.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
@@ -300,6 +312,17 @@ mod tests {
         assert!(due(3840, 2160), "a resolution change logs again");
         assert!(!due(640, 480), "a frame under the cap is not downscaled");
         assert!(due(3840, 2160), "coming back over the cap logs again");
+    }
+
+    #[test]
+    fn a_grab_that_goes_on_failing_is_told_once_and_for_another_reason_again() {
+        let mut told = None;
+        let logged = (0..3_000)
+            .filter(|_| grab_failure_log_due(&mut told, "the monitor is gone"))
+            .count();
+        assert_eq!(logged, 1);
+        assert!(grab_failure_log_due(&mut told, "the connection is closed"));
+        assert!(!grab_failure_log_due(&mut told, "the connection is closed"));
     }
 
     #[test]
