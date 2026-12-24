@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { leanShaders } from "./scripts/build/leanShaders";
+import { leanShaders } from "./scripts/build/leanShaders.ts";
 
 const { version } = JSON.parse(readFileSync("./package.json", "utf-8")) as { version: string };
 const { entryKb } = JSON.parse(readFileSync("./scripts/verify/chunk-budgets.json", "utf-8")) as { entryKb: number };
