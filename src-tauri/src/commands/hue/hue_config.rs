@@ -88,7 +88,8 @@ fn bound_zone<'a>(channel: &PlacementRecord, zones: &'a [ZoneFrame]) -> Option<&
 }
 
 /// `resolveHueChannelWorld`: only the zone-relative path is clamped; an
-/// absolute position passes through as stored, for [`outside_room`] to judge.
+/// absolute position passes through as stored, for [`outside_room`] to judge
+/// (the room map draws such a light in the middle, the stream leaves it out).
 fn resolve_world(channel: &PlacementRecord, zones: &[ZoneFrame]) -> (f64, f64) {
     match (bound_zone(channel, zones), &channel.zone_relative_position) {
         (Some(zone), Some(rel)) => (

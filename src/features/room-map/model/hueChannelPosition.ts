@@ -55,6 +55,10 @@ export function findBoundZone(
   return zones.find((z) => z.id === channel.zoneId) ?? null;
 }
 
+/** Where a light with no position of its own is drawn until the bridge gives one: the room's middle,
+ *  where it can be seen and picked up. */
+const UNPLACED = { x: 0, y: 0 };
+
 /** The position the canvas paints — zone-derived when bound, absolute otherwise. */
 export function resolveHueChannelWorld(
   channel: HueChannelPlacement,
@@ -62,7 +66,7 @@ export function resolveHueChannelWorld(
 ): { x: number; y: number } {
   const zone = findBoundZone(channel, zones);
   if (!zone || !channel.zoneRelativePosition) {
-    return { x: channel.x, y: channel.y };
+    return isOutsideRoom(channel, zones) ? { ...UNPLACED } : { x: channel.x, y: channel.y };
   }
   return {
     x: clampUnit(zone.centerX + zone.scaleX * channel.zoneRelativePosition.x),
@@ -73,8 +77,8 @@ export function resolveHueChannelWorld(
 /** Whether an unbound channel stands outside the [-1, 1] cube, where no editor can put one: it has
  *  no position of its own, and the bridge's applies. `outside_room` in `hue_config.rs`. */
 export function isOutsideRoom(channel: HueChannelPlacement, zones: readonly HueZone[]): boolean {
-  const { x, y } = resolveHueChannelWorld(channel, zones);
-  return Math.abs(x) > 1 + 1e-6 || Math.abs(y) > 1 + 1e-6;
+  if (findBoundZone(channel, zones) && channel.zoneRelativePosition) return false;
+  return Math.abs(channel.x) > 1 + 1e-6 || Math.abs(channel.y) > 1 + 1e-6;
 }
 
 /** Move a channel to a world position, writing whichever field is live. A zero

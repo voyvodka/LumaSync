@@ -4,6 +4,7 @@ import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { HUE_CHANNEL_HEIGHT_ORIGIN } from "@/shared/contracts/roomMap";
 import {
   hueToPlanMetres,
+  isOutsideRoom,
   planMetresToHue,
   moveHueChannelToWorld,
   nudgeHueChannel,
@@ -53,6 +54,16 @@ describe("resolveHueChannelWorld", () => {
 
   it("falls back to absolute when the bound zone is missing from the list", () => {
     expect(resolveHueChannelWorld(BOUND, [])).toEqual({ x: -0.9, y: -0.9 });
+  });
+
+  // Until the bridge answers, such a light has no position; past the walls nobody could reach it.
+  it("puts a light stored outside the room in its middle, still without a position", () => {
+    for (const at of [{ x: 2, y: 2 }, { x: 0.3, y: -1.2 }]) {
+      expect(resolveHueChannelWorld({ ...FREE, ...at }, [ZONE])).toEqual({ x: 0, y: 0 });
+      expect(isOutsideRoom({ ...FREE, ...at }, [ZONE])).toBe(true);
+    }
+    expect(resolveHueChannelWorld({ ...FREE, x: 1, y: -1 }, [ZONE])).toEqual({ x: 1, y: -1 });
+    expect(isOutsideRoom({ ...BOUND, x: 2, y: 2 }, [ZONE])).toBe(false);
   });
 
   it("clamps a zone-derived position into the Hue cube", () => {
