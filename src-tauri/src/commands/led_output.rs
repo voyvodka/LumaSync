@@ -22,8 +22,8 @@ pub(crate) mod strip_wire;
 pub(crate) mod wire;
 
 pub use correction::{
-    apply_color_correction_rgb, apply_saturation_to_pixel, kelvin_to_rgb_multipliers,
-    scale_brightness, ColorCorrectionConfig, EncoderPlan,
+    apply_color_correction_rgb, kelvin_to_rgb_multipliers, scale_brightness, ColorCorrectionConfig,
+    EncoderPlan,
 };
 pub use encode::encode_packet_for_output;
 pub use serial::LedOutputBridge;

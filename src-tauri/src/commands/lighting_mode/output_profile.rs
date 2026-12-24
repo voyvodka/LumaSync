@@ -6,13 +6,11 @@ use std::time::Duration;
 use super::strip_set::StripSpec;
 use crate::commands::led_output::{ColorCorrectionConfig, LedWhiteTone, WirePixelLayout};
 
-// The sinks read the correction alone so far, and each output still keeps its own rules in `pacing`,
-// which the limits are read off. Every field without a reader says so itself, for the allow to go
-// with the first one.
+// Each output keeps its own rules in `pacing`, which the limits are read off. Every field without a
+// reader says so itself, for the allow to go with the first one.
 #[derive(Clone, Debug)]
 pub(crate) struct OutputProfile {
     pub colour: OutputColour,
-    #[allow(dead_code)]
     pub limits: OutputLimits,
 }
 
@@ -30,7 +28,6 @@ pub(crate) struct OutputColour {
     #[allow(dead_code)]
     pub depth: WireDepth,
     /// Its lights sit side by side on a wall, so they may share a fraction of a step.
-    #[allow(dead_code)]
     pub neighbours: bool,
     /// Its white emitter's colour; `None` for an output without one.
     #[allow(dead_code)]

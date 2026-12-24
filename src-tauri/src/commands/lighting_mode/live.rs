@@ -109,8 +109,7 @@ impl AmbilightLiveSettings {
         self.wake.poke();
     }
 
-    /// How long every light is held back, as the user asked. No output waits yet.
-    #[allow(dead_code)]
+    /// How long every light is held back, as the user asked.
     pub(super) fn read_output_delay(&self) -> Duration {
         Duration::from_millis(self.output_delay_ms.load(Ordering::Relaxed).into())
     }

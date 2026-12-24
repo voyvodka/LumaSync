@@ -10,7 +10,7 @@ pub struct StripWire {
     pub chip: LedChipType,
     /// The speed to send at (`effective_serial_baud`), not the saved one.
     pub baud: u32,
-    /// No encoder reads it yet.
+    /// Of the white LED, where one goes out on this wire.
     pub white_tone: LedWhiteTone,
 }
 

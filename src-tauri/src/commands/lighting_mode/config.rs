@@ -476,8 +476,8 @@ pub struct AmbilightPayload {
     /// Will be removed in v1.5.
     #[serde(default)]
     pub hue_intensity_preset: Option<HueIntensityPreset>,
-    /// Holds every light back, for a screen that shows the picture late, in whole milliseconds. No
-    /// output waits yet. Absent in a request, the one stored stays (`inherit_delay`): 0 turns it off.
+    /// Holds every light back, for a screen that shows the picture late, in whole milliseconds.
+    /// Absent in a request, the one stored stays (`inherit_delay`): 0 turns it off.
     #[serde(
         default,
         deserialize_with = "lenient_delay",

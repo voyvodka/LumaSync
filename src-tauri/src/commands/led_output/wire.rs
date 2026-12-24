@@ -41,10 +41,9 @@ pub enum FirmwareProfile {
 // per-pixel byte layout within the payload.
 //
 // WS2812B_GRB is the default and produces 3-byte RGB pixels (the existing
-// path). SK6812_RGBW produces 4-byte RGBW pixels using W = min(R,G,B)
-// extraction; colour corrections (saturation, Kelvin, gamma) are applied to
-// R/G/B before extraction — the W channel bypasses the LUT so that the
-// firmware-side native white temperature is preserved.
+// path). SK6812_RGBW produces 4-byte RGBW pixels: after every colour
+// correction the white LED takes over what red, green and blue make of its
+// own colour (`LedWhiteTone`), before the rounding.
 //
 // APA102 is deferred to v2.0 (it waits on the companion firmware repo
 // decision). Do not add it here until that milestone lands.
@@ -65,15 +64,14 @@ pub enum LedChipType {
     Ws2812bGrb,
     /// SK6812 in RGBW order (4 bytes per pixel: R', G', B', W).
     ///
-    /// White channel extraction: `W = min(R, G, B)` after colour corrections.
-    /// Then `R' = R - W`, `G' = G - W`, `B' = B - W`.
-    /// The W channel bypasses the gamma/Kelvin/saturation LUTs; firmware
-    /// applies its own native white temperature on the W channel.
+    /// White is taken out after all corrections and before the rounding:
+    /// `W = min(R, G, B)` for a neutral white LED, and for a warm or a cool
+    /// one as much of its own colour as the light holds (`take_white`).
     #[serde(rename = "sk6812-rgbw")]
     Sk6812Rgbw,
 }
 
-/// The colour of an SK6812's white LED. Saved per strip; no encoder reads it yet.
+/// The colour of an SK6812's white LED, saved per strip: what of a light it takes over.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LedWhiteTone {

@@ -222,17 +222,6 @@ pub(crate) fn saturate_light(light: [f32; 3], factor: f32) -> [f32; 3] {
     light_of_oklab(&Oklab::of_light(light).0.map(|v| [v]), factor).map(|[v]| v)
 }
 
-/// `saturate_light` for a colour in codes, rounded. No output rounds this early any more.
-#[allow(dead_code)]
-pub fn apply_saturation_to_pixel(rgb: [u8; 3], saturation: f32) -> [u8; 3] {
-    saturate_light(light_of_codes(rgb.map(f32::from)), saturation)
-        .map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8)
-}
-
-// Keeps the façade's re-export of it from warning; both go with that line.
-#[allow(unused_imports)]
-use super::apply_saturation_to_pixel as _;
-
 /// Host-side brightness, for the outputs whose wire has no brightness field:
 /// Adalight, WLED, and the twin overlay's copy of the strip. On light, so
 /// nothing of a dark scene is rounded away before it is dimmed.
