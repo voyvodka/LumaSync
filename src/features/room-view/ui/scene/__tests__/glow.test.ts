@@ -1,7 +1,7 @@
 import { Color, type InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildGlow, poolTexture, type WallPlane } from "../glow";
+import { buildGlow, frostedShade, poolTexture, type WallPlane } from "../glow";
 
 const lamp = (x: number, outside?: boolean) => ({ at: { x, y: 1, z: 0 }, radii: [0.1, 0.1, 0.1] as [number, number, number], color: 0xffaa00, outside });
 
@@ -151,6 +151,35 @@ describe("buildGlow — lit shapes", () => {
     const drums = glow.objects.filter((mesh) => mesh.geometry.type === "CylinderGeometry") as InstancedMesh[];
     expect(drums.some((mesh) => shown(mesh, 1))).toBe(true);
     expect(drums.some((mesh) => shown(mesh, 0) || shown(mesh, 2))).toBe(false);
+  });
+});
+
+describe("a lamp that is off", () => {
+  // Drawn unlit, an off shade was a navy blob whatever the room's own light.
+  it("puts its lit shape away and leaves the frosted one to the room's light, a house light staying lit", () => {
+    const shaped = (x: number, own?: boolean) => ({ ...lamp(x), shape: "drum" as const, own });
+    const glow = buildGlow([shaped(0), shaped(1, true)], [], 2.5, new Texture())!;
+    const drum = glow.objects.filter((mesh) => mesh.geometry.type === "CylinderGeometry") as InstancedMesh[];
+    const shown = (i: number) =>
+      drum.some((mesh) => {
+        const m = new Matrix4();
+        mesh.getMatrixAt(i, m);
+        return new Vector3().setFromMatrixScale(m).x > 0;
+      });
+    glow.paint(0xffffff, 0);
+    expect([shown(0), shown(1)]).toEqual([false, true]);
+    glow.paint(0xffffff, 0.12);
+    expect([shown(0), shown(1)]).toEqual([true, true]);
+  });
+
+  it("has a frosted shape a hair inside the lit one, which shuts in no light", () => {
+    const part = frostedShade({ at: { x: 1, y: 1.5, z: 0 }, radii: [0.17, 0.13, 0.17], shape: "drum" });
+    part.geometry.computeBoundingBox();
+    const { min, max } = part.geometry.boundingBox!;
+    expect(part.castShadow).toBe(false);
+    expect(max.y).toBeLessThan(1.63);
+    expect(max.y).toBeGreaterThan(1.62);
+    expect(max.x - min.x).toBeLessThan(0.34);
   });
 });
 

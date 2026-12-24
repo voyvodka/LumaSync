@@ -82,13 +82,16 @@ type Throw = NonNullable<Lamp["beam"]>;
 
 function aimCone(mesh: Mesh<BufferGeometry>, lamp: Lamp, light: Throw, room: { w: number; d: number; h: number }): void {
   const direction = light.aim.clone().normalize();
-  const reach = Math.min(Math.max(toRoomEdge(new Vector3(lamp.at.x, lamp.at.y, lamp.at.z), direction, room), REACH_M.min), REACH_M.max);
+  // From a long lit part's end, not its middle: a wall light's fans opened inside its own case.
+  const along = extent(lamp, direction);
+  const start = new Vector3(lamp.at.x, lamp.at.y, lamp.at.z).addScaledVector(direction, along > 0.1 ? along : 0);
+  const reach = Math.min(Math.max(toRoomEdge(start, direction, room), REACH_M.min), REACH_M.max);
   const mouth = Math.min(reach * Math.tan(Math.min(light.spread * SPREAD_SHARE, 1.2)), MOUTH_MAX_M);
   mesh.quaternion.setFromUnitVectors(DOWN, direction);
   const a = extent(lamp, new Vector3(1, 0, 0).applyQuaternion(mesh.quaternion));
   const b = extent(lamp, new Vector3(0, 0, 1).applyQuaternion(mesh.quaternion));
   shape(mesh.geometry, a, b, mouth, reach);
-  mesh.position.set(lamp.at.x, lamp.at.y, lamp.at.z);
+  mesh.position.copy(start);
 }
 
 function softSides(material: MeshBasicMaterial): MeshBasicMaterial {

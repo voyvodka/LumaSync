@@ -64,4 +64,17 @@ describe("lampLights", () => {
     expect(spot!.target.position.z).toBeLessThan(spot!.position.z);
     expect(lights.filter((l) => !(l instanceof SpotLight) && l.intensity > 0).map((l) => l.position.x)).toEqual([2]);
   });
+
+  // A bar a hand from its wall burnt a hard white disc on it.
+  it("holds a cone down by how near the wall it lands on is, and moves a point light off a wall", () => {
+    const wall = { normal: new Vector3(0, 0, 1), offset: 2, centre: 0, halfLength: 3 };
+    const spotAt = (z: number) => {
+      const lamps: Lamp[] = [{ ...coned(0), at: { x: 0, y: 1, z } }];
+      return lampLights(lamps, 5, false, [wall]).objects.find((o): o is SpotLight => o instanceof SpotLight && o.intensity > 0)!.intensity;
+    };
+    expect(spotAt(-1.8)).toBeLessThan(spotAt(-1.2));
+    expect(spotAt(-1.2)).toBeLessThan(spotAt(1));
+    const point = lampLights([{ ...lamp(0), at: { x: 0, y: 1, z: -1.9 } }], 5, false, [wall]).objects.find((o): o is Light => o instanceof Light && o.intensity > 0)!;
+    expect(point.position.z).toBeGreaterThan(-1.5);
+  });
 });

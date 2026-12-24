@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { FurniturePlacement } from "@/shared/contracts/roomMap";
 
 import type { FurnitureModel } from "../../../model/furnitureModel";
-import { furnitureParts } from "../furniture";
+import { furnitureParts, groundShade } from "../furniture";
 
 const piece = (id: string, type: FurniturePlacement["type"], x: number, y: number, width: number, height: number, rotation = 0): FurniturePlacement => ({
   id,
@@ -83,6 +83,69 @@ describe("furnitureParts — every model stays inside its footprint", () => {
       });
     }
   }
+});
+
+describe("furnitureParts — every model stands on the floor", () => {
+  const REAL: ReadonlyArray<readonly [FurnitureModel, number, number]> = [
+    [{ kind: "upholstered", seats: 1, arms: false, corner: null }, 0.55, 0.7],
+    [{ kind: "upholstered", seats: 1, arms: true, corner: null }, 0.85, 0.85],
+    [{ kind: "upholstered", seats: 3, arms: true, corner: null }, 2.1, 0.9],
+    [{ kind: "upholstered", seats: 3, arms: true, corner: "left" }, 2.6, 1.6],
+    [{ kind: "diningChair" }, 0.48, 0.5],
+    [{ kind: "officeChair" }, 0.62, 0.62],
+    [{ kind: "bench" }, 1.2, 0.4],
+    [{ kind: "stool" }, 0.4, 0.4],
+    [{ kind: "beanbag" }, 0.9, 0.9],
+    [{ kind: "desk", screenX: 0 }, 1.4, 0.7],
+    [{ kind: "coffeeTable" }, 1.1, 0.6],
+    [{ kind: "diningTable" }, 1.6, 0.9],
+    [{ kind: "sideTable", round: true }, 0.5, 0.5],
+    [{ kind: "sideTable", round: false }, 0.6, 0.4],
+    [{ kind: "bed" }, 1.6, 2.05],
+    [{ kind: "cabinet", doors: 4 }, 1.6, 0.45],
+    [{ kind: "bookshelf" }, 1, 0.32],
+    [{ kind: "wardrobe" }, 2, 0.6],
+    [{ kind: "nightstand" }, 0.45, 0.4],
+    [{ kind: "tvUnit" }, 2, 0.45],
+    [{ kind: "dresser" }, 1, 0.5],
+    [{ kind: "counter" }, 2.4, 0.62],
+    [{ kind: "island" }, 1.8, 0.9],
+    [{ kind: "fridge" }, 0.7, 0.68],
+    [{ kind: "plant", style: "palm" }, 0.7, 0.7],
+    [{ kind: "box" }, 0.6, 0.6],
+  ];
+
+  it.each(REAL.map(([model, w, d]) => [JSON.stringify(model), model, w, d] as const))("%s", (_name, model, w, d) => {
+    let lowest = Number.POSITIVE_INFINITY;
+    for (const { geometry } of furnitureParts(piece("p", "other", 0, 0, w, d), model)) {
+      geometry.computeBoundingBox();
+      lowest = Math.min(lowest, geometry.boundingBox!.min.y);
+      geometry.dispose();
+    }
+    expect(lowest).toBeGreaterThan(-0.0015);
+    expect(lowest).toBeLessThan(0.004);
+  });
+});
+
+describe("groundShade", () => {
+  // One shadow the size of the box darkened the floor in an L's open corner, where nothing stands.
+  it("leaves the open corner of an L in the light, whichever side its chaise is on", () => {
+    for (const corner of ["left", "right"] as const) {
+      const [w, d] = [2.6, 1.6];
+      const patches = groundShade(piece("p", "sofa", 0, 0, w, d), { kind: "upholstered", seats: 3, arms: true, corner });
+      const under = (x: number, z: number) => patches.some((p) => Math.abs(x - p.x) <= p.hw && Math.abs(z - p.z) <= p.hd);
+      const side = corner === "left" ? -1 : 1;
+      expect(under(side * (w / 2 - 0.1), -d / 2 + 0.1)).toBe(true);
+      expect(under(-side * (w / 2 - 0.1), -d / 2 + 0.1)).toBe(false);
+      expect(under(0, d / 2 - 0.1)).toBe(true);
+    }
+  });
+
+  it("shades a round piece round, and a plant by its pot rather than its spread", () => {
+    expect(groundShade(piece("p", "chair", 0, 0, 0.4, 0.4), { kind: "stool" })[0]!.round).toBe(true);
+    const [pot] = groundShade(piece("p", "plant", 0, 0, 0.7, 0.7), { kind: "plant", style: "palm" });
+    expect(pot!.hw).toBeLessThan(0.2);
+  });
 });
 
 describe("furnitureParts — the throw over a sofa's arm", () => {

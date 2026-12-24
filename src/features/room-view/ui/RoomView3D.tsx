@@ -21,7 +21,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   type MeshStandardMaterial,
-  NeutralToneMapping,
   OrthographicCamera,
   PCFShadowMap,
   Plane,
@@ -54,7 +53,7 @@ import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
 import { buildRoomScene, disposeScene, type RoomScene, type RoomSceneOptions } from "./roomScene";
-import { type Bloom, createBloom } from "./scene/bloom";
+import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { finishMaterial } from "./scene/finishes";
 import { furnitureParts } from "./scene/furniture";
 import { firstSurfaceHit } from "./scene/surfaceHit";
@@ -259,7 +258,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     renderer.setPixelRatio(pixelRatio);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = SRGBColorSpace;
-    renderer.toneMapping = NeutralToneMapping;
+    setRoomCurve(renderer);
     const shadows = options.shadows ?? true;
     renderer.shadowMap.enabled = shadows;
     renderer.shadowMap.type = PCFShadowMap;
