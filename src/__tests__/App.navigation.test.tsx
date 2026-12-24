@@ -2,9 +2,10 @@
 // deep link makes, and what is persisted. The navigation store is what the
 // sections read, so these go through it rather than through layout props.
 
+import { StrictMode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   CALIBRATION,
@@ -50,6 +51,10 @@ beforeEach(() => {
   __resetHueHealthStoreForTests();
   resetHealth();
   resetAppHarness();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("App navigation", () => {
@@ -259,5 +264,25 @@ describe("App behind a confirm dialog", () => {
     await waitFor(() => expect(applyOutputsMock.mock.calls.length).toBe(before + 1));
     act(() => devices.click());
     await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("devices"));
+  });
+
+  // The tabs and the toggle are what usually raise the question, and they are inert until it is gone.
+  it.each(["section-tab-devices", "ui-mode-toggle"])("gives focus back to %s once it is answered", async (opener) => {
+    const focus = HTMLElement.prototype.focus;
+    // A browser ignores focus() inside an inert subtree; the test DOM does not.
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      if (this.closest("[inert]") === null) focus.call(this);
+    });
+    loadShellStateMock.mockResolvedValue({ uiMode: "full", lastSection: "lights", ledCalibration: CALIBRATION });
+    const { rerender } = render(<StrictMode>{tree(false)}</StrictMode>);
+    await bootDone();
+    screen.getByTestId(opener).focus();
+
+    rerender(<StrictMode>{tree(true)}</StrictMode>);
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByTestId(opener).closest("[inert]")).not.toBeNull();
+    rerender(<StrictMode>{tree(false)}</StrictMode>);
+
+    await waitFor(() => expect(screen.getByTestId(opener)).toHaveFocus());
   });
 });

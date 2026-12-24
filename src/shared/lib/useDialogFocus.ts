@@ -62,7 +62,18 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
       lowerModal();
       const restoreTo = restoreToRef.current;
       restoreToRef.current = null;
-      if (restoreTo?.isConnected) restoreTo.focus();
+      if (!restoreTo?.isConnected) return;
+      if (restoreTo.closest("[inert]") === null) {
+        restoreTo.focus();
+        return;
+      }
+      // What `useModalOpen` made inert behind the dialog takes focus only after the render `lowerModal`
+      // asked for, which React runs before this task ends.
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        const unclaimed = active === null || active === document.body || container?.contains(active);
+        if (unclaimed && restoreTo.isConnected) restoreTo.focus();
+      });
     };
   }, [open]);
 
