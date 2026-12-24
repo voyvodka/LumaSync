@@ -37,8 +37,8 @@ async function readSnapshot(saved: Partial<ShellState>): Promise<ShellState> {
     schemaVersion: saved.schemaVersion ?? 1,
   };
 
-  // Caught so one corrupt persisted record cannot brick startup: we fall back
-  // to the unmigrated shape and the next launch retries.
+  // A damaged record is dropped and a failing step skipped inside `migrateShellState`. Caught
+  // for the rest, the import included: the unmigrated shape boots and the next launch retries.
   if (merged.schemaVersion >= SHELL_STATE_SCHEMA_VERSION) return merged;
   try {
     const { migrateShellState } = await import("./migrations");

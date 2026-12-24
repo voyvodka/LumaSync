@@ -30,6 +30,7 @@ import { stripsFromLegacy } from "@/features/strips/model/legacyStrips";
 import type { LegacyV7StripKeys } from "@/shared/contracts/strips";
 
 import { cubeZonesV12 } from "./cubeZonesV12";
+import { dropDamagedRecords } from "./damagedRecords";
 import {
   HUE_REGION_PRESET_POSITIONS,
   ROOM_MAP_V6,
@@ -107,6 +108,7 @@ type LegacyWindowGeometry = {
  * - Otherwise each step (`1 → 2`, `2 → 3`, …) runs in order; later steps
  *   only run when the running version is still below their target.
  * - `upTo` stops the chain at that version, so a step's test reads its own result.
+ * - Damaged records are taken out first, so a step only ever sees whole ones.
  */
 export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_SCHEMA_VERSION): ShellState {
   const currentVersion = state.schemaVersion ?? 1;
@@ -114,64 +116,75 @@ export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_
     return state;
   }
 
-  let next = state;
+  let next = dropDamagedRecords(state);
 
   // 1 → 2: fold legacy hueZones into zones:HueZone[], drop logical leftovers
   if ((next.schemaVersion ?? 1) < 2 && 2 <= upTo) {
-    next = migrateV1ToV2(next);
+    next = runStep(next, 2, migrateV1ToV2);
   }
 
   // 2 → 3: replace corner+size geometry with mode-invariant center point
   if ((next.schemaVersion ?? 1) < 3 && 3 <= upTo) {
-    next = migrateV2ToV3(next);
+    next = runStep(next, 3, migrateV2ToV3);
   }
 
   // 3 → 4: re-fold hueZones the Lights dock stranded after 1 → 2 had run
   if ((next.schemaVersion ?? 1) < 4 && 4 <= upTo) {
-    next = migrateV3ToV4(next);
+    next = runStep(next, 4, migrateV3ToV4);
   }
 
   // 4 → 5: stamp each Hue channel placement with its entertainment area
   if ((next.schemaVersion ?? 1) < 5 && 5 <= upTo) {
-    next = migrateV4ToV5(next);
+    next = runStep(next, 5, migrateV4ToV5);
   }
 
   // 5 → 6: fold the retired region overrides into channel positions
   if ((next.schemaVersion ?? 1) < 6 && 6 <= upTo) {
-    next = migrateV5ToV6(next);
+    next = runStep(next, 6, migrateV5ToV6);
   }
 
   // 6 → 7: drop the keys nothing read
   if ((next.schemaVersion ?? 1) < 7 && 7 <= upTo) {
-    next = migrateV6ToV7(next);
+    next = runStep(next, 7, migrateV6ToV7);
   }
 
   // 7 → 8: store the local output as strips
   if ((next.schemaVersion ?? 1) < 8 && 8 <= upTo) {
-    next = migrateV7ToV8(next);
+    next = runStep(next, 8, migrateV7ToV8);
   }
 
   // 8 → 9: drop the old LED preview's keys
   if ((next.schemaVersion ?? 1) < 9 && 9 <= upTo) {
-    next = migrateV8ToV9(next);
+    next = runStep(next, 9, migrateV8ToV9);
   }
 
   // 9 → 10: drop the room map counter nothing read
   if ((next.schemaVersion ?? 1) < 10 && 10 <= upTo) {
-    next = migrateV9ToV10(next);
+    next = runStep(next, 10, migrateV9ToV10);
   }
 
   // 10 → 11: zones span floor to ceiling
   if ((next.schemaVersion ?? 1) < 11 && 11 <= upTo) {
-    next = migrateV10ToV11(next);
+    next = runStep(next, 11, migrateV10ToV11);
   }
 
   // 11 → 12: zones become cubes in metres
   if ((next.schemaVersion ?? 1) < 12 && 12 <= upTo) {
-    next = migrateV11ToV12(next);
+    next = runStep(next, 12, migrateV11ToV12);
   }
 
   return next;
+}
+
+/** The last resort behind `dropDamagedRecords`: a step that still throws is passed over with its
+ *  data as it was, since stopping there would hold back every later step at every launch. */
+function runStep(state: ShellState, to: number, step: (state: ShellState) => ShellState): ShellState {
+  try {
+    return step(state);
+  } catch (error) {
+    console.error(`[LumaSync] migration: step ${to - 1} → ${to} failed and was skipped; its data is kept as it was`, error);
+    return { ...state, schemaVersion: to };
+  }
 }
 
 // ---------------------------------------------------------------------------
