@@ -58,7 +58,7 @@ import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from 
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
-import { lampFixture } from "./scene/lamps";
+import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
@@ -154,6 +154,10 @@ function surfaceUnder(x: number, z: number, y: number, surfaces: readonly Surfac
   }
   return best;
 }
+
+/** The box a light is picked and held by. A downlight's lens is a centimetre thick: as thin, it was
+ *  hard to click. */
+const glowHalf = ({ radii: [x, y, z] }: LampGlow): [number, number, number] => [x, Math.max(y, 0.04), z];
 
 export interface RoomScene {
   scene: Scene;
@@ -289,20 +293,26 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   // Hue lights as their fixtures; the bodies join the furniture's meshes, the lit parts the glow.
   const mount = tvMountHeight(config.tvAnchor, dims);
+  // A fixture stands or hangs at a height of its own, so what is held is drawn by the same rules.
+  const fixtures = new Map<string, (at: ScenePoint, facing: number) => LampFixture>();
+  const stand = (id: string, family: LampFamily, point: ScenePoint, facing: number) => {
+    const build = (at: ScenePoint, turn: number) => lampFixture(family, at, surfaceUnder(at.x, at.z, at.y, surfaces), H, turn);
+    fixtures.set(id, build);
+    return build(point, facing);
+  };
   const lamps: Lamp[] = config.hueChannels.map((channel, i) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const family = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
     const stored = resolveHueFacing(channel);
     const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
-    const fixture = lampFixture(family, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, facing);
+    const id = hueChannelObjectId(channel.channelIndex);
+    const fixture = stand(id, family, point, facing);
     sort([...fixture.body, frostedShade(fixture.glow)]);
-    const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
-      id: hueChannelObjectId(channel.channelIndex),
+      id,
       kind: "light",
       centre: fixture.glow.at,
-      // A downlight's lens is a centimetre thick: as thin, it was hard to click.
-      half: [rx, Math.max(ry, 0.04), rz],
+      half: glowHalf(fixture.glow),
       angle: facing,
       aims: ONE_SIDED.has(family),
       rises: true,
@@ -322,14 +332,14 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const hueLamps = lamps.length;
   for (const light of decorLights(config, H)) {
     const point = roomToScene(light.x, light.y, light.height, dims);
-    const fixture = lampFixture(light.fixture, point, surfaceUnder(point.x, point.z, point.y, surfaces), H, 0);
+    const id = decorLightObjectId(light.id);
+    const fixture = stand(id, light.fixture, point, 0);
     sort([...fixture.body, frostedShade(fixture.glow)]);
-    const [rx, ry, rz] = fixture.glow.radii;
     pickables.push({
-      id: decorLightObjectId(light.id),
+      id,
       kind: "light",
       centre: fixture.glow.at,
-      half: [rx, Math.max(ry, 0.04), rz],
+      half: glowHalf(fixture.glow),
       angle: 0,
       rises: true,
       stored: point,
@@ -538,9 +548,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   scene.add(mark.group);
   const zoneLights: ZoneLight[] = config.hueChannels.flatMap((channel) => {
     const pick = pickables.find((p) => p.id === hueChannelObjectId(channel.channelIndex));
-    if (!channel.zoneId || !channel.zoneRelativePosition || !pick?.stored) return [];
-    const { centre, stored } = pick;
-    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half: pick.half, angle: pick.angle, offset: { x: centre.x - stored.x, y: centre.y - stored.y, z: centre.z - stored.z } }];
+    if (!channel.zoneId || !channel.zoneRelativePosition || !pick) return [];
+    const { half, angle } = pick;
+    return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half, angle, standAt: (at) => fixtures.get(pick.id)!(at, angle).glow.at }];
   });
   const zoneBoxes = buildZoneBoxes(config.zones, dims, { lights: zoneLights, outline: corners });
   scene.add(zoneBoxes.group);
@@ -619,16 +629,17 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       const by = item && turned !== undefined ? turned - item.angle : 0;
       const index = config.hueChannels.findIndex((c) => hueChannelObjectId(c.channelIndex) === objectId);
       throws?.turn(index, item?.stored ?? { x: 0, y: 0, z: 0 }, by);
-      if (!at || !item) {
+      const angle = turned ?? item?.angle ?? 0;
+      const glow = item && fixtures.get(objectId)?.(at, angle).glow;
+      if (!glow) {
         if (!heldLight.visible) return false;
         heldLight.visible = false;
         return true;
       }
-      const [hx, hy, hz] = item.half;
-      const from = item.stored ?? item.centre;
-      heldLight.scale.set(hx * 2, Math.max(hy * 2, 0.05), hz * 2);
-      heldLight.position.set(at.x + item.centre.x - from.x, Math.max(at.y + item.centre.y - from.y, 0.025), at.z + item.centre.z - from.z);
-      heldLight.rotation.y = 0 - (turned ?? item.angle);
+      const [hx, hy, hz] = glowHalf(glow);
+      heldLight.scale.set(hx * 2, hy * 2, hz * 2);
+      heldLight.position.set(glow.at.x, Math.max(glow.at.y, 0.025), glow.at.z);
+      heldLight.rotation.y = 0 - angle;
       heldLight.visible = true;
       return true;
     },

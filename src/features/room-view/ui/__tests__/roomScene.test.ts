@@ -683,4 +683,40 @@ describe("a light held by its dock fields", () => {
     expect(held.rotation.y).toBe(0);
     disposeScene(room.scene);
   });
+
+  // Each is drawn at a height of its own, whatever its stored one says: the box stood where no lamp would.
+  it.each([
+    { fixture: "ceiling" as const, to: 2, stands: 2.49 },
+    { fixture: "tableLamp" as const, to: 2, stands: 0.55 },
+    { fixture: "pendant" as const, to: 0.3, stands: 1.25 },
+    { fixture: "spot" as const, to: 2.48, stands: 2.496 },
+  ])("shows a $fixture held at $to m where the room will draw it", ({ fixture, to, stands }) => {
+    const at = (z: number): RoomMapConfig => ({ ...furnished, furniture: [], tvAnchor: undefined, hueChannels: [{ channelIndex: 0, x: 0.9, y: -0.9, z, zOrigin: "user", fixture }] });
+    const room = buildRoomScene(at(0), OPTIONS);
+    const hidden = new Set<Object3D>();
+    room.scene.traverse((o) => {
+      if (!o.visible) hidden.add(o);
+    });
+    const { stored } = room.pickables.find((p) => p.id === hueChannelObjectId(0))!;
+    room.holdLight(hueChannelObjectId(0), { ...stored!, y: to });
+    const held = [...hidden].find((o) => o.visible)!;
+    expect(held.position.y).toBeCloseTo(stands, 3);
+    const landed = buildRoomScene(at((to / furnished.dimensions.heightMeters) * 2 - 1), OPTIONS);
+    const drawn = landed.pickables.find((p) => p.id === hueChannelObjectId(0))!;
+    expect(held.position.toArray()).toEqual([drawn.centre.x, drawn.centre.y, drawn.centre.z].map((v) => expect.closeTo(v, 5)));
+    expect(held.scale.toArray()).toEqual(drawn.half.map((v) => expect.closeTo(v * 2, 5)));
+    disposeScene(landed.scene);
+    disposeScene(room.scene);
+  });
+
+  it("keeps a zone's ceiling light on the ceiling while the zone is raised", () => {
+    const zone = { id: "a", name: "Z", entertainmentAreaId: "x", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [0] };
+    const room = buildRoomScene(
+      { ...furnished, zones: [zone], hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, zOrigin: "user", fixture: "ceiling", zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }] },
+      OPTIONS,
+    );
+    room.holdZone("a", { x0: 2, y0: 1.5, x1: 3, y1: 2.5 }, 0.6);
+    expect(room.scene.getObjectByName("zone-light")!.position.y).toBeCloseTo(furnished.dimensions.heightMeters - 0.01, 5);
+    disposeScene(room.scene);
+  });
 });
