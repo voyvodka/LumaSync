@@ -756,10 +756,11 @@ impl Shared {
         }
     }
 
-    /// The first open's answer; `None` once the start has waited long enough. The open then goes on,
-    /// and what it comes to lands like a later one's.
+    /// The first open's answer; `None` once the start has waited long enough and goes on without a
+    /// picture. The open goes on too, and what it comes to lands like a later one's.
     fn first_answer(self: &Arc<Self>, order: OpenOrder, writer: &SessionWriter) -> Option<Answer> {
-        let until = self.time.now() + self.time.start_waits();
+        let began = self.time.now();
+        let until = began + self.time.start_waits();
         let mut care = self.care();
         if let Err(error) = self.open_beside(&mut care, order, writer.clone(), 0) {
             return Some(Answer::Failed(error));
@@ -769,7 +770,12 @@ impl Shared {
             let left = until.saturating_duration_since(self.time.now());
             match std::mem::replace(&mut care.first, FirstOpen::Over) {
                 FirstOpen::Answered(answer) => return Some(answer),
-                _ if left.is_zero() => return None,
+                _ if left.is_zero() => {
+                    // Under the same lock: an answer from here on finds an outage to end.
+                    let error = AmbilightCaptureError::FrameUnavailable;
+                    self.start_without_a_picture(&mut care, began, error);
+                    return None;
+                }
                 awaited => care.first = awaited,
             }
             care = self
@@ -1008,10 +1014,7 @@ impl SupervisedSource {
         let mut care = shared.care();
         match answer {
             Some(Answer::Opened(capture)) => shared.install(&mut care, capture, writer, 0),
-            None => {
-                let error = AmbilightCaptureError::FrameUnavailable;
-                shared.start_without_a_picture(&mut care, began, error);
-            }
+            None => {}
             Some(answer) => {
                 let error = answer
                     .failure()
