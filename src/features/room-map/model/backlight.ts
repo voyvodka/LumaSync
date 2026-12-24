@@ -3,6 +3,7 @@ import {
   resolveBacklightBinding,
   resolveStripCorners,
   resolveStripMountHeight,
+  resolveStripRises,
   stripCentre,
   stripRunLength,
   translateStrip,
@@ -59,6 +60,7 @@ export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] 
     (strip) =>
       resolveStripCorners(strip).length === 0 &&
       resolveStripMountHeight(strip) === undefined &&
+      resolveStripRises(strip) === null &&
       stripRunLength(strip) >= 1e-6 &&
       Math.abs(strip.endY - strip.startY) < Math.abs(strip.endX - strip.startX) * MAX_TURN,
   );
@@ -120,7 +122,8 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
 /** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
 function samePlace(a: UsbStripPlacement, b: UsbStripPlacement): boolean {
   if ((["startX", "startY", "endX", "endY"] as const).some((key) => Math.abs(a[key] - b[key]) > 1e-6)) return false;
-  return JSON.stringify(resolveStripCorners(a)) === JSON.stringify(resolveStripCorners(b));
+  const shape = (strip: UsbStripPlacement) => JSON.stringify([resolveStripCorners(strip), resolveStripRises(strip)]);
+  return shape(a) === shape(b);
 }
 
 /** The strip with the user's word on where it lies, a density of `null`: without it a strip on a port is

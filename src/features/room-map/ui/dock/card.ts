@@ -135,6 +135,8 @@ export interface Card {
   /** A drawing 44 px wide, shown at its own size. */
   wideMark?: boolean;
   name: string;
+  /** The name for a narrow bar, where the whole of it would be cut short. */
+  shortName?: string;
   /** Absent for a kind with no name of its own, and while it is locked. */
   onRename?: (name: string) => void;
   /** What it is or how it stands, over the name. `short` is for a narrow bar. */

@@ -106,9 +106,9 @@ function toLocal(item: FurniturePlacement, px: number, py: number): { x: number;
   return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
-function covers(item: FurniturePlacement, px: number, py: number): boolean {
+function covers(item: FurniturePlacement, px: number, py: number, beside = 0): boolean {
   const at = toLocal(item, px, py);
-  return Math.abs(at.x) <= item.width / 2 && Math.abs(at.y) <= item.height / 2;
+  return Math.abs(at.x) <= item.width / 2 + beside && Math.abs(at.y) <= item.height / 2 + beside;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -346,6 +346,29 @@ export function drawnTvUnit(config: RoomMapConfig, models: ReadonlyMap<string, F
   if (spot.bottom < TV_UNIT_HEIGHT + 0.02) return null;
   const width = Math.min(Math.max(tv.width * 1.15, 0.9), config.dimensions.widthMeters - 0.1);
   return { x: spot.x - width / 2, y: offTvWall(spot.y, config.dimensions.depthMeters) <= WALL_REACH ? 0.02 : spot.y - 0.16, width, depth: TV_UNIT_DEPTH };
+}
+
+/** How far off a piece something taped to it may be drawn: beside it, or over its top. */
+const TAPED_WITHIN = 0.05;
+/** How much of a bed's length, from its head, is as high as its headboard. */
+const HEADBOARD = 0.15;
+
+/** Asks whether a point of the room, `z` over the floor, lies on a piece of furniture: against one of its
+ *  sides or on its top. The unit drawn under a TV is one. */
+export function onAnyPiece(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): (at: { x: number; y: number; z: number }) => boolean {
+  const unit = drawnTvUnit(config, models);
+  return ({ x, y, z }) => {
+    if (unit && z <= TV_UNIT_HEIGHT + TAPED_WITHIN && x >= unit.x - TAPED_WITHIN && x <= unit.x + unit.width + TAPED_WITHIN && y >= unit.y - TAPED_WITHIN && y <= unit.y + unit.depth + TAPED_WITHIN) return true;
+    return config.furniture.some((item) => {
+      const model = models.get(item.id);
+      if (!model || model.kind === "plant" || model.kind === "rug" || !covers(item, x, y, TAPED_WITHIN)) return false;
+      const stored = resolveFurnitureTop(item);
+      const low = model.kind === "bed" && toLocal(item, x, y).y < item.height / 2 - HEADBOARD;
+      const base = baseOf(model);
+      const top = base + (low ? placedSurfaceTop(model, stored) : (stored ?? modelTop(model)));
+      return z >= base - TAPED_WITHIN && z <= top + TAPED_WITHIN;
+    });
+  };
 }
 
 function chairModel(item: FurniturePlacement, variant: FurnitureVariant | undefined, desks: readonly FurniturePlacement[]): FurnitureModel {

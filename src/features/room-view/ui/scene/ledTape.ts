@@ -2,10 +2,12 @@
 // on screen, the dark tape with each LED a chip of its own — 60 LEDs saved, 60 drawn.
 import { BoxGeometry, type BufferGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial } from "three";
 
+import { TAPE_WIDTH_M } from "@/features/room-map/model/stripPath";
+
 import { BLOOM_LAYER, glowPass } from "./bloom";
 
 /** The tape is about a centimetre wide and a few millimetres deep. */
-export const TAPE_WIDTH = 0.012;
+export const TAPE_WIDTH = TAPE_WIDTH_M;
 export const TAPE_DEPTH = 0.004;
 /** An LED chip is a 5050 package: 5 mm square. */
 const CHIP = 0.005;

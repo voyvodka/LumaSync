@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ShortcutsHelp } from "../ShortcutsHelp";
@@ -18,6 +18,12 @@ describe("ShortcutsHelp", () => {
     const room = open(true);
     expect(room).toHaveTextContent("roomMap:shortcuts.raise");
     expect(room).not.toHaveTextContent("roomMap:shortcuts.boxSelect");
+  });
+
+  it("names the key that goes along a strip's points on the plan, where they are marked", () => {
+    expect(open(false)).toHaveTextContent("roomMap:shortcuts.nextPoint");
+    cleanup();
+    expect(open(true)).not.toHaveTextContent("roomMap:shortcuts.nextPoint");
   });
 
   it("draws every key as its own cap", () => {

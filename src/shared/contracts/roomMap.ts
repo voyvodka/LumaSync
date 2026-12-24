@@ -238,7 +238,7 @@ export interface UsbStripPlacement {
   /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
   mountHeightMeters?: number | null;
-  /** The tape's LEDs per metre; set, the strip's drawn length follows `ledCount` (`fitStripLength`).
+  /** The tape's LEDs per metre; set, a straight strip's drawn length follows `ledCount` (`fitStripLength`).
    *  Drawing-only, read through `resolveStripDensity`. `null` is none set, by the user's word: the
    *  strip was put where it lies (`placedByHand`). */
   ledsPerMeter?: number | null;
@@ -246,6 +246,10 @@ export interface UsbStripPlacement {
    *  bent round a corner or a desk edge, or folded into a small space. Drawing-only, read through
    *  `resolveStripCorners`; a strip moves through `translateStrip`, which carries them. */
   corners?: RoomCorner[] | null;
+  /** Each later point's height over the start's, in metres: every corner, then the end. Drawing-only,
+   *  read through `resolveStripRises`. Beside `corners` and not in them, since a build that knows
+   *  corners alone writes each back as `{x, y}`. */
+  rises?: number[] | null;
 }
 
 export const MAX_STRIP_CORNERS = 8;
@@ -269,10 +273,39 @@ export function stripPoints(strip: UsbStripPlacement): RoomCorner[] {
   return [{ x: strip.startX, y: strip.startY }, ...resolveStripCorners(strip), { x: strip.endX, y: strip.endY }];
 }
 
+/** A point of a strip's run with its height, over the start's or over the floor. */
+export interface StripPoint extends RoomCorner {
+  z: number;
+}
+
+/** The stored heights when there is one finite number for each point after the start, else none: a build
+ *  that knows corners alone leaves one too many when it takes a corner out. All of them 0 is none. */
+export function resolveStripRises(strip: UsbStripPlacement): number[] | null {
+  const stored: unknown = strip.rises;
+  if (!Array.isArray(stored) || stored.length !== resolveStripCorners(strip).length + 1) return null;
+  if (!stored.every((rise): rise is number => typeof rise === "number" && Number.isFinite(rise))) return null;
+  return stored.some((rise) => Math.abs(rise) > 1e-6) ? stored : null;
+}
+
+/** `stripPoints` with each point's height over the start. */
+export function stripPath(strip: UsbStripPlacement): StripPoint[] {
+  const rises = resolveStripRises(strip);
+  return stripPoints(strip).map((p, i) => ({ ...p, z: i === 0 ? 0 : (rises?.[i - 1] ?? 0) }));
+}
+
+/** `rises` as a strip whose points changed stores them; one that is level and never had any gets no field. */
+export function storedStripRises(strip: UsbStripPlacement, rises: readonly number[]): Pick<UsbStripPlacement, "rises"> {
+  if (rises.some((rise) => Math.abs(rise) > 1e-6)) return { rises: rises.map((rise) => Math.round(rise * 1000) / 1000) };
+  return strip.rises == null ? {} : { rises: null };
+}
+
+export const stripPointsApart = (a: StripPoint, b: StripPoint): number => Math.hypot(b.z - a.z, b.x - a.x, b.y - a.y);
+
+/** Counted up and down as well as across the floor. */
 export function stripRunLength(strip: UsbStripPlacement): number {
-  const points = stripPoints(strip);
+  const points = stripPath(strip);
   let length = 0;
-  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  for (let i = 1; i < points.length; i++) length += stripPointsApart(points[i - 1]!, points[i]!);
   return length;
 }
 
@@ -314,17 +347,19 @@ export function stripLengthFromDensity(strip: UsbStripPlacement): number | undef
 
 /** The strip with its end moved along its run so it is as long as its LEDs at its density: past its
  *  last corner the last leg grows, short of it the corners beyond the new end go. One with no
- *  density, or no run to follow, comes back as it was. */
-export function fitStripLength<T extends UsbStripPlacement>(strip: T): T {
+ *  density, or no run to follow, comes back as it was. `held` is how far over and under the start the
+ *  end may go: a tape run down to the floor stops there. */
+export function fitStripLength<T extends UsbStripPlacement>(strip: T, held: { from: number; to: number } = { from: -Infinity, to: Infinity }): T {
   const length = stripLengthFromDensity(strip);
-  const points = stripPoints(strip);
+  const points = stripPath(strip);
   if (length === undefined || stripRunLength(strip) < 1e-6) return strip;
   const round = (v: number) => Math.round(v * 1000) / 1000;
+  const towards = (a: StripPoint, b: StripPoint, apart: number): StripPoint => ({ x: (b.x - a.x) / apart, y: (b.y - a.y) / apart, z: (b.z - a.z) / apart });
   let walked = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!;
     const b = points[i]!;
-    const leg = Math.hypot(b.x - a.x, b.y - a.y);
+    const leg = stripPointsApart(a, b);
     const last = i === points.length - 1;
     if (leg < 1e-6 && !last) continue;
     if (walked + leg >= length || last) {
@@ -332,19 +367,22 @@ export function fitStripLength<T extends UsbStripPlacement>(strip: T): T {
       let from = a;
       for (let j = i - 1; leg < 1e-6 && j > 0; j--) {
         const p = points[j - 1]!;
-        if (Math.hypot(a.x - p.x, a.y - p.y) >= 1e-6) {
+        if (stripPointsApart(a, p) >= 1e-6) {
           from = p;
           break;
         }
       }
-      const way = Math.hypot(a.x - from.x, a.y - from.y);
-      const dir = leg >= 1e-6 ? { x: (b.x - a.x) / leg, y: (b.y - a.y) / leg } : way >= 1e-6 ? { x: (a.x - from.x) / way, y: (a.y - from.y) / way } : { x: 0, y: 0 };
-      const corners = points.slice(1, i);
+      const way = stripPointsApart(a, from);
+      const dir = leg >= 1e-6 ? towards(a, b, leg) : way >= 1e-6 ? towards(from, a, way) : { x: 0, y: 0, z: 0 };
+      const room = dir.z > 0 ? (held.to - a.z) / dir.z : dir.z < 0 ? (held.from - a.z) / dir.z : Infinity;
+      const on = Math.min(length - walked, Math.max(0, room));
+      const kept = points.slice(1, i);
       return {
         ...strip,
-        endX: round(a.x + dir.x * (length - walked)),
-        endY: round(a.y + dir.y * (length - walked)),
-        ...(resolveStripCorners(strip).length > 0 ? { corners: corners.length > 0 ? corners : null } : {}),
+        endX: round(a.x + dir.x * on),
+        endY: round(a.y + dir.y * on),
+        ...(resolveStripCorners(strip).length > 0 ? { corners: kept.length > 0 ? kept.map(({ x, y }) => ({ x, y })) : null } : {}),
+        ...storedStripRises(strip, [...kept.map(({ z }) => z), a.z + dir.z * on]),
       };
     }
     walked += leg;

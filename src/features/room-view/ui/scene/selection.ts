@@ -3,7 +3,7 @@
 // so a new selection costs one draw.
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type Object3D, type Quaternion, RingGeometry } from "three";
 
-import type { Pickable } from "../../model/picking";
+import type { Pickable, PickLeg } from "../../model/picking";
 import { PLUMB_FROM, plumbGuide } from "./plumb";
 
 /** `--lm-amber`. */
@@ -162,12 +162,12 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
         halo.visible = false;
         haloThrough.visible = false;
         const legs = new Group();
-        for (const leg of item.legs ?? [item]) {
+        for (const leg of item.legs ?? ([item] as readonly PickLeg[])) {
           const [lx, ly, lz] = leg.half;
           const lying = ly < lz;
           const frame = new Mesh(floorBand(lx * 2, Math.max(ly, lz) * 2, STRIP_MARGIN, STRIP_LINE), material);
           if (lying) frame.rotation.set(-Math.PI / 2, -leg.angle, 0, "YXZ");
-          else frame.rotation.set(0, -leg.angle, 0);
+          else frame.rotation.set(0, -leg.angle, leg.tilt ?? 0, "YZX");
           frame.position.set(leg.centre.x, lying ? FLOOR_LIFT : leg.centre.y, leg.centre.z);
           legs.add(frame);
         }

@@ -22,7 +22,8 @@ const PLANK_WIDTH = 0.19;
 const PLANK_MIN = 0.9;
 const PLANK_SPREAD = 1.3;
 export const WALL_THICKNESS = 0.1;
-const SKIRTING_HEIGHT = 0.07;
+export const SKIRTING_HEIGHT = 0.07;
+export const SKIRTING_PROUD = 0.014;
 
 function shade(hex: number, factor: number): number {
   return new Color(hex).multiplyScalar(factor).getHex();
@@ -161,8 +162,8 @@ function skirting(parts: Part[], edges: readonly OutlineEdge[], gaps: ReadonlyMa
       const mid = (from + to) / 2;
       parts.push(
         alongX
-          ? block(to - from, SKIRTING_HEIGHT, 0.014, mid, 0, e.az - e.outwardZ * 0.007, PALETTE.skirting, 0.004)
-          : block(0.014, SKIRTING_HEIGHT, to - from, e.ax - e.outwardX * 0.007, 0, mid, PALETTE.skirting, 0.004),
+          ? block(to - from, SKIRTING_HEIGHT, SKIRTING_PROUD, mid, 0, e.az - (e.outwardZ * SKIRTING_PROUD) / 2, PALETTE.skirting, 0.004)
+          : block(SKIRTING_PROUD, SKIRTING_HEIGHT, to - from, e.ax - (e.outwardX * SKIRTING_PROUD) / 2, 0, mid, PALETTE.skirting, 0.004),
       );
     }
   });
