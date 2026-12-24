@@ -456,14 +456,12 @@ impl Shared {
         let Some(outage) = care.outage.as_mut() else {
             return;
         };
-        let next = care
-            .policy
-            .after(Cause::of(&error), outage.since, now, self.opener.can_ask());
-        // A press that came while this one was under way still gets its own.
         outage.next = if outage.pressed {
+            // It came while this one was under way, and still gets its own.
             Next::Open(now)
         } else {
-            next
+            care.policy
+                .after(Cause::of(&error), now, self.opener.can_ask())
         };
         outage.reason = Some(error);
     }
@@ -560,7 +558,7 @@ impl Shared {
         }
         care.followed = Some(revision);
         care.policy.closed();
-        care.policy.renew();
+        care.policy.renew(now);
         self.close_capture(care);
         // From here on whatever the capture before it still sends counts for nothing.
         let writer = self.frames.begin_session();
@@ -683,9 +681,6 @@ impl Shared {
             writer.fail(error.clone());
             self.failed(care, error, now);
             return;
-        }
-        if started_by == StartedBy::Unattended && self.opener.can_ask() {
-            care.policy.note_open_that_could_ask();
         }
         let order = OpenOrder {
             target,
@@ -836,7 +831,7 @@ impl Shared {
             _ => false,
         };
         if renewed {
-            care.policy.renew();
+            care.policy.renew(now);
         }
         if renewed || care.followed != Some(self.plan.target.revision()) {
             self.tend(&mut care);
@@ -885,8 +880,8 @@ impl Shared {
         self.hear_a_failure();
         self.watch.pressed();
         let mut care = self.care();
-        care.policy.press();
         let now = self.time.now();
+        care.policy.press(now);
         if let Some(outage) = care.outage.as_mut() {
             if !outage.waits_for_display {
                 outage.pressed = true;
@@ -1274,6 +1269,14 @@ mod tests {
             });
         }
 
+        /// `opens` were asked for, and the last of them has its answer.
+        fn answered(&self, source: &SupervisedSource, opens: usize, what: &str) {
+            wait_until(&format!("{what}: no open {opens}"), || {
+                self.opens() == opens && !source.shared.care().opening
+            });
+            self.settled(source);
+        }
+
         fn later(&self, source: &SupervisedSource, by: Duration) {
             self.time.advance(by);
             self.settled(source);
@@ -1617,6 +1620,89 @@ mod tests {
         assert!(source.retry_now());
         wait_until("the press was not heard", || bench.opens() == 4);
         assert_eq!(bench.platform.asked_by().last(), Some(&StartedBy::Press));
+    }
+
+    /// However old the outage is, and whether one try or all of them were used up before.
+    #[test]
+    fn where_an_open_can_ask_a_change_starts_the_tries_over_from_its_own_moment() {
+        type Change = fn(&Bench, &mut SupervisedSource);
+        let changes: [(&str, Change); 5] = [
+            ("the user is back", |bench, _| bench.watch.come_back()),
+            ("a press", |_, source| assert!(source.retry_now())),
+            ("another display", |bench, _| {
+                bench.target.set(tv(2));
+                bench.watch.changed();
+            }),
+            ("the only display is back", |bench, source| {
+                bench.target.set(CaptureTarget::Waiting);
+                bench.watch.changed();
+                bench.later(source, secs(600.0));
+                bench.target.set(tv(1));
+                bench.watch.changed();
+            }),
+            ("another display, with nothing wrong before", |bench, _| {
+                bench.target.set(tv(3));
+                bench.watch.changed();
+            }),
+        ];
+        for (what, change) in changes {
+            let bench = Bench::new();
+            bench.platform.ask_at_opens();
+            let mut source = bench.running();
+            bench.platform.refuse(Some(LOST));
+            let mut opens = 1;
+            match what {
+                "another display, with nothing wrong before" => {}
+                "the user is back" => {
+                    bench.watch.leave();
+                    source.shared.lost(&mut source.shared.care(), code(LOST));
+                    bench.later(&source, secs(3600.0));
+                }
+                _ => {
+                    source.shared.lost(&mut source.shared.care(), code(LOST));
+                    for pause in [2.0, 28.0] {
+                        bench.later(&source, secs(pause));
+                        opens += 1;
+                        bench.answered(&source, opens, what);
+                    }
+                    bench.later(&source, secs(3600.0));
+                }
+            }
+            assert_eq!(bench.opens(), opens, "{what}");
+
+            change(&bench, &mut source);
+            opens += 1;
+            bench.answered(&source, opens, what);
+            for pause in [2.0, 28.0] {
+                bench.later(&source, secs(pause - 0.1));
+                assert_eq!(bench.opens(), opens, "{what}: before {pause} s");
+                bench.later(&source, secs(0.1));
+                opens += 1;
+                bench.answered(&source, opens, what);
+            }
+            bench.later(&source, secs(3600.0));
+            assert_eq!(bench.opens(), opens, "{what}: and then the user's press");
+            assert_eq!(recovery(&bench), Some(CaptureRecovery::NeedsUser));
+        }
+    }
+
+    /// Pressed while all was well, an hour before the capture stops.
+    #[test]
+    fn an_old_press_takes_nothing_off_the_pause_of_a_new_outage() {
+        let bench = Bench::new();
+        bench.platform.ask_at_opens();
+        let mut source = bench.running();
+        dies(&bench, &mut source, LOST);
+        bench.later(&source, secs(2.0));
+        wait_until("not back", || !source.shared.care().tended);
+
+        assert!(source.retry_now());
+        bench.time.advance(secs(3600.0));
+        dies(&bench, &mut source, LOST);
+        bench.later(&source, secs(1.9));
+        assert_eq!(bench.opens(), 2);
+        bench.later(&source, secs(0.1));
+        bench.answered(&source, 3, "two seconds after the loss");
     }
 
     #[test]

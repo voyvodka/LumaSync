@@ -53,8 +53,8 @@ const START_REFUSED_AGAIN: [Duration; 5] = [
 /// How often a missing permission is looked at, without asking for it.
 const CONSENT_AGAIN: Duration = Duration::from_secs(10);
 
-/// Counted from the start of the outage. Where an open can raise the system's own question, there
-/// are no more than these without the user.
+/// Counted from the first failure, or from the change that was worth a try at once. Where an open can
+/// raise the system's own question, there are no more than these after it without the user.
 const WHERE_AN_OPEN_CAN_ASK: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(30)];
 
 /// What a failure leaves to do about it.
@@ -109,8 +109,10 @@ pub(super) struct Policy {
     showed_at: Option<Instant>,
     refusals: usize,
     refused_starts: usize,
-    /// Opens in this outage that nobody asked for, where one can raise a question.
+    /// Tries handed out of `WHERE_AN_OPEN_CAN_ASK`, and the moment they are counted from: an outage
+    /// can be an hour old when something changes.
     could_ask: usize,
+    asked_since: Option<Instant>,
 }
 
 impl Policy {
@@ -119,6 +121,7 @@ impl Policy {
         self.refusals = 0;
         self.refused_starts = 0;
         self.could_ask = 0;
+        self.asked_since = None;
     }
 
     /// A capture that showed something from `began` on, where nobody noted its first picture.
@@ -130,6 +133,8 @@ impl Policy {
 
     /// A capture that showed something stopped by itself.
     pub(super) fn stopped(&mut self, now: Instant) {
+        // An outage of its own: a press made while all was well is no start of it.
+        self.asked_since = None;
         let Some(showed_at) = self.showed_at.take() else {
             return;
         };
@@ -155,18 +160,8 @@ impl Policy {
                 .is_some_and(|&first| now.saturating_duration_since(first) < FLAP_WINDOW)
     }
 
-    pub(super) fn note_open_that_could_ask(&mut self) {
-        self.could_ask += 1;
-    }
-
-    /// What follows a failure at `now` in an outage that began at `since`.
-    pub(super) fn after(
-        &mut self,
-        cause: Cause,
-        since: Instant,
-        now: Instant,
-        open_can_ask: bool,
-    ) -> Next {
+    /// What follows a failure at `now`.
+    pub(super) fn after(&mut self, cause: Cause, now: Instant, open_can_ask: bool) -> Next {
         match cause {
             Cause::StoppedByUser | Cause::Unsupported => Next::Nothing,
             Cause::Permission => Next::LookForConsent(now + CONSENT_AGAIN),
@@ -184,11 +179,12 @@ impl Policy {
                 } else {
                     LADDER[0]
                 };
-                WHERE_AN_OPEN_CAN_ASK
-                    .get(self.could_ask)
-                    .map_or(Next::Nothing, |&after| {
-                        Next::Open((since + after).max(now + pause))
-                    })
+                let since = *self.asked_since.get_or_insert(now);
+                let again = WHERE_AN_OPEN_CAN_ASK.get(self.could_ask);
+                self.could_ask += 1;
+                again.map_or(Next::Nothing, |&after| {
+                    Next::Open((since + after).max(now + pause))
+                })
             }
             Cause::StartRefused => {
                 let again = START_REFUSED_AGAIN.get(self.refused_starts);
@@ -204,16 +200,18 @@ impl Policy {
         }
     }
 
-    /// Something about the computer changed, so what failed before may work now.
-    pub(super) fn renew(&mut self) {
+    /// Something about the computer changed, so what failed before may work now. The open made for it
+    /// at once is none of the pauses.
+    pub(super) fn renew(&mut self, now: Instant) {
         self.rung = 0;
         self.refusals = 0;
         self.refused_starts = 0;
         self.could_ask = 0;
+        self.asked_since = Some(now);
     }
 
-    pub(super) fn press(&mut self) {
-        self.renew();
+    pub(super) fn press(&mut self, now: Instant) {
+        self.renew(now);
         self.flaps.clear();
     }
 }
@@ -235,7 +233,7 @@ mod tests {
         let mut now = start;
         (0..tries)
             .map(|_| {
-                let Next::Open(at) = policy.after(Cause::Passing, start, now, false) else {
+                let Next::Open(at) = policy.after(Cause::Passing, now, false) else {
                     panic!("a passing failure is always tried again");
                 };
                 let pause = at - now;
@@ -314,7 +312,7 @@ mod tests {
         // The first of the five is ten minutes old.
         assert!(!policy.keeps_stopping(start + secs(615.0)));
 
-        policy.press();
+        policy.press(fifth);
         assert!(!policy.keeps_stopping(fifth));
         assert_eq!(pauses(&mut policy, fifth, 1), [0.5]);
     }
@@ -327,14 +325,12 @@ mod tests {
             policy.showed(now);
             policy.stopped(now);
         }
-        let since = now;
         for pause in [60.0, 60.0] {
-            let next = policy.after(Cause::Passing, since, now, true);
+            let next = policy.after(Cause::Passing, now, true);
             assert_eq!(next, Next::Open(now + secs(pause)));
             now += secs(pause);
-            policy.note_open_that_could_ask();
         }
-        let next = policy.after(Cause::Passing, since, now, true);
+        let next = policy.after(Cause::Passing, now, true);
         assert_eq!(next, Next::Nothing);
     }
 
@@ -348,7 +344,7 @@ mod tests {
             now += secs(3.0);
             policy.stopped(now);
             assert!(matches!(
-                policy.after(Cause::Passing, now, now, false),
+                policy.after(Cause::Passing, now, false),
                 Next::Open(_)
             ));
         }
@@ -370,10 +366,10 @@ mod tests {
     fn a_refusal_is_asked_about_once_more_and_again_when_something_changes() {
         let now = Instant::now();
         let mut policy = Policy::default();
-        let after = |policy: &mut Policy| policy.after(Cause::Refused, now, now, false);
+        let after = |policy: &mut Policy| policy.after(Cause::Refused, now, false);
         assert_eq!(after(&mut policy), Next::Open(now + secs(5.0)));
         assert_eq!(after(&mut policy), Next::Nothing);
-        policy.renew();
+        policy.renew(now);
         assert_eq!(after(&mut policy), Next::Open(now + secs(5.0)));
     }
 
@@ -381,13 +377,13 @@ mod tests {
     fn a_start_refused_without_a_reason_is_tried_five_times_more() {
         let now = Instant::now();
         let mut policy = Policy::default();
-        let after = |policy: &mut Policy| policy.after(Cause::StartRefused, now, now, false);
+        let after = |policy: &mut Policy| policy.after(Cause::StartRefused, now, false);
         for _ in 0..2 {
             for pause in [0.5, 2.0, 8.0, 30.0, 120.0] {
                 assert_eq!(after(&mut policy), Next::Open(now + secs(pause)));
             }
             assert_eq!(after(&mut policy), Next::Nothing);
-            policy.renew();
+            policy.renew(now);
         }
         assert!(!Cause::StartRefused.needs_the_user());
     }
@@ -396,18 +392,30 @@ mod tests {
     fn where_an_open_can_ask_there_are_two_without_the_user() {
         let since = Instant::now();
         let mut policy = Policy::default();
-        let after = |policy: &mut Policy, now| policy.after(Cause::Passing, since, now, true);
+        let after = |policy: &mut Policy, now| policy.after(Cause::Passing, now, true);
         assert_eq!(after(&mut policy, since), Next::Open(since + secs(2.0)));
-        policy.note_open_that_could_ask();
         assert_eq!(
             after(&mut policy, since + secs(2.5)),
             Next::Open(since + secs(30.0))
         );
-        policy.note_open_that_could_ask();
         assert_eq!(after(&mut policy, since + secs(31.0)), Next::Nothing);
 
         policy.showed(since + secs(40.0));
-        assert!(matches!(after(&mut policy, since), Next::Open(_)));
+        let lost = since + secs(50.0);
+        assert_eq!(after(&mut policy, lost), Next::Open(lost + secs(2.0)));
+
+        // An hour into that outage the user is back, and the open made for it fails after a while.
+        let back = lost + secs(3600.0);
+        policy.renew(back);
+        assert_eq!(
+            after(&mut policy, back + secs(1.0)),
+            Next::Open(back + secs(2.0))
+        );
+        assert_eq!(
+            after(&mut policy, back + secs(3.0)),
+            Next::Open(back + secs(30.0))
+        );
+        assert_eq!(after(&mut policy, back + secs(31.0)), Next::Nothing);
     }
 
     #[test]
@@ -416,17 +424,11 @@ mod tests {
         let mut policy = Policy::default();
         for _ in 0..3 {
             assert_eq!(
-                policy.after(Cause::Permission, now, now, true),
+                policy.after(Cause::Permission, now, true),
                 Next::LookForConsent(now + secs(10.0))
             );
         }
-        assert_eq!(
-            policy.after(Cause::StoppedByUser, now, now, true),
-            Next::Nothing
-        );
-        assert_eq!(
-            policy.after(Cause::Unsupported, now, now, false),
-            Next::Nothing
-        );
+        assert_eq!(policy.after(Cause::StoppedByUser, now, true), Next::Nothing);
+        assert_eq!(policy.after(Cause::Unsupported, now, false), Next::Nothing);
     }
 }

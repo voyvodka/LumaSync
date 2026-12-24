@@ -209,7 +209,8 @@ another, for a moved target too. `supervised/policy.rs` is the rule alone, with 
   "A setting this Windows refuses" below). A missing macOS permission is
   looked at every ten seconds without asking for it. Where an open could raise the system's own
   question (macOS), nobody's absence may fill the screen with it: two opens in an outage, at 2 and 30
-  seconds, and then the user's press. A stop the user made from the macOS menu bar is theirs: only a
+  seconds, and then the user's press. A change of the displays, a return and a press try at once here too,
+  and the same two follow, counted from that moment and not from a loss that can be an hour old. A stop the user made from the macOS menu bar is theirs: only a
   press starts it again, whatever another display, a dock or a lock changes meanwhile (`barred`). `StartedBy` says whether a person is there: a press, the launch, or nobody (a
   settings refresh, a strip that joins, a return).
 - **Who opens.** One thread, there only while something is wrong, decides; each open has a thread of its
