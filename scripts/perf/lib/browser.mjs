@@ -1,13 +1,16 @@
-// The browser every Windows has, with a profile that is thrown away.
+// A browser with a profile that is thrown away: Chrome where it is, else the one every Windows has. Edge
+// signs an empty profile in to the Windows account and brings its extensions and their pages along.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 
+const PROGRAMS = [["Google", "Chrome", "Application", "chrome.exe"], ["Microsoft", "Edge", "Application", "msedge.exe"]];
+const QUIET = ["--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-component-update", "--disable-background-networking"];
+
 function program() {
-  const found = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
-    .map((folder) => folder && path.join(folder, "Microsoft", "Edge", "Application", "msedge.exe"))
-    .find((file) => file && existsSync(file));
+  const folders = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean);
+  const found = PROGRAMS.flatMap((parts) => folders.map((folder) => path.join(folder, ...parts))).find((file) => existsSync(file));
   if (found === undefined) throw new Error("no browser to put a picture on the screen");
   return found;
 }
@@ -20,7 +23,7 @@ export function browsersOf(profile) {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
+      `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' or Name='msedge.exe'" |
         Where-Object { $_.CommandLine -like '*${path.basename(profile)}*' -and $_.CommandLine -notlike '*--type=*' } |
         ForEach-Object { $_.ProcessId }`,
     ],
@@ -32,7 +35,7 @@ export function browsersOf(profile) {
 /** Starts it with its profile under `work`, and gives back how to end it. */
 export function startBrowser(work, args) {
   const profile = mkdtempSync(path.join(work, "browser-"));
-  spawn(program(), [`--user-data-dir=${profile}`, "--no-first-run", ...args], { stdio: "ignore" });
+  spawn(program(), [`--user-data-dir=${profile}`, ...QUIET, ...args], { stdio: "ignore" });
   return {
     profile,
     // By its profile and not by the process started here: from an administrator's terminal that one
