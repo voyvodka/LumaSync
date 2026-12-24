@@ -264,7 +264,7 @@ describe("UsbStripObject — corners", () => {
   it("draws its run again over the openings it crosses, picked or not", () => {
     for (const selected of [false, true]) {
       const { container, unmount } = render(
-        <UsbStripObject placement={PLACEMENT} pxPerMeter={PX_PER_METER} selected={selected} openings={[{ x: 1.5, y: 0.95, width: 0.9, height: 0.1 }]} onSelect={vi.fn()} onChange={vi.fn()} />,
+        <UsbStripObject placement={PLACEMENT} pxPerMeter={PX_PER_METER} selected={selected} openings={[{ x: 1.5, y: 0.95, width: 0.9, height: 0.1 }]} onSelect={vi.fn<(id: string) => void>()} onChange={vi.fn<(updated: UsbStripPlacement) => void>()} />,
       );
       const over = container.querySelector<SVGElement>("[data-over-openings]")!;
       expect(Number(over.style.zIndex)).toBeGreaterThan(13);
