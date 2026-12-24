@@ -1,9 +1,12 @@
+import { deskPlan } from "@/features/room-view/model/deskPlan";
 import {
   FURNITURE_CATALOGUE,
   type FurniturePlacement,
+  FURNITURE_TYPES,
   type FurnitureType,
   FURNITURE_VARIANTS,
   type FurnitureVariant,
+  resolveDeskStyle,
   resolveFurnitureVariant,
 } from "@/shared/contracts/roomMap";
 
@@ -48,6 +51,7 @@ export const isExtra = (variant: FurnitureVariant | undefined): variant is Extra
 /** The patch that gives a piece another model. A box and a speaker share a type and nothing of a size, so
  *  between those the piece takes the new one's footprint about the same middle, and its own height. */
 export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVariant | undefined): Partial<FurniturePlacement> {
+  if (item.type === "table" && (variant ?? FURNITURE_VARIANTS.DESK) !== FURNITURE_VARIANTS.DESK) return { variant, ...notDesk(item) };
   if (item.type !== "other" || variant === resolveFurnitureVariant(item)) return { variant };
   const { width, depth } = isExtra(variant) ? EXTRA_SIZE[variant] : FURNITURE_DEFAULT_SIZE.other;
   return {
@@ -60,6 +64,28 @@ export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVar
     // A plain box has no front; these do, and unturned it faces the TV wall.
     ...(isExtra(variant) && !isExtra(item.variant) && !item.rotation ? { rotation: 180 } : {}),
   };
+}
+
+/** A piece's box at another size, its back edge where it was and its middle moved `along` that edge. */
+export function fromBack(item: FurniturePlacement, along: number, width: number, height: number): Pick<FurniturePlacement, "x" | "y" | "width" | "height"> {
+  const a = ((item.rotation ?? 0) * Math.PI) / 180;
+  const grown = (height - item.height) / 2;
+  const cx = item.x + item.width / 2 + Math.cos(a) * along - Math.sin(a) * grown;
+  const cy = item.y + item.height / 2 + Math.sin(a) * along + Math.cos(a) * grown;
+  return { x: mm(cx - width / 2), y: mm(cy - height / 2), width: mm(width), height: mm(height) };
+}
+
+/** A corner desk's run alone: made something else at the size of the box round both its arms, it was a slab over
+ *  the chair in its open corner. */
+export function withoutWing(item: FurniturePlacement): Partial<FurniturePlacement> {
+  const { runD, wing } = deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape);
+  return wing === 0 ? {} : fromBack(item, 0, item.width, runD);
+}
+
+/** What a table gives up when it stops being a desk: its wing, and the choices only a desk has. */
+function notDesk(item: FurniturePlacement): Partial<FurniturePlacement> {
+  const own = (["deskShape", "deskLegs", "deskLegTone"] as const).filter((key) => item[key] !== undefined);
+  return { ...withoutWing(item), ...Object.fromEntries(own.map((key) => [key, undefined])) };
 }
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -76,5 +102,6 @@ export function retypeFurniture(item: FurniturePlacement, type: FurnitureType): 
     variant: keepsVariant ? item.variant : undefined,
     tone: keepsTone ? item.tone : undefined,
     topMeters: undefined,
+    ...(type === FURNITURE_TYPES.TABLE ? {} : notDesk(item)),
   };
 }

@@ -13,6 +13,7 @@ export const ROOM: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMet
 export const cardActions = () => ({
   onUpdateTvAnchor: vi.fn<CardActions["onUpdateTvAnchor"]>(),
   onUpdateFurniture: vi.fn<CardActions["onUpdateFurniture"]>(),
+  onUpdateDesk: vi.fn<CardActions["onUpdateDesk"]>(),
   onUpdateUsbStrip: vi.fn<CardActions["onUpdateUsbStrip"]>(),
   onUpdateImageLayer: vi.fn<CardActions["onUpdateImageLayer"]>(),
   onMoveObject: vi.fn<CardActions["onMoveObject"]>(),
@@ -56,14 +57,14 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
 export function renderCard(target: CardTarget, over: Partial<CardSource> = {}) {
   const actions = { ...cardActions(), ...over.actions } as ReturnType<typeof cardActions>;
   const onClose = vi.fn<() => void>();
-  const card = (shown: CardTarget) => (
-    <DockCard target={shown} group={null} source={cardSource({ ...over, actions })}>
+  const card = (shown: CardTarget, changed: Partial<CardSource> = {}) => (
+    <DockCard target={shown} group={null} source={cardSource({ ...over, ...changed, actions })}>
       {(parts) => <CardBar card={parts} onClose={onClose} />}
     </DockCard>
   );
   const view = render(card(target));
-  /** The map answering an edit with a new record. */
-  const store = (next: CardTarget) => view.rerender(card(next));
+  /** The map answering an edit with a new record, and with what else changed around it. */
+  const store = (next: CardTarget, changed?: Partial<CardSource>) => view.rerender(card(next, changed));
   return { ...view, actions, onClose, store };
 }
 

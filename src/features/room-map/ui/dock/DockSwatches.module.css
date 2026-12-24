@@ -42,6 +42,19 @@
     padding: 4px;
   }
 
+  /* Two parts' colours, each row named. */
+  .parts {
+    display: grid;
+    grid-template-columns: auto max-content;
+    align-items: center;
+    padding: 2px 4px 2px 12px;
+  }
+  .parts .row { flex-wrap: nowrap; }
+  .part {
+    color: var(--lm-ink-faint);
+    font-size: var(--lm-text-xs, 12px);
+  }
+
   /* A 32 px hit area around a 20 px disc; the chosen one gets a ring and a check, not colour alone. */
   .swatch {
     position: relative;

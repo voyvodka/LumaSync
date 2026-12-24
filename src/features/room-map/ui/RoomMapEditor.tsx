@@ -81,8 +81,9 @@ import {
   type FootprintSide,
 } from "../model/roomFootprint";
 import { isBacklightStrip, tvEdited } from "../model/backlight";
-import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
+import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
@@ -495,13 +496,14 @@ export function RoomMapEditor({
   // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
   const editFurniture = useCallback(
     (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
-      apply(
-        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
-        options,
-      ),
+      apply((_cfg, base) => furnitureEdited(base, id, patch), options),
     [apply],
   );
-  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
+  // Its place alone: a gesture on the plan changes nothing else.
+  const handleFurnitureChange = useCallback(
+    ({ id, x, y, width, height, rotation }: FurniturePlacement) => editFurniture(id, { x, y, width, height, rotation }),
+    [editFurniture],
+  );
   const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
@@ -790,6 +792,7 @@ export function RoomMapEditor({
       apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it, so passing
       // under a corner on the way does not drop it for good.
