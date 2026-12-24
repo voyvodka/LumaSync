@@ -665,6 +665,44 @@ describe("buildRoomScene — a strip with heights", () => {
     single.cutWalls(new Vector3(1, 0.6, 0).normalize());
     expect(pickOf(single, "usb-low").hidden).toBe(true);
   });
+
+  // The desk stood there without the strip along its back edge, in rooms saved long before heights too.
+  it("keeps a run a piece of furniture carries when its wall is cut away", () => {
+    const right = (from: number, to: number, over: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId: "level", startX: 4.97, startY: from, endX: 4.97, endY: to, mountHeightMeters: 0.73, ledCount: 90, ...over });
+    /** `depth` out from the right wall and `along` it, its back to that wall. */
+    const against = (type: "table" | "storage" | "bed" | "plant", variant: "desk" | "sideboard" | "bookshelf" | undefined, along: number, depth: number, rotation = 90) =>
+      ({ id: "piece", type, ...(variant && { variant }), x: 5 - depth / 2 - along / 2, y: 1 - depth / 2, width: along, height: depth, rotation, label: "" }) as RoomMapConfig["furniture"][number];
+    const desk = against("table", "desk", 1.6, 0.75);
+    const hiddenWith = (strips: UsbStripPlacement[], furniture: RoomMapConfig["furniture"]) => {
+      const scene = buildRoomScene({ ...room, furniture, usbStrips: strips }, OPTIONS);
+      scene.cutWalls(new Vector3(1, 0.6, 0).normalize());
+      return strips.map(({ stripId }) => {
+        const pick = pickOf(scene, `usb-${stripId}`);
+        return pick.legs ? pick.legs.map((leg) => leg.hidden ?? false) : (pick.hidden ?? false);
+      });
+    };
+    const beside = frame((y) => ({ x: 4.99, y: y + 1 }));
+    expect(hiddenWith([right(0.25, 1.75), beside], [desk])).toEqual([false, [true, true, true]]);
+    expect(hiddenWith([right(0.25, 1.75)], [])).toEqual([true]);
+    // Over the desk's top it hangs on the wall, as does one that only starts at the desk.
+    expect(hiddenWith([right(0.25, 1.75, { mountHeightMeters: 1.1 })], [desk])).toEqual([true]);
+    expect(hiddenWith([right(1.5, 3.5)], [desk])).toEqual([true]);
+    expect(hiddenWith([right(0.25, 1.75, { mountHeightMeters: 0.815 })], [against("storage", "sideboard", 1.6, 0.42)])).toEqual([false]);
+    // Along the front of a shelf no deeper than a wall's reach, just off it.
+    expect(hiddenWith([right(0.6, 1.4, { startX: 4.785, endX: 4.785, mountHeightMeters: 1.4 })], [against("storage", "bookshelf", 1, 0.2)])).toEqual([false]);
+    // A bed is as high as its headboard only there; a plant carries nothing.
+    expect(hiddenWith([right(0.3, 1.7, { mountHeightMeters: 0.9 })], [against("bed", undefined, 1.6, 2, -90)])).toEqual([false]);
+    expect(hiddenWith([right(0.3, 1.7, { mountHeightMeters: 0.9 })], [against("bed", undefined, 1.6, 2)])).toEqual([true]);
+    expect(hiddenWith([right(0.8, 1.2)], [against("plant", undefined, 0.6, 0.6)])).toEqual([true]);
+  });
+
+  it("keeps a run along the unit drawn under the TV when the TV's wall is cut away", () => {
+    const tvAnchor = { x: 1.8, y: 0.05, width: 1.4, height: 0.1, mountHeightMeters: 1.3, backlightStripId: null };
+    const under: UsbStripPlacement = { stripId: "level", startX: 1.8, startY: 0.05, endX: 3.2, endY: 0.05, mountHeightMeters: 0.44, ledCount: 60 };
+    const scene = buildRoomScene({ ...room, tvAnchor, furniture: [], usbStrips: [under] }, OPTIONS);
+    scene.cutWalls(new Vector3(0, 0.6, -1).normalize());
+    expect(pickOf(scene, "usb-level").hidden).toBeUndefined();
+  });
 });
 
 /** The strip's lit line, the far view's whole strip. */

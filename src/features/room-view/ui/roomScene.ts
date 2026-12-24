@@ -387,7 +387,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
-    const drawn = drawStrip(strip, config);
+    const drawn = drawStrip(strip, config, models);
     if (!drawn) continue;
     stripMaterials.push(drawn.lit);
     tapes.push(...drawn.tapes);

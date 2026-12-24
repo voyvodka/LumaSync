@@ -8,6 +8,7 @@ import { drawnStripPath, layTape } from "@/features/room-map/model/stripPath";
 import { NEAR_WALL_M, nearestWall, type WallLine } from "@/features/room-map/model/stripWall";
 import { resolveRoomFootprint, resolveStripDensity, resolveStripRises, type RoomMapConfig, stripCentre, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { classifyFurniture, type FurnitureModel, onAnyPiece } from "../../model/furnitureModel";
 import type { Pickable, PickLeg } from "../../model/picking";
 import { roomToScene } from "../../model/roomSpace";
 import { SKIRTING_HEIGHT, SKIRTING_PROUD } from "./environment";
@@ -39,7 +40,7 @@ export interface DrawnStrip {
   tapes: LedTape[];
   pick: Pick<Pickable, "centre" | "half" | "angle" | "legs">;
   pivot: { x: number; z: number };
-  /** The runs that lie on a wall, `leg` by its place among those picked: gone while that wall is cut
+  /** The runs that lie on a wall with no furniture carrying them, `leg` by its place among those picked: gone while that wall is cut
    *  away under their `top`. */
   onWalls: { wall: WallLine; leg: number; top: number; objects: Object3D[] }[];
 }
@@ -118,6 +119,20 @@ function offWall(legs: readonly StripLeg[], walls: readonly (WallLine | null)[],
   });
 }
 
+/** Between two points a run is asked for at whether furniture carries it. */
+const CARRIED_STEP = 0.05;
+
+/** Whether most of a run lies on furniture, which stands on when the wall behind it is cut away. */
+function isCarried({ a, b, length }: StripLeg, onPiece: ReturnType<typeof onAnyPiece>): boolean {
+  const steps = Math.max(1, Math.ceil(length / CARRIED_STEP));
+  let on = 0;
+  for (let i = 0; i < steps; i++) {
+    const k = (i + 0.5) / steps;
+    if (onPiece({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k })) on += 1;
+  }
+  return on * 2 > steps;
+}
+
 /** The highest a strip goes up a wall, with some wall over it: its light ran on over a wall cut lower. */
 export function stripsTop(config: RoomMapConfig, behindScreen: UsbStripPlacement | undefined): number {
   let top = 0;
@@ -152,7 +167,7 @@ function dashes(length: number, lying: boolean): LedTape {
 }
 
 /** The strip as its tape, or null with less than 5 cm of run to draw. */
-export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig): DrawnStrip | null {
+export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config)): DrawnStrip | null {
   const dims = config.dimensions;
   const path = drawnStripPath(config, strip);
   const shaped = resolveStripRises(strip) !== null;
@@ -167,7 +182,10 @@ export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig): Draw
   const objects: Object3D[] = [];
   const tapes: LedTape[] = [];
   const walls = legs.map((leg) => wallOf(leg, config));
-  const off = offWall(legs, walls, lies, config);
+  const onPiece = onAnyPiece(config, models);
+  const carried = legs.map((leg, i) => walls[i] !== null && isCarried(leg, onPiece));
+  // One on a desk's edge lies where the desk is, whatever its wall has there.
+  const off = offWall(legs, walls.map((wall, i) => (carried[i] ? null : wall)), lies, config);
   const drawnOn: Object3D[][] = legs.map(() => []);
   const place = (leg: StripLeg, i: number) => ({
     centre: at((leg.a.x + leg.b.x) / 2 + off[i]!.x, (leg.a.y + leg.b.y) / 2 + off[i]!.y, (leg.a.z + leg.b.z) / 2, lies(leg)),
@@ -199,7 +217,7 @@ export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig): Draw
     const half: [number, number, number] = lies(leg) ? [leg.length / 2, TAPE_DEPTH / 2, TAPE_WIDTH / 2] : [leg.length / 2, TAPE_WIDTH / 2, TAPE_DEPTH / 2];
     const { centre, angle, tilt } = place(leg, i);
     const wall = walls[i]!;
-    if (wall) onWalls.push({ wall, leg: picked.length, top: Math.max(leg.a.z, leg.b.z), objects: drawnOn[i]! });
+    if (wall && !carried[i]) onWalls.push({ wall, leg: picked.length, top: Math.max(leg.a.z, leg.b.z), objects: drawnOn[i]! });
     picked.push({ centre, half, angle, ...(tilt !== 0 && { tilt }) });
   });
   if (picked.length === 0) return null;
