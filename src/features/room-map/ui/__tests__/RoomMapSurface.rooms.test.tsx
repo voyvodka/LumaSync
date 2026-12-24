@@ -293,6 +293,161 @@ describe("the list", () => {
   });
 });
 
+describe("while the line says how to go back", () => {
+  const two: StoredRoomLayouts = { activeId: "a", rooms: [{ id: "a", name: "Salon" }, { id: "b", config: { ...DEFAULT_ROOM_MAP, ...template("ldesk") } }] };
+  const undoKeys = async () => {
+    await keys(document.activeElement ?? document.body, "z", { ctrlKey: true });
+    await flush();
+  };
+  const fromList = async (id: string) => {
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-from-template"));
+    await click(within(screen.getByTestId("templates-cards")).getByTestId(`template-${id}`));
+  };
+  const copy = async () => {
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-copy"));
+  };
+
+  it.each([
+    ["Edit", "a template from the list", true, () => fromList("gaming")],
+    ["Edit", "a copy from the list", true, copy],
+    ["View", "a template from the list", false, () => fromList("gaming")],
+    ["View", "a copy from the list", false, copy],
+  ])("Ctrl+Z does the same in %s after %s, wherever the keys are", async (_face, _way, edit, make) => {
+    await open({ roomMap: WORKED, roomLayouts: two }, edit);
+    await make();
+    expect(names()).toHaveLength(3);
+    await undoKeys();
+    expect(names()).toEqual(["a", "b"]);
+    expect(onDisk().roomMap).toEqual(WORKED);
+    expect(said()).toBe("");
+  });
+
+  it("Ctrl+Z is a field's own, and waits while a list is over the room", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await fromList("gaming");
+    await click(screen.getByTestId("room-picker"));
+    await undoKeys();
+    await keys(document.body, "z", { ctrlKey: true });
+    await click(screen.getByTestId("room-rename-a"));
+    await undoKeys();
+    expect(names()).toHaveLength(3);
+  });
+
+  it("goes back to the face a blank room was picked in", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await fromList("empty");
+    expect(face("edit")).toHaveAttribute("aria-checked", "true");
+    await click(screen.getByRole("button", { name: "roomMap:rooms.back" }));
+    expect(onDisk().roomMap).toEqual(WORKED);
+    expect(face("view")).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("leaves the face alone when the old room is opened from the list, or was left from Edit", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await fromList("empty");
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-switch-a"));
+    expect(face("edit")).toHaveAttribute("aria-checked", "true");
+    await fromList("empty");
+    await click(screen.getByRole("button", { name: "roomMap:rooms.back" }));
+    expect(face("edit")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("says which room is open again, though no name is left on show", async () => {
+    await open({ roomMap: WORKED });
+    await drawer();
+    await click(card("bedroom"));
+    const region = screen.getByTestId("room-opened");
+    expect(region).toBeEmptyDOMElement();
+    await click(screen.getByRole("button", { name: "roomMap:rooms.back" }));
+    expect(screen.queryByTestId("room-picker")).toBeNull();
+    expect(screen.getByTestId("room-opened")).toBe(region);
+    expect(region).toHaveTextContent("roomMap:rooms.trigger roomMap:rooms.defaultName 1");
+  });
+});
+
+describe("the first pick taken back", () => {
+  const cards = () => screen.queryByText("roomMap:templates.title");
+  const pick = async () => {
+    await open({}, false);
+    await click(screen.getByRole("button", { name: "roomMap:templates.bedroom.name" }));
+    expect(face("view")).toHaveAttribute("aria-checked", "true");
+  };
+
+  it.each([
+    ["the line's press", async () => click(screen.getByRole("button", { name: "roomMap:rooms.undo" }))],
+    ["Ctrl+Z", async () => keys(document.activeElement ?? document.body, "z", { ctrlKey: true })],
+  ])("in View by %s shows the cards again, for another one", async (_how, back) => {
+    await pick();
+    await back();
+    await flush();
+    expect(cards()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "roomMap:templates.tv55.name" })).toHaveFocus();
+    await click(screen.getByRole("button", { name: "roomMap:templates.gaming.name" }));
+    expect(cards()).toBeNull();
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "gaming" });
+    expect(onDisk().roomLayouts).toBeUndefined();
+  });
+
+  it("in Edit keeps the editor, whose Redo brings it again", async () => {
+    await pick();
+    await click(face("edit"));
+    await click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
+    expect(cards()).toBeNull();
+    await click(face("view"));
+    expect(cards()).toBeNull();
+    await click(face("edit"));
+    await click(screen.getByRole("button", { name: "roomMap:toolbar.redo" }));
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "bedroom" });
+  });
+});
+
+describe("a name typed in the list and left by the next press", () => {
+  const two: StoredRoomLayouts = { activeId: "a", rooms: [{ id: "a", name: "Salon" }, { id: "b", config: { ...DEFAULT_ROOM_MAP, ...template("ldesk") } }] };
+
+  it.each<[string, string, () => void]>([
+    ["another room", "room-switch-b", () => expect(onDisk().roomLayouts?.activeId).toBe("b")],
+    ["the copy", "room-copy", () => expect(names()).toHaveLength(3)],
+    ["the templates", "room-from-template", () => expect(screen.getByTestId("templates-cards")).toBeInTheDocument()],
+  ])("is saved, and the press on %s counts", async (_what, id, after) => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-rename-a"));
+    const field = screen.getByTestId("room-name-input-a");
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "Ofis" } });
+    let release = () => {};
+    file.gate = new Promise((resolve) => (release = resolve));
+    act(() => screen.getByTestId(id).focus());
+    expect(screen.getByTestId(id)).toHaveFocus();
+    await click(screen.getByTestId(id));
+    file.gate = null;
+    release();
+    await flush();
+    expect(onDisk().roomLayouts?.rooms[0]?.name).toBe("Ofis");
+    after();
+  });
+
+  it("arms the bin of another room too", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-rename-a"));
+    fireEvent.change(screen.getByTestId("room-name-input-a"), { target: { value: "Ofis" } });
+    let release = () => {};
+    file.gate = new Promise((resolve) => (release = resolve));
+    fireEvent.blur(screen.getByTestId("room-name-input-a"));
+    await click(screen.getByTestId("room-remove-b"));
+    await click(screen.getByTestId("room-remove-b"));
+    file.gate = null;
+    release();
+    await flush();
+    expect(onDisk().roomLayouts?.rooms.map((room) => [room.id, room.name])).toEqual([["a", "Ofis"]]);
+  });
+});
+
 describe("a copy from the room's panel", () => {
   it("is open and named, and Undo takes it away again", async () => {
     await open({ roomMap: WORKED });

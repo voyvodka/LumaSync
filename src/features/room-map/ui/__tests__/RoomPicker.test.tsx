@@ -23,7 +23,6 @@ function renderPicker(patch: Partial<RoomPickerProps> = {}) {
     activeId: "a",
     busy: false,
     failed: false,
-    announce: "",
     onSwitch: vi.fn<(id: string) => void>(),
     onRename: vi.fn<(id: string, name: string) => void>(),
     onDelete: vi.fn<(id: string) => void>(),
@@ -61,6 +60,17 @@ describe("RoomPicker", () => {
     openList();
     fireEvent.click(screen.getByTestId("room-switch-b"));
     expect(props.onSwitch).not.toHaveBeenCalled();
+    // Not `disabled`, which drops the keys to the page.
+    for (const id of ["room-copy", "room-from-template"]) {
+      const button = screen.getByTestId(id);
+      act(() => button.focus());
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button);
+    }
+    expect(props.onCopy).not.toHaveBeenCalled();
+    expect(props.onFromTemplate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
   });
 
   it("renames on Enter, puts the name back on Escape without closing the list", () => {

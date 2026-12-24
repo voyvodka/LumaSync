@@ -5,7 +5,7 @@ import type { UseRoomMapStateReturn } from "./useRoomMapState";
 export interface RoomNoticeLine {
   text: string;
   action?: { label: string; onPress: () => void };
-  /** What Undo does while the line is up, when the map's own history does not reach that far back. */
+  /** What Undo does while the line is up, its key wherever on the page the focus is. */
   undo?: () => void;
 }
 

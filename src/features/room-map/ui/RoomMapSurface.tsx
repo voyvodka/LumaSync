@@ -5,6 +5,7 @@ import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachabil
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
+import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
@@ -106,14 +107,37 @@ export function RoomMapSurface({
   const [arrival, setArrival] = useState<"chrome" | "whole" | null>(null);
   // Edit opened from the light card takes the keys, or they would fall to the page with the card.
   const [editTakesFocus, setEditTakesFocus] = useState(false);
-  // As with a template pick: a blank room has nothing to look at, so it opens where it is drawn.
+  // As with a template pick: a blank room has nothing to look at, so it opens where it is drawn. Going
+  // back from it goes back to the room's face too.
   const [seenRoom, setSeenRoom] = useState(doc.roomSeq);
+  const [movedToEdit, setMovedToEdit] = useState<number | null>(null);
   if (seenRoom !== doc.roomSeq) {
     setSeenRoom(doc.roomSeq);
     if (face !== ROOM_FACES.EDIT && isBare(config)) {
       setArrival("chrome");
       setFace(ROOM_FACES.EDIT);
+      setMovedToEdit(doc.roomSeq);
     }
+  }
+  const { backSeq } = rooms;
+  const [seenBack, setSeenBack] = useState(backSeq);
+  if (seenBack !== backSeq) {
+    setSeenBack(backSeq);
+    if (movedToEdit === doc.roomSeq - 1 && !failed) {
+      setArrival("chrome");
+      setFace(ROOM_FACES.VIEW);
+    }
+  }
+  // An empty map with no edit history opens on the templates, in either face. Undo back past a template
+  // keeps the editor, since its Redo is the way back and the picker has none; View has neither, so there
+  // the cards come back. Nor is a blank room picked by hand empty, which its mark says for good, or one
+  // among others: the page would take the way to the other rooms with it.
+  const empty = isRoomMapEmpty(config) && !resolveLaidOut(config) && !rooms.kept;
+  const [wasEmpty, setWasEmpty] = useState(empty);
+  const [emptiedInView, setEmptiedInView] = useState(false);
+  if (wasEmpty !== empty) {
+    setWasEmpty(empty);
+    setEmptiedInView(empty && face === ROOM_FACES.VIEW);
   }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
   const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
@@ -195,6 +219,31 @@ export function RoomMapSurface({
     if (gone && (!document.activeElement || document.activeElement === document.body)) switchRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
   }, [named]);
 
+  // The press on the line, and the room it was over, take the keys with them.
+  const seenBackRef = useRef(backSeq);
+  useLayoutEffect(() => {
+    if (seenBackRef.current === backSeq) return;
+    seenBackRef.current = backSeq;
+    if (!document.activeElement || document.activeElement === document.body) switchRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [backSeq]);
+
+  // Undo while a line offers it, wherever the keys are: a pick from the list leaves them on its button,
+  // and View has no Undo of its own. The editor takes the key first, and says so.
+  const undoLine = notice.line?.undo !== undefined;
+  const { undo } = doc;
+  useEffect(() => {
+    if (!undoLine) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.code !== "KeyZ" || event.shiftKey) return;
+      // A template can be on show in the room's place under an open drawer.
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not([aria-hidden="true"])')) return;
+      event.preventDefault();
+      undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undoLine, undo]);
+
   const waiting = (
     <div className="flex h-full items-center justify-center">
       <span className="text-sm text-ink-faint">{t("roomMap:loading")}</span>
@@ -202,10 +251,16 @@ export function RoomMapSurface({
   );
   // In every answer below, so the region stands before the first line it reads: one that mounts with its
   // text says nothing.
+  // The room that opened has its own, or a line gone from beside it would have it read out again.
   const said = (
-    <span className="sr-only" role="status" aria-live="polite" data-testid="room-said">
-      {notice.line?.text}
-    </span>
+    <>
+      <span className="sr-only" role="status" aria-live="polite" data-testid="room-said">
+        {notice.line?.text}
+      </span>
+      <span className="sr-only" role="status" aria-live="polite" data-testid="room-opened">
+        {rooms.announce}
+      </span>
+    </>
   );
   if (doc.loading) {
     return (
@@ -230,17 +285,13 @@ export function RoomMapSurface({
     );
   }
 
-  // An empty map with no edit history opens on the templates, in either face. Undo back past a
-  // template keeps the editor: its Redo is the way back, and the picker had none.
-  // Nor is a blank room picked by hand, which its mark says for good, or one among others: the page would
-  // take the way to the other rooms with it.
-  if (isRoomMapEmpty(config) && !resolveLaidOut(config) && !doc.canUndo && !doc.canRedo && !doc.rooms.kept) {
+  if (empty && (emptiedInView || (!doc.canUndo && !doc.canRedo))) {
     return (
       <>
         {said}
         {/* The line the map was read under stays until the templates are in. */}
         <Suspense fallback={waiting}>
-          <TemplateSelector onSelect={handleTemplateSelect} />
+          <TemplateSelector onSelect={handleTemplateSelect} focusOnMount={emptiedInView} />
           <PlanAhead />
         </Suspense>
       </>
@@ -265,7 +316,6 @@ export function RoomMapSurface({
               activeId={rooms.activeId}
               busy={rooms.busy}
               failed={rooms.failed}
-              announce={rooms.announce}
               onSwitch={rooms.onSwitch}
               onRename={rooms.onRename}
               onDelete={rooms.onDelete}

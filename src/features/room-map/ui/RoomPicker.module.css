@@ -100,9 +100,10 @@
     font: 500 12.5px/1 var(--lm-sans);
     cursor: pointer;
   }
-  .add:hover:not(:disabled) { color: var(--lm-ink); background: var(--lm-panel); }
+  .add:hover:not(:disabled, [aria-disabled="true"]) { color: var(--lm-ink); background: var(--lm-panel); }
   .add:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring); }
-  .add:disabled { cursor: default; opacity: 0.4; }
+  .add:disabled,
+  .add[aria-disabled="true"] { cursor: default; opacity: 0.4; }
 
   /* Touch has no hover: the actions stay. */
   @media (hover: none) { .actions { opacity: 1; } }

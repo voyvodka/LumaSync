@@ -25,12 +25,10 @@ export interface RoomPickerEntry {
 export interface RoomPickerProps {
   rooms: readonly RoomPickerEntry[];
   activeId: string;
-  /** A switch or a write in flight: the list still opens, a press waits. */
+  /** Another room is being opened: the list still opens, a press waits. */
   busy: boolean;
   /** The last change of rooms did not reach the file. */
   failed: boolean;
-  /** What just happened, read out once. */
-  announce: string;
   onSwitch: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
@@ -42,7 +40,7 @@ export interface RoomPickerProps {
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
-export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, onRename, onDelete, onCopy, onFromTemplate, onOpenChange, triggerRef }: RoomPickerProps) {
+export function RoomPicker({ rooms, activeId, busy, failed, onSwitch, onRename, onDelete, onCopy, onFromTemplate, onOpenChange, triggerRef }: RoomPickerProps) {
   const { t } = useTranslation();
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean) => {
@@ -91,9 +89,6 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
           <IconChevronDown />
         </span>
       </button>
-      <span className="sr-only" aria-live="polite">
-        {announce}
-      </span>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={280} id={popoverId} label={t("roomMap:rooms.label")} role="dialog">
         <div ref={listRef} className={styles.panel} data-testid="room-picker-list">
           <RoomList
@@ -112,8 +107,10 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
             <button
               type="button"
               className={styles.add}
-              disabled={full || busy}
+              disabled={full}
+              aria-disabled={busy || undefined}
               onClick={() => {
+                if (busy) return;
                 onCopy();
                 close();
               }}
@@ -125,8 +122,10 @@ export function RoomPicker({ rooms, activeId, busy, failed, announce, onSwitch, 
             <button
               type="button"
               className={styles.add}
-              disabled={full || busy}
+              disabled={full}
+              aria-disabled={busy || undefined}
               onClick={() => {
+                if (busy) return;
                 setOpen(false);
                 onFromTemplate();
               }}

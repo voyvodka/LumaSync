@@ -39,6 +39,8 @@ export interface UseRoomsReturn {
   failed: boolean;
   /** What just happened, for a live region. */
   announce: string;
+  /** Bumped as a room opens by going back to it, and not by picking it in the list. */
+  backSeq: number;
   /** There are as many rooms as there can be. */
   full: boolean;
   /** A template would open beside this room, and there is no space for one more. */
@@ -60,6 +62,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
   const { config, roomId, layouts, changeRoom, editLayouts, roomBusy, roomFailed } = state;
   const { line, show, clear } = notice;
   const [said, setSaid] = useState(false);
+  const [backSeq, setBackSeq] = useState(0);
 
   const list = useMemo(() => layouts?.rooms ?? [{ id: FIRST_ROOM_ID }], [layouts]);
   const { laidOut } = config;
@@ -99,9 +102,10 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
 
   /** Another room opens, or the change is said to have failed with a way to try again. */
   const move = useCallback(
-    (next: RoomChange) => {
+    (next: RoomChange, opened?: () => void) => {
       const run = () =>
         void change(next).then(({ result }) => {
+          if (result === "opened") opened?.();
           if (result === "failed") failedLine(t("roomMap:rooms.changeFailed"), run);
         });
       run();
@@ -118,7 +122,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
       const { result, names } = await change(next(id));
       if (result === "failed") failedLine(t("roomMap:rooms.openFailed"), () => void add(next));
       if (result !== "opened") return result;
-      const back = () => move((kept, room, strips) => goBack(kept, room, left.id, strips, newStripId));
+      const back = () => move((kept, room, strips) => goBack(kept, room, left.id, strips, newStripId), () => setBackSeq((n) => n + 1));
       // Read out with the line, which names the room.
       setSaid(false);
       show({ text: t("roomMap:rooms.opened", { name: names.get(id) ?? "", old: names.get(left.id) ?? "" }), action: { label: t("roomMap:rooms.back"), onPress: back }, undo: back });
@@ -134,13 +138,14 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
         const next = shown ?? applyRoomTemplate(now.config, template);
         // A blank room over the empty map is stored with nothing to undo.
         const undoable = !changesNothing(now.config, next);
+        const undo = () => latest.current.state.undo();
         now.replace(next);
         setSaid(false);
         // One room shows no name of its own, so the line says the template's.
         const name = before.length > 1 ? roomNames({ rooms: before, activeId: now.roomId }, next, t).get(now.roomId) : templateName(template, t);
         show({
           text: t("roomMap:rooms.replaced", { name: name ?? t("roomMap:rooms.defaultName", { N: "1" }) }),
-          ...(undoable ? { action: { label: t("roomMap:rooms.undo"), onPress: () => latest.current.state.undo() } } : {}),
+          ...(undoable ? { action: { label: t("roomMap:rooms.undo"), onPress: undo }, undo } : {}),
         });
         return "replaced";
       }
@@ -193,6 +198,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
     // As long as the line that says so: the next edit ends both.
     failed: roomFailed && line !== null,
     announce: said ? t("roomMap:rooms.trigger", { name: open?.name ?? "" }) : "",
+    backSeq,
     full,
     noSpace: full && workedOn,
     onSwitch,
