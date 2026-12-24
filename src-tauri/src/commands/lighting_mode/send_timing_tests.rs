@@ -11,8 +11,9 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::config::AmbilightPayload;
 use super::latency::{LatencyResult, LatencySink};
-use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
 use super::preview::{build_preview_emit_context, TwinGate};
 use super::runtime::LightingWorkerRuntime;
@@ -89,6 +90,8 @@ enum Picture {
     Every(f64),
     /// Every so many milliseconds for half the run, and then no more. All dark but the last.
     Stops(f64),
+    /// The same, and dark at the end of thirty frames that grow darker one after the other.
+    FadesOut(f64),
     /// 24 a second on a 60 Hz screen.
     Film,
     Jittery(f64),
@@ -106,7 +109,7 @@ impl Picture {
         let mut at = noise.next() * 50.0;
         let mut arrivals = VecDeque::new();
         let last = match self {
-            Self::Stops(_) => RUN / 2,
+            Self::Stops(_) | Self::FadesOut(_) => RUN / 2,
             _ => RUN,
         };
         while ms(at) < last {
@@ -115,7 +118,7 @@ impl Picture {
                 Self::Still => break,
                 Self::Twice(second) if at < second => second - at,
                 Self::Twice(_) => break,
-                Self::Every(gap) | Self::Stops(gap) | Self::Cuts(gap) => gap,
+                Self::Every(gap) | Self::Stops(gap) | Self::FadesOut(gap) | Self::Cuts(gap) => gap,
                 Self::Film => [50.0, 33.3][arrivals.len() % 2],
                 Self::Jittery(gap) => gap + noise.next() * 10.0 - 5.0,
             };
@@ -132,6 +135,7 @@ impl Picture {
             Self::Cuts(_) => [220; 3],
             Self::Stops(_) if index > 0 => [30; 3],
             Self::Stops(_) => [220; 3],
+            Self::FadesOut(_) => [(index.min(30) * 4) as u8; 3],
             _ => {
                 let shade = (index * 37 % 200) as u8 + 20;
                 [shade, 90, 255 - shade]
@@ -222,6 +226,8 @@ struct Script {
     /// Since when nothing the lights show has changed; they arrive `ARRIVES_IN` later. `None` where
     /// they never do, and every output keeps its beat.
     still_since: Option<Duration>,
+    /// The pipeline says when the lights have arrived.
+    asks_pipeline: bool,
     ends: Duration,
     finished: Option<Sender<()>>,
 }
@@ -311,6 +317,9 @@ impl WorkerTime for TestTime {
 
     fn lights_have_arrived(&self) -> Option<bool> {
         let script = self.lock();
+        if script.asks_pipeline {
+            return None;
+        }
         let arrived = script
             .still_since
             .is_some_and(|since| script.now >= since + ARRIVES_IN);
@@ -495,6 +504,9 @@ struct Case {
     loses_capture: bool,
     /// The lights arrive at what a still screen shows, and the outputs then rest.
     rests: bool,
+    /// When they have is the pipeline's to say, with the lights held back by this many milliseconds.
+    /// `None` leaves it to the script.
+    arrival_of: Option<u16>,
     change: Option<(Duration, Change, Finds)>,
 }
 
@@ -512,6 +524,7 @@ impl Case {
             stalls: false,
             loses_capture: false,
             rests: false,
+            arrival_of: None,
             change: None,
         }
     }
@@ -622,6 +635,14 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         case.smoothing.map_or(1.0, |preset| preset.coefficient()),
         1.0,
     );
+    if case.arrival_of.is_some() {
+        let held_back = AmbilightPayload {
+            output_delay_ms: case.arrival_of,
+            lighting_smoothing_preset: case.smoothing,
+            ..Default::default()
+        };
+        retune_ambilight_live(&settings, &held_back);
+    }
     let hue = HueOutputLive::holding(HueActiveOutputContext {
         channels: vec![lamp()],
         color_sender,
@@ -667,6 +688,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             changed_at: Duration::ZERO,
             hue_left_at: None,
             still_since: case.rests.then_some(Duration::ZERO),
+            asks_pipeline: case.arrival_of.is_some(),
             ends,
             finished: Some(finished),
         }),

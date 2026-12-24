@@ -1,5 +1,5 @@
-//! A screen that stands still: what it costs, and that nothing is late or lost for it. Until the
-//! pipeline says when its lights have arrived, the script does.
+//! A screen that stands still: what it costs, and that nothing is late or lost for it. When the lights
+//! have arrived the script says, so that a run says when; the last test leaves it to the pipeline.
 
 use super::*;
 
@@ -221,5 +221,64 @@ fn a_new_picture_ends_the_rest() {
         let moving = gaps(&ran.strip[first..]).take(20);
         assert!(moving.max_by(f64::total_cmp).unwrap() <= beat + 1.0);
         assert_ne!(ran.strip[first - 1].level, ran.strip.last().unwrap().level);
+    }
+}
+
+/// The same with nobody to say it but the pipeline: its lights end on their targets, and its looks at a
+/// picture that stands still end too, or no strip would ever rest.
+#[test]
+fn the_pipelines_own_lights_come_to_rest() {
+    let strips = [Strip::Wled, Strip::Usb(164), Strip::None];
+    let smoothings = [
+        LightingSmoothingPreset::Subtle,
+        LightingSmoothingPreset::Moderate,
+        LightingSmoothingPreset::Intense,
+    ];
+    for (strip, smoothing) in strips.into_iter().zip(smoothings) {
+        for (picture, held_back) in [
+            (Picture::Still, 0),
+            (Picture::Stops(33.0), 0),
+            (Picture::FadesOut(33.0), 0),
+            (Picture::FadesOut(33.0), 200),
+        ] {
+            let ran = run(Case {
+                arrival_of: Some(held_back),
+                smoothing: Some(smoothing),
+                picture,
+                ..resting(strip).with_hue().with_preview()
+            });
+            let what = format!("{strip:?}, {smoothing:?}, {picture:?}, {held_back} ms");
+            let last = *picture.arrivals().back().unwrap();
+            let wakes: Vec<Duration> = ran.wakes.iter().copied().filter(|at| *at > last).collect();
+            let quiet = wakes
+                .windows(2)
+                .position(|pair| pair[1] - pair[0] > ms(400.0))
+                .unwrap_or_else(|| panic!("{what}: never at rest"));
+            let since = wakes[quiet];
+            let took = since - last;
+            println!("{what}: at rest after {took:?}");
+            // A light near its target goes there at the preset's slowest: Subtle takes 7.2 s from the
+            // end of a fade. Held back, the last frame and the last look at it come later.
+            let most = ms(7_500.0 + 2.0 * f64::from(held_back));
+            assert!(took <= most, "{what}: at rest after {took:?}");
+
+            // And it stays there: nothing but the refresh until the run ends.
+            let refreshes = ((RUN - since).as_secs_f64() * 2.0) as usize + 1;
+            let sent = ran.strip.iter().filter(|sent| sent.at > since);
+            for (of, count) in [
+                ("wakes", wakes.len() - quiet - 1),
+                ("packets", sent.clone().count()),
+                ("targets", ran.hue.iter().filter(|at| **at > since).count()),
+            ] {
+                assert!(count <= refreshes, "{what}: {count} {of}, {refreshes} due");
+            }
+            if !strip.is_none() {
+                assert!(sent.clone().count() + 2 >= refreshes, "{what}: gone silent");
+            }
+            let rests_on = ran.strip.iter().rfind(|sent| sent.at <= since);
+            for packet in sent {
+                assert_eq!(packet.level, rests_on.unwrap().level, "{what}");
+            }
+        }
     }
 }
