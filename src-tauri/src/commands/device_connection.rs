@@ -1329,10 +1329,17 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
         return;
     };
-    let left = app.state::<LocalOutputRegistry>().driven().is_some();
+    let registry = app.state::<LocalOutputRegistry>();
+    let connected = registry.connected_serial_ports();
+    let left = registry.driven().is_some();
     let moves = left && lost.iter().any(|port| lighting.drives_serial(port));
     for port in lost {
-        lighting.forget_serial_session(port);
+        // Connected again since the listing that missed it, the port is in use.
+        if connected.contains(port) {
+            lighting.forget_serial_session(port);
+        } else {
+            lighting.lose_serial_port(port);
+        }
     }
     if moves {
         let app = app.clone();

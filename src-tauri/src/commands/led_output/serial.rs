@@ -69,6 +69,12 @@ pub trait LedPacketSender: Send + Sync {
     /// would reopen the port and toggle DTR — see
     /// docs/architecture/device-output.md (DTR reset).
     fn disconnect_session(&self, port_name: &str);
+    /// `disconnect_session` for a port that was unplugged: nothing opens it again before `port_back`.
+    fn port_lost(&self, port_name: &str) {
+        self.disconnect_session(port_name);
+    }
+    /// `port_name` was connected again.
+    fn port_back(&self, _port_name: &str) {}
 }
 
 type PortFactory = dyn Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync;
@@ -335,6 +341,10 @@ struct Sessions {
     opening: HashSet<String>,
     /// Ports disconnected while their open was in flight: the open's handle is closed, not kept.
     dropped_while_opening: HashSet<String>,
+    /// Ports that were unplugged and not connected since. A run that has not ended yet still writes to
+    /// them, and would open one the moment it is back, exclusively, ahead of the connect that brings
+    /// the strip back.
+    lost: HashSet<String>,
 }
 
 pub(super) struct SerialLedPacketSender {
@@ -402,6 +412,12 @@ impl SerialLedPacketSender {
             if sessions.opening.contains(port_name) {
                 sessions = self.opened.wait(sessions).map_err(lock_failed)?;
                 continue;
+            }
+            if sessions.lost.contains(port_name) {
+                return Err(LedOutputError::new(
+                    "LED_OUTPUT_PORT_OPEN_FAILED",
+                    Some("The port was unplugged and has not been connected since.".to_string()),
+                ));
             }
             sessions.opening.insert(port_name.to_string());
             drop(sessions);
@@ -527,6 +543,20 @@ impl LedPacketSender for SerialLedPacketSender {
         });
         drop(removed);
     }
+
+    fn port_lost(&self, port_name: &str) {
+        // Before the drop, so no send in between opens it again.
+        if let Ok(mut sessions) = self.lock_sessions() {
+            sessions.lost.insert(port_name.to_string());
+        }
+        self.disconnect_session(port_name);
+    }
+
+    fn port_back(&self, port_name: &str) {
+        if let Ok(mut sessions) = self.lock_sessions() {
+            sessions.lost.remove(port_name);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -592,6 +622,16 @@ impl LedOutputBridge {
     /// still drops its dead handle on the next `SerialLedPacketSender::send`.
     pub fn disconnect_session(&self, port_name: &str) {
         self.sender.disconnect_session(port_name);
+    }
+
+    /// `port_name` was unplugged: drops its handle, and refuses every write to it until `port_back`.
+    pub fn port_lost(&self, port_name: &str) {
+        self.sender.port_lost(port_name);
+    }
+
+    /// `port_name` was connected again: writes open it as before.
+    pub fn port_back(&self, port_name: &str) {
+        self.sender.port_back(port_name);
     }
 
     /// Write `packet` to the port `status` names as connected. Test-only convenience over

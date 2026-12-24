@@ -439,13 +439,14 @@ function Shell() {
   // `KEYBIND_REGISTRY`. The hook is disabled during a UI-mode fade: firing
   // ⌥1/⌥2/⌥3 mid-transition is what produced the "ghost mode flash". A mode
   // shortcut is off wherever its button is; the gate matches the mode strips.
+  // Never Off: a choice can wait many seconds on a Hue bridge, and Off is what
+  // ends it.
   const isModeKindDisabled = (kind: LightingModeKind) =>
-    kind === LIGHTING_MODE_KIND.OFF
-      ? isModeTransitioning
-      : isModeTransitioning ||
-        availability !== "ready" ||
-        modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
-  // The tray's mode group greys what these buttons grey.
+    kind !== LIGHTING_MODE_KIND.OFF &&
+    (isModeTransitioning ||
+      availability !== "ready" ||
+      modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED);
+  // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({
     onPreviewOpenFailed: reportPreviewOpenFailure,
     status: { mode: lightingMode.kind, outputs: trayOutputs },

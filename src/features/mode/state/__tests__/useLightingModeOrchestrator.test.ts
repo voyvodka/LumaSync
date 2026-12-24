@@ -271,6 +271,28 @@ describe("useLightingModeOrchestrator", () => {
       expect(applyOutputsMock).toHaveBeenCalledWith({ mode: { kind: "off" }, origin: "user" });
     });
 
+    it("drops a choice an Off overtook before it was sent", async () => {
+      const { view } = mount();
+      await settle(view);
+      let answerPermission: (() => void) | undefined;
+      getScreenCapturePermissionMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerPermission = () => resolve({ code: "SCREEN_CAPTURE_PERMISSION_GRANTED" });
+          }),
+      );
+
+      await act(async () => {
+        const ambilight = view.result.current.handleLightingModeChange({ kind: "ambilight" });
+        await view.result.current.handleLightingModeChange({ kind: "off" });
+        answerPermission?.();
+        await ambilight;
+      });
+
+      expect(applyOutputsMock.mock.calls).toEqual([[{ mode: { kind: "off" }, origin: "user" }]]);
+      expect(view.result.current.isModeTransitioning).toBe(false);
+    });
+
     it("sends an output change as a saved choice", async () => {
       const { view } = mount();
       await settle(view);

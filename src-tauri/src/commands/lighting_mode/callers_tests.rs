@@ -10,7 +10,7 @@ use tauri::async_runtime::block_on;
 
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
+    apply_outputs_with, drop_local_output, is_tray_choice, note_settings_saved, output_connected,
     refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request,
     ApplyOutputsRequest, ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, TrayLighting,
     SETTINGS_REFRESH_DEBOUNCE,
@@ -301,11 +301,30 @@ fn the_tray_mode_group_checks_what_runs_and_greys_what_the_window_greys() {
     );
 
     let items = tray_mode_items(LightingModeKind::Solid, true, &[]);
-    assert!(
-        items.iter().all(|i| !i.enabled),
-        "a transaction greys every item"
+    assert_eq!(
+        items.map(|i| (i.checked, i.enabled)),
+        [(false, true), (false, false), (true, false), (false, false)],
+        "a transaction greys every lit mode, and never Off"
     );
-    assert!(items[2].checked);
+}
+
+/// A Hue restart against a silent bridge runs for seconds, and a start the window made locks its own
+/// Off too. The tray's Off is what stops either.
+#[test]
+fn the_trays_off_is_there_and_works_whatever_is_under_way() {
+    let every = TrayLighting::ALL.map(TrayLighting::kind);
+    for transitioning in [false, true] {
+        let items = tray_mode_items(LightingModeKind::Ambilight, transitioning, &every);
+        assert!(items[0].enabled);
+        assert!(items[1..].iter().all(|item| !item.enabled));
+    }
+
+    let (off, solid) = (LightingModeKind::Off, LightingModeKind::Solid);
+    // A launch or a first start still reads Off: pressing Off is what cancels it.
+    assert!(is_tray_choice(TrayLighting::Off, off, true));
+    assert!(!is_tray_choice(TrayLighting::Off, off, false));
+    assert!(is_tray_choice(TrayLighting::Off, solid, true));
+    assert!(!is_tray_choice(TrayLighting::Solid, solid, true));
 }
 
 #[test]

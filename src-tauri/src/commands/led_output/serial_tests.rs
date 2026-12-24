@@ -651,3 +651,30 @@ fn a_port_disconnected_while_opening_is_not_kept() {
         .expect("the next send opens afresh");
     assert_eq!(opens.load(Ordering::SeqCst), 2);
 }
+
+/// A run that has not ended yet writes to the port on every frame. Opened that way, exclusively, the
+/// port was refused to the connect that brings the strip back.
+#[test]
+fn a_lost_port_is_not_opened_until_it_is_back() {
+    let opens = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&opens);
+    let sender = super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
+    });
+    sender.send("COM42", &[1]).expect("send");
+
+    sender.port_lost("COM42");
+    for _ in 0..2 {
+        let refused = sender.send("COM42", &[2]).map_err(|e| e.code);
+        assert_eq!(refused, Err("LED_OUTPUT_PORT_OPEN_FAILED"));
+    }
+    sender
+        .send("COM43", &[1])
+        .expect("another port is not held back");
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+
+    sender.port_back("COM42");
+    sender.send("COM42", &[3]).expect("open again");
+    assert_eq!(opens.load(Ordering::SeqCst), 3);
+}

@@ -23,7 +23,8 @@ use super::outputs::{
     apply_outputs_with, drop_local_output, listen_hue_health, note_hue_reachable,
     note_settings_saved, output_connected, refresh_running_with, release_hue_with,
     restart_hue_with, wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken,
-    ConnectedBy, Gone, LightingOrigin, ReleaseWait, BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
+    ConnectedBy, Gone, LightingOrigin, ReleaseWait, StripsCheckProbe, BOOT_HUE_RETRY_POLL,
+    BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::{
@@ -2514,6 +2515,35 @@ fn a_drag_while_the_transaction_stops_hue_lands_on_the_new_worker() {
     assert_eq!(rig.state().tuning.accepting_brightness(), Some(0.3));
 }
 
+/// The strips are compared off the transaction's thread, after it has found the payload current. A
+/// colour let go of right then was answered "applies when it lands" and counted as applied.
+#[test]
+fn a_drag_while_the_transaction_compares_the_strips_lands() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(1), &[Usb, Hue]);
+    let handle = rig.handle();
+    let answer: Arc<Mutex<Option<String>>> = Arc::default();
+    let told = Arc::clone(&answer);
+    rig.app.manage(StripsCheckProbe(Box::new(move || {
+        let sent = block_on(retune_lighting(handle.clone(), solid_tuning(200))).unwrap();
+        told.lock().unwrap().replace(sent.status.code);
+    })));
+
+    let result = restart_hue(&rig);
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(answer.lock().unwrap().as_deref(), Some("RETUNE_DEFERRED"));
+    assert!(
+        mode_events(&rig).is_empty(),
+        "the mode itself is not applied again"
+    );
+    assert_eq!(
+        rig.log.packets().len(),
+        1,
+        "the strip gets the colour once the restart commits"
+    );
+}
+
 #[test]
 fn no_solid_packet_is_sent_after_off_begins() {
     let rig = Rig::new(RigSetup::default());
@@ -4001,7 +4031,10 @@ mod bridge_wait {
                 assert!(passes < 40, "the restore never resumed");
                 monitor.run_once().await;
                 tokio::time::advance(Duration::from_secs(5)).await;
-                std::thread::sleep(Duration::from_millis(20));
+                if bridge.probes() == 4 {
+                    // Answered. The resume runs on another thread, and one more pass would probe again.
+                    wait_until("the restore never resumed", || resumed_on_hue(&rig));
+                }
                 passes += 1;
             }
             // Two more silent probes, then the one that answered.

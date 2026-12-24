@@ -1576,6 +1576,34 @@ mod tests {
         assert!(owner.is_reconnecting());
     }
 
+    /// The page can move to another area meanwhile, and whoever starts a mode has to learn that the
+    /// stream on its way back is not on that one.
+    #[test]
+    fn a_session_keeps_naming_its_area_while_its_stream_is_away() {
+        let mut owner = HueRuntimeOwner::default();
+        let _ = start_with_evidence(
+            &mut owner,
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let context =
+            crate::commands::hue::state_store::test_helpers::dummy_active_stream_context();
+        let area = context.area_id.clone();
+        owner.set_active_stream(Some(context));
+        assert_eq!(owner.stream_area(), Some(area.as_str()));
+
+        let _ = register_transient_fault(
+            &mut owner,
+            "DTLS sender thread exited unexpectedly.",
+            HueRuntimeTriggerSource::System,
+        );
+        owner.set_active_stream(None);
+        assert_eq!(owner.stream_area(), Some(area.as_str()));
+
+        owner.state = HueRuntimeState::Idle;
+        assert_eq!(owner.stream_area(), None);
+    }
+
     /// The RAII guard must clear the flag on drop so the next genuine fault can
     /// re-claim a restart (otherwise self-healing would block permanently).
     #[test]
