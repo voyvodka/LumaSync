@@ -791,7 +791,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     floor or the ceiling and is not offered where they are in its way. Drawn, a point is held between the
     two (`drawnStripPath`), the stored number kept, and the card measures the run as drawn. A point is put
     no higher than it is drawn, a tape's width under the ceiling: lifted to the ceiling itself, a door frame
-    that fitted was 2 cm over.
+    that fitted was 2 cm over. Setting one point's height, or fitting the strip, stores every other as it is
+    drawn too (`heldInRoom`): one left over the ceiling kept the tape from ever fitting.
   - **A strip with corners or heights is drawn by its tape, `layTape`.** With a density its LEDs keep their
     spacing: a run more than a centimetre too long stays bare at its end, dashed amber, and tape left over is
     folded beside the end, lit like the rest since those LEDs are. It is folded away from the strip, or to
@@ -802,22 +803,30 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     it. Walls stand 10 cm over the highest point such a strip has on one, up to the 85 % windows get; a
     door's top ran on over the cut wall. Each leg is picked and framed with its `tilt`.
   - A leg on a wall goes with it when the wall is cut away, drawing and pick box both, like a picture: the
-    lit frame of a door hung in the air before the desk. One low enough for the cut wall's stub stays, and a
-    selected strip keeps its amber outline, as a picture does. Where a leg crosses a door's or a window's
-    frame (`wallFrames`) the strip's legs on that wall lie on the frame's face: a frame stands 2 or 3 cm off
-    the wall and the tape 1 cm, so a strip along a door was inside it.
+    lit frame of a door hung in the air before the desk. This holds for a straight level strip too, whenever
+    it was saved. One low enough for the cut wall's stub stays, and a selected strip keeps its amber outline,
+    as a picture does. A leg that furniture carries stays with it (`onAnyPiece`): most of its length within
+    5 cm of a piece's plan and no more than 5 cm over its top, or the desk stood there without the strip on
+    its back edge. A bed counts as high as its headboard only at its head, and a plant or a rug carries nothing.
+  - What stands proud of a wall would hide a tape 1 cm off it, so the strip's legs on that wall lie on its
+    face: a door's or a window's frame (`wallFrames`), or the skirting for a leg lower than 7 cm. A level leg
+    between the two faces of a window's sill board (`sillBoards`) runs on the board's front edge, 9 cm out;
+    under the board the room, seen from above, showed none of it. No longer than the board, it goes out alone
+    and the legs up the window's sides end on the board; a longer one takes the strip's other legs on that
+    wall with it. A leg furniture carries is not moved.
   - On the plan two points can fall on one spot. The spot says the height there, a press takes the highest
     point, or the corner where both are level, and a second click the other; so a double-click takes no
     corner out there, "Remove this corner" and Delete do. A point is picked on a strip that is picked
     already. While one is, the card's height is that point's, Delete takes the corner and leaves an end
-    alone, and Escape goes back to the strip. The arrows and the two place fields move it, exactly, where a
-    drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. The 3D
+    alone, and Escape goes back to the strip. In a group no point is picked, since the keys are the group's.
+    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. The 3D
     room marks no point yet, so none is picked there, and "Add a corner" is only under "More": the new corner
     changes nothing to be seen in the room. A corner brought within 6 cm of its neighbour lands on it, or the
     run between them would lean.
   - "Add a corner" goes on from the picked point (`continueStrip`). From the end, the end becomes the corner
-    and a new end runs 30 cm on, taken hold of: up a shelf's side and back along the next board has both
-    points on one spot of the plan, where the button bent the lower run instead.
+    and a new end runs 30 cm on inside the room's outline, or back, taken hold of: up a shelf's side and
+    back along the next board has both points on one spot of the plan, where the button bent the lower run
+    instead.
   - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
     over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
