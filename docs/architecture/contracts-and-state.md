@@ -204,13 +204,15 @@ starts empty and an error is logged.
 **One copy from before the first upgrade, for the way back.** An older build opens a newer file
 without complaint but reads only part of it: 1.5.4 finds no Hue pairing, takes the strip as it was on
 the day of the upgrade, and its Room tab fails on a kind of furniture it does not know. So the
-first write that raises `schemaVersion` first puts the state it replaces in
-`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. The
+first write that raises `schemaVersion` first puts the state as this run found it on disk in
+`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. Not
+the state it replaces: Rust writes before the window has loaded and upgraded the settings, the chosen
+display's id as it reads now among them, and 1.5.4 finds the display by no other id than its own. The
 file is written once: a later upgrade finds it there and leaves it, so it always holds what the oldest
 build wrote. `hueAppKey` and `hueClientKey` are left out, because nothing ever deletes the copy and a
 key must not outlive its move to the keychain; the bridge has to be paired again after going back. A
-new install's first writes carry no version, and raising that one is not an upgrade
-(`from_earlier_run`). To go back: quit the app, put the copy in the place of `shell-state.json`,
+new install's first writes carry no version, and raising that one is not an upgrade (`as_found` is
+empty). To go back: quit the app, put the copy in the place of `shell-state.json`,
 install the older build.
 
 **A visit to an older build is taken over on the next load.** An older build leaves `schemaVersion`

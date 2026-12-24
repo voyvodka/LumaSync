@@ -482,9 +482,10 @@ struct Loaded {
     /// Whether the file now on disk may be rotated into `.bak`. A file that
     /// failed to load must never be, or it would overwrite the last good copy.
     disk_is_good: bool,
-    /// Whether an earlier run stored this state. A new install's first writes carry
-    /// no version, so its first load raises one without anything being upgraded.
-    from_earlier_run: bool,
+    /// The state as an earlier run left it, until this run raises its version: Rust writes before
+    /// the window that upgrades it has loaded. `None` for what this run began, since a new install's
+    /// first writes carry no version and its first load raises one without anything being upgraded.
+    as_found: Option<StateMap>,
 }
 
 pub struct ShellStateStore {
@@ -659,14 +660,18 @@ impl ShellStateStore {
     /// never runs ahead of what the next launch will read. Returns the root
     /// the write replaced.
     fn commit(&self, loaded: &mut Loaded, root: StateMap) -> Result<StateMap, String> {
+        let raises_version = schema_version(&root) > schema_version(&loaded.root);
         if let Some(path) = &self.path {
-            if loaded.from_earlier_run && schema_version(&root) > schema_version(&loaded.root) {
-                keep_pre_upgrade_copy(path, &loaded.root);
+            if let Some(found) = loaded.as_found.as_ref().filter(|_| raises_version) {
+                keep_pre_upgrade_copy(path, found);
             }
             write_state_file(path, &root, loaded.disk_is_good).map_err(|error| {
                 error!("[shell-state] could not write {}: {error}", path.display());
                 format!("{SHELL_STATE_WRITE_FAILED}: {error}")
             })?;
+        }
+        if raises_version {
+            loaded.as_found = None;
         }
         let before = std::mem::replace(&mut loaded.root, root);
         loaded.revision += 1;
@@ -771,7 +776,7 @@ fn parse_root(bytes: &[u8]) -> Result<StateMap, String> {
 
 fn load(path: Option<&Path>) -> Loaded {
     let fresh = |root: StateMap, disk_is_good: bool| Loaded {
-        from_earlier_run: state_of(&root).is_some(),
+        as_found: state_of(&root).is_some().then(|| root.clone()),
         root,
         revision: 0,
         disk_is_good,
@@ -835,7 +840,7 @@ fn load_backup(path: &Path) -> StateMap {
     }
 }
 
-/// The settings as they were before the first upgrade, for going back to the build that wrote
+/// The settings as the older build left them, for going back to the build that wrote
 /// them: an older build opens a newer file but cannot read all of it. Written once, whole and before
 /// the upgrade itself, so a crash leaves the old file or both. The Hue keys stay out of it, since
 /// this copy is never cleaned up. A failure costs the way back, not the upgrade.
@@ -1446,6 +1451,27 @@ mod tests {
             dir.disk(&pre_upgrade_path(&dir.file())),
             serde_json::from_str::<Value>(old).unwrap()
         );
+    }
+
+    /// Rust writes as soon as it runs, and the window that raises the version loads later.
+    #[test]
+    fn what_was_written_before_the_upgrade_is_not_in_the_copy() {
+        let dir = TempDir::new();
+        let old = r#"{ "shell-state": { "schemaVersion": 3, "selectedDisplayId": "TV:3024:0" } }"#;
+        dir.write_raw(&dir.file(), old);
+        let store = dir.store();
+        patch(&store, json!({ "selectedDisplayId": "TV:1512:0" }));
+        patch(&store, json!({ "language": "tr" }));
+
+        upgrade(&store, 12);
+
+        assert_eq!(
+            dir.disk(&pre_upgrade_path(&dir.file())),
+            serde_json::from_str::<Value>(old).unwrap()
+        );
+        let saved = &dir.disk(&dir.file())[SHELL_STORE_KEY];
+        assert_eq!(saved["selectedDisplayId"], "TV:1512:0");
+        assert_eq!(saved["language"], "tr");
     }
 
     #[test]

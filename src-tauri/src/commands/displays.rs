@@ -1233,6 +1233,39 @@ mod tests {
         assert_eq!(refresh(desk.app.handle()).unwrap(), shown);
     }
 
+    /// 1.5.4 finds the display by the id it wrote itself, and by nothing else.
+    #[test]
+    fn the_way_back_to_1_5_4_keeps_the_id_it_knows() {
+        let app = tauri::test::mock_app();
+        app.manage(TestDisplays::new(Vec::new()));
+        app.state::<TestDisplays>()
+            .answer_with(Ok(vec![monitor("D1", "p1", "a", 1), moved_tv()]));
+        app.manage(DisplayState::default());
+        app.manage(LightingRuntimeState::default());
+        let folder = std::env::temp_dir().join(format!("lumasync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("shell-state.json");
+        let old =
+            json!({ "shell-state": { "schemaVersion": 3, "selectedDisplayId": "TV:3024:0" } });
+        std::fs::write(&file, old.to_string()).unwrap();
+        app.manage(ShellStateStore::new(file.clone()));
+
+        // A start looks at the displays before the window has loaded the settings.
+        refresh(app.handle()).unwrap();
+        let store = app.state::<ShellStateStore>();
+        let snapshot = store.snapshot();
+        let mut next = snapshot.state.unwrap();
+        assert_eq!(next["selectedDisplayId"], "TV:1512:0");
+        next.insert("schemaVersion".into(), json!(12));
+        store
+            .replace(next, snapshot.revision, None, |_, _| {})
+            .unwrap();
+
+        let copy = std::fs::read(shell_state::pre_upgrade_path(&file)).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&copy).unwrap(), old);
+    }
+
     /// The capture is opened by the display's handle, so it follows the choice whether or not that
     /// could be saved.
     #[test]
