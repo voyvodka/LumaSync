@@ -7,7 +7,7 @@ import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeome
 import { pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
-import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
+import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
 import {
   type BeamStructure,
   type ColumnStructure,
@@ -44,11 +44,15 @@ const PANE = [1, 1.04, 1.12, 1.24, 1.42, 1.2, 0.72, 0.5];
 /** Under 30° the leaf read as a shut door, and in slate it matched the pane and the niche's back. */
 const DOOR_AJAR = (30 * Math.PI) / 180;
 const CASING = 0.05;
+const CASING_PROUD = 0.02;
 const FRAME_BAR = 0.05;
 const FRAME_PROUD = 0.03;
 /** A window's top stays this far under its wall's: the reference never notches a wall's top. */
 const WINDOW_HEADROOM = 0.15;
 const SILL_OUT = 0.09;
+const SILL_THICKNESS = 0.03;
+/** How far its board runs past the window on each side. */
+const SILL_PAST = 0.05;
 /** Behind curtains, shallower: they hang near enough the wall for their rod to cover the window's head. */
 const CURTAINED_SILL_OUT = 0.05;
 /** How far under its height a rod covers the wall, from the corner the room opens at. A window's head any
@@ -141,7 +145,7 @@ function windowParts(p: Placed, item: WindowStructure, top: number, sillOut = SI
     slab(p, p.along, w, head - FRAME_BAR, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     slab(p, p.along, w, sill, FRAME_BAR, 0, FRAME_PROUD, FRAME),
     ...mullions(w).map((x) => slab(p, p.along + x, FRAME_BAR * 0.7, sill, h, 0, FRAME_PROUD * 0.8, FRAME)),
-    slab(p, p.along, w + 0.1, sill - 0.03, 0.03, 0, sillOut, FRAME),
+    slab(p, p.along, w + 2 * SILL_PAST, sill - SILL_THICKNESS, SILL_THICKNESS, 0, sillOut, FRAME),
     // The handle on the opening light.
     slab(p, p.along + (mullions(w)[0] ?? 0) + 0.035, 0.018, sill + h * 0.42, 0.1, 0.02, 0.025, PALETTE.metalSoft),
   ];
@@ -206,9 +210,9 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
   }
   const side = p.width / 2 + CASING / 2;
   parts.push(
-    slab(p, p.along - side, CASING, 0, height + CASING, 0, 0.02, FRAME),
-    slab(p, p.along + side, CASING, 0, height + CASING, 0, 0.02, FRAME),
-    slab(p, p.along, p.width, height, CASING, 0, 0.02, FRAME),
+    slab(p, p.along - side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
+    slab(p, p.along + side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
+    slab(p, p.along, p.width, height, CASING, 0, CASING_PROUD, FRAME),
   );
   return parts;
 }
@@ -231,6 +235,41 @@ export function decorLights(config: RoomMapConfig, ceiling: number): DecorLight[
     out.push({ id: s.id, x: s.x, y: s.y, fixture: s.fixture, height: decorLightHeight(s, ceiling), colour: (r << 16) | (g << 8) | b });
   }
   return out;
+}
+
+export interface WallFrame {
+  wall: Pick<WallAnchor, "alongX" | "at" | "lo" | "inward">;
+  /** Along the wall and up it, in room metres. */
+  from: number;
+  to: number;
+  low: number;
+  high: number;
+  /** How far it stands off the wall. */
+  proud: number;
+}
+
+/** The frames of the doors and windows, over which something laid on their wall has to run. */
+export function wallFrames(config: RoomMapConfig): WallFrame[] {
+  return resolveRoomStructures(config).flatMap((s): WallFrame[] => {
+    if (s.kind !== STRUCTURE_KINDS.DOOR && s.kind !== STRUCTURE_KINDS.WINDOW) return [];
+    const wall = anchorWallItem(s, config);
+    if (!wall) return [];
+    const door = s.kind === STRUCTURE_KINDS.DOOR;
+    const half = wall.width / 2 + (door ? CASING : 0);
+    const [low, high] = door ? [0, s.heightMeters + CASING] : [s.sillMeters, s.sillMeters + s.heightMeters];
+    return [{ wall, from: wall.centre - half, to: wall.centre + half, low, high, proud: door ? CASING_PROUD : FRAME_PROUD }];
+  });
+}
+
+/** The boards under the windows. Closed curtains hang before a window drawn without one. */
+export function sillBoards(config: RoomMapConfig): WallFrame[] {
+  return resolveRoomStructures(config).flatMap((s): WallFrame[] => {
+    if (s.kind !== STRUCTURE_KINDS.WINDOW || s.curtains === CURTAIN_STYLES.CLOSED) return [];
+    const wall = anchorWallItem(s, config);
+    if (!wall) return [];
+    const half = wall.width / 2 + SILL_PAST;
+    return [{ wall, from: wall.centre - half, to: wall.centre + half, low: s.sillMeters - SILL_THICKNESS, high: s.sillMeters, proud: s.curtains ? CURTAINED_SILL_OUT : SILL_OUT }];
+  });
 }
 
 /** How high the walls must stand to keep every window and niche under their top, or 0. */

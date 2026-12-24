@@ -14,14 +14,17 @@ const room: RoomMapConfig = {
 };
 
 describe("carryHint", () => {
-  it("turns furniture, and raises the TV and a Hue light", () => {
+  it("turns furniture, and raises the TV, a Hue light and a strip", () => {
     expect(carryHint(room, "furniture-sofa", ctx)).toBe("turn");
     expect(carryHint(room, "tv", ctx)).toBe("rise");
     expect(carryHint(room, "hue-0", ctx)).toBe("rise");
+    expect(carryHint(room, "usb-s1", ctx)).toBe("rise");
   });
 
-  it("has nothing for a strip, a locked piece, a missing one or no selection", () => {
-    expect(carryHint(room, "usb-s1", ctx)).toBeNull();
+  it("has nothing for the strip behind the screen, a locked piece, a missing one or no selection", () => {
+    expect(carryHint({ ...room, tvAnchor: { ...room.tvAnchor!, backlightStripId: "s1" } }, "usb-s1", ctx)).toBeNull();
+    expect(carryHint({ ...room, usbStrips: [{ ...room.usbStrips[0]!, locked: true }] }, "usb-s1", ctx)).toBeNull();
+    expect(carryHint(room, "usb-gone", ctx)).toBeNull();
     expect(carryHint({ ...room, tvAnchor: { ...room.tvAnchor!, locked: true } }, "tv", ctx)).toBeNull();
     expect(carryHint({ ...room, furniture: [{ ...room.furniture[0]!, locked: true }] }, "furniture-sofa", ctx)).toBeNull();
     expect(carryHint(room, "furniture-gone", ctx)).toBeNull();

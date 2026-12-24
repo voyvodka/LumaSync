@@ -17,7 +17,7 @@ export interface Pickable {
   angle: number;
   /** A strip: long and a centimetre thick. */
   line?: boolean;
-  /** Carried up and down as well, with ⇧: the TV, a Hue light and a picture. */
+  /** Carried up and down as well, with ⇧: the TV, a light, a strip and a picture. */
   rises?: boolean;
   /** A one-sided light, which a facing turns. */
   aims?: boolean;
@@ -36,7 +36,8 @@ export interface Pickable {
   stored?: ScenePoint;
 }
 
-export type PickLeg = Pick<Pickable, "centre" | "half" | "angle">;
+/** `tilt` is its slope (radians) before it is turned by `angle`: a run straight up a wall is at a quarter. */
+export type PickLeg = Pick<Pickable, "centre" | "half" | "angle" | "hidden"> & { tilt?: number };
 
 export interface PickRay {
   origin: ScenePoint;
@@ -54,7 +55,7 @@ export function lightPickHalf(pixelsPerMetre: number): number {
 }
 
 /** The distance along the ray to the box, or null when it misses (slab test in the box's frame). */
-export function rayBoxDistance(ray: PickRay, item: Pickable): number | null {
+export function rayBoxDistance(ray: PickRay, item: PickLeg): number | null {
   const c = Math.cos(item.angle);
   const s = Math.sin(item.angle);
   // Placement rotates by -angle about y; undo it on the ray.
@@ -66,6 +67,10 @@ export function rayBoxDistance(ray: PickRay, item: Pickable): number | null {
     ray.direction.y,
     -ray.direction.x * s + ray.direction.z * c,
   ];
+  if (item.tilt) {
+    const [ct, st] = [Math.cos(item.tilt), Math.sin(item.tilt)];
+    for (const v of [origin, direction]) [v[0], v[1]] = [v[0]! * ct + v[1]! * st, v[1]! * ct - v[0]! * st];
+  }
   let near = -Infinity;
   let far = Infinity;
   for (let axis = 0; axis < 3; axis++) {
@@ -105,6 +110,7 @@ export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHal
       item.kind === "light" ? (half.map((h) => Math.max(h, minLightHalf)) as [number, number, number]) : half;
     let t: number | null = null;
     for (const leg of item.legs ?? [item]) {
+      if (leg.hidden) continue;
       const d = rayBoxDistance(ray, { ...item, ...leg, half: grow(leg.half) });
       if (d !== null && (t === null || d < t)) t = d;
     }

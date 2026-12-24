@@ -340,6 +340,13 @@ export function outsideOutline(x: number, y: number, corners: readonly RoomCorne
   return !inside;
 }
 
+/** Whether every one of `points` stands inside the room: its box and the outline cut from it. */
+export function insideRoom(points: readonly RoomCorner[], room: { footprint?: RoomCorner[] | undefined; dimensions: RoomDimensions }): boolean {
+  const { widthMeters, depthMeters } = room.dimensions;
+  const outline = resolveRoomFootprint(room);
+  return points.every(({ x, y }) => x >= 0 && x <= widthMeters && y >= 0 && y <= depthMeters && !outsideOutline(x, y, outline));
+}
+
 /** Where a shape's grip sits on the plan: the middle of an L's or U's cut, the middle of a T's stem. */
 export function shapeGrip(shape: FootprintShape, dims: RoomDimensions): RoomCorner | null {
   const s = clampFootprintShape(shape, dims);
