@@ -5,7 +5,8 @@ use super::correction::GammaLuts;
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
 use super::encode::encode_packet_for_output;
 use super::serial::LedOutputBridge;
-use super::wire::{FirmwareProfile, LedChipType, LedColorOrder};
+use super::strip_wire::StripWire;
+use super::wire::LedColorOrder;
 
 // ---------------------------------------------------------------------------
 // SerialSink — `LedSink` implementation backed by `LedOutputBridge`
@@ -26,12 +27,11 @@ pub struct SerialSink {
     bridge: LedOutputBridge,
     port_name: Option<String>,
     brightness: f32,
-    profile: FirmwareProfile,
+    wire: StripWire,
     // Corrections never change under a running sink — a new config restarts
     // the worker, which builds a new sink — so the plan is built exactly once.
     // Only its colour order is patched live, via `set_color_order`.
     plan: EncoderPlan,
-    chip_type: LedChipType,
 }
 
 impl SerialSink {
@@ -39,36 +39,31 @@ impl SerialSink {
     /// and default chip type (WS2812B GRB).
     ///
     /// Used by tests only — `#[cfg(test)]` keeps it out of the production binary.
-    /// Production code uses `with_chip_type` to pass explicit settings.
+    /// Production code uses `on_wire` to pass explicit settings.
     #[cfg(test)]
     pub fn new(bridge: LedOutputBridge, port_name: Option<String>, brightness: f32) -> Self {
         Self {
             bridge,
             port_name,
             brightness,
-            profile: FirmwareProfile::default(),
+            wire: StripWire::default(),
             plan: EncoderPlan::default(),
-            chip_type: LedChipType::default(),
         }
     }
 
-    /// Create a sink with an explicit firmware profile, colour correction config,
-    /// and chip type.
-    pub fn with_chip_type(
+    pub fn on_wire(
         bridge: LedOutputBridge,
         port_name: Option<String>,
         brightness: f32,
-        profile: FirmwareProfile,
-        corrections: ColorCorrectionConfig,
-        chip_type: LedChipType,
+        wire: StripWire,
+        corrections: &ColorCorrectionConfig,
     ) -> Self {
         Self {
             bridge,
             port_name,
             brightness,
-            profile,
-            plan: EncoderPlan::new(&corrections),
-            chip_type,
+            wire,
+            plan: EncoderPlan::new(corrections),
         }
     }
 
@@ -93,6 +88,9 @@ impl SerialSink {
 
 impl crate::commands::led_sink::LedSink for SerialSink {
     fn start(&mut self) -> Result<(), String> {
+        if let Some(port) = self.port_name.as_deref() {
+            self.bridge.set_speed(port, self.wire.baud);
+        }
         Ok(())
     }
 
@@ -102,8 +100,8 @@ impl crate::commands::led_sink::LedSink for SerialSink {
         };
 
         let packet = encode_packet_for_output(
-            self.profile,
-            self.chip_type,
+            self.wire.profile,
+            self.wire.chip,
             self.brightness,
             colors,
             &self.plan,

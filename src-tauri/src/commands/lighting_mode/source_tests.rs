@@ -18,7 +18,7 @@ use crate::commands::ambilight_capture::{
     AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen,
 };
 use crate::commands::led_output::{
-    FirmwareProfile, LedChipType, LedOutputBridge, LED_FRAME_HEADER_BYTES,
+    FirmwareProfile, LedChipType, LedOutputBridge, StripWire, LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
@@ -194,8 +194,7 @@ fn a_change_between_the_loops_reading_and_its_wait_ends_that_wait() {
         vec![StripSpec {
             plan: None,
             layout: None,
-            profile: FirmwareProfile::default(),
-            chip: LedChipType::default(),
+            wire: StripWire::of(FirmwareProfile::default(), LedChipType::default()),
             correction: Default::default(),
             color_order: None,
         }],

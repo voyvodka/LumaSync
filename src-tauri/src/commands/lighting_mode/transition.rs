@@ -18,7 +18,7 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
-use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
+use super::pacing::{capture_interval_for, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
@@ -94,8 +94,7 @@ fn planned_extras(
                 plan: strip.output.clone(),
                 led_count: usize::from(layout.total_leds),
                 layout: Some(layout),
-                profile: setup.profile,
-                chip: setup.chip,
+                wire: setup.wire(),
                 color_order: setup.color_order,
                 correction: strip.correction.clone(),
             })
@@ -724,29 +723,21 @@ fn apply_mode_change_inner(
                 .as_ref()
                 .map(|cfg| Arc::new(Mutex::new(TestPatternLive::from_config(cfg))));
 
-            let strip_rates: Vec<StripRate> = match usb_plan.as_ref().filter(|_| needs_usb) {
-                Some(UsbOutputPlan::Serial(_)) => vec![StripRate::Wire {
-                    wire_ms: SerialSendBudget::for_strip(
-                        frame_led_count_for(&normalized_next),
-                        normalized_next.firmware_profile.unwrap_or_default(),
-                        normalized_next.chip_type.unwrap_or_default(),
-                    )
-                    .wire_ms,
-                }],
-                Some(UsbOutputPlan::Wled(_)) => vec![StripRate::Unpaced],
-                None => Vec::new(),
-            };
-            let strip_rates: Vec<StripRate> = strip_rates
+            let mode_rate = usb_plan.as_ref().filter(|_| needs_usb).map(|plan| {
+                StripRate::of(
+                    plan,
+                    frame_led_count_for(&normalized_next),
+                    normalized_next.wire(),
+                )
+            });
+            let strip_rates: Vec<StripRate> = mode_rate
                 .into_iter()
                 .chain(next_extras.iter().map(|record| {
-                    StripRate::Wire {
-                        wire_ms: SerialSendBudget::for_strip(
-                            u16::try_from(record.led_count).unwrap_or(u16::MAX),
-                            record.profile,
-                            record.chip,
-                        )
-                        .wire_ms,
-                    }
+                    StripRate::of(
+                        &record.plan,
+                        u16::try_from(record.led_count).unwrap_or(u16::MAX),
+                        record.wire,
+                    )
                 }))
                 .collect();
             let capture_interval = capture_interval_for(&strip_rates);
@@ -802,8 +793,6 @@ fn apply_mode_change_inner(
             };
 
             let corrections = normalized_next.color_correction.clone().unwrap_or_default();
-            let profile = normalized_next.firmware_profile.unwrap_or_default();
-            let chip = normalized_next.chip_type.unwrap_or_default();
             let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
@@ -812,8 +801,7 @@ fn apply_mode_change_inner(
             let mut strips = vec![StripSpec {
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
-                profile,
-                chip,
+                wire: normalized_next.wire(),
                 correction: corrections,
                 color_order: None,
             }];

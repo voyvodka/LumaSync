@@ -9,7 +9,7 @@ use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
-    FirmwareProfile, LedChipType, WirePixelLayout, DEFAULT_SERIAL_BAUD,
+    StripWire, WirePixelLayout, DEFAULT_SERIAL_BAUD,
 };
 use crate::commands::runtime_quality::{RuntimeQualityConfig, RuntimeQualityController};
 
@@ -93,12 +93,9 @@ impl SerialSendBudget {
         }
     }
 
-    pub(super) fn for_strip(
-        total_leds: u16,
-        profile: FirmwareProfile,
-        chip_type: LedChipType,
-    ) -> Self {
-        let bytes_per_pixel = WirePixelLayout::for_output(profile, chip_type).bytes_per_pixel();
+    pub(super) fn for_strip(total_leds: u16, wire: StripWire) -> Self {
+        let bytes_per_pixel =
+            WirePixelLayout::for_output(wire.profile, wire.chip).bytes_per_pixel();
         let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
         Self {
             bytes_per_frame,
@@ -148,16 +145,16 @@ impl SerialSendBudget {
 pub(super) fn resolve_quality_config(
     usb_plan: &Option<UsbOutputPlan>,
     total_leds: u16,
-    profile: FirmwareProfile,
-    chip_type: LedChipType,
+    wire: StripWire,
 ) -> (RuntimeQualityConfig, Option<SerialSendBudget>) {
     match usb_plan {
         Some(UsbOutputPlan::Serial(_)) => {
-            let budget = SerialSendBudget::for_strip(total_leds, profile, chip_type);
+            let budget = SerialSendBudget::for_strip(total_leds, wire);
+            let StripWire { profile, chip, .. } = wire;
             if budget.is_link_constrained() {
                 warn!(
                     "[ambilight-worker] strip exceeds the 115 200-baud budget — \
-                     leds={total_leds} profile={profile:?} chip={chip_type:?} bytes_per_frame={} \
+                     leds={total_leds} profile={profile:?} chip={chip:?} bytes_per_frame={} \
                      link_max_fps={:.1} (below {LINK_CONSTRAINED_FPS:.0}); \
                      send interval clamped to {}ms. Shorten the strip or split it \
                      across controllers for a smoother effect.",
@@ -165,7 +162,7 @@ pub(super) fn resolve_quality_config(
                 );
             } else {
                 info!(
-                    "[ambilight-worker] serial budget — leds={total_leds} profile={profile:?} chip={chip_type:?} \
+                    "[ambilight-worker] serial budget — leds={total_leds} profile={profile:?} chip={chip:?} \
                      bytes_per_frame={} link_max_fps={:.1} send_interval={}ms clamped={}",
                     budget.bytes_per_frame,
                     budget.link_max_fps,
@@ -209,6 +206,17 @@ const STRIP_CAPTURE_INTERVAL: Duration = Duration::from_millis(33);
 pub(super) enum StripRate {
     Wire { wire_ms: u64 },
     Unpaced,
+}
+
+impl StripRate {
+    pub(super) fn of(plan: &UsbOutputPlan, total_leds: u16, wire: StripWire) -> Self {
+        match plan {
+            UsbOutputPlan::Serial(_) => Self::Wire {
+                wire_ms: SerialSendBudget::for_strip(total_leds, wire).wire_ms,
+            },
+            UsbOutputPlan::Wled(_) => Self::Unpaced,
+        }
+    }
 }
 
 /// One capture feeds every strip, so it runs at the fastest strip's pace — never above the strip

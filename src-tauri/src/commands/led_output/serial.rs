@@ -59,6 +59,9 @@ pub trait LedPacketSender: Send + Sync {
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         self.send(port_name, packet)
     }
+    /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
+    /// and again whenever it may have changed.
+    fn set_speed(&self, _port_name: &str, _baud: u32) {}
     /// Block until everything queued for `port_name` has been handled.
     #[cfg(test)]
     fn wait_idle(&self, _port_name: &str) {}
@@ -632,6 +635,11 @@ impl LedOutputBridge {
     /// `port_name` was connected again: writes open it as before.
     pub fn port_back(&self, port_name: &str) {
         self.sender.port_back(port_name);
+    }
+
+    /// `LedPacketSender::set_speed`. The serial writer opens every port at one speed still.
+    pub fn set_speed(&self, port_name: &str, baud: u32) {
+        self.sender.set_speed(port_name, baud);
     }
 
     /// Write `packet` to the port `status` names as connected. Test-only convenience over

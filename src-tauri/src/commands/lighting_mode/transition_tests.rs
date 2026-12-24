@@ -27,7 +27,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
-    LedWhiteTone,
+    LedWhiteTone, StripWire,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_quality::RuntimeQualityConfig;
@@ -207,8 +207,7 @@ fn resolve_quality_config_serial_link_gets_a_baud_budget() {
     let (_, budget) = resolve_quality_config(
         &plan,
         60,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(budget.is_some(), "a serial link must report a baud budget");
 }
@@ -221,8 +220,7 @@ fn resolve_quality_config_wled_never_gets_a_serial_budget_even_when_led_count_is
     let (config, budget) = resolve_quality_config(
         &plan,
         300,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(
         budget.is_none(),
@@ -242,8 +240,7 @@ fn resolve_quality_config_hue_only_reports_no_serial_budget() {
     let (config, budget) = resolve_quality_config(
         &None,
         0,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(budget.is_none());
     assert_eq!(config.base_interval_ms, 40);
@@ -457,8 +454,7 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
                 vec![StripSpec {
                     plan: Some(UsbOutputPlan::Serial("COM1".to_string())),
                     layout: None,
-                    profile: crate::commands::led_output::FirmwareProfile::default(),
-                    chip: crate::commands::led_output::LedChipType::default(),
+                    wire: StripWire::default(),
                     correction: crate::commands::led_output::ColorCorrectionConfig::default(),
                     color_order: None,
                 }],

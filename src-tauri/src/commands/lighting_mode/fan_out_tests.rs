@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::config::SavedHardware;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, StripSet};
@@ -20,7 +21,7 @@ use super::{
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
-    LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
+    FirmwareProfile, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
 
@@ -30,6 +31,8 @@ struct Recorder {
     disconnected: Mutex<Vec<String>>,
     /// A port whose every write fails.
     failing: Mutex<Option<String>>,
+    /// Each speed a port was told, and how many frames it had been sent by then.
+    speeds: Mutex<Vec<(String, u32, usize)>>,
 }
 
 impl Recorder {
@@ -47,6 +50,11 @@ impl Recorder {
 }
 
 impl LedPacketSender for Recorder {
+    fn set_speed(&self, port_name: &str, baud: u32) {
+        let sent = self.to(port_name).len();
+        let mut speeds = self.speeds.lock().unwrap();
+        speeds.push((port_name.to_string(), baud, sent));
+    }
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         if self.failing.lock().unwrap().as_deref() == Some(port_name) {
             return Err(LedOutputError {
@@ -223,6 +231,74 @@ fn one_capture_feeds_both_strips_each_at_its_own_length() {
         LedColorOrder::Rgb
     );
     stop(&mut owner);
+}
+
+/// The port has to know before the first frame opens it.
+#[test]
+fn each_port_is_told_its_own_strips_speed_before_its_first_frame() {
+    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut owner, recorder, _) = two_strips();
+    let adalight = |id: &str, port: &str, leds, baud: u32| {
+        let mut strip = saved_strip(id, port, leds, None);
+        strip.hardware.firmware_profile = Some(json!("adalight"));
+        strip.hardware.serial_baud = Some(json!(baud));
+        strip
+    };
+    let mode = LightingModeConfig {
+        firmware_profile: Some(FirmwareProfile::Adalight),
+        saved_hardware: SavedHardware {
+            serial_baud: Some(500_000),
+            ..SavedHardware::default()
+        },
+        ..ambilight(30)
+    };
+    let strips = || {
+        resolve_strips(
+            &[
+                adalight("a", "COM-A", 30, 500_000),
+                adalight("b", "COM-B", 20, 1_000_000),
+            ],
+            ["COM-A", "COM-B"]
+                .map(|port| UsbOutputPlan::Serial(port.into()))
+                .into(),
+        )
+    };
+    let on_both = |mode| ApplyRequest {
+        strips: strips(),
+        ..ApplyRequest::unconnected(mode)
+    };
+    let told = |recorder: &Recorder| std::mem::take(&mut *recorder.speeds.lock().unwrap());
+
+    let started = apply_mode_change(&mut owner, on_both(mode.clone()));
+    assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
+    assert_eq!(
+        told(&recorder),
+        [
+            ("COM-A".to_string(), 500_000, 0),
+            ("COM-B".to_string(), 1_000_000, 0)
+        ]
+    );
+
+    // Solid is A's alone, and B is blanked by its own record as it is let go.
+    recorder.clear();
+    let solid = LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        solid: Some(super::config::DEFAULT_SOLID),
+        ..mode
+    };
+    let applied = apply_mode_change(&mut owner, on_both(solid));
+    assert_eq!(applied.status.code, "SOLID_MODE_APPLIED");
+    let told: Vec<(String, u32)> = told(&recorder)
+        .into_iter()
+        .map(|(port, baud, _)| (port, baud))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("COM-A".to_string(), 500_000),
+            ("COM-B".to_string(), 1_000_000)
+        ]
+    );
 }
 
 #[test]
@@ -487,8 +563,7 @@ fn record(port: &str, leds: usize) -> ActiveStrip {
         plan: UsbOutputPlan::Serial(port.to_string()),
         layout: Some(calibration(leds as u16)),
         led_count: leds,
-        profile: Default::default(),
-        chip: Default::default(),
+        wire: Default::default(),
         color_order: LedColorOrder::default(),
         correction: Default::default(),
     }

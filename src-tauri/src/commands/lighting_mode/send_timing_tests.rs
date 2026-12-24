@@ -32,7 +32,7 @@ use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     link_pacing, wire_duration, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
-    LedPacketSender, LED_FRAME_HEADER_BYTES,
+    LedPacketSender, StripWire, LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::runtime_telemetry::{
     read_runtime_telemetry, RuntimeTelemetrySnapshot, SharedRuntimeTelemetry, TelemetryQueueHealth,
@@ -381,7 +381,10 @@ struct Ran {
 }
 
 fn budget_of(leds: u16) -> SerialSendBudget {
-    SerialSendBudget::for_strip(leds, FirmwareProfile::Adalight, LedChipType::Ws2812bGrb)
+    SerialSendBudget::for_strip(
+        leds,
+        StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
+    )
 }
 
 /// The strip as the worker is given it, and the rate it asks capture for.
@@ -409,8 +412,7 @@ fn driving(strip: Strip, device: &UdpSocket) -> (StripSpec, Vec<StripRate>) {
     let spec = StripSpec {
         plan,
         layout: leds.map(strip_of),
-        profile: FirmwareProfile::Adalight,
-        chip: LedChipType::Ws2812bGrb,
+        wire: StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
         correction: Default::default(),
         color_order: None,
     };

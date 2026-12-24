@@ -10,8 +10,8 @@ use super::config::{LightingModeConfig, SolidColorPayload};
 use super::strip_set::StripSpec;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
-    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
-    LedColorOrder, LedOutputBridge, SerialSink,
+    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, LedColorOrder, LedOutputBridge,
+    SerialSink, StripWire,
 };
 use crate::commands::led_sink::LedSink;
 pub(super) use crate::commands::local_outputs::UsbOutputPlan;
@@ -74,8 +74,7 @@ pub(super) struct ActiveStrip {
     pub(super) layout: Option<LedCalibrationConfig>,
     /// Every LED, so a black frame reaches the end of the strip.
     pub(super) led_count: usize,
-    pub(super) profile: FirmwareProfile,
-    pub(super) chip: LedChipType,
+    pub(super) wire: StripWire,
     pub(super) color_order: LedColorOrder,
     pub(super) correction: ColorCorrectionConfig,
 }
@@ -87,8 +86,7 @@ impl ActiveStrip {
             plan,
             layout: mode.led_calibration.clone(),
             led_count: mode_led_count(mode),
-            profile: mode.firmware_profile.unwrap_or_default(),
-            chip: mode.chip_type.unwrap_or_default(),
+            wire: mode.wire(),
             color_order: mode.color_order.unwrap_or_default(),
             correction: mode.color_correction.clone().unwrap_or_default(),
         }
@@ -99,8 +97,7 @@ impl ActiveStrip {
         StripSpec {
             plan: Some(self.plan.clone()),
             layout: self.layout.clone(),
-            profile: self.profile,
-            chip: self.chip,
+            wire: self.wire,
             correction: self.correction.clone(),
             color_order: Some(self.color_order),
         }
@@ -125,8 +122,7 @@ pub(crate) struct SolidUsbOutput {
     bridge: LedOutputBridge,
     plan: UsbOutputPlan,
     pub(super) corrections: ColorCorrectionConfig,
-    profile: FirmwareProfile,
-    chip: LedChipType,
+    wire: StripWire,
     color_order: LedColorOrder,
     pub(super) led_count: usize,
     hold: Option<SolidHoldHandle>,
@@ -153,8 +149,7 @@ impl SolidUsbOutput {
             bridge: bridge.clone(),
             plan: strip.plan.clone(),
             corrections: strip.correction.clone(),
-            profile: strip.profile,
-            chip: strip.chip,
+            wire: strip.wire,
             color_order: strip.color_order,
             led_count: strip.led_count,
             hold: None,
@@ -181,9 +176,10 @@ impl SolidUsbOutput {
         // keeps encoding brightness into the packet header as before.
         match &self.plan {
             UsbOutputPlan::Serial(port_name) => {
+                self.bridge.set_speed(port_name, self.wire.baud);
                 let packet = encode_packet_for_output(
-                    self.profile,
-                    self.chip,
+                    self.wire.profile,
+                    self.wire.chip,
                     payload.brightness,
                     &triplets,
                     &EncoderPlan::new(&self.corrections).with_color_order(self.color_order),

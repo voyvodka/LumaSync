@@ -18,7 +18,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::hue::frame::HueMotion;
 use crate::commands::hue::state_store::HueOutputLive;
-use crate::commands::led_output::{FirmwareProfile, LedChipType, LedOutputBridge};
+use crate::commands::led_output::{LedOutputBridge, StripWire};
 use crate::commands::lighting_mode::frame_pipeline::{AmbilightFramePipeline, FramePipelineConfig};
 use crate::commands::lighting_mode::latency::LatencyMeter;
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
@@ -120,9 +120,7 @@ pub(in super::super) fn start_ambilight_worker(
     telemetry_window.record_capture();
     // With no strip output, a Hue-only gate keeps the capture cost for the latency report.
     let mut hue_only_gate = outputs.is_empty().then(|| {
-        AmbilightWorkerQualityState::new(
-            resolve_quality_config(&None, 0, FirmwareProfile::default(), LedChipType::default()).0,
-        )
+        AmbilightWorkerQualityState::new(resolve_quality_config(&None, 0, StripWire::default()).0)
     });
 
     let send_started = time.now();
@@ -172,7 +170,7 @@ pub(in super::super) fn start_ambilight_worker(
         info!(
             "[ambilight-worker] started — sinks={:?} chips={:?} hue={} channels={} capture_interval={:?} push_source={}",
             strips.iter().map(|spec| &spec.plan).collect::<Vec<_>>(),
-            strips.iter().map(|spec| spec.chip).collect::<Vec<_>>(),
+            strips.iter().map(|spec| spec.wire.chip).collect::<Vec<_>>(),
             has_hue,
             initial_hue.map(|c| c.channels.len()).unwrap_or(0),
             pacing.capture_interval,

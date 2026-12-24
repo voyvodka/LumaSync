@@ -12,7 +12,7 @@ use super::config::SavedHardware;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
-    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, StripWire,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::{decode_strip, PersistedShellState};
@@ -26,8 +26,7 @@ pub(super) struct StripSpec {
     /// connected, or a layout drawn beside Hue for the preview.
     pub plan: Option<UsbOutputPlan>,
     pub layout: Option<LedCalibrationConfig>,
-    pub profile: FirmwareProfile,
-    pub chip: LedChipType,
+    pub wire: StripWire,
     pub correction: ColorCorrectionConfig,
     /// A strip's own saved colour order, fixed for the run; `None` follows the live setting, as
     /// the strip the mode is for does.
@@ -73,6 +72,11 @@ impl SavedSetup {
                 white_tone: decoded.white_tone.unwrap_or_default(),
             },
         }
+    }
+
+    pub fn wire(&self) -> StripWire {
+        StripWire::of(self.profile, self.chip)
+            .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
     }
 
     /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.

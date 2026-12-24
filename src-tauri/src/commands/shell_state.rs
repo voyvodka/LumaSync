@@ -1686,7 +1686,7 @@ mod tests {
             let stored = json!([{ "id": "a", "hardware": case["hardware"] }]);
             let strip = decode_strip(&led_strips::strips_from_stored(&stored)[0]);
             assert_eq!(
-                super::super::led_output::effective_serial_baud(
+                super::super::led_output::wire::effective_serial_baud(
                     strip.firmware_profile,
                     strip.serial_baud
                 ),

@@ -7,6 +7,7 @@ use super::correction::{ColorCorrectionConfig, EncoderPlan};
 use super::encode::{encode_led_packet, encode_packet_for_output, encode_sk6812_packet};
 use super::serial::LedOutputBridge;
 use super::sink::SerialSink;
+use super::strip_wire::StripWire;
 use super::test_support::FakeSender;
 use super::wire::{FirmwareProfile, LedChipType, LedColorOrder};
 use crate::commands::led_sink::LedSink;
@@ -151,13 +152,12 @@ fn serial_sink_implements_led_sink_trait_object() {
 fn serial_sink_adalight_profile_encodes_correct_header() {
     let sender = Arc::new(FakeSender::successful());
     let bridge = LedOutputBridge::from_sender(sender.clone());
-    let mut sink = SerialSink::with_chip_type(
+    let mut sink = SerialSink::on_wire(
         bridge,
         Some("COM5".to_string()),
         1.0,
-        FirmwareProfile::Adalight,
-        ColorCorrectionConfig::default(),
-        LedChipType::default(),
+        StripWire::of(FirmwareProfile::Adalight, LedChipType::default()),
+        &ColorCorrectionConfig::default(),
     );
 
     sink.start().unwrap();
@@ -175,13 +175,12 @@ fn serial_sink_adalight_profile_encodes_correct_header() {
 fn serial_sink_sk6812_chip_type_uses_rgbw_encoder() {
     let sender = Arc::new(FakeSender::successful());
     let bridge = LedOutputBridge::from_sender(sender.clone());
-    let mut sink = SerialSink::with_chip_type(
+    let mut sink = SerialSink::on_wire(
         bridge,
         Some("COM4".to_string()),
         1.0,
-        FirmwareProfile::LumaSyncV1,
-        ColorCorrectionConfig::default(),
-        LedChipType::Sk6812Rgbw,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw),
+        &ColorCorrectionConfig::default(),
     );
 
     sink.start().unwrap();
@@ -202,13 +201,12 @@ fn serial_sink_sk6812_chip_type_uses_rgbw_encoder() {
 fn serial_sink_ws2812b_chip_type_default_is_backward_compat() {
     let sender = Arc::new(FakeSender::successful());
     let bridge = LedOutputBridge::from_sender(sender.clone());
-    let mut sink = SerialSink::with_chip_type(
+    let mut sink = SerialSink::on_wire(
         bridge,
         Some("COM6".to_string()),
         1.0,
-        FirmwareProfile::LumaSyncV1,
-        ColorCorrectionConfig::default(),
-        LedChipType::default(),
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::default()),
+        &ColorCorrectionConfig::default(),
     );
 
     sink.start().unwrap();
@@ -280,13 +278,12 @@ fn sink_writes_at(
 ) -> Vec<u8> {
     let sender = Arc::new(FakeSender::successful());
     let bridge = LedOutputBridge::from_sender(sender.clone());
-    let mut sink = SerialSink::with_chip_type(
+    let mut sink = SerialSink::on_wire(
         bridge,
         Some("COM9".into()),
         brightness,
-        profile,
-        corrections,
-        chip,
+        StripWire::of(profile, chip),
+        &corrections,
     );
     sink.send_frame(frame).expect("send should succeed");
     sender.writes().remove(0).1
@@ -390,13 +387,12 @@ fn serial_sink_builds_its_gamma_lut_once_not_per_frame() {
         let sender = Arc::new(FakeSender::successful());
         let bridge = LedOutputBridge::from_sender(sender.clone());
         let before = super::correction::GAMMA_LUT_BUILDS.with(|n| n.get());
-        let mut sink = SerialSink::with_chip_type(
+        let mut sink = SerialSink::on_wire(
             bridge,
             Some("COM9".into()),
             1.0,
-            profile,
-            custom_corrections(),
-            chip,
+            StripWire::of(profile, chip),
+            &custom_corrections(),
         );
         let lut = sink.plan_luts_ptr();
         for _ in 0..10 {
@@ -450,18 +446,17 @@ fn adalight_scales_brightness_into_the_corrected_pixels() {
 #[test]
 fn serial_sink_set_color_order_patches_only_the_order() {
     let sender = Arc::new(FakeSender::successful());
-    let mut sink = SerialSink::with_chip_type(
+    let mut sink = SerialSink::on_wire(
         LedOutputBridge::from_sender(sender.clone()),
         Some("COM-ORDER".to_string()),
         1.0,
-        FirmwareProfile::LumaSyncV1,
-        ColorCorrectionConfig {
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
+        &ColorCorrectionConfig {
             gamma_r: 1.0,
             gamma_g: 1.0,
             gamma_b: 1.0,
             ..ColorCorrectionConfig::default()
         },
-        LedChipType::Ws2812bGrb,
     );
     let luts = sink.plan_luts_ptr();
     sink.send_frame(&[[1, 2, 3]]).expect("send");

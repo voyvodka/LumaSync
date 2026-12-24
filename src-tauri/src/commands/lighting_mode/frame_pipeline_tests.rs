@@ -40,7 +40,7 @@ use crate::commands::led_calibration::{
 use crate::commands::led_output::{
     apply_saturation_to_pixel, encode_packet_for_output, ColorCorrectionConfig, EncoderPlan,
     FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
-    SerialSink, WirePixelLayout,
+    SerialSink, StripWire, WirePixelLayout,
 };
 use crate::commands::led_sink::LedSink;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
@@ -323,13 +323,12 @@ impl ReferenceLoop {
     ) -> Self {
         let color_correction = color_correction();
         let sent = Arc::new(RecordingSender::default());
-        let sink = SerialSink::with_chip_type(
+        let sink = SerialSink::on_wire(
             LedOutputBridge::from_sender(sent.clone()),
             Some(PORT.to_string()),
             live_settings.read_brightness(),
-            profile,
-            color_correction.clone(),
-            chip_type,
+            StripWire::of(profile, chip_type),
+            &color_correction,
         );
         let strip_topology = LightTopology::Chain {
             closed: {
@@ -612,8 +611,7 @@ fn assert_worker_matches_reference(profile: FirmwareProfile, chip_type: LedChipT
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(calibration),
-            profile,
-            chip: chip_type,
+            wire: StripWire::of(profile, chip_type),
             correction: color_correction(),
             color_order: None,
         }],
@@ -707,13 +705,12 @@ impl PipelineRun {
         chip_type: LedChipType,
         bridge: LedOutputBridge,
     ) -> Self {
-        let sink = SerialSink::with_chip_type(
+        let sink = SerialSink::on_wire(
             bridge,
             Some(PORT.to_string()),
             live_settings.read_brightness(),
-            profile,
-            color_correction(),
-            chip_type,
+            StripWire::of(profile, chip_type),
+            &color_correction(),
         );
         let led_sequence = build_led_sequence(led_calibration);
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
@@ -977,8 +974,7 @@ fn a_frame_is_analysed_once_however_often_the_worker_looks() {
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(strip_164()),
-            profile: FirmwareProfile::LumaSyncV1,
-            chip: LedChipType::Ws2812bGrb,
+            wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
             correction: color_correction(),
             color_order: None,
         }],
@@ -1089,8 +1085,7 @@ fn a_push_capture_that_dies_mid_run_keeps_being_reported() {
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(strip_164()),
-            profile: FirmwareProfile::LumaSyncV1,
-            chip: LedChipType::Ws2812bGrb,
+            wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
             correction: color_correction(),
             color_order: None,
         }],
@@ -1563,8 +1558,7 @@ fn a_strip_that_stops_taking_frames_is_reported_by_its_code() {
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(strip_164()),
-            profile: FirmwareProfile::LumaSyncV1,
-            chip: LedChipType::Ws2812bGrb,
+            wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
             correction: color_correction(),
             color_order: None,
         }],
@@ -2168,8 +2162,7 @@ fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(strip_164()),
-            profile: FirmwareProfile::LumaSyncV1,
-            chip: LedChipType::Ws2812bGrb,
+            wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
             correction: color_correction(),
             color_order: None,
         }],
@@ -2330,8 +2323,7 @@ fn a_strip_with_no_layout_shows_the_picture_not_its_own_spot() {
         vec![StripSpec {
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: None,
-            profile: FirmwareProfile::LumaSyncV1,
-            chip: LedChipType::Ws2812bGrb,
+            wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
             correction: color_correction(),
             color_order: None,
         }],

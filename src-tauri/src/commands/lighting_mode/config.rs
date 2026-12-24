@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::commands::hue_intensity::{HueIntensityPreset, LightingSmoothingPreset};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
-    effective_serial_baud, kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile,
-    LedChipType, LedColorOrder, LedWhiteTone,
+    kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    LedWhiteTone, StripWire,
 };
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::WledSinkConfig;
@@ -394,7 +394,20 @@ impl SolidColorPayload {
 impl LightingModeConfig {
     /// The speed the strip this mode is for is sent at, by the profile this mode encodes for.
     pub(crate) fn serial_baud(&self) -> u32 {
-        effective_serial_baud(self.firmware_profile, self.saved_hardware.serial_baud)
+        self.wire().baud
+    }
+
+    /// How the strip this mode is for is written, with what the mode leaves out defaulted.
+    pub(crate) fn wire(&self) -> StripWire {
+        let SavedHardware {
+            serial_baud,
+            white_tone,
+        } = self.saved_hardware;
+        StripWire::of(
+            self.firmware_profile.unwrap_or_default(),
+            self.chip_type.unwrap_or_default(),
+        )
+        .with_saved(serial_baud, white_tone)
     }
 
     /// The brightness a request chose: its own kind's payload, when it carries

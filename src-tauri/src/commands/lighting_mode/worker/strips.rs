@@ -89,7 +89,7 @@ pub(super) fn open_strips(
             continue;
         };
         let (quality_config, serial_budget) =
-            resolve_quality_config(&spec.plan, total_leds, spec.profile, spec.chip);
+            resolve_quality_config(&spec.plan, total_leds, spec.wire);
         // Deliberately gated on `serial_budget`, not on the plan -- a WLED-only
         // session must report `link_max_fps: 0.0` / unconstrained, the same as
         // a Hue-only session (see contract note on `RuntimeTelemetrySnapshot`).
@@ -97,13 +97,12 @@ pub(super) fn open_strips(
         // Built once at worker start; brightness and colour order are synced each
         // output step via `set_brightness` / `set_color_order` before `send_frame`.
         let mut sink = match plan {
-            UsbOutputPlan::Serial(port) => ActiveUsbSink::Serial(SerialSink::with_chip_type(
+            UsbOutputPlan::Serial(port) => ActiveUsbSink::Serial(SerialSink::on_wire(
                 output_bridge.clone(),
                 Some(port.clone()),
                 live_settings.read_brightness(),
-                spec.profile,
-                spec.correction.clone(),
-                spec.chip,
+                spec.wire,
+                &spec.correction,
             )),
             UsbOutputPlan::Wled(cfg) => {
                 ActiveUsbSink::Wled(CorrectedWledSink::new(cfg.build(), spec.correction.clone()))

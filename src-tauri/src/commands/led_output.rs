@@ -10,12 +10,14 @@
 //! - `encode` — the packet encoders
 //! - `serial` — the coded error, the writer thread, the sender and the bridge
 //! - `sink` — `SerialSink`
+//! - `strip_wire` — what one strip needs of all of these, as one value
 
-mod correction;
-mod encode;
-mod serial;
-mod sink;
-mod wire;
+pub(crate) mod correction;
+pub(crate) mod encode;
+pub(crate) mod serial;
+pub(crate) mod sink;
+pub(crate) mod strip_wire;
+pub(crate) mod wire;
 
 pub use correction::{
     apply_color_correction_rgb, apply_saturation_to_pixel, kelvin_to_rgb_multipliers,
@@ -24,10 +26,11 @@ pub use correction::{
 pub use encode::encode_packet_for_output;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
+pub use strip_wire::StripWire;
 pub use wire::{
-    derive_base_interval_ms_for, effective_serial_baud, frame_wire_bytes, frame_wire_time_ms,
-    link_max_fps, link_pacing, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
-    WirePixelLayout, DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
+    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
+    FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone, WirePixelLayout,
+    DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
 };
 
 #[cfg(test)]
