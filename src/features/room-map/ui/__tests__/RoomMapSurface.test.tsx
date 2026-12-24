@@ -76,6 +76,7 @@ vi.mock("../TemplateSelector", () => ({
   TemplateSelector: ({ onSelect }: { onSelect: (config: RoomMapConfig) => void }) => (
     <div data-testid="templates">
       <button type="button" data-testid="template-pick" onClick={() => onSelect({ ...DEFAULT_ROOM_MAP, furniture: [{ id: "f", type: "bed", x: 0, y: 0, width: 1.6, height: 2 }] })} />
+      <button type="button" data-testid="template-blank" onClick={() => onSelect(DEFAULT_ROOM_MAP)} />
     </div>
   ),
 }));
@@ -187,6 +188,14 @@ describe("RoomMapSurface — faces", () => {
       fireEvent.click(screen.getByRole("button", { name: "roomMap:persistRetry" }));
     });
     expect(screen.getByTestId("templates")).toBeInTheDocument();
+  });
+
+  it("opens the plan when a blank room is picked on an untouched map, where nothing changes", async () => {
+    stored({});
+    await renderSurface();
+    await act(async () => fireEvent.click(screen.getByTestId("template-blank")));
+    expect(screen.queryByTestId("templates")).toBeNull();
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "false");
   });
 
   it("opens an empty map with no history on the templates, before either face", async () => {

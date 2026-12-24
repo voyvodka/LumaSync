@@ -82,6 +82,8 @@ export function RoomMapSurface({
   // The first face appears as the map opens; a switch brings its chrome in, a return from the
   // templates the whole face.
   const [arrival, setArrival] = useState<"chrome" | "whole" | null>(null);
+  // A blank room on an untouched map changes nothing, so no history says that it was picked.
+  const [picked, setPicked] = useState(false);
   // Edit opened from the light card takes the keys, or they would fall to the page with the card.
   const [editTakesFocus, setEditTakesFocus] = useState(false);
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
@@ -140,6 +142,7 @@ export function RoomMapSurface({
     (template: RoomMapConfig) => {
       const next = applyRoomTemplate(config, template);
       replace(next);
+      setPicked(true);
       setArrival("whole");
       setEditTakesFocus(true);
       // A blank room has nothing to look at: it opens where it is drawn.
@@ -168,7 +171,7 @@ export function RoomMapSurface({
 
   // An empty map with no edit history opens on the templates, in either face. Undo back past a
   // template keeps the editor: its Redo is the way back, and the picker had none.
-  if (isRoomMapEmpty(config) && !doc.canUndo && !doc.canRedo) {
+  if (isRoomMapEmpty(config) && !picked && !doc.canUndo && !doc.canRedo) {
     return (
       // The line the map was read under stays until the templates are in.
       <Suspense fallback={waiting}>

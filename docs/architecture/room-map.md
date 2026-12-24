@@ -70,7 +70,7 @@ corner and any alert that stay. A pick from the first-run templates fades the wh
 zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
-before either face. Empty means nothing the user placed or set that a template would drop: a floor plan
+before either face, until one is picked: a blank room changes nothing and leaves no history. Empty means nothing the user placed or set that a template would drop: a floor plan
 laid under the room counts, and so does a size other than the default. The strip a connect on Devices links and the
 Hue channels the bridge sync seeds do not count, since the sync lands a moment after the map opens
 and once took the picker away under a first-time Hue user's pointer; a template keeps both, as it does
