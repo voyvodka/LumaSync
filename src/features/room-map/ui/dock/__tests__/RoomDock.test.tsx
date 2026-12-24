@@ -83,6 +83,8 @@ function Harness({
         spies.onAddFurniture(type);
         setSelectedId("furniture-sofa");
       },
+      onAddPieces: vi.fn<RoomDockProps["add"]["onAddPieces"]>(),
+      onAddPicture: vi.fn<RoomDockProps["add"]["onAddPicture"]>(),
       onAddTv: vi.fn<() => void>(),
       onSelectTv: vi.fn<() => void>(),
       onAddStrip: vi.fn<() => void>(),

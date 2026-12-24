@@ -1785,9 +1785,11 @@ describe("RoomView3D", () => {
         const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
         return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
       };
-      canvas.dispatchEvent(new PointerEvent("pointerdown", at(2, 0.014)));
-      canvas.dispatchEvent(new PointerEvent("pointermove", at(0.3, 2)));
-      canvas.dispatchEvent(new PointerEvent("pointerup", at(0.3, 2)));
+      act(() => {
+        canvas.dispatchEvent(new PointerEvent("pointerdown", at(2, 0.014)));
+        canvas.dispatchEvent(new PointerEvent("pointermove", at(0.3, 2)));
+        canvas.dispatchEvent(new PointerEvent("pointerup", at(0.3, 2)));
+      });
       const [id, x, z, turn] = moved.mock.calls[0]!;
       expect(id).toBe("picture-p");
       expect(x).toBeCloseTo(-2.75, 1);
