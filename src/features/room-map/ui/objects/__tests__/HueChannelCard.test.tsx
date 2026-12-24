@@ -173,10 +173,19 @@ describe("HueChannelCard — blink", () => {
   it("asks about the light's own bulbs and blinks them on a press", () => {
     const answer = blink();
     const blinkOf = vi.fn<CardSource["blinkOf"]>(() => answer);
-    show({ channelId: 4 }, { areaChannels: [{ channelId: 4, lightCount: 1, lightIds: ["l-a"] }], blinkOf });
-    expect(blinkOf).toHaveBeenCalledWith({ id: "hue-0", lightIds: ["l-a"], ghost: false });
+    show({ channelId: 4 }, { areaChannels: [{ channelId: 4, lightCount: 1, lightIds: ["l-a"] }], liveChannelIds: new Set([4]), blinkOf });
+    expect(blinkOf).toHaveBeenCalledWith({ id: "hue-0", lightIds: ["l-a"], ghost: false, unread: false });
     fireEvent.click(screen.getByTestId("dock-blink"));
     expect(answer.onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the bridge's list has not been read, which is not the light's own fault", () => {
+    const blinkOf = vi.fn<CardSource["blinkOf"]>(() => blink());
+    show({ channelId: 4 }, { blinkOf });
+    expect(blinkOf).toHaveBeenLastCalledWith({ id: "hue-0", lightIds: [], ghost: false, unread: true });
+    cleanup();
+    show({ channelId: null }, { blinkOf });
+    expect(blinkOf).toHaveBeenLastCalledWith({ id: "hue-0", lightIds: [], ghost: false, unread: false });
   });
 
   it("does nothing while it is not to be had, its reason on hover, and says when a try failed", () => {

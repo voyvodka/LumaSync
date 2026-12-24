@@ -108,12 +108,13 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           }
         : undefined;
 
-  const ghost = liveChannelIds !== null && channelId != null && !liveChannelIds.has(channelId);
+  const unread = channelId != null && liveChannelIds === null;
+  const ghost = channelId != null && liveChannelIds !== null && !liveChannelIds.has(channelId);
   const bridgeChannel = channelId == null ? undefined : areaChannels.find((c) => c.channelId === channelId);
   const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
   const zone = zones[zoneIndex];
   const limit = range.zone && (range.min > -1 || range.max < 1) ? range.zone : null;
-  const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost });
+  const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const online = hueBridgeStatus === "connected";
   const band =

@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { describe, expect, it, vi } from "vitest";
 
-import { HUE_IDENTIFY_SIGNAL_MS, HUE_IDENTIFY_STATUS, type HueIdentifyStatus } from "@/shared/contracts/hue";
+import { HUE_IDENTIFY_SIGNAL_MS, HUE_IDENTIFY_STATUS, HUE_RUNTIME_STATUS, type HueIdentifyStatus } from "@/shared/contracts/hue";
 
 import { type HueIdentify, useHueIdentify } from "../../../state/useHueIdentify";
 import { blinkStatus, hueBlink } from "../hueBlink";
@@ -12,7 +12,7 @@ vi.mock("@/features/hue/hueOnboardingApi", () => ({ identifyHueLights }));
 
 const t = ((key: string) => key) as unknown as TFunction;
 const idle: HueIdentify = { busyId: null, failure: null, identify: vi.fn<HueIdentify["identify"]>() };
-const light = { id: "hue-0", lightIds: ["l-a"], ghost: false };
+const light = { id: "hue-0", lightIds: ["l-a"], ghost: false, unread: false };
 
 describe("hueBlink", () => {
   it("blinks the light's own bulbs when nothing is in the way", () => {
@@ -30,6 +30,18 @@ describe("hueBlink", () => {
     expect(blocked(light, true)).toBeNull();
   });
 
+  it("does not call a light unmatched while the bridge's list has not been read", () => {
+    const unread = { ...light, lightIds: [], unread: true };
+    expect(hueBlink(idle, unread, true, t).blocked).toBe("roomMap:view.identifyUnread");
+    expect(hueBlink(idle, unread, false, t).blocked).toBe("roomMap:view.identifyUnavailable");
+  });
+
+  // The bridge answers; trying again fails the same way until it is paired again.
+  it("sends a refused key to pairing, not to the network", () => {
+    const failure = { id: "hue-0", code: HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED };
+    expect(hueBlink({ ...idle, failure }, light, true, t).failure).toBe("roomMap:view.identifyRepair");
+  });
+
   // A stream still starting, or one that does not carry the light: only the press can tell.
   it("says a stream could not reach the light, and lets it be tried again", () => {
     const failure = { id: "hue-0", code: HUE_IDENTIFY_STATUS.BLOCKED_STREAMING };
@@ -40,7 +52,7 @@ describe("hueBlink", () => {
   it("holds the button while another light blinks, says so, and is there again after it", async () => {
     vi.useFakeTimers();
     identifyHueLights.mockResolvedValue({ code: HUE_IDENTIFY_STATUS.OK, message: "", details: null });
-    const other = { id: "hue-1", lightIds: ["l-b"], ghost: false };
+    const other = { id: "hue-1", lightIds: ["l-b"], ghost: false, unread: false };
     const { result } = renderHook(() => useHueIdentify("192.0.2.1"));
     const blink = (target: typeof light) => hueBlink(result.current, target, true, t);
     await act(async () => blink(light).onPress());

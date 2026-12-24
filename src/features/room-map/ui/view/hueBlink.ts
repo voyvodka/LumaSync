@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { HUE_IDENTIFY_STATUS } from "@/shared/contracts/hue";
+import { HUE_IDENTIFY_STATUS, HUE_RUNTIME_STATUS } from "@/shared/contracts/hue";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { Card, Main } from "../dock/card";
@@ -12,6 +12,8 @@ export interface BlinkTarget {
   lightIds: readonly string[];
   /** The bridge no longer reports it in this area. */
   ghost: boolean;
+  /** The bridge's list has not been read, so which lights are behind it is not known. */
+  unread: boolean;
 }
 
 /** Whether a light can be blinked and how the last try went, one answer for View and Edit. A running
@@ -38,7 +40,7 @@ export function hueBlink(
     blocked: target.ghost
       ? t("roomMap:inspector.hueGhostShort")
       : target.lightIds.length === 0
-        ? t("roomMap:view.identifyUnmatched")
+        ? t(!target.unread ? "roomMap:view.identifyUnmatched" : canIdentify ? "roomMap:view.identifyUnread" : "roomMap:view.identifyUnavailable")
         : canIdentify
           ? identify.busyId !== null && identify.busyId !== target.id
             ? t("roomMap:view.identifyOther")
@@ -51,7 +53,9 @@ export function hueBlink(
           ? t("hue:channelMap.identifyBlocked")
           : failed === HUE_IDENTIFY_STATUS.PARTIAL
             ? t("hue:channelMap.identifyPartial")
-            : t("hue:channelMap.identifyFailed"),
+            : failed === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
+              ? t("roomMap:view.identifyRepair")
+              : t("hue:channelMap.identifyFailed"),
     partial: failed === HUE_IDENTIFY_STATUS.PARTIAL,
     onPress: () => identify.identify(target.id, target.lightIds),
   };

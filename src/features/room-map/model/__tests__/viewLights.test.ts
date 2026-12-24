@@ -64,6 +64,12 @@ describe("buildViewLights", () => {
     });
   });
 
+  it("tells a light the bridge has not been asked about from one it was never matched to", () => {
+    const unread = (over?: Partial<ViewLightSources>) => Object.fromEntries(buildViewLights(sources(over), t).map((l) => [l.id, l.unread]));
+    expect(unread({ areaChannels: [], liveChannelIds: null })).toEqual({ "hue-0": true, "hue-1": false, "hue-2": true, "usb-s1": false, tv: false });
+    expect(unread()["hue-0"]).toBe(false);
+  });
+
   it("guesses nothing the bridge has not said", () => {
     const lights = buildViewLights(sources(), t);
     const unmatched = lights.find((l) => l.id === "hue-1");

@@ -77,6 +77,8 @@ export default {
     identifyHint: "Make the real light blink for a few seconds",
     identifyUnavailable: "Pair a Hue Bridge in Devices to blink this light",
     identifyUnmatched: "This channel is not matched to a bridge light",
+    identifyUnread: "The bridge's lights have not been read yet",
+    identifyRepair: "The bridge no longer accepts LumaSync's key. Re-pair it in Devices.",
     identifyOther: "Another light is blinking. Try again in a few seconds",
     blinkFailed: "Did not blink",
     blinkPartial: "Some did not blink",

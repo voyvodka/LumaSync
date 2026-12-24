@@ -80,6 +80,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     identifyHint: "Gerçek ışığı birkaç saniye yanıp söndür",
     identifyUnavailable: "Bu ışığı yanıp söndürmek için Cihazlar'da bir Hue Bridge eşle",
     identifyUnmatched: "Bu kanal bir Hue Bridge ışığıyla eşleşmemiş",
+    identifyUnread: "Hue Bridge'in ışıkları henüz okunmadı",
+    identifyRepair: "Hue Bridge LumaSync'in anahtarını artık kabul etmiyor. Cihazlar'da yeniden eşleştir.",
     identifyOther: "Başka bir ışık yanıp sönüyor. Birkaç saniye sonra tekrar dene",
     blinkFailed: "Yanıp sönmedi",
     blinkPartial: "Bazısı yanıp sönmedi",

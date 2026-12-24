@@ -764,7 +764,7 @@ export function RoomMapEditor({
   const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
   // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
   // and leaves with the light it is about.
-  const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false }).failure : null;
+  const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
     const rows = buildObjectList(docScopedConfig, t);
