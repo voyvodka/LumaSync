@@ -136,6 +136,24 @@ describe("AddStripPage", () => {
     expect(browse).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the focus on Search again while it searches, and asks once", async () => {
+    await renderPage([], []);
+    const again = await screen.findByTestId("wled-browse-again");
+    let answer: (found: WledDiscoveryResponse) => void = () => {};
+    browse.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.getByTestId("wled-browse")).toHaveTextContent("device:strip.add.searching"));
+    expect(again).toHaveFocus();
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(again);
+    expect(browse).toHaveBeenCalledTimes(2);
+
+    await act(async () => answer(browsed()));
+    await waitFor(() => expect(again).not.toHaveAttribute("aria-disabled"));
+    expect(again).toHaveFocus();
+  });
+
   it("a search that could not run says that, not that nothing is there", async () => {
     browse.mockResolvedValue({ status: { code: "WLED_BROWSE_UNSUPPORTED", message: "", details: null }, devices: [] });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

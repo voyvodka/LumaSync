@@ -55,6 +55,13 @@ export function AddStripPage({
   const found = browse.devices.filter((wled) => wled.ip !== boundWledIp);
   // Until the first search has started, too: the row opens on "Searching…", not on an empty value.
   const searching = useHeldFlag(browse.browsing || browse.ended === null);
+  // Asked for by hand: the button then stays under the keyboard's focus while it searches.
+  const [askedAgain, setAskedAgain] = useState(false);
+  const searchAgain = () => {
+    if (searching) return;
+    setAskedAgain(true);
+    browse.again();
+  };
   const searchResult =
     browse.ended === "failed"
       ? "device:strip.add.searchFailed"
@@ -104,8 +111,8 @@ export function AddStripPage({
             value={t(searching ? "device:strip.add.searching" : searchResult)}
             testId="wled-browse"
             control={
-              searching ? null : (
-                <RowButton onClick={browse.again} data-testid="wled-browse-again">
+              searching && !askedAgain ? null : (
+                <RowButton onClick={searchAgain} aria-disabled={searching || undefined} data-testid="wled-browse-again">
                   {t("device:strip.add.searchAgain")}
                 </RowButton>
               )
