@@ -7,6 +7,7 @@ use std::time::Duration;
 use log::info;
 
 use super::{OutputStep, WorkerLoop};
+use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::hue::state_store::{
     apply_hue_channels_with_context, HueActiveOutputContext, HueOutputLive,
 };
@@ -34,6 +35,11 @@ impl HueOutputFollower {
             seen,
             context,
         }
+    }
+
+    /// A stream that comes or goes wakes the worker that waits on `slot`.
+    pub(super) fn wakes(&self, slot: Option<&Arc<LatestFrame>>) {
+        self.live.wakes(slot);
     }
 
     /// One relaxed load per frame when nothing moved. `true` when the context

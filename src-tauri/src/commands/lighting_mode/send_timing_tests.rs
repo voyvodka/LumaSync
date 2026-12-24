@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::{Ipv4Addr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use super::latency::{LatencyResult, LatencySink};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
-use super::preview::build_preview_emit_context;
+use super::preview::{build_preview_emit_context, TwinGate};
 use super::runtime::LightingWorkerRuntime;
 use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, PushSource, Watchdog};
@@ -511,7 +511,11 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
                 }
             }) as super::preview::TwinFrameSink
         }),
-        build_preview_emit_context(case.preview.then(|| Arc::new(AtomicBool::new(true)))),
+        build_preview_emit_context(case.preview.then(|| {
+            let gate = TwinGate::default();
+            gate.set(true);
+            Arc::new(gate)
+        })),
         RoomGeometryLive::new(None),
         WorkerPacing {
             clock: Arc::new(move || clock.now()),

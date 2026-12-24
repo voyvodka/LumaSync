@@ -8,6 +8,7 @@ use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
 use super::runtime::LightingRuntimeState;
+use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 use crate::commands::preview::SceneKind;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
 
@@ -58,15 +59,43 @@ impl PreviewRuntime {
     }
 }
 
+/// Whether a twin takes frames: the session opens and shuts it, every worker reads it.
+#[derive(Debug, Default)]
+pub struct TwinGate {
+    open: AtomicBool,
+    wake: WorkerWake,
+}
+
+impl TwinGate {
+    pub fn is_open(&self) -> bool {
+        self.open.load(Ordering::Relaxed)
+    }
+
+    pub fn set(&self, open: bool) {
+        self.open.store(open, Ordering::SeqCst);
+        self.wake.poke();
+    }
+
+    /// The twin wants a frame though nothing about it changed.
+    pub fn ask_for_frame(&self) {
+        self.wake.poke();
+    }
+}
+
 /// Per-worker twin-feed gate: whether the worker builds a twin frame this tick.
 #[derive(Clone)]
 pub struct PreviewEmitContext {
-    gate: Arc<AtomicBool>,
+    gate: Arc<TwinGate>,
 }
 
 impl PreviewEmitContext {
     pub(super) fn should_enrich(&self) -> bool {
-        self.gate.load(Ordering::Relaxed)
+        self.gate.is_open()
+    }
+
+    /// The gate wakes the worker that waits on `slot` from here on.
+    pub(super) fn wakes(&self, slot: Option<&Arc<LatestFrame>>) {
+        self.gate.wake.attach(slot);
     }
 }
 
@@ -87,7 +116,7 @@ pub(super) fn build_twin_sink<R: Runtime>(app: &AppHandle<R>) -> TwinFrameSink {
 
 /// `None` without a session gate wired (the worker then builds no twin frame).
 pub(super) fn build_preview_emit_context(
-    preview_gate: Option<Arc<AtomicBool>>,
+    preview_gate: Option<Arc<TwinGate>>,
 ) -> Option<PreviewEmitContext> {
     preview_gate.map(|gate| PreviewEmitContext { gate })
 }

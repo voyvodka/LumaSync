@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::config::AmbilightPayload;
+use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_output::LedColorOrder;
 use crate::models::room_map::RoomSampling;
@@ -28,6 +29,7 @@ pub(crate) struct AmbilightLiveSettings {
     saturation: AtomicU32,
     /// `LedColorOrder as u8`. Set from every apply, running or starting.
     color_order: AtomicU8,
+    wake: WorkerWake,
 }
 
 impl AmbilightLiveSettings {
@@ -44,7 +46,13 @@ impl AmbilightLiveSettings {
             smoothing_alpha: AtomicU32::new(clamped_alpha.to_bits()),
             saturation: AtomicU32::new(saturation.clamp(0.5, 2.0).to_bits()),
             color_order: AtomicU8::new(LedColorOrder::Rgb as u8),
+            wake: WorkerWake::default(),
         })
+    }
+
+    /// Every change from here on wakes the worker that waits on `slot`.
+    pub(super) fn wakes(&self, slot: Option<&Arc<LatestFrame>>) {
+        self.wake.attach(slot);
     }
 
     pub(super) fn read_color_order(&self) -> LedColorOrder {
@@ -53,6 +61,7 @@ impl AmbilightLiveSettings {
 
     pub(super) fn store_color_order(&self, order: LedColorOrder) {
         self.color_order.store(order as u8, Ordering::Relaxed);
+        self.wake.poke();
     }
 
     pub(super) fn read_brightness(&self) -> f32 {
@@ -93,6 +102,7 @@ impl AmbilightLiveSettings {
             .store(resolved_alpha.clamp(0.05, 1.0).to_bits(), Ordering::Relaxed);
         self.saturation
             .store(saturation.clamp(0.5, 2.0).to_bits(), Ordering::Relaxed);
+        self.wake.poke();
     }
 }
 
@@ -134,6 +144,7 @@ pub(super) fn retune_ambilight_live(live: &AmbilightLiveSettings, cfg: &Ambiligh
 pub(super) struct RoomGeometryLive {
     generation: AtomicU64,
     slot: Mutex<(u64, Option<RoomSampling>)>,
+    wake: WorkerWake,
 }
 
 impl RoomGeometryLive {
@@ -141,7 +152,13 @@ impl RoomGeometryLive {
         Arc::new(Self {
             generation: AtomicU64::new(0),
             slot: Mutex::new((0, geometry)),
+            wake: WorkerWake::default(),
         })
+    }
+
+    /// Every publish from here on wakes the worker that waits on `slot`.
+    pub(super) fn wakes(&self, slot: Option<&Arc<LatestFrame>>) {
+        self.wake.attach(slot);
     }
 
     pub(super) fn publish(&self, geometry: Option<RoomSampling>) {
@@ -150,6 +167,8 @@ impl RoomGeometryLive {
         slot.0 = next;
         slot.1 = geometry;
         self.generation.store(next, Ordering::Relaxed);
+        drop(slot);
+        self.wake.poke();
     }
 
     pub(super) fn generation(&self) -> u64 {

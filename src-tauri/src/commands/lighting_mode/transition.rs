@@ -2,7 +2,7 @@
 //! `apply_mode_change` under the runtime lock, the turn queue the async
 //! commands wait in.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
@@ -19,7 +19,7 @@ use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
-use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink};
+use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
 use super::strip_records::Beside;
@@ -246,7 +246,7 @@ pub(super) struct ApplyRequest {
     pub(super) twin_sink: Option<TwinFrameSink>,
     /// The session's `twin_open` flag. Cloned into each worker so a twin
     /// opened *after* the worker starts turns the feed on without a restart.
-    pub(super) preview_gate: Option<Arc<AtomicBool>>,
+    pub(super) preview_gate: Option<Arc<TwinGate>>,
 }
 
 impl ApplyRequest {

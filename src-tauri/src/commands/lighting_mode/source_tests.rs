@@ -1,17 +1,26 @@
 //! A mode over a capture the test scripts, through the production path between the two.
 
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use tauri::async_runtime::block_on;
 use tauri::Manager;
 
 use super::gone_output_tests::{choose, light_a_test, wait_until};
-use super::test_support::{Rig, RigSetup};
-use super::LightingModeKind;
+use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::strip_set::StripSpec;
+use super::test_support::{worker_test_guard, PushSource, Rig, RigSetup, Watchdog};
+use super::tuning::{retune_lighting, LightingTuning};
+use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
+use super::{AmbilightPayload, LightingModeKind};
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame,
+    AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen,
 };
-use crate::commands::led_output::LED_FRAME_HEADER_BYTES;
+use crate::commands::led_output::{
+    FirmwareProfile, LedChipType, LedOutputBridge, LED_FRAME_HEADER_BYTES,
+};
+use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
 
 const GONE: &str = "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND";
@@ -111,4 +120,99 @@ fn a_held_frame_is_not_counted_as_a_capture() {
         slot.hold(picture(100));
         capture_fps() == 0.0
     });
+}
+
+/// On a still screen a poke is all that says that something the worker reads has changed.
+#[test]
+fn whatever_the_worker_reads_besides_frames_pokes_it_when_it_changes() {
+    let rig = Rig::new(RigSetup::default());
+    rig.push_frames(|| picture(200));
+    choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    let slot = slot(&rig);
+    let pokes = |what: &str, change: &dyn Fn()| {
+        let before = slot.pokes();
+        change();
+        assert!(
+            slot.pokes() > before,
+            "{what} is heard only at the next wake"
+        );
+    };
+
+    pokes("a retune", &|| {
+        let tuning = LightingTuning {
+            ambilight: Some(AmbilightPayload::default()),
+            ..LightingTuning::default()
+        };
+        block_on(retune_lighting(rig.handle(), tuning)).expect("retunes");
+    });
+    pokes("a moved room map", &|| {
+        let state = rig.state();
+        let owner = state.lock_owner_recovered();
+        owner.room_geometry_live.as_ref().unwrap().publish(None);
+    });
+    pokes("a Hue stream that goes", &|| rig.hue.stream_drops());
+    pokes("a Hue stream that comes", &|| rig.hue.stream_up());
+    let twin = rig.handle().state::<PreviewSessionState>().twin_open();
+    pokes("a preview that opens", &|| twin.set(true));
+    pokes("a preview that asks", &|| twin.ask_for_frame());
+    pokes("a stop", &|| {
+        choose(&rig, LightingModeKind::Off, &["usb", "hue"]);
+    });
+}
+
+/// Something changes every time the loop looks at the clock, so also after it has read its settings
+/// and before it waits.
+struct RestlessTime {
+    slot: Arc<LatestFrame>,
+    heard: Sender<bool>,
+}
+
+impl WorkerTime for RestlessTime {
+    fn now(&self) -> Instant {
+        self.slot.poke();
+        Instant::now()
+    }
+
+    fn wait_until(&self, _until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        if let Some((slot, seen)) = frames {
+            let _ = self.heard.send(slot.pokes() != seen.pokes);
+        }
+        std::thread::yield_now();
+        false
+    }
+}
+
+#[test]
+fn a_change_between_the_loops_reading_and_its_wait_ends_that_wait() {
+    let _watchdog = Watchdog::arm("a_change_between", Duration::from_secs(60));
+    let _guard = worker_test_guard();
+    let source = PushSource::holding(picture(200));
+    let slot = Arc::clone(&source.slot);
+    let (heard, waits) = channel();
+    let worker = start_ambilight_worker(
+        LedOutputBridge::default(),
+        vec![StripSpec {
+            plan: None,
+            layout: None,
+            profile: FirmwareProfile::default(),
+            chip: LedChipType::default(),
+            correction: Default::default(),
+            color_order: None,
+        }],
+        AmbilightLiveSettings::new(1.0, false, 0.35, 1.0),
+        Box::new(source),
+        Default::default(),
+        None,
+        None,
+        None,
+        RoomGeometryLive::new(None),
+        WorkerPacing {
+            time: Arc::new(RestlessTime { slot, heard }),
+            ..WorkerPacing::live(Duration::from_millis(33))
+        },
+    )
+    .expect("worker starts");
+    let heard: Vec<bool> = waits.iter().take(50).collect();
+    worker.stop();
+    assert_eq!(heard, vec![true; 50]);
 }

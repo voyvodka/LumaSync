@@ -337,7 +337,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     session.feed.relayout_pending.store(false, Ordering::SeqCst);
-    if !session.twin_open().load(Ordering::Relaxed) {
+    if !session.twin_open().is_open() {
         return;
     }
     let Some(display_id) = session.display_id() else {
@@ -381,6 +381,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         }
     }
     session.feed.force_next.store(true, Ordering::SeqCst);
+    session.twin_open().ask_for_frame();
     // A still mode lights its Hue lamps the colour it lights the strip.
     if let Some(colour) = still {
         send_frame(app, &vec![colour; total], &vec![colour; lamp_count]);

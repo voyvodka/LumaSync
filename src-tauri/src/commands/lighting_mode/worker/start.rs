@@ -84,7 +84,17 @@ pub(in super::super) fn start_ambilight_worker(
     pacing: WorkerPacing,
 ) -> Result<LightingWorkerRuntime, String> {
     let initial_frame = first_frame(frame_source.as_mut())?;
+    let frame_signal = frame_source.frame_signal();
+    let waits_on = frame_signal.as_ref();
+    live_settings.wakes(waits_on);
+    room_geometry.wakes(waits_on);
+    if let Some(preview) = &preview {
+        preview.wakes(waits_on);
+    }
     let hue_output = hue_output.map(HueOutputFollower::new);
+    if let Some(hue) = &hue_output {
+        hue.wakes(waits_on);
+    }
     let time = Arc::clone(&pacing.time);
     let mut telemetry_window = RuntimeTelemetryWindow::new(time.now());
     telemetry_window.attach(telemetry_snapshot.clone());
@@ -144,7 +154,6 @@ pub(in super::super) fn start_ambilight_worker(
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::clone(&cancel);
 
-    let frame_signal = frame_source.frame_signal();
     // Wrap the frame source in Arc<Mutex<...>> so ownership stays on the command
     // thread. The worker receives only a clone (refcount=2). When the worker loop
     // exits it drops its clone (refcount→1). Then LightingWorkerRuntime::stop()

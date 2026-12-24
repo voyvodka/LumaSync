@@ -10,7 +10,6 @@
 //! `open_preview` can arrive mid-build; the `opening` flag turns it away. An
 //! `end_session` arriving then is left to the open, which ends once it lands.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +23,7 @@ use super::windows::{
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
 use crate::commands::displays::{read_displays, resolve_display, DisplayInfoPayload};
+use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
@@ -211,7 +211,7 @@ pub(super) enum SceneSet {
 /// subscribed to its frames, not merely that its window exists.
 pub struct PreviewSessionState {
     inner: Mutex<Inner>,
-    twin_open: Arc<AtomicBool>,
+    twin_open: Arc<TwinGate>,
     pub(super) feed: TwinFeed,
 }
 
@@ -219,7 +219,7 @@ impl Default for PreviewSessionState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
-            twin_open: Arc::new(AtomicBool::new(false)),
+            twin_open: Arc::default(),
             feed: TwinFeed::default(),
         }
     }
@@ -234,7 +234,7 @@ impl PreviewSessionState {
 
     /// The gate each worker reads per frame: with it off the worker builds no
     /// twin frame at all.
-    pub fn twin_open(&self) -> Arc<AtomicBool> {
+    pub fn twin_open(&self) -> Arc<TwinGate> {
         Arc::clone(&self.twin_open)
     }
 
@@ -383,13 +383,13 @@ impl PreviewSessionState {
             return Ok(false);
         };
         self.feed.subscribe(label.to_string(), channel);
-        self.twin_open.store(!open.twin_hidden, Ordering::SeqCst);
+        self.twin_open.set(!open.twin_hidden);
         Ok(true)
     }
 
     pub(super) fn drop_twin_subscriber(&self) {
         let _inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        self.twin_open.store(false, Ordering::SeqCst);
+        self.twin_open.set(false);
         self.feed.clear();
     }
 
@@ -401,8 +401,7 @@ impl PreviewSessionState {
             return Ok(None);
         };
         open.twin_hidden = hidden;
-        self.twin_open
-            .store(!hidden && self.feed.has_subscriber(), Ordering::SeqCst);
+        self.twin_open.set(!hidden && self.feed.has_subscriber());
         Ok(Some(open.wire()))
     }
 
@@ -462,7 +461,7 @@ impl PreviewSessionState {
     fn take(&self) -> Result<Option<OpenSession>, String> {
         let mut inner = self.lock()?;
         let taken = inner.open.take();
-        self.twin_open.store(false, Ordering::SeqCst);
+        self.twin_open.set(false);
         self.feed.clear();
         Ok(taken)
     }
@@ -507,7 +506,7 @@ impl PreviewSessionState {
     #[cfg(test)]
     pub(crate) fn subscribe_for_test(&self, label: &str, channel: tauri::ipc::Channel) {
         self.feed.subscribe(label.into(), channel);
-        self.twin_open.store(true, Ordering::SeqCst);
+        self.twin_open.set(true);
     }
 
     #[cfg(test)]
@@ -1097,10 +1096,7 @@ mod tests {
         let state = PreviewSessionState::default();
         let gate = state.twin_open();
         state.open_for_test("a", "led-twin-overlay-7", "led-control-popup-7");
-        assert!(
-            !gate.load(Ordering::Relaxed),
-            "a window alone feeds nothing"
-        );
+        assert!(!gate.is_open(), "a window alone feeds nothing");
         assert_eq!(
             state.twin_visibility(),
             Some(("led-twin-overlay-7".to_string(), false))
@@ -1109,9 +1105,9 @@ mod tests {
             "led-twin-overlay-7".into(),
             tauri::ipc::Channel::new(|_| Ok(())),
         );
-        gate.store(true, Ordering::SeqCst);
+        gate.set(true);
         state.close_for_test();
-        assert!(!gate.load(Ordering::Relaxed));
+        assert!(!gate.is_open());
         assert_eq!(state.twin_visibility(), None);
     }
 
@@ -1127,7 +1123,7 @@ mod tests {
             .unwrap();
 
         assert!(ours);
-        assert!(!state.twin_open().load(Ordering::SeqCst));
+        assert!(!state.twin_open().is_open());
     }
 
     #[test]

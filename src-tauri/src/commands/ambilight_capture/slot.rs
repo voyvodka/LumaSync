@@ -2,7 +2,7 @@
 //! worker does; the captures behind it come and go, each writing through a `SessionWriter`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use super::{AmbilightCaptureError, CapturedFrame};
@@ -225,6 +225,31 @@ impl SessionWriter {
     }
 }
 
+/// The way from a setting to the worker that reads it, for what is made before the worker's slot or
+/// outlives it.
+#[derive(Debug, Default)]
+pub struct WorkerWake(Mutex<Weak<LatestFrame>>);
+
+impl WorkerWake {
+    /// The worker starting now waits on `slot`; one that fetches its frames has none, and looks at
+    /// its settings before every fetch.
+    pub fn attach(&self, slot: Option<&Arc<LatestFrame>>) {
+        *self.0.lock().unwrap_or_else(|err| err.into_inner()) =
+            slot.map_or_else(Weak::new, Arc::downgrade);
+    }
+
+    pub fn poke(&self) {
+        let slot = self
+            .0
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .upgrade();
+        if let Some(slot) = slot {
+            slot.poke();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::channel;
@@ -332,6 +357,9 @@ mod tests {
     #[test]
     fn a_poke_ends_a_wait_that_has_begun() {
         let slot = LatestFrame::new();
+        let wake = WorkerWake::default();
+        wake.poke();
+        wake.attach(Some(&slot));
         let seen = Seen {
             seq: 0,
             pokes: slot.pokes(),
@@ -342,8 +370,13 @@ mod tests {
             waiting.wait_beyond(seen, LONG);
             done.send(()).unwrap();
         });
-        slot.poke();
+        wake.poke();
         ended.recv_timeout(LONG / 2).expect("the poke was heard");
         reader.join().unwrap();
+
+        wake.attach(None);
+        let before = slot.pokes();
+        wake.poke();
+        assert_eq!(slot.pokes(), before, "the next worker has no slot");
     }
 }

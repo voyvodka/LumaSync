@@ -43,7 +43,7 @@ use open_macos as platform;
 use open_windows as platform;
 #[cfg(target_os = "macos")]
 use reduce::MAX_CAPTURE_DIM;
-pub use slot::{LatestFrame, Seen};
+pub use slot::{LatestFrame, Seen, WorkerWake};
 #[cfg(test)]
 pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
 
