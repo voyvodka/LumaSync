@@ -138,7 +138,7 @@ impl StripStage {
             topology: config.topology,
             send_interval: config.send_interval,
             scene_state: LightSetState::default(),
-            smoother: TimeSmoother::default(),
+            smoother: TimeSmoother::leading(config.send_interval),
             sampled: Vec::new(),
         }
     }
@@ -560,12 +560,19 @@ impl AmbilightFramePipeline {
         }
     }
 
+    /// Where a stage's lights are, which its output is ahead of.
+    #[cfg(test)]
+    pub(super) fn state_of(&self, stage: usize) -> &[Oklab] {
+        self.stages[stage].smoother.state()
+    }
+
     /// The smoothed colours of a stage, for its sink (which corrects and rounds
-    /// them) and the twin overlay; empty for a stage the pipeline does not have.
+    /// them) and the twin overlay, as they will be when the strip is served next;
+    /// empty for a stage the pipeline does not have.
     pub(super) fn strip(&self, stage: usize) -> &[Oklab] {
         self.stages
             .get(stage)
-            .map_or(&[], |stage| stage.smoother.state())
+            .map_or(&[], |stage| stage.smoother.shown())
     }
 
     /// Smoothed, corrected colour per Hue channel on the wire's 0–1 scale;

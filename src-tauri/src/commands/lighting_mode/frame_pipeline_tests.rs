@@ -256,7 +256,8 @@ const PORT: &str = "perf-port";
 // time-based and runs on the smoothed-then-corrected order for every sink, and
 // the mode's saturation is a factor of each output's correction, and the strip is
 // rounded once, by its sink. What is sampled is light, and it is smoothed in Oklab,
-// each light at a speed of its own and none faster than its strip is served.
+// each light at a speed of its own and none faster than its strip is served. The
+// strip is given its lights one send interval ahead of where they are.
 // ---------------------------------------------------------------------------
 
 /// Time between analysed frames in the lock-step runs: the reference
@@ -268,7 +269,7 @@ type HueSend = (Vec<HueRgb>, f32);
 
 struct ReferenceFrame {
     packet: Vec<u8>,
-    /// The smoothed strip, before its correction.
+    /// The smoothed strip as its output gets it, before its correction.
     strip: Vec<Oklab>,
     hue: Option<HueSend>,
 }
@@ -304,6 +305,16 @@ impl ReferenceLights {
                 };
             }
         }
+    }
+
+    /// The lights as they will be `lead` from now, their targets staying.
+    fn ahead(&self, lead: Duration) -> Vec<Oklab> {
+        let ways = self.state.iter().zip(&self.target).zip(&self.rate);
+        ways.map(|((Oklab(s), Oklab(t)), rate)| {
+            let share = 1.0 - decay(rate * lead.as_secs_f32());
+            Oklab([0, 1, 2].map(|c| s[c] + share * (t[c] - s[c])))
+        })
+        .collect()
     }
 
     fn aim(&mut self, lights: &[[f32; 3]], pace: Pace, frame_hurry: f32) {
@@ -546,7 +557,7 @@ impl ReferenceLoop {
             Some((colors, brightness))
         };
 
-        let strip = self.strip.state.clone();
+        let strip = self.strip.ahead(self.send_interval);
         self.sink.set_brightness(brightness);
         self.sink.set_color_order(color_order);
         self.sink
@@ -2874,5 +2885,206 @@ fn a_steady_delay_allocates_nothing() {
         if n > 40 {
             assert_eq!(allocs, 0, "frame {n}");
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The colour a strip is given ahead of time
+// ---------------------------------------------------------------------------
+
+/// A strip on a wire of its own beat, on a clock of the test's.
+struct Leading {
+    pipeline: AmbilightFramePipeline,
+    sink: SerialSink,
+    sent: Arc<RecordingSender>,
+    settings: FrameSettings,
+    now: Instant,
+}
+
+impl Leading {
+    fn new(
+        send_interval: Duration,
+        alpha_ceiling: f32,
+        correction: &ColorCorrectionConfig,
+    ) -> Self {
+        let sent = Arc::new(RecordingSender::default());
+        let sink = SerialSink::on_wire(
+            LedOutputBridge::from_sender(sent.clone()),
+            Some(PORT.to_string()),
+            1.0,
+            StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
+            correction,
+        );
+        let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
+            strips: vec![StripStageConfig {
+                send_interval,
+                ..stage(&calibration(8, 0, 0, 0))
+            }],
+            scene_enabled: true,
+            hue_channels: None,
+            room_geometry: RoomGeometryLive::new(None),
+            black_border_detection: false,
+            color_correction: correction.clone(),
+            painted: false,
+            effect: None,
+        });
+        Self {
+            pipeline,
+            sink,
+            sent,
+            settings: FrameSettings {
+                black_border_detection: false,
+                alpha_ceiling,
+                saturation: 1.0,
+                output_delay: Duration::ZERO,
+            },
+            now: Instant::now(),
+        }
+    }
+
+    fn sees(&mut self, code: u8) {
+        let frame = CapturedFrame::new(64, 36, vec![[code; 3]; 64 * 36]);
+        self.pipeline.sample(&frame);
+        self.pipeline.analyze(&frame, self.settings, self.now);
+    }
+
+    /// The bytes on the wire `ms` later, at this brightness.
+    fn sends(&mut self, ms: u64, brightness: f32) -> Vec<u8> {
+        self.now += Duration::from_millis(ms);
+        self.pipeline.advance(self.now);
+        self.sink.set_brightness(brightness);
+        self.sink
+            .send_light(self.pipeline.strip(0), 1.0)
+            .expect("send");
+        let mut packets = self.sent.packets.lock().expect("packets lock");
+        packets.pop().expect("a packet")[6..].to_vec()
+    }
+}
+
+const PRESETS: [f32; 4] = [0.15, 0.35, 0.6, 1.0];
+
+/// A picture that stands is on its target, and ahead of that there is nothing: the bytes are those of a
+/// strip given its lights as they are, for every preset, brightness and gamma.
+#[test]
+fn ahead_of_a_still_picture_is_that_picture() {
+    for alpha in PRESETS {
+        for gamma in [1.0, 2.2, 2.8] {
+            let correction = ColorCorrectionConfig {
+                gamma_r: gamma,
+                gamma_g: gamma,
+                gamma_b: gamma,
+                ..ColorCorrectionConfig::default()
+            };
+            let [mut plain, mut ahead] =
+                [0, 45].map(|ms| Leading::new(Duration::from_millis(ms), alpha, &correction));
+            for code in [30u8, 200, 61] {
+                for run in [&mut plain, &mut ahead] {
+                    run.sees(code);
+                    run.sends(20_000, 1.0);
+                    run.sends(16, 1.0);
+                    assert!(run.pipeline.at_rest());
+                }
+                for brightness in [1.0, 0.3, 0.1] {
+                    assert_eq!(
+                        ahead.sends(16, brightness),
+                        plain.sends(16, brightness),
+                        "alpha {alpha}, gamma {gamma}, code {code} at {brightness}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// What goes out lies between where a light is and where it is sent, so no cut is overshot: not on the
+/// bytes, and not where a second cut turns the light back before it has arrived.
+#[test]
+fn a_cut_is_never_overshot() {
+    let settled = |code: u8, alpha: f32| {
+        let mut run = Leading::new(Duration::from_millis(45), alpha, &Default::default());
+        run.sees(code);
+        run.sends(0, 1.0)
+    };
+    for alpha in PRESETS {
+        for (from, to) in [(30u8, 220u8), (220, 30), (16, 50)] {
+            for turned_after in [20u64, 45, 90, 2000] {
+                let (low, high) = (from.min(to), from.max(to));
+                let (least, most) = (settled(low, alpha), settled(high, alpha));
+                let mut run = Leading::new(Duration::from_millis(45), alpha, &Default::default());
+                run.sees(from);
+                run.sends(0, 1.0);
+                let mut last = run.sends(1000, 1.0);
+                for (target, up, lasts) in [(to, to > from, turned_after), (from, from > to, 2000)]
+                {
+                    run.sees(target);
+                    for step in 0..=lasts / 15 {
+                        let sent = run.sends(if step == 0 { 0 } else { 15 }, 1.0);
+                        for (i, (&now, &was)) in sent.iter().zip(&last).enumerate() {
+                            assert!(
+                                now >= least[i] && now <= most[i],
+                                "{from} to {to}, back after {turned_after} ms: {now} is past {} to {}",
+                                least[i],
+                                most[i]
+                            );
+                            let on_its_way = if up { now >= was } else { now <= was };
+                            assert!(on_its_way, "{from} to {to}: {was} to {now} turns round");
+                        }
+                        last = sent;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The first packet after a frame shows the frame, and what it shows is where the light is when the next
+/// one leaves.
+#[test]
+fn a_packet_shows_the_light_at_the_end_of_its_time_on_the_strip() {
+    let interval = Duration::from_millis(45);
+    let mut run = Leading::new(interval, 0.35, &Default::default());
+    run.sees(30);
+    run.sends(500, 1.0);
+    run.sees(200);
+    let mut promised: Option<Vec<Oklab>> = None;
+    for _ in 0..12 {
+        run.sends(0, 1.0);
+        let state = run.pipeline.state_of(0).to_vec();
+        if let Some(promised) = promised {
+            for (state, promised) in state.iter().zip(&promised) {
+                for c in 0..3 {
+                    assert!((state.0[c] - promised.0[c]).abs() < 5e-5);
+                }
+            }
+        }
+        promised = Some(run.pipeline.strip(0).to_vec());
+        run.now += interval;
+    }
+}
+
+/// An effect is where it is drawn at every step, and so is a painted frame: nothing lies ahead.
+#[test]
+fn what_is_not_smoothed_has_nothing_ahead() {
+    let interval = Duration::from_millis(45);
+    let mut run = Leading::new(interval, 1.0, &Default::default());
+    let mut painted = AmbilightFramePipeline::new(FramePipelineConfig {
+        strips: vec![StripStageConfig {
+            send_interval: interval,
+            ..stage(&calibration(8, 0, 0, 0))
+        }],
+        scene_enabled: false,
+        hue_channels: None,
+        room_geometry: RoomGeometryLive::new(None),
+        black_border_detection: false,
+        color_correction: ColorCorrectionConfig::default(),
+        painted: true,
+        effect: None,
+    });
+    std::mem::swap(&mut run.pipeline, &mut painted);
+    for code in [30, 200, 90] {
+        run.sees(code);
+        run.sends(3, 1.0);
+        assert_eq!(run.pipeline.strip(0), run.pipeline.state_of(0));
+        assert!(run.pipeline.at_rest());
     }
 }

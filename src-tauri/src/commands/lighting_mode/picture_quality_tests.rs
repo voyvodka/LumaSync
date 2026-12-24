@@ -286,6 +286,8 @@ struct Setup {
     dark: f32,
     /// The frames are painted for the lights, not captured: a test pattern.
     painted: bool,
+    /// The beat its strip is served at, which it is given its light ahead by.
+    send_interval: Duration,
     /// Where one Hue lamp samples.
     lamp: Option<(f32, f32)>,
 }
@@ -300,6 +302,7 @@ impl Default for Setup {
             saturation: 1.0,
             dark: 0.0,
             painted: false,
+            send_interval: Duration::ZERO,
             lamp: None,
         }
     }
@@ -352,7 +355,7 @@ impl Rig {
                     SampleWindow::Edge
                 },
                 topology: strip_topology_for(Some(&setup.layout)),
-                send_interval: Duration::ZERO,
+                send_interval: setup.send_interval,
             }],
             scene_enabled: setup.scene,
             hue_channels: setup.lamp.map(|(x, y)| {
@@ -887,6 +890,120 @@ fn unrest(grey: f32) -> (f32, f32) {
         })
         .sum();
     (rms(steps), changes as f32 / 3.0 / 164.0 / 2.0)
+}
+
+/// (rms step in L* from packet to packet, byte changes per LED and second) of a 164-LED strip that is
+/// sent a packet every 45 ms, given its light this far ahead.
+fn unrest_on_the_wire(
+    ahead_ms: u64,
+    frames: impl IntoIterator<Item = CapturedFrame>,
+) -> (f32, f32) {
+    const EVERY: u64 = 45;
+    let setup = Setup {
+        send_interval: Duration::from_millis(ahead_ms),
+        ..Setup::default()
+    };
+    let shown = Rig::new(setup).plays(frames, EVERY);
+    let tail = &shown[shown.len() / 3..];
+    let pairs = || tail.windows(2);
+    let steps = pairs().flat_map(|w| w[0].light.iter().zip(&w[1].light));
+    let step = rms(steps.map(|(a, b)| lightness(*b) - lightness(*a)));
+    let changed = pairs().flat_map(|w| w[0].wire.iter().flatten().zip(w[1].wire.iter().flatten()));
+    let changes = changed.filter(|(a, b)| a != b).count();
+    let seconds = (tail.len() - 1) as f32 * EVERY as f32 / 1000.0;
+    (step, changes as f32 / 3.0 / 164.0 / seconds)
+}
+
+/// The packet after a frame carries a part of it at once, noise as well: an eighth on a picture at rest.
+/// It has to stay as calm as a strip that gets its light late.
+#[test]
+fn a_strip_ahead_of_its_light_is_as_still() {
+    let noise = |grey: f32| {
+        let mut random = Random(7);
+        (0..180)
+            .map(|_| noisy(&mut random, grey, 3.0))
+            .collect::<Vec<_>>()
+    };
+    for (grey, step_limit, change_limit) in [(60.0, 0.0425, 0.036), (25.0, 0.0425, 0.002)] {
+        let (late, late_changes) = unrest_on_the_wire(0, noise(grey));
+        let (step, changes) = unrest_on_the_wire(45, noise(grey));
+        println!("still noisy grey {grey}, given late: {late:.4} L*, {late_changes:.4} changes");
+        at_most(
+            &format!("still noisy grey {grey}, ahead, rms step in L*"),
+            step,
+            step_limit,
+        );
+        at_most(
+            &format!("still noisy grey {grey}, ahead, byte changes"),
+            changes,
+            change_limit,
+        );
+    }
+    let pan = || {
+        (0..120).map(|n| {
+            let shift = n as f32 * 60.0 * FRAME_MS as f32 / 1000.0;
+            let row: Vec<[u8; 3]> = (0..W)
+                .map(|x| {
+                    let at = std::f32::consts::TAU * (x as f32 + shift) / W as f32;
+                    [(90.0 + 60.0 * at.sin()) as u8; 3]
+                })
+                .collect();
+            columns(&row)
+        })
+    };
+    let (late, late_changes) = unrest_on_the_wire(0, pan());
+    let (step, changes) = unrest_on_the_wire(45, pan());
+    println!("slow pan, given late: {late:.4} L*, {late_changes:.4} changes");
+    at_most("slow pan, ahead, rms step in L*", step, late * 1.02);
+    at_most(
+        "slow pan, ahead, byte changes",
+        changes,
+        late_changes * 1.02,
+    );
+}
+
+/// Two strips on one wall: WLED, served every 16 ms, and 164 LEDs on USB, whose packet takes 43 ms on
+/// the cable and stands for 45. Given their light as it is when each packet leaves, the slow one trails
+/// the other by more than 50 ms of a moving picture.
+#[test]
+fn strips_of_different_beats_agree_on_the_wall() {
+    let pan = || {
+        (0..100).map(|n| {
+            let shift = n as f32 * 300.0 * FRAME_MS as f32 / 1000.0;
+            let row: Vec<[u8; 3]> = (0..W)
+                .map(|x| {
+                    let at = std::f32::consts::TAU * (x as f32 + shift) / W as f32;
+                    [(110.0 + 80.0 * at.sin()) as u8; 3]
+                })
+                .collect();
+            columns(&row)
+        })
+    };
+    // What a strip shows at every millisecond.
+    let held = |every: u64, transfer: u64, lead: bool| -> Vec<Vec<f32>> {
+        let setup = Setup {
+            send_interval: Duration::from_millis(if lead { every } else { 0 }),
+            ..Setup::default()
+        };
+        let shown = Rig::new(setup).plays(pan(), every);
+        (900..3200u64)
+            .map(|ms| {
+                let at = &shown[((ms - transfer) / every) as usize];
+                at.light.iter().map(|&rgb| lightness(rgb)).collect()
+            })
+            .collect()
+    };
+    let apart = |lead: bool| {
+        let (fast, slow) = (held(16, 2, lead), held(45, 43, lead));
+        rms(fast
+            .iter()
+            .flatten()
+            .zip(slow.iter().flatten())
+            .map(|(a, b)| a - b))
+    };
+    let late = apart(false);
+    println!("WLED and USB, given late: {late:.3} L* apart");
+    at_most("WLED and USB, ahead, L* apart", apart(true), late * 0.65);
 }
 
 #[test]

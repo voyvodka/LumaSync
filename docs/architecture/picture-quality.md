@@ -156,6 +156,27 @@ old filter jumped by `a` the moment a frame came in, the new one starts from tha
 
 `HueIntensityPreset` is a deprecated alias kept so pre-v1.4 call sites compile.
 
+**A strip is given its light ahead by one packet.** `TimeSmoother::leading`. A strip shows a packet until
+the next one, and on a 164-LED strip that is 45 ms; the packet that left with a new frame carried a
+hundredth of it, because the smoothers had only just been aimed. So each strip gets the colour its
+lights *will* have when it is served next, `state + k · (target − state)` with `k` what its speed is worth
+in one send interval. It trails a cut by one packet less: 164 LEDs, frames every 50 ms, half and nine
+tenths of it after 93 and 166 ms on Moderate instead of 127 and 211 (`cut_lag_report`).
+
+- Only what goes out is ahead. The state and its targets are as they were, so the time constants, the
+  scene stage and the promise that the output rate changes nothing are untouched. Taking up a new target
+  before the step, one line, would have bought the same and broken that promise: a frame would have been
+  credited with the time since the last *step*.
+- `k` is at most 1, so a cut is never overshot, nor a second one that turns the light back halfway
+  (`a_cut_is_never_overshot`). On its target a light has nothing ahead of it: a still picture has the
+  bytes it had, and an effect and a painted frame, which are not smoothed, too.
+- An eighth of a picture's noise passes at once where the smoothing took all of it. On the wire that is
+  0.04 L\* from packet to packet instead of 0.02, and 0.034 byte changes per LED and second instead of
+  0.006, still inside what the clips allow.
+- A slow and a fast strip on one wall come closer: 2.1 L\* apart instead of 3.3 on a moving picture, the
+  cable's time included. The preview draws what the first strip is sent. Hue eases between its targets in
+  its own sender and gets no lead until that has been measured.
+
 **A screen that shows its picture late gets lights that wait for it.** `frame_pipeline/delay.rs`. The
 delay (0 to 300 ms, live) sits between the analysis and the smoothers: what a frame asks of every light
 waits in a line until `captured_at` plus the delay, with the hurry of its cut beside it, or the lights

@@ -176,11 +176,26 @@ pub(crate) struct TimeSmoother {
     rate: Vec<f32>,
     /// `Pace::AtOnce`: no speed is one.
     at_once: bool,
+    /// How far ahead of the state its output is given it, in seconds.
+    lead: f32,
+    /// What of the way to its target each light goes in that time.
+    lead_share: Vec<f32>,
+    /// The state that far ahead.
+    shown: Vec<Oklab>,
     /// Some light was still on its way at the last step, or was given a new target since.
     moving: bool,
 }
 
 impl TimeSmoother {
+    /// For an output that shows what it is given for this long: it gets each light as it will be at the
+    /// end of that and not as it was at the beginning. The state itself is no further.
+    pub(crate) fn leading(lead: Duration) -> Self {
+        Self {
+            lead: lead.as_secs_f32(),
+            ..Self::default()
+        }
+    }
+
     /// Start from `lights` with nothing left to move.
     pub(crate) fn seed(&mut self, lights: &[[f32; 3]]) {
         oklab_of_lights(lights, &mut self.target);
@@ -189,6 +204,9 @@ impl TimeSmoother {
         self.hurry.resize(lights.len(), 0.0);
         self.rate.clear();
         self.rate.resize(lights.len(), 0.0);
+        self.lead_share.clear();
+        self.lead_share.resize(lights.len(), 0.0);
+        self.shown.clone_from(&self.state);
         self.moving = false;
     }
 
@@ -206,18 +224,33 @@ impl TimeSmoother {
         self.at_once = pace == Pace::AtOnce;
         let kept = retention_for_interval(HURRY_KEPT, since);
         let ways = self.state.iter().zip(&self.target);
-        for (((Oklab(state), Oklab(target)), own), rate) in
-            ways.zip(&mut self.hurry).zip(&mut self.rate)
+        let speeds = self.rate.iter_mut().zip(&mut self.lead_share);
+        for (((Oklab(state), Oklab(target)), own), (rate, lead_share)) in
+            ways.zip(&mut self.hurry).zip(speeds)
         {
             let left: [f32; 3] = std::array::from_fn(|c| target[c] - state[c]);
             let far = (left[0] * left[0] + left[1] * left[1] + left[2] * left[2]).sqrt();
             *own = (*own * kept).max(smoothstep(NEAR, FAR, far));
             *rate = pace.rate(own.max(hurry));
+            *lead_share = 1.0 - decay(*rate * self.lead);
         }
     }
 
     /// Move towards the target by what `dt` is worth at each light's speed.
     pub(crate) fn advance(&mut self, dt: Duration) {
+        self.step(dt);
+        if self.lead > 0.0 {
+            // Never past the target, whatever the lead: the share is at most all of the way.
+            let ways = self.state.iter().zip(&self.target).zip(&self.lead_share);
+            for (Oklab(shown), ((Oklab(state), Oklab(target)), share)) in
+                self.shown.iter_mut().zip(ways)
+            {
+                *shown = std::array::from_fn(|c| state[c] + share * (target[c] - state[c]));
+            }
+        }
+    }
+
+    fn step(&mut self, dt: Duration) {
         if self.at_once {
             self.state.clone_from(&self.target);
             self.moving = false;
@@ -251,6 +284,15 @@ impl TimeSmoother {
 
     pub(crate) fn state(&self) -> &[Oklab] {
         &self.state
+    }
+
+    /// What the output is given: the state, ahead by the lead.
+    pub(crate) fn shown(&self) -> &[Oklab] {
+        if self.lead > 0.0 {
+            &self.shown
+        } else {
+            &self.state
+        }
     }
 }
 
