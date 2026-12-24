@@ -62,7 +62,7 @@ export const SUPPORTED_CONTROLLER_IDS = [
   "2341:0001", // Arduino Uno (original USB ID)
   "067B:2303", // PL2303 (Prolific)
   "1A86:5523", // CH341 (WinChipHead)
-  "10C4:EA70", // CP2104 (Silicon Labs)
+  "10C4:EA70", // CP2105 (Silicon Labs)
   "0403:6014", // FT232H (FTDI Hi-Speed)
 ] as const;
 

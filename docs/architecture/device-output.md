@@ -13,7 +13,7 @@ decisions around it.
 
 **USB serial is gated by a 9-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
 `commands/device_connection.rs`: CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
-PL2303, CH341, CP2104, FT232H. Every port is enumerated and returned with `isSupported` so the user
+PL2303, CH341, CP2105, FT232H. Every port is enumerated and returned with `isSupported` so the user
 can see what was found; connecting to anything outside the list is refused with `PORT_UNSUPPORTED`.
 
 The allowlist exists because a serial port is not self-describing — opening an arbitrary one and

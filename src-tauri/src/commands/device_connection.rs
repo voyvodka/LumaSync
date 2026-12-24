@@ -63,7 +63,7 @@ const SUPPORTED_USB_DEVICE_ALLOWLIST: &[(u16, u16)] = &[
     // --- added after the first five ---
     (0x067B, 0x2303), // PL2303 (Prolific Technology)
     (0x1A86, 0x5523), // CH341 (WinChipHead)
-    (0x10C4, 0xEA70), // CP2104 (Silicon Labs)
+    (0x10C4, 0xEA70), // CP2105 (Silicon Labs)
     (0x0403, 0x6014), // FT232H (FTDI Hi-Speed Single-Channel)
 ];
 
@@ -1648,7 +1648,7 @@ mod tests {
     fn cp2104_is_supported() {
         assert!(
             is_supported_usb(0x10C4, 0xEA70),
-            "CP2104 (Silicon Labs) must be in v1.5 G5 allowlist"
+            "CP2105 (Silicon Labs) must be in v1.5 G5 allowlist"
         );
     }
 

@@ -1,41 +1,37 @@
 ---
 name: Bug report
-about: Report a reproducible problem
+about: Something does not work as it should
 title: "[Bug] "
 labels: bug
 assignees: ""
 ---
 
-## Description
+<!-- The app fills most of this in for you: Settings → Help → Report an issue.
+     Please leave out passwords, keys and network addresses. -->
 
-A clear and concise description of the bug.
+## What happened
 
-## Steps to Reproduce
+What did you see, and what did you expect instead?
+
+## Steps
 
 1.
 2.
 3.
 
-## Expected Behavior
+Does it happen every time?
 
-What you expected to happen.
+## Your setup
 
-## Actual Behavior
+<!-- In the app: Settings → Help → Diagnostics → Copy, then paste here. Or fill this in: -->
 
-What actually happened.
+- App version:
+- System and version:
+- Light (USB strip, WLED, Hue Bridge):
+- For a USB strip: controller board and firmware (Adalight or other):
+- Installed from (.msi, setup.exe, .dmg, .AppImage, .deb, .rpm):
 
-## Environment
+## Log and pictures
 
-- OS:
-- App version/commit:
-- Device/setup (if hardware-related):
-
-## Logs and Evidence
-
-- Relevant terminal logs
-- DevTools logs (if frontend-related)
-- Screenshots/videos if available
-
-## Additional Context
-
-Anything else that helps triage.
+<!-- Settings → Help → Log folder → Open folder. Read the log before attaching it: it can contain the addresses and names of
+     your devices. -->
