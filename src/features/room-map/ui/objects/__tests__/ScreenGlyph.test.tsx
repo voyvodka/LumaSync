@@ -20,6 +20,7 @@ describe("ScreenGlyph", () => {
     expect(draw({ screenStyle: "plate", mountHeightMeters: 0.8 }).stand).toBe("plate");
     expect(draw({ screenStyle: "plate", mountHeightMeters: 1.8 }).stand).toBeNull();
     expect(draw({ screenStyle: "frame", mountHeightMeters: 1.8 }).stand).toBe("frame");
+    expect(draw({ screenStyle: "frame" }).container.querySelector("[data-stand=frame]")?.getAttribute("stroke")).toBeTruthy();
     expect(draw({ screenStyle: "disc" }, true).stand).toBe("disc");
     expect(draw({ screenStyle: "arm" }, true).stand).toBe("arm");
   });

@@ -15,6 +15,8 @@ const CASE = hexCss(0x2b2d31);
 const FOOT = hexCss(0x5c6168);
 const STEEL = hexCss(0xc4c8cd);
 const OAK = hexCss(0xb88d63);
+/** Round the frame, or it was lost on a unit of the same oak. */
+const OAK_EDGE = hexCss(0x5a3c28);
 /** How far its light is drawn into the room, metres. */
 const THROW = 0.24;
 
@@ -59,7 +61,7 @@ export function ScreenGlyph({
         </linearGradient>
       </defs>
       <path d={`${face(front)} L${w * 1.04} ${front + THROW} L${w * -0.04} ${front + THROW} Z`} fill={`url(#${glow})`} />
-      {hold?.style === SCREEN_STYLES.FRAME && <rect data-stand="frame" x={-0.034} y={mid - 0.036} width={w + 0.068} height={0.05} rx={0.006} fill={OAK} />}
+      {hold?.style === SCREEN_STYLES.FRAME && <rect data-stand="frame" x={-0.034} y={mid - 0.036} width={w + 0.068} height={0.05} rx={0.006} fill={OAK} stroke={OAK_EDGE} strokeWidth={1.5} />}
       {by === "plate" && <rect data-stand="plate" x={w / 2 - Math.min(0.23, w * 0.21)} y={mid - 0.08} width={Math.min(0.46, w * 0.42)} height={0.22} rx={0.01} fill={STEEL} />}
       {by === "disc" && <circle data-stand="disc" cx={w / 2} cy={mid + Math.max(-0.025, disc - 0.134)} r={disc} fill={STEEL} />}
       {post && (
