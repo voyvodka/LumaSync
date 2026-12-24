@@ -1998,7 +1998,10 @@ mod tests {
         let opens = bench.platform.hold_opens();
         bench.watch.come_back();
         source.tick();
-        opens.entered.recv().expect("opened again");
+        opens
+            .entered
+            .recv_timeout(secs(20.0))
+            .expect("opened again");
         // The last picture stays, and no failure is behind it.
         assert_eq!(level(&mut source), Ok(200));
         assert_eq!(source.shared.failure(), None);
