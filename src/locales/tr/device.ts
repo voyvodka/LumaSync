@@ -11,7 +11,7 @@ const device: Catalogue<typeof enDevice> = {
       default: "Varsayılan",
       summary: "{{kelvin}} K · γ {{gamma}} · ×{{saturation}}",
       edit: "Ayarla",
-      hint: "Kanal başına gamma, beyaz noktası ve doygunluk; ışıklarının rengini birbirine eşitlemek için. Şimdilik tek ayar hepsine uygulanır: şeritlere de Hue'ya da.",
+      hint: "Beyaz noktası, ton ve doygunluk; ışıklarının rengini birbirine eşitlemek için. Görüntü ne kadar kararınca ışıkların söneceği de burada. Şimdilik tek ayar hepsine uygulanır: şeritlere de Hue'ya da.",
     },
     state: {
       connecting: "Bağlanıyor…",
