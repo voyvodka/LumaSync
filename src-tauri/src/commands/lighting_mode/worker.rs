@@ -18,7 +18,7 @@ use super::frame_pipeline::{
 };
 use super::latency::{frame_level, LatencyMeter, LatencySink};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
-use super::pacing::{repeat_at, resolve_quality_config, AmbilightWorkerQualityState, FrameRhythm};
+use super::pacing::{resolve_quality_config, AmbilightWorkerQualityState};
 use super::preview::{PreviewEmitContext, TwinFrameSink, TWIN_FRAME_INTERVAL_MS};
 use super::runtime::LightingWorkerRuntime;
 use super::sampling::{sample_window_for, strip_for_worker};
@@ -215,24 +215,10 @@ struct StripOutput {
     /// A serial link's top frame rate and whether it holds the effect back; `None` for WLED.
     link: Option<(f32, bool)>,
     gate: AmbilightWorkerQualityState,
-    /// It has not been sent the newest analysis yet; without one a send repeats
-    /// the last colours, moved on by the smoothing.
-    has_news: bool,
     /// This output step's send time, for its gate's cost on a new frame.
     send_ms: f32,
     send_count: u32,
     fail_count: u32,
-}
-
-impl StripOutput {
-    fn due(&self, now: Instant, next_frame: Option<Instant>) -> Instant {
-        let due = self.gate.next_send_at(now);
-        // A WLED device takes a frame in under a millisecond, so there a repeat is in nobody's way.
-        if self.has_news || self.link.is_none() {
-            return due;
-        }
-        repeat_at(due, self.gate.current_send_interval(), next_frame)
-    }
 }
 
 /// Sync live-tunable settings from shared atomic state (zero-cost on hot path).
@@ -348,7 +334,6 @@ fn open_strips(
             color_order: spec.color_order,
             link: serial_budget.map(|budget| (budget.link_max_fps, budget.is_link_constrained())),
             gate: AmbilightWorkerQualityState::new(quality_config),
-            has_news: false,
             send_ms: 0.0,
             send_count: 0,
             fail_count: 0,
@@ -559,7 +544,7 @@ pub(super) fn start_ambilight_worker(
             analyzed_with: None,
             reanalyze: false,
             last_poll: None,
-            rhythm: FrameRhythm::default(),
+            capture_beat: SendBeat::default(),
             time,
             unsent_frame: false,
             pacing,
@@ -676,7 +661,9 @@ struct WorkerLoop {
     /// reads is applied by re-analysing the one on hand.
     reanalyze: bool,
     last_poll: Option<Instant>,
-    rhythm: FrameRhythm,
+    /// When a frame the system pushed is next read. One it paces is never early for it; before
+    /// Windows 11 24H2 it paces none, and a frame a refresh would each be analysed and handed on.
+    capture_beat: SendBeat,
     /// A frame analysed but not yet sent anywhere; a second one replacing
     /// it is the old slot overwrite, for queue health.
     unsent_frame: bool,
@@ -701,11 +688,6 @@ impl WorkerLoop {
             let now = self.time.now();
             if capture_ms.is_none() && !retuned && now < next_step {
                 continue;
-            }
-            if capture_ms.is_some() || retuned {
-                for output in &mut self.outputs {
-                    output.has_news = true;
-                }
             }
             self.step_outputs(now, capture_ms, retuned);
         }
@@ -738,10 +720,9 @@ impl WorkerLoop {
 
     /// When the first strip is due, or with none the next target for Hue.
     fn output_due(&self, now: Instant) -> Instant {
-        let next_frame = self.rhythm.next();
         self.outputs
             .iter()
-            .map(|output| output.due(now, next_frame))
+            .map(|output| output.gate.next_send_at(now))
             .min()
             .unwrap_or_else(|| self.hue_beat.due(now))
     }
@@ -771,11 +752,19 @@ impl WorkerLoop {
         match &self.frame_signal {
             Some(signal) => {
                 let until = next_step.min(now + MAX_WAIT);
-                self.time.wait_until(until, Some((signal, self.seen_seq)))
-                    || (signal.failed()
-                        && self.last_poll.is_none_or(|at| {
-                            self.time.now().saturating_duration_since(at) >= FAILED_CAPTURE_INTERVAL
-                        }))
+                if self.time.wait_until(until, Some((signal, self.seen_seq))) {
+                    // The slot keeps the newest until its turn, so the last one before a still
+                    // screen is never the one passed over.
+                    let due = self.capture_beat.due(now);
+                    if self.time.now() < due {
+                        self.time.wait_until(until.min(due), None);
+                    }
+                    return self.time.now() >= due;
+                }
+                signal.failed()
+                    && self.last_poll.is_none_or(|at| {
+                        self.time.now().saturating_duration_since(at) >= FAILED_CAPTURE_INTERVAL
+                    })
             }
             None => {
                 // A synthetic pattern animates per call, so it is drawn when an
@@ -820,10 +809,8 @@ impl WorkerLoop {
             }
         };
         self.seen_seq = frame.seq;
-        // A drawn frame comes when an output is due, so none is ever waited for.
-        if !self.pacing.synthetic {
-            self.rhythm.observe(capture_started);
-        }
+        let asked = self.pacing.capture_interval;
+        self.capture_beat.take(capture_started, asked, asked / 2);
         if let Some(meter) = self.latency_meter.as_mut() {
             meter.observe_frame(frame_level(&frame), frame.captured_at);
         }
@@ -915,18 +902,14 @@ impl WorkerLoop {
 
     fn send_strips(&mut self, step: &OutputStep) {
         let color_order = self.live_settings.read_color_order();
-        let next_frame = self.rhythm.next();
         let frame_age_ms = step.frame_age_ms;
         let send_started = self.time.now();
         let mut sent = false;
         for output in &mut self.outputs {
             output.send_ms = 0.0;
-            if send_started < output.due(send_started, next_frame)
-                || !output.gate.should_send_now(send_started)
-            {
+            if !output.gate.should_send_now(send_started) {
                 continue;
             }
-            output.has_news = false;
             let output_started = self.time.now();
             output.sink.set_brightness(step.brightness);
             output

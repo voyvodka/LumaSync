@@ -163,7 +163,8 @@ lean are its own lights', not the room's) and its own smoother. The frame-wide p
 border cache, the scene stage's view of the frame and its α, Hue and an effect — so a second strip
 adds its sampling and smoothing and nothing else, and each strip runs exactly as it would alone
 (`each_strip_runs_as_it_would_alone`). The worker gives each output its own sink and send gate,
-steps when any of them is due, counts one send per step however many strips took it, and
+steps when any of them is due, counts one send per step however many strips took it (strips of different
+lengths rarely share a step, so `send_fps` reads close to their sum), and
 reports the slowest strip's cost. Until the fan-out lands the mode apply hands it one strip, so one
 strip runs byte for byte as before; an effect draws on the first stage only, and the twin shows it.
 
@@ -316,17 +317,17 @@ wire is free, so a turn may come up to 3 ms closer after a late wake and wait th
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
 
-**A repeat gives way to a frame that is due.** Between frames a strip is sent its smoothed colours
-again, and on a serial link such a repeat holds the wire for a whole interval. On a 164-LED strip that
-is 45 ms, and a frame that comes meanwhile waits: 22 ms on average for a steadily moving picture. So a
-repeat goes only if the wire is free again within 5 ms of when the next frame is expected — the last
-one plus the shorter of the last two gaps — and otherwise waits for that frame, at most 7 ms past its
-time (`repeat_at`, `FrameRhythm`, `lighting_mode/pacing.rs`). A picture that stops therefore delays one
-repeat, once. The median frame then waits half a millisecond. It pays only while frames come slower than the
-strip can take them and evenly: film at 24 a second on a 60 Hz screen (33 and 50 ms in turn), and
-strips past about 185 LEDs, whose pace is slower than the slowest capture rate, still wait half an
-interval on average. WLED takes a frame in under a millisecond, so there a repeat goes when it is due
-and a frame waits at most one 16 ms beat.
+**A strip is sent on its beat whether or not a frame is about to come.** A repeat of the smoothed colours
+holds a serial wire for a whole interval, so holding it back for the next frame looks like a gain: that
+frame then finds the wire free within a millisecond. It was built and taken out again. For every frame
+gap between one interval and nearly two it cut the strip to one packet a frame (164 LEDs at 80 ms: 12.5
+a second where the link carries 22), and it bought no speed: the packet that leaves with a new frame
+carries almost nothing of it, because the smoothers move to the moment the frame arrived before they
+take its colours, so the frame first shows in the packet after. Measured on the test clock, from the
+frame that brings a cut to a strip that shows it, on Moderate and 164 LEDs, half and nine tenths of a
+cut took 164 and 244 ms at an 80 ms gap with the hold and 126 and 248 without, and 119 and 244 against
+124 and 249 at 50 ms. The time a frame waits for the wire is not what a user sees; `cut_lag_report` is
+the number to judge a change of timing by.
 
 **Smoothing is time-based.** `lighting_mode/smoothing.rs`. A step closes `1 − exp(−dt/τ)` of the
 gap to the target, `dt` being the time since the previous step, so a preset gives the same answer
@@ -348,10 +349,11 @@ deprecated alias kept so pre-v1.4 call sites compile.
 
 **Capture rate follows the output plan.** `capture_interval_for` in `lighting_mode/pacing.rs`: 20 Hz with
 Hue alone — the bridge takes 20 frames a second, so more would be read back and thrown away — and
-30 Hz when a strip (serial or WLED) is in the plan, and for a serial strip that is slower than that a
-millisecond slower than its writer writes (never below 20 Hz). At exactly the writer's pace, every
-frame would wait for the wire as long as the first one happened to; the millisecond lets them drift
-into the gap. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
+30 Hz when a strip (serial or WLED) is in the plan, never faster than a serial strip's link takes a
+frame. A push source that brings frames faster than it was asked to (Windows before 11 24H2, which
+paces none) is read once per interval (`WorkerLoop::capture_beat`): the slot keeps the newest until its
+turn, so nothing is analysed for no one and the last frame before a still screen is never the one
+passed over. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
 WLED strip counts as 30 Hz) and a slower serial strip skips frames at its own send gate rather than
 holding the others to its wire — `two_strips_keep_their_own_send_gates_for_ten_minutes` pins it. The link budget the telemetry reports is the slowest strip's,
 and a strip beside the mode's that cannot start is left out rather than failing the run. The capture
@@ -481,12 +483,13 @@ over the hot path, and criterion adds 16–19 crates to the lockfile for a repor
 
 **When things are sent is tested on a clock the test owns.** The worker loop reads time and waits
 through one seam, `WorkerTime`, so `lighting_mode/send_timing_tests.rs` runs the real
-`start_ambilight_worker` for a minute of its own time in under a second: a script says when the
+`start_ambilight_worker` for a minute of its own time in about a second: a script says when the
 screen brings frames and how late each wake is, and the test counts the sends of every output and how
 old a frame is when it leaves. Rules tested alone, on a clock whose every wake is on time, say nothing
 about a loop: a test of the send gate passed while the loop around it lost a third of its sends. A new
-wait or clock read in the loop goes through the seam, or the runs stop being repeatable. Two ignored
-reports print tables: `send_timing_report` over strip lengths and pictures on the test's clock, and
+wait or clock read in the loop goes through the seam, or the runs stop being repeatable. Three ignored
+reports print tables: `cut_lag_report`, how long a cut takes to show on a strip under each preset,
+`send_timing_report` over strip lengths and pictures, both on the test's clock, and
 `real_clock_send_report` on the machine's own, with a socket that counts what a WLED device would get
 and the real serial writer.
 

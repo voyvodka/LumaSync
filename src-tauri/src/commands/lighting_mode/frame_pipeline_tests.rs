@@ -536,7 +536,7 @@ impl AmbilightFrameSource for ScriptedFrameSource {
 }
 
 /// A smoothing clock that reads one `FRAME_GAP` per frame served. Frames are
-/// polled slower than the slowest strip's send gate (SK6812, 164 LEDs: 58 ms),
+/// polled slower than the slowest strip's send gate (SK6812, 164 LEDs: 59 ms),
 /// so most of them reach the wire and the packet check below has teeth.
 fn scripted_clock(served: &Arc<AtomicU32>) -> WorkerPacing {
     let base = Instant::now();

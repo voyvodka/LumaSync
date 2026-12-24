@@ -191,8 +191,9 @@ pub fn frame_wire_time_ms(total_leds: u16, bytes_per_pixel: usize) -> u64 {
 }
 
 /// Time the link needs to shift `bytes`, unrounded — what the serial writer
-/// paces by. `frame_wire_time_ms` is the same arithmetic rounded up for the
-/// worker's millisecond interval.
+/// paces by, a little slower (`link_pacing`). `frame_wire_time_ms` is the same
+/// arithmetic rounded up, for the capture rate; the worker's send interval
+/// follows the writer's pace.
 pub fn wire_duration(bytes: usize) -> std::time::Duration {
     std::time::Duration::from_nanos(
         (bytes as u64).saturating_mul(1_000_000_000) / SERIAL_LINK_BYTES_PER_SEC as u64,
@@ -218,7 +219,7 @@ pub fn link_max_fps(total_leds: u16, bytes_per_pixel: usize) -> f32 {
 ///
 /// Target FPS is clamped to [10, 60]; minimum interval is 16 ms. The 10 fps
 /// floor means the result alone does NOT guarantee the budget is met on very
-/// long strips — callers must also clamp against `frame_wire_time_ms`.
+/// long strips — callers must also clamp against `link_pacing`.
 pub fn derive_base_interval_ms_for(total_leds: u16, bytes_per_pixel: usize) -> u32 {
     let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
     let max_fps = SERIAL_LINK_BYTES_PER_SEC / bytes_per_frame.max(1);

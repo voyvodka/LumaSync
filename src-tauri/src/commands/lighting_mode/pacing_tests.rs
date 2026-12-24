@@ -3,8 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::pacing::{
-    capture_interval_for, repeat_at, AmbilightWorkerQualityState, FrameRhythm, SerialSendBudget,
-    StripRate,
+    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripRate,
 };
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{link_pacing, FirmwareProfile, LedChipType};
@@ -184,81 +183,33 @@ fn quality_runtime_adapts_send_interval_under_high_cost() {
 }
 
 // -----------------------------------------------------------------------
-// A repeat and the next frame
-// -----------------------------------------------------------------------
-
-#[test]
-fn the_next_frame_is_expected_after_the_shorter_of_the_last_two_gaps() {
-    let start = Instant::now();
-    let at = |ms| start + Duration::from_millis(ms);
-    let mut rhythm = FrameRhythm::default();
-    assert_eq!(rhythm.next(), None);
-    rhythm.observe(at(0));
-    assert_eq!(rhythm.next(), None, "one frame has no rhythm");
-    for (frame, next) in [(50, 100), (150, 200), (200, 250), (300, 350), (400, 500)] {
-        rhythm.observe(at(frame));
-        assert_eq!(
-            rhythm.next(),
-            Some(at(next)),
-            "after the frame at {frame} ms"
-        );
-    }
-}
-
-#[test]
-fn a_repeat_waits_only_for_a_frame_whose_wire_it_would_take() {
-    let start = Instant::now();
-    let at = |ms| start + Duration::from_millis(ms);
-    let wire = Duration::from_millis(45);
-    // (when the repeat is due, when the next frame is expected, when the repeat goes)
-    for (due, next, goes) in [
-        (45, None, 45),
-        // Off the wire at 90, no later than 5 ms after the frame.
-        (45, Some(85), 45),
-        (45, Some(84), 91),
-        (45, Some(48), 55),
-        (45, Some(39), 46),
-        // The frame is overdue: the picture has stopped.
-        (45, Some(38), 45),
-        (90, Some(48), 90),
-    ] {
-        assert_eq!(
-            repeat_at(at(due), wire, next.map(at)),
-            at(goes),
-            "due at {due}, next frame at {next:?}"
-        );
-    }
-}
-
-// -----------------------------------------------------------------------
 // capture_interval_for — one capture for every strip
 // -----------------------------------------------------------------------
 
-/// The single-strip rule as it stood before strips fanned out, kept as the oracle: it was fed the
-/// wire's own time, and now gets the writer's pace and a millisecond.
-fn one_strip_interval(serial_ms: Option<Option<u64>>) -> Duration {
+/// The single-strip rule as it stood before strips fanned out, kept as the oracle.
+fn one_strip_interval(serial_wire_ms: Option<Option<u64>>) -> Duration {
     const STRIP: Duration = Duration::from_millis(33);
-    match serial_ms {
+    match serial_wire_ms {
         None => DEFAULT_CAPTURE_INTERVAL,
         Some(budget) => budget
             .map(Duration::from_millis)
-            .map_or(STRIP, |serial| serial.max(STRIP))
+            .map_or(STRIP, |wire| wire.max(STRIP))
             .min(DEFAULT_CAPTURE_INTERVAL),
     }
 }
 
 #[test]
-fn one_strip_captures_a_little_slower_than_its_writer_writes() {
+fn one_strip_captures_exactly_as_before() {
     assert_eq!(capture_interval_for(&[]), one_strip_interval(None));
     assert_eq!(
         capture_interval_for(&[StripRate::Unpaced]),
         one_strip_interval(Some(None))
     );
-    for pace_ms in 0..=200 {
+    for wire_ms in 0..=200 {
         assert_eq!(
-            capture_interval_for(&[StripRate::Wire { pace_ms }]),
-            one_strip_interval(Some(Some(pace_ms + 1))),
-            "pace {pace_ms} ms"
+            capture_interval_for(&[StripRate::Wire { wire_ms }]),
+            one_strip_interval(Some(Some(wire_ms))),
+            "wire {wire_ms} ms"
         );
     }
 }
@@ -267,20 +218,20 @@ fn one_strip_captures_a_little_slower_than_its_writer_writes() {
 fn the_fastest_strip_sets_the_pace_and_a_slow_one_does_not_hold_it_back() {
     // A: 54 GRB LEDs on a v1 link, 15 ms on the wire. B: 227 GRB LEDs, about 60 ms.
     let a = StripRate::Wire {
-        pace_ms: SerialSendBudget::for_strip(
+        wire_ms: SerialSendBudget::for_strip(
             54,
             FirmwareProfile::LumaSyncV1,
             LedChipType::Ws2812bGrb,
         )
-        .pace_ms,
+        .wire_ms,
     };
     let b = StripRate::Wire {
-        pace_ms: SerialSendBudget::for_strip(
+        wire_ms: SerialSendBudget::for_strip(
             227,
             FirmwareProfile::LumaSyncV1,
             LedChipType::Ws2812bGrb,
         )
-        .pace_ms,
+        .wire_ms,
     };
     assert_eq!(capture_interval_for(&[a]), Duration::from_millis(33));
     assert_eq!(capture_interval_for(&[b]), Duration::from_millis(50));
@@ -302,10 +253,10 @@ fn two_strips_keep_their_own_send_gates_for_ten_minutes() {
         SerialSendBudget::for_strip(227, FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb);
     let interval = capture_interval_for(&[
         StripRate::Wire {
-            pace_ms: a_budget.pace_ms,
+            wire_ms: a_budget.wire_ms,
         },
         StripRate::Wire {
-            pace_ms: b_budget.pace_ms,
+            wire_ms: b_budget.wire_ms,
         },
     ]);
     let mut gates = [
