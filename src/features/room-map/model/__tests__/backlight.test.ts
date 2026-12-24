@@ -81,12 +81,29 @@ describe("backlightOf — a guess", () => {
     expect(backlightOf(room({ usbStrips: [behind, seated] }))).toEqual({ strip: seated, named: false });
   });
 
-  // A strip drawn behind the screen, and one a connect added loose on the floor before it.
-  it("keeps the light of a room stored before the rule", () => {
+  // The one with a port is the tape there is; a drawing of one lies behind most templates' screens.
+  it("takes the one on a port before the drawn ones", () => {
+    const drawn = { ...behind, stripId: "b2", startY: 0.02, endY: 0.02 };
+    const linked = { ...behind, portName: "COM3" };
+    expect(backlightOf(room({ usbStrips: [drawn, linked] }))).toEqual({ strip: linked, named: false });
+    const left = { ...linked, startX: 1, startY: 1, endX: 4, endY: 1 };
+    expect(backlightOf(room({ usbStrips: [drawn, left] }))).toEqual({ strip: left, named: false });
+    // Two of them: the one behind the screen before one lying loose, and none of two behind it.
+    const other = { ...left, stripId: "b3", portName: "COM4" };
+    expect(backlightOf(room({ usbStrips: [other, linked] }))).toEqual({ strip: linked, named: false });
+    expect(backlightOf(room({ usbStrips: [{ ...drawn, portName: "COM4" }, linked] }))).toBeNull();
+  });
+
+  // A template's strip drawn behind the screen, and the real one a connect added loose on the floor before it.
+  it("keeps the light of a room stored before the rule, and gives it to the real strip", () => {
     const stored = fixture["shell-state"].roomMap as unknown as RoomMapConfig;
     expect(stored.usbStrips).toHaveLength(2);
-    expect(backlightOf(stored)).toEqual({ strip: stored.usbStrips[0], named: false });
-    expect(backlightOf({ ...stored, usbStrips: [stored.usbStrips[1]!] })?.strip).toBe(stored.usbStrips[1]);
+    expect(backlightOf(stored)).toEqual({ strip: stored.usbStrips[1], named: false });
+    const seated = seatBacklight(stored, null, same)!;
+    expect(seated[0]).toBe(stored.usbStrips[0]);
+    expect(stripCentre(seated[1]!)).toEqual({ x: 4, y: expect.closeTo(1.24) });
+    expect(backlightOf({ ...stored, usbStrips: seated })?.strip).toBe(seated[1]);
+    expect(backlightOf({ ...stored, usbStrips: [stored.usbStrips[0]!] })?.strip).toBe(stored.usbStrips[0]);
   });
 });
 

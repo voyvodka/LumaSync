@@ -1,7 +1,7 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
 
-import { tvEdited } from "./backlight";
+import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
@@ -155,10 +155,13 @@ export const ROOM_OBJECT_KINDS = {
       // A copy is a drawn strip: one port drives one tape, and the original keeps it.
       const { portName: _port, ...drawn } = src;
       const stripId = crypto.randomUUID();
+      const light = backlightOf(config)?.strip;
       const dup = besideOriginal(
         (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
         offset,
+        // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>
+          backlightOf({ ...config, usbStrips: [...config.usbStrips, copy] })?.strip !== light ||
           config.usbStrips.some(
             (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
           ),

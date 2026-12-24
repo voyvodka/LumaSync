@@ -1321,6 +1321,25 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
     expect(points()).toBe(seated);
   });
 
+  // Its tape is drawn at the screen wherever it is stored, so a place kept behind it was an undo step that showed nothing.
+  it("keeps the tape of a strip put down still behind the screen, and lets go of one put down before it", async () => {
+    const strip = { stripId: "s1", portName: "COM3", startX: 0.6, startY: 0.15, endX: 3.6, endY: 0.15, ledCount: 12 };
+    const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
+    stored(
+      { tvAnchor: { x: 1.8, y: 0.1, width: 0.6, height: 0.1 }, usbStrips: [strip] },
+      { ledStrips: [{ id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }] },
+    );
+    await renderEditor();
+    const tape = () => document.querySelector('[data-object-id="usb-s1"] path[stroke="transparent"]');
+    drag(tape()!, 80, 0);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    drag(tape()!, 0, 60);
+    await flush();
+    expect(roomMapSaves()).toHaveLength(1);
+    expect(tape()).toBeNull();
+  });
+
   it("puts a light back where it was when the zone it is dropped in has no room for it", async () => {
     const area = "area-b";
     const zone = { id: "z", name: "Full", entertainmentAreaId: area, centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.5, scaleY: (0.5 * widthMeters) / depthMeters, scaleZ: 1, channelIndices: Array.from({ length: 10 }, (_, i) => i) };

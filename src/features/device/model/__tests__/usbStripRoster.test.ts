@@ -63,6 +63,10 @@ describe("withStripForPort", () => {
     const behind = placed({ tvAnchor: tv });
     expect(behind.usbStrips[0]).toMatchObject({ startX: 2, endX: 3.2, startY: expect.closeTo(0.15), endY: expect.closeTo(0.15) });
     expect(backlightOf(behind)).toMatchObject({ strip: { stripId: "usb-new" }, named: false });
+    // A drawn one a template put there is not the tape: the new one is, wherever the drawing lies.
+    const drawn = strip({ startX: 2, startY: 0.1, endX: 3.2, endY: 0.1 });
+    const beside = placed({ tvAnchor: tv }, [drawn, strip({ stripId: "usb-b", startY: 3, endY: 3 })]);
+    expect(backlightOf(beside)).toMatchObject({ strip: { stripId: "usb-new", startX: 2 }, named: false });
     // One is there already, or the user said the screen has none.
     const there = strip({ startX: 2, startY: 0.1, endX: 3.2, endY: 0.1, portName: "COM9" });
     expect(placed({ tvAnchor: tv }, [there]).usbStrips[1]).toMatchObject({ startX: 1, startY: 1 });

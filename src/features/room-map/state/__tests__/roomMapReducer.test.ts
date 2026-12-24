@@ -157,7 +157,7 @@ describe("roomMapReducer — a backlight nobody named", () => {
   for (const [lies, own] of Object.entries(ways)) {
     it.each(Object.keys(edits))(`keeps a strip ${lies} the screen's light through %s, and through undo and redo`, (name) => {
       const start = loaded({ tvAnchor: tv, furniture: [desk], usbStrips: [own, far] });
-      expect(light(start)?.strip).toBe(own);
+      expect(light(start)).toMatchObject({ strip: { stripId: "own" }, named: false });
       const moved = run(start, { type: "apply", patch: (cfg) => edits[name]!(cfg)! });
       expect(moved.config.tvAnchor).not.toEqual(tv);
       expect(light(moved)).toMatchObject({ strip: { stripId: "own" }, named: false });
@@ -175,7 +175,7 @@ describe("roomMapReducer — a backlight nobody named", () => {
     const out = run(start, drag(1, 0), drag(1.5, 50));
     expect(stripCentre(out.config.usbStrips[0]!)).toEqual({ x: 2.1, y: 0.15 });
     const back = run(out, drag(2, 100));
-    expect(back.config.usbStrips[0]).toEqual(own);
+    expect(back.config).toEqual(start.config);
     expect(back.past).toHaveLength(0);
     const step = (x: 1 | -1, at: number): RoomMapAction => ({
       type: "apply",
@@ -192,21 +192,78 @@ describe("roomMapReducer — a backlight nobody named", () => {
     expect(light(dragged)).toBeNull();
   });
 
+  const move = (dy: number): RoomMapAction => ({ type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => ({ ...s, startY: s.startY + dy, endY: s.endY + dy })) }) });
+  const onPort = { ...ways["drawn behind it"], portName: "COM3" };
+
   // On a port and still within a metre of the screen it counted as left there by its connect, and jumped back.
   it("lets a strip on a port go too, however near it is put down, and one undo takes that back", () => {
-    for (const own of [ways["left loose by a connect"], { ...ways["drawn behind it"], portName: "COM3" }]) {
+    for (const own of [ways["left loose by a connect"], onPort]) {
       const start = loaded({ tvAnchor: tv, usbStrips: [own] });
-      const move = (dy: number): RoomMapAction => ({ type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => ({ ...s, startY: s.startY + dy, endY: s.endY + dy })) }) });
-      const off = run(start, move(own.startY < 0.5 ? 0.6 : -0.3));
+      const off = run(start, move(0.6));
       expect(light(off)).toBeNull();
-      expect(off.config.tvAnchor?.backlightStripId).toBeNull();
+      expect(stripCentre(off.config.usbStrips[0]!).y).toBeCloseTo(stripCentre(start.config.usbStrips[0]!).y + 0.6);
       expect(run(off, { type: "undo" }).config).toEqual(start.config);
-      // Pushed on under the screen it is still its light, and nothing is written.
-      if (own.startY < 0.5) expect(run(start, move(0.05)).config.tvAnchor).toEqual(tv);
+      // It stays let go when the room is opened again.
+      expect(light(loaded(JSON.parse(JSON.stringify(off.config))))).toBeNull();
+      // Pushed on under the screen it is still its light.
+      expect(light(run(start, move(0.05)))?.strip.stripId).toBe("own");
     }
+  });
+
+  // The screen was set to have no light, and the strip put back behind it stayed dark.
+  it("is the light again once the strip is put back behind the screen", () => {
+    const off = run(loaded({ tvAnchor: tv, usbStrips: [onPort] }), move(0.6));
+    expect(light(run(off, move(-0.1)))).toBeNull();
+    expect(light(run(off, move(-0.6)))).toMatchObject({ strip: { stripId: "own" }, named: false });
+    expect(off.config.tvAnchor).toEqual(tv);
+  });
+
+  it("puts a strip a connect left loose where it is drawn, behind the screen, as the room is opened", () => {
+    const start = loaded({ tvAnchor: tv, usbStrips: [ways["left loose by a connect"], far] });
+    expect(stripCentre(start.config.usbStrips[0]!)).toEqual({ x: expect.closeTo(2.6), y: expect.closeTo(0.15) });
+    expect(start.config.usbStrips[1]).toBe(far);
+    expect(start.past).toHaveLength(0);
+    // One pulled by an end, or stepped by a key, goes on from there.
+    const step = ROOM_OBJECT_KINDS.usb.nudge(start.config, { kind: "usb", stripId: "own" }, { x: 0, y: 1, coarse: false });
+    expect(step.usbStrips![0]!.startY).toBeCloseTo(0.25);
+    const pulled = run(start, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === "own" ? { ...s, endX: s.endX - 0.5 } : s)) }) });
+    expect(light(pulled)?.strip.stripId).toBe("own");
+  });
+
+  // Typing the tape's density took it off the screen and laid it on the floor.
+  it("stays the screen's light when its count or its density is set", () => {
     const start = loaded({ tvAnchor: tv, usbStrips: [ways["left loose by a connect"]] });
-    const retaped = run(start, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => ({ ...s, ledCount: 90 })) }) });
-    expect(light(retaped)?.strip.stripId).toBe("own");
+    for (const patch of [{ ledCount: 90 }, { ledsPerMeter: 60 }, { ledsPerMeter: null }]) {
+      const s = run(start, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((own) => ({ ...own, ...patch })) }) });
+      expect(light(s)?.strip.stripId).toBe("own");
+    }
+  });
+
+  it("is lit as it was, with nothing to undo, by an arrow out and back in one go", () => {
+    for (const coarse of [true, false]) {
+      const start = loaded({ tvAnchor: tv, usbStrips: [onPort] });
+      const step = (y: 1 | -1, at: number): RoomMapAction => ({
+        type: "apply",
+        patch: (cfg) => ROOM_OBJECT_KINDS.usb.nudge(cfg, { kind: "usb", stripId: "own" }, { x: 0, y, coarse }),
+        gesture: { key: "nudge:usb", at },
+      });
+      const out = run(start, step(1, 0), step(1, 50), step(1, 100));
+      expect(light(out)).toBeNull();
+      const back = run(out, step(-1, 150), step(-1, 200), step(-1, 250));
+      expect(back.config).toEqual(start.config);
+      expect(light(back)?.strip.stripId).toBe("own");
+      expect(back.past).toHaveLength(0);
+    }
+  });
+
+  it("keeps the light on the strip a copy was made of", () => {
+    for (const own of [{ ...ways["drawn behind it"], startY: 0.02, endY: 0.02 }, onPort]) {
+      const start = loaded({ tvAnchor: { ...tv, y: 0.1 }, usbStrips: [own] });
+      const copied = run(start, { type: "apply", patch: (cfg) => ROOM_OBJECT_KINDS.usb.duplicate(cfg, { kind: "usb", stripId: "own" }, 0.05)!.patch });
+      expect(copied.config.usbStrips).toHaveLength(2);
+      expect(light(copied)).toMatchObject({ strip: { stripId: "own" }, named: false });
+      expect(copied.config.tvAnchor).toBe(start.config.tvAnchor);
+    }
   });
 
   // Another room brings its own strips: one put along its desk was pulled behind its screen.

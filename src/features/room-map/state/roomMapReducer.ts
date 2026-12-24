@@ -1,6 +1,6 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import { letGoOfBacklight, seatBacklight } from "../model/backlight";
+import { placedByHand, seatBacklight } from "../model/backlight";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -116,28 +116,42 @@ function changesNothing(from: RoomMapConfig, to: RoomMapConfig): boolean {
   return true;
 }
 
+/** One place for every writer: whatever moved the screen or a strip, the screen's own ends behind it.
+ *  `from` is the room the edit began in, null for a room put in its place. */
+function settleStrips(config: RoomMapConfig, from: RoomMapConfig | null): RoomMapConfig {
+  const room = roomBoxOf(config);
+  const inside = (strip: RoomMapConfig["usbStrips"][number]) => keepStripInside(strip, room);
+  let next = config;
+  const settle = (usbStrips: RoomMapConfig["usbStrips"] | null) => {
+    if (usbStrips) next = { ...next, usbStrips };
+  };
+  if (from) {
+    settle(seatBacklight(next, from, inside));
+    settle(placedByHand(next, from));
+  }
+  settle(seatBacklight(next, null, inside));
+  return next;
+}
+
 export function roomMapReducer(state: RoomMapState, action: RoomMapAction): RoomMapState {
   switch (action.type) {
-    case "hydrate":
+    case "hydrate": {
+      const config = settleStrips(action.config, null);
       return {
         ...state,
-        config: action.config,
+        config,
         past: [],
         future: [],
         gesture: null,
-        selection: reconcileSelection(action.config, state.selection),
+        selection: reconcileSelection(config, state.selection),
       };
+    }
     case "apply": {
       const merges = action.gesture !== undefined && joinsOpenGesture(state.gesture, action.gesture);
       const base = merges ? state.past[state.past.length - 1] : undefined;
       const partial = resolvePatch(action.patch, state.config, base);
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
-      // One place for every writer: whatever moved the screen or its bound strip, the strip ends behind it.
-      const room = roomBoxOf(merged);
-      const from = action.replace ? null : (base ?? state.config);
-      const seated = seatBacklight(merged, from, (s) => keepStripInside(s, room));
-      const unlit = letGoOfBacklight(merged, from);
-      const config = seated || unlit ? { ...merged, ...(seated && { usbStrips: seated }), ...(unlit && { tvAnchor: unlit }) } : merged;
+      const config = settleStrips(merged, action.replace ? null : (base ?? state.config));
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.
       if (changesNothing(state.config, config)) return merges || !state.gesture ? state : { ...state, gesture: null };

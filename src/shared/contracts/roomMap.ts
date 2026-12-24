@@ -239,7 +239,8 @@ export interface UsbStripPlacement {
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
   mountHeightMeters?: number | null;
   /** The tape's LEDs per metre; set, the strip's drawn length follows `ledCount` (`fitStripLength`).
-   *  Drawing-only, read through `resolveStripDensity`. */
+   *  Drawing-only, read through `resolveStripDensity`. `null` is none set, by the user's word: the
+   *  strip was put where it lies (`placedByHand`). */
   ledsPerMeter?: number | null;
   /** Where the strip turns between its start and end, in room metres, at most `MAX_STRIP_CORNERS`:
    *  bent round a corner or a desk edge, or folded into a small space. Drawing-only, read through

@@ -80,7 +80,7 @@ import {
   outsideOutline,
   type FootprintSide,
 } from "../model/roomFootprint";
-import { backlightOf, tvEdited } from "../model/backlight";
+import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
 import { planBacklight } from "../model/planBacklight";
 import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
@@ -480,8 +480,12 @@ export function RoomMapEditor({
     },
     [handleHueZoneResize, handleHueZoneCenterChange, widthMeters, depthMeters, heightMeters],
   );
+  const screenPlaced = config.tvAnchor;
+  const tapeId = behind?.stripId;
   const handleUsbStripChange = useCallback(
     (updated: UsbStripPlacement) => {
+      // Put down still behind the screen, its tape is drawn where it was: stored, the place was an undo step that showed nothing.
+      if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       apply((cfg) => ({
         // A new LED count on tape of a known density is a new length.
         usbStrips: cfg.usbStrips.map((s) =>
@@ -489,7 +493,7 @@ export function RoomMapEditor({
         ),
       }));
     },
-    [apply],
+    [apply, tapeId, screenPlaced],
   );
   const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
   const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });

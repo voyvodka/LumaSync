@@ -28,7 +28,8 @@ function ledCountFromTotal(total: number | undefined): number {
  * one connected, or last connected, before this connect); a second controller
  * on another port gets its own strip instead of relabelling the first one's.
  *
- * A new one goes behind the screen when the room has a screen without a strip.
+ * A new one goes behind the screen when no connected strip is there: a drawn one gives way to it, as
+ * `backlightOf` would have it.
  */
 export function withStripForPort(
   roomMap: RoomMapConfig,
@@ -55,7 +56,7 @@ export function withStripForPort(
 
   const widthMeters = roomMap.dimensions?.widthMeters ?? DEFAULT_ROOM_MAP.dimensions.widthMeters;
   const { tvAnchor: tv } = roomMap;
-  const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(roomMap).length === 0 && !strips.some((s) => s.stripId === tv.backlightStripId);
+  const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(roomMap).every((s) => !s.portName) && !strips.some((s) => s.stripId === tv.backlightStripId);
   const middle = tv ? tv.y + tv.height / 2 : 0;
   const strip: UsbStripPlacement = {
     stripId: newStripId(),

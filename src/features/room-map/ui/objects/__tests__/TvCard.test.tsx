@@ -299,7 +299,7 @@ describe("TvCard — backlight", () => {
 
   it("names a port by its device, and counts the strips Auto takes when there are several", () => {
     const usb = { ...behind, portName: "/dev/cu.usbserial-110" };
-    const beside = { ...behind, stripId: "bl2", portName: undefined };
+    const beside = { ...behind, stripId: "bl2", portName: "COM4" };
     show(baseTv, 2.5, "inch", [usb, beside]);
     fireEvent.click(picker());
     expect(screen.getByRole("option", { name: 'roomMap:objectPanel.ledLabel {"count":"40"} · cu.usbserial-110' })).toBeTruthy();

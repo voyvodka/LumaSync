@@ -2,7 +2,6 @@ import {
   type RoomMapConfig,
   resolveBacklightBinding,
   resolveStripCorners,
-  resolveStripDensity,
   resolveStripMountHeight,
   stripCentre,
   stripRunLength,
@@ -33,7 +32,7 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
   return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
   const [from, to] = [Math.min(strip.startX, strip.endX), Math.max(strip.startX, strip.endX)];
@@ -41,17 +40,18 @@ function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   return shared >= Math.min(to - from, tv.width) / 2;
 }
 
-/** Read from the strip as it lies, without a mark: a room from before this rule has had its strip
- *  carried along with the screen since, and keeps its light. */
+/** Read from the strip as it lies, not from a mark a connect leaves: a room from before this rule has
+ *  had its strip carried along with the screen since, and keeps its light. Any density, `null` too, is
+ *  the user's word on it (`placedByHand`). */
 function leftByConnect(strip: UsbStripPlacement, tv: TvAnchorPlacement, room: BacklightSource): boolean {
-  if (!strip.portName || resolveStripDensity(strip) !== undefined || !nearScreen(strip, tv)) return false;
+  if (!strip.portName || strip.ledsPerMeter !== undefined || !nearScreen(strip, tv)) return false;
   const { x, y } = stripCentre(strip);
   const wall = nearestWall(room, x, y);
   return !wall || wall.distance > NEAR_WALL_M;
 }
 
-/** The strips that could be the screen's light with none named: those behind it, or with none there
- *  the ones a connect left lying before it. */
+/** The strips that could be the screen's light with none named. One on a port is the tape there is, so
+ *  those behind it come first, then the ones a connect left lying before it, and a drawn one last. */
 export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] {
   const tv = room.tvAnchor;
   if (!tv) return [];
@@ -63,7 +63,10 @@ export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] 
       Math.abs(strip.endY - strip.startY) < Math.abs(strip.endX - strip.startX) * MAX_TURN,
   );
   const behind = plain.filter((strip) => liesBehind(strip, tv));
-  return behind.length > 0 ? behind : plain.filter((strip) => leftByConnect(strip, tv, room));
+  const linked = behind.filter((strip) => strip.portName);
+  if (linked.length > 0) return linked;
+  const left = plain.filter((strip) => leftByConnect(strip, tv, room));
+  return left.length > 0 ? left : behind;
 }
 
 /**
@@ -111,25 +114,42 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
   return from.dimensions.widthMeters !== to.dimensions.widthMeters || from.dimensions.depthMeters !== to.dimensions.depthMeters;
 }
 
+/** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
+function samePlace(a: UsbStripPlacement, b: UsbStripPlacement): boolean {
+  if ((["startX", "startY", "endX", "endY"] as const).some((key) => Math.abs(a[key] - b[key]) > 1e-6)) return false;
+  return JSON.stringify(resolveStripCorners(a)) === JSON.stringify(resolveStripCorners(b));
+}
+
 /**
- * The screen saying it has no light, when the edit since `from` moved its guessed strip on its own and
- * put it down before the screen; else null. A strip on a port that near would still be taken for one a
- * connect left there, and jump back behind the screen it was just dragged off.
+ * The strips with the user's word on where they lie: one an edit since `from` put down where a connect
+ * could have left it says so by a density of `null`, or it would be taken for one left there and drawn
+ * back behind the screen. One that is back where the edit began is as it was then. Null when none changes.
  */
-export function letGoOfBacklight(config: BacklightSource, from: BacklightSource | null): TvAnchorPlacement | null {
-  const tv = config.tvAnchor;
-  const was = from && backlightOf(from);
-  if (!tv || !was || was.named || resolveBacklightBinding(tv.backlightStripId) === null || screenMoved(from, config)) return null;
-  const now = backlightOf(config);
-  if (!now || now.named || now.strip.stripId !== was.strip.stripId || liesBehind(now.strip, tv)) return null;
-  const [a, b] = [stripCentre(was.strip), stripCentre(now.strip)];
-  return Math.hypot(a.x - b.x, a.y - b.y) > 1e-6 ? { ...tv, backlightStripId: null } : null;
+export function placedByHand(config: BacklightSource, from: BacklightSource): UsbStripPlacement[] | null {
+  const { tvAnchor: tv } = config;
+  let changed = false;
+  const usbStrips = config.usbStrips.map((strip) => {
+    const was = from.usbStrips.find((s) => s.stripId === strip.stripId);
+    if (!was || was === strip) return strip;
+    if (samePlace(strip, was)) {
+      const { startX, startY, endX, endY } = was;
+      const marked = strip.ledsPerMeter === null && was.ledsPerMeter === undefined;
+      if (!marked && strip.startX === startX && strip.startY === startY && strip.endX === endX && strip.endY === endY) return strip;
+      changed = true;
+      return { ...strip, startX, startY, endX, endY, ...(marked && { ledsPerMeter: undefined }) };
+    }
+    if (!tv || liesBehind(strip, tv) || !leftByConnect(strip, tv, config)) return strip;
+    changed = true;
+    return { ...strip, ledsPerMeter: null };
+  });
+  return changed ? usbStrips : null;
 }
 
 /**
  * The strips with the screen's own put behind it, or null when it needs no move. A named one after
- * every edit; a guessed one only when the screen moved from under it since `from`, the room the edit
- * began in — null for another room altogether. A guess is not written down as the screen's choice, or
+ * every edit; a guessed one when the screen moved from under it since `from`, the room the edit began
+ * in, and with no `from` when a connect left it loose: it is drawn at the screen, and an edit of a strip
+ * stored elsewhere sent it there. A guess is not written down as the screen's choice, or
  * the user could no longer drag it away. No lock exemption: the 3D room would still light and pick a
  * locked strip left off the screen.
  */
@@ -143,8 +163,8 @@ export function seatBacklight(
   if (!tv || bound === null) return null;
   let strip = config.usbStrips.find((s) => s.stripId === bound);
   if (!strip) {
-    const guessed = from && screenMoved(from, config) ? backlightOf(from) : null;
-    if (!guessed || guessed.named) return null;
+    const guessed = from ? (screenMoved(from, config) ? backlightOf(from) : null) : backlightOf(config);
+    if (!guessed || guessed.named || (!from && liesBehind(guessed.strip, tv))) return null;
     strip = config.usbStrips.find((s) => s.stripId === guessed.strip.stripId);
   }
   if (!strip) return null;
