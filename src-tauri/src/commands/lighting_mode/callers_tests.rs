@@ -21,7 +21,10 @@ use super::strip_records::{StripRecords, StripState};
 use super::test_support::{PushSource, Rig, RigSetup, ServesOnce, PORT};
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
-use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
+use crate::commands::ambilight_capture::scripted::ScriptedCapture;
+use crate::commands::ambilight_capture::{
+    AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame,
+};
 use crate::commands::displays::{choose_capture_display, DisplayInfoPayload, TestDisplays};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
@@ -1236,51 +1239,74 @@ fn a_dead_capture_is_restarted_by_nothing_but_the_users_choice() {
     assert!(rig.state().worker_dead());
 }
 
-#[test]
-fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
-    let (rig, opened) = running_on_pushed_capture();
-    choose_display(&rig, Some("DISPLAY1:0:0"));
-    wait_until("the capture did not move", || {
-        opened.lock().unwrap().len() == 2
-    });
-    wait_until("the refresh did not end", || {
-        rig.state().tuning.is_current()
-    });
-
-    choose_display(&rig, Some("DISPLAY1:0:0"));
-    wait_until("the refresh did not end", || {
-        rig.state().tuning.is_current()
-    });
-    assert_eq!(
-        opened.lock().unwrap().len(),
-        2,
-        "a live capture was reopened"
-    );
-
-    fail_last(&opened);
-    choose_display(&rig, Some("DISPLAY1:0:0"));
-    wait_until("the capture was not reopened", || {
-        opened.lock().unwrap().len() == 3
-    });
+/// Ambilight over a scripted screen, through the production path.
+fn running_on_a_screen() -> (Rig, Arc<ScriptedCapture>, Arc<LatestFrame>) {
+    let rig = Rig::new(RigSetup::default());
+    let screen = rig.push_frames(|| CapturedFrame::new(2, 2, vec![[200; 3]; 4]));
+    running(&rig, ambilight(), &["usb"]);
+    let slot = worker_slot(&rig);
+    (rig, screen, slot)
 }
 
-/// A write from Rust re-applies nothing by itself, so the command has to ask for it.
+/// The slot is made with the worker, so the same one is the same worker.
+fn worker_slot(rig: &Rig) -> Arc<LatestFrame> {
+    let state = rig.state();
+    let owner = state.lock_owner_recovered();
+    let worker = owner.worker.as_ref().expect("a worker runs");
+    Arc::clone(worker.frame_signal.as_ref().expect("a pushed capture"))
+}
+
+#[test]
+fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
+    let (rig, screen, slot) = running_on_a_screen();
+    let choose_again = || {
+        choose_display(&rig, Some("DISPLAY1:0:0"));
+        wait_until("the refresh did not end", || {
+            rig.state().tuning.is_current()
+        });
+    };
+    choose_again();
+    wait_until("the capture did not move", || screen.asked().len() == 2);
+    choose_again();
+    assert_eq!(screen.asked().len(), 2, "a live capture was reopened");
+
+    // One that nothing but the user brings back.
+    screen
+        .newest_session()
+        .fail(AmbilightCaptureError::InvalidFrame(
+            "AMBILIGHT_CAPTURE_STOPPED_BY_USER",
+        ));
+    choose_again();
+    wait_until("the capture was not reopened", || screen.asked().len() == 3);
+    wait_until("no picture came", || !slot.failed());
+    assert!(
+        Arc::ptr_eq(&slot, &worker_slot(&rig)),
+        "the worker was rebuilt"
+    );
+}
+
 #[test]
 fn choosing_another_display_moves_a_running_capture() {
-    let (rig, opened) = running_on_pushed_capture();
+    let (rig, screen, slot) = running_on_a_screen();
     let captured = |rig: &Rig| rig.state().snapshot.read().mode.display_id;
+    let opened = || screen.asked().pop().expect("an open").0;
 
-    choose_display(&rig, Some("DISPLAY2:1920:0"));
-    wait_until("the capture did not move", || {
-        captured(&rig).as_deref() == Some("DISPLAY2:1920:0")
+    for display in [Some("DISPLAY2:1920:0"), None] {
+        choose_display(&rig, display);
+        let target = CaptureTarget::Saved(display.map(str::to_string));
+        wait_until("the capture did not move", || opened() == target);
+        wait_until("the mode names another display", || {
+            captured(&rig).as_deref() == display
+        });
+    }
+    assert_eq!(screen.asked().len(), 3);
+    wait_until("the captures before it are still open", || {
+        screen.running() == 1
     });
-    assert_eq!(opened.lock().unwrap().len(), 2);
-
-    choose_display(&rig, None);
-    wait_until("the capture did not go back to the main display", || {
-        captured(&rig).is_none()
-    });
-    assert_eq!(opened.lock().unwrap().len(), 3);
+    assert!(
+        Arc::ptr_eq(&slot, &worker_slot(&rig)),
+        "the worker was rebuilt"
+    );
 }
 
 /// LED Setup's pick, with two displays connected.

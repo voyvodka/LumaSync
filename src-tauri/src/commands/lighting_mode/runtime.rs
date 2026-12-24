@@ -18,9 +18,10 @@ use super::snapshot::LightingSnapshotCell;
 use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
+use crate::commands::ambilight_capture::supervised::{CaptureWatch, ForRun, StartedBy};
 use crate::commands::ambilight_capture::{
     open_live_source, platform_capture, AmbilightCaptureError, AmbilightFrameSource, CapturePlan,
-    CaptureTarget, LatestFrame, OpenCapture, TargetCell,
+    CaptureTarget, LatestFrame, OpenCapture, SourceState, TargetCell,
 };
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -37,6 +38,9 @@ use crate::commands::test_pattern::{
 pub struct AmbilightCaptureRequest {
     /// `LightingRuntimeOwner::capture_target`.
     pub target: Arc<TargetCell>,
+    pub started_by: StartedBy,
+    /// `LightingRuntimeOwner::capture_watch`.
+    pub watch: Arc<CaptureWatch>,
     /// Per-LED strip calibration, read only by the synthetic test-pattern
     /// source; the live worker takes its calibration from
     /// `LightingModeConfig` directly.
@@ -72,8 +76,13 @@ pub(super) fn frame_sources_over(opener: Arc<dyn OpenCapture>) -> Arc<AmbilightF
                 req.pattern_live,
             ))
         } else {
+            let platform: Arc<dyn OpenCapture> = Arc::new(ForRun {
+                platform: Arc::clone(&opener),
+                started_by: req.started_by,
+                watch: req.watch,
+            });
             open_live_source(
-                &opener,
+                &platform,
                 &CapturePlan {
                     target: req.target,
                     interval: req.frame_interval,
@@ -103,10 +112,15 @@ pub(super) struct LightingWorkerRuntime {
 }
 
 impl LightingWorkerRuntime {
-    /// It sends the last frame at most and never will another: its capture failed, which is final, or
+    /// It has no picture to send: its capture stopped, whether or not that comes back by itself, or
     /// its thread ended on a panic.
     pub(super) fn dead(&self) -> bool {
-        self.handle.is_finished() || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+        self.handle.is_finished()
+            || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+            || self
+                .frame_source
+                .lock()
+                .is_ok_and(|source| source.state() != SourceState::Live)
     }
 
     /// A dead capture whose source brings it back itself: this worker can stay.
@@ -170,6 +184,9 @@ pub(crate) struct LightingRuntimeOwner {
     /// The display every capture opens. Written by the display list alone (`displays.rs`), from the
     /// saved choice and what is connected; no mode carries it.
     pub(super) capture_target: Arc<TargetCell>,
+    /// Hears for every capture what no capture hears itself: that the user went or is back, and that
+    /// the displays changed.
+    pub(super) capture_watch: Arc<CaptureWatch>,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
     /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
@@ -193,6 +210,7 @@ impl Default for LightingRuntimeOwner {
             output_bridge: LedOutputBridge::default(),
             preview: Default::default(),
             capture_target: TargetCell::new(CaptureTarget::Saved(None)),
+            capture_watch: Arc::default(),
             frame_source_factory: frame_sources_over(platform_capture()),
             closing: Arc::default(),
         }
@@ -207,6 +225,8 @@ pub struct LightingRuntimeState {
     serial: Mutex<LedOutputBridge>,
     /// The owner's, for the display list, which must not wait for `runtime`.
     pub(crate) capture_target: Arc<TargetCell>,
+    /// The owner's, for whoever must not wait for `runtime`.
+    pub(crate) capture_watch: Arc<CaptureWatch>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// Set first by the quit path. A mode start checks it under the runtime
@@ -231,6 +251,7 @@ impl LightingRuntimeState {
         Self {
             serial: Mutex::new(owner.output_bridge.clone()),
             capture_target: Arc::clone(&owner.capture_target),
+            capture_watch: Arc::clone(&owner.capture_watch),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             closing,
@@ -281,7 +302,7 @@ impl LightingRuntimeState {
             .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
     }
 
-    /// The running mode's worker is dead and only a user's repeated choice starts it again.
+    /// The running mode's worker has nothing to show, so choosing the mode again is a restart.
     pub(super) fn worker_dead(&self) -> bool {
         self.lock_owner_recovered()
             .worker

@@ -1,9 +1,10 @@
 //! Opens a Windows Graphics Capture session on a display.
 
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows_capture::capture::{
     CaptureControl, GraphicsCaptureApiError, GraphicsCaptureApiHandler,
 };
@@ -17,6 +18,7 @@ use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
     GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
 
 use super::reduce_windows::FrameReducer;
 use super::slot::SessionWriter;
@@ -98,6 +100,7 @@ fn start_session(
     // the frame budget while being by far the largest thing in it. On a
     // 144 Hz display this is roughly a sevenfold reduction in readback for
     // byte-identical output.
+    let device = Arc::new(OnceLock::new());
     let start = |settings: StartSettings| {
         let refused = Arc::new(AtomicI32::new(0));
         let item = AskedMonitor {
@@ -124,7 +127,7 @@ fn start_session(
             },
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
-            (frames.clone(), order.interval),
+            (frames.clone(), order.interval, Arc::clone(&device)),
         ))
         .map_err(|error| StartError::new(error, refused.load(Ordering::SeqCst)))
         .inspect_err(|StartError { error, system }| {
@@ -170,6 +173,8 @@ fn start_session(
 
     Ok(WindowsCaptureSession {
         capture_control: Some(capture_control),
+        monitor,
+        device,
     })
 }
 
@@ -284,7 +289,12 @@ impl StartError {
 
 struct WindowsCaptureSession {
     capture_control: Option<CaptureControl<WindowsLiveCaptureHandler, &'static str>>,
+    monitor: Monitor,
+    device: CaptureDevice,
 }
+
+/// The graphics device of a capture, which it hands to its handler alone.
+type CaptureDevice = Arc<OnceLock<ID3D11Device>>;
 
 impl Drop for WindowsCaptureSession {
     fn drop(&mut self) {
@@ -300,7 +310,41 @@ impl Drop for WindowsCaptureSession {
     }
 }
 
-impl CaptureSession for WindowsCaptureSession {}
+impl CaptureSession for WindowsCaptureSession {
+    /// `windows-capture` hands an error that comes before the frame does back to Windows, which tells
+    /// nobody: a lost graphics device then reads as a still screen, and so does an ended thread.
+    fn ended(&mut self) -> Option<AmbilightCaptureError> {
+        let lost = self.device.get().is_some_and(|device| {
+            // SAFETY: a plain question to a device this session keeps alive.
+            unsafe { device.GetDeviceRemovedReason() }
+                .inspect_err(|error| {
+                    log::warn!("[ambilight-capture/windows] the graphics device is gone: {error}");
+                })
+                .is_err()
+        });
+        if lost {
+            return Some(AmbilightCaptureError::InvalidFrame(reasons::DEVICE_LOST));
+        }
+        self.capture_control
+            .as_ref()
+            .is_some_and(CaptureControl::is_finished)
+            .then_some(AmbilightCaptureError::InvalidFrame(reasons::STREAM_STOPPED))
+    }
+
+    fn display_size(&self) -> Option<(u32, u32)> {
+        // SAFETY: fills the struct it is given; a handle that names no display any more fails it.
+        let area = unsafe {
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            (GetMonitorInfoW(self.monitor.as_raw_hmonitor(), &mut info) != 0)
+                .then_some(info.rcMonitor)
+        }?;
+        Some((
+            area.right.abs_diff(area.left),
+            area.bottom.abs_diff(area.top),
+        ))
+    }
+}
 
 struct WindowsLiveCaptureHandler {
     frames: SessionWriter,
@@ -308,11 +352,12 @@ struct WindowsLiveCaptureHandler {
 }
 
 impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-    type Flags = (SessionWriter, Duration);
+    type Flags = (SessionWriter, Duration, CaptureDevice);
     type Error = &'static str;
 
     fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
-        let (frames, interval) = ctx.flags;
+        let (frames, interval, device) = ctx.flags;
+        let _ = device.set(ctx.device);
         Ok(Self {
             reducer: FrameReducer::new(frames.clone(), interval),
             frames,

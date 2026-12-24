@@ -2,13 +2,14 @@
 //! What a choice does to a running mode is in `lighting_mode/callers_tests.rs`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::test::MockRuntime;
 use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use super::{assert_camel_case_keys, invoke, main_webview, mock_app};
-use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
+use crate::commands::displays::{DisplayInfoPayload, DisplayState, TestDisplays};
 use crate::commands::shell_state::{persisted, PersistedShellState, ShellStateStore};
 use crate::events::DISPLAYS_CHANGED_EVENT;
 
@@ -85,6 +86,10 @@ fn the_list_comes_with_the_display_the_light_comes_from() {
     assert_eq!(again, first, "the same answer keeps its revision");
 
     seed(&app, json!({ "selectedDisplayId": "gone" }));
+    let gone = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    assert_eq!(gone["capture"]["state"], json!("waiting"));
+    assert_eq!(gone["capture"]["displayId"], json!(null));
+    app.state::<DisplayState>().wait_for_missing(Duration::ZERO);
     let gone = invoke(&main, "get_displays", json!({})).expect("the list resolves");
     assert_eq!(gone["capture"]["state"], json!("earlierMissing"));
     assert_eq!(gone["capture"]["displayId"], json!("a"));

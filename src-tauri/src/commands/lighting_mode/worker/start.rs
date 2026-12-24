@@ -45,7 +45,8 @@ impl Drop for ActiveWorker {
 }
 
 /// macOS SCStream (and Windows WGC) deliver the first frame asynchronously.
-/// Retry for up to ~1 s to give the capture session time to warm up.
+/// Retry for up to ~1 s to give the capture session time to warm up. Then the source has its look: one
+/// nobody pressed for hands out black here and goes on waiting.
 fn first_frame(source: &mut dyn AmbilightFrameSource) -> Result<Arc<CapturedFrame>, String> {
     const MAX_ATTEMPTS: u32 = 20;
     const RETRY_MS: u64 = 50;
@@ -58,7 +59,8 @@ fn first_frame(source: &mut dyn AmbilightFrameSource) -> Result<Arc<CapturedFram
             Err(other) => return Err(other.as_reason()),
         }
     }
-    Err(AmbilightCaptureError::FrameUnavailable.as_reason())
+    source.tick();
+    source.capture_frame().map_err(|error| error.as_reason())
 }
 
 /// `strips` are sampled and sent in order; one with no plan is sampled for the preview and sent
@@ -113,7 +115,9 @@ pub(in super::super) fn start_ambilight_worker(
         &initial_frame,
         &pacing,
     )?;
-    telemetry_window.record_capture();
+    if !initial_frame.held {
+        telemetry_window.record_capture();
+    }
     let mut schedule = OutputSchedule::new(!outputs.is_empty());
 
     let send_started = time.now();

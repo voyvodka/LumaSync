@@ -10,8 +10,14 @@ pub(super) enum TxKind {
     /// The boot restore's one retry once a held area frees.
     BootRetry,
     /// The boot restore's resume once the strip or WLED panel it found
-    /// missing connects.
-    BootSinkRetry,
+    /// missing connects. `returning`: it was a return that waited, until then.
+    BootSinkRetry {
+        returning: Option<Instant>,
+    },
+    /// The launch ran for a while and never saw the screen.
+    NoPicture {
+        reason: String,
+    },
     /// A strip or WLED panel bound while the mode ran without the `usb` it selects. Saves nothing.
     /// `asked_again`: it never went, but failed to start in an earlier turn (`ask_for_output_again`).
     SinkJoin {
@@ -50,7 +56,24 @@ pub(super) enum TxKind {
 
 impl TxKind {
     fn is_boot(&self) -> bool {
-        matches!(self, Self::Boot | Self::BootRetry | Self::BootSinkRetry)
+        matches!(
+            self,
+            Self::Boot | Self::BootRetry | Self::BootSinkRetry { .. }
+        )
+    }
+
+    /// The user is back, a strip they waited for is, or one that had only just woken went again.
+    /// Until when a strip is waited for then.
+    fn returns_until(&self, outputs: &OutputsState) -> Option<Instant> {
+        match self {
+            Self::Away { resume: true }
+            | Self::UsbGone {
+                gone: Gone::Unplugged,
+                ..
+            } => outputs.return_deadline(),
+            Self::BootSinkRetry { returning } => *returning,
+            _ => None,
+        }
     }
 
     /// A Hue that will not start is waited for, as the launch does.
@@ -163,6 +186,8 @@ struct Attempt<'t> {
     had_config: bool,
     waive_hue_gate: bool,
     restart_dead_worker: bool,
+    /// The outputs changed under a mode whose capture is already being brought back.
+    outlives_its_capture: bool,
 }
 
 pub(super) struct Transaction<'a, R: Runtime> {
@@ -179,8 +204,11 @@ pub(super) struct Transaction<'a, R: Runtime> {
     held_out: Option<Option<HueLeftOutReason>>,
     /// What the last Hue start answered in its status `details`.
     hue_start_details: Option<String>,
-    /// The launch restore left the strip out because none was there yet.
+    /// The launch restore or the return left the strip out because none was there yet.
     boot_sink_missing: bool,
+    /// The same for one that is listed and would not start.
+    returning_sink_failed: bool,
+    waits_for_sink: bool,
     /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
     aimed_at: Option<UsbOutputPlan>,
     failed_outputs: Vec<UsbOutputPlan>,
@@ -200,6 +228,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             held_out: None,
             hue_start_details: None,
             boot_sink_missing: false,
+            returning_sink_failed: false,
+            waits_for_sink: false,
             aimed_at: None,
             failed_outputs: Vec::new(),
         }
@@ -242,6 +272,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         targets: &[OutputTarget],
         waive_hue_gate: bool,
         restart_dead_worker: bool,
+        started_by: StartedBy,
     ) -> Result<LightingModeCommandResult, String> {
         let stored = self.state.tuning.stored();
         self.applied_generation = stored.generation;
@@ -265,6 +296,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 hue_output,
                 waive_hue_gate,
                 restart_dead_worker,
+                started_by,
                 &failed,
             )?;
             publish_running(app, &result.mode);
@@ -280,6 +312,20 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             self.outcome.wled_advisory = result.wled_advisory.clone();
         }
         result
+    }
+
+    /// Who asks for the screen. A mode that runs already outlives a capture that will not start, unless
+    /// it is what the user just pressed for.
+    fn capture_started_by(&self, attempt: &Attempt<'_>) -> StartedBy {
+        if self.kind.is_a_press() && !attempt.outlives_its_capture {
+            StartedBy::Press
+        } else if attempt.running.kind == attempt.kind {
+            StartedBy::Unattended
+        } else if self.kind.is_boot() && self.kind.returns_until(&self.state.outputs).is_none() {
+            StartedBy::Launch
+        } else {
+            StartedBy::Unattended
+        }
     }
 
     async fn stop_lighting(&mut self) -> Result<LightingModeCommandResult, String> {
@@ -460,13 +506,46 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
         }
         if intent.kind == LightingModeKind::Off {
-            return self.reconcile_off(&intent, &running).await;
+            let ending = self.reconcile_off(&intent, &running).await?;
+            return Ok(self.or_without_a_picture(&running, ending));
         }
         let ending = self.reconcile_on(&intent, &running).await?;
-        if self.boot_sink_missing && !matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
-            wait_for_local_sink(self.app, self.ticket, intent.kind);
+        if matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
+            return Ok(ending);
+        }
+        let returning = self.kind.returns_until(&self.state.outputs);
+        self.waits_for_sink = self.boot_sink_missing
+            || self.returning_sink_failed
+            || (self.outcome.mode_ended && returning.is_some());
+        if self.waits_for_sink {
+            let listed = match self.kind {
+                _ if !self.returning_sink_failed => Listed::Answers,
+                TxKind::BootSinkRetry { .. } => Listed::FailedAgain,
+                _ => Listed::Failed,
+            };
+            wait_for_local_sink(self.app, self.ticket, intent.kind, returning, listed);
+        }
+        if self.kind.is_boot() && self.carried && intent.kind == LightingModeKind::Ambilight {
+            end_a_launch_without_a_picture(self.app, self.ticket);
         }
         Ok(ending)
+    }
+
+    /// The launch ended for want of a picture, and answers as one that could not start.
+    fn or_without_a_picture(&mut self, ran: &LightingModeConfig, ending: Ending) -> Ending {
+        let TxKind::NoPicture { reason } = &self.kind else {
+            return ending;
+        };
+        if !matches!(ending, Ending::Applied) || ran.kind == LightingModeKind::Off {
+            return ending;
+        }
+        self.outcome.mode_ended = true;
+        self.outcome.apply_status = Some(outputs_status(
+            "AMBILIGHT_MODE_START_FAILED",
+            "Ambilight runtime could not start.",
+            Some(reason.clone()),
+        ));
+        Ending::StartFailed
     }
 
     async fn reconcile_off(
@@ -597,15 +676,20 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let usb_selected = intent.targets.contains(&OutputTarget::Usb);
         // A restart is about Hue: a strip that is not there is not its news.
         let restarting = self.kind == TxKind::HueRestart;
-        let want_usb = usb_selected && (usb_present || !(self.kind.is_boot() || restarting));
+        let returns = self.kind.returns_until(&self.state.outputs).is_some();
+        let want_usb =
+            usb_selected && (usb_present || !(self.kind.is_boot() || returns || restarting));
         // Auto-reconnect is still settling the strip when the launch restore
-        // runs; the first local sink to connect resumes it (`wait_for_local_sink`).
-        self.boot_sink_missing = self.kind == TxKind::Boot && usb_selected && !usb_present;
+        // runs, and one that slept with the computer is still waking after a return; the first local
+        // sink to connect resumes it (`wait_for_local_sink`).
+        self.boot_sink_missing =
+            (self.kind == TxKind::Boot || returns) && usb_selected && !usb_present;
         // A strip that came up first resumes the mode on itself; Hue is the
         // held area's wait to bring back, or the unanswered bridge's, not this one's.
         let want_hue = intent.targets.contains(&OutputTarget::Hue)
             && self.kind.release_trigger().is_none()
-            && !(self.kind == TxKind::BootSinkRetry && self.state.outputs.hue_waits_to_join());
+            && !(matches!(self.kind, TxKind::BootSinkRetry { .. })
+                && self.state.outputs.hue_waits_to_join());
         let running_before = running_targets(running);
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
@@ -672,8 +756,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut hue_left_out = want_hue && !hue_ok;
         // Choosing the running mode again is how the user restarts one whose capture died, and a new
         // Hue stream with no frames to carry would stay dark.
-        let restart_dead_worker =
-            (intent.persist_mode || restarting) && blocking(self.app, worker_dead).await?;
+        let asks = intent.persist_mode || restarting || self.kind.is_a_press();
+        let dead = asks && blocking(self.app, worker_dead).await?;
+        let restart_dead_worker = (intent.persist_mode || restarting) && dead;
         let attempt = Attempt {
             kind: intent.kind,
             intent,
@@ -682,6 +767,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             had_config,
             waive_hue_gate,
             restart_dead_worker,
+            outlives_its_capture: dead && !restart_dead_worker && intent.kind == running.kind,
         };
 
         if run_on.is_empty() {
@@ -773,6 +859,16 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 Ok(result) => result,
                 Err(ending) => return Ok(ending),
             };
+            if returns && usb_output_failed(&result) {
+                // The list can still name a strip that went with the sleep: the port watcher did not run
+                // meanwhile and needs two looks to call it lost.
+                warn!(
+                    "[outputs] #{} the strip is not awake yet: {:?}",
+                    self.ticket, result.status.details
+                );
+                self.returning_sink_failed = true;
+                return self.end_mode(&result.mode, hue_ran_before).await;
+            }
             running_after = result.mode;
             apply_code = Some(result.status.code);
         }
@@ -880,6 +976,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             had_config: true,
             waive_hue_gate,
             restart_dead_worker: display_chosen,
+            outlives_its_capture: true,
         };
         let result = match self
             .apply_or_refuse(&attempt, &targets, running.clone())
@@ -918,6 +1015,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 targets,
                 attempt.waive_hue_gate,
                 attempt.restart_dead_worker,
+                self.capture_started_by(attempt),
             )
             .await
         {
@@ -1272,17 +1370,21 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let hue_unconfirmed = self.state.outputs.hue_stop_unconfirmed();
             // Every choice's answer rides the snapshot, whoever made it: the
             // tray has no reply to read and the main window did not ask.
-            let last_outcome = match self.kind {
-                TxKind::Choice(origin) => Some(LightingOutcome {
-                    request_id: ticket,
-                    origin,
-                    status: status.clone(),
-                    outcome: self.outcome.clone(),
-                }),
+            // So does the end of a launch nobody waits for any more.
+            let answers = match self.kind {
+                TxKind::Choice(origin) => Some(origin),
+                TxKind::NoPicture { .. } if self.outcome.mode_ended => Some(LightingOrigin::Boot),
                 _ => None,
             };
+            let last_outcome = answers.map(|origin| LightingOutcome {
+                request_id: ticket,
+                origin,
+                status: status.clone(),
+                outcome: self.outcome.clone(),
+            });
             let shared_brightness = self.state.tuning.brightness();
             let ended_by_unplug = self.outcome.mode_ended
+                && !self.waits_for_sink
                 && matches!(
                     self.kind,
                     TxKind::UsbGone {

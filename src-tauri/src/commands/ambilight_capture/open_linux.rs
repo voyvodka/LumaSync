@@ -50,4 +50,8 @@ impl OpenCapture for PlatformCapture {
     ) -> Result<OpenedCapture, AmbilightCaptureError> {
         start_grabbing(resolve_monitor(&order.target)?, order.interval, frames)
     }
+
+    fn is_pulled(&self) -> bool {
+        true
+    }
 }

@@ -23,6 +23,7 @@ use super::transition::{
     ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
+use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::{aim_capture, light_display};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -88,6 +89,8 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 restart_dead_worker: false,
+                // Giving the lights back to the mode a test interrupted is no choice of that mode.
+                started_by: StartedBy::Unattended,
                 test_pattern,
                 preview_scene: false,
                 latency_sink: None,

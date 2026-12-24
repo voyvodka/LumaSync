@@ -1,12 +1,25 @@
-//! The capture a worker holds for its whole life, above the platform captures behind it. For now it
-//! opens one and passes it through.
+//! The capture a worker holds for its whole life, above the platform captures behind it. One that
+//! stops, or is to show another display, is opened again here, and the worker, its outputs and the
+//! smoothing never learn more than that the picture held still or went dark.
+//! docs/architecture/capture-source.md, "A capture comes back by itself".
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use log::{info, warn};
 
 use super::slot::{LatestFrame, SessionWriter};
 use super::target::{CaptureTarget, TargetCell};
-use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
+use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, SourceState};
+use crate::commands::runtime_telemetry::CaptureRecovery;
+
+mod policy;
+mod watch;
+
+use policy::{Cause, Next, Policy, FADE, FIRST_FRAME, HOLD};
+pub use watch::{CaptureWatch, StoppedCapture};
 
 /// What a worker asks of its capture, read again at every open.
 #[derive(Clone, Debug)]
@@ -16,11 +29,55 @@ pub struct CapturePlan {
     pub interval: Duration,
 }
 
+/// Who asked for a capture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartedBy {
+    /// Someone who reads the answer: a start that fails fails at once.
+    #[default]
+    Press,
+    /// The app's own start. A failure that may pass keeps the mode on, and one only the user can
+    /// lift ends it.
+    Launch,
+    /// Nobody: a return, a setting, a strip that joined, or a try after a loss. Whatever goes wrong
+    /// keeps the mode on, and the system's consent question is never raised.
+    Unattended,
+}
+
+impl StartedBy {
+    /// It may raise the system's own question for the screen.
+    // Only macOS has one.
+    #[allow(dead_code)]
+    pub(super) fn may_ask(self) -> bool {
+        self != Self::Unattended
+    }
+}
+
 /// One open, as the platform is asked for it.
 #[derive(Clone, Debug)]
 pub struct OpenOrder {
     pub target: CaptureTarget,
     pub interval: Duration,
+    // Read where an open can raise a question.
+    #[allow(dead_code)]
+    pub started_by: StartedBy,
+}
+
+/// The clock of the tries, the hold and the fade.
+pub trait RecoveryTime: Send + Sync {
+    fn now(&self) -> Instant;
+
+    /// How long to sleep before looking at the clock again, with `left` to go.
+    fn nap(&self, left: Duration) -> Duration {
+        left
+    }
+}
+
+pub(super) struct RealTime;
+
+impl RecoveryTime for RealTime {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
 }
 
 /// Opens one capture on one display: the platform's own, or a test's script.
@@ -31,6 +88,68 @@ pub trait OpenCapture: Send + Sync {
         order: &OpenOrder,
         frames: SessionWriter,
     ) -> Result<OpenedCapture, AmbilightCaptureError>;
+
+    /// Its captures are fetched from. Asked where none is open yet and the worker has to know how it
+    /// will be woken.
+    fn is_pulled(&self) -> bool {
+        false
+    }
+
+    /// The system lets this app capture, as far as that can be told without asking the user.
+    fn has_consent(&self) -> bool {
+        true
+    }
+
+    /// An open can raise the system's own question.
+    fn can_ask(&self) -> bool {
+        false
+    }
+
+    fn time(&self) -> Arc<dyn RecoveryTime> {
+        Arc::new(RealTime)
+    }
+
+    /// For which start, and beside which others.
+    fn run(&self) -> (StartedBy, Arc<CaptureWatch>) {
+        Default::default()
+    }
+}
+
+/// `platform`, for one start of a runtime.
+pub struct ForRun {
+    pub platform: Arc<dyn OpenCapture>,
+    pub started_by: StartedBy,
+    pub watch: Arc<CaptureWatch>,
+}
+
+impl OpenCapture for ForRun {
+    fn open(
+        &self,
+        order: &OpenOrder,
+        frames: SessionWriter,
+    ) -> Result<OpenedCapture, AmbilightCaptureError> {
+        self.platform.open(order, frames)
+    }
+
+    fn is_pulled(&self) -> bool {
+        self.platform.is_pulled()
+    }
+
+    fn has_consent(&self) -> bool {
+        self.platform.has_consent()
+    }
+
+    fn can_ask(&self) -> bool {
+        self.platform.can_ask()
+    }
+
+    fn time(&self) -> Arc<dyn RecoveryTime> {
+        self.platform.time()
+    }
+
+    fn run(&self) -> (StartedBy, Arc<CaptureWatch>) {
+        (self.started_by, Arc::clone(&self.watch))
+    }
 }
 
 // Each platform opens one of the two, and holds a pushed one only to drop it.
@@ -43,11 +162,685 @@ pub enum OpenedCapture {
 }
 
 /// A running capture that pushes its frames. Dropping it ends it, and never waits for the end.
-pub trait CaptureSession: Send {}
+pub trait CaptureSession: Send {
+    /// Asked once a second: why it is over, where it ended without a word. A still screen brings no
+    /// frames either, so silence alone is no answer.
+    fn ended(&mut self) -> Option<AmbilightCaptureError> {
+        None
+    }
+
+    /// The size of the display it shows, where a change of it can leave the capture without its next
+    /// frame.
+    fn display_size(&self) -> Option<(u32, u32)> {
+        None
+    }
+}
+
+/// A first loss is told only after this long: most are over by then.
+const TELL_AFTER: Duration = Duration::from_secs(2);
+
+/// A mode change repaints the screen, so a capture still silent this long after one is over, or
+/// missed that frame.
+const REPAINTED_WITHIN: Duration = Duration::from_secs(2);
+
+/// Grabs that fail for this long without a break are a capture that stopped.
+const GRABS_FAIL_FOR: Duration = Duration::from_secs(1);
+
+/// While the first frame of an opened capture is awaited.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+const FADE_STEPS: u32 = 20;
+
+/// The longest sleep of a recovery that waits for something to change.
+const UNTIL_RUNG: Duration = Duration::from_secs(3600);
+
+const NOT_FOUND: AmbilightCaptureError =
+    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
+const PERMISSION_DENIED: AmbilightCaptureError =
+    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_PERMISSION_DENIED");
+
+/// Black, for a start that has no picture to hold.
+fn black() -> CapturedFrame {
+    const WIDTH: u32 = 64;
+    const HEIGHT: u32 = 36;
+    CapturedFrame::new(WIDTH, HEIGHT, vec![[0; 3]; (WIDTH * HEIGHT) as usize])
+}
+
+/// `picture` with `step` of the fade behind it.
+fn faded(picture: &CapturedFrame, step: u32) -> CapturedFrame {
+    let left = FADE_STEPS.saturating_sub(step);
+    let dim = |channel: u8| (u32::from(channel) * left / FADE_STEPS) as u8;
+    CapturedFrame::new(
+        picture.width,
+        picture.height,
+        picture
+            .pixels_rgb
+            .iter()
+            .map(|pixel| pixel.map(dim))
+            .collect(),
+    )
+}
+
+/// The capture that is open.
+struct Session {
+    writer: SessionWriter,
+    began: Instant,
+    /// The newest frame there was before it began.
+    before: u64,
+    showed: bool,
+    size: Option<(u32, u32)>,
+    /// Its display changed size at this moment, with this as the newest frame.
+    resized: Option<(Instant, u64)>,
+}
+
+/// From the moment the picture stopped until a new one is there.
+struct Outage {
+    since: Instant,
+    /// `None` while nothing went wrong: another display is opened, or the first frame is awaited.
+    reason: Option<AmbilightCaptureError>,
+    next: Next,
+    /// The next open is asked for by the user.
+    pressed: bool,
+    /// Told to open nothing: the display is not there.
+    waits_for_display: bool,
+    /// What the fade starts from; `None` once there is none, or it is over.
+    picture: Option<Arc<CapturedFrame>>,
+    /// Steps of the fade shown.
+    step: u32,
+    tries: u32,
+}
+
+impl Outage {
+    fn cause(&self) -> Option<Cause> {
+        self.reason.as_ref().map(Cause::of)
+    }
+
+    /// Nothing will be opened until the user acts.
+    fn needs_the_user(&self) -> bool {
+        !self.waits_for_display
+            && !self.pressed
+            && self.reason.is_some()
+            && (self.next == Next::Nothing || self.cause().is_some_and(Cause::needs_the_user))
+    }
+}
+
+struct Care {
+    /// The source is dropped: whatever still opens is let go of.
+    closed: bool,
+    policy: Policy,
+    /// The revision of the target that was followed last.
+    followed: Option<u64>,
+    session: Option<Session>,
+    /// An open is under way on a thread of its own. One source never opens twice at a time.
+    opening: bool,
+    outage: Option<Outage>,
+    /// The recovery thread runs.
+    tended: bool,
+    /// The newest frame of a capture that is fetched from, which the slot does not see.
+    grabbed: Option<Arc<CapturedFrame>>,
+}
+
+/// What the source, its recovery thread and an open under way hold together.
+pub(super) struct Shared {
+    opener: Arc<dyn OpenCapture>,
+    plan: CapturePlan,
+    started_by: StartedBy,
+    watch: Arc<CaptureWatch>,
+    time: Arc<dyn RecoveryTime>,
+    frames: Arc<LatestFrame>,
+    /// Apart from `care`, since a grab holds it. Taken while `care` is held, never the other way
+    /// round.
+    capture: Mutex<Option<OpenedCapture>>,
+    care: Mutex<Care>,
+    bell: Condvar,
+}
+
+/// What a turn of the recovery came to.
+enum Turn {
+    Done,
+    /// Until then, or until the bell.
+    Sleep(Instant),
+}
+
+impl Shared {
+    fn care(&self) -> MutexGuard<'_, Care> {
+        self.care.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn capture(&self) -> MutexGuard<'_, Option<OpenedCapture>> {
+        self.capture.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn newest_seq(&self) -> u64 {
+        self.frames.picture().map_or(0, |frame| frame.seq)
+    }
+
+    /// The capture has shown something. A held frame is none of its own.
+    fn has_shown(&self, session: &Session) -> bool {
+        session.showed
+            || self
+                .frames
+                .picture()
+                .is_some_and(|frame| !frame.held && frame.seq > session.before)
+    }
+
+    /// Lets go of what is open. The platforms never wait for the end of a capture they drop.
+    fn close_capture(&self, care: &mut Care) {
+        care.session = None;
+        let gone = self.capture().take();
+        drop(gone);
+    }
+
+    fn install(&self, care: &mut Care, capture: OpenedCapture, writer: SessionWriter, before: u64) {
+        let size = match &capture {
+            OpenedCapture::Pushed(session) => session.display_size(),
+            OpenedCapture::Pulled(_) => None,
+        };
+        care.session = Some(Session {
+            writer,
+            began: self.time.now(),
+            before,
+            showed: false,
+            size,
+            resized: None,
+        });
+        *self.capture() = Some(capture);
+    }
+
+    /// Begins the time without a picture, with what was shown last kept on the lights.
+    fn begin_outage(&self, care: &mut Care, since: Instant, reason: Option<AmbilightCaptureError>) {
+        let last = care.grabbed.take();
+        if let Some(last) = &last {
+            // The slot never saw it, and may have an older one.
+            self.frames.hold(CapturedFrame::clone(last));
+        }
+        let picture = last.or_else(|| self.frames.picture());
+        care.outage = Some(Outage {
+            since,
+            reason,
+            next: Next::Nothing,
+            pressed: false,
+            waits_for_display: false,
+            picture,
+            step: 0,
+            tries: 0,
+        });
+    }
+
+    /// The open capture is over by its own doing.
+    fn lost(self: &Arc<Self>, care: &mut Care, error: AmbilightCaptureError) {
+        let now = self.time.now();
+        if let Some(session) = &care.session {
+            if care.outage.is_none() && self.has_shown(session) {
+                care.policy.showed_since(session.began);
+            }
+            // The first reason is kept, so one the capture gave itself stands.
+            session.writer.fail(error.clone());
+        }
+        let error = self.frames.failure().unwrap_or(error);
+        warn!(
+            "[capture-recovery] the capture stopped: {}",
+            error.as_reason()
+        );
+        self.close_capture(care);
+        if care.outage.is_none() {
+            care.policy.stopped(now);
+            self.begin_outage(care, now, None);
+            if self.started_by != StartedBy::Press && self.frames.picture().is_none() {
+                self.frames.hold(black());
+            }
+        }
+        self.failed(care, error, now);
+        self.tend(care);
+    }
+
+    /// An open failed, or what it opened did.
+    fn failed(&self, care: &mut Care, error: AmbilightCaptureError, now: Instant) {
+        self.watch.note(&error);
+        let Some(outage) = care.outage.as_mut() else {
+            return;
+        };
+        let next = care
+            .policy
+            .after(Cause::of(&error), outage.since, now, self.opener.can_ask());
+        // A press that came while this one was under way still gets its own.
+        outage.next = if outage.pressed {
+            Next::Open(now)
+        } else {
+            next
+        };
+        outage.reason = Some(error);
+    }
+
+    /// The slot reads as failed: the capture said so itself, on its own thread.
+    fn hear_a_failure(self: &Arc<Self>) {
+        let mut care = self.care();
+        if care.closed || care.outage.is_some() {
+            return;
+        }
+        if let Some(error) = self.frames.failure() {
+            self.lost(&mut care, error);
+        }
+    }
+
+    /// Makes sure the recovery thread runs.
+    fn tend(self: &Arc<Self>, care: &mut Care) {
+        self.bell.notify_all();
+        if care.tended || care.closed {
+            return;
+        }
+        let tending = Arc::clone(self);
+        let spawned = thread::Builder::new()
+            .name("capture-recovery".into())
+            .spawn(move || tending.recover());
+        match spawned {
+            Ok(_) => care.tended = true,
+            // The next look, a second away, asks again.
+            Err(error) => warn!("[capture-recovery] no thread: {error}"),
+        }
+    }
+
+    /// The recovery thread. It is there only while something is wrong.
+    fn recover(self: Arc<Self>) {
+        let mut care = self.care();
+        loop {
+            let until = match self.turn(&mut care) {
+                Turn::Done => {
+                    care.tended = false;
+                    return;
+                }
+                Turn::Sleep(until) => until,
+            };
+            let left = until.saturating_duration_since(self.time.now());
+            if left.is_zero() {
+                continue;
+            }
+            care = self
+                .bell
+                .wait_timeout(care, self.time.nap(left))
+                .unwrap_or_else(|err| err.into_inner())
+                .0;
+        }
+    }
+
+    fn turn(self: &Arc<Self>, care: &mut Care) -> Turn {
+        if care.closed {
+            return Turn::Done;
+        }
+        let now = self.time.now();
+        self.follow_target(care, now);
+        self.look_at_session(care, now);
+        self.fade(care, now);
+        self.open_when_due(care, now);
+
+        let Some(outage) = &care.outage else {
+            return Turn::Done;
+        };
+        let mut until = now + UNTIL_RUNG;
+        if care.session.is_some() {
+            until = until.min(now + LOOK_EVERY);
+        } else if !care.opening && !self.watch.is_away() {
+            match outage.next {
+                Next::Open(at) | Next::LookForConsent(at) => until = until.min(at),
+                Next::Nothing => {}
+            }
+        }
+        if outage.picture.is_some() {
+            let step = FADE / FADE_STEPS;
+            until = until.min(outage.since + HOLD + step * outage.step);
+        }
+        Turn::Sleep(until)
+    }
+
+    /// The capture is told of another display, or that there is none.
+    fn follow_target(&self, care: &mut Care, now: Instant) {
+        // An open under way is let finish; its display is compared with the target after it.
+        if care.opening || care.followed == Some(self.plan.target.revision()) {
+            return;
+        }
+        let (revision, target) = self.plan.target.read();
+        if self.watch.is_away() && target != CaptureTarget::Waiting {
+            return;
+        }
+        care.followed = Some(revision);
+        care.policy.closed();
+        care.policy.renew();
+        self.close_capture(care);
+        // From here on whatever the capture before it still sends counts for nothing.
+        let writer = self.frames.begin_session();
+        let waits = target == CaptureTarget::Waiting;
+        if waits {
+            info!("[capture-recovery] no display to capture; waiting for one");
+            writer.fail(NOT_FOUND);
+        }
+        if care.outage.is_none() {
+            self.begin_outage(care, now, None);
+        }
+        let Some(outage) = care.outage.as_mut() else {
+            return;
+        };
+        let waited = std::mem::replace(&mut outage.waits_for_display, waits);
+        if waits {
+            outage.reason = Some(NOT_FOUND);
+            outage.next = Next::Nothing;
+            if outage.step == 0 {
+                // The capture stopped a moment before the display list said why; the display that
+                // stands in comes this long after the list did.
+                outage.since = now;
+            }
+        } else {
+            outage.next = Next::Open(now);
+            if waited {
+                // Nothing is wrong with the display that is there now.
+                outage.reason = None;
+            }
+        }
+    }
+
+    /// Whether the capture that is open has shown something by now.
+    fn look_at_session(self: &Arc<Self>, care: &mut Care, now: Instant) {
+        let Some(session) = &care.session else {
+            return;
+        };
+        if self.has_shown(session) {
+            if let Some(session) = care.session.as_mut() {
+                session.showed = true;
+            }
+            care.policy.showed(now);
+            if let Some(outage) = care.outage.take() {
+                info!(
+                    "[capture-recovery] the picture is back after {:.1} s and {} tries",
+                    now.saturating_duration_since(outage.since).as_secs_f32(),
+                    outage.tries
+                );
+            }
+        } else if now.saturating_duration_since(session.began) >= FIRST_FRAME {
+            self.lost(care, AmbilightCaptureError::FrameUnavailable);
+        }
+    }
+
+    /// Ten seconds of the last picture, then dark over two: a scene that stands for minutes claims a
+    /// picture we do not have.
+    fn fade(&self, care: &mut Care, now: Instant) {
+        let Some(outage) = care.outage.as_mut() else {
+            return;
+        };
+        let Some(picture) = &outage.picture else {
+            return;
+        };
+        let dimming = now.saturating_duration_since(outage.since + HOLD);
+        if now < outage.since + HOLD {
+            return;
+        }
+        let step = (dimming.as_millis() / (FADE / FADE_STEPS).as_millis()) as u32 + 1;
+        let step = step.min(FADE_STEPS);
+        if step <= outage.step {
+            return;
+        }
+        // Refused once the capture has a picture of its own.
+        self.frames.hold(faded(picture, step));
+        outage.step = step;
+        if step == FADE_STEPS {
+            outage.picture = None;
+        }
+    }
+
+    fn open_when_due(self: &Arc<Self>, care: &mut Care, now: Instant) {
+        if care.opening || care.session.is_some() || self.watch.is_away() {
+            return;
+        }
+        let Some(outage) = &care.outage else {
+            return;
+        };
+        let look_first = match outage.next {
+            Next::Open(at) if now >= at => false,
+            Next::LookForConsent(at) if now >= at => true,
+            _ => return,
+        };
+        if look_first && !outage.pressed && !self.opener.has_consent() {
+            self.failed(care, PERMISSION_DENIED, now);
+            return;
+        }
+        self.open(care, now);
+    }
+
+    /// Opens on a thread of its own, so a start that hangs holds up neither the fade nor an Off.
+    fn open(self: &Arc<Self>, care: &mut Care, now: Instant) {
+        let (revision, target) = self.plan.target.read();
+        care.followed = Some(revision);
+        let Some(outage) = care.outage.as_mut() else {
+            return;
+        };
+        if target == CaptureTarget::Waiting {
+            // Written since `follow_target` looked. The next turn follows it.
+            care.followed = None;
+            return;
+        }
+        outage.tries += 1;
+        let started_by = if std::mem::take(&mut outage.pressed) {
+            StartedBy::Press
+        } else {
+            StartedBy::Unattended
+        };
+        let before = self.newest_seq();
+        let writer = self.frames.begin_session();
+        if started_by == StartedBy::Unattended {
+            if !self.opener.has_consent() {
+                writer.fail(PERMISSION_DENIED);
+                self.failed(care, PERMISSION_DENIED, now);
+                return;
+            }
+            if self.opener.can_ask() {
+                care.policy.note_open_that_could_ask();
+            }
+        }
+        let order = OpenOrder {
+            target,
+            interval: self.plan.interval,
+            started_by,
+        };
+        let opening = Arc::clone(self);
+        let frames = writer.clone();
+        let spawned = thread::Builder::new()
+            .name("capture-open".into())
+            .spawn(move || {
+                let opened = catch_unwind(AssertUnwindSafe(|| {
+                    opening.opener.open(&order, frames.clone())
+                }));
+                opening.opened(opened.ok(), frames, before);
+            });
+        match spawned {
+            Ok(_) => care.opening = true,
+            Err(error) => {
+                let failure =
+                    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_THREAD_START_FAILED");
+                warn!("[capture-recovery] no thread to open on: {error}");
+                writer.fail(failure.clone());
+                self.failed(care, failure, now);
+            }
+        }
+    }
+
+    /// `None` for an open that panicked, which only the user asks for again.
+    fn opened(
+        self: &Arc<Self>,
+        opened: Option<Result<OpenedCapture, AmbilightCaptureError>>,
+        writer: SessionWriter,
+        before: u64,
+    ) {
+        let mut care = self.care();
+        care.opening = false;
+        if care.closed {
+            drop(care);
+            // Off came meanwhile. Dropped here: never on the worker's thread, and nobody waits.
+            drop(opened);
+            return;
+        }
+        let now = self.time.now();
+        match opened {
+            Some(Ok(capture)) => self.install(&mut care, capture, writer, before),
+            Some(Err(error)) => {
+                writer.fail(error.clone());
+                self.failed(&mut care, error, now);
+            }
+            None => {
+                let error =
+                    AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_SESSION_START_FAILED");
+                writer.fail(error.clone());
+                self.failed(&mut care, error, now);
+                if let Some(outage) = care.outage.as_mut() {
+                    outage.next = Next::Nothing;
+                }
+            }
+        }
+        self.tend(&mut care);
+    }
+
+    /// The displays changed, or the user is back: what failed before may work now.
+    pub(super) fn something_changed(self: &Arc<Self>) {
+        let now = self.time.now();
+        let mut care = self.care();
+        if care.closed {
+            return;
+        }
+        let renewed = match care.outage.as_mut() {
+            Some(outage) if !outage.waits_for_display => match outage.cause() {
+                Some(Cause::Passing | Cause::Refused) => {
+                    outage.next = Next::Open(now);
+                    true
+                }
+                Some(Cause::Permission) => {
+                    outage.next = Next::LookForConsent(now);
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if renewed {
+            care.policy.renew();
+        }
+        if renewed || care.followed != Some(self.plan.target.revision()) {
+            self.tend(&mut care);
+        }
+    }
+
+    pub(super) fn failure(&self) -> Option<AmbilightCaptureError> {
+        self.frames.failure()
+    }
+
+    pub(super) fn stopped(&self) -> Option<StoppedCapture> {
+        let care = self.care();
+        let outage = care.outage.as_ref()?;
+        let reason = outage.reason.as_ref()?;
+        if outage.waits_for_display {
+            return None;
+        }
+        let now = self.time.now();
+        let recovery = if outage.needs_the_user() {
+            CaptureRecovery::NeedsUser
+        } else if care.policy.keeps_stopping(now) {
+            CaptureRecovery::KeepsStopping
+        } else if now.saturating_duration_since(outage.since) >= TELL_AFTER {
+            CaptureRecovery::Retrying
+        } else {
+            return None;
+        };
+        Some(StoppedCapture {
+            reason: reason.as_reason(),
+            recovery,
+        })
+    }
+
+    fn state(&self) -> SourceState {
+        let care = self.care();
+        match &care.outage {
+            Some(outage) if outage.needs_the_user() => SourceState::NeedsUser,
+            Some(outage) if outage.reason.is_some() => SourceState::Retrying,
+            Some(_) => SourceState::Live,
+            None if self.frames.failed() => SourceState::Retrying,
+            None => SourceState::Live,
+        }
+    }
+
+    fn press(self: &Arc<Self>) {
+        self.hear_a_failure();
+        self.watch.pressed();
+        let mut care = self.care();
+        care.policy.press();
+        let now = self.time.now();
+        if let Some(outage) = care.outage.as_mut() {
+            if !outage.waits_for_display {
+                outage.pressed = true;
+                outage.next = Next::Open(now);
+            }
+            self.tend(&mut care);
+        }
+    }
+
+    /// Once a second, for what no callback tells.
+    fn look(self: &Arc<Self>) {
+        let (ended, size) = match self.capture().as_mut() {
+            Some(OpenedCapture::Pushed(session)) => (session.ended(), session.display_size()),
+            _ => (None, None),
+        };
+        let mut care = self.care();
+        if care.closed {
+            return;
+        }
+        let now = self.time.now();
+        if care.outage.is_some() {
+            // Its thread may not have started.
+            self.tend(&mut care);
+            return;
+        }
+        if let Some(error) = ended.or_else(|| self.frames.failure()) {
+            self.lost(&mut care, error);
+            return;
+        }
+        if care.followed != Some(self.plan.target.revision()) {
+            if !self.watch.is_away() {
+                self.tend(&mut care);
+            }
+            return;
+        }
+        let newest = self.newest_seq();
+        let Some(session) = care.session.as_mut() else {
+            return;
+        };
+        if self.started_by != StartedBy::Press && !self.has_shown(session) {
+            // A start nobody pressed does not fail for being slow. The worker warms up on black.
+            let since = session.began;
+            self.begin_outage(&mut care, since, None);
+            self.frames.hold(black());
+            self.tend(&mut care);
+            return;
+        }
+        if let Some(size) = size {
+            if session.size.replace(size).is_some_and(|was| was != size) {
+                session.resized = Some((now, newest));
+            }
+        }
+        match session.resized {
+            Some((_, before)) if before != newest => session.resized = None,
+            Some((at, _)) if now.saturating_duration_since(at) >= REPAINTED_WITHIN => {
+                info!("[capture-recovery] no frame since the display changed; opening it again");
+                care.followed = None;
+                self.tend(&mut care);
+            }
+            _ => {}
+        }
+    }
+}
 
 pub(super) struct SupervisedSource {
-    frames: Arc<LatestFrame>,
-    capture: OpenedCapture,
+    shared: Arc<Shared>,
+    /// The worker waits on the slot; else it fetches at its own pace.
+    waits_on_slot: bool,
+    showed: bool,
+    /// Since when every grab has failed.
+    grabs_fail_since: Option<Instant>,
+    /// The held frame handed out last to a worker that fetches.
+    handed: u64,
 }
 
 impl SupervisedSource {
@@ -55,86 +848,344 @@ impl SupervisedSource {
         opener: &Arc<dyn OpenCapture>,
         plan: &CapturePlan,
     ) -> Result<Self, AmbilightCaptureError> {
-        let frames = LatestFrame::new();
-        let (_, target) = plan.target.read();
-        if target == CaptureTarget::Waiting {
-            return Err(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-            ));
-        }
-        let order = OpenOrder {
-            target,
-            interval: plan.interval,
+        let (started_by, watch) = opener.run();
+        watch.begins(started_by);
+        let (revision, target) = plan.target.read();
+        let time = opener.time();
+        let shared = Arc::new(Shared {
+            opener: Arc::clone(opener),
+            plan: plan.clone(),
+            started_by,
+            watch,
+            frames: LatestFrame::new(),
+            capture: Mutex::default(),
+            care: Mutex::new(Care {
+                closed: false,
+                policy: Policy::default(),
+                followed: Some(revision),
+                session: None,
+                opening: false,
+                outage: None,
+                tended: false,
+                grabbed: None,
+            }),
+            bell: Condvar::new(),
+            time,
+        });
+        let waits = target == CaptureTarget::Waiting;
+        let refused = if waits {
+            Some(NOT_FOUND)
+        } else if shared.watch.is_stopped_by_user() {
+            Some(AmbilightCaptureError::InvalidFrame(
+                super::reasons::STOPPED_BY_USER,
+            ))
+        } else if started_by == StartedBy::Unattended && !opener.has_consent() {
+            Some(PERMISSION_DENIED)
+        } else {
+            None
         };
-        let capture = opener.open(&order, frames.begin_session())?;
-        Ok(Self { frames, capture })
+        let writer = shared.frames.begin_session();
+        let opened = match refused {
+            Some(error) => Err(error),
+            None => {
+                let order = OpenOrder {
+                    target,
+                    interval: plan.interval,
+                    started_by,
+                };
+                opener.open(&order, writer.clone())
+            }
+        };
+        let pushed = match &opened {
+            Ok(OpenedCapture::Pushed(_)) => true,
+            Ok(OpenedCapture::Pulled(_)) => false,
+            Err(_) => !opener.is_pulled(),
+        };
+        match opened {
+            Ok(capture) => shared.install(&mut shared.care(), capture, writer, 0),
+            Err(error) => {
+                let stays = waits
+                    || match started_by {
+                        StartedBy::Press => false,
+                        StartedBy::Launch => !Cause::of(&error).needs_the_user(),
+                        StartedBy::Unattended => true,
+                    };
+                if !stays {
+                    return Err(error);
+                }
+                info!(
+                    "[capture-recovery] started without a picture: {}",
+                    error.as_reason()
+                );
+                writer.fail(error.clone());
+                shared.frames.hold(black());
+                let mut care = shared.care();
+                let now = shared.time.now();
+                shared.begin_outage(&mut care, now, None);
+                if let Some(outage) = care.outage.as_mut() {
+                    outage.picture = None;
+                    outage.waits_for_display = waits;
+                }
+                if waits {
+                    if let Some(outage) = care.outage.as_mut() {
+                        outage.reason = Some(error);
+                    }
+                } else {
+                    shared.failed(&mut care, error, now);
+                }
+                shared.tend(&mut care);
+            }
+        }
+        shared.watch.watches(&shared);
+        Ok(Self {
+            shared,
+            waits_on_slot: pushed,
+            showed: false,
+            grabs_fail_since: None,
+            handed: 0,
+        })
+    }
+
+    fn note_picture(&mut self) {
+        if !self.showed {
+            self.showed = true;
+            self.shared.watch.showed();
+        }
+    }
+
+    fn grabbed(&mut self, frame: &Arc<CapturedFrame>) {
+        self.grabs_fail_since = None;
+        self.note_picture();
+        let mut care = self.shared.care();
+        care.grabbed = Some(Arc::clone(frame));
+        if let Some(session) = care.session.as_mut().filter(|session| !session.showed) {
+            session.showed = true;
+            // Clears the failure of the capture before it.
+            session.writer.publish(Arc::clone(frame));
+            self.shared.bell.notify_all();
+        }
+    }
+
+    fn grab_failed(
+        &mut self,
+        error: AmbilightCaptureError,
+    ) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        let now = self.shared.time.now();
+        let since = *self.grabs_fail_since.get_or_insert(now);
+        let mut care = self.shared.care();
+        let starting =
+            care.outage.is_some() || (self.shared.started_by != StartedBy::Press && !self.showed);
+        if !starting && now.saturating_duration_since(since) < GRABS_FAIL_FOR {
+            return Err(error);
+        }
+        self.grabs_fail_since = None;
+        self.shared.lost(&mut care, error);
+        drop(care);
+        self.read_slot()
+    }
+
+    /// What the slot shows. A worker that waits on it hears of each frame once; one that fetches
+    /// would be handed the same one for ever, so it is told of the failure behind it instead.
+    fn read_slot(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        let mut shown = self.shared.frames.latest();
+        if shown.is_err() && self.shared.frames.failed() {
+            self.shared.hear_a_failure();
+            shown = self.shared.frames.latest();
+        }
+        let frame = shown?;
+        if !frame.held {
+            self.note_picture();
+        } else if !self.waits_on_slot {
+            if self.handed == frame.seq {
+                if let Some(failure) = self.shared.frames.failure() {
+                    return Err(failure);
+                }
+            }
+            self.handed = frame.seq;
+        }
+        Ok(frame)
     }
 }
 
 impl AmbilightFrameSource for SupervisedSource {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        match &mut self.capture {
-            OpenedCapture::Pushed(_) => self.frames.latest(),
-            OpenedCapture::Pulled(source) => source.capture_frame(),
+        if self.waits_on_slot {
+            return self.read_slot();
+        }
+        let grab = match self.shared.capture().as_mut() {
+            Some(OpenedCapture::Pulled(source)) => Some(source.capture_frame()),
+            _ => None,
+        };
+        match grab {
+            Some(Ok(frame)) => {
+                self.grabbed(&frame);
+                Ok(frame)
+            }
+            Some(Err(error)) => self.grab_failed(error),
+            None => self.read_slot(),
         }
     }
 
     fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
-        match &self.capture {
-            OpenedCapture::Pushed(_) => Some(Arc::clone(&self.frames)),
-            OpenedCapture::Pulled(_) => None,
-        }
+        self.waits_on_slot.then(|| Arc::clone(&self.shared.frames))
+    }
+
+    fn state(&self) -> SourceState {
+        self.shared.state()
+    }
+
+    fn retry_now(&self) -> bool {
+        self.shared.press();
+        true
+    }
+
+    fn tick(&mut self) {
+        self.shared.look();
+    }
+}
+
+impl Drop for SupervisedSource {
+    /// Never waits: an open under way is let go of, and closes what it opened when it is done.
+    fn drop(&mut self) {
+        let mut care = self.shared.care();
+        care.closed = true;
+        self.shared.bell.notify_all();
+        self.shared.close_capture(&mut care);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::scripted::ScriptedCapture;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+
+    use super::super::reasons;
+    use super::super::scripted::{ManualTime, ScriptedCapture};
     use super::super::target::NativeDisplay;
     use super::*;
 
     const INTERVAL: Duration = Duration::from_millis(33);
+    const LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
+    const START_FAILED: &str = "AMBILIGHT_CAPTURE_SESSION_START_FAILED";
+
+    fn secs(secs: f32) -> Duration {
+        Duration::from_millis((secs * 1000.0).round() as u64)
+    }
 
     fn grey(level: u8) -> CapturedFrame {
         CapturedFrame::new(1, 1, vec![[level; 3]])
     }
 
-    fn open(
-        platform: &Arc<ScriptedCapture>,
-        target: CaptureTarget,
-    ) -> Result<SupervisedSource, AmbilightCaptureError> {
-        let opener: Arc<dyn OpenCapture> = platform.clone();
-        SupervisedSource::open(
-            &opener,
-            &CapturePlan {
-                target: TargetCell::new(target),
-                interval: INTERVAL,
-            },
-        )
+    const fn code(code: &'static str) -> AmbilightCaptureError {
+        AmbilightCaptureError::InvalidFrame(code)
+    }
+
+    fn tv(handle: isize) -> CaptureTarget {
+        CaptureTarget::Chosen {
+            key: "tv".into(),
+            native: NativeDisplay::Monitor(handle),
+        }
+    }
+
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A capture on a clock the test moves, and everything around it.
+    struct Bench {
+        platform: Arc<ScriptedCapture>,
+        time: Arc<ManualTime>,
+        target: Arc<TargetCell>,
+        watch: Arc<CaptureWatch>,
+    }
+
+    impl Bench {
+        fn over(platform: Arc<ScriptedCapture>) -> Self {
+            Self {
+                time: platform.on_manual_time(),
+                platform,
+                target: TargetCell::new(tv(1)),
+                watch: Arc::default(),
+            }
+        }
+
+        /// Every session shows `200` first.
+        fn new() -> Self {
+            Self::over(ScriptedCapture::pushing(|| grey(200)))
+        }
+
+        fn start(&self, started_by: StartedBy) -> Result<SupervisedSource, AmbilightCaptureError> {
+            let opener: Arc<dyn OpenCapture> = Arc::new(ForRun {
+                platform: self.platform.clone(),
+                started_by,
+                watch: Arc::clone(&self.watch),
+            });
+            SupervisedSource::open(
+                &opener,
+                &CapturePlan {
+                    target: Arc::clone(&self.target),
+                    interval: INTERVAL,
+                },
+            )
+        }
+
+        /// Running, with its first picture read.
+        fn running(&self) -> SupervisedSource {
+            let mut source = self.start(StartedBy::Press).expect("opens");
+            assert_eq!(level(&mut source), Ok(200));
+            source
+        }
+
+        fn opens(&self) -> usize {
+            self.platform.asked().len()
+        }
+
+        /// The recovery has looked at the clock as it stands now and come to its answer.
+        fn settled(&self, source: &SupervisedSource) {
+            let looked = self.time.looks();
+            let tended = || source.shared.care().tended;
+            wait_until("the recovery did not look", || {
+                !tended() || self.time.looks() > looked + 3
+            });
+        }
+
+        fn later(&self, source: &SupervisedSource, by: Duration) {
+            self.time.advance(by);
+            self.settled(source);
+        }
     }
 
     fn level(source: &mut SupervisedSource) -> Result<u8, AmbilightCaptureError> {
         source.capture_frame().map(|frame| frame.pixels_rgb[0][0])
     }
 
+    /// The newest capture dies, and the worker's next read finds out.
+    fn dies(bench: &Bench, source: &mut SupervisedSource, reason: &'static str) {
+        bench.platform.newest_session().fail(code(reason));
+        let _ = source.capture_frame();
+        assert_ne!(source.state(), SourceState::Live, "{reason}");
+    }
+
+    fn recovery(bench: &Bench) -> Option<CaptureRecovery> {
+        bench.watch.stopped().map(|stopped| stopped.recovery)
+    }
+
     #[test]
     fn a_pushed_capture_reaches_the_reader_through_the_one_slot() {
-        let platform = ScriptedCapture::pushing(|| grey(1));
-        let mut source = open(&platform, CaptureTarget::Saved(None)).expect("opens");
+        let bench = Bench::new();
+        let mut source = bench.running();
         let slot = source.frame_signal().expect("a pushed capture has a slot");
-        assert_eq!(level(&mut source), Ok(1));
-
-        platform.newest_session().publish(grey(2));
+        bench.platform.newest_session().publish(grey(2));
         assert_eq!(level(&mut source), Ok(2));
+        assert_eq!(slot.latest().unwrap().pixels_rgb[0], [2; 3]);
 
-        let gone = AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND");
-        platform.newest_session().fail(gone.clone());
-        assert_eq!(level(&mut source), Err(gone));
-        assert!(slot.failed());
-
-        assert_eq!(platform.running(), 1);
+        assert_eq!(bench.platform.running(), 1);
         drop(source);
-        assert_eq!(platform.running(), 0);
+        assert_eq!(bench.platform.running(), 0);
     }
 
     #[test]
@@ -146,60 +1197,578 @@ mod tests {
                 Ok(Arc::new(grey(self.0)))
             }
         }
-        let platform = ScriptedCapture::pulling(|| Box::new(Grabs(0)));
-        let mut source = open(&platform, CaptureTarget::Saved(None)).expect("opens");
+        let bench = Bench::over(ScriptedCapture::pulling(|| Box::new(Grabs(0))));
+        let mut source = bench.start(StartedBy::Press).expect("opens");
         assert!(source.frame_signal().is_none());
         assert_eq!((level(&mut source), level(&mut source)), (Ok(1), Ok(2)));
     }
 
     #[test]
-    fn the_platform_is_asked_for_the_target_and_its_refusal_is_the_answer() {
-        let platform = ScriptedCapture::pushing(|| grey(1));
-        let tv = NativeDisplay::Monitor(7);
-        let chosen = CaptureTarget::Chosen {
-            key: "tv".into(),
-            native: tv.clone(),
-        };
-        open(&platform, chosen.clone()).expect("opens");
-        assert_eq!(platform.asked(), [(chosen.clone(), INTERVAL)]);
+    fn a_press_is_told_at_once_what_the_platform_answered() {
+        let bench = Bench::new();
+        bench.start(StartedBy::Press).expect("opens");
+        assert_eq!(bench.platform.asked(), [(tv(1), INTERVAL)]);
 
-        platform.unplug(tv.clone());
-        let refused = |platform| open(platform, chosen.clone()).err();
-        assert_eq!(
-            refused(&platform),
-            Some(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"
-            ))
-        );
-        platform.plug(&tv);
-        platform.refuse(Some("AMBILIGHT_CAPTURE_SESSION_START_FAILED"));
-        assert_eq!(
-            refused(&platform),
-            Some(AmbilightCaptureError::InvalidFrame(
-                "AMBILIGHT_CAPTURE_SESSION_START_FAILED"
-            ))
-        );
-        assert_eq!(platform.asked().len(), 3);
+        bench.platform.unplug(NativeDisplay::Monitor(1));
+        let refused = |bench: &Bench| bench.start(StartedBy::Press).err();
+        assert_eq!(refused(&bench), Some(NOT_FOUND));
+        bench.platform.plug(&NativeDisplay::Monitor(1));
+        bench.platform.refuse(Some(START_FAILED));
+        assert_eq!(refused(&bench), Some(code(START_FAILED)));
+        assert_eq!(bench.opens(), 3);
     }
 
     #[test]
-    fn a_capture_told_to_wait_never_reaches_the_platform() {
-        let platform = ScriptedCapture::pushing(|| grey(1));
-        assert!(open(&platform, CaptureTarget::Waiting).is_err());
-        assert!(platform.asked().is_empty());
-    }
+    fn a_capture_that_dies_is_opened_again_under_the_same_slot() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        let slot = source.frame_signal().expect("a slot");
+        let late = bench.platform.newest_session();
 
-    #[test]
-    fn a_script_can_hold_an_open_until_it_is_let_go() {
-        let platform = ScriptedCapture::pushing(|| grey(1));
-        let opens = platform.hold_opens();
-        let opening = Arc::clone(&platform);
-        let start = std::thread::spawn(move || {
-            open(&opening, CaptureTarget::Saved(None)).map(|mut source| level(&mut source))
+        dies(&bench, &mut source, LOST);
+        assert_eq!(slot.failure(), Some(code(LOST)));
+        assert_eq!(bench.platform.running(), 0, "the dead one is let go of");
+        bench.later(&source, secs(0.4));
+        assert_eq!(bench.opens(), 1, "before its time");
+
+        bench.later(&source, secs(0.1));
+        wait_until("the capture did not come back", || !slot.failed());
+        assert_eq!((bench.opens(), bench.platform.running()), (2, 1));
+        // What the dead one still sends or says counts for nothing.
+        late.publish(grey(7));
+        late.fail(code(START_FAILED));
+        assert_eq!(level(&mut source), Ok(200));
+        wait_until("the recovery goes on", || {
+            source.state() == SourceState::Live && !source.shared.care().tended
         });
+    }
+
+    /// Ten seconds of the last picture, then two of fading, and the failure stands all the while.
+    #[test]
+    fn a_lost_picture_is_held_and_then_goes_dark() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(LOST));
+        dies(&bench, &mut source, LOST);
+        let slot = source.frame_signal().expect("a slot");
+        let shown = || slot.picture().expect("a picture").pixels_rgb[0][0];
+
+        bench.later(&source, secs(9.9));
+        assert_eq!(shown(), 200);
+        bench.later(&source, secs(1.1));
+        let half = shown();
+        assert!((80..=110).contains(&half), "{half} half way");
+        assert_eq!(level(&mut source), Ok(half), "handed to the worker");
+        bench.later(&source, secs(1.0));
+        assert_eq!(level(&mut source), Ok(0));
+        assert_eq!(slot.failure(), Some(code(LOST)), "black is no picture");
+        bench.later(&source, secs(3600.0));
+        assert_eq!(level(&mut source), Ok(0));
+
+        bench.platform.refuse(None);
+        bench.later(&source, secs(60.0));
+        wait_until("the picture did not come back", || {
+            level(&mut source) == Ok(200)
+        });
+        assert_eq!(slot.failure(), None);
+    }
+
+    #[test]
+    fn a_capture_that_opens_and_brings_nothing_has_failed() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.stay_silent(true);
+        dies(&bench, &mut source, LOST);
+        bench.later(&source, secs(0.5));
+        wait_until("no try", || bench.platform.running() == 1);
+        bench.later(&source, secs(2.9));
+        assert_eq!(bench.platform.running(), 1, "it has three seconds");
+
+        bench.later(&source, secs(0.2));
+        wait_until("the silent one was kept", || bench.platform.running() == 0);
+        bench.platform.stay_silent(false);
+        bench.later(&source, secs(1.0));
+        wait_until("no further try", || level(&mut source) == Ok(200));
+        assert_eq!(bench.opens(), 3);
+    }
+
+    #[test]
+    fn a_short_loss_is_kept_from_the_user() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(LOST));
+        dies(&bench, &mut source, LOST);
+        assert_eq!(bench.watch.stopped(), None);
+        bench.time.advance(secs(1.9));
+        assert_eq!(bench.watch.stopped(), None);
+        bench.time.advance(secs(0.1));
+        assert_eq!(
+            bench.watch.stopped(),
+            Some(StoppedCapture {
+                reason: LOST.into(),
+                recovery: CaptureRecovery::Retrying
+            })
+        );
+
+        bench.platform.refuse(None);
+        bench.later(&source, secs(60.0));
+        wait_until("still told", || bench.watch.stopped().is_none());
+    }
+
+    #[test]
+    fn one_that_keeps_stopping_is_told_so_and_asked_for_slowly() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        for _ in 0..5 {
+            bench.later(&source, secs(12.0));
+            dies(&bench, &mut source, LOST);
+            if recovery(&bench).is_none() {
+                bench.later(&source, secs(0.5));
+                wait_until("not back", || level(&mut source) == Ok(200));
+                wait_until("not settled", || !source.shared.care().tended);
+            }
+        }
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::KeepsStopping));
+        let opens = bench.opens();
+        bench.later(&source, secs(59.0));
+        assert_eq!(bench.opens(), opens);
+        bench.later(&source, secs(1.0));
+        wait_until("it never ends", || bench.opens() == opens + 1);
+    }
+
+    #[test]
+    fn a_refusal_is_asked_about_once_more_and_then_left_to_the_user() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(reasons::ACCESS_REFUSED));
+        dies(&bench, &mut source, reasons::ACCESS_REFUSED);
+        assert_eq!(source.state(), SourceState::NeedsUser);
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::NeedsUser));
+        bench.later(&source, secs(5.0));
+        wait_until("no second try", || bench.opens() == 2);
+        bench.settled(&source);
+        bench.later(&source, secs(3600.0));
+        assert_eq!(bench.opens(), 2);
+
+        // A display that comes or goes, a wake and an unlock are worth another.
+        bench.watch.changed();
+        wait_until("nothing was tried", || bench.opens() == 3);
+        assert_eq!(source.state(), SourceState::NeedsUser);
+    }
+
+    #[test]
+    fn without_the_permission_nothing_is_opened_until_it_is_there() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.give_consent(false);
+        dies(&bench, &mut source, "AMBILIGHT_CAPTURE_PERMISSION_DENIED");
+        for _ in 0..1000 {
+            source.tick();
+            bench.time.advance(secs(1.0));
+        }
+        bench.settled(&source);
+        assert_eq!(bench.opens(), 1);
+        assert_eq!(source.state(), SourceState::NeedsUser);
+
+        bench.platform.give_consent(true);
+        bench.later(&source, secs(10.0));
+        wait_until("the permission was not seen", || {
+            level(&mut source) == Ok(200)
+        });
+        assert_eq!(bench.opens(), 2);
+    }
+
+    /// Where an open can raise the system's question, an outage has two of them at most, and none
+    /// that may ask.
+    #[test]
+    fn a_thousand_unattended_seconds_make_two_opens_where_one_can_ask() {
+        let bench = Bench::new();
+        bench.platform.ask_at_opens();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(START_FAILED));
+        dies(&bench, &mut source, reasons::STREAM_STOPPED);
+        for _ in 0..1000 {
+            source.tick();
+            bench.later(&source, secs(1.0));
+        }
+        let asked_by = bench.platform.asked_by();
+        assert_eq!(
+            asked_by,
+            [
+                StartedBy::Press,
+                StartedBy::Unattended,
+                StartedBy::Unattended
+            ]
+        );
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::NeedsUser));
+
+        assert!(source.retry_now());
+        wait_until("the press was not heard", || bench.opens() == 4);
+        assert_eq!(bench.platform.asked_by().last(), Some(&StartedBy::Press));
+    }
+
+    #[test]
+    fn a_press_tries_at_once_and_starts_the_ladder_over() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(LOST));
+        dies(&bench, &mut source, LOST);
+        for pause in [0.5, 1.0, 2.0, 4.0] {
+            let opens = bench.opens();
+            bench.later(&source, secs(pause));
+            wait_until("no try", || bench.opens() == opens + 1);
+            bench.settled(&source);
+        }
+        assert!(source.retry_now());
+        wait_until("the press waited", || bench.opens() == 6);
+        bench.settled(&source);
+        bench.later(&source, secs(0.5));
+        wait_until("the ladder went on", || bench.opens() == 7);
+    }
+
+    #[test]
+    fn a_stop_by_the_user_holds_until_a_press_whatever_starts_meanwhile() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        dies(&bench, &mut source, reasons::STOPPED_BY_USER);
+        bench.watch.changed();
+        bench.later(&source, secs(3600.0));
+        assert_eq!(bench.opens(), 1);
+        assert_eq!(recovery(&bench), Some(CaptureRecovery::NeedsUser));
+        drop(source);
+
+        // A lock and an unlock.
+        let mut source = bench.start(StartedBy::Unattended).expect("the mode is on");
+        assert_eq!(bench.opens(), 1);
+        assert_eq!(level(&mut source), Ok(0));
+        assert_eq!(source.state(), SourceState::NeedsUser);
+
+        assert!(source.retry_now());
+        wait_until("the press did not bring it back", || {
+            level(&mut source) == Ok(200)
+        });
+        drop(source);
+        bench.start(StartedBy::Unattended).expect("starts");
+        assert_eq!(bench.opens(), 3, "the stop is forgotten");
+    }
+
+    #[test]
+    fn another_display_is_opened_under_the_running_worker() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        let slot = source.frame_signal().expect("a slot");
+        for (handle, tells) in [(2, true), (3, false)] {
+            assert!(bench.target.set(tv(handle)));
+            if tells {
+                bench.watch.changed();
+            } else {
+                // Unheard, it is found by the look once a second.
+                source.tick();
+            }
+            wait_until("the capture did not move", || {
+                bench.platform.asked().last() == Some(&(tv(handle), INTERVAL))
+                    && !source.shared.care().tended
+            });
+            assert_eq!(bench.platform.running(), 1, "one at a time");
+            assert!(!slot.failed(), "nothing went wrong");
+            assert_eq!(level(&mut source), Ok(200));
+        }
+        assert_eq!(bench.watch.stopped(), None);
+    }
+
+    #[test]
+    fn a_display_that_joins_while_a_start_is_held_open_still_gets_the_light() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        dies(&bench, &mut source, LOST);
+        let opens = bench.platform.hold_opens();
+        bench.time.advance(secs(0.5));
         opens.entered.recv().expect("the open is under way");
-        assert_eq!(platform.running(), 0);
+        bench.target.set(tv(2));
+        bench.watch.changed();
         opens.go_on.send(()).expect("the open waits");
-        assert_eq!(start.join().expect("no panic"), Ok(Ok(1)));
+
+        opens.entered.recv().expect("and another one follows it");
+        assert_eq!(bench.platform.running(), 0, "the first was let go of");
+        opens.go_on.send(()).expect("the open waits");
+        wait_until("no picture", || level(&mut source) == Ok(200));
+        assert_eq!(bench.platform.asked().last(), Some(&(tv(2), INTERVAL)));
+        assert_eq!(bench.platform.running(), 1);
+    }
+
+    /// The display went: the picture holds, nothing is opened and nobody is told, since the display
+    /// has a line of its own.
+    #[test]
+    fn told_to_wait_it_opens_nothing_until_there_is_a_display() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        let slot = source.frame_signal().expect("a slot");
+        bench.target.set(CaptureTarget::Waiting);
+        bench.watch.changed();
+        wait_until("the capture was kept", || bench.platform.running() == 0);
+        bench.later(&source, secs(9.9));
+        assert!(slot.failed());
+        assert_eq!(slot.picture().unwrap().pixels_rgb[0], [200; 3]);
+        assert_eq!(bench.watch.stopped(), None);
+        bench.later(&source, secs(3600.0));
+        assert_eq!(level(&mut source), Ok(0));
+        assert_eq!((bench.opens(), bench.watch.stopped()), (1, None));
+
+        bench.target.set(tv(2));
+        bench.watch.changed();
+        wait_until("the display was not opened", || {
+            level(&mut source) == Ok(200)
+        });
+        assert_eq!(bench.opens(), 2);
+    }
+
+    #[test]
+    fn a_start_without_a_display_is_on_and_dark_whoever_asked() {
+        for started_by in [StartedBy::Press, StartedBy::Launch, StartedBy::Unattended] {
+            let bench = Bench::new();
+            bench.target.set(CaptureTarget::Waiting);
+            let mut source = bench.start(started_by).expect("the mode is on");
+            assert_eq!(level(&mut source), Ok(0));
+            assert_eq!(bench.opens(), 0);
+            bench.target.set(tv(1));
+            source.tick();
+            wait_until("no light", || level(&mut source) == Ok(200));
+        }
+    }
+
+    #[test]
+    fn an_off_never_waits_for_a_start_that_hangs() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        dies(&bench, &mut source, LOST);
+        let opens = bench.platform.hold_opens();
+        bench.time.advance(secs(0.5));
+        opens.entered.recv().expect("the open is under way");
+        bench.target.set(tv(2));
+        bench.watch.changed();
+
+        let (done, off) = channel();
+        let dropping = thread::spawn(move || {
+            drop(source);
+            done.send(()).unwrap();
+        });
+        off.recv_timeout(Duration::from_secs(20))
+            .expect("the drop waits for the open");
+        dropping.join().unwrap();
+
+        // What it opened after all is let go of.
+        opens.go_on.send(()).expect("the open waits");
+        let session = || Arc::strong_count(&bench.platform);
+        wait_until("the late capture lives", || {
+            session() == 1 && bench.platform.running() == 0
+        });
+        assert_eq!(bench.opens(), 2, "and no other display after it");
+    }
+
+    #[test]
+    fn nothing_is_tried_while_nobody_is_there() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.refuse(Some(LOST));
+        bench.watch.leave();
+        dies(&bench, &mut source, LOST);
+        for _ in 0..60 {
+            source.tick();
+            bench.later(&source, secs(60.0));
+        }
+        assert_eq!(bench.opens(), 1);
+
+        bench.platform.refuse(None);
+        bench.watch.come_back();
+        wait_until("no try on the return", || level(&mut source) == Ok(200));
+        assert_eq!(bench.opens(), 2);
+    }
+
+    #[test]
+    fn a_capture_that_ends_without_a_word_is_found_by_the_look() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        for _ in 0..3600 {
+            source.tick();
+            bench.time.advance(secs(1.0));
+        }
+        assert_eq!(bench.opens(), 1, "a still screen is no dead one");
+
+        bench.platform.end_without_a_word(Some(LOST));
+        source.tick();
+        assert_eq!(source.state(), SourceState::Retrying);
+        assert_eq!(source.shared.failure(), Some(code(LOST)));
+        bench.later(&source, secs(0.5));
+        wait_until("not opened again", || level(&mut source) == Ok(200));
+        assert_eq!(bench.opens(), 2);
+    }
+
+    #[test]
+    fn silence_after_its_own_display_changed_size_opens_it_again() {
+        let bench = Bench::new();
+        bench.platform.resize_display((1920, 1080));
+        let mut source = bench.running();
+        let look = |source: &mut SupervisedSource, times: u32| {
+            for _ in 0..times {
+                source.tick();
+                bench.time.advance(secs(1.0));
+            }
+        };
+        look(&mut source, 5);
+        assert_eq!(bench.opens(), 1);
+
+        // The screen is painted again, as after most changes.
+        bench.platform.resize_display((1280, 720));
+        look(&mut source, 1);
+        bench.platform.newest_session().publish(grey(3));
+        look(&mut source, 5);
+        assert_eq!(bench.opens(), 1);
+
+        bench.platform.resize_display((1920, 1080));
+        look(&mut source, 4);
+        wait_until("the silent one was kept", || bench.opens() == 2);
+        wait_until("no picture", || level(&mut source) == Ok(200));
+        assert_eq!(bench.watch.stopped(), None, "nothing went wrong");
+    }
+
+    #[test]
+    fn an_open_that_panics_is_left_to_the_user() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.platform.panic_at_the_next_opens(true);
+        dies(&bench, &mut source, LOST);
+        bench.later(&source, secs(0.5));
+        wait_until("the panic was not noted", || {
+            source.state() == SourceState::NeedsUser
+        });
+        bench.later(&source, secs(3600.0));
+        assert_eq!(bench.opens(), 2);
+
+        bench.platform.panic_at_the_next_opens(false);
+        assert!(source.retry_now());
+        wait_until("the press did nothing", || level(&mut source) == Ok(200));
+    }
+
+    #[test]
+    fn a_start_nobody_pressed_stays_on_and_dark_until_there_is_a_picture() {
+        for started_by in [StartedBy::Launch, StartedBy::Unattended] {
+            let bench = Bench::new();
+            bench.platform.refuse(Some(START_FAILED));
+            let mut source = bench.start(started_by).expect("the mode is on");
+            assert_eq!(level(&mut source), Ok(0));
+            assert_eq!(source.state(), SourceState::Retrying);
+            bench.platform.refuse(None);
+            bench.later(&source, secs(0.5));
+            wait_until("no picture", || level(&mut source) == Ok(200));
+            assert_eq!(
+                bench.platform.asked_by(),
+                [started_by, StartedBy::Unattended]
+            );
+        }
+    }
+
+    /// The worker gives a capture one second for its first frame, then its look.
+    #[test]
+    fn a_first_frame_that_comes_late_still_lights() {
+        let bench = Bench::new();
+        bench.platform.stay_silent(true);
+        let mut source = bench.start(StartedBy::Unattended).expect("opens");
+        assert_eq!(
+            level(&mut source),
+            Err(AmbilightCaptureError::FrameUnavailable)
+        );
+        source.tick();
+        assert_eq!(level(&mut source), Ok(0), "the worker warms up on black");
+        bench.later(&source, secs(2.0));
+        bench.platform.newest_session().publish(grey(90));
+        assert_eq!(level(&mut source), Ok(90));
+        bench.later(&source, secs(60.0));
+        assert_eq!(bench.opens(), 1);
+
+        // A press reads its answer instead.
+        let mut pressed = bench.start(StartedBy::Press).expect("opens");
+        pressed.tick();
+        assert_eq!(
+            level(&mut pressed),
+            Err(AmbilightCaptureError::FrameUnavailable)
+        );
+    }
+
+    #[test]
+    fn a_launch_ends_at_once_only_where_the_user_has_to_act() {
+        let bench = Bench::new();
+        bench.platform.refuse(Some(reasons::ACCESS_REFUSED));
+        assert_eq!(
+            bench.start(StartedBy::Launch).err(),
+            Some(code(reasons::ACCESS_REFUSED))
+        );
+        assert!(bench.start(StartedBy::Unattended).is_ok());
+    }
+
+    #[test]
+    fn a_launch_is_known_to_wait_until_something_is_shown() {
+        let bench = Bench::new();
+        bench.platform.refuse(Some(LOST));
+        let launched = bench.start(StartedBy::Launch).expect("the mode is on");
+        assert_eq!(
+            bench.watch.launch_without_a_picture().as_deref(),
+            Some(LOST)
+        );
+        drop(launched);
+        // A setting saved meanwhile starts the capture anew.
+        let mut source = bench.start(StartedBy::Unattended).expect("the mode is on");
+        assert!(bench.watch.launch_without_a_picture().is_some());
+
+        bench.platform.refuse(None);
+        bench.watch.changed();
+        wait_until("no picture", || level(&mut source) == Ok(200));
+        assert_eq!(bench.watch.launch_without_a_picture(), None);
+    }
+
+    struct Screen(Arc<AtomicBool>);
+
+    impl AmbilightFrameSource for Screen {
+        fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+            if self.0.load(Ordering::SeqCst) {
+                Ok(Arc::new(grey(200)))
+            } else {
+                Err(code("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED"))
+            }
+        }
+    }
+
+    /// X11: an error comes with every grab, and the slot has no picture of its own to hold.
+    #[test]
+    fn a_fetched_capture_that_fails_for_a_second_is_lost_and_comes_back() {
+        const GRAB: AmbilightCaptureError = code("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED");
+        let works = Arc::new(AtomicBool::new(true));
+        let screen = Arc::clone(&works);
+        let bench = Bench::over(ScriptedCapture::pulling(move || {
+            Box::new(Screen(Arc::clone(&screen)))
+        }));
+        let mut source = bench.running();
+        assert_eq!(level(&mut source), Ok(200));
+
+        works.store(false, Ordering::SeqCst);
+        assert_eq!(level(&mut source), Err(GRAB));
+        bench.time.advance(secs(0.9));
+        assert_eq!(level(&mut source), Err(GRAB));
+        assert_eq!(source.state(), SourceState::Live, "one bad grab is nothing");
+        bench.time.advance(secs(0.1));
+        assert_eq!(level(&mut source), Ok(200), "the last picture is held");
+        assert_eq!(level(&mut source), Err(GRAB), "and its failure is told");
+        assert_eq!(source.state(), SourceState::Retrying);
+        assert!(source.frame_signal().is_none());
+
+        bench.later(&source, secs(13.0));
+        wait_until("it did not go dark", || level(&mut source) == Ok(0));
+
+        works.store(true, Ordering::SeqCst);
+        bench.time.advance(secs(60.0));
+        wait_until("it did not come back", || level(&mut source) == Ok(200));
+        wait_until("still reads as lost", || {
+            source.state() == SourceState::Live
+        });
+        assert_eq!(level(&mut source), Ok(200));
     }
 }

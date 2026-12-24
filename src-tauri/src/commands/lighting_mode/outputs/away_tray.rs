@@ -46,11 +46,9 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             // A launch restore that lit the strip first has not ended while Hue waits to join it.
             let hue_waits = outputs.hue_waits_to_join();
             let put_out = if intent.kind == LightingModeKind::Off {
-                // Off, but a launch restore would still light it once the bridge or a strip answers.
-                PutOut {
-                    kind: outputs.waiting_launch()?,
-                    launching: true,
-                }
+                // Off, but a launch restore or a return would still light it once the bridge or a strip
+                // answers.
+                outputs.waiting_mode()?
             } else {
                 PutOut {
                     kind: intent.kind,
@@ -63,6 +61,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 persist_mode(app, &intent.kind, &state.tuning.stored());
             }
             locked(&outputs.away).replace(put_out);
+            locked(&outputs.returned_until).take();
             let ticket = outputs.admit_mode(|intent| {
                 intent.run(LightingModeKind::Off);
                 intent.persist_mode = false;
@@ -79,6 +78,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
             let back = locked(&outputs.away).take()?;
+            locked(&outputs.returned_until).replace(Instant::now() + RETURN_SINK_WAIT_WINDOW);
             if back.launching {
                 let ticket = outputs.admit_mode(|intent| intent.launch(back.kind));
                 (ticket, TxKind::Boot)

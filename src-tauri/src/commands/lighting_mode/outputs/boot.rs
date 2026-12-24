@@ -328,19 +328,34 @@ pub(super) fn hue_paired<R: Runtime>(app: &AppHandle<R>) -> bool {
 // The boot wait for a strip — the launch restore's resume once one connects
 // ---------------------------------------------------------------------------
 
-/// Called by a launch restore that left the local output out because no strip
+/// What an output that is connected already means to a wait for one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Listed {
+    /// It connected while the turn ran, and answers the wait.
+    Answers,
+    /// It would not start, so the next connect counts. It is asked once more, for where nothing
+    /// connects again and only the first open came too early.
+    Failed,
+    FailedAgain,
+}
+
+/// Called by a launch restore, or a return, that left the local output out because no strip
 /// or WLED panel was bound yet. See docs/architecture/lighting-transaction.md
 /// ("The launch's wait for a strip").
 pub(super) fn wait_for_local_sink<R: Runtime>(
     app: &AppHandle<R>,
     since: u64,
     kind: LightingModeKind,
+    returning: Option<Instant>,
+    listed: Listed,
 ) {
     let state = app.state::<LightingRuntimeState>();
+    let deadline = returning.unwrap_or_else(|| Instant::now() + BOOT_SINK_WAIT_WINDOW);
     locked(&state.outputs.boot_sink_wait).replace(BootSinkWait {
         kind,
         since,
-        deadline: Instant::now() + BOOT_SINK_WAIT_WINDOW,
+        deadline,
+        returning: returning.is_some(),
     });
     // Asked after the wait is there: a request takes its ticket first and the wait back after, so
     // one of the two sees the other.
@@ -350,11 +365,83 @@ pub(super) fn wait_for_local_sink<R: Runtime>(
             .cancel_boot_sink_wait("a newer request came first");
         return;
     }
-    info!("[outputs] boot restore: no strip or WLED panel yet; waiting for one to connect");
-    // One that connected while the restore ran found no wait to answer.
-    if usb_available(app) {
-        answer_boot_sink_wait(app);
+    info!("[outputs] no strip or WLED panel yet; waiting for one to connect");
+    if returning.is_some() {
+        end_return_wait_at(app, since, deadline);
     }
+    match listed {
+        // One that connected while the restore ran found no wait to answer.
+        Listed::Answers if usb_available(app) => {
+            answer_boot_sink_wait(app);
+        }
+        Listed::Failed => ask_waiting_output_again(app, since),
+        Listed::Answers | Listed::FailedAgain => {}
+    }
+}
+
+/// The wait that `since` set after a return is over with nothing connected: a mode that ended for want
+/// of the strip says so now.
+fn end_return_wait_at<R: Runtime>(app: &AppHandle<R>, since: u64, deadline: Instant) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(deadline.saturating_duration_since(Instant::now())).await;
+        lapse_return_wait(&app, since);
+    });
+}
+
+pub(crate) fn lapse_return_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
+    let state = app.state::<LightingRuntimeState>();
+    let lapsed = locked(&state.outputs.boot_sink_wait)
+        .take_if(|wait| wait.since == since)
+        .is_some();
+    if !lapsed || state.snapshot.read().mode.kind != LightingModeKind::Off {
+        return;
+    }
+    warn!("[outputs] no strip came back after the return; the lights stay off");
+    state.snapshot.publish(app, |snapshot| {
+        snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
+    });
+}
+
+/// The strip is listed and would not start. One that went with the sleep leaves the list within
+/// seconds and is heard of when it connects; one that is still there is asked once more.
+fn ask_waiting_output_again<R: Runtime>(app: &AppHandle<R>, since: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<LightingRuntimeState>();
+        tokio::time::sleep(state.outputs.output_retry_wait()).await;
+        let waits = locked(&state.outputs.boot_sink_wait).is_some_and(|wait| wait.since == since);
+        if waits && !state.is_closing() && usb_available(&app) {
+            info!("[outputs] the output that failed to start is still there; asking it once more");
+            answer_boot_sink_wait(&app);
+        }
+    });
+}
+
+/// A launch that runs without ever having shown a picture ends after a while, as one that failed at
+/// once does: held for good it would keep the Hue area, and its lamps dark, from login on.
+pub(super) fn end_a_launch_without_a_picture<R: Runtime>(app: &AppHandle<R>, since: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<LightingRuntimeState>();
+        tokio::time::sleep(state.outputs.launch_picture_wait()).await;
+        if state.is_closing() || state.snapshot.read().mode.kind != LightingModeKind::Ambilight {
+            return;
+        }
+        let Some(reason) = state.capture_watch.launch_without_a_picture() else {
+            return;
+        };
+        let Some(ticket) = state
+            .outputs
+            .admit_resume(since, |intent| intent.run(LightingModeKind::Off))
+        else {
+            return;
+        };
+        warn!("[outputs] the launch never saw the screen ({reason}); ending it");
+        if let Err(error) = run_ticketed(&app, ticket, TxKind::NoPicture { reason }).await {
+            warn!("[outputs] the launch without a picture did not end: {error}");
+        }
+    });
 }
 
 /// The launch's wait for a local output, taken: nothing else answers it. `None` once its window has
@@ -370,7 +457,9 @@ fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
 fn admit_strip_resume(state: &LightingRuntimeState, wait: BootSinkWait) -> Option<u64> {
     let ended_off = state.snapshot.read().mode.kind == LightingModeKind::Off;
     state.outputs.admit_resume(wait.since, |intent| {
-        if ended_off {
+        if ended_off && wait.returning {
+            intent.run(wait.kind);
+        } else if ended_off {
             intent.launch(wait.kind);
         }
     })
@@ -426,8 +515,11 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
         let Some(ticket) = admit_strip_resume(&state, wait) else {
             return;
         };
-        info!("[outputs] a strip connected; resuming the launch restore on it");
-        match run_ticketed(&app, ticket, TxKind::BootSinkRetry).await {
+        info!("[outputs] a strip connected; resuming on it");
+        let kind = TxKind::BootSinkRetry {
+            returning: wait.returning.then_some(wait.deadline),
+        };
+        match run_ticketed(&app, ticket, kind).await {
             Ok(result) => info!("[outputs] boot strip resume: {}", result.status.code),
             Err(error) => warn!("[outputs] boot strip resume failed: {error}"),
         }

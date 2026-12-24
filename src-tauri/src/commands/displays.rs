@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub(crate) use identity::DisplayIdentity;
 pub(crate) use listing::ConnectedDisplay;
 #[cfg(test)]
 pub(crate) use listing::TestDisplays;
+use watch::Seen;
 
 /// Metadata for one enumerated display, used to size and position the
 /// calibration and LED-twin overlay windows.
@@ -117,6 +119,22 @@ pub struct SavedDisplay {
     pub legacy_id: Option<String>,
 }
 
+/// How long a chosen display is waited for before it reads as missing. A monitor that slept joins the
+/// desktop seconds after its user is back, and one whose cable dropped out for a moment returns too.
+const MISSING_AFTER: Duration = Duration::from_secs(10);
+
+/// What the lights do once the chosen display reads as missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WithoutTheChosen {
+    /// The main display stands in, and a window says so.
+    MainStandsIn,
+    /// Nothing is captured until it is back.
+    #[cfg_attr(not(test), allow(dead_code))]
+    StayDark,
+}
+
+const WITHOUT_THE_CHOSEN: WithoutTheChosen = WithoutTheChosen::MainStandsIn;
+
 /// The last look at the displays and what was made of it.
 #[derive(Default)]
 pub struct DisplayState {
@@ -126,6 +144,8 @@ pub struct DisplayState {
     changed: AtomicBool,
     /// Where `watch` hears of a change.
     changes: OnceLock<UnboundedSender<()>>,
+    /// `settle_after` is on its way.
+    timed: AtomicBool,
     known: Mutex<Known>,
 }
 
@@ -136,6 +156,17 @@ struct Known {
     displays: Option<Vec<ConnectedDisplay>>,
     /// What the windows were told. Its revision grows only when the answer differs.
     told: Option<DisplaySnapshot>,
+    /// Since the chosen display is not among them.
+    missing: Option<Missing>,
+    /// `None` is `MISSING_AFTER`; a test sets its own.
+    missing_after: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Missing {
+    since: Instant,
+    /// The wait for it is over.
+    given_up: bool,
 }
 
 /// One look at the displays, and its number.
@@ -151,6 +182,12 @@ impl DisplayState {
 
     fn outdated(&self) {
         self.changed.store(true, Ordering::SeqCst);
+    }
+
+    /// How long a chosen display that is not there is waited for, in place of `MISSING_AFTER`.
+    #[cfg(test)]
+    pub(crate) fn wait_for_missing(&self, wait: Duration) {
+        self.known().missing_after = Some(wait);
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {
@@ -178,6 +215,25 @@ impl Known {
         }
         self.look = look;
         self.displays = Some(displays);
+    }
+
+    /// How much longer a display that is not there is waited for; `None` once it is given up. While the
+    /// user is away the wait does not end: what they read first must not be about a monitor that is
+    /// still waking.
+    fn waits_for(&mut self, missing: bool, away: bool) -> Option<Duration> {
+        if !missing {
+            self.missing = None;
+            return None;
+        }
+        let now = Instant::now();
+        let after = self.missing_after.unwrap_or(MISSING_AFTER);
+        let state = self.missing.get_or_insert(Missing {
+            since: now,
+            given_up: false,
+        });
+        let left = after.saturating_sub(now.saturating_duration_since(state.since));
+        state.given_up |= !away && left.is_zero();
+        (!state.given_up).then_some(left)
     }
 
     /// The answer for the windows, and whether it is another one than the last.
@@ -218,7 +274,11 @@ struct Verdict {
     healed: Option<SavedDisplay>,
 }
 
-fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>) -> Verdict {
+fn judge(
+    displays: &[ConnectedDisplay],
+    saved: Option<&SavedChoice>,
+    without: WithoutTheChosen,
+) -> Verdict {
     let record = saved.and_then(|saved| saved.record.as_ref());
     let last_seen = |state, display: Option<&ConnectedDisplay>| CaptureDisplayStatus {
         state,
@@ -278,6 +338,13 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>) -> Verdict 
         Match::Missing if record.is_some() => CaptureDisplayState::Missing,
         Match::Missing => CaptureDisplayState::EarlierMissing,
     };
+    if without == WithoutTheChosen::StayDark {
+        return Verdict {
+            capture: last_seen(state, None),
+            target: CaptureTarget::Waiting,
+            healed: None,
+        };
+    }
     Verdict {
         capture: last_seen(state, Some(main)),
         target: match &main.native {
@@ -288,6 +355,26 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>) -> Verdict 
             None => CaptureTarget::Saved(None),
         },
         healed: None,
+    }
+}
+
+impl Verdict {
+    /// The chosen display is not there, or cannot be told from another.
+    fn is_without_the_chosen(&self) -> bool {
+        matches!(
+            self.capture.state,
+            CaptureDisplayState::Missing
+                | CaptureDisplayState::Unsure
+                | CaptureDisplayState::EarlierMissing
+        )
+    }
+
+    /// The same, before the wait for it is over.
+    fn still_waiting(mut self) -> Self {
+        self.capture.state = CaptureDisplayState::Waiting;
+        self.capture.display_id = None;
+        self.target = CaptureTarget::Waiting;
+        self
     }
 }
 
@@ -309,7 +396,8 @@ pub(crate) fn read_displays<R: Runtime>(
 /// revision. Writes the settings, so never on the main thread.
 fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplaySnapshot> {
     let state = app.state::<DisplayState>();
-    let (snapshot, changed, verdict, saved) = {
+    let away = crate::away::is_away(app);
+    let (snapshot, changed, moved, wait, verdict, saved) = {
         let mut known = state.known();
         let saved = shell_state::persisted(app).and_then(|state| SavedChoice::read(&state));
         if let Some(look) = look {
@@ -319,15 +407,27 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
             aim(app, CaptureTarget::Saved(saved.map(|saved| saved.old_id)));
             return None;
         };
-        let verdict = judge(displays, saved.as_ref());
+        let mut verdict = judge(displays, saved.as_ref(), WITHOUT_THE_CHOSEN);
         let shown = displays
             .iter()
             .map(|display| display.info.clone())
             .collect();
-        aim(app, verdict.target.clone());
+        let wait = known.waits_for(verdict.is_without_the_chosen(), away);
+        if wait.is_some() {
+            verdict = verdict.still_waiting();
+        }
+        let moved = aim(app, verdict.target.clone());
         let (snapshot, changed) = known.tell(shown, verdict.capture.clone());
-        (snapshot, changed, verdict, saved)
+        (snapshot, changed, moved, wait, verdict, saved)
     };
+    if moved || changed {
+        if let Some(lighting) = app.try_state::<LightingRuntimeState>() {
+            lighting.capture_watch.changed();
+        }
+    }
+    if let Some(wait) = wait.filter(|_| !away) {
+        settle_after(app, wait);
+    }
     if changed {
         report(&verdict, saved.as_ref());
         if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, &snapshot)
@@ -341,10 +441,39 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
     Some(snapshot)
 }
 
-fn aim<R: Runtime>(app: &AppHandle<R>, target: CaptureTarget) {
-    if let Some(lighting) = app.try_state::<LightingRuntimeState>() {
-        lighting.capture_target.set(target);
+/// The answer once more when the wait for the chosen display is over. Where that ended earlier, or
+/// began anew, it finds nothing to do.
+fn settle_after<R: Runtime>(app: &AppHandle<R>, wait: Duration) {
+    let state = app.state::<DisplayState>();
+    if state.timed.swap(true, Ordering::SeqCst) {
+        return;
     }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        app.state::<DisplayState>()
+            .timed
+            .store(false, Ordering::SeqCst);
+        let _ = tauri::async_runtime::spawn_blocking(move || settle(&app, None)).await;
+    });
+}
+
+/// The user is back from a lock, a sleep or a dark display. A display that slept too may be listed
+/// anew, or not yet: one that is still waited for gets its whole time from now on.
+pub(crate) fn user_is_back<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<DisplayState>() else {
+        return;
+    };
+    if let Some(missing) = state.known().missing.as_mut() {
+        missing.since = Instant::now();
+    }
+    watch::changed(app);
+}
+
+/// `true` when that is another one than before.
+fn aim<R: Runtime>(app: &AppHandle<R>, target: CaptureTarget) -> bool {
+    app.try_state::<LightingRuntimeState>()
+        .is_some_and(|lighting| lighting.capture_target.set(target))
 }
 
 /// Never a monitor's unit, which is made of its serial number.
@@ -401,8 +530,8 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) -> Result<DisplaySnapshot, String> {
         .ok_or_else(|| failed.unwrap_or_else(|| "DISPLAY_LIST_FAILED: no list".to_string()))
 }
 
-/// `refresh` for the watch: whether the list was read and named the monitors.
-fn look_again<R: Runtime>(app: &AppHandle<R>) -> bool {
+/// `refresh` for the watch: whether another look is worth it with nothing heard of.
+fn look_again<R: Runtime>(app: &AppHandle<R>) -> Seen {
     let look = app.state::<DisplayState>().look(app);
     let whole = match &look {
         Ok((_, displays)) => !is_blind(displays),
@@ -411,8 +540,13 @@ fn look_again<R: Runtime>(app: &AppHandle<R>) -> bool {
             false
         }
     };
-    settle(app, look.ok());
-    whole
+    let waits = settle(app, look.ok())
+        .is_some_and(|snapshot| snapshot.capture.state == CaptureDisplayState::Waiting);
+    match (whole, waits) {
+        (false, _) => Seen::Partly,
+        (true, true) => Seen::WithoutTheChosen,
+        (true, false) => Seen::Whole,
+    }
 }
 
 /// Before a capture starts: what it is told to open follows the choice as saved now, on a list no
@@ -614,8 +748,14 @@ mod tests {
                 )
                 .unwrap();
             let desk = Self { app };
+            // What a wait comes to; the wait itself has tests of its own.
+            desk.waits(Duration::ZERO);
             desk.connect(displays);
             desk
+        }
+
+        fn waits(&self, wait: Duration) {
+            self.app.state::<DisplayState>().wait_for_missing(wait);
         }
 
         fn connect(&self, displays: Vec<ConnectedDisplay>) {
@@ -758,6 +898,105 @@ mod tests {
             stand_in("p1", 8),
             "never opened as the chosen one"
         );
+    }
+
+    const LONG: Duration = Duration::from_secs(3600);
+
+    #[test]
+    fn a_display_that_went_is_waited_for_before_it_reads_as_missing() {
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        desk.waits(LONG);
+
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        let waits = desk.look();
+        assert_eq!(waits.state, CaptureDisplayState::Waiting);
+        assert_eq!(waits.display_id, None, "the light comes from nowhere");
+        assert_eq!(waits.name.as_deref(), Some("Monitor p2"));
+        assert_eq!(desk.target(), CaptureTarget::Waiting);
+
+        // Back in time: nobody was told anything.
+        desk.connect(two());
+        assert_eq!(desk.look().state, CaptureDisplayState::Chosen);
+
+        // A choice that was never matched, and one that cannot be told from another, wait too.
+        app_patch(&desk, json!({ "selectedDisplayId": "D7:0:0" }));
+        assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
+        desk.waits(Duration::ZERO);
+        assert_eq!(desk.look().state, CaptureDisplayState::EarlierMissing);
+        // Given up once, it is not waited for anew.
+        desk.waits(LONG);
+        assert_eq!(desk.look().state, CaptureDisplayState::EarlierMissing);
+        assert_eq!(desk.target(), stand_in("D7:0:0", 1));
+    }
+
+    #[test]
+    fn the_wait_for_a_display_ends_by_itself() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p2");
+        desk.waits(Duration::from_millis(50));
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
+        // Nothing asks again.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while desk.target() != stand_in("p2", 1) {
+            assert!(Instant::now() < deadline, "it waits for ever");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+    }
+
+    #[test]
+    fn a_user_who_is_back_gives_a_waking_display_its_whole_time() {
+        let desk = Desk::new(
+            json!({}),
+            vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)],
+        );
+        desk.choose("p2");
+        desk.waits(LONG);
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        desk.look();
+        let since = || {
+            let state = desk.app.state::<DisplayState>();
+            let since = state.known().missing.expect("it is waited for").since;
+            since
+        };
+        let went = since();
+        desk.look();
+        assert_eq!(since(), went, "another look is no new wait");
+
+        user_is_back(desk.app.handle());
+
+        assert!(since() > went);
+        assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
+    }
+
+    /// The other way to do without the chosen display, one constant away.
+    #[test]
+    fn without_the_chosen_display_the_lights_could_stay_dark_instead() {
+        let choice = SavedChoice {
+            old_id: "D9:0:0".into(),
+            record: Some(SavedDisplay {
+                key: Some("p9".into()),
+                name: Some("Luma 27".into()),
+                legacy_id: Some("D9:0:0".into()),
+                ..SavedDisplay::default()
+            }),
+        };
+        let displays = [monitor("D1", "p1", "a", 1)];
+        let dark = judge(&displays, Some(&choice), WithoutTheChosen::StayDark);
+        assert_eq!(dark.capture.state, CaptureDisplayState::Missing);
+        assert_eq!(dark.capture.display_id, None);
+        assert_eq!(dark.capture.name.as_deref(), Some("Luma 27"));
+        assert_eq!(dark.target, CaptureTarget::Waiting);
+
+        let stands_in = judge(&displays, Some(&choice), WithoutTheChosen::MainStandsIn);
+        assert_eq!(stands_in.capture.state, CaptureDisplayState::Missing);
+        assert_eq!(stands_in.target, stand_in("p9", 1));
     }
 
     #[test]

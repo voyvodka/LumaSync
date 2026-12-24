@@ -21,6 +21,38 @@ const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_secs(5),
 ];
 
+/// The same for one that lacks the display the lights wait for: a monitor that joins can be listed
+/// before the system has read who it is, and no second report follows.
+const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
+
+/// What a look came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Seen {
+    Whole,
+    /// The list could not be read, or named no monitor.
+    Partly,
+    /// Whole, and the display the lights wait for is not in it.
+    WithoutTheChosen,
+}
+
+impl Seen {
+    /// The waits before each further look, with nothing heard of.
+    fn again_after(self) -> &'static [Duration] {
+        match self {
+            Self::Whole => &[],
+            Self::Partly => &AGAIN_AFTER,
+            Self::WithoutTheChosen => &FOR_THE_CHOSEN_AFTER,
+        }
+    }
+}
+
 /// Looks at the displays now and after every change from here on.
 pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
     let (report, changes) = unbounded_channel();
@@ -33,7 +65,7 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
         async move {
             tauri::async_runtime::spawn_blocking(move || look_again(&app))
                 .await
-                .unwrap_or(false)
+                .unwrap_or(Seen::Partly)
         }
     }));
     #[cfg(target_os = "linux")]
@@ -50,16 +82,18 @@ pub(crate) fn changed<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// `look` answers whether the list was whole. Ends with the sender.
+/// Looks once, after every change, and a few times more where a look came to less than it should.
+/// Ends with the sender.
 async fn listen<L, F>(mut changes: UnboundedReceiver<()>, mut look: L)
 where
     L: FnMut() -> F,
-    F: Future<Output = bool>,
+    F: Future<Output = Seen>,
 {
-    let mut again = AGAIN_AFTER.iter();
+    let mut looks = 0;
     loop {
-        let whole = look().await;
-        let heard = match again.next().filter(|_| !whole) {
+        let again = look().await.again_after().get(looks);
+        looks += 1;
+        let heard = match again {
             Some(&wait) => match timeout(wait, changes.recv()).await {
                 Ok(heard) => heard,
                 Err(_) => continue,
@@ -74,7 +108,7 @@ where
                 return;
             }
         }
-        again = AGAIN_AFTER.iter();
+        looks = 0;
     }
 }
 
@@ -129,7 +163,7 @@ mod tests {
 
     /// A listener on the paused clock, and when it looked, in milliseconds from its start.
     fn listening(
-        whole: impl Fn(usize) -> bool,
+        seen: impl Fn(usize) -> Seen,
     ) -> (
         UnboundedSender<()>,
         Arc<Mutex<Vec<u64>>>,
@@ -137,19 +171,19 @@ mod tests {
     ) {
         let (report, changes) = unbounded_channel();
         let looks: Arc<Mutex<Vec<u64>>> = Arc::default();
-        let seen = Arc::clone(&looks);
+        let looked = Arc::clone(&looks);
         let begin = Instant::now();
         let listener = listen(changes, move || {
-            let mut looks = seen.lock().unwrap();
+            let mut looks = looked.lock().unwrap();
             looks.push(begin.elapsed().as_millis() as u64);
-            std::future::ready(whole(looks.len()))
+            std::future::ready(seen(looks.len()))
         });
         (report, looks, listener)
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_burst_of_changes_is_one_look_after_the_last_of_them() {
-        let (report, looks, listener) = listening(|_| true);
+        let (report, looks, listener) = listening(|_| Seen::Whole);
         let user = async move {
             sleep(Duration::from_secs(10)).await;
             for _ in 0..10 {
@@ -165,7 +199,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_list_that_is_not_whole_is_read_again_three_times() {
-        let (report, looks, listener) = listening(|_| false);
+        let (report, looks, listener) = listening(|_| Seen::Partly);
         let user = async move {
             sleep(Duration::from_secs(600)).await;
             report.send(()).unwrap();
@@ -178,9 +212,25 @@ mod tests {
         );
     }
 
+    /// A minute of looking at growing gaps, then only a change.
+    #[tokio::test(start_paused = true)]
+    async fn a_list_without_the_chosen_display_is_read_again_for_a_minute() {
+        let (report, looks, listener) = listening(|_| Seen::WithoutTheChosen);
+        let user = async move {
+            sleep(Duration::from_secs(600)).await;
+            drop(report);
+        };
+        tokio::join!(listener, user);
+        assert_eq!(
+            *looks.lock().unwrap(),
+            [0, 1_000, 3_000, 7_000, 15_000, 30_000, 60_000]
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_whole_list_ends_the_reading_again() {
-        let (report, looks, listener) = listening(|look| look > 2);
+        let (report, looks, listener) =
+            listening(|look| if look > 2 { Seen::Whole } else { Seen::Partly });
         let user = async move {
             sleep(Duration::from_secs(600)).await;
             drop(report);
@@ -191,7 +241,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_change_does_not_wait_for_the_next_reading() {
-        let (report, looks, listener) = listening(|look| look > 3);
+        let (report, looks, listener) =
+            listening(|look| if look > 3 { Seen::Whole } else { Seen::Partly });
         let user = async move {
             // Between the readings one and three seconds in, and settled before the second.
             sleep(Duration::from_millis(1_200)).await;

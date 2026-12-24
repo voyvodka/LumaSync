@@ -5,13 +5,16 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use screencapturekit::cv::CVPixelBufferLockFlags;
+use screencapturekit::error::SCStreamErrorCode;
 use screencapturekit::prelude::*;
 
-use super::super::screen_capture_permission::ensure_screen_capture_access;
+use super::super::screen_capture_permission::{
+    ensure_screen_capture_access, preflight_screen_capture_access,
+};
 use super::slot::SessionWriter;
-use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
+use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture, StartedBy};
 use super::target::{select_display_index, CaptureTarget, DisplayCandidate, NativeDisplay};
-use super::{AmbilightCaptureError, CapturedFrame};
+use super::{reasons, AmbilightCaptureError, CapturedFrame};
 
 #[repr(C)]
 struct MachTimebaseInfo {
@@ -54,9 +57,18 @@ fn host_time_age(then: u64) -> Option<Duration> {
 /// stable while a display stays connected. On unplug/replug the
 /// persisted id stops matching and we revert to primary via
 /// `CGMainDisplayID`.
-fn select_display(target: &CaptureTarget) -> Result<SCDisplay, AmbilightCaptureError> {
-    // The only caller allowed to prompt — see screen_capture_permission.
-    if ensure_screen_capture_access().blocks_capture() {
+fn select_display(
+    target: &CaptureTarget,
+    started_by: StartedBy,
+) -> Result<SCDisplay, AmbilightCaptureError> {
+    // The only caller allowed to prompt, and only for a start somebody asked for — see
+    // screen_capture_permission.
+    let access = if started_by.may_ask() {
+        ensure_screen_capture_access()
+    } else {
+        preflight_screen_capture_access()
+    };
+    if access.blocks_capture() {
         return Err(AmbilightCaptureError::InvalidFrame(
             "AMBILIGHT_CAPTURE_PERMISSION_DENIED",
         ));
@@ -168,13 +180,26 @@ impl OpenCapture for PlatformCapture {
     ) -> Result<OpenedCapture, AmbilightCaptureError> {
         start_stream(order, frames).map(|session| OpenedCapture::Pushed(Box::new(session)))
     }
+
+    fn has_consent(&self) -> bool {
+        !preflight_screen_capture_access().blocks_capture()
+    }
+
+    /// Listing the shareable content, which every open does, can raise the system's question, and a
+    /// refused one says so in words alone.
+    fn can_ask(&self) -> bool {
+        true
+    }
 }
 
 fn start_stream(
     order: &OpenOrder,
     frames: SessionWriter,
 ) -> Result<MacOSCaptureSession, AmbilightCaptureError> {
-    let display = select_display(&order.target)?;
+    // Taken before the start, which can take seconds: a newer stream that is up by then stays the one
+    // the filter goes to.
+    let id = NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed);
+    let display = select_display(&order.target, order.started_by)?;
 
     let start_failed =
         |_| AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_SESSION_START_FAILED");
@@ -215,7 +240,7 @@ fn start_stream(
     let stopped = frames.clone();
     let on_stop = ErrorHandler::new(move |error: SCError| {
         log::warn!("[ambilight-capture/macos] the stream stopped: {error}");
-        stopped.fail(AmbilightCaptureError::FrameUnavailable);
+        stopped.fail(AmbilightCaptureError::InvalidFrame(stop_reason(&error)));
     });
     let mut stream =
         SCStream::new_with_delegate(&filter, &config, on_stop).map_err(start_failed)?;
@@ -289,19 +314,33 @@ fn start_stream(
 
     stream.start_capture().map_err(start_failed)?;
 
-    let id = NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed);
     let mut state = FILTER_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    state.live = Some(LiveStream {
-        id,
-        stream: stream.clone(),
-        display,
-        applied,
-    });
-    let wanted = state.wanted;
-    reconcile(&mut state, wanted);
+    if state.live.as_ref().is_none_or(|live| live.id < id) {
+        state.live = Some(LiveStream {
+            id,
+            stream: stream.clone(),
+            display,
+            applied,
+        });
+        let wanted = state.wanted;
+        reconcile(&mut state, wanted);
+    }
     drop(state);
 
     Ok(MacOSCaptureSession { stream, id })
+}
+
+/// Why ScreenCaptureKit ended a running stream. Apple's words: a stop from the menu bar is what the
+/// user wants, not an error.
+fn stop_reason(error: &SCError) -> &'static str {
+    match error.stream_error_code() {
+        Some(SCStreamErrorCode::UserStopped) => reasons::STOPPED_BY_USER,
+        Some(SCStreamErrorCode::UserDeclined) => "AMBILIGHT_CAPTURE_PERMISSION_DENIED",
+        _ if preflight_screen_capture_access().blocks_capture() => {
+            "AMBILIGHT_CAPTURE_PERMISSION_DENIED"
+        }
+        _ => reasons::STREAM_STOPPED,
+    }
 }
 
 /// The running stream and what it should leave out of the display. An
@@ -478,3 +517,29 @@ impl CaptureSession for MacOSCaptureSession {}
 // Safety: SCStream is created and owned; the frame slot it writes to is Send+Sync.
 // The closure handler is moved into SCStream which manages its own dispatch queue.
 unsafe impl Send for MacOSCaptureSession {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_by_the_user_is_told_from_one_by_the_system() {
+        let reason = |code| stop_reason(&SCError::from_stream_error_code(code));
+        assert_eq!(
+            reason(SCStreamErrorCode::UserStopped),
+            "AMBILIGHT_CAPTURE_STOPPED_BY_USER"
+        );
+        assert_eq!(
+            reason(SCStreamErrorCode::UserDeclined),
+            "AMBILIGHT_CAPTURE_PERMISSION_DENIED"
+        );
+        // Where the machine that runs this may not capture, every other stop reads as that.
+        let system = reason(SCStreamErrorCode::SystemStoppedStream);
+        let expected = if preflight_screen_capture_access().blocks_capture() {
+            "AMBILIGHT_CAPTURE_PERMISSION_DENIED"
+        } else {
+            "AMBILIGHT_CAPTURE_STREAM_STOPPED"
+        };
+        assert_eq!(system, expected);
+    }
+}

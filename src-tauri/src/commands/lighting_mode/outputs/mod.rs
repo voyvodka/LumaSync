@@ -32,6 +32,7 @@ use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, LightingRuntimeState,
 };
+use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
 use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
@@ -75,6 +76,14 @@ pub(crate) const BOOT_HUE_RETRY_WINDOW: Duration = Duration::from_secs(25);
 /// Auto-reconnect settles a serial controller for ~2 s after its scan; this
 /// covers a slow USB enumeration too.
 pub(crate) const BOOT_SINK_WAIT_WINDOW: Duration = Duration::from_secs(30);
+
+/// The same after a sleep, a lock or a dark display. Hubs and WLED boards can take longer to wake than
+/// a login does.
+pub(crate) const RETURN_SINK_WAIT_WINDOW: Duration = Duration::from_secs(120);
+
+/// How long a launch may hold its outputs dark without a single picture from the screen. It covers a
+/// slow login, and ends a capture that can never work here.
+pub(crate) const LAUNCH_PICTURE_WAIT: Duration = Duration::from_secs(60);
 
 /// How long a mode that went on without an output which failed to start, but is still there, waits
 /// before it asks for it once more: longer than the port watcher needs to call an unplugged one lost.
@@ -395,14 +404,16 @@ struct BootRetry {
     plan: BootRetryPlan,
 }
 
-/// A launch restore that left the local output out because no strip or WLED
+/// A launch restore, or a return, that left the local output out because no strip or WLED
 /// panel was there yet. Answered by the first one to connect before `deadline`.
 #[derive(Clone, Copy, Debug)]
 struct BootSinkWait {
     kind: LightingModeKind,
-    /// The ticket of the launch restore that waits.
+    /// The ticket of the launch restore or the return that waits.
     since: u64,
     deadline: Instant,
+    /// The mode ran before the user went away: it comes back as one that goes on, not as a launch.
+    returning: bool,
 }
 
 /// What going away put out.
@@ -426,6 +437,10 @@ pub(crate) struct OutputsState {
     hue_stop_unconfirmed: AtomicBool,
     boot_retry: Mutex<Option<BootRetry>>,
     boot_sink_wait: Mutex<Option<BootSinkWait>>,
+    /// Until then a strip that goes is one that is still waking, not one that was unplugged.
+    returned_until: Mutex<Option<Instant>>,
+    /// `None` is `LAUNCH_PICTURE_WAIT`; tests shorten it.
+    launch_picture_wait: Mutex<Option<Duration>>,
     /// The launch found the saved port refused, and nothing has connected since. Every launch request
     /// of this session is answered with it, a reload's too.
     usb_refused: AtomicBool,
@@ -767,10 +782,13 @@ impl OutputsState {
         locked(&self.boot_retry).is_some()
     }
 
-    /// The mode of a launch restore that ended Off and still waits to run.
-    fn waiting_launch(&self) -> Option<LightingModeKind> {
+    /// The mode of a launch restore, or of a return, that ended Off and still waits to run.
+    fn waiting_mode(&self) -> Option<PutOut> {
         let resumed = |plan: BootRetryPlan| match plan {
-            BootRetryPlan::Resume { kind, .. } => Some(kind),
+            BootRetryPlan::Resume { kind, .. } => Some(PutOut {
+                kind,
+                launching: true,
+            }),
             BootRetryPlan::Rejoin { .. } => None,
         };
         let area = locked(&self.boot_retry).as_ref().map(|retry| retry.plan);
@@ -781,8 +799,31 @@ impl OutputsState {
             .or_else(|| {
                 strip
                     .filter(|wait| Instant::now() < wait.deadline)
-                    .map(|wait| wait.kind)
+                    .map(|wait| PutOut {
+                        kind: wait.kind,
+                        launching: !wait.returning,
+                    })
             })
+    }
+
+    /// How long a strip that is not there is still waited for after a return; `None` past it.
+    fn return_deadline(&self) -> Option<Instant> {
+        locked(&self.returned_until).filter(|until| Instant::now() < *until)
+    }
+
+    /// The ticket of the turn that waits for a strip.
+    #[cfg(test)]
+    pub(crate) fn waits_for_a_strip_since(&self) -> Option<u64> {
+        locked(&self.boot_sink_wait).map(|wait| wait.since)
+    }
+
+    fn launch_picture_wait(&self) -> Duration {
+        locked(&self.launch_picture_wait).unwrap_or(LAUNCH_PICTURE_WAIT)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_launch_picture_wait(&self, wait: Duration) {
+        locked(&self.launch_picture_wait).replace(wait);
     }
 
     fn cancel_boot_sink_wait(&self, reason: &str) {

@@ -5,15 +5,15 @@
 //! ("Away"). Its listeners hear of a changed display too, and pass it on to
 //! `displays::watch`.
 
-use std::sync::mpsc;
-use std::sync::Mutex;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::displays::watch as display_watch;
+use crate::commands::displays::{user_is_back, watch as display_watch};
 use crate::commands::lighting_mode::outputs::{end_borrowed_while_away, prepare_away, AwayEdge};
+use crate::commands::lighting_mode::LightingRuntimeState;
 
 // Linux reports none of these yet.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -88,10 +88,23 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         "[away] {reason:?} {}: {edge:?}",
         if active { "on" } else { "off" }
     );
-    if matches!(edge, AwayEdge::Return) {
-        crate::commands::ambilight_capture::forget_refused_settings();
-        // A display that was asleep may be listed anew, or not yet.
-        display_watch::changed(app);
+    // Before anything asks whether the lights go out: a capture that goes on behind a lock is told too.
+    let capture = app
+        .try_state::<LightingRuntimeState>()
+        .map(|state| Arc::clone(&state.capture_watch));
+    match edge {
+        AwayEdge::Leave => {
+            if let Some(capture) = capture {
+                capture.leave();
+            }
+        }
+        AwayEdge::Return => {
+            crate::commands::ambilight_capture::forget_refused_settings();
+            user_is_back(app);
+            if let Some(capture) = capture {
+                capture.come_back();
+            }
+        }
     }
     // Prepared here, in the order the reports arrive; only the lights wait.
     let turn = prepare_away(app, edge);
