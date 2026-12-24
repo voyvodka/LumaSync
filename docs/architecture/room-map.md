@@ -210,7 +210,8 @@ walls or the ceiling had already cut or moved: a room taken in and let out again
 is the map as the gesture found it, which `apply` hands to a function patch, or in a card the piece itself
 (`state/useDragStart.ts`: a Hue zone, a picture, a floor plan's scale, the room's shape). So a step's patch names
 everything any step of the drag may have changed, back where it began included. A new press begins a new
-gesture, or two drags across one field were one undo step. Any other pointer
+gesture, or two drags across one field were one undo step; it does so even when its first step, taken against
+a wall, changes nothing. Any other pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
 and calls back once, on release. On release the object drops that position before it calls back, and is
 drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an

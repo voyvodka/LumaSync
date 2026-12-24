@@ -1132,6 +1132,21 @@ describe("RoomMapEditor — a number dragged across, a pause included", () => {
     expect(await undo()).toBe(first);
     expect(await undo()).toBe(start);
   });
+
+  // The step into the wall changed nothing and still used up the new press.
+  it("is another undo step for a drag that begins against the wall the last one ended at", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    pressOnPlan("furniture-sofa");
+    fireEvent.click(screen.getByTestId("dock-more"));
+    await scrubField(numberField("xLabel"), 100);
+    expect(lastSave()!.furniture[0]!.x).toBe(4);
+    await scrubField(numberField("xLabel"), 1, -10);
+    expect(lastSave()!.furniture[0]!.x).toBe(3.5);
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.furniture[0]!.x).toBe(4);
+  });
 });
 
 describe("RoomMapEditor — a height scrubbed on its number", () => {
