@@ -97,7 +97,7 @@ impl PageRest {
 
 /// Puts a window with a page of ours on screen. Every show and hide of one goes through this and
 /// `hide_page`, so what its page does while nobody sees it is decided here. A window the frontend
-/// shows itself (the boot show in `windowLifecycle.ts`) was never hidden by `hide_page`.
+/// shows itself (the launch show in `launchShow.ts`) was never hidden by `hide_page`.
 ///
 /// The page is told first, or the window would open on what it drew last, or on nothing.
 pub(crate) fn show_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
@@ -254,7 +254,7 @@ pub(crate) fn refresh<R: Runtime>(app: &AppHandle<R>) -> MainWindowVisibility {
 
 /// A live read, not the cached value: the frontend asks again whenever the
 /// document regains visibility or focus, which also covers a `show()` the
-/// frontend made itself (the boot show in `windowLifecycle.ts`).
+/// frontend made itself (the launch show in `launchShow.ts`).
 #[tauri::command]
 pub fn get_main_window_visibility<R: Runtime>(app: AppHandle<R>) -> MainWindowVisibility {
     refresh(&app)
