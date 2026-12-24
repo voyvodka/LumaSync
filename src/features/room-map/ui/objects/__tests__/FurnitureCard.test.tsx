@@ -182,6 +182,6 @@ describe("FurnitureCard — a computer or a speaker", () => {
   it("takes the size of what it becomes, about the same middle, and gives up its height", () => {
     const { onUpdateFurniture } = show({ ...speaker, variant: undefined, x: 1, y: 1, width: 0.6, height: 0.6, topMeters: 0.7 });
     choose("roomMap:inspector.modelLabel", "roomMap:furniture.variant.speaker");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("x", { variant: "speaker", width: 0.17, height: 0.2, x: 1.215, y: 1.2, topMeters: undefined });
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("x", { variant: "speaker", width: 0.17, height: 0.2, x: 1.215, y: 1.2, topMeters: undefined, rotation: 180 });
   });
 });

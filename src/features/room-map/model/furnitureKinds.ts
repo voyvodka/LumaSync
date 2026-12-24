@@ -57,6 +57,8 @@ export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVar
     x: mm(item.x + (item.width - width) / 2),
     y: mm(item.y + (item.height - depth) / 2),
     topMeters: undefined,
+    // A plain box has no front; these do, and unturned it faces the TV wall.
+    ...(isExtra(variant) && !isExtra(item.variant) && !item.rotation ? { rotation: 180 } : {}),
   };
 }
 
