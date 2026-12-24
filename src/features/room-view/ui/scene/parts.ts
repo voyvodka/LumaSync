@@ -323,7 +323,8 @@ export function joined(list: readonly BufferGeometry[]): BufferGeometry {
   return out.setIndex(new BufferAttribute(index, 1));
 }
 
-/** Parts painted by vertex colour and merged into one mesh, so a whole layer is one draw call. */
+/** Parts painted by vertex colour and merged into one mesh, so a whole layer is one draw call. A part's
+ *  own vertex colours, where it has them, shade the colour it was given. */
 export function mergeParts(parts: readonly Part[], material: Material, floorShade = true): Mesh | null {
   if (parts.length === 0) return null;
   const c = new Color();
@@ -332,13 +333,14 @@ export function mergeParts(parts: readonly Part[], material: Material, floorShad
       parts.map(({ geometry, color }) => {
         c.set(color);
         const position = geometry.getAttribute("position");
+        const own = geometry.getAttribute("color");
         const colors = new Float32Array(position.count * 3);
         for (let i = 0; i < position.count; i++) {
           const t = floorShade ? clamp(position.getY(i) / FLOOR_SHADE_REACH, 0, 1) : 1;
           const shade = 1 - FLOOR_SHADE * (1 - t * t * (3 - 2 * t));
-          colors[i * 3] = c.r * shade;
-          colors[i * 3 + 1] = c.g * shade;
-          colors[i * 3 + 2] = c.b * shade;
+          colors[i * 3] = c.r * shade * (own?.getX(i) ?? 1);
+          colors[i * 3 + 1] = c.g * shade * (own?.getY(i) ?? 1);
+          colors[i * 3 + 2] = c.b * shade * (own?.getZ(i) ?? 1);
         }
         return geometry.setAttribute("color", new BufferAttribute(colors, 3));
       }),

@@ -5,6 +5,8 @@ import type { FurniturePlacement } from "@/shared/contracts/roomMap";
 
 import type { FurnitureModel } from "../../../model/furnitureModel";
 import { furnitureParts, groundShade } from "../furniture";
+import { PALETTE } from "../palette";
+import type { Part } from "../parts";
 
 const piece = (id: string, type: FurniturePlacement["type"], x: number, y: number, width: number, height: number, rotation = 0): FurniturePlacement => ({
   id,
@@ -124,6 +126,37 @@ describe("furnitureParts — every model stands on the floor", () => {
     }
     expect(lowest).toBeGreaterThan(-0.0015);
     expect(lowest).toBeLessThan(0.004);
+  });
+});
+
+const boxOf = ({ geometry }: Part) => {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!;
+};
+
+describe("furnitureParts — what faces whom", () => {
+  // An island's fronts are turned to the cook, which carried its oven to the sink's end.
+  it.each([
+    ["counter", 2.4],
+    ["counter", 1.8],
+    ["island", 1.8],
+    ["island", 2.4],
+  ] as const)("keeps the oven under the hob: %s, %s m", (kind, w) => {
+    const black = furnitureParts(piece("k", "kitchen", 0, 0, w, 0.9), { kind }).filter((part) => part.color === PALETTE.glassBlack).map(boxOf);
+    const oven = black.find((box) => box.max.y < 0.8)!;
+    const hob = black.find((box) => box.min.y > 0.8)!;
+    const middle = (oven.min.x + oven.max.x) / 2;
+    expect(middle).toBeGreaterThan(hob.min.x);
+    expect(middle).toBeLessThan(hob.max.x);
+  });
+
+  // The screen faces the room whichever way the desk is turned, so the sitter is on that side: the
+  // drawer opened into the wall.
+  it.each([0, 180])("opens a desk's drawer toward the sitter, the desk turned %s°", (rotation) => {
+    const parts = furnitureParts(piece("d", "table", 0, 0, 1.4, 0.7, rotation), { kind: "desk", screenX: 0 });
+    const handle = boxOf(parts.find((part) => part.color === PALETTE.handle)!);
+    const toRoom = ((handle.min.z + handle.max.z) / 2) * (rotation === 0 ? 1 : -1);
+    expect(toRoom).toBeGreaterThan(0.25);
   });
 });
 

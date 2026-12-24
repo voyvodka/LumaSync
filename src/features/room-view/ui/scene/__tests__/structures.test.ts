@@ -37,6 +37,24 @@ describe("planStructures", () => {
     expect(box.max.y).toBeCloseTo(2.1, 2);
   });
 
+  // Painted a tone a board, the sky read as a blind.
+  it("draws a window's sky as one pane whose tones run into each other", () => {
+    const plan = planStructures(room([window_]), edges, "warmWhite", 2.25);
+    const panes = [...plan.wallParts.values()].flat().filter((part) => part.finish === "pane");
+    expect(panes).toHaveLength(1);
+    const { geometry } = panes[0]!;
+    const [position, tone] = [geometry.getAttribute("position"), geometry.getAttribute("color")];
+    const tones = new Map<string, Set<number>>();
+    for (let i = 0; i < position.count; i++) {
+      const at = position.getY(i).toFixed(4);
+      tones.set(at, (tones.get(at) ?? new Set()).add(tone.getX(i)));
+    }
+    expect(tones.size).toBeGreaterThan(5);
+    expect([...tones.values()].every((set) => set.size === 1)).toBe(true);
+    // It faces the room, from the wall on the left.
+    expect(geometry.getAttribute("normal").getX(0)).toBeCloseTo(1);
+  });
+
   // A window over the walls' 70% notched them in the first sketch; the walls stand above it instead.
   it("asks the walls to stand above the tallest window or niche", () => {
     expect(openingsTop(room([window_]))).toBeCloseTo(2.25);

@@ -1,7 +1,7 @@
-import { Color, type InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
+import { Color, CustomBlending, type InstancedMesh, type MeshBasicMaterial, Matrix4, OneFactor, OneMinusSrcAlphaFactor, Quaternion, Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildGlow, frostedShade, poolTexture, type WallPlane } from "../glow";
+import { buildGlow, frostedShade, poolTexture, shadeCover, type WallPlane } from "../glow";
 
 const lamp = (x: number, outside?: boolean) => ({ at: { x, y: 1, z: 0 }, radii: [0.1, 0.1, 0.1] as [number, number, number], color: 0xffaa00, outside });
 
@@ -154,7 +154,36 @@ describe("buildGlow — lit shapes", () => {
   });
 });
 
+describe("buildGlow — what washes a wall", () => {
+  const wall: WallPlane = { normal: new Vector3(0, 0, 1), offset: 0.4, centre: 0, halfLength: 2 };
+  const washed = (radii: [number, number, number], shape: "drum" | "bar") => buildGlow([{ ...lamp(0), radii, shape, litByLight: true }], [wall], 2.5, new Texture())!.objects.filter((mesh) => mesh.geometry.type === "PlaneGeometry").length > 1;
+
+  // A drum shade is as wide as a short bar is long, and got a bar's stripe: two slashes beside the lamp.
+  it("gives a lamp a real light lights a stripe only when it is long one way", () => {
+    expect(washed([0.17, 0.13, 0.17], "drum")).toBe(false);
+    expect(washed([0.69, 0.02, 0.02], "bar")).toBe(true);
+    expect(washed([0.017, 0.125, 0.004], "bar")).toBe(true);
+  });
+});
+
 describe("a lamp that is off", () => {
+  // Faded to a set grey, a dim lamp by day was darker than one switched off.
+  // Only added at every level, a bright one clipped to white where no glow pass tones it: green drew white.
+  it("adds its light to the frosted shade behind it while dim, and covers the shade once bright", () => {
+    const glow = buildGlow([{ ...lamp(0), shape: "drum" }], [], 2.5, new Texture())!;
+    const drum = glow.objects.find((mesh) => mesh.geometry.type === "CylinderGeometry") as InstancedMesh;
+    const material = drum.material as MeshBasicMaterial;
+    expect([material.blending, material.blendSrc, material.blendDst]).toEqual([CustomBlending, OneFactor, OneMinusSrcAlphaFactor]);
+    const colour = new Color();
+    glow.paint(0x4060ff, 0.02);
+    drum.getColorAt(0, colour);
+    expect(Math.max(colour.r, colour.g, colour.b)).toBeLessThan(0.02);
+    expect(shadeCover(0.02)).toBeLessThan(0.01);
+    glow.paint(0x00ff00, 1);
+    drum.getColorAt(0, colour);
+    expect(shadeCover(Math.max(colour.r, colour.g, colour.b))).toBe(1);
+  });
+
   // Drawn unlit, an off shade was a navy blob whatever the room's own light.
   it("puts its lit shape away and leaves the frosted one to the room's light, a house light staying lit", () => {
     const shaped = (x: number, own?: boolean) => ({ ...lamp(x), shape: "drum" as const, own });

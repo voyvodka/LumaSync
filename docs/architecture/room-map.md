@@ -174,7 +174,8 @@ model object while the piece's reading holds, so an edit re-renders only the pie
 the same colours (`furnitureColours`, shared with the room's materials) and to the same rules — an
 L only where `cornerFits`, a seat facing the TV wall unrotated. Each drawing stays inside the
 piece's footprint at any size, as the 3D models do; `FurnitureGlyph.test.tsx` holds that for every
-model. A size both draw by, as an L's chaise (`cornerRun`) or a wardrobe's doors (`wardrobeDoors`),
+model. A size both draw by, as an L's chaise (`cornerRun`), a wardrobe's doors (`wardrobeDoors`), a TV
+unit's open bay (`tvUnitBay`) or a wide monitor's bend (`screenBend`),
 lives in that model file, not in either drawing. The screen has its own, `objects/ScreenGlyph.tsx`: a
 thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
 monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels on the plan, so its
@@ -710,8 +711,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   further off, the wider and weaker — and is absent with no strip behind the screen or past 1.6 m; the
   part on the desk stays, since it is the picture's. A TV stands on two feet or hangs on its plate by how
   far its lower edge is above what is under it, and a monitor on its own column, or from 21:9 up bent
-  to a 1.8 m radius on a V foot. Whatever is drawn under the screen touches it: a TV with nothing below
-  gets a unit of the TV unit model.
+  to a 1.8 m radius (its own width, past that) on a V foot. A TV with nothing below gets a unit of the
+  TV unit model. One hung lower than the top it stands over gets no feet: they came out of its glass.
+  The spill is an `OVERLAY`, left out of the glow pass, where it cut the halo of a strip on its wall.
 - **Furniture is built from soft shapes, not boxes** (`scene/parts.ts`). `block` rounds its edges,
   `cushion` puffs, `strap` runs a band along a path, `turned` spins a profile, `leaf` droops. The
   rounded box is our own generator: three's emits the same grid on every face whatever its size. Parts
@@ -722,7 +724,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   faint one with a dark foot at each leg, a pot is shaded by its own round.
 - **The 3D room keeps its draw count fixed.** Furniture merges into one mesh per material by
   vertex colour, and what hangs on the ceiling into one more per material that casts no shadow —
-  the house has no ceiling, so a canopy's shadow from the key light fell on the floor as a blot; the lamps' lit parts are one draw per shape (globe, drum shade, flared shade, bar —
+  the house has no ceiling, so a canopy's shadow from the key light fell on the floor as a blot, and so
+  did a tube's end caps and a shade's spider, joined only by a lit part that casts nothing; the lamps' lit parts are one draw per shape (globe, drum shade, flared shade, bar —
   each mesh holds every lamp and shows only its own), floor pools and wall washes one draw each,
   whatever the lamp count;
   contact shadows are geometry with per-vertex alpha merged into one mesh — a stretched blur texture
@@ -734,7 +737,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   nothing to reflect and drew black. `REFLECTION` in `scene/finishes.ts` reads the hemisphere light, so
   a mood carries it, and adds a soft band where a window would be: no texture, no extra draw. The
   Lambert form, which nothing switches on yet, has neither this nor the grain; it keeps the colours, the
-  shapes and the floor's seams.
+  shapes and the floor's seams. A floor has no reflection and a softer sheen: it lies face up to every
+  light, and walnut and terracotta drew greyer than their swatches. `shaderEdits.test.ts` checks that
+  every line these edits replace is still in three's shaders, since a missing one fails without a word.
 - **A pool or wash texture is written as data, never drawn.** three uploads a canvas with straight
   alpha, so WebKit un-premultiplies it; a canvas gradient is dithered in premultiplied space, and a
   texel whose colour came out one above its alpha wrapped past 255 to near 0 instead of clamping.
@@ -762,12 +767,13 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   cones go to the sideways ones first. A light by a wall is held back, since it burnt the wall to a flat
   white: a cone's strength is capped by how near the wall it lands on is, and a point light stands at
   least 55 cm into the room. Points fall off gentler than the square (1.25), which lit a table without
-  burning it and still reached the far wall. A lamp that stands casts from above what it stands on
-  (`castFrom`): from just under its lit part, as a hanging one does, a Go's light started inside the
-  table.
+  burning it and still reached the far wall. A light starts just under its lit part, which for a Go,
+  a pebble on its table, was inside the table: it alone casts from above (`castFrom`).
 - **A lamp that is off is drawn by the room's light.** Its lit shape is put away (level 0.004 and under)
   and a frosted one a hair inside it, merged with the body, is what shows. Painted dark instead, an off
-  shade was a navy blob whatever the hour.
+  shade was a navy blob whatever the hour. A dim lit shape is added to the frosted one, so a lamp
+  at Ambilight's low level is never darker by day than the same lamp off; a bright one covers it
+  (`shadeCover`), because added at full it clipped to white on a PC drawing without the glow pass.
 - **Each fixture lets its light out the way the product does** (`model/fixtureLight.ts`). One table
   holds, per fixture, the lit part's size and its throw's spread and tilt. The sizes come from
   Philips Hue product pages, as does the 40° of a Centura or Fugato spot. Philips states no angle
@@ -785,7 +791,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   from the lit part's whole face (`fan` in `scene/beams.ts`): a Play bar's 25 cm, a Signe's 1.37 m.
   The wall wash is stretched to the lit part as the wall sees it (`extent` in `scene/glow.ts`): a
   stripe up the wall for a Play bar or a Signe, a band along it for a tube, round for a bulb. A
-  line source (20 cm or longer) keeps its stripe at 60% even when it has a real light, since one
+  line source (20 cm or longer, and twice as long as it is thick: a drum shade is as wide and drew two
+  slashes on a dark wall) keeps its stripe at 60% even when it has a real light, since one
   `SpotLight` from its middle leaves only a round spot, and its wash across the line is held to
   1.6 times its length (35 cm at least), or a Play bar's read round. A light at least 10 cm long and
   twice as long as it is thick is selected by a frame along it, as a strip is (`scene/selection.ts`; a one-sided light's pick box, selection frame and held boxes
@@ -844,8 +851,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the reference: a door is a real gap in its wall, with a lintel to the wall's top, a casing and a
   wooden leaf 30° open — at 12° and in slate it read as a shut door, the same dark as a pane — and
   the skirting and the foot shade stop at its jambs, a sill across it staying when the wall is cut;
-  a window is a frame, an upright about every 80 cm, a sill and a pane on the wall's face, its sky
-  paling to the horizon and following the hour, and the walls
+  a window is a frame, an upright about every 80 cm, a sill and one pane on the wall's face, its sky
+  blended by vertex from head to sill and following the hour, and the walls
   stand 15 cm above the tallest one, up to 85% of the ceiling, past which its head is cut — a hole
   in a wall standing lower than the window notched its top, which no reference frame shows; a
   niche is a back a shade darker with a shadow under its head, a shaded jamb and a ledge, since a box behind a
@@ -941,7 +948,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   room's edge lands on the backdrop as light. The passes are our own: the blur is halved down six
   sizes and added back up (fewer on a small canvas, where the widest came out a pixel across and
   veiled the room), and the sum, the tone curve and a dither against banding are one last pass
-  straight to the canvas. three's `EffectComposer` did the same through two full-size multisampled
+  straight to the canvas. The halo is read from the blur alone, and an LED strip's line is drawn wider
+  for the glow pass: a pixel or two across, it came out beaded. three's `EffectComposer` did the same through two full-size multisampled
   targets and about 19 kB of the chunk. Screenshots of the view from a hidden headless page
   catch the canvas's fade-in half done — the whole room looks veiled — so the capture forces it
   opaque; the veil is not in the app.

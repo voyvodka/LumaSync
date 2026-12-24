@@ -8,6 +8,7 @@ import { useLanding } from "./useLanding";
 import { ScreenGlyph } from "./ScreenGlyph";
 import screenStyles from "./ScreenGlyph.module.css";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
+import { screenKindName } from "../../model/screenName";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
@@ -57,6 +58,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   onGroupDragEnd,
 }: TvAnchorObjectProps) {
   const { t } = useTranslation();
+  const kind = resolveScreenKind(placement.screenKind) ?? autoKind;
   const landing = useLanding(added);
   // Held only during a gesture, as `FurnitureObject` does: let go, the TV is drawn as stored.
   const [held, setHeld] = useState<PieceBox | null>(null);
@@ -154,12 +156,12 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         >
           {/* Past the border's own box: the drawing is the whole footprint, to the scale of the room. */}
           <div className="absolute -inset-0.5">
-            <ScreenGlyph width={local.w} depth={local.h} kind={resolveScreenKind(placement.screenKind) ?? autoKind} aspect={resolveScreenAspect(placement.screenAspect)} />
+            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} />
           </div>
         </div>
         {selected ? null : (
           <span className={screenStyles.name}>
-            {t("roomMap:objectPanel.tvLabel")}
+            {screenKindName(kind, t)}
           </span>
         )}
       </div>
@@ -167,7 +169,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         <SelectionFrame
           {...px}
           rotation={0}
-          label={t("roomMap:objectPanel.tvLabel")}
+          label={screenKindName(kind, t)}
           editable={!placement.locked}
           zoom={zoom}
           onResizeStart={handleResizeStart}

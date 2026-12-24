@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import type { FurnitureType, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
@@ -12,6 +12,7 @@ import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
+import { screenName } from "../../model/screenName";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
@@ -24,8 +25,11 @@ import { HeightStick } from "./HeightStick";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { ObjectsPopover } from "./ObjectsPopover";
 import styles from "./RoomDock.module.css";
-import { RoomPanel, type RoomSettings } from "./RoomPanel";
+import type { RoomSettings } from "./RoomPanel";
 
+// Its own chunk, fetched when its button is reached: the room map's chunk has no room for its fields.
+const loadRoomPanel = () => import("./RoomPanel");
+const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
 const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 export interface DockTemplates {
@@ -35,7 +39,8 @@ export interface DockTemplates {
 }
 
 export interface DockAdd {
-  hasTv: boolean;
+  /** The screen the room has, as it is drawn; null without one. */
+  screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
@@ -74,7 +79,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
   const say = (type: string, name: string) => t("roomMap:dock.selected", { type, name });
   switch (target.kind) {
     case "tv":
-      return t("roomMap:objectPanel.tvLabel");
+      return screenName(config, t);
     case "furniture":
       return say(t("roomMap:inspector.typeFurniture"), furnitureName(target.item, t));
     case "usb":
@@ -109,6 +114,7 @@ export function RoomDock(props: RoomDockProps) {
   const roomRef = useRef<HTMLButtonElement | null>(null);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
+  const [roomWanted, setRoomWanted] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   // An applied template is said once, even when the selection it clears says "" in the same commit.
@@ -246,7 +252,11 @@ export function RoomDock(props: RoomDockProps) {
               lit={confirmReset}
               controls={roomOpen ? roomId : undefined}
               testId="dock-room"
-              onClick={() => setRoomOpen((open) => !open)}
+              onReach={() => void loadRoomPanel()}
+              onClick={() => {
+                setRoomWanted(true);
+                setRoomOpen((open) => !open);
+              }}
             />
           </div>
         }
@@ -287,32 +297,36 @@ export function RoomDock(props: RoomDockProps) {
                 )
               }
             />
-            <RoomPanel
-              open={roomOpen}
-              onClose={() => setRoomOpen(false)}
-              anchorRef={roomRef}
-              id={roomId}
-              settings={props.room}
-              onReset={() => {
-                setRoomOpen(false);
-                setConfirmReset(true);
-              }}
-              onTemplates={
-                props.templates &&
-                (() => {
-                  setRoomOpen(false);
-                  openTemplates(roomRef.current);
-                })
-              }
-              onAddImage={(event) =>
-                fromDock(event, () => {
-                  setRoomOpen(false);
-                  // A cancelled picker selects nothing to land on; the rail keeps focus instead.
-                  roomRef.current?.focus();
-                  add.onAddImage();
-                })
-              }
-            />
+            {roomWanted && (
+              <Suspense fallback={null}>
+                <RoomPanel
+                  open={roomOpen}
+                  onClose={() => setRoomOpen(false)}
+                  anchorRef={roomRef}
+                  id={roomId}
+                  settings={props.room}
+                  onReset={() => {
+                    setRoomOpen(false);
+                    setConfirmReset(true);
+                  }}
+                  onTemplates={
+                    props.templates &&
+                    (() => {
+                      setRoomOpen(false);
+                      openTemplates(roomRef.current);
+                    })
+                  }
+                  onAddImage={(event) =>
+                    fromDock(event, () => {
+                      setRoomOpen(false);
+                      // A cancelled picker selects nothing to land on; the rail keeps focus instead.
+                      roomRef.current?.focus();
+                      add.onAddImage();
+                    })
+                  }
+                />
+              </Suspense>
+            )}
             <ConfirmPopover
               open={confirmReset}
               anchorRef={roomRef}
@@ -356,7 +370,7 @@ export function RoomDock(props: RoomDockProps) {
       >
         {target.kind === "empty" ? (
           <DockPalette
-            hasTv={add.hasTv}
+            screen={add.screen}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
@@ -391,6 +405,7 @@ function RailButton({
   lit = open,
   controls,
   testId,
+  onReach,
   onClick,
 }: {
   ref: Ref<HTMLButtonElement>;
@@ -401,6 +416,8 @@ function RailButton({
   lit?: boolean;
   controls?: string;
   testId: string;
+  /** Pointed at or focused, before any press. */
+  onReach?: () => void;
   onClick: () => void;
 }) {
   return (
@@ -413,6 +430,8 @@ function RailButton({
       aria-expanded={open}
       aria-controls={controls}
       data-testid={testId}
+      onPointerEnter={onReach}
+      onFocus={onReach}
       onClick={onClick}
     >
       {icon}

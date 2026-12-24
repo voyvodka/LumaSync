@@ -110,6 +110,36 @@ describe("buildScreen — what it stands on", () => {
   });
 
   // With no desk under it a monitor hung in the air.
+  // A room's default height hangs a small TV lower than a sideboard's top: its feet stood on the
+  // sideboard partway up the glass.
+  it("gives no feet to a TV whose lower edge is under the top of what it stands over", () => {
+    const sideboard = { id: "s", type: "storage" as const, variant: "sideboard" as const, x: 0.8, y: 0, width: 1.6, height: 0.45, label: "" };
+    for (const y of [0.05, 0.35]) {
+      const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: { x: 1.1, y, width: 1, height: 0.05, mountHeightMeters: 1 }, furniture: [sideboard] };
+      const built = buildScreen(config, classifyFurniture(config))!;
+      expect(built.parts.filter((part) => part.finish === "metal")).toEqual([]);
+    }
+  });
+
+  // Past 3.6 m the bend was the root of a negative number, and the whole room's metal shared the mesh.
+  it("bends a very wide monitor to points that are all numbers", () => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { ...dims, widthMeters: 6 }, tvAnchor: { x: 1, y: 0.4, width: 3.8, height: 0.05, screenKind: "monitor", screenAspect: "32:9" }, furniture: [] };
+    const built = buildScreen(config, classifyFurniture(config))!;
+    for (const geometry of [...built.parts.map((part) => part.geometry), built.panel.geometry]) {
+      expect(Array.from(geometry.getAttribute("position").array).every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("keeps a wide monitor's foot clear of the keyboard on a shallow desk", () => {
+    const shallow = { ...desk, height: 0.6 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: { x: 1.4, y: 0.1, width: 0.8, height: 0.05, screenKind: "monitor", screenAspect: "21:9" }, furniture: [shallow] };
+    const built = buildScreen(config, classifyFurniture(config))!;
+    const foot = built.parts.map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute)).filter((box) => box.max.y < DESK_TOP + 0.02);
+    expect(foot).toHaveLength(2);
+    const keyboard = -dims.depthMeters / 2 + shallow.height / 2 - 0.065;
+    for (const box of foot) expect(box.max.z).toBeLessThan(keyboard);
+  });
+
   it("gives a monitor out in the room a stand down to the floor", () => {
     const boxes = partsOf({ x: 1.6, y: 2, width: 0.7, height: 0.05, mountHeightMeters: 1.2, screenKind: "monitor" });
     expect(lowest(boxes)).toBeCloseTo(0, 2);

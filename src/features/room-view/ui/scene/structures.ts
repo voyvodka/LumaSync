@@ -2,7 +2,7 @@
 // doorway, so it reads in a cut wall's stub too; a window or a niche is drawn on the wall's face —
 // a hole would notch a wall that stands lower than the window's top. Columns and beams stand at the
 // walls' height with the walls' cap: at the ceiling, over 70% walls, they read as stray planks.
-import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4 } from "three";
+import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4, PlaneGeometry } from "three";
 
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { anchorWallItem } from "@/features/room-map/model/roomStructures";
@@ -89,6 +89,18 @@ function mullions(w: number): number[] {
   return Array.from({ length: lights - 1 }, (_, i) => -w / 2 + (w * (i + 1)) / lights);
 }
 
+/** The sky from head to sill as one sheet, its tones blended down it. */
+function pane(p: Placed, w: number, sill: number, h: number): Part {
+  const geometry = new PlaneGeometry(w, h, 1, PANE.length - 1);
+  const tones = new Float32Array(geometry.getAttribute("position").count * 3);
+  PANE.forEach((k, row) => tones.fill(Math.min(k * 0.7, 1), row * 6, row * 6 + 6));
+  geometry.setAttribute("color", new BufferAttribute(tones, 3));
+  const face = p.face + p.inward * 0.012;
+  geometry.rotateY(p.alongX ? (p.inward > 0 ? 0 : Math.PI) : (p.inward * Math.PI) / 2);
+  geometry.translate(p.alongX ? p.along : face, sill + h / 2, p.alongX ? face : p.along);
+  return { geometry, color: 0xffffff, finish: "pane", castShadow: false };
+}
+
 function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
   const w = p.width;
   const sill = item.sillMeters;
@@ -99,7 +111,7 @@ function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
   const right = p.along + w / 2 - FRAME_BAR / 2;
   return [
     // The pane sits behind the frame's face, so the frame reads as a reveal.
-    ...PANE.map((k, i): Part => ({ ...slab(p, p.along, w - FRAME_BAR, head - ((i + 1) * h) / PANE.length, h / PANE.length, 0, 0.012, new Color().setScalar(k * 0.7).getHex(), 0), finish: "pane", castShadow: false })),
+    pane(p, w - FRAME_BAR, sill, h),
     slab(p, left, FRAME_BAR, sill, h, 0, FRAME_PROUD, FRAME),
     slab(p, right, FRAME_BAR, sill, h, 0, FRAME_PROUD, FRAME),
     slab(p, p.along, w, head - FRAME_BAR, FRAME_BAR, 0, FRAME_PROUD, FRAME),

@@ -11,6 +11,7 @@ import { decorLightNames, listDecorLights } from "./decorLight";
 import { hueChannelName } from "./hueChannelLabel";
 import { decorLightObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
+import { screenName } from "./screenName";
 import { getZoneColor } from "./zoneColor";
 
 export type ViewLightKind = "hue" | "decor" | "usb" | "tv";
@@ -103,7 +104,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
         {
           id: TV_ANCHOR_OBJECT_ID,
           kind: "tv",
-          name: t("roomMap:objectPanel.tvLabel"),
+          name: screenName(config, t),
           zone: null,
           family: null,
           lightCount: null,

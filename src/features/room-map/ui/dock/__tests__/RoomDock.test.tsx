@@ -65,7 +65,7 @@ function Harness({
     group,
     followSpot,
     add: {
-      hasTv: false,
+      screen: null,
       onAddFurniture: (type) => {
         spies.onAddFurniture(type);
         setSelectedId("furniture-sofa");
@@ -183,22 +183,22 @@ describe("RoomDock", () => {
     expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" })).toBeInTheDocument();
   });
 
-  it("asks before resetting the map, the question taking the room panel's place", () => {
+  it("asks before resetting the map, the question taking the room panel's place", async () => {
     render(<Harness />);
     const room = screen.getByRole("button", { name: "roomMap:dock.room" });
     fireEvent.click(room);
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.resetMap" }));
+    fireEvent.click(await screen.findByRole("button", { name: "roomMap:settings.resetMap" }));
     expect(room).toHaveAttribute("aria-expanded", "false");
     expect(spies.onReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("room-reset-confirm-yes"));
     expect(spies.onReset).toHaveBeenCalledTimes(1);
   });
 
-  it("adds an image from the room panel, which closes for it", () => {
+  it("adds an image from the room panel, which closes for it", async () => {
     render(<Harness />);
     const room = screen.getByRole("button", { name: "roomMap:dock.room" });
     fireEvent.click(room);
-    fireEvent.click(screen.getByTestId("room-add-image"));
+    fireEvent.click(await screen.findByTestId("room-add-image"));
     expect(spies.onAddImage).toHaveBeenCalledTimes(1);
     expect(room).toHaveAttribute("aria-expanded", "false");
     expect(room).toHaveFocus();

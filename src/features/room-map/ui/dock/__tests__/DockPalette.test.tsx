@@ -15,7 +15,7 @@ vi.mock("react-i18next", () => ({
 
 function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
   const props: DockPaletteProps = {
-    hasTv: false,
+    screen: null,
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
     onSelectTv: vi.fn<() => void>(),
@@ -83,12 +83,20 @@ describe("DockPalette", () => {
   });
 
   it("takes you to the TV there is instead of adding a second", async () => {
-    const props = renderPalette({ hasTv: true });
+    const props = renderPalette({ screen: "tv" });
     await shelf("furniture");
     expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.selectTv");
     fireEvent.click(tile("palette-tv"));
     expect(props.onSelectTv).toHaveBeenCalledTimes(1);
     expect(props.onAddTv).not.toHaveBeenCalled();
+  });
+
+  it("calls the screen there is what it is drawn as", async () => {
+    renderPalette({ screen: "monitor" });
+    await shelf("furniture");
+    expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.selectMonitor");
+    expect(tile("palette-tv")).toHaveTextContent("roomMap:inspector.screenKind.monitor");
+    expect(tile("palette-tv").querySelector("[data-screen]")).toHaveAttribute("data-screen", "monitor");
   });
 
   it("adds an LED strip from the Light shelf, there with no Hue side too", async () => {
@@ -270,7 +278,7 @@ describe("DockPalette", () => {
 
     it("keeps a press that stays put a click, and a placed TV unheld", async () => {
       const drop = fakeDrop();
-      const props = renderPalette({ drop, hasTv: true });
+      const props = renderPalette({ drop, screen: "tv" });
       await shelf("furniture");
       press("palette-table");
       pointer("pointermove", 12, 11);

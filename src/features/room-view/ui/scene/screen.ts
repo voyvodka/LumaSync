@@ -17,10 +17,10 @@ import {
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { DESK_TOP, type FurnitureModel, placedSurfaceTop } from "../../model/furnitureModel";
+import { DESK_TOP, type FurnitureModel, placedSurfaceTop, screenBend } from "../../model/furnitureModel";
 import { roomToScene, type ScenePoint, tvMountHeight } from "../../model/roomSpace";
 import { paletteColour } from "../../model/roomMood";
-import { BLOOM_LAYER, glowPass } from "./bloom";
+import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
@@ -38,9 +38,6 @@ const SCREEN_PICTURE = 0.85;
 const SPILL_WALL_MAX = 1.6;
 /** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
 const FEET_MAX = 0.12;
-/** Monitors this wide for their height are bent round the sitter, on a circle this large. */
-const CURVED_RATIO = 0.45;
-const CURVE_RADIUS = 1.8;
 
 export interface ScreenLayout {
   centre: ScenePoint;
@@ -155,8 +152,8 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
   return material;
 }
 
-/** How far back from the sitter a bent panel's edge comes forward, at `x` from its middle. */
-const bend = (x: number, curved: boolean) => (curved ? CURVE_RADIUS - Math.sqrt(CURVE_RADIUS * CURVE_RADIUS - x * x) : 0);
+/** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
+const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
 
 export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): ScreenBuild | null {
   const tv = config.tvAnchor;
@@ -224,13 +221,13 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   const gap = bottom - support;
 
   // A thin panel in a frame a few millimetres proud of its glass, its electronics in a case behind.
-  const curved = monitor && height / width < CURVED_RATIO;
+  const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width);
   const depth = monitor ? 0.016 : 0.012;
   const chin = monitor ? 0.012 : 0.008;
   const frame = monitor ? 0.007 : 0.005;
   const back = -depth / 2;
-  if (curved) {
-    const arc = Array.from({ length: 13 }, (_, i) => ((i / 6 - 1) * width) / 2).map((x) => [x, bend(x, true)] as const);
+  if (curve !== null) {
+    const arc = Array.from({ length: 13 }, (_, i) => ((i / 6 - 1) * width) / 2).map((x) => [x, bend(x, curve)] as const);
     const shell = strap(arc, depth, height, 0, PALETTE.bezel, 0.004);
     shell.geometry.rotateX(Math.PI / 2);
     shell.geometry.translate(0, mount, 0);
@@ -249,22 +246,24 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   for (const k of [0, 1, 2]) put([block(case_.w * 0.5, 0.005, 0.003, 0, case_.y + case_.h * 0.84 - k * 0.014, rear - 0.0005, PALETTE.bezel, 0)]);
   put([block(case_.w * 0.16, case_.h * 0.24, 0.003, case_.w * 0.36, case_.y + case_.h * 0.12, rear - 0.0005, PALETTE.bezel, 0)]);
   // The standby light in the chin: red on a TV, white on a monitor.
-  put([block(0.012, 0.0025, 0.003, monitor ? width / 2 - 0.035 : 0, bottom + chin * 0.35, depth / 2 + bend(monitor ? width / 2 - 0.035 : 0, curved), monitor ? 0xd8dde6 : 0xb3362c, 0)]);
+  put([block(0.012, 0.0025, 0.003, monitor ? width / 2 - 0.035 : 0, bottom + chin * 0.35, depth / 2 + bend(monitor ? width / 2 - 0.035 : 0, curve), monitor ? 0xd8dde6 : 0xb3362c, 0)]);
 
-  if (onWall && gap > (monitor ? 0.35 : FEET_MAX)) {
+  // Hung lower than the top of what is under it, the screen has nothing to stand on: feet or a stand
+  // came out of the glass.
+  const sunk = gap < -0.005;
+  if (onWall && (sunk || gap > (monitor ? 0.35 : FEET_MAX))) {
     // A plate on the wall and an arm from it to the case, however far off the screen was set.
     const reach = toWall + rear;
     put([block(0.3, 0.2, 0.014, 0, mount - 0.1, -toWall + 0.007, PALETTE.metal, 0.004), block(reach > 0.12 ? 0.07 : 0.2, 0.09, Math.max(reach, 0.01), 0, mount - 0.045, rear - reach / 2 + 0.004, PALETTE.metal, 0.004)]);
-  } else if (monitor || gap > 0.3) {
+  } else if (!sunk && (monitor || gap > 0.3)) {
     // One stand in the middle: a column up the back to a hinge, on a plate or, under a wide one, a splayed foot.
-    const wide = curved;
     const columnZ = rear - 0.022;
     const metal = monitor ? PALETTE.steel : PALETTE.metal;
     const satin = (part: Part): Part => ({ ...part, finish: "metal" });
     const plate = Math.min(monitor ? 0.25 : 0.46, width * 0.42);
-    if (wide) {
+    if (curve !== null) {
       for (const side of [-1, 1]) {
-        const foot = bar([0, 0, columnZ], [side * width * 0.23, 0, columnZ + 0.2], 0.013, 0.009, PALETTE.metalSoft, 10);
+        const foot = bar([0, 0, columnZ], [side * width * 0.23, 0, columnZ + 0.14], 0.013, 0.009, PALETTE.metalSoft, 10);
         foot.geometry.scale(1, 0.55, 1);
         foot.geometry.translate(0, support + 0.0072, 0);
         put([satin(foot)]);
@@ -280,7 +279,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
       put([block(0.026, 0.034, 0.0195, 0, support + 0.045, columnZ, PALETTE.bezel, 0.008)]);
     }
     if (support === 0) footprints.push({ x: centre.x, z: centre.z + columnZ + 0.06, hw: plate / 2, hd: 0.12, shade: 0.3 });
-  } else {
+  } else if (!sunk) {
     // Two wide feet, each a bent blade from under the panel to in front of it and behind.
     const behind = Math.min(0.1, toWall - 0.012);
     for (const side of [-1, 1]) {
@@ -301,9 +300,9 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
 
   // The glass, clear of the frame's face: a millimetre z-fought as speckle.
   const [glassW, glassH] = [Math.max(width - 2 * frame, 0.01), Math.max(height - frame - chin, 0.01)];
-  const glass = new PlaneGeometry(glassW, glassH, curved ? 24 : 1, 1);
+  const glass = new PlaneGeometry(glassW, glassH, curve === null ? 1 : 24, 1);
   const at = glass.getAttribute("position");
-  for (let i = 0; i < at.count; i++) at.setZ(i, bend(at.getX(i), curved));
+  for (let i = 0; i < at.count; i++) at.setZ(i, bend(at.getX(i), curve));
   const midY = mount + (chin - frame) / 2;
   glass.translate(centre.x, midY, centre.z + depth / 2 + 0.002);
 
@@ -387,7 +386,10 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
         ),
       );
     }
-    return new Mesh(joined(sheets), pictureMaterial(uniforms, true));
+    const mesh = new Mesh(joined(sheets), pictureMaterial(uniforms, true));
+    // Drawn black in the glow pass, level with a strip on the same wall, it cut that strip's halo.
+    mesh.userData[OVERLAY] = true;
+    return mesh;
   };
 
   return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: onDesk && desk ? desk.id : null };

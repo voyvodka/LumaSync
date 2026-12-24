@@ -39,7 +39,7 @@ export function glowPassHides(object: Object3D): boolean {
 const LEVELS = 6;
 /** What each wider level keeps of the glow beside the one under it: the halo's reach. */
 const SPREAD = 1;
-const STRENGTH = 0.85;
+const STRENGTH = 1;
 
 /** On while the glow pass draws, for what must give it less than the room sees. */
 export const glowPass = { on: false };
@@ -84,10 +84,10 @@ void main() {
       + texture2D(from, vUv + vec2(texel.x, -texel.y)) + texture2D(from, vUv + vec2(-texel.x, texel.y))));
 }`;
 const MIX = /* glsl */ `
-uniform sampler2D from; uniform sampler2D bulbs; uniform sampler2D halo; uniform float share; varying vec2 vUv;
+uniform sampler2D from; uniform sampler2D halo; uniform float share; varying vec2 vUv;
 void main() {
   vec4 base = texture2D(from, vUv);
-  vec3 glow = 0.25 * texture2D(bulbs, vUv).rgb + share * texture2D(halo, vUv).rgb;
+  vec3 glow = share * texture2D(halo, vUv).rgb;
   float alpha = max(base.a, max(glow.r, max(glow.g, glow.b)));
   gl_FragColor = vec4(base.rgb + glow, alpha);
   #include <tonemapping_fragment>
@@ -109,7 +109,7 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
 
   const pass = (fragmentShader: string) =>
     new ShaderMaterial({
-      uniforms: { from: { value: null }, bulbs: { value: bulbs.texture }, halo: { value: levels[0]!.texture }, texel: { value: new Vector2() }, share: { value: 1 } },
+      uniforms: { from: { value: null }, halo: { value: levels[0]!.texture }, texel: { value: new Vector2() }, share: { value: 1 } },
       vertexShader: VERTEX,
       fragmentShader,
       depthTest: false,
@@ -171,8 +171,10 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
       }
       for (let i = 0; i < used; i++) run(down, (levels[i - 1] ?? bulbs).texture, levels[i]!, levels[i - 1] ?? bulbs);
       renderer.autoClear = false;
-      for (let i = used - 1; i > 0; i--) run(up, levels[i]!.texture, levels[i - 1]!, levels[i]!);
+      for (let i = used - 1; i > 1; i--) run(up, levels[i]!.texture, levels[i - 1]!, levels[i]!);
       renderer.autoClear = true;
+      // The finest level is written over, not added to: a line a pixel or two wide showed there as beads.
+      if (used > 1) run(up, levels[1]!.texture, levels[0]!, levels[1]!);
       renderer.setRenderTarget(roomTarget);
       renderer.render(scene, camera);
       run(mix, roomTarget.texture, null);
