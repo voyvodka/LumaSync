@@ -137,10 +137,9 @@ export interface LightingModeConfig {
   effect?: EffectPayload | null;
   targets?: HueRuntimeTarget[] | null;
   /**
-   * Display the ambilight worker should sample from.
-   * Absent ⇒ backend falls back to the OS primary display so existing
-   * single-monitor behaviour is unchanged. Matched platform-side against
-   * `DisplayInfo.id`. Where the light really comes from is `DisplaySnapshot.capture`.
+   * The display the user chose, as `DisplayInfo.id`; absent while none is. Another value here
+   * restarts nothing: the capture has a target of its own, and where the light comes from is
+   * `DisplaySnapshot.capture`.
    */
   displayId?: DisplayId | null;
   /**

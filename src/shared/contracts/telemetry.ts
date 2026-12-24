@@ -81,11 +81,14 @@ export type TelemetryEventName = (typeof TELEMETRY_EVENTS)[keyof typeof TELEMETR
 
 /** What is being done about a stopped capture, for {@link RuntimeHealth.captureRecovery}. */
 export const CAPTURE_RECOVERY = {
-  /** It is being opened again. With any reason but the ones `NEEDS_USER` goes with. */
+  /** It is being opened again. Also a start whose first open has not answered yet, with
+   *  `AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE`. */
   RETRYING: "retrying",
   /** It opens and stops, time after time, and is now asked for more slowly. */
   KEEPS_STOPPING: "keepsStopping",
-  /** Stopped until the user acts: a refused or missing permission, or a stop they asked for. */
+  /** Stopped until the user acts: a refused or missing permission, a stop they asked for, an open that
+   *  crashed, or tries that ran out. Those are two on macOS, where each can raise the system's own
+   *  question, and five after a start Windows refused without a reason. */
   NEEDS_USER: "needsUser",
 } as const;
 
@@ -104,7 +107,7 @@ export interface RuntimeHealth {
    *  Cleared by the next start or stop. */
   workerStopped: boolean;
   /** `null` while capture runs, or when nothing watches over it: beside a `captureFailureCode` that
-   *  is a plain stall. Rust sends no other value yet. */
+   *  is a plain stall. */
   captureRecovery: CaptureRecovery | null;
   /** A full-screen black picture while a program keeps the display awake. */
   pictureBlack: boolean;

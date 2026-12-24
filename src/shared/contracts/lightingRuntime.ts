@@ -160,7 +160,10 @@ export interface LightingRuntimeSnapshot {
   /** Why the strip or WLED device is out of the lights; `null` when it is not, or nobody need know. */
   usbHeldOutReason: UsbHeldOutReason | null;
   bootHueRetry: BootHueRetryState | null;
-  /** The answer to the newest choice that ran to an end, from any window or the tray. */
+  /** The answer to the newest choice that ran to an end, from any window or the tray. With origin
+   *  `boot` and `OUTPUTS_START_FAILED` it is an end nobody waited for: a launch that never saw a
+   *  picture, or a return whose strip is connected and never started (`LED_OUTPUT_*` in the
+   *  `applyStatus` details). */
   lastOutcome: LightingOutcome | null;
   /** Every test pattern run up to and including this one has ended, whatever ended it. `mode` never
    * shows a test; compare with `LedTestPatternResult.runId`. */
@@ -192,7 +195,7 @@ export interface ApplyOutputsOutcome {
  * make the choice can still say what happened: the main window raises the
  * notice for a popup or tray choice, and an OS notification when a tray choice
  * fails while it is hidden. Only `user`, `popup` and `tray` requests publish
- * one; a superseded request publishes none, since the newer one answers.
+ * one, beside the two `boot` ends that `lastOutcome` names; a superseded request publishes none, since the newer one answers.
  * `requestId` only grows, so a surface that handled one never raises it again.
  */
 export interface LightingOutcome {

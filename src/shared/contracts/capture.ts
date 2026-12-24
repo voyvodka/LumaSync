@@ -150,7 +150,8 @@ export const SCREEN_CAPTURE_PERMISSION_STATUS = {
   /** Denied **or** never asked — `CGPreflightScreenCaptureAccess` cannot tell
    *  the two apart, so copy must stay "check this", never "you denied it". */
   DENIED: "SCREEN_CAPTURE_PERMISSION_DENIED",
-  /** Windows / X11: no consent gate exists, so there is nothing to offer. */
+  /** Windows / X11: no consent gate to ask before a start. Windows can still refuse a capture
+   *  (`AMBILIGHT_CAPTURE_ACCESS_REFUSED`), and has a settings page for that. */
   NOT_REQUIRED: "SCREEN_CAPTURE_PERMISSION_NOT_REQUIRED",
 } as const;
 
