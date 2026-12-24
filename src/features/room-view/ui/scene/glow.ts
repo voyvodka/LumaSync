@@ -5,12 +5,15 @@ import {
   type BufferGeometry,
   CanvasTexture,
   Color,
+  CustomBlending,
   DoubleSide,
   CylinderGeometry,
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
   Object3D,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Quaternion,
   SphereGeometry,
@@ -123,6 +126,14 @@ const LIT_POOL_SHARE = 0.85;
 const SIDEWAYS_POOL_SHARE = 0.3;
 const LIT_FROM = 0.004;
 
+const COVERS_FROM = 0.75;
+/** How much of the frosted shade a lit shape hides, by its brightest channel. */
+export const shadeCover = (brightest: number) => Math.min(1, (brightest / COVERS_FROM) ** 2);
+/** `shadeCover`, per pixel. */
+const COVER_FRAGMENT = `float brightest = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) / ${COVERS_FROM.toFixed(2)};
+diffuseColor.a = min(1.0, brightest * brightest);
+#include <opaque_fragment>`;
+
 /** Each shape is shaded across itself, brightest where the bulb sits behind it: lit in one flat tone,
  *  a drum shade and a dish were the same white blob. `t` runs from its foot to its head. */
 function shaded(geometry: BufferGeometry, shape: LampShape): BufferGeometry {
@@ -207,9 +218,21 @@ export function buildGlow(
   const colour = new Color();
 
   // Every shape's mesh holds every lamp, the others scaled to nothing: four draws whatever the lamps.
-  // Added to the frosted shade behind each, which the room lights: a dim lamp is then its shade and a
-  // little more, never a darker thing than the same lamp off.
-  const material = new MeshBasicMaterial({ toneMapped: false, vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending });
+  // Added to the frosted shade behind each while dim, which the room lights: a dim lamp is then its shade
+  // and a little more, never a darker thing than the same lamp off. Bright, it covers the shade instead:
+  // added on, it clipped to white where no glow pass tones it, whatever its colour.
+  const material = new MeshBasicMaterial({
+    toneMapped: false,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", COVER_FRAGMENT);
+  };
   const shapes = (Object.keys(SHAPES) as LampShape[]).map((shape) => {
     const mesh = new InstancedMesh(shaded(SHAPES[shape](), shape), material, lamps.length);
     mesh.layers.enable(BLOOM_LAYER);

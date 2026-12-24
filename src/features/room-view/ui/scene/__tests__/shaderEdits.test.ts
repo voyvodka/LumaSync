@@ -1,4 +1,4 @@
-import { type Material, Mesh, type Object3D, ShaderChunk, ShaderLib, Vector3 } from "three";
+import { type Material, Mesh, type Object3D, ShaderChunk, ShaderLib, Texture, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap
 import { classifyFurniture } from "../../../model/furnitureModel";
 import { buildBeams } from "../beams";
 import { type FinishKind, finishMaterial } from "../finishes";
+import { buildGlow } from "../glow";
 import { buildScreen } from "../screen";
 
 const SOURCE = { MeshStandardMaterial: ShaderLib.standard, MeshLambertMaterial: ShaderLib.lambert, MeshBasicMaterial: ShaderLib.basic } as const;
@@ -49,6 +50,12 @@ describe("the room's shader edits", () => {
     for (const name of ["material.specularColorBlended", "vec3 specularColor", "geometryViewDir", "geometryNormal", "radiance", "hemisphereLights", "roughnessFactor", "objectNormal", "transformed"]) {
       expect(all, name).toContain(name);
     }
+  });
+
+  it("find the line they replace: a lamp's lit shape", () => {
+    const glow = buildGlow([{ at: { x: 0, y: 1, z: 0 }, radii: [0.1, 0.1, 0.1], color: 0xffffff }], [], 2.5, new Texture())!;
+    expect(missed(glow.objects[0]!.material as Material)).toEqual({ edits: 1, lost: [] });
+    expect(ShaderLib.basic.fragmentShader).toContain("vec3 outgoingLight");
   });
 
   it("find every line they replace: the screen, its light and a lamp's cone", () => {

@@ -1,7 +1,7 @@
-import { AdditiveBlending, Color, type InstancedMesh, type MeshBasicMaterial, Matrix4, Quaternion, Texture, Vector3 } from "three";
+import { Color, CustomBlending, type InstancedMesh, type MeshBasicMaterial, Matrix4, OneFactor, OneMinusSrcAlphaFactor, Quaternion, Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildGlow, frostedShade, poolTexture, type WallPlane } from "../glow";
+import { buildGlow, frostedShade, poolTexture, shadeCover, type WallPlane } from "../glow";
 
 const lamp = (x: number, outside?: boolean) => ({ at: { x, y: 1, z: 0 }, radii: [0.1, 0.1, 0.1] as [number, number, number], color: 0xffaa00, outside });
 
@@ -168,14 +168,20 @@ describe("buildGlow — what washes a wall", () => {
 
 describe("a lamp that is off", () => {
   // Faded to a set grey, a dim lamp by day was darker than one switched off.
-  it("adds its light to the frosted shade behind it, so a dim one is never darker than an off one", () => {
+  // Only added at every level, a bright one clipped to white where no glow pass tones it: green drew white.
+  it("adds its light to the frosted shade behind it while dim, and covers the shade once bright", () => {
     const glow = buildGlow([{ ...lamp(0), shape: "drum" }], [], 2.5, new Texture())!;
     const drum = glow.objects.find((mesh) => mesh.geometry.type === "CylinderGeometry") as InstancedMesh;
-    expect((drum.material as MeshBasicMaterial).blending).toBe(AdditiveBlending);
+    const material = drum.material as MeshBasicMaterial;
+    expect([material.blending, material.blendSrc, material.blendDst]).toEqual([CustomBlending, OneFactor, OneMinusSrcAlphaFactor]);
     const colour = new Color();
     glow.paint(0x4060ff, 0.02);
     drum.getColorAt(0, colour);
     expect(Math.max(colour.r, colour.g, colour.b)).toBeLessThan(0.02);
+    expect(shadeCover(0.02)).toBeLessThan(0.01);
+    glow.paint(0x00ff00, 1);
+    drum.getColorAt(0, colour);
+    expect(shadeCover(Math.max(colour.r, colour.g, colour.b))).toBe(1);
   });
 
   // Drawn unlit, an off shade was a navy blob whatever the room's own light.

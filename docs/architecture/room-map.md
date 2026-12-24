@@ -771,8 +771,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   a pebble on its table, was inside the table: it alone casts from above (`castFrom`).
 - **A lamp that is off is drawn by the room's light.** Its lit shape is put away (level 0.004 and under)
   and a frosted one a hair inside it, merged with the body, is what shows. Painted dark instead, an off
-  shade was a navy blob whatever the hour. The lit shape is added to the frosted one, not drawn over it,
-  so a lamp at Ambilight's low level is never darker by day than the same lamp off.
+  shade was a navy blob whatever the hour. A dim lit shape is added to the frosted one, so a lamp
+  at Ambilight's low level is never darker by day than the same lamp off; a bright one covers it
+  (`shadeCover`), because added at full it clipped to white on a PC drawing without the glow pass.
 - **Each fixture lets its light out the way the product does** (`model/fixtureLight.ts`). One table
   holds, per fixture, the lit part's size and its throw's spread and tilt. The sizes come from
   Philips Hue product pages, as does the 40° of a Centura or Fugato spot. Philips states no angle
