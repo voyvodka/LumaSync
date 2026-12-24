@@ -58,6 +58,10 @@ export function deskPlan(width: number, depth: number, shape: DeskShape = DESK_S
   return { shape, runD: clamp(depth * 0.5, 0.55, 0.7), wing, wingW: wingWidth(width) };
 }
 
+/** The shape a desk is drawn in at the size it has. */
+export const drawnShape = (item: Pick<FurniturePlacement, "width" | "height" | "type" | "variant" | "deskShape" | "deskLegs" | "deskLegTone">): DeskShape =>
+  deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape).shape;
+
 /** What a piece covers in its own frame: its box, or a corner desk's run and then its wing before it. */
 export function coveredRects(item: Pick<FurniturePlacement, "width" | "height" | "type" | "variant" | "deskShape" | "deskLegs" | "deskLegTone">): LocalRect[] {
   const { width: w, height: d } = item;

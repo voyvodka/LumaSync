@@ -1,6 +1,6 @@
 // What an edit of a desk takes along: the place a corner's wing needs beside the sitter, the desk it is joined
 // with, what stands on a part that goes, and the monitor on a top that is raised.
-import { coveredPieces, coveredRects, DESK_MIN, DESK_START, deskPlan, type Side, wingSide, wingWidth } from "@/features/room-view/model/deskPlan";
+import { coveredPieces, coveredRects, DESK_MIN, DESK_START, deskPlan, drawnShape, type Side, wingSide, wingWidth } from "@/features/room-view/model/deskPlan";
 import { classifyFurniture, DESK_TOP, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
 import {
   DESK_SHAPES,
@@ -40,6 +40,8 @@ const STRIDES = [ROOM_FOOTPRINT_MIN_WALL_M - 0.01, 0.01] as const;
 /** Short of a wall by this, a rounded sum does not read as past it. */
 const IN = 1e-6;
 const WING_FURTHEST = 2;
+/** The run of a corner is no deeper. */
+const RUN_DEEPEST = 0.7;
 
 const mm = (v: number) => roundTo(v, 3);
 const topOf = (desk: FurniturePlacement) => resolveFurnitureTop(desk) ?? DESK_TOP;
@@ -99,18 +101,23 @@ function standingRound(config: RoomMapConfig, desk: FurniturePlacement, passed: 
   return [...pieces, ...columns].map((f) => boxIn(desk, f));
 }
 
-/** Whether a stretch of the desk's own frame, a level or an upright line, is all inside the room. */
+/** Whether a stretch of the desk's own frame, a level or an upright line, is all inside the room, its ends to the
+ *  millimetre: an edited piece that is not is slid in, and with it went the edge and the end that were to stay. */
 function lineInRoom(config: RoomMapConfig, desk: FurniturePlacement): (x0: number, y0: number, x1: number, y1: number) => boolean {
   const outline = resolveRoomFootprint(config);
   const { widthMeters, depthMeters } = config.dimensions;
+  const inBox = ([px, py]: readonly [number, number]) => px >= -0.001 && py >= -0.001 && px <= widthMeters + 0.001 && py <= depthMeters + 0.001;
   const a = ((desk.rotation ?? 0) * Math.PI) / 180;
   const [cx, cy] = [desk.x + desk.width / 2, desk.y + desk.height / 2];
+  const onPlan = (x: number, y: number) => [cx + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)] as const;
   return (x0, y0, x1, y1) => {
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / ROOM_FOOTPRINT_MIN_WALL_M));
+    if (!inBox(onPlan(x0, y0)) || !inBox(onPlan(x1, y1))) return false;
+    // The outline from a centimetre in: an end lies on the wall the desk is against.
+    const length = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    const steps = Math.max(1, Math.ceil(length / ROOM_FOOTPRINT_MIN_WALL_M));
     for (let i = 0; i <= steps; i++) {
-      const [x, y] = [x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps];
-      const [px, py] = [cx + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)];
-      if (px < -1e-6 || py < -1e-6 || px > widthMeters + 1e-6 || py > depthMeters + 1e-6 || outsideOutline(px, py, outline)) return false;
+      const t = 0.01 / length + ((1 - 0.02 / length) * i) / steps;
+      if (outsideOutline(...onPlan(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), outline)) return false;
     }
     return true;
   };
@@ -129,68 +136,81 @@ function goOut(from: number, to: number, clear: (at: number) => boolean): number
   return at;
 }
 
-/** How far two boxes lie over each other, the shallower way; negative apart. */
-const overlap = (a: Box, b: Box) => Math.min(a.x1 - b.x0, b.x1 - a.x0, a.y1 - b.y0, b.y1 - a.y0);
+/** Whether two boxes share more than `CLEAR` both ways. */
+const lieOver = (a: Box, b: Box) =>
+  Math.min(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)) > CLEAR + 1e-6;
+
+/** The sides of `part` that stick out of `was`; one it does not stick out at is less than nothing across. */
+const beyond = (part: Box, was: Box): Box[] => [
+  { ...part, x1: Math.min(part.x1, was.x0) },
+  { ...part, x0: Math.max(part.x0, was.x1) },
+  { ...part, y1: Math.min(part.y1, was.y0) },
+  { ...part, y0: Math.max(part.y0, was.y1) },
+];
 
 /** `run`, a desk with no wing, given one. A wing goes on outward, clear of who sits at the screen and no further
  *  than the room and what stands there leave; the desk's other end stays. `about` begins with both ends where
- *  the same desk mirrored about its sitter has them. Null where the room has no place for one. */
-function withWing(config: RoomMapConfig, run: FurniturePlacement, shape: DeskShape, wanted: number, about: boolean, joined: FurniturePlacement | null): ReturnType<typeof fromBack> | null {
+ *  the same desk mirrored about its sitter has them, and `was` is what the desk covered, which the new one may lie
+ *  over again. Null where the room has no place for one. */
+function withWing(config: RoomMapConfig, run: FurniturePlacement, shape: DeskShape, wanted: number, about: boolean, joined: FurniturePlacement | null, was: readonly FurniturePlacement[]): ReturnType<typeof fromBack> | null {
   const side = wingSide(shape) as Side;
   const model = classifyFurniture(config).get(run.id);
   const [hw, hd] = [run.width / 2, run.height / 2];
-  const front = Math.min(hd, 0.7 - hd);
+  const front = Math.min(hd, RUN_DEEPEST - hd);
   const chairs = config.furniture
     .filter((f) => resolveFurnitureType(f.type) === "chair")
     .map((f) => ({ id: f.id, box: boxIn(run, f) }))
     .filter(({ box: b }) => Math.abs(b.x0 + b.x1) / 2 < hw && b.y0 < front + CHAIR_REACH && b.y1 > front - 0.2);
-  const chair = chairs[0]?.box;
-  const middle = (model?.kind === "desk" ? model.screenX : null) ?? (chair ? (chair.x0 + chair.x1) / 2 : 0);
+  // Every chair there, so that none is a matter of which was put down first.
+  const [firstChair, lastChair] = [Math.min(...chairs.map((c) => c.box.x0)), Math.max(...chairs.map((c) => c.box.x1))];
+  const middle = (model?.kind === "desk" ? model.screenX : null) ?? (chairs.length > 0 ? (firstChair + lastChair) / 2 : 0);
   const round = standingRound(config, run, new Set([...chairs.map((c) => c.id), ...(joined ? [joined.id] : [])]));
   const inRoom = lineInRoom(config, run);
   const [leastW, leastD] = DESK_MIN[shape];
+  const before = [...was, ...(joined ? [joined] : [])].map((f) => boxIn(run, f));
 
   /** Where the end on `way` can go to, what stands up to `depth` from the back being in its way. */
   const furthest = (way: Side, depth: number) => {
-    const beside = round.filter((b) => b.y0 < depth - hd - 1e-6 && b.y1 > 1e-6 - hd && (way > 0 ? b.x0 >= hw - CLEAR : b.x1 <= CLEAR - hw));
-    const piece = Math.min(...beside.map((b) => (way > 0 ? b.x0 : -b.x1)), hw + WING_FURTHEST);
-    return goOut(hw, Math.max(piece, hw), (at) => inRoom(way * (at - IN), 0.01 - hd, way * (at - IN), hd - 0.01));
+    const beside = round
+      .map((b) => (way > 0 ? b : { ...b, x0: -b.x1, x1: -b.x0 }))
+      // One that begins before that end lies under the desk, or stands in front of it and is the wing's to stop at.
+      .filter((b) => b.y0 < depth - hd - 1e-6 && b.y1 > 1e-6 - hd && b.x1 > hw + CLEAR && (b.x0 >= hw - CLEAR || b.y0 < hd - CLEAR));
+    const piece = Math.min(...beside.map((b) => b.x0), hw + WING_FURTHEST);
+    return goOut(hw, piece, (at) => inRoom(way * (at - IN), -hd, way * (at - IN), hd));
   };
 
   /** Beside what stands within `reach` of the back; anything further from it is stopped at on the way there. */
   const within = (reach: number) => {
-    const [most, mostOther] = [furthest(side, reach), furthest(side === 1 ? -1 : 1, run.height)];
-    let [end, other] = about ? [hw + 2 * side * middle, hw - 2 * side * middle] : [hw, hw];
+    let [end, other] = about ? [hw + 2 * side * middle, Math.min(hw - 2 * side * middle, furthest(side === 1 ? -1 : 1, RUN_DEEPEST))] : [hw, hw];
     if (joined) {
       const box = boxIn(run, joined);
       end = side < 0 ? -box.x0 : box.x1;
     } else {
-      const besideChair = chair ? (side > 0 ? chair.x1 : -chair.x0) + CLEAR : Number.NEGATIVE_INFINITY;
-      const inner = Math.max(side * middle + KNEES, besideChair);
+      const inner = Math.max(side * middle + KNEES, (side > 0 ? lastChair : -firstChair) + CLEAR);
       // The wing is a share of the whole, which it makes wider: a few rounds settle it.
-      const least = end;
+      const least = Math.max(end, DESK_START[shape][0] - other);
+      end = least;
       for (let i = 0; i < 8; i++) end = Math.max(least, inner + wingWidth(end + other));
     }
-    [end, other] = [Math.min(end, most), Math.min(other, mostOther)];
-    // What the least width still wants: at the wing's end, else at the other.
-    end += clamp(DESK_START[shape][0] - end - other, 0, Math.max(most - end, 0));
-    other += clamp(DESK_START[shape][0] - end - other, 0, Math.max(mostOther - other, 0));
+    const most = furthest(side, reach);
+    // The desk taken in is gone, so the wing goes as far out as it did or does not take it.
+    if (joined && end > most + CLEAR) return null;
+    end = Math.min(end, most);
     const width = end + other;
     if (width < leastW - 1e-6) return null;
 
     const [from, to] = side < 0 ? [-end, wingWidth(width) - end] : [end - wingWidth(width), end];
-    const before = round.filter((b) => b.x0 < to - 1e-6 && b.x1 > from + 1e-6 && b.y0 >= hd - CLEAR);
-    const free = Math.min(wanted, ...before.map((b) => b.y0 + hd - CLEAR));
-    const depth = goOut(run.height, free, (at) => inRoom(from + 0.01, at - IN - hd, to - 0.01, at - IN - hd));
+    const ahead = round.filter((b) => b.x0 < to - CLEAR - 1e-6 && b.x1 > from + CLEAR + 1e-6 && b.y1 > hd + CLEAR);
+    const free = Math.min(wanted, ...ahead.map((b) => b.y0 + hd - CLEAR));
+    // The open corner's end too: the box round both is what is kept in the room.
+    const depth = goOut(run.height, free, (at) => inRoom(from, at - IN - hd, to, at - IN - hd) && inRoom(-side * other, -hd, -side * other, at - IN - hd));
     if (depth < leastD - 1e-6) return null;
 
-    const { runD, wingW } = deskPlan(width, depth, shape);
-    const made: Box[] = [
-      { x0: side < 0 ? -end : -other, x1: side < 0 ? other : end, y0: -hd, y1: runD - hd },
-      { x0: side < 0 ? -end : end - wingW, x1: side < 0 ? wingW - end : end, y0: runD - hd, y1: depth - hd },
-    ];
-    const was: Box = { x0: -hw, x1: hw, y0: -hd, y1: hd };
-    if (round.some((b) => overlap(b, was) <= CLEAR && made.some((part) => overlap(b, part) > CLEAR + 1e-6))) return null;
+    const { runD } = deskPlan(width, depth, shape);
+    const added = (part: Box) => before.reduce((parts, b) => parts.flatMap((p) => beyond(p, b)), [part]);
+    const wing = added({ x0: from, x1: to, y0: runD - hd, y1: depth - hd });
+    const top = [...wing, ...added({ x0: side < 0 ? -end : -other, x1: side < 0 ? other : end, y0: -hd, y1: runD - hd })];
+    if (round.some((b) => top.some((part) => lieOver(part, b))) || chairs.some((c) => wing.some((part) => lieOver(part, c.box)))) return null;
     return fromBack(run, (side * (end - other)) / 2, width, depth);
   };
   return within(wanted) ?? within(leastD);
@@ -260,17 +280,18 @@ export function reshapeDesk(config: RoomMapConfig, item: FurniturePlacement, sha
   if (side === 0) return made(fromBack(run, 0, Math.max(run.width, leastW), Math.max(run.height, leastD)), null);
 
   // The same desk the other way round is about who sits at it.
-  const about = wingSide(resolveDeskStyle(desk)?.shape ?? DESK_SHAPES.STRAIGHT) === -side;
+  const about = wingSide(drawnShape(desk)) === -side;
   const wanted = Math.max(desk.height, leastD);
+  const was = coveredPieces(item);
   const joined = joinedDesk(config, { ...run, deskShape: undefined }, shape);
   if (joined) {
     // As far into the room as the two came, or it is not taken in.
     const reach = boxIn(run, joined).y1 + run.height / 2;
-    const box = withWing(config, run, shape, Math.max(wanted, reach), about, joined);
+    const box = withWing(config, run, shape, Math.max(wanted, reach), about, joined, was);
     const one = box && box.height >= reach - JOINT.back ? made(box, joined) : null;
     if (one && !strandsLight(config, joined, { ...item, ...one.patch })) return one;
   }
-  const box = withWing(config, run, shape, wanted, about, null);
+  const box = withWing(config, run, shape, wanted, about, null, was);
   return box && made(box, null);
 }
 

@@ -835,10 +835,13 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `DESK_MIN` is the least each shape is drawn at; a handle and a typed size stop there, or a corner turned into a slab
   under the pointer. The corner sofa still covers its whole box.
 - **A new shape goes on outward from who sits there** (`model/deskEdit.ts`). A wing starts 35 cm from the screen's
-  middle and clear of the chair, and stops at a wall, a column and the next piece, to its side and before it; the back
-  edge and the other end stay. The same desk the other way round is mirrored about its sitter and stops at the same
-  things. Where not even the least corner fits, the option is there but cannot be picked, and says so: made to fit,
-  it lay over the piece beside it. The list and the pick read one `reshapeDesk`, so what an option says is what it does.
+  middle and clear of every chair at the desk, and stops at a wall, a column and the next piece, to its side and before
+  it; the back edge and the other end stay. The same desk the other way round is mirrored about its sitter and stops at
+  the same things. A new corner lies over nothing by more than 2 cm that the desk did not lie over before, a piece
+  pushed under its edge included; only its run may come out over a chair drawn up to it. The box round it, open corner
+  too, has to be inside the room as it stands: slid in there, a turned desk left its back edge. Where not even the least
+  corner fits so, the option is there but cannot be picked, and says so; a desk under 1.20 m with that end at a wall has
+  none either. The list and the pick read one `reshapeDesk`, so what an option says is what it does.
 - **A corner takes in the desk pushed against that end**, which the option says before it is picked, and comes as far
   into the room as that one did; one that is locked, at another height, shaped or wider than a wing could be is not.
   A run is at most 70 cm deep and a wing 60 cm wide, so a top can lose a strip to a new shape: a speaker or a computer
