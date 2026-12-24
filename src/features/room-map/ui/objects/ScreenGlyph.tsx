@@ -27,6 +27,7 @@ export function ScreenGlyph({
   kind,
   aspect,
   hold = null,
+  middle = 0,
   className,
 }: {
   width: number;
@@ -35,6 +36,8 @@ export function ScreenGlyph({
   aspect: ScreenAspect;
   /** What holds it, for a style other than the kind's own; without it the kind's own is drawn. */
   hold?: ScreenHold | null;
+  /** How far from the TV wall its middle is drawn: the 3D room moves a monitor out from there. */
+  middle?: number;
   className?: string;
 }) {
   const glow = useId();
@@ -50,7 +53,7 @@ export function ScreenGlyph({
   const front = mid + 0.014;
   const by = hold?.by;
   const ownStand = monitor && (!hold || hold.style === SCREEN_STYLES.COLUMN || by === "column");
-  const post = by === "arm" && hold ? armPost(hold) : null;
+  const post = by === "arm" && hold ? armPost({ ...hold, y: middle }) : null;
   const disc = curve === null ? Math.min(0.12, w * 0.2) : 0.14;
   return (
     <svg className={cx(styles.screen, className)} viewBox={`0 0 ${w} ${d}`} preserveAspectRatio="none" aria-hidden="true" focusable="false" data-screen={kind}>
@@ -61,12 +64,11 @@ export function ScreenGlyph({
         </linearGradient>
       </defs>
       <path d={`${face(front)} L${w * 1.04} ${front + THROW} L${w * -0.04} ${front + THROW} Z`} fill={`url(#${glow})`} />
-      {hold?.style === SCREEN_STYLES.FRAME && <rect data-stand="frame" x={-0.034} y={mid - 0.036} width={w + 0.068} height={0.05} rx={0.006} fill={OAK} stroke={OAK_EDGE} strokeWidth={1.5} />}
       {by === "plate" && <rect data-stand="plate" x={w / 2 - Math.min(0.23, w * 0.21)} y={mid - 0.08} width={Math.min(0.46, w * 0.42)} height={0.22} rx={0.01} fill={STEEL} />}
       {by === "disc" && <circle data-stand="disc" cx={w / 2} cy={mid + Math.max(-0.025, disc - 0.134)} r={disc} fill={STEEL} />}
       {post && (
         <g data-stand="arm" transform={`translate(${w / 2} ${mid})`}>
-          <path className={styles.foot} d={`M0 -0.05 L${post.dx * 0.42} ${(post.dy - 0.05) / 2 - 0.045} L${post.dx} ${post.dy}`} fill="none" stroke={FOOT} />
+          <path className={styles.foot} d={`M0 -0.05 L${post.dx * 0.42} ${Math.max((post.dy - 0.05) / 2 - 0.045, 0.02 - middle)} L${post.dx} ${post.dy}`} fill="none" stroke={FOOT} />
           <rect x={post.dx - 0.0375} y={post.dy - 0.031} width={0.075} height={0.062} rx={0.01} fill={CASE} transform={`rotate(${post.turn} ${post.dx} ${post.dy})`} />
         </g>
       )}
@@ -78,6 +80,7 @@ export function ScreenGlyph({
         ))}
       <rect x={w / 2 - caseW / 2} y={mid - 0.05} width={caseW} height={0.05} rx={0.012} fill={CASE} />
       <path className={styles.panel} d={face(mid)} fill="none" stroke={PANEL} />
+      {hold?.style === SCREEN_STYLES.FRAME && <rect data-stand="frame" x={-0.034} y={mid - 0.036} width={w + 0.068} height={0.05} rx={0.006} fill={OAK} stroke={OAK_EDGE} strokeWidth={1.5} />}
       <path className={styles.glass} d={face(front)} fill="none" stroke="currentColor" />
     </svg>
   );

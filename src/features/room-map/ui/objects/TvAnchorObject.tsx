@@ -160,7 +160,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         >
           {/* Past the border's own box: the drawing is the whole footprint, to the scale of the room. */}
           <div className="absolute -inset-0.5">
-            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} hold={hold} />
+            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} hold={hold} middle={local.y + local.h / 2} />
           </div>
         </div>
         {selected ? null : (
