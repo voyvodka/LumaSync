@@ -21,6 +21,8 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.9
+# The app's own crate alone: a copyleft dependency still has to fail here.
+exceptions = [{ allow = ["GPL-3.0-or-later"], crate = "lumasync" }]
 
 [bans]
 # Warn, not deny: the tree carries ~60 duplicate versions today, almost all of

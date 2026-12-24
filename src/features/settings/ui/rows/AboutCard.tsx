@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { APP_NAME, APP_VERSION } from "@/shared/constants/app";
 import { IconCheck } from "@/shared/ui/icons";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
-import { detectOsName, LICENSE_URL, releaseNotesUrl, REPO_URL, SITE_URL } from "../helpLinks";
+import { detectOsName, licenseUrl, releaseNotesUrl, REPO_URL, SITE_URL } from "../helpLinks";
 import styles from "./AboutCard.module.css";
 
 /** How long "Copied" stays on the version before it reads as the version again. */
@@ -48,7 +48,7 @@ export function AboutCard() {
     { href: SITE_URL, label: t("settings:about.site") },
     { href: REPO_URL, label: t("settings:about.source") },
     { href: releaseNotesUrl(APP_VERSION), label: t("settings:about.notes") },
-    { href: LICENSE_URL, label: t("settings:about.license") },
+    { href: licenseUrl(APP_VERSION), label: t("settings:about.license") },
   ];
 
   return (
