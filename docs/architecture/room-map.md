@@ -809,10 +809,17 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `DESK_MIN` is the least each shape is drawn at; a handle and a typed size stop there, or a corner turned into a slab
   under the pointer. The corner sofa still covers its whole box.
 - **A new shape goes on outward from who sits there** (`model/deskEdit.ts`). A wing starts 35 cm from the screen's
-  middle and clear of the chair, and stops at a wall and at the next piece; the back edge and the other end stay. A
-  desk pushed against that end is taken in, which the option says before it is picked; one that is locked, at another
-  height or shaped is not. While the card is up every shape is worked out from the desk as it was before the first,
-  so Straight gives back its exact size and the desk it took in; later it keeps the run and the whole width. Shape
+  middle and clear of the chair, and stops at a wall, a column and the next piece, to its side and before it; the back
+  edge and the other end stay. The same desk the other way round is mirrored about its sitter and stops at the same
+  things. Where not even the least corner fits, the option is there but cannot be picked, and says so: made to fit,
+  it lay over the piece beside it. The list and the pick read one `reshapeDesk`, so what an option says is what it does.
+- **A corner takes in the desk pushed against that end**, which the option says before it is picked, and comes as far
+  into the room as that one did; one that is locked, at another height, shaped or wider than a wing could be is not.
+  A run is at most 70 cm deep and a wing 60 cm wide, so a top can lose a strip to a new shape: a speaker or a computer
+  that stood there is slid onto what is left, unless it is locked. A Hue light is not, since it is where the real one
+  is, so a desk with one on such a strip is not taken in.
+- **Looking through a desk's shapes costs nothing.** While the card is up every shape is worked out from the desk as it was before the first,
+  so Straight gives back its exact size, the desk it took in and what was slid along; later it keeps the run and the whole width. Shape
   and legs are an undo step for each press, never joined as a run of swatches is. A desk that stops being one drops
   its wing with the three fields.
 - **A desk's legs give way to the computer under it** (`deskStand`), worked out as the room is read, so it holds
@@ -820,11 +827,15 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   wing, else it is one drawer hung in the middle; a column moves to the nearest place that clears it.
 - **A desk on the wall hangs only where there is one** (`model/deskWall.ts`): behind its back edge, and along its wing
   too for a corner, which the card offers it to only there. Away from a wall it is drawn on the steel frame and the card says so in
-  amber; the pick stays stored and shows again at a wall. When its wall is cut away it still hangs there, with its own
+  amber; for a corner with its back at a wall, that it is the wing that has none. The pick stays stored and shows again at a wall. When its wall is cut away it still hangs there, with its own
   board for a back: a piece that came and went with the camera could not be picked. A straight desk has nothing on the
   plan to tell its front by, so its drawers go to the sitter's side of a screen and away from a wall at its front.
+- **A desk too small for its legs stands on the steel frame too, and the card says so** (`LEGS_LEAST`): a chest and two
+  columns want 0.75 × 0.38 m, wooden legs 0.40 × 0.30.
 - **A desk raised takes the monitor on it along** (`furnitureEdited`): the mount height is stored from the floor and
-  stayed there until the top reached it. A desk with a picked look keeps its top 3 cm thick at any height; the plain
+  stayed there until the top reached it. A locked monitor stays, as it does when its desk is carried, but is never drawn
+  under the top. Legs that do not lift put a raised desk back to the height it had before it had those that do, or its
+  model's own: a chest of drawers 1.30 m tall was left, with its Height gone from the bar. A desk with a picked look keeps its top 3 cm thick at any height; the plain
   one is stretched with its height, as every piece is, so rooms that stored one are drawn as they were.
 - **The screen's picture and its light are one drawing** (`scene/screen.ts`). `lmPicture` draws in the
   shader, with no texture and no frame loop, what each mode puts on the glass: Off a black glass that
