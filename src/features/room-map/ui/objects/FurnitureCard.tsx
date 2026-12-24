@@ -41,8 +41,7 @@ function TypeMark({ type }: { type: FurnitureType }) {
   );
 }
 
-/** A piece of furniture: its model, colour, size and angle. Model, colour and height are drawn only
- *  by the 3D room; a build without it does not offer them, so nothing is stored that nothing shows. */
+/** A piece of furniture: its model, colour, size and angle. */
 export function FurnitureCard({ item, source, children }: { item: FurniturePlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, actions } = source;
