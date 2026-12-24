@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import en from "@/locales/en";
 import tr from "@/locales/tr";
@@ -14,6 +14,17 @@ describe("locale catalogues load per language", () => {
     expect(i18next.hasResourceBundle("en", "common")).toBe(false);
     expect(i18next.t("settings:language.label")).toBe(tr.settings.language.label);
     expect(document.documentElement.lang).toBe("tr");
+  });
+
+  // A key built at runtime passes the static check; the raw key on screen had no word in the console.
+  it("says in development which key has no text", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const builtAtRuntime = "noSuchSentence";
+
+    expect(i18next.t(`shell:${builtAtRuntime}` as never)).toBe(builtAtRuntime);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("shell:noSuchSentence"), expect.anything());
+    warn.mockRestore();
   });
 
   it("loads the other catalogue before switching to it", async () => {
