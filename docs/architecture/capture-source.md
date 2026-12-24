@@ -105,7 +105,8 @@ not the chosen monitor. A monitor with no serial is found by its key, or as the 
 where its port is empty. `twin` is noted once another monitor that cannot be told from it was connected
 beside it, on every whole list and not only at the choice; from then on only the key is trusted, or
 unplugging the chosen one would hand its place to the other for good. `twinKeys` says where the others
-stood then: left there, they are the others and the chosen one is gone; one on another port may be either.
+stood then, those only unplugged since among them: left there, they are the others and the chosen one is
+gone; one on another port may be either.
 Where nothing decides, the answer is `unsure`, never a guess.
 
 What a list cannot say changes nothing. With no identities in it (a remote session) the choice goes by

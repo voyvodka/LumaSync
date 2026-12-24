@@ -206,17 +206,27 @@ pub(super) fn record_of(
         })
         .map(|other| other.key.clone())
         .collect();
-    twins.sort();
     let has_twin = !twins.is_empty();
-    let before_twins = before
+    // Another one was chosen where the keys differ, and the one before it is one of the others now.
+    let known: Vec<String> = before
         .filter(|_| was_twin)
-        .and_then(|before| before.twin_keys.clone());
+        .into_iter()
+        .flat_map(|before| before.twin_keys.iter().flatten().chain(&before.key))
+        .filter(|other| Some(*other) != key.as_ref())
+        .cloned()
+        .collect();
+    // Those that are not there now are only unplugged.
+    if twins.len() < known.len() {
+        twins.extend(known);
+    }
+    twins.sort();
+    twins.dedup();
     SavedDisplay {
         key,
         model,
         unit,
         twin: (was_twin || has_twin).then_some(true),
-        twin_keys: has_twin.then_some(twins).or(before_twins),
+        twin_keys: (!twins.is_empty()).then_some(twins),
         name: Some(display.info.label.clone()).filter(|name| !name.is_empty()),
         width: Some(display.info.width),
         height: Some(display.info.height),
@@ -687,6 +697,57 @@ mod tests {
             let moved = seen(&back, &[at("D1:0:0", "p1", LUMA, unit), moved]).unwrap();
             assert_eq!(twins(&moved), Some(vec!["p7".to_string()]));
         }
+    }
+
+    /// The first of the two is unplugged and the other one is picked: from then on the first is the other.
+    #[test]
+    fn a_pick_of_the_other_one_of_two_alike_knows_where_the_first_stood() {
+        let first = at("D1:0:0", "p1", LUMA, None);
+        let other = at("D2:0:0", "p2", LUMA, None);
+        let only = Found {
+            display: 0,
+            identity: Some(0),
+        };
+        let before = beside(&["p2"]).record;
+        let left = std::slice::from_ref(&other);
+        let picked = SavedChoice {
+            old_id: "D2:0:0".into(),
+            record: Some(record_of(only, left, before.as_ref())),
+        };
+        assert_eq!(picked.key(), Some("p2"));
+        assert_eq!(twins(&picked), ["p1"]);
+        assert_eq!(resolve(&picked, &[first], true), Match::Missing);
+
+        // One of three, with the third beside it.
+        let third = at("D3:0:0", "p3", LUMA, None);
+        let before = beside(&["p2", "p3"]).record;
+        let record = record_of(only, &[other, third], before.as_ref());
+        assert_eq!(record.twin_keys.unwrap(), ["p1", "p3"]);
+    }
+
+    fn twins(choice: &SavedChoice) -> Vec<String> {
+        choice.record.as_ref().unwrap().twin_keys.clone().unwrap()
+    }
+
+    #[test]
+    fn one_of_three_alike_that_is_unplugged_is_not_forgotten() {
+        let alike = |keys: &[&str]| -> Vec<ConnectedDisplay> {
+            keys.iter()
+                .map(|key| at(&format!("D-{key}:0:0"), key, LUMA, None))
+                .collect()
+        };
+        let all = beside(&["p2", "p3"]);
+        let two = seen(&all, &alike(&["p1", "p2"])).unwrap();
+        assert_eq!(twins(&two), ["p2", "p3"]);
+        let left = alike(&["p2", "p3"]);
+        assert_eq!(resolve(&two, &left, true), Match::Missing);
+
+        // Moved while the third is away: it is known in both places.
+        let moved = seen(&two, &alike(&["p1", "p7"])).unwrap();
+        assert_eq!(resolve(&moved, &alike(&["p7"]), true), Match::Missing);
+        // All of them seen again: only where they are counts.
+        let whole = seen(&all, &alike(&["p1", "p2", "p8"])).unwrap();
+        assert_eq!(twins(&whole), ["p2", "p8"]);
     }
 
     #[test]

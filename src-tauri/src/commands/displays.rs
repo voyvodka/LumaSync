@@ -161,6 +161,8 @@ struct Known {
     by_name: Option<bool>,
     /// What the last look said of the chosen display.
     answer: Answer,
+    /// The last list named no monitor and was not taken over. Said once, not at every look.
+    named_nothing: bool,
     /// No look has named a monitor, and waiting for one is over.
     names_given_up: bool,
     /// The last `heal` could not write.
@@ -245,9 +247,13 @@ impl Known {
         let could_tell = self
             .displays
             .as_ref()
-            .is_some_and(|before| !is_blind(before));
-        if cannot_tell && could_tell {
+            .is_some_and(|before| !before.is_empty() && !is_blind(before));
+        let named_nothing = cannot_tell && could_tell;
+        if named_nothing && !self.named_nothing {
             info!("[displays] the system names no monitor just now; keeping the last list");
+        }
+        self.named_nothing = named_nothing;
+        if named_nothing {
             return;
         }
         self.look = look;
@@ -453,7 +459,14 @@ pub(crate) fn read_displays<R: Runtime>(
 /// The choice is read under the lock, so an answer made from an older one never gets a newer
 /// revision. Writes the settings, so never on the main thread.
 fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Listed>) -> Option<DisplaySnapshot> {
-    settle_heard(app, look, false)
+    let state = app.state::<DisplayState>();
+    let was_there = state.known().answer == Answer::There;
+    let snapshot = settle_heard(app, look, false);
+    if was_there && state.known().answer == Answer::Lacking {
+        // Nothing was reported, so the listener does not know that there is something to look for.
+        watch::look(app);
+    }
+    snapshot
 }
 
 /// `settle`, after the system `reported` a change or not. One that ends in the list from before, as
@@ -1189,6 +1202,99 @@ mod tests {
             };
             tokio::join!(looking, user);
         }
+    }
+
+    /// No display at all told nothing of the choice either.
+    #[tokio::test(start_paused = true)]
+    async fn a_known_choice_waits_no_longer_for_names_after_an_empty_list() {
+        let desk = Desk::new(known_choice(), Vec::new());
+        let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+        let handle = desk.app.handle();
+        let looking = watch::listen(changes, |look| std::future::ready(look_again(handle, look)));
+        let user = async {
+            tokio::time::sleep(Duration::from_secs(100)).await;
+            assert_eq!(desk.target(), CaptureTarget::Waiting);
+            desk.connect(vec![unidentified("D1", 1)]);
+            report.send(watch::Heard::Change).unwrap();
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            assert_eq!(
+                desk.target(),
+                CaptureTarget::Saved(Some("D2:0:0".into())),
+                "it waits for ever"
+            );
+            drop(report);
+        };
+        tokio::join!(looking, user);
+    }
+
+    /// A window that asks can be the first to find the display gone, and a start can find it still gone:
+    /// the looks that follow are the listener's.
+    #[test]
+    fn whoever_finds_the_display_gone_wakes_the_listener() {
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        let (report, mut changes) = tokio::sync::mpsc::unbounded_channel();
+        assert!(desk.app.state::<DisplayState>().changes.set(report).is_ok());
+        let mut heard = || std::iter::from_fn(|| changes.try_recv().ok()).count();
+        desk.look();
+        aim_capture(desk.app.handle());
+        assert_eq!(heard(), 0, "it is there");
+
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        desk.look();
+        assert_eq!(heard(), 1, "a window found it gone");
+        desk.look();
+        desk.look();
+        assert_eq!(heard(), 0, "that is no news");
+
+        aim_capture(desk.app.handle());
+        assert_eq!(heard(), 1, "a mode starts in the dark");
+    }
+
+    /// What the thread of a test logs.
+    struct Lines;
+
+    std::thread_local! {
+        static LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    impl log::Log for Lines {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            LINES.with_borrow_mut(|lines| lines.push(record.args().to_string()));
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// A remote session for a night, looked at once a minute.
+    #[test]
+    fn a_list_that_names_nothing_is_said_once_until_one_does() {
+        // Only this test sets one.
+        log::set_logger(&Lines).expect("no other logger");
+        log::set_max_level(log::LevelFilter::Info);
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        LINES.with_borrow_mut(Vec::clear);
+        for nights in 1..=2 {
+            for _ in 0..5 {
+                desk.connect(vec![unidentified("D1", 1)]);
+                desk.look();
+            }
+            let said = LINES.with_borrow(|lines| {
+                let names = |line: &&String| line.contains("names no monitor");
+                lines.iter().filter(names).count()
+            });
+            assert_eq!(said, nights);
+            desk.connect(two());
+            desk.look();
+        }
+        log::set_max_level(log::LevelFilter::Off);
     }
 
     /// The lists between a monitor's going and its return say nothing for a while. It is as missing as
