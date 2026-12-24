@@ -43,7 +43,7 @@ const SCREEN_KIND_LABEL = {
 /** The screen: how high it hangs, how big it is, and which strip lights the wall behind it. */
 export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, modelChoices, actions } = source;
+  const { config, actions } = source;
   const sizeUnit = usePreference("roomMapScreenUnit");
   const locked = !!tv.locked;
   const ceiling = config.dimensions.heightMeters;
@@ -150,48 +150,40 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
             },
           ] satisfies Field[])
         : []),
-      ...(modelChoices
-        ? ([
-            {
-              key: "aspect",
-              label: t("roomMap:inspector.screenAspectLabel"),
-              kind: "pick",
-              span: 2,
-              rank: 2,
-              value: aspect,
-              disabled: locked,
-              options: Object.values(SCREEN_ASPECTS).map((value) => ({ value, label: value })),
-              onChange: (next) => {
-                const shape = next as ScreenAspect;
-                resize(widthForDiagonal(screenDiagonal(tv.width, ratio, sizeUnit), screenHeightPerWidth(shape), sizeUnit), {
-                  screenAspect: shape === SCREEN_ASPECTS.R16_9 ? undefined : shape,
-                });
-              },
-            },
-          ] satisfies Field[])
-        : []),
+      {
+        key: "aspect",
+        label: t("roomMap:inspector.screenAspectLabel"),
+        kind: "pick",
+        span: 2,
+        rank: 2,
+        value: aspect,
+        disabled: locked,
+        options: Object.values(SCREEN_ASPECTS).map((value) => ({ value, label: value })),
+        onChange: (next) => {
+          const shape = next as ScreenAspect;
+          resize(widthForDiagonal(screenDiagonal(tv.width, ratio, sizeUnit), screenHeightPerWidth(shape), sizeUnit), {
+            screenAspect: shape === SCREEN_ASPECTS.R16_9 ? undefined : shape,
+          });
+        },
+      },
     ],
     more: [
-      ...(modelChoices
-        ? ([
-            {
-              key: "kind",
-              label: t("roomMap:inspector.screenKindLabel"),
-              caption: kind ? undefined : t("roomMap:inspector.screenKindAutoLabel"),
-              kind: "pick",
-              span: 3,
-              rank: 3,
-              value: kind ?? AUTO,
-              shown: kind ? undefined : t(SCREEN_KIND_LABEL[autoKind]),
-              disabled: locked,
-              options: [
-                { value: AUTO, label: t("roomMap:inspector.screenKindAuto", { kind: t(SCREEN_KIND_LABEL[autoKind]) }) },
-                ...Object.values(SCREEN_KINDS).map((k) => ({ value: k, label: t(SCREEN_KIND_LABEL[k]) })),
-              ],
-              onChange: (next) => update({ screenKind: next === AUTO ? undefined : (next as ScreenKind) }),
-            },
-          ] satisfies Field[])
-        : []),
+      {
+        key: "kind",
+        label: t("roomMap:inspector.screenKindLabel"),
+        caption: kind ? undefined : t("roomMap:inspector.screenKindAutoLabel"),
+        kind: "pick",
+        span: 3,
+        rank: 3,
+        value: kind ?? AUTO,
+        shown: kind ? undefined : t(SCREEN_KIND_LABEL[autoKind]),
+        disabled: locked,
+        options: [
+          { value: AUTO, label: t("roomMap:inspector.screenKindAuto", { kind: t(SCREEN_KIND_LABEL[autoKind]) }) },
+          ...Object.values(SCREEN_KINDS).map((k) => ({ value: k, label: t(SCREEN_KIND_LABEL[k]) })),
+        ],
+        onChange: (next) => update({ screenKind: next === AUTO ? undefined : (next as ScreenKind) }),
+      },
       ...positionFields(t, tv, locked, (to) => update(to)),
     ],
     verbs: [deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],

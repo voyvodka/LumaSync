@@ -49,7 +49,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     edit: "Düzenle",
     viewLabel: "Odanın 3D görünümü. Döndürmek için sürükle, yakınlaştırmak için kaydır. Tüm ışıklar aşağıdaki araç çubuğunda.",
     editLabel: "Odanın 3D görünümü. Düzenlemek için bir şey seç; parçaları aşağıdaki araç çubuğundan ekle.",
-    viewUnavailable: "Görünüm — 3D oda bu bilgisayarda açılamadı",
+    viewFailed: "3D oda çizilemedi; onun yerine plan gösteriliyor.",
+    viewUnavailable: "Görünüm — 3D oda çizilemedi. Yeniden denemek için bas.",
   },
   stage: {
     label: "Odayı şöyle düzenle",
@@ -471,6 +472,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     nudgeLarge: "Seçimi 1m kaydır",
     nudge: "Seçimi 0.1m kaydır",
     panKeyboard: "Haritayı kaydır (seçim yokken)",
+    turnKeyboard: "Odayı döndür (seçim yokken)",
     pan: "Haritayı kaydır",
     zoom: "Yakınlaştır",
     addToSelection: "Seçime ekle ya da çıkar",

@@ -10,9 +10,12 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
-import { RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, RoomMapSurface } from "../RoomMapSurface";
 
-const RoomMapEditor = () => <RoomMapSurface view3dAvailable={false} />;
+const RoomMapEditor = () => {
+  __openOnPlanForTests();
+  return <RoomMapSurface />;
+};
 
 const renders = vi.hoisted(() => ({ furniture: 0, tv: 0, usb: 0, hue: 0, dock: 0 }));
 

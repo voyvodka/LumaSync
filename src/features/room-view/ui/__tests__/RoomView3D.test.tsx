@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
 import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
@@ -12,13 +16,14 @@ import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
-import RoomView3D, { __closeParkedRoomViewForTests, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 
 const gl = vi.hoisted(() => ({
   throwOnCreate: false,
   orbits: [] as Array<{ object: { zoom: number }; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void } }>,
   renderers: [] as Array<{
     domElement: HTMLCanvasElement;
+    shadowMap: { enabled: boolean };
     render: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
     forceContextLoss: ReturnType<typeof vi.fn>;
@@ -109,10 +114,20 @@ vi.mock("../scene/bloom", () => ({
   }),
 }));
 
+const keys = vi.hoisted(() => ({ mac: false }));
+vi.mock("@/features/room-map/ui/keyCaps", () => ({
+  get IS_MAC() {
+    return keys.mac;
+  },
+}));
+
 class StubResizeObserver {
   observe() {}
   disconnect() {}
 }
+
+/** A room with no size on screen is never drawn. */
+const sized = () => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
 
 describe("RoomView3D", () => {
   let realResizeObserver: typeof globalThis.ResizeObserver;
@@ -131,6 +146,7 @@ describe("RoomView3D", () => {
     cleanup();
     __closeParkedRoomViewForTests();
     vi.useRealTimers();
+    vi.restoreAllMocks();
     globalThis.ResizeObserver = realResizeObserver;
   });
 
@@ -500,6 +516,256 @@ describe("RoomView3D", () => {
       await vi.advanceTimersByTimeAsync(50);
     });
     expect(renderer?.render.mock.calls.length).toBe(before + 1);
+  });
+
+  // The stage stayed empty with nothing said: only a context handed back was ever answered.
+  it("gives up on a lost context that does not come back, and not on one that does", async () => {
+    sized();
+    const onFail = vi.fn<(error: unknown) => void>();
+    const onLost = vi.fn<() => void>();
+    const onDrawn = vi.fn<() => void>();
+    const { container, unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} onLost={onLost} onDrawn={onDrawn} />);
+    const host = container.firstElementChild!;
+    const canvas = gl.renderers[0]!.domElement;
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(100);
+    expect(host).toHaveAttribute("data-ready");
+
+    act(() => void canvas.dispatchEvent(new Event("webglcontextlost")));
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(host).not.toHaveAttribute("data-ready");
+    await pass(1000);
+    act(() => void canvas.dispatchEvent(new Event("webglcontextrestored")));
+    await pass(3000);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(host).toHaveAttribute("data-ready");
+    expect(onDrawn).toHaveBeenCalledTimes(2);
+
+    act(() => void canvas.dispatchEvent(new Event("webglcontextlost")));
+    await pass(1600);
+    expect(onFail).toHaveBeenCalledWith(expect.objectContaining({ message: "WebGL context lost" }));
+    unmount();
+  });
+
+  it("opens a new view rather than adopting a parked one whose context went meanwhile", async () => {
+    const first = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    first.unmount();
+    expect(parkedViewReady()).toBe(true);
+    gl.renderers[0]!.domElement.dispatchEvent(new Event("webglcontextlost"));
+    expect(parkedViewReady()).toBe(false);
+    render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    expect(gl.renderers).toHaveLength(2);
+    expect(gl.renderers[0]!.forceContextLoss).toHaveBeenCalled();
+  });
+
+  it("draws nothing while the room is still", async () => {
+    sized();
+    render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    const drawn = gl.renderers[0]!.render.mock.calls.length;
+    expect(drawn).toBeGreaterThan(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(gl.renderers[0]!.render.mock.calls.length).toBe(drawn);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("on a computer too slow for the full room", () => {
+    let frameMs = 16;
+    let queue: Array<{ id: number; run: FrameRequestCallback }> = [];
+    beforeEach(() => {
+      frameMs = 16;
+      queue = [];
+      let id = 0;
+      vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+        queue.push({ id: ++id, run });
+        return id;
+      });
+      vi.stubGlobal("cancelAnimationFrame", (gone: number) => {
+        queue = queue.filter((entry) => entry.id !== gone);
+      });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete document.documentElement.dataset.reducedMotion;
+    });
+
+    /** Draws until nothing asks for a frame, each `frameMs` after the last. */
+    const drain = (most = 400) => {
+      let at = performance.now();
+      for (let i = 0; i < most && queue.length > 0; i++) {
+        at += frameMs;
+        const batch = queue;
+        queue = [];
+        for (const { run } of batch) run(at);
+      }
+      expect(queue).toHaveLength(0);
+    };
+    const move = (frames: number) => {
+      const orbit = gl.orbits[gl.orbits.length - 1] as unknown as { update: () => boolean };
+      let left = frames;
+      orbit.update = () => --left > 0;
+      gl.renderers[gl.renderers.length - 1]!.domElement.dispatchEvent(new Event("webglcontextrestored"));
+      drain();
+    };
+    const open = async () => {
+      sized();
+      const view = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      return view;
+    };
+
+    // three damps by the frame: at ten a second a turn let go drifted on, and drew, for ten seconds.
+    it("lets a turn run out in the same time at ten frames a second as at sixty", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      await open();
+      const orbit = gl.orbits[0] as unknown as { dampingFactor: number };
+      const keptAfterASecond = (ms: number) => {
+        frameMs = ms;
+        move(10);
+        return (1 - orbit.dampingFactor) ** (1000 / ms);
+      };
+      const sixty = keptAfterASecond(1000 / 60);
+      expect(keptAfterASecond(100)).toBeCloseTo(sixty, 5);
+      expect(sixty).toBeLessThan(0.05);
+    });
+
+    it("swaps the full room for a lighter one once the turn ends, with a picture up all along, and once only", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const { container } = await open();
+      const full = gl.renderers[0]!;
+      expect(full.shadowMap.enabled).toBe(true);
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const light = gl.renderers[1]!;
+      expect(light.shadowMap.enabled).toBe(false);
+      // The new one is still compiling: the full picture stays under it.
+      expect(container.contains(full.domElement)).toBe(true);
+      expect(full.dispose).not.toHaveBeenCalled();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      expect(light.render).toHaveBeenCalled();
+      expect(container.contains(full.domElement)).toBe(false);
+      expect(full.dispose).toHaveBeenCalledTimes(1);
+
+      move(60);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      expect(gl.renderers).toHaveLength(2);
+    });
+
+    // It lay below the first one, off the stage, and the old canvas had stopped answering: for a second a click picked
+    // nothing, and a turn was shown and then lost.
+    it("answers a click and a turn while the lighter room is still being made ready", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const css = readFileSync(resolve(process.cwd(), "src/features/room-view/ui/RoomView3D.module.css"), "utf8");
+      expect(css.match(/\n {2}\.host > canvas \{([^}]*)\}/)?.[1]).toMatch(/position: absolute;\s*inset: 0;/);
+
+      const sofa = { id: "sofa", type: "sofa" as const, x: 0.2, y: 2, width: 1.6, height: 0.8 };
+      const config = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 7, depthMeters: 5, heightMeters: 2.5 }, furniture: [sofa] };
+      const onPick = vi.fn<(id: string | null) => void>();
+      render(<RoomView3D config={config} label="Room" onPick={onPick} onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const light = gl.renderers[1]!;
+      expect(light.render).not.toHaveBeenCalled();
+
+      const seen = gl.orbits[0]!.object as unknown as Camera;
+      seen.updateMatrixWorld();
+      const p = new Vector3(1 - 3.5, 0.2, 2.4 - 2.5).project(seen);
+      const at = { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      light.domElement.dispatchEvent(new PointerEvent("pointerdown", at));
+      light.domElement.dispatchEvent(new PointerEvent("pointerup", at));
+      expect(onPick).toHaveBeenCalledWith("furniture-sofa");
+    });
+
+    it("keeps the lighter room for every view opened after it", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const { unmount } = await open();
+      frameMs = 100;
+      move(60);
+      unmount();
+      render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+      expect(gl.renderers[gl.renderers.length - 1]!.shadowMap.enabled).toBe(false);
+    });
+
+    // Nothing is drawn after the last move of a turn without damping, so nobody looked again once the hand let go;
+    // and the right button's hold did not count as one, so the room was swapped under it.
+    it.each([
+      ["a turn, with reduced motion", 0, true],
+      ["a turn held still first", 0, false],
+      ["a right-drag held still first", 2, false],
+    ])("swaps once the hand lets go, not before: %s", async (_, button, reduced) => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      if (reduced) document.documentElement.dataset.reducedMotion = "";
+      await open();
+      const orbit = gl.orbits[0] as unknown as { addEventListener: { mock: { calls: unknown[][] } } };
+      const fire = (type: string) => {
+        for (const [name, handler] of orbit.addEventListener.mock.calls) if (name === type) (handler as () => void)();
+      };
+      const canvas = gl.renderers[0]!.domElement;
+      const pointer = (type: string) => canvas.dispatchEvent(new PointerEvent(type, { clientX: 5, clientY: 5, button, pointerId: 1, bubbles: true }));
+      frameMs = 100;
+      pointer("pointerdown");
+      fire("start");
+      move(60);
+      expect(gl.renderers).toHaveLength(1);
+      pointer("pointerup");
+      fire("end");
+      drain();
+      expect(gl.renderers).toHaveLength(2);
+    });
+
+    it("keeps the full room where a turn runs at thirty frames a second or better", async () => {
+      await open();
+      frameMs = 33.4;
+      move(120);
+      expect(gl.renderers).toHaveLength(1);
+    });
+  });
+
+  it("turns a step round the room for an arrow key, and says how far round it stands", async () => {
+    const dropRef: { current: RoomDropTarget | null } = { current: null };
+    const view = (cameraCommand?: CameraCommand) => <RoomView3D config={DEFAULT_ROOM_MAP} label="Room" cameraCommand={cameraCommand} dropRef={dropRef} onFail={() => {}} />;
+    const { rerender } = render(view());
+    const pass = () => act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    await pass();
+    rerender(view({ kind: "reset", seq: 1 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4);
+    rerender(view({ kind: "right", seq: 2 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4 + Math.PI / 12);
+    rerender(view({ kind: "left", seq: 3 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4);
+  });
+
+  // Each repeat took over from a camera part-way along a straight line, nearer the room than where it set out from,
+  // until the near plane cut the walls and furniture away.
+  it.each(["right", "up", "down"] as const)("stays as far from the room while an arrow is held: %s", async (kind) => {
+    const view = (cameraCommand?: CameraCommand) => <RoomView3D config={DEFAULT_ROOM_MAP} label="Room" cameraCommand={cameraCommand} onFail={() => {}} />;
+    const { rerender } = render(view());
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(500);
+    rerender(view({ kind: "reset", seq: 1 }));
+    await pass(500);
+    const { object, target } = gl.orbits[0]! as unknown as { object: { position: Vector3 }; target: Vector3 };
+    const away = () => object.position.distanceTo(target);
+    const before = away();
+    for (let i = 0; i < 60; i++) {
+      rerender(view({ kind, seq: 2 + i }));
+      await pass(33);
+      expect(away()).toBeCloseTo(before, 5);
+    }
+    rerender(view({ kind: "reset", seq: 99 }));
+    await pass(150);
+    expect(away()).toBeCloseTo(before, 5);
   });
 
   it("reports a missing WebGL context instead of throwing out of the effect", () => {
@@ -993,6 +1259,34 @@ describe("RoomView3D", () => {
       expect(drawn()).toEqual(before);
     });
 
+    it("stands at each step it is held at, until the room is built with it there", async () => {
+      const dropRef: { current: RoomDropTarget | null } = { current: null };
+      const room = (centerX: number): RoomMapConfig => ({ ...config, zones: [{ ...zone, centerX }] });
+      const view = (centerX: number) => <RoomView3D config={room(centerX)} label="Room" zones={HELD} dropRef={dropRef} onFail={() => {}} />;
+      const { rerender } = render(view(0));
+      const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+      await rest();
+      /** Where along the room's width the zone's cube is drawn, in metres from its middle. */
+      const cubes = () => {
+        const at: number[] = [];
+        builds.scene!.traverseVisible((node) => {
+          if (node.type === "LineSegments") at.push(Number(node.getWorldPosition(new Vector3()).x.toFixed(2)));
+        });
+        return at;
+      };
+      rerender(view(0.05));
+      const built = builds.count;
+      for (const centerX of [0.1, 0.15]) {
+        dropRef.current!.holdZone("a", { ...zone, centerX });
+        rerender(view(centerX));
+        expect(cubes()).toEqual([Number((centerX * 3).toFixed(2))]);
+      }
+      expect(builds.count).toBe(built);
+      await rest();
+      expect(builds.count).toBe(built + 1);
+      expect(cubes()).toEqual([0.45]);
+    });
+
     // A zone only shown for a selected light: a drag over it turns the room, as one over any other floor.
     it("is not carried unless it is itself the selection", async () => {
       const { onChangeZone, at, press } = await open({ active: "a", held: null, others: [] });
@@ -1018,17 +1312,17 @@ describe("RoomView3D", () => {
     const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.5, depthMeters: 3.5, heightMeters: 2.5 }, furniture: [sofa], tvAnchor: undefined, hueChannels: [] };
 
-    const open = async (land: (id: string, x: number, z: number) => RoomMapConfig = () => config) => {
+    const open = async (props: Partial<React.ComponentProps<typeof RoomView3D>> = {}, land: (id: string, x: number, z: number) => RoomMapConfig = () => props.config ?? config) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
       const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>();
       // The map as its owner keeps it: a landing that changes nothing hands the same one back.
       const Owner = () => {
-        const [room, setRoom] = useState(config);
+        const [room, setRoom] = useState(props.config ?? config);
         onMovePiece.mockImplementation((...landing) => {
           setRoom(land(...landing));
           return true;
         });
-        return <RoomView3D config={room} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} />;
+        return <RoomView3D label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} {...props} config={room} />;
       };
       render(<Owner />);
       await act(async () => {
@@ -1041,9 +1335,9 @@ describe("RoomView3D", () => {
         const p = new Vector3(x - 2.75, height, y - 1.75).project(camera);
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
-      const press = (type: string, p: { x: number; y: number }, altKey = false) =>
+      const press = (type: string, p: { x: number; y: number }, altKey = false, button = 0) =>
         act(() => {
-          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey }));
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey }));
         });
       return { onMovePiece, at, press };
     };
@@ -1059,6 +1353,69 @@ describe("RoomView3D", () => {
       press("pointerup", at(4.97, 1.8, 0.2));
       // Its middle half a metre in from the wall: 5 on the plan, 2.25 in the scene.
       expect(onMovePiece.mock.calls[0]![1]).toBeCloseTo(2.25);
+    });
+
+    // It lifted and followed the pointer, then jumped back when the landing was refused.
+    it("stays where it is while locked: the press turns the room", async () => {
+      const { onMovePiece, at, press } = await open({ selectedLocked: true });
+      const scene = builds.scene!;
+      const before = scene.children.length;
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      expect(scene.children).toHaveLength(before);
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect(onMovePiece).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [false, ["tv"]],
+      [true, []],
+    ])("takes the screen along with its desk, unless the screen is locked: %s", async (locked, riders) => {
+      const desk = { ...sofa, type: "table" as const, variant: "desk" as const, width: 1.6, height: 0.7 };
+      const tv = { x: 2.45, y: 1.6, width: 0.7, height: 0.1, locked };
+      const { onMovePiece, at, press } = await open({ config: { ...config, furniture: [desk], tvAnchor: tv } });
+      press("pointerdown", at(2.3, 2.1, 0.7));
+      press("pointermove", at(3, 2.1, 0.7));
+      press("pointerup", at(3, 2.1, 0.7));
+      expect(onMovePiece).toHaveBeenCalledTimes(1);
+      expect((onMovePiece.mock.calls[0] as unknown[])[4]).toEqual(riders);
+    });
+
+    it("asks for its menu on a right-click, and not after a right-drag, which moves the view", async () => {
+      const onMenu = vi.fn<(id: string, x: number, y: number) => void>();
+      const { at, press } = await open({ onMenu });
+      const p = at(2.5, 1.8, 0.2);
+      press("pointerdown", p, false, 2);
+      press("pointerup", { x: p.x + 40, y: p.y }, false, 2);
+      expect(onMenu).not.toHaveBeenCalled();
+      press("pointerdown", p, false, 2);
+      press("pointerup", p, false, 2);
+      expect(onMenu).toHaveBeenCalledWith("furniture-s", p.x, p.y);
+    });
+
+    // macOS sends it as the left button with Ctrl down; it picked the piece and opened no menu, as the plan does.
+    it.each([[true], [false]])("takes a Ctrl+click as a right-click on a Mac only: %s", async (mac) => {
+      keys.mac = mac;
+      const onMenu = vi.fn<(id: string, x: number, y: number) => void>();
+      const onPick = vi.fn<(id: string | null) => void>();
+      const { at } = await open({ onMenu, onPick });
+      const canvas = gl.renderers[0]!.domElement;
+      const p = at(2.5, 1.8, 0.2);
+      const send = (type: string, ctrlKey: boolean) =>
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, ctrlKey })));
+      send("pointerdown", true);
+      // Ctrl may go up before the button does.
+      send("pointerup", false);
+      expect(onMenu.mock.calls).toEqual(mac ? [["furniture-s", p.x, p.y]] : []);
+      expect(onPick.mock.calls).toEqual(mac ? [] : [["furniture-s"]]);
+
+      onPick.mockClear();
+      onMenu.mockClear();
+      send("pointerdown", false);
+      send("pointerup", false);
+      expect(onPick).toHaveBeenCalledWith("furniture-s");
+      expect(onMenu).not.toHaveBeenCalled();
+      keys.mac = false;
     });
 
     it("moves free while ⌥ is held", async () => {
@@ -1098,7 +1455,7 @@ describe("RoomView3D", () => {
     });
 
     it("stays where it was let go until the room is built with it there", async () => {
-      const { at, press } = await open((_, x) => ({ ...config, furniture: [{ ...sofa, x: x + 2.75 - 0.5 }] }));
+      const { at, press } = await open({}, (_, x) => ({ ...config, furniture: [{ ...sofa, x: x + 2.75 - 0.5 }] }));
       const was = builds.scene!;
       builds.count = 0;
       press("pointerdown", at(2.5, 1.8, 0.2));

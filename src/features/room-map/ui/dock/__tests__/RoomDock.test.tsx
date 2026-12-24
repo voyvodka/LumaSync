@@ -59,7 +59,7 @@ function Harness({
     onDelete: () => setSelectedId(null),
   };
   const props: RoomDockProps = {
-    ...cardSource({ config, actions, modelChoices: false }),
+    ...cardSource({ config, actions }),
     selectedId,
     activeHueZoneId: initialZone,
     group,
@@ -89,6 +89,7 @@ function Harness({
       onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
       showHueZones: true,
       onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
+      surfaces: { value: undefined, onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
     },
     onReset: spies.onReset,
     onSelect: setSelectedId,

@@ -6,7 +6,7 @@ lighting without it — but everything authored here feeds the runtime sampler, 
 rules below are load-bearing rather than cosmetic.
 
 The module is `src/features/room-map/`. Its entry point is `RoomMapSurface.tsx`: the room in 3D
-(View, where the build carries it) and the plan (Edit, `RoomMapEditor.tsx`, one of the largest
+(View) and the editor, in 3D or on the plan (Edit, `RoomMapEditor.tsx`, one of the largest
 single pieces of UI in the codebase) over one slot.
 
 ## Decisions
@@ -56,15 +56,16 @@ before the view counts as ready; the first frame then took 40 ms. The stage keep
 loading line up until that frame is drawn (`onDrawn`), carrying on from the map's own on a first
 open and held back 200 ms on a rebuild so a quick one never shows it; a parked view is adopted
 already drawn and shows none. It is not held for the busy minimum (`useHeldFlag`): that kept it over
-a room already drawn. Three.js starts loading while the map is still read
-(`preloadRoomView3D`).
+a room already drawn. Three.js is fetched by the first view that opens, not as the map is read: a head
+start won nothing measurable (737 ms to the first picture of the L-desk either way), and the first-run
+templates loaded a scene nobody had asked for.
 
 So the room holds still across View | Edit, and only the chrome arrives: the
 dock's box stays where it was while its content rises 4 px into it, and the corner drops 4 px into
 place. A stage switch fades the new surface, and the corner slot's zoom or camera, under a dock, a
 corner and any alert that stay. A pick from the first-run templates fades the whole face in. The distances live in the keyframes, because WebKit drops a
-`var()` read inside one. The one thing a switch drops is the
-plan's zoom and pan, which fit the room again on return. The View | Edit switch is the surface's
+`var()` read inside one. The plan's
+zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
 before either face. Empty means nothing the user placed: the strip a connect on Devices links and the
@@ -147,11 +148,10 @@ light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, 
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
 one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The light card's zone picker still assigns, at the zone's middle. The plan's own switches and keys step aside in 3D: the grid and zone-outline switches
-are hidden, ⌘0 is the camera's Whole room, the arrows with nothing selected do nothing, and the keys
-list drops panning and box selection. Edit opens on the 3D room where it is built; the stage picked
-is remembered for the session, like the face, and not stored. A room that cannot open in 3D falls back to the plan with
-no stage switch, through the same failure the View face reports. In 3D the camera's buttons take the
+unseen. The light card's zone picker still assigns, at the zone's middle. The plan's own switches and keys step aside in 3D: the grid's switch is hidden (the zones' one is
+not: it changes both), ⌘0 is the camera's Whole room, and the keys list drops the pointer's panning and
+box selection. Edit opens on the 3D room; the stage picked
+is remembered for the session, like the face, and not stored. In 3D the camera's buttons take the
 plan's zoom slot in the same capsule, which keeps the zoom's width, so the stage switch and undo stay
 under the pointer when the stage changes. A second 3D stage instead of moving the dock into View
 was chosen because the editor's actions — some forty callbacks over the map, its zones and images —
@@ -547,6 +547,69 @@ backlight with it — a strip whose middle is within a metre of the screen's (`m
 the rule the 3D room draws backlights by) — on the plan too, so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
+**In 3D nothing that may not move is lifted.** A drag on a locked selection turns the room, as one on
+anything else does, and a locked screen stays standing when its desk is carried from under it. Both
+used to follow the pointer and jump back when the landing refused them. A refusal only the landing can
+find — a zone full, a light let go in it — comes back as `false` through `useLandCarried`, and the view
+puts the piece back; told it had landed, it left the lamp where it was let go while the map kept the
+old place.
+
+**In 3D an arrow key means what it means on screen.** The plan's directions moved a piece left on → once
+the room was turned round. `arrowOnPlan` (`model/cameraArrows.ts`) turns the key by the camera's
+quarter, so a step still runs along a wall; the opening corner stands exactly between two walls, so
+the turn leans a little and that corner keeps the plan's directions. The same goes for the zone being
+edited, which only the plan's own marker could move by keys before; each step is shown held, as a
+dragged field is, since the room is built again only once the steps rest. With nothing selected the arrows
+turn and tilt the room by 15°, where on the plan they pan. Every camera move goes round what it looks
+at, never straight across: a held key cuts each step short, and on a straight line each cut left the
+camera nearer, until the near plane opened the room. A right-click on a piece selects it and
+opens the plan's menu; the view reports it only when the press did not move, since a right-drag moves
+the view. A Mac's Ctrl+click is one too, though it comes as the left button.
+
+**A room that cannot be drawn becomes the plan, with one line and a way back.** No WebGL, a scene that
+throws, the chunk not loading and a context lost for good all reach `onFail`. The surface shows the
+plan — Edit's 3D | Plan switch goes, and View stays pressable as another try — and a line over the dock
+says so, with Try again, which brings back the face that failed. Closed, the line stays closed until a
+new failure. The failure is kept for the session, since a machine with no WebGL has none a moment later
+either. A lost context is not yet a failure: the GPU resets and the machine sleeps, and the browser
+hands it back within a second. The view waits 1.5 s (`LOST_WAIT_MS`) with the loading line up; before,
+only a context that came back was answered, and one that did not left an empty stage. A parked view
+whose context went is closed, not adopted.
+
+**A computer that cannot turn the full room gets a lighter one, once.** Full costs a glow over a
+second drawing of the scene, shadow maps, the standard shader and four samples a pixel. Lean (`LEAN` in
+`RoomView3D.tsx`) drops all four, draws at most 1.5 pixels a point, and lifts the exposure by 1.15 for
+the haze the glow lent the room. What decides is the time between frames while something moves
+(`frameWatch.ts`), because without a GPU the drawing happens in another process and the time spent here
+says nothing: 18 of the last 24 frames over 40 ms. A steady 30 frames a second, which a battery saver
+caps a display at, stays full, and one long build or another program's busy second does not count
+enough. A frame counts however long it took: a limit of half a second, meant for a window put away,
+left the slowest computers on the full room for good. Then it is lean for as long as the app runs, and never judged back: the lighter room is fast by
+being lighter, and the two would swap for ever. Smoothed edges are fixed when a context is made, so the
+swap opens a new view over the old one, which stays up until the new one has drawn; it waits for the
+room to be at rest, nothing held, and the camera not lent to a light, and asks again when a hand lets
+go, since a turn that had already stopped draws nothing more. The new view lies over the old and takes
+the pointer from the start, sized and aimed before it can draw, so a click or a turn in that second counts. Nothing is stored, so each start
+finds out again. Measured on 2026-12-24 in headless Chrome on a Ryzen 5 5600 and an RTX 4060 Ti, dev build,
+1200 × 860, a 300 px turn, median / 95th percentile in ms; "no GPU" is `--disable-gpu`, which draws in
+software, and "slow CPU" is DevTools' 6× throttle on the GPU machine:
+
+| | L-desk, 3.2 × 3 m | Showroom, 12.5 × 8 m |
+|---|---|---|
+| GPU, full | 6.1 / 6.2 | 6.1 / 6.2 |
+| Slow CPU, full (stays full) | 18–24 / 55–61 | 24–36 / 55–67 |
+| No GPU, full | 83 / 100 | 117 / 150 |
+| No GPU, lean | 16.7 / 33 | 16.7–33 / 33–50 |
+
+At 1920 × 1040 without a GPU the Showroom goes from 150 to 33. The lean room also takes the GPU process
+from about 300 to 110 MB. The first picture is the full room's either way: about 0.9 and 1 s without a
+GPU, 0.7 and 0.8 s with one.
+
+**A turn let go settles in the same time at any frame rate.** three damps by the frame, not by the
+clock, so at ten frames a second a turn drifted on, and the still room kept drawing, for some ten
+seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
+60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
+
 **The backlight can be named instead of guessed.** `tvAnchor.backlightStripId` binds one strip, or
 `null` says the screen has none; absent keeps the metre rule, so older files read as they did and
 need no migration. A bound strip is put back behind the screen on every reducer `apply`
@@ -697,8 +760,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   them in the file it owns but never mirrors or projects them — `to_room_geometry` copies the anchor
   field by field, and its fixture pins it. `resolveScreenKind` and `resolveFurnitureTop` read the two
   without a type's help, so a value from a newer build or a hand-edited file reads as absent. The
-  model, tone, height and screen choices are offered only where the 3D room is built
-  (`ROOM_VIEW_3D_AVAILABLE`): nothing stores what nothing draws. Their edits on the card carry a
+  model, tone, height and screen choices are the 3D room's to draw. Their edits on the card carry a
   gesture key, because a chip or swatch group selects on every arrow key and each save re-applies
   the running mode.
 - **The screen's picture and its light are one drawing** (`scene/screen.ts`). `lmPicture` draws in the
@@ -963,7 +1025,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `data-room-map-viewport` element. On a dock tile, a segmented control or a menu item an arrow moved
   the selection along with the control, and Delete removed the selected object. Cmd/Ctrl+Z, +D and
   +0 stay editor-wide. The window-wide Space listener also leaves a button, tab, radio or menu item
-  alone, because Space is how those are pressed. A right-click opens the plan's menu only inside the
+  alone, because Space is how those are pressed. A right-click event opens the menu only inside the plan's
   viewport: a popover's right-click reaches the editor root through the React tree from its portal.
 
 - **A Hue channel carries two positions and only one is live.** Once `zoneId` is set,

@@ -19,7 +19,7 @@ import type { CardSource } from "../dock/DockCard";
  *  then its connection. */
 export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, stripStatus, modelChoices, actions } = source;
+  const { config, stripStatus, actions } = source;
   const id = usbStripObjectId(strip.stripId);
   const locked = !!strip.locked;
   const { status, port } = stripStatus(strip);
@@ -64,7 +64,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
             },
     main,
     quick: [
-      ...(modelChoices && !backlight
+      ...(!backlight
         ? ([
             {
               key: "height",

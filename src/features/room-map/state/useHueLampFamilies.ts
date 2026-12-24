@@ -23,21 +23,17 @@ const archetypesOf = (lights: readonly HueLightName[]): Readonly<Record<string, 
   Object.fromEntries(lights.map((light) => [light.id, light.archetype]));
 
 /** Each Hue channel's lamp shape (channel index → family), read from the bridge only while
- *  `enabled` — while the room is open in a build with the 3D room: the view draws by it and the
- *  inspector names it, so a closed room asks the bridge nothing. It shares
- *  the light names' session cache, so the Hue page's read serves it and its Revalidate refreshes it.
+ *  the room is open: the view draws by it and the inspector names it. It shares the light names'
+ *  session cache, so the Hue page's read serves it and its Revalidate refreshes it.
  *  Until the answer lands, or without one, the map is empty and every light draws as a bulb. */
-export function useHueLampFamilies(
-  channels: readonly HueAreaChannelInfo[],
-  enabled: boolean,
-): ReadonlyMap<number, LampFamily> {
+export function useHueLampFamilies(channels: readonly HueAreaChannelInfo[]): ReadonlyMap<number, LampFamily> {
   const lightIds = useMemo(() => [...new Set(channels.flatMap((channel) => channel.lightIds))].sort(), [channels]);
   const [archetypes, setArchetypes] = useState<{ ids: string; value: Readonly<Record<string, string | null>> } | null>(null);
   const idsKey = lightIds.join(",");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: idsKey stands for lightIds
   useEffect(() => {
-    if (!enabled || lightIds.length === 0) return;
+    if (lightIds.length === 0) return;
     let cancelled = false;
     void shellStore
       .load()
@@ -68,7 +64,7 @@ export function useHueLampFamilies(
     return () => {
       cancelled = true;
     };
-  }, [enabled, idsKey]);
+  }, [idsKey]);
 
   return useMemo(() => {
     if (archetypes === null || archetypes.ids !== idsKey) return NONE;

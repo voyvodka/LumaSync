@@ -39,6 +39,14 @@
     padding: 8px 12px;
   }
 
+  .dismissable {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dismissable > :first-child { flex: 1; min-width: 0; }
+  .dismissable svg { width: 12px; height: 12px; }
+
   @media (forced-colors: active) {
     .alerts {
       border-color: CanvasText;

@@ -24,21 +24,16 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadEnv } from "vite";
-
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** kB as Vite reports them (1000 bytes). One file for the budgets, which `vite.config.ts` reads
  *  too, so Vite's own warning cannot drift from the gate. Lazy chunks with a budget of their own
  *  are matched on the chunk's name before its hash; each is explained in build-and-release.md, and
- *  a `spikeOnly` one must be absent from a build without its flag. */
+ *  an `alone` one may be fetched by `import()` only: no other chunk may carry it along. */
 const BUDGETS = JSON.parse(readFileSync(join(ROOT, "scripts/verify/chunk-budgets.json"), "utf-8"));
 const ENTRY_BUDGET_KB = BUDGETS.entryKb;
 const LAZY_BUDGET_KB = BUDGETS.lazyKb;
 const NAMED = BUDGETS.named;
-// The flag as the build sees it: Vite also reads it from `.env` files, so `process.env` alone
-// called a spike chunk built from `.env.local` a leak.
-const BUILD_ENV = { ...loadEnv("production", ROOT, ""), ...process.env };
 
 let failures = 0;
 const pass = (msg) => console.log(`  ✔  ${msg}`);
@@ -80,18 +75,23 @@ try {
     if (entryBytes > ENTRY_BUDGET_KB * 1000) fail(entryLine);
     else pass(entryLine);
 
+    const nameOf = (file) => basename(file).replace(/-[\w-]{8}\.js$/, "");
+    const carried = new Set(Object.values(manifest).flatMap((chunk) => (chunk.imports ?? []).map((key) => nameOf(manifest[key].file))));
+    const built = new Set(Object.values(manifest).map((chunk) => nameOf(chunk.file)));
+    for (const [name, { alone }] of Object.entries(NAMED)) {
+      if (!alone) continue;
+      if (!built.has(name)) fail(`${name} has no chunk of its own — it was folded into another`);
+      else if (carried.has(name)) fail(`${name} is imported statically by another chunk — it would load with it`);
+      else pass(`${name} loads on its own, by import() only`);
+    }
+
     const lazy = Object.entries(manifest)
       .filter(([key, chunk]) => !entryKeys.has(key) && isJs(chunk.file))
       .map(([, chunk]) => chunk.file);
     let largest = { file: "", bytes: 0, budget: LAZY_BUDGET_KB };
     for (const file of new Set(lazy)) {
       const bytes = size(file);
-      const name = basename(file).replace(/-[\w-]{8}\.js$/, "");
-      const named = NAMED[name];
-      if (named?.spikeOnly && BUILD_ENV[named.spikeOnly] !== "1") {
-        fail(`lazy ${basename(file)} is built without ${named.spikeOnly}=1 — it would ship`);
-      }
-      const budget = named?.budget ?? LAZY_BUDGET_KB;
+      const budget = NAMED[nameOf(file)]?.budget ?? LAZY_BUDGET_KB;
       if (bytes > budget * 1000) fail(`lazy ${basename(file)} ${kb(bytes)} kB over its ${budget} kB budget`);
       if (bytes > largest.bytes) largest = { file, bytes, budget };
     }

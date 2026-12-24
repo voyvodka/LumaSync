@@ -31,12 +31,11 @@ function show(
   tv: TvAnchorPlacement = baseTv,
   roomHeightMeters = 2.5,
   sizeUnit: "inch" | "cm" = "inch",
-  modelChoices = true,
   strips: readonly UsbStripPlacement[] = [],
 ) {
   unit.shown = sizeUnit;
   const config = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: roomHeightMeters }, tvAnchor: tv, usbStrips: [...strips] };
-  const { actions } = renderCard({ kind: "tv", tv }, { config, modelChoices });
+  const { actions } = renderCard({ kind: "tv", tv }, { config });
   return { onUpdate: actions.onUpdateTvAnchor, onDelete: actions.onDelete, mount: field("roomMap:inspector.heightLabel") };
 }
 
@@ -183,11 +182,6 @@ describe("TvCard — screen size", () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
-  it("offers a shape only where the 3D room draws it", () => {
-    show(baseTv, 2.5, "inch", false);
-    expect(screen.queryByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / })).toBeNull();
-  });
-
   it("keeps the diagonal across a new shape, and stores 16:9 as nothing", () => {
     const { onUpdate } = show();
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / }));
@@ -262,14 +256,14 @@ describe("TvCard — backlight", () => {
   };
 
   it("names the strip Auto picks, by its LEDs and port, and binds another", () => {
-    const { onUpdate } = show(baseTv, 2.5, "inch", true, [behind, across]);
+    const { onUpdate } = show(baseTv, 2.5, "inch", [behind, across]);
     expect(picker().textContent).toContain('roomMap:inspector.backlightAuto {"name":"roomMap:objectPanel.ledLabel {\\"count\\":\\"40\\"} · COM3"}');
     choose('roomMap:objectPanel.ledLabel {"count":"60"}');
     expect(onUpdate).toHaveBeenLastCalledWith({ backlightStripId: "far" });
   });
 
   it("stores None as null and Auto as no binding", () => {
-    const { onUpdate } = show({ ...baseTv, backlightStripId: "far" }, 2.5, "inch", true, [behind, across]);
+    const { onUpdate } = show({ ...baseTv, backlightStripId: "far" }, 2.5, "inch", [behind, across]);
     choose("roomMap:inspector.backlightNone");
     expect(onUpdate).toHaveBeenLastCalledWith({ backlightStripId: null });
     choose(/roomMap:inspector\.backlightAuto/);
@@ -279,14 +273,14 @@ describe("TvCard — backlight", () => {
   it("names a port by its device, and counts the strips Auto takes when there are several", () => {
     const usb = { ...behind, portName: "/dev/cu.usbserial-110" };
     const beside = { ...behind, stripId: "bl2", portName: undefined };
-    show(baseTv, 2.5, "inch", true, [usb, beside]);
+    show(baseTv, 2.5, "inch", [usb, beside]);
     fireEvent.click(picker());
     expect(screen.getByRole("option", { name: 'roomMap:objectPanel.ledLabel {"count":"40"} · cu.usbserial-110' })).toBeTruthy();
     expect(screen.getByRole("option", { name: 'roomMap:inspector.backlightAutoMany {"count":2}' })).toBeTruthy();
   });
 
   it("reads a binding to a strip that is gone as Auto", () => {
-    show({ ...baseTv, backlightStripId: "deleted" }, 2.5, "inch", true, [behind, across]);
+    show({ ...baseTv, backlightStripId: "deleted" }, 2.5, "inch", [behind, across]);
     expect(picker().textContent).toContain("roomMap:inspector.backlightAuto");
   });
 

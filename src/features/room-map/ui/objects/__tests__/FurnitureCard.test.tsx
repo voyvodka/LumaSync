@@ -16,8 +16,8 @@ const table: FurniturePlacement = { id: "t", type: "table", x: 1, y: 1, width: 1
 /** With the sofa beside it the table reads as a coffee table when no model is picked. */
 const SOFA: FurniturePlacement = { id: "s", type: "sofa", x: 0.6, y: 1.8, width: 2, height: 0.9 };
 
-function show(item: FurniturePlacement = table, modelChoices = true, config: Partial<RoomMapConfig> = {}) {
-  return renderCard({ kind: "furniture", item }, { config: { ...ROOM, furniture: [item, SOFA], ...config }, modelChoices }).actions;
+function show(item: FurniturePlacement = table, config: Partial<RoomMapConfig> = {}) {
+  return renderCard({ kind: "furniture", item }, { config: { ...ROOM, furniture: [item, SOFA], ...config } }).actions;
 }
 
 /** Opens a picker by its name and presses one of its options; a pick lands after the list's short exit. */
@@ -39,7 +39,7 @@ describe("FurnitureCard — model", () => {
   it("says when the piece is outside the room's shape", () => {
     // The corner an L-shaped room leaves out.
     const footprint = [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 4 }, { x: 0, y: 4 }];
-    show({ ...table, x: 3.6, y: 0.4 }, true, { footprint });
+    show({ ...table, x: 3.6, y: 0.4 }, { footprint });
     expect(screen.getByText("roomMap:inspector.outsideShape")).toBeTruthy();
     cleanup();
     show();
@@ -96,17 +96,6 @@ describe("FurnitureCard — colour and size", () => {
     const height = field("roomMap:inspector.heightLabel");
     expect(height.value).toBe("");
     expect(height.placeholder).toBe("0.43");
-  });
-});
-
-describe("FurnitureCard — a build without the 3D room", () => {
-  it("offers no model, colour or height, since nothing would draw them", () => {
-    show(table, false);
-    openMore();
-    expect(screen.queryByRole("button", { name: /^roomMap:inspector\.modelLabel: / })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^roomMap:inspector\.toneLabel: / })).toBeNull();
-    expect(screen.queryByLabelText("roomMap:inspector.heightLabel")).toBeNull();
-    expect(field("roomMap:inspector.depthLabel")).toBeDefined();
   });
 });
 
