@@ -161,6 +161,16 @@ impl StripRecords {
         });
     }
 
+    /// Unplugged under a run that has ended: only a writer opened again since can be left of them.
+    pub(super) fn unplugged_leftovers(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|record| record.unplugged && record.state != StripState::Running)
+            .filter_map(StripRecord::serial_port)
+            .map(str::to_string)
+            .collect()
+    }
+
     /// The strip on `plan` came back: the run that asked for it and did not get it no longer counts
     /// as having asked, so the next apply tries it again, and one that still writes it paints it.
     pub(super) fn came_back(&mut self, plan: &UsbOutputPlan) {

@@ -92,6 +92,9 @@ mod away_tests;
 mod off_first_tests;
 
 #[cfg(test)]
+mod gone_output_tests;
+
+#[cfg(test)]
 mod transition_tests;
 
 #[cfg(test)]

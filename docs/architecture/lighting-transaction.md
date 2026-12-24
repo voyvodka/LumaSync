@@ -518,6 +518,14 @@ any retune and brought back the colour and brightness from before it. A stop wit
 a user's choice superseded the test and dropped its prior, and LED Setup or a Devices Flash still
 sends its stop — answers `LED_TEST_PATTERN_STOPPED` and touches nothing; it used to apply Off around
 the transaction while the saved mode said otherwise.
+Because the snapshot never shows a test, nothing about the mode says that a strip which goes away is
+lit by one: over Off, or beside a mode on Hue alone, `drop_local_output` has nothing to do. It, and the
+refresh onto an output that is left, therefore ask the runtime whether a test or scene writes to an
+output the registry no longer holds, and end it the way its own stop does
+(`end_borrowed_on_gone_output`). It used to run on: an unplugged strip was opened again by the test the
+moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
+for as long as the test lit the strip. A writer opened between the unplug and the end of whatever ran
+is let go too (`forget_unplugged_writers`).
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose

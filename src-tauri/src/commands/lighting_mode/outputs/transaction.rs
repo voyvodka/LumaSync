@@ -1372,6 +1372,18 @@ pub(crate) async fn drop_local_output<R: Runtime>(
         return refuse_local_output(app).await;
     }
     no_output_left(app);
+    let dropped = take_out_local_output(app, gone).await;
+    end_borrowed_on_gone_output(app).await;
+    // What ended here, a mode or a test, may have opened the port again since it was unplugged.
+    forget_unplugged_writers(app).await;
+    dropped
+}
+
+/// The mode's half of `drop_local_output`.
+async fn take_out_local_output<R: Runtime>(
+    app: &AppHandle<R>,
+    gone: Gone,
+) -> Result<Option<ApplyOutputsResult>, String> {
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
     let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {
@@ -1403,6 +1415,7 @@ pub(crate) async fn drop_local_output<R: Runtime>(
 pub(crate) async fn refresh_running_with<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<Option<ApplyOutputsResult>, String> {
+    end_borrowed_on_gone_output(app).await;
     let state = app.state::<LightingRuntimeState>();
     if state.snapshot.read().mode.kind == LightingModeKind::Off {
         return Ok(None);

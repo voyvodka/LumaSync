@@ -1,0 +1,265 @@
+//! An output that goes away while a test pattern or a preview scene lights it. The mode the windows
+//! see is not on it, so nothing about the mode says the lights have to let go.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use tauri::async_runtime::block_on;
+use tauri::Manager;
+
+use super::led_test_pattern::apply_and_broadcast;
+use super::outputs::{apply_outputs_with, ApplyOutputsRequest, LightingOrigin};
+use super::preview_scene::start_scene_queued;
+use super::strip_set::resolve_strips;
+use super::test_support::{Rig, RigSetup};
+use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, TEST_PORT};
+use crate::commands::device_connection::follow_lost_ports;
+use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
+use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateStore};
+use crate::commands::led_output::LedOutputBridge;
+use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
+use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::runtime_telemetry::RuntimeTelemetryState;
+use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
+use crate::commands::wled_discovery::forget_wled_with;
+use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+
+fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
+    let request = ApplyOutputsRequest {
+        mode: Some(LightingModeConfig {
+            kind,
+            ..LightingModeConfig::default()
+        }),
+        targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        origin: LightingOrigin::User,
+    };
+    let result = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED", "setup: {result:?}");
+}
+
+/// The LED Setup guide, or a colour-order Identify, on the connected strip.
+fn light_a_test(rig: &Rig) {
+    let prior = rig.running();
+    let handle = rig.handle();
+    let connected = handle.state::<LocalOutputRegistry>().connected_outputs();
+    let result = apply_and_broadcast(
+        &handle,
+        LightingModeConfig {
+            kind: LightingModeKind::Ambilight,
+            ambilight: Some(AmbilightPayload::default()),
+            targets: Some(vec!["usb".to_string()]),
+            ..LightingModeConfig::default()
+        },
+        rig.state().inner(),
+        &resolve_strips(&[], connected),
+        handle.state::<HueRuntimeStateStore>().inner(),
+        handle.state::<RuntimeTelemetryState>().inner(),
+        handle.state::<PreviewSessionState>().inner(),
+        Some(TestPatternConfig {
+            kind: TestPatternKind::Guide,
+            brightness: 0.5,
+            speed: TestPatternSpeed::default(),
+            display_aspect: 16.0 / 9.0,
+        }),
+    )
+    .unwrap();
+    assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
+    rig.state().lock_owner_recovered().preview.test_prior = Some(prior);
+}
+
+/// A port as the system sees it: open for as long as somebody holds its writer.
+struct OpenPort(Arc<AtomicUsize>);
+
+impl OpenPort {
+    fn open(held: &Arc<AtomicUsize>) -> Self {
+        held.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(held))
+    }
+}
+
+impl std::io::Write for OpenPort {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for OpenPort {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The real serial writer over a port that opens whenever it is asked, as one plugged back in does.
+fn count_open_ports(rig: &Rig) -> Arc<AtomicUsize> {
+    let held: Arc<AtomicUsize> = Arc::default();
+    let opened = Arc::clone(&held);
+    rig.state()
+        .replace_output_bridge_for_tests(LedOutputBridge::with_serial_writer_for_tests(
+            move |_port| Ok(Box::new(OpenPort::open(&opened))),
+        ));
+    held
+}
+
+fn unplug(rig: &Rig) {
+    rig.set_serial_connected(false);
+    follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], true);
+}
+
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The test went on, opened the port again the moment it was back, and every reconnect was refused by
+/// the app's own handle.
+#[test]
+fn a_test_over_off_ends_when_its_strip_is_unplugged() {
+    let rig = Rig::new(RigSetup::default());
+    let held = count_open_ports(&rig);
+    light_a_test(&rig);
+    wait_until("the test lit the strip", || {
+        held.load(Ordering::SeqCst) == 1
+    });
+
+    unplug(&rig);
+
+    wait_until("the test ended", || {
+        !rig.worker_running() && !rig.state().test_pattern_active()
+    });
+    wait_until("the port is free for the reconnect", || {
+        held.load(Ordering::SeqCst) == 0
+    });
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+#[test]
+fn a_scene_over_off_ends_when_its_strip_is_unplugged() {
+    let rig = Rig::new(RigSetup::default());
+    let held = count_open_ports(&rig);
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    wait_until("the scene lit the strip", || {
+        held.load(Ordering::SeqCst) == 1
+    });
+
+    unplug(&rig);
+
+    wait_until("the scene ended", || {
+        !rig.worker_running() && !rig.state().scene_active()
+    });
+    wait_until("the port is free for the reconnect", || {
+        held.load(Ordering::SeqCst) == 0
+    });
+}
+
+/// The strip is not among the outputs, and a test lights it all the same.
+#[test]
+fn a_test_beside_a_hue_mode_ends_and_gives_hue_its_mode_back() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Ambilight, &["hue"]);
+    // A test's restore reads Hue off the stream store, which the fake driver leaves empty.
+    let handle = rig.handle();
+    let store = handle.state::<HueRuntimeStateStore>();
+    let stream = dummy_active_stream_context();
+    store.output_live().publish(Some(HueActiveOutputContext {
+        channels: stream.channels.clone(),
+        color_sender: stream.color_sender.clone(),
+    }));
+    light_a_test(&rig);
+
+    unplug(&rig);
+
+    wait_until("the test ended", || !rig.state().test_pattern_active());
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+    assert!(rig.worker_running());
+}
+
+/// Disconnect and Forget were refused for as long as Identify lit the strip.
+#[test]
+fn a_strip_a_test_lights_can_be_disconnected() {
+    let rig = Rig::new(RigSetup::default());
+    light_a_test(&rig);
+
+    let result = block_on(disconnect_serial_with(&rig.handle(), TEST_PORT));
+
+    assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK", "{result:?}");
+    assert!(!rig.worker_running());
+    assert!(!rig.state().test_pattern_active());
+    let (_, last) = rig.log.packets().pop().expect("the strip was written");
+    assert!(
+        last.iter().skip(5).take(3).all(|byte| *byte == 0),
+        "the strip was left lit: {last:?}"
+    );
+    assert_eq!(
+        rig.log.forgotten().last().map(String::as_str),
+        Some(TEST_PORT)
+    );
+}
+
+fn wled() -> WledSinkConfig {
+    WledSinkConfig {
+        ip: "127.0.0.1".parse().expect("loopback"),
+        port: 9,
+        led_count: 1,
+        protocol: WledProtocol::Drgb,
+    }
+}
+
+/// With another output left the lights are asked to move, and a test has nowhere to move to.
+#[test]
+fn a_strip_a_test_lights_can_be_disconnected_beside_a_wled_device() {
+    let rig = Rig::new(RigSetup::default());
+    light_a_test(&rig);
+    rig.app.state::<LocalOutputRegistry>().wled_bound(wled());
+
+    let result = block_on(disconnect_serial_with(&rig.handle(), TEST_PORT));
+
+    assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK", "{result:?}");
+    assert!(!rig.state().test_pattern_active());
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+#[test]
+fn a_wled_device_a_test_lights_can_be_forgotten() {
+    let rig = Rig::new(RigSetup {
+        serial_connected: false,
+        ..RigSetup::default()
+    });
+    rig.app.state::<LocalOutputRegistry>().wled_bound(wled());
+    light_a_test(&rig);
+
+    let result = block_on(forget_wled_with(&rig.handle(), "127.0.0.1"));
+
+    assert_eq!(result.status.code, "WLED_FORGET_OK", "{result:?}");
+    assert!(!rig.worker_running());
+    assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
+}
+
+/// The same with a mode of the user's: its worker writes the port until its own turn to end.
+#[test]
+fn a_mode_that_ends_with_its_strip_leaves_the_port_free() {
+    let rig = Rig::new(RigSetup::default());
+    let held = count_open_ports(&rig);
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    let state = rig.state();
+    let turn = block_on(state.transitions.lock());
+
+    unplug(&rig);
+    wait_until("the mode opened the port again", || {
+        held.load(Ordering::SeqCst) == 1
+    });
+    drop(turn);
+
+    wait_until("the mode ended", || !rig.worker_running());
+    wait_until("the port is free for the reconnect", || {
+        held.load(Ordering::SeqCst) == 0
+    });
+}
