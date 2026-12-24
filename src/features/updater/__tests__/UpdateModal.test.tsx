@@ -118,6 +118,21 @@ describe("UpdateModal states", () => {
     ]);
   });
 
+  // What Rust passes on is `pub_date` as `make-update-feed.mjs` writes it; its own parsed form read as no date.
+  it("shows the day the release went out, from the feed's date", () => {
+    const pubDate = new Date(Date.UTC(2026, 8, 14, 12)).toISOString();
+    render(
+      <UpdateModal
+        state={{ status: "available", update: { version: "2.0.0", currentVersion: "1.5.4", body: null, date: pubDate } }}
+        onInstall={vi.fn<(update: UpdateMetadata) => void>()}
+        onDismiss={vi.fn<() => void>()}
+        onRetry={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(screen.getByText(/1\.5\.4 → 2\.0\.0/)).toHaveTextContent("1.5.4 → 2.0.0 · September 14");
+  });
+
   it("shows download progress as a filling bar with one line under it, and nothing that loops", () => {
     render(
       <UpdateModal
