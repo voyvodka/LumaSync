@@ -384,8 +384,9 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     }
     case "beanbag":
       pen.ellipse({ key: "body", fill: c.fabric }, w / 2, d / 2, w / 2 - 0.01, d / 2 - 0.01);
-      pen.ellipse({ key: "back", fill: shade(c.fabric, 0.84) }, w / 2, d * 0.72, w * 0.39, d * 0.21);
-      pen.ellipse({ key: "dent", fill: shade(c.fabric, 1.1), line: null }, w / 2, d * 0.44, w * 0.27, d * 0.22);
+      // The hollow someone sat into, and the knot at its peak behind it.
+      pen.ellipse({ key: "hollow", fill: shade(c.fabric, 0.88), line: null }, w / 2, d * 0.46, w * 0.25, d * 0.17);
+      pen.ellipse({ key: "knot", fill: shade(c.fabric, 0.7), line: null }, w / 2, d * 0.62, 0.022, 0.022);
       return;
     case "dresser":
       return cabinetTop(pen, w, d, shade(c.wood, 1.06), w > 0.7 ? 2 : 1);
