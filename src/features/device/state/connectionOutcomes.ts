@@ -23,6 +23,8 @@ export async function persistSuccessfulPort(
 // `sync` reads it, and a port Rust does not hold connected by then (let go of
 // meanwhile) is not a success. Another strip still connected beside it is: the
 // user's switch lets that one go next.
+// A disposed store does not stop it: the user can leave the page before the port answers, and only
+// this saves the strip and its firmware. Nobody listens to the state it sets then.
 export async function applySuccessfulConnection(
   store: ConnectionStore,
   deps: DeviceConnectionControllerDeps,
@@ -33,7 +35,6 @@ export async function applySuccessfulConnection(
   const { connectedPortName, firmware, statusCard } = params;
 
   await sync();
-  if (store.isDisposed()) return false;
   if (!serialEntry(deps.localOutputs.store.get().snapshot, connectedPortName)?.connected) {
     // The operation's status would otherwise stay "connecting": the registry already set the rest.
     store.setState((prev) => ({

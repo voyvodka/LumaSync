@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { withRegistry } from "./support/fakeRegistry";
+import { FIRMWARE_PROFILE } from "@/shared/contracts/device";
+import type { ShellState } from "@/shared/contracts/shell";
+import { primaryStripOf, savedSerialPort } from "@/features/strips/model/stripSelectors";
+import { fakeRegistry, withRegistry } from "./support/fakeRegistry";
 import { listResponse } from "./support/portList";
+import { createConnectionEventBus } from "../connectionEvents";
+import { persistSerialPort } from "../outputChannelPersistence";
 import { createDeviceConnectionController } from "../state/deviceConnectionController";
 import type { DeviceConnectionControllerDeps } from "@/features/device/state/connectionTypes";
 
@@ -177,4 +182,49 @@ describe("manual connect flow", () => {
     });
   });
 
+  // A silent controller takes seconds to answer, and nothing holds the user on the page meanwhile.
+  it("finishes an add whose page has gone by the time the port answers", async () => {
+    let state = {} as ShellState;
+    const registry = fakeRegistry();
+    registry.bindWled("192.168.1.42");
+    let answer!: (status: Awaited<ReturnType<DeviceConnectionControllerDeps["connectSerialPort"]>>) => void;
+    const releaseOtherOutputs = vi.fn<NonNullable<DeviceConnectionControllerDeps["releaseOtherOutputs"]>>(async () => {});
+    const connectionEvents = createConnectionEventBus();
+    const connected = vi.fn<(event: { portName: string }) => void>();
+    connectionEvents.subscribe(connected);
+    const controller = createDeviceConnectionController(withRegistry({
+      listSerialPorts: vi.fn<DeviceConnectionControllerDeps["listSerialPorts"]>().mockResolvedValue(listResponse([])),
+      connectSerialPort: () => new Promise((resolve) => {
+        answer = resolve;
+      }),
+      persistLastSuccessfulPort: (portName, firmware) =>
+        persistSerialPort(
+          async (update) => {
+            state = { ...state, ...update(state) };
+            return state;
+          },
+          portName,
+          firmware,
+        ),
+      releaseOtherOutputs,
+      connectionEvents,
+    }, registry));
+
+    await controller.initialize();
+    controller.selectPort("COM3");
+    const adding = controller.connectSelectedPort();
+    controller.dispose();
+    answer({
+      connected: true,
+      portName: "COM3",
+      updatedAtUnixMs: 1,
+      status: { code: "CONNECT_OK", message: "ok", details: null },
+    });
+
+    await expect(adding).resolves.toBe(true);
+    expect(savedSerialPort(state)).toBe("COM3");
+    expect(primaryStripOf(state)?.hardware.firmwareProfile).toBe(FIRMWARE_PROFILE.ADALIGHT);
+    expect(connected).toHaveBeenCalledWith({ portName: "COM3" });
+    expect(releaseOtherOutputs).toHaveBeenCalledWith({ kind: "serial", portName: "COM3" });
+  });
 });
