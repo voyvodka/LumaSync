@@ -883,15 +883,15 @@ fn a_lost_port_is_not_opened_until_it_is_back() {
 #[test]
 fn a_repeat_goes_out_over_an_open_port_and_opens_none() {
     let (sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
-    sender.repeat("COM8", &[1]).expect("nothing to do");
+    assert_eq!(sender.repeat("COM8", &[1]), Ok(false));
     assert!(logs.lock().unwrap().is_empty());
 
     sender.send_and_wait("COM8", &[1]).expect("written");
-    sender.repeat("COM8", &[1]).expect("queued");
+    assert_eq!(sender.repeat("COM8", &[1]), Ok(true));
     sender.wait_idle("COM8");
     assert_eq!(first_log(&logs).write_times().len(), 2);
 
     sender.port_lost("COM8");
-    sender.repeat("COM8", &[1]).expect("nothing to do");
+    assert_eq!(sender.repeat("COM8", &[1]), Ok(false));
     assert_eq!(logs.lock().unwrap().len(), 1);
 }

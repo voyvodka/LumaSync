@@ -439,7 +439,9 @@ after about two seconds. Measured with a stand-in device counting datagrams: one
 nothing. While Solid runs, `SolidHold` (`lighting_mode/usb_output.rs`) resends the
 same frame every 500 ms from a thread: to WLED over one socket it keeps, through the same `CorrectedWledSink`
 correction and brightness as the first write, and to a serial strip, whatever its firmware, over the port
-that is open (`LedPacketSender::repeat`). It never opens one, since every open resets the board. A frame
+that is open (`LedPacketSender::repeat`). It opens none that is closed, since every open resets the board,
+but the one whose write just failed: once, as the first write of a colour does, and not again within a
+minute (`REOPEN_AGAIN`). Left closed, an Adalight board went dark after its 15 seconds. A frame
 the board missed, the last of a drag say, is made up for by the next. 500 ms rather than 1 s so a lost datagram on Wi-Fi
 does not open a gap past a 2 s window. A retune publishes its colour and the correction to the hold
 under its lock before it writes, so a resend can never follow it with the old ones. The hold is created

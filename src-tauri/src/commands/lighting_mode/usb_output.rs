@@ -12,7 +12,7 @@ use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, LedColorOrder, LedOutputBridge,
-    SerialSink, StripWire,
+    LedOutputError, SerialSink, StripWire,
 };
 use crate::commands::led_sink::LedSink;
 pub(super) use crate::commands::local_outputs::UsbOutputPlan;
@@ -233,12 +233,7 @@ impl SolidUsbOutput {
                 // one-shot write — retrying the worker's per-frame sends would turn an unplug
                 // into a loop of DTR resets.
                 match self.bridge.send_packet_to_port_and_wait(port_name, &packet) {
-                    Err(error)
-                        if matches!(
-                            error.code,
-                            "LED_OUTPUT_WRITE_FAILED" | "LED_OUTPUT_FLUSH_FAILED"
-                        ) =>
-                    {
+                    Err(error) if is_dead_session(&error) => {
                         log::warn!(
                             "[solid] write on {port_name} failed ({}); reopening once",
                             error.as_reason()
@@ -262,6 +257,14 @@ impl SolidUsbOutput {
     }
 }
 
+/// The port was open and what was written to it failed.
+fn is_dead_session(error: &LedOutputError) -> bool {
+    matches!(
+        error.code,
+        "LED_OUTPUT_WRITE_FAILED" | "LED_OUTPUT_FLUSH_FAILED"
+    )
+}
+
 /// How often a held Solid frame goes out again. WLED leaves
 /// realtime mode once no frame has arrived within its timeout — 2 s on DRGB
 /// (`REALTIME_TIMEOUT_SEC`), the device's own setting on DDP — and returns to
@@ -271,10 +274,20 @@ impl SolidUsbOutput {
 /// of a drag shows it with the next.
 const SOLID_HOLD_INTERVAL: Duration = Duration::from_millis(500);
 
+/// How long a hold leaves a port alone that it had to open. Every open resets the board, and one that hangs
+/// takes frames for some seconds, into the buffer of its driver, before a write fails again.
+const REOPEN_AGAIN: Duration = Duration::from_secs(60);
+
+pub(super) fn may_open_again(opened_at: Option<Instant>, now: Instant) -> bool {
+    opened_at.is_none_or(|at| now.saturating_duration_since(at) >= REOPEN_AGAIN)
+}
+
 struct HoldState {
     payload: SolidColorPayload,
     correction: ColorCorrectionConfig,
     stopped: bool,
+    #[cfg(test)]
+    repeats: std::cell::Cell<usize>,
 }
 
 type HoldCell = Arc<(Mutex<HoldState>, Condvar)>;
@@ -308,22 +321,40 @@ impl SolidHold {
         corrections: ColorCorrectionConfig,
         payload: &SolidColorPayload,
     ) -> Result<Self, String> {
+        Self::start_at(output, corrections, payload, SOLID_HOLD_INTERVAL)
+    }
+
+    pub(super) fn start_at(
+        output: &SolidUsbOutput,
+        corrections: ColorCorrectionConfig,
+        payload: &SolidColorPayload,
+        interval: Duration,
+    ) -> Result<Self, String> {
         match &output.plan {
-            UsbOutputPlan::Wled(cfg) => Self::start_every(
-                cfg,
-                corrections,
-                output.led_count,
-                payload,
-                SOLID_HOLD_INTERVAL,
-            ),
+            UsbOutputPlan::Wled(cfg) => {
+                Self::start_every(cfg, corrections, output.led_count, payload, interval)
+            }
             UsbOutputPlan::Serial(port_name) => {
                 let (output, port_name) = (output.clone(), port_name.clone());
-                Self::repeating(corrections, payload, SOLID_HOLD_INTERVAL, move |held| {
+                let mut opened_at = None;
+                Self::repeating(corrections, payload, interval, move |held| {
                     let packet = output.packet(&held.payload, &held.correction);
-                    output
-                        .bridge
-                        .repeat_packet(&port_name, &packet)
-                        .map_err(|error| error.as_reason())
+                    match output.bridge.repeat_packet(&port_name, &packet) {
+                        // An unplugged port is refused by the sender.
+                        Err(error)
+                            if is_dead_session(&error)
+                                && may_open_again(opened_at, Instant::now()) =>
+                        {
+                            opened_at = Some(Instant::now());
+                            log::warn!(
+                                "[solid-hold] write on {port_name} failed ({}); reopening once",
+                                error.as_reason()
+                            );
+                            let sent = output.bridge.send_packet_to_port(&port_name, &packet);
+                            sent.map(|()| true).map_err(|error| error.as_reason())
+                        }
+                        other => other.map_err(|error| error.as_reason()),
+                    }
                 })
             }
         }
@@ -348,22 +379,25 @@ impl SolidHold {
                 corrected.clone_from(&held.correction);
                 sink.follow(&EncoderPlan::new(&corrected));
             }
-            sink.send_frame(&frame)
+            sink.send_frame(&frame).map(|()| true)
         })
     }
 
-    /// `resend` runs under the lock a retune publishes under, so it must not wait for the strip.
+    /// `resend` says whether anything was sent. It runs under the lock a retune publishes under, so it
+    /// must not wait for the strip; only an open after a failure does, which the retune would wait for too.
     fn repeating(
         correction: ColorCorrectionConfig,
         payload: &SolidColorPayload,
         interval: Duration,
-        mut resend: impl FnMut(&HoldState) -> Result<(), String> + Send + 'static,
+        mut resend: impl FnMut(&HoldState) -> Result<bool, String> + Send + 'static,
     ) -> Result<Self, String> {
         let cell: HoldCell = Arc::new((
             Mutex::new(HoldState {
                 payload: payload.clone(),
                 correction,
                 stopped: false,
+                #[cfg(test)]
+                repeats: Default::default(),
             }),
             Condvar::new(),
         ));
@@ -381,8 +415,10 @@ impl SolidHold {
                     if guard.stopped {
                         break;
                     }
+                    #[cfg(test)]
+                    guard.repeats.set(guard.repeats.get() + 1);
                     match resend(&guard) {
-                        Ok(()) if failing => {
+                        Ok(true) if failing => {
                             failing = false;
                             log::info!("[solid-hold] resending again");
                         }
@@ -399,6 +435,12 @@ impl SolidHold {
             cell,
             thread: Some(thread),
         })
+    }
+
+    /// How many times it was time to send again.
+    #[cfg(test)]
+    pub(super) fn repeats(&self) -> usize {
+        self.cell.0.lock().unwrap().repeats.get()
     }
 
     pub(super) fn handle(&self) -> SolidHoldHandle {

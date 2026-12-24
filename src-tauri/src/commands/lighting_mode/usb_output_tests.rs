@@ -1,9 +1,11 @@
+use std::io::{self, Write};
 use std::net::UdpSocket;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::config::SolidColorPayload;
-use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
+use super::usb_output::{may_open_again, ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use crate::commands::led_output::{
     ColorCorrectionConfig, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
     StripWire,
@@ -159,4 +161,118 @@ impl LedPacketSender for NoPort {
     }
 
     fn disconnect_session(&self, _port_name: &str) {}
+}
+
+/// Serial ports that count, and refuse a write while there are `refusals` left.
+#[derive(Default)]
+struct Ports {
+    opens: AtomicUsize,
+    writes: AtomicUsize,
+    refused: AtomicUsize,
+    refusals: AtomicUsize,
+}
+
+struct Port(Arc<Ports>);
+
+impl Write for Port {
+    fn write(&mut self, packet: &[u8]) -> io::Result<usize> {
+        let one_less = |left: usize| left.checked_sub(1);
+        let refusals = &self.0.refusals;
+        if refusals
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
+            .is_ok()
+        {
+            self.0.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(io::Error::other("the device does not answer"));
+        }
+        self.0.writes.fetch_add(1, Ordering::SeqCst);
+        Ok(packet.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A colour held on a serial strip, sent once.
+fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
+    let ports = Arc::<Ports>::default();
+    let opened = Arc::clone(&ports);
+    let bridge = LedOutputBridge::with_serial_writer_for_tests(move |_| {
+        opened.opens.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(Port(Arc::clone(&opened))))
+    });
+    let strip = ActiveStrip {
+        plan: UsbOutputPlan::Serial("COM1".into()),
+        layout: None,
+        led_count: 4,
+        wire: StripWire::default(),
+        color_order: LedColorOrder::default(),
+    };
+    let output = SolidUsbOutput::for_strip(&bridge, &strip);
+    let (red, correction) = (colour(255, 0, 0), ColorCorrectionConfig::default());
+    output.send(&red, &correction).unwrap();
+    let hold = SolidHold::start_at(&output, correction, &red, TICK).unwrap();
+    (ports, bridge, hold)
+}
+
+/// Until `count` has gone up by three: long enough for a tick that would have done something else.
+fn three_more(count: &AtomicUsize, what: &str) {
+    let from = count.load(Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while count.load(Ordering::SeqCst) < from + 3 {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_repeat_that_fails_opens_the_port_once_more() {
+    let (ports, _bridge, _hold) = held_on_a_port();
+    three_more(&ports.writes, "it is not repeated");
+    ports.refusals.store(1, Ordering::SeqCst);
+    while ports.refused.load(Ordering::SeqCst) < 1 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    three_more(&ports.writes, "nothing is repeated after a failure");
+    assert_eq!(ports.opens.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_hold_opens_a_port_once_a_minute_at_most() {
+    let opened = Instant::now();
+    assert!(may_open_again(None, opened));
+    for (later, may) in [(0, false), (59, false), (60, true)] {
+        let now = opened + Duration::from_secs(later);
+        assert_eq!(may_open_again(Some(opened), now), may, "{later} s");
+    }
+}
+
+/// Every open resets the board: one that fails again right after is left alone.
+#[test]
+fn a_port_that_keeps_failing_is_not_opened_again_and_again() {
+    let (ports, _bridge, hold) = held_on_a_port();
+    ports.refusals.store(usize::MAX, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while ports.refused.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline, "it was not opened once more");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let looks = hold.repeats();
+    while hold.repeats() < looks + 5 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(ports.opens.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_port_that_was_unplugged_is_left_closed_by_the_hold() {
+    let (ports, bridge, hold) = held_on_a_port();
+    three_more(&ports.writes, "it is not repeated");
+    bridge.port_lost("COM1");
+    let looks = hold.repeats();
+    while hold.repeats() < looks + 5 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(ports.opens.load(Ordering::SeqCst), 1);
 }

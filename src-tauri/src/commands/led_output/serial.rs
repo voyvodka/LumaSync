@@ -59,9 +59,9 @@ pub trait LedPacketSender: Send + Sync {
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         self.send(port_name, packet)
     }
-    /// `send` for a frame the strip has had already: over a port that is open, and nothing where none is.
-    fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<(), LedOutputError> {
-        Ok(())
+    /// `send` for a frame the strip has had already: over a port that is open, and `false` where none is.
+    fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<bool, LedOutputError> {
+        Ok(false)
     }
     /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
     /// and again whenever it may have changed. A port open at another speed is closed.
@@ -649,8 +649,9 @@ impl LedPacketSender for SerialLedPacketSender {
         self.queue(port_name, packet, false).map(|_| ())
     }
 
-    fn repeat(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
-        Self::queue_on(self.lock_sessions()?, port_name, packet, false).map(|_| ())
+    fn repeat(&self, port_name: &str, packet: &[u8]) -> Result<bool, LedOutputError> {
+        Self::queue_on(self.lock_sessions()?, port_name, packet, false)
+            .map(|queued| queued.is_some())
     }
 
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
@@ -787,7 +788,7 @@ impl LedOutputBridge {
     }
 
     /// `LedPacketSender::repeat`.
-    pub fn repeat_packet(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+    pub fn repeat_packet(&self, port_name: &str, packet: &[u8]) -> Result<bool, LedOutputError> {
         self.sender.repeat(port_name, packet)
     }
 
