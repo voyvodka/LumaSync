@@ -12,7 +12,7 @@
  * they reference. That set must be granted, and nothing beyond it may be,
  * except the exceptions below — each with its reason.
  *
- * The walk is a static over-approximation at module and export granularity: an
+ * The walk (`lib/commandWalk.mjs`) is a static over-approximation at module and export granularity: an
  * export counts as called once a live module imports it. Where that is wider
  * than what a window really calls, the command is listed as withheld with the
  * call site that proves it. Policy: docs/architecture/ui-and-shell.md,
@@ -21,10 +21,11 @@
  *   node scripts/verify/window-grants.mjs
  */
 
-import { readFileSync, statSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createCommandWalk } from "./lib/commandWalk.mjs";
 import { createReport } from "./lib/report.mjs";
 import { stripComments, walkFiles } from "./lib/source.mjs";
 
@@ -34,7 +35,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SRC = join(ROOT, "src");
 
 const report = createReport();
-const { pass, fail, check } = report;
+const { check } = report;
 
 // ---------------------------------------------------------------------------
 // Windows, their entries, and the deliberate differences
@@ -113,8 +114,6 @@ const WINDOWS = [
 // Sources
 // ---------------------------------------------------------------------------
 
-
-
 const read = (path) => readFileSync(path, "utf-8");
 
 /** `SHELL_COMMANDS.GET_SHELL_STATE` → `get_shell_state`, from every contract map. */
@@ -143,130 +142,7 @@ function commandsIn(text) {
   return found;
 }
 
-function resolveSpecifier(from, spec) {
-  let base;
-  if (spec.startsWith("@/")) base = join(SRC, spec.slice(2));
-  else if (spec.startsWith(".")) base = resolve(dirname(from), spec);
-  else return null;
-  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return null;
-}
-
-/**
- * A module as the walk sees it: its imports (local name → [file, imported
- * name]), its exported top-level declarations as separate segments, and the
- * rest as module-level text that runs whenever the module is loaded.
- */
-const modules = new Map();
-function parse(file) {
-  if (modules.has(file)) return modules.get(file);
-  const text = stripComments(read(file));
-  const imports = new Map();
-  const sideEffects = [];
-  const importRe = /^import\s+(type\s+)?([\s\S]*?)\s+from\s+["']([^"']+)["'];?|^import\s+["']([^"']+)["'];?/gm;
-  for (const m of text.matchAll(importRe)) {
-    if (m[4]) {
-      const target = resolveSpecifier(file, m[4]);
-      if (target) sideEffects.push(target);
-      continue;
-    }
-    if (m[1]) continue;
-    const target = resolveSpecifier(file, m[3]);
-    if (!target) continue;
-    const clause = m[2];
-    const named = clause.match(/\{([\s\S]*)\}/);
-    if (named) {
-      for (const part of named[1].split(",")) {
-        const item = part.trim();
-        if (!item || item.startsWith("type ")) continue;
-        const [imported, local] = item.split(/\s+as\s+/).map((s) => s.trim());
-        imports.set(local ?? imported, [target, imported]);
-      }
-    }
-    const defaultName = clause.replace(/\{[\s\S]*\}/, "").replace(/,/g, " ").trim().split(/\s+/)[0];
-    if (defaultName && defaultName !== "*" && /^\w+$/.test(defaultName)) imports.set(defaultName, [target, "default"]);
-  }
-
-  // An import line names every binding it brings in; left in, it would make
-  // each of them look used by the module's top level.
-  const lines = text.replace(importRe, "").split("\n");
-  const segments = new Map();
-  const moduleLines = [];
-  const declRe = /^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/;
-  const topLevelRe = /^(export|import|function|async|const|let|var|class|type|interface|enum|declare)\b/;
-  let current = null;
-  for (const line of lines) {
-    const decl = line.match(declRe);
-    if (decl) {
-      current = decl[1];
-      segments.set(current, line + "\n");
-      continue;
-    }
-    if (current && topLevelRe.test(line)) current = null;
-    if (current) segments.set(current, segments.get(current) + line + "\n");
-    else moduleLines.push(line);
-  }
-  const parsed = { file, imports, sideEffects, segments, moduleText: moduleLines.join("\n") };
-  modules.set(file, parsed);
-  return parsed;
-}
-
-const MODULE = "<module>";
-
-function requiredCommands(entries) {
-  const live = new Set();
-  const queue = [];
-  const mark = (file, name) => {
-    const key = `${file}\u0000${name}`;
-    if (live.has(key)) return;
-    live.add(key);
-    queue.push([file, name]);
-  };
-  for (const entry of entries) {
-    const file = join(ROOT, entry);
-    mark(file, MODULE);
-    for (const name of parse(file).segments.keys()) mark(file, name);
-  }
-
-  const required = new Map();
-  while (queue.length > 0) {
-    const [file, name] = queue.shift();
-    const mod = parse(file);
-    if (name !== MODULE) mark(file, MODULE);
-    const text = name === MODULE ? mod.moduleText : mod.segments.get(name) ?? "";
-    if (name === MODULE) for (const target of mod.sideEffects) mark(target, MODULE);
-    for (const command of commandsIn(text)) {
-      if (!required.has(command)) required.set(command, `${file.slice(ROOT.length)} (${name})`);
-    }
-    // A lazily loaded section is still code this window runs. Which export the
-    // `.then` picks is not tracked, so the whole module counts as live.
-    for (const m of text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) {
-      const target = resolveSpecifier(file, m[1]);
-      if (!target) continue;
-      mark(target, MODULE);
-      for (const segment of parse(target).segments.keys()) mark(target, segment);
-    }
-    // An export used by another part of its own module (a registry naming a panel) is live too.
-    for (const segment of mod.segments.keys()) {
-      if (segment !== name && new RegExp(`\\b${segment}\\b`).test(text)) mark(file, segment);
-    }
-    for (const [local, [target, imported]] of mod.imports) {
-      if (!new RegExp(`\\b${local}\\b`).test(text)) continue;
-      const targetModule = parse(target);
-      if (imported === "default") {
-        mark(target, MODULE);
-        for (const segment of targetModule.segments.keys()) mark(target, segment);
-      } else if (targetModule.segments.has(imported)) {
-        mark(target, imported);
-      } else {
-        mark(target, MODULE);
-      }
-    }
-  }
-  return required;
-}
+const requiredCommands = createCommandWalk({ root: ROOT, commandsIn });
 
 // ---------------------------------------------------------------------------
 // Checks
