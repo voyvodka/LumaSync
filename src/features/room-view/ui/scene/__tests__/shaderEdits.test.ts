@@ -3,10 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { leanGlsl } from "../../../../../../scripts/build/leanShaders";
 import { classifyFurniture } from "../../../model/furnitureModel";
 import { buildBeams } from "../beams";
-import { FRESNEL_OFFSET } from "../bloom";
 import { type FinishKind, finishMaterial } from "../finishes";
 import { buildGlow } from "../glow";
 import { buildScreen } from "../screen";
@@ -24,8 +22,8 @@ function missed(material: Material): { edits: number; lost: string[] } {
   } finally {
     spy.mockRestore();
   }
-  // The build ships three's shaders lean, and these anchors as they are written.
-  const lost = edits.filter(({ text, anchor }) => !text.includes(anchor) || !leanGlsl(text).includes(anchor)).map(({ anchor }) => anchor);
+  // The build ships three's shaders lean and leaves only a directive as it is written (`leanShaders`).
+  const lost = edits.filter(({ text, anchor }) => !text.includes(anchor) || !anchor.startsWith("#include <")).map(({ anchor }) => anchor);
   return { edits: edits.length, lost };
 }
 
@@ -51,13 +49,6 @@ describe("the room's shader edits", () => {
     for (const name of ["material.specularColorBlended", "vec3 specularColor", "geometryViewDir", "geometryNormal", "radiance", "hemisphereLights", "roughnessFactor", "objectNormal", "transformed"]) {
       expect(all, name).toContain(name);
     }
-  });
-
-  // Marked as glsl where it is written, so the build makes both sides lean alike.
-  it("find the line they replace: the room's curve", () => {
-    const text = ShaderChunk.tonemapping_pars_fragment;
-    expect(text).toContain(FRESNEL_OFFSET);
-    expect(leanGlsl(text)).toContain(leanGlsl(FRESNEL_OFFSET));
   });
 
   it("find the line they replace: a lamp's lit shape", () => {

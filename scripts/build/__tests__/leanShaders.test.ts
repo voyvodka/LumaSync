@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { ShaderChunk } from "three";
 import { describe, expect, it } from "vitest";
 
+import { FRESNEL_OFFSET } from "../../../src/features/room-view/ui/scene/bloom";
 import { LEFT_OUT, leanGlsl, leanShaders, leanThree } from "../leanShaders";
 
 const chunks: Record<string, string> = ShaderChunk;
@@ -18,9 +19,9 @@ const tokens = (glsl: string) =>
 
 const build = (code: string, id: string) => {
   const errors: string[] = [];
-  const transform = leanShaders().transform as (this: { error: (message: string) => void }, code: string, id: string) => unknown;
-  transform.call({ error: (message) => errors.push(message) }, code, id);
-  return errors;
+  const transform = leanShaders().transform as (this: { error: (message: string) => void }, code: string, id: string) => { code: string } | null;
+  const built = transform.call({ error: (message) => errors.push(message) }, code, id);
+  return { errors, code: built?.code ?? code };
 };
 
 describe("the shaders the build ships", () => {
@@ -30,6 +31,14 @@ describe("the shaders the build ships", () => {
 
   it("keep a directive's spaces and lose the rest", () => {
     expect(leanGlsl("#define A ( b )\n\t// why\n\tfloat x = - a * ( b - -c ); // so\n")).toBe("#define A ( b )\nfloat x=- a*(b - -c);\n");
+  });
+
+  // Every other edit replaces an `#include`, which stays as it is (`shaderEdits.test.ts`).
+  it("still hold the line the room's curve replaces, as the app ships it", () => {
+    const line = leanGlsl(FRESNEL_OFFSET);
+    expect(leanGlsl(chunks.tonemapping_pars_fragment!)).toContain(line);
+    const bloom = "src/features/room-view/ui/scene/bloom.ts";
+    expect(build(readFileSync(`./${bloom}`, "utf-8"), `C:/app/${bloom}`).code).toContain(line);
   });
 
   it("leave out what the list names, and nothing else", () => {
@@ -67,7 +76,7 @@ describe("the shaders the build ships", () => {
 
   it("stop the build when the app names what needs one", () => {
     const app = "C:/app/src/features/room-view/ui/roomScene.ts";
-    expect(build('import { MeshPhysicalMaterial } from "three";', app)[0]).toContain("MeshPhysicalMaterial");
-    expect(build('import { MeshStandardMaterial } from "three";', app)).toEqual([]);
+    expect(build('import { MeshPhysicalMaterial } from "three";', app).errors[0]).toContain("MeshPhysicalMaterial");
+    expect(build('import { MeshStandardMaterial } from "three";', app).errors).toEqual([]);
   });
 });
