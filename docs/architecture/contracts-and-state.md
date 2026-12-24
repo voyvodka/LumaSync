@@ -285,6 +285,14 @@ stored object. The default is one constant per language, compared by `verify:she
 `colorCorrection.parity.json` holds both readers to the same result. A new field of the wrong type
 falls back alone: refusing it would drop the whole correction, gamma included.
 
+**A sender that does not name the output delay keeps it.** `ambilight.outputDelayMs` belongs to a
+late screen, not to a look, so a scene, a mode button and a brightness drag leave it out, while each
+of them replaces the whole Ambilight payload. Rust therefore fills a missing delay from the payload it
+holds (`AmbilightPayload::inherit_delay`, in `TuningCell::store` and `retune`), as it does for a
+sunrise's start. The saved one is read only while the session has no payload yet: once one is stored,
+its absent delay means none, and a drag must not copy the saved state 20 times a second. `0` turns the
+delay off; the normaliser leaves an absent one absent.
+
 ## Gotchas
 
 - **A wire union is checked for *equality* with the emitted set, not containment.** `verify:shell-contracts` harvests the codes Rust puts on each status shape and fails in both directions — an emitted code missing from the union, and a union member no producer emits. Containment alone is what let a declared-but-unemitted member sit in a union indefinitely.

@@ -46,6 +46,7 @@ export interface StoredScene {
   kind: SceneKind;
   solid?: SolidColorPayload;
   /** Its `lightingSmoothingPreset` is the scene's smoothing, saved to the global preference on apply. */
+  /** Never holds `outputDelayMs`: a late screen is no part of a look. */
   ambilight?: AmbilightPayload;
   /** Never carries `startedAtMs`: a sunrise scene starts over each time it is chosen. */
   effect?: EffectPayload;

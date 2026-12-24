@@ -158,3 +158,28 @@ fn normalize_mode_config_carries_the_color_order_for_every_kind() {
         );
     }
 }
+
+#[test]
+fn an_output_delay_reads_as_the_frontend_reads_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../src/shared/contracts/__tests__/fixtures/outputDelay.parity.json"
+    ))
+    .expect("fixture parses");
+    for case in fixture["cases"].as_array().expect("cases") {
+        let payload: AmbilightPayload =
+            serde_json::from_value(case["ambilight"].clone()).expect("the payload still reads");
+        assert_eq!(payload.brightness, 0.5, "case: {}", case["name"]);
+        assert_eq!(
+            payload.output_delay_ms.map(u64::from),
+            case["outputDelayMs"].as_u64(),
+            "case: {}",
+            case["name"]
+        );
+        // One that names none is saved without the key, not as a 0 or a null.
+        let saved = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            saved.get("outputDelayMs").is_some(),
+            payload.output_delay_ms.is_some()
+        );
+    }
+}

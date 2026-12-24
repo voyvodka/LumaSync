@@ -1560,3 +1560,101 @@ fn the_remaining_strip_uses_its_own_layout() {
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
     assert_eq!(remaining(), own);
 }
+
+// -----------------------------------------------------------------------
+// The output delay, which most senders do not name
+// -----------------------------------------------------------------------
+
+fn retune_ambilight(rig: &Rig, brightness: f32, output_delay_ms: Option<u16>) {
+    let tuned = block_on(super::tuning::retune_lighting(
+        rig.handle(),
+        super::tuning::LightingTuning {
+            ambilight: Some(AmbilightPayload {
+                brightness,
+                output_delay_ms,
+                ..AmbilightPayload::default()
+            }),
+            ..Default::default()
+        },
+    ))
+    .expect("retunes");
+    assert_eq!(tuned.status.code, "RETUNE_APPLIED");
+}
+
+/// What runs, what the windows are shown and, once the drag has settled, what is saved.
+fn assert_delay(rig: &Rig, expected: Option<u16>) {
+    let stored = rig.state().tuning.stored().ambilight.expect("stored");
+    assert_eq!(stored.output_delay_ms, expected, "stored");
+    let shown = rig.state().snapshot.read().mode.ambilight.expect("shown");
+    assert_eq!(shown.output_delay_ms, expected, "shown");
+    let brightness = f64::from(stored.brightness);
+    wait_until("the payload was not saved", || {
+        rig.saved("lightingMode").is_some_and(|mode| {
+            mode["ambilight"]["brightness"]
+                .as_f64()
+                .is_some_and(|saved| (saved - brightness).abs() < 1e-6)
+        })
+    });
+    let saved = rig.saved("lightingMode").unwrap()["ambilight"]
+        .get("outputDelayMs")
+        .and_then(serde_json::Value::as_u64);
+    assert_eq!(saved, expected.map(u64::from), "saved");
+}
+
+#[test]
+fn a_sender_that_does_not_name_the_output_delay_keeps_it() {
+    let (rig, _opened) = running_on_pushed_capture();
+    retune_ambilight(&rig, 0.9, Some(120));
+    assert_delay(&rig, Some(120));
+
+    retune_ambilight(&rig, 0.8, None);
+    assert_delay(&rig, Some(120));
+
+    // A scene, or a mode pressed in a window: Ambilight with a look and no delay.
+    let mut scene = ambilight();
+    scene.ambilight.as_mut().unwrap().brightness = 0.7;
+    apply(&rig, request(LightingOrigin::User, Some(scene), None));
+    assert_delay(&rig, Some(120));
+
+    retune_ambilight(&rig, 0.6, Some(0));
+    assert_delay(&rig, Some(0));
+    retune_ambilight(&rig, 0.5, None);
+    assert_delay(&rig, Some(0));
+}
+
+#[test]
+fn the_first_choice_of_a_session_keeps_the_saved_output_delay() {
+    let rig = Rig::new(RigSetup::default());
+    rig.capture_from(|| {
+        Box::new(PushSource::holding(CapturedFrame::new(
+            2,
+            2,
+            vec![[10, 20, 30]; 4],
+        )))
+    });
+    rig.seed(json!({ "lightingMode": {
+        "kind": "off", "ambilight": { "brightness": 0.4, "outputDelayMs": 90 }
+    } }));
+
+    running(&rig, ambilight(), &["usb"]);
+
+    assert_delay(&rig, Some(90));
+}
+
+/// The saved state is copied whole to be read, and a drag retunes 20 times a second.
+#[test]
+fn the_saved_output_delay_is_asked_for_only_while_nothing_is_stored() {
+    let cell = super::tuning::TuningCell::default();
+    let named = || AmbilightPayload {
+        output_delay_ms: Some(90),
+        ..AmbilightPayload::default()
+    };
+    let mut first = AmbilightPayload::default();
+    cell.recall_delay(&mut first, || Some(named()));
+    assert_eq!(first.output_delay_ms, Some(90));
+
+    cell.store(None, Some(&AmbilightPayload::default()), None, None);
+    let mut second = AmbilightPayload::default();
+    cell.recall_delay(&mut second, || panic!("the saved state was read"));
+    assert_eq!(second.output_delay_ms, None);
+}

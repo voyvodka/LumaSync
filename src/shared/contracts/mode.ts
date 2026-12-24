@@ -86,7 +86,16 @@ export interface AmbilightPayload {
    * v1.5 once the backend compat shim is retired.
    */
   hueIntensityPreset?: HueIntensityPreset | null;
+  /**
+   * Holds every light back, for a screen that shows the picture late. Whole milliseconds, 0–300.
+   * Absent in a request: the running or saved value stays, so only a surface that sets it names it,
+   * and `0` turns it off. Absent in the file: 0.
+   */
+  outputDelayMs?: number | null;
 }
+
+/** `OUTPUT_DELAY_RANGE_MS` in `config.rs`. */
+export const OUTPUT_DELAY_RANGE_MS = { min: 0, max: 300 } as const;
 
 export interface EffectColor {
   r: number;
@@ -259,6 +268,14 @@ export function normalizeAmbilightPayload(input?: Partial<AmbilightPayload> | nu
     smoothingAlpha: clampFloat(input?.smoothingAlpha, 0.05, 1, 0.35),
     saturation: clampFloat(input?.saturation, 0.5, 2, 1),
     lightingSmoothingPreset: preset,
+    // Left out when absent: a 0 written here would erase the user's delay. Rounded as Rust rounds.
+    ...(typeof input?.outputDelayMs === "number" && Number.isFinite(input.outputDelayMs)
+      ? {
+          outputDelayMs: Math.round(
+            Math.max(OUTPUT_DELAY_RANGE_MS.min, Math.min(OUTPUT_DELAY_RANGE_MS.max, input.outputDelayMs)),
+          ),
+        }
+      : {}),
   };
 }
 

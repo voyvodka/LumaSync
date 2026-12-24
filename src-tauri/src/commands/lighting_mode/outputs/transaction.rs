@@ -1445,11 +1445,17 @@ async fn apply_outputs_saving<R: Runtime>(
         (Some(mode), _) => {
             // Stamped here, not only when applied, so what is saved carries it.
             let effect = mode.effect.clone().map(normalize_effect);
+            let mut ambilight = mode.ambilight.clone();
+            if let Some(ambilight) = ambilight.as_mut() {
+                state.tuning.recall_delay(ambilight, || {
+                    persisted.as_ref().and_then(PersistedShellState::ambilight)
+                });
+            }
             // A payload of the chosen kind chose the brightness too; the kind
             // alone keeps the shared one.
             state.tuning.store(
                 mode.solid.as_ref(),
-                mode.ambilight.as_ref(),
+                ambilight.as_ref(),
                 effect.as_ref(),
                 mode.chosen_brightness(),
             );

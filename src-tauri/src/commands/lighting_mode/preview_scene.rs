@@ -113,12 +113,13 @@ pub fn start_scene_lighting<R: Runtime>(
     let measuring = kind == SceneKind::Latency;
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
-        // would win over the alpha, so it goes too — and the frame uncropped.
+        // would win over the alpha, so it goes too — the frame uncropped, and not held back.
         let ambilight = config.ambilight.get_or_insert_with(Default::default);
         ambilight.smoothing_alpha = Some(1.0);
         ambilight.lighting_smoothing_preset = None;
         ambilight.hue_intensity_preset = None;
         ambilight.black_border_detection = false;
+        ambilight.output_delay_ms = None;
     }
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<PreviewSessionState>();

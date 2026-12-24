@@ -28,7 +28,7 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import { OUTPUT_TARGETS, type LightingModeConfig } from "../../src/shared/contracts/mode";
+import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
@@ -275,6 +275,16 @@ const HUE_BRIDGE_STATE_KEYS = [
   "credentialStorageBackend",
 ] as const;
 
+/** As Rust's `inherit_delay`: a payload that names no output delay keeps the one that runs. */
+function withKeptDelay(
+  next: AmbilightPayload | null | undefined,
+  current: AmbilightPayload | null | undefined,
+): AmbilightPayload | null | undefined {
+  return next && next.outputDelayMs == null && current?.outputDelayMs != null
+    ? { ...next, outputDelayMs: current.outputDelayMs }
+    : next;
+}
+
 export const lightingRuntimeHandlers = {
   [LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]: (args) => {
     const { request } = args;
@@ -312,7 +322,7 @@ export const lightingRuntimeHandlers = {
     // A payload of the chosen kind chose the brightness too; the kind alone keeps the shared one.
     shared = chosenBrightness(request.mode) ?? sharedBrightness();
     const solid = atShared(request.mode?.solid ?? current.solid);
-    const ambilight = atShared(request.mode?.ambilight ?? current.ambilight);
+    const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
 
     if (kind === "off") {
@@ -396,7 +406,7 @@ export const lightingRuntimeHandlers = {
       w.lighting.mode = {
         ...w.lighting.mode,
         solid: args.tuning.solid ?? w.lighting.mode.solid,
-        ambilight: args.tuning.ambilight ?? w.lighting.mode.ambilight,
+        ambilight: withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight) ?? w.lighting.mode.ambilight,
         effect: args.tuning.effect ?? w.lighting.mode.effect,
         colorCorrection: correction ?? w.lighting.mode.colorCorrection,
       };

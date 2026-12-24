@@ -70,6 +70,16 @@ for (const [tsName, rustName] of [
   );
 }
 {
+  const rust = readOrEmpty(resolve(ROOT, "src-tauri/src/commands/lighting_mode/config.rs"), "rust lighting config")
+    .match(/const OUTPUT_DELAY_RANGE_MS: \(u16, u16\) = \((\d+), (\d+)\);/)?.slice(1, 3).map(Number);
+  const ts = tsRange(readOrEmpty(resolve(ROOT, "src/shared/contracts/mode.ts"), "mode"), "OUTPUT_DELAY_RANGE_MS");
+  check(
+    rust !== undefined && ts !== null && rust[0] === ts[0] && rust[1] === ts[1],
+    `OUTPUT_DELAY_RANGE_MS matches Rust (${ts?.join("..")})`,
+    `OUTPUT_DELAY_RANGE_MS DRIFT: Rust ${rust?.join("..") ?? "not found"} vs mode.ts ${ts?.join("..") ?? "not found"}`
+  );
+}
+{
   const rust = rustCorrectionSource.match(/const DEFAULT_DARK_THRESHOLD: f32 = ([0-9.]+);/)?.[1];
   const ts = deviceSource.match(/export const DEFAULT_DARK_THRESHOLD = ([0-9.]+);/)?.[1];
   check(

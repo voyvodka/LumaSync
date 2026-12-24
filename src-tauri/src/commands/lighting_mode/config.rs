@@ -368,12 +368,14 @@ fn lenient_kelvin<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<u16>, D::Error> {
     let value = Option::<Value>::deserialize(deserializer)?;
-    let (min, max) = SOLID_KELVIN_RANGE;
-    Ok(value
-        .as_ref()
+    Ok(rounded_into(value.as_ref(), SOLID_KELVIN_RANGE))
+}
+
+fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
+    value
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
-        .map(|n| n.clamp(f64::from(min), f64::from(max)).round() as u16))
+        .map(|n| n.clamp(f64::from(min), f64::from(max)).round() as u16)
 }
 
 impl SolidColorPayload {
@@ -455,6 +457,35 @@ pub struct AmbilightPayload {
     /// Will be removed in v1.5.
     #[serde(default)]
     pub hue_intensity_preset: Option<HueIntensityPreset>,
+    /// Holds every light back, for a screen that shows the picture late, in whole milliseconds. No
+    /// output waits yet. Absent in a request, the one stored stays (`inherit_delay`): 0 turns it off.
+    #[serde(
+        default,
+        deserialize_with = "lenient_delay",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub output_delay_ms: Option<u16>,
+}
+
+/// `OUTPUT_DELAY_RANGE_MS` in `src/shared/contracts/mode.ts`.
+pub(crate) const OUTPUT_DELAY_RANGE_MS: (u16, u16) = (0, 300);
+
+/// A delay that is not a number is no delay; one out of range is clamped.
+fn lenient_delay<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u16>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(rounded_into(value.as_ref(), OUTPUT_DELAY_RANGE_MS))
+}
+
+impl AmbilightPayload {
+    /// A sender that does not name the delay does not erase it: a scene leaves it out, since a late
+    /// screen is no part of a look.
+    pub(crate) fn inherit_delay(&mut self, from: Option<&AmbilightPayload>) {
+        self.output_delay_ms = self
+            .output_delay_ms
+            .or_else(|| from.and_then(|payload| payload.output_delay_ms));
+    }
 }
 
 /// Full desired-state payload for `set_lighting_mode` — mode selection plus
@@ -629,6 +660,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                     saturation: incoming.saturation,
                     lighting_smoothing_preset: incoming.lighting_smoothing_preset,
                     hue_intensity_preset: incoming.hue_intensity_preset,
+                    output_delay_ms: incoming.output_delay_ms,
                 }),
                 effect: None,
                 targets,

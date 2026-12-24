@@ -26,6 +26,7 @@ use super::{
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidColor, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 
 /// A retune's persisted write waits this long for the drag to settle.
@@ -287,7 +288,9 @@ impl TuningCell {
             inner.stored.solid = Some(solid.clone());
         }
         if let Some(ambilight) = ambilight {
-            inner.stored.ambilight = Some(ambilight.clone());
+            let mut next = ambilight.clone();
+            next.inherit_delay(inner.stored.ambilight.as_ref());
+            inner.stored.ambilight = Some(next);
         }
         if let Some(effect) = effect {
             inner.stored.effect = Some(effect.clone());
@@ -329,6 +332,20 @@ impl TuningCell {
             .as_ref()
             .filter(|stored| stored.id == EffectId::Sunrise)
             .and_then(|stored| stored.started_at_ms);
+    }
+
+    /// The first Ambilight payload of a session that names no delay takes the saved one. Once one is
+    /// stored, its own absent delay means none, so `saved`, which copies the whole state, is not
+    /// asked on every step of a drag. Called with no lock held: a save holds the shell state's lock
+    /// while it takes this cell's.
+    pub(crate) fn recall_delay(
+        &self,
+        ambilight: &mut AmbilightPayload,
+        saved: impl FnOnce() -> Option<AmbilightPayload>,
+    ) {
+        if ambilight.output_delay_ms.is_none() && self.lock().stored.ambilight.is_none() {
+            ambilight.inherit_delay(saved().as_ref());
+        }
     }
 
     /// A saved setting the running mode reads changed, so the next transaction
@@ -435,7 +452,7 @@ impl TuningCell {
         .await;
     }
 
-    pub(crate) async fn retune(&self, tuning: LightingTuning) -> RetuneOutcome {
+    pub(crate) async fn retune(&self, mut tuning: LightingTuning) -> RetuneOutcome {
         let Some(kind) = tuning.kind() else {
             return RetuneOutcome::NotRunning;
         };
@@ -446,7 +463,12 @@ impl TuningCell {
             match kind {
                 LightingModeKind::Solid => inner.stored.solid = tuning.solid.clone(),
                 LightingModeKind::Effect => inner.stored.effect = tuning.effect.clone(),
-                _ => inner.stored.ambilight = tuning.ambilight.clone(),
+                _ => {
+                    if let Some(ambilight) = tuning.ambilight.as_mut() {
+                        ambilight.inherit_delay(inner.stored.ambilight.as_ref());
+                    }
+                    inner.stored.ambilight = tuning.ambilight.clone();
+                }
             }
             // The shared brightness moves for a retune that reaches the mode or
             // the one coming up, never for another kind — and with the
@@ -562,10 +584,18 @@ pub async fn retune_lighting<R: Runtime>(
     if let Some(effect) = tuning.effect.as_mut() {
         state.tuning.inherit_sunrise_start(effect);
     }
-    let tuning = tuning.normalized();
+    if let Some(ambilight) = tuning.ambilight.as_mut() {
+        state.tuning.recall_delay(ambilight, || {
+            shell_state::persisted(&app).and_then(|saved| saved.ambilight())
+        });
+    }
+    let mut tuning = tuning.normalized();
     let outcome = state.tuning.retune(tuning.clone()).await;
     let status = match outcome {
         RetuneOutcome::Applied => {
+            if let Some(ambilight) = tuning.ambilight.as_mut() {
+                ambilight.inherit_delay(state.tuning.stored().ambilight.as_ref());
+            }
             let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
             state.snapshot.publish_coalesced(sink, |snapshot| {
                 if let Some(brightness) = tuning.brightness() {
