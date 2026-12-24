@@ -271,7 +271,7 @@ fn default_effect_label() -> String {
 fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
-        let _ = window.show();
+        let _ = commands::window_visibility::show_page(&window);
         let _ = window.set_focus();
         commands::window_visibility::refresh(app);
     }
@@ -329,7 +329,9 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
-    let _ = window.hide();
+    if let Some(page) = window.get_webview_window(window.label()) {
+        let _ = commands::window_visibility::hide_page(&page);
+    }
     commands::window_visibility::refresh(window.app_handle());
     // Target the main shell webview only — overlay windows must not receive
     // tray/shell lifecycle events. The `Window` here is already the main

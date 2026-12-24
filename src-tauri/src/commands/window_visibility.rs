@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 /// `SHELL_EVENTS.MAIN_WINDOW_VISIBILITY` in `src/shared/contracts/shell.ts`.
 /// Defined in `crate::events`; re-exported here since this is the emit site.
@@ -37,6 +37,18 @@ impl MainWindowVisibilityState {
             .replace(visible);
         previous != Some(visible)
     }
+}
+
+/// Puts a window with a page of ours on screen. Every show and hide of one goes through this and
+/// `hide_page`, so what its page does while nobody sees it is decided here. A window the frontend
+/// shows itself (the boot show in `windowLifecycle.ts`) was never hidden by `hide_page`.
+pub(crate) fn show_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.show()
+}
+
+/// The page keeps running: the update check and some notices live in it.
+pub(crate) fn hide_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.hide()
 }
 
 /// Minimised counts as hidden. A failed read answers visible: the frontend

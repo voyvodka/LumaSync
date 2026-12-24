@@ -27,6 +27,7 @@ use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
+use crate::commands::window_visibility::{self, hide_page, show_page};
 use crate::events::PREVIEW_SESSION_EVENT;
 
 const PREVIEW_OPENED: &str = "PREVIEW_OPENED";
@@ -570,8 +571,8 @@ fn hide_main<R: Runtime>(app: &AppHandle<R>) -> bool {
     if !matches!(main.is_visible(), Ok(true)) {
         return false;
     }
-    let hidden = main.hide().is_ok();
-    crate::commands::window_visibility::refresh(app);
+    let hidden = hide_page(&main).is_ok();
+    window_visibility::refresh(app);
     hidden
 }
 
@@ -587,12 +588,12 @@ fn restore_main<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
         #[cfg(target_os = "macos")]
         Some(_) => crate::macos_window::order_front_without_focus(&main),
         _ => {
-            let _ = main.show();
+            let _ = show_page(&main);
             let _ = main.unminimize();
             let _ = main.set_focus();
         }
     }
-    crate::commands::window_visibility::refresh(app);
+    window_visibility::refresh(app);
 }
 
 /// Before the app turns back into a Dock app: as the active app, that turn
@@ -638,7 +639,7 @@ pub(super) fn emit_session<R: Runtime>(app: &AppHandle<R>) {
 fn reveal_popup<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(popup) = app.get_webview_window(label) {
         let _ = popup.unminimize();
-        let _ = popup.show();
+        let _ = show_page(&popup);
         let _ = popup.set_focus();
     }
 }
@@ -670,7 +671,7 @@ fn reuse_idle<R: Runtime>(
 /// `true` once the window is off screen.
 fn hide<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     app.get_webview_window(label)
-        .is_some_and(|window| window.hide().is_ok())
+        .is_some_and(|window| hide_page(&window).is_ok())
 }
 
 fn destroy<R: Runtime>(app: &AppHandle<R>, label: &str, failures: &mut Vec<String>) {
@@ -1007,7 +1008,7 @@ pub fn set_preview_popup_hidden<R: Runtime>(
     };
     if payload.hidden {
         if let Some(popup) = app.get_webview_window(&popup_label) {
-            let _ = popup.hide();
+            let _ = hide_page(&popup);
         }
     } else {
         reveal_popup(&app, &popup_label);
