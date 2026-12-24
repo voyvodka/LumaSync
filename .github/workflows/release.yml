@@ -1,9 +1,13 @@
 name: Release
 
+# A tag releases. A run started by hand builds, checks and launches the same
+# installers, keeps them as workflow artifacts and stops there: no signature,
+# no release, no tag. docs/architecture/release-checklist.md has both.
 on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
 
 # Pin the macOS deployment target at the workflow level so it is a real OS
 # environment variable inherited by every rustc/swiftc/ld invocation in the
@@ -19,89 +23,50 @@ env:
 
 # A tag push must NEVER be cancelled mid-flight (would leave a half-published
 # release on GitHub). The group is per-ref so two concurrent tag pushes
-# serialise rather than racing for the same release artefacts.
+# serialise rather than racing for the same release artefacts. The event is in
+# it so that a run started by hand never takes a tag's place in the queue.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  build-and-release:
-    name: Build and Release (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # Linux builds on 22.04, not 24.04: the binary takes its glibc symbol
-        # versions from the build host, so a 24.04 build (glibc 2.39) cannot
-        # load on Ubuntu 22.04 (2.35) or Debian 12 (2.36). The oldest runner
-        # sets the floor. ci.yml's matrix is separate and its entries are
-        # required status contexts; do not mirror this change there.
-        os: [macos-latest, ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    # 33 min at the slowest (Windows, cold cache). Without a limit a hung job holds
-    # the draft for GitHub's default six hours.
-    timeout-minutes: 75
+  # Everything that can refuse a release without building it.
+  gates:
+    name: Release gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      contents: write
-
+      contents: read
+      # Which pull request a commit came from, and the signing environment's rules.
+      pull-requests: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The three version locations move in lockstep by convention only: a
-      # `v1.5.4` tag on a 1.5.5 tree published a mislabelled release, all green.
+      # A `v1.5.4` tag on a 1.5.5 tree once published a mislabelled release, all
+      # green. The first script keeps the places in the tree equal, the second
+      # compares the whole version, suffix included, with the tag.
+      - name: Verify the version is the same everywhere in the tree
+        run: node scripts/verify/version-parity.mjs
+
       - name: Verify the tag matches the in-tree version
-        shell: bash
-        run: |
-          set -euo pipefail
+        if: github.event_name == 'push'
+        run: node scripts/release/check-tag.mjs --tag "$GITHUB_REF_NAME"
 
-          # Core X.Y.Z only: `v1.5.4-rc.1` is cut from a tree reading `1.5.4`,
-          # and nothing in-tree records the suffix to check it against.
-          core() { printf '%s' "${1%%[-+]*}"; }
-
-          TAG_VERSION=$(core "${GITHUB_REF_NAME#v}")
-          # Every pattern ends in `.*` so it also absorbs the CR the Windows
-          # runner leaves on each line.
-          PKG_VERSION=$(core "$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' package.json)")
-          # Anchored at column 0: a dependency's `version = ` sits inside an
-          # inline table and is always indented or preceded by a key.
-          CARGO_VERSION=$(core "$(sed -n 's/^version = "\([^"]*\)".*/\1/p' src-tauri/Cargo.toml)")
-          # `current:` is the one place SECURITY.md names an exact release; the
-          # other rows of the support table are ranges (`1.5.x`, `< 1.4.0`).
-          SEC_VERSION=$(core "$(sed -n 's/.*(current: \([0-9][^)]*\)).*/\1/p' SECURITY.md)")
-          # MSI rejects a non-numeric pre-release identifier, so wix.version is
-          # pinned to the core rather than derived. Checked here or it rots
-          # silently into a Windows upgrade that never triggers.
-          WIX_VERSION=$(core "$(jq -r '.bundle.windows.wix.version // empty' src-tauri/tauri.conf.json)")
-
-          echo "tag=${TAG_VERSION} package.json=${PKG_VERSION} Cargo.toml=${CARGO_VERSION} SECURITY.md=${SEC_VERSION} wix=${WIX_VERSION}"
-
-          FAILED=0
-          for pair in "package.json:${PKG_VERSION}" "src-tauri/Cargo.toml:${CARGO_VERSION}" "SECURITY.md:${SEC_VERSION}" "tauri.conf.json wix.version:${WIX_VERSION}"; do
-            file="${pair%%:*}"
-            found="${pair#*:}"
-            if [ -z "$found" ]; then
-              echo "::error::could not read a version out of ${file}"
-              FAILED=1
-            elif [ "$found" != "$TAG_VERSION" ]; then
-              echo "::error::${file} says ${found} but the tag says ${TAG_VERSION}"
-              FAILED=1
-            fi
-          done
-          if [ "$FAILED" -ne 0 ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match the in-tree version; refusing to build."
-            exit 1
-          fi
-
-      # The gate above compares CORE versions, so it cannot see a BACKWARDS tag:
+      # The tag check compares the tag with the tree, so it cannot see a BACKWARDS tag:
       # `v1.5.4-rc.1` after `v1.5.4` sorts lower under semver and would ship a
       # feed older than what users run, with every step green.
       - name: Verify the tag is newer than every existing release tag
-        shell: bash
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -136,7 +101,7 @@ jobs:
       # reason that is not the commit's, while a merged PR cannot exist without
       # the required checks having passed.
       - name: Verify the tagged commit reached main through a pull request
-        shell: bash
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -158,25 +123,110 @@ jobs:
           fi
           echo "Introduced by ${MERGED} merged pull request(s)."
 
-      - name: Set up Bun and Node
-        uses: ./.github/actions/setup-js
+      # On a tag this stops the run before the build. By hand it only warns, so
+      # the build can be tried before the environment exists.
+      - name: Verify the signing environment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ADVISORY: ${{ github.event_name != 'push' && '--advisory' || '' }}
+          # Empty here unless the key was stored where every workflow can read it.
+          KEY_OUTSIDE_ENVIRONMENT: ${{ secrets.UPDATER_SIGNING_KEY != '' }}
+        run: >-
+          node scripts/release/signing-environment.mjs --repo "$GITHUB_REPOSITORY"
+          --environment release-signing ${ADVISORY:+"$ADVISORY"}
 
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
+      # A `-` in the version marks the GitHub release as a prerelease. Installs on
+      # the beta channel read `latest-beta.json`, which `publish` refreshes below.
+      - name: Read the version
+        id: version
+        run: |
+          VERSION=$(jq -r .version package.json)
+          case "$VERSION" in *-*) PRERELEASE=true ;; *) PRERELEASE=false ;; esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      # A candidate publishes its own section, never the stable one it leads to.
+      - name: Extract release notes from CHANGELOG
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk "/^## \[${VERSION}\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section; refusing to release."
+            exit 1
+          fi
+
+      - name: Hand the notes on
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # ci.yml's key, so macOS and Windows can restore what CI saved on main.
-          # The 22.04 Linux build always starts cold: only CI saves, and it runs no 22.04.
-          shared-key: ${{ matrix.os }}
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          overwrite: true
 
-      - name: Install Linux deps for Tauri bundle + xcap (X11 capture)
+  # Every dependency's build code runs here, so this job holds no secret and no
+  # token that can write.
+  build:
+    name: Build installers (${{ matrix.name }})
+    needs: gates
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            runner: macos-latest
+            # ci.yml's key, so macOS and Windows restore what CI saved on main.
+            cache: macos-latest
+            args: --target universal-apple-darwin
+          # Linux builds inside Ubuntu 22.04, whatever the runner has: the binary
+          # takes its glibc symbol versions from the system it is built on, so a
+          # 24.04 build (glibc 2.39) cannot load on Ubuntu 22.04 (2.35) or
+          # Debian 12 (2.36). ci.yml's matrix is separate and its entries are
+          # required status contexts; do not mirror this there.
+          - name: Linux
+            runner: ubuntu-24.04
+            container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+            # Never CI's `ubuntu-24.04`: C objects compiled there want glibc 2.38.
+            cache: ubuntu-22.04-container
+          - name: Windows
+            runner: windows-latest
+            cache: windows-latest
+    runs-on: ${{ matrix.runner }}
+    # An empty string is "no container" to the runner; a missing value is an error.
+    container: ${{ matrix.container || '' }}
+    # 33 min at the slowest (Windows, cold cache). Without a limit a hung job
+    # runs for GitHub's default six hours.
+    timeout-minutes: 75
+    steps:
+      # The image has neither git nor curl, so this comes before the checkout. The
+      # first half is what GitHub's own images bring along, the second what the
+      # Tauri bundle and xcap (X11 capture) link against. xvfb and dbus-x11 are
+      # for the AppImage smoke test: the app needs a display to open its window
+      # and a session bus for the tray.
+      - name: Install Linux build tools and libraries
         if: runner.os == 'Linux'
+        shell: bash
         env:
           DEBIAN_FRONTEND: noninteractive
+          RUSTUP_VERSION: "1.29.4"
+          RUSTUP_SHA256: dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
         run: |
-          # xvfb + dbus-x11 are for the AppImage smoke test, not the bundle: the
-          # app needs a display to open its window and a session bus for the tray.
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            clang \
+            cmake \
+            curl \
+            file \
+            git \
+            libclang-dev \
+            perl \
+            unzip \
+            xz-utils \
+            zstd \
             pkg-config \
             libudev-dev \
             libwebkit2gtk-4.1-dev \
@@ -191,9 +241,32 @@ jobs:
             libgbm-dev \
             xvfb \
             dbus-x11
+          # No toolchain here: setup-rust installs the pinned one, and only that.
+          curl -fsSLo "$RUNNER_TEMP/rustup-init" \
+            "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"
+          echo "${RUSTUP_SHA256}  $RUNNER_TEMP/rustup-init" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ${{ matrix.cache }}
+          # A run started on main could otherwise save release objects under CI's
+          # key, or push CI's caches out of the repository's 10 GB.
+          save-cache: "false"
 
       - name: Install macOS universal targets
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
 
       - name: Install frontend dependencies
@@ -229,71 +302,17 @@ jobs:
           cargo install --locked cargo-audit
           cargo audit
 
-      - name: Detect release channel from tag
-        id: channel
-        shell: bash
-        run: |
-          # Derive the release channel from the tag suffix so `vX.Y.Z` lands
-          # as a stable GitHub Release while `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`,
-          # etc. land flagged as prerelease. Installs on the beta channel read
-          # `latest-beta.json`, which `publish` refreshes below.
-          TAG="$GITHUB_REF_NAME"
-          if [[ "$TAG" == *-* ]]; then
-            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
-            echo "channel=beta" >> "$GITHUB_OUTPUT"
-          else
-            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
-            echo "channel=stable" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Extract release notes from CHANGELOG
-        id: changelog
-        shell: bash
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-
-          # A candidate publishes its own section, never the stable one it leads to.
-          NOTES=$(awk "/^## \[${VERSION}\]/{p=1; next} /^## \[/{if(p) exit} /^---\$/{if(p) exit} p" CHANGELOG.md)
-
-          # Previously a placeholder string, so a release with no section
-          # shipped to users with no notes and nothing failed. Blanks are
-          # stripped first: a heading with an empty body yields newlines.
-          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
-            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section; refusing to release."
-            exit 1
-          fi
-          {
-            echo "notes<<RELEASE_NOTES_EOF"
-            echo "$NOTES"
-            echo "RELEASE_NOTES_EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      # This is the only step handed TAURI_SIGNING_PRIVATE_KEY, the trust anchor
-      # for every auto-update the app performs. Every action is pinned to a
-      # commit; move the SHA and the version comment together.
-      - name: Build and upload release assets
-        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "LumaSync ${{ github.ref_name }}"
-          releaseBody: ${{ steps.changelog.outputs.notes }}
-          # Draft until the `publish` job below: a draft is excluded from
-          # `/releases/latest/download/latest.json`, so the updater feed never
-          # sees a half-filled `platforms` map while other matrix jobs build.
-          releaseDraft: true
-          prerelease: ${{ steps.channel.outputs.is_prerelease }}
-          # Tag re-runs and the 2nd/3rd matrix entry are safe without an opt-in flag:
-          # the action gets-or-creates by tag and replaces same-named assets.
-          args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
+      # `--no-sign`: the bundler makes every update payload but does not ask for
+      # the updater key, which exists only in `sign`. It also skips the systems'
+      # own code signing, which has no certificate yet. No `shell: bash`: on
+      # Windows that puts Git's perl first, and the vendored OpenSSL needs a full one.
+      - name: Build the installers, unsigned
+        run: bun run tauri build --no-sign ${{ matrix.args }}
 
       # Issue #115 gate: fails if the binary has minos < 12.0 or references
-      # @rpath/libswift_Concurrency. Failing here keeps the release a draft.
+      # @rpath/libswift_Concurrency. Failing here stops the release before it is signed.
       - name: Verify macOS Swift runtime linkage (guard against #115 regression)
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS'
         run: |
           BIN="src-tauri/target/universal-apple-darwin/release/lumasync"
           if [ ! -f "$BIN" ]; then
@@ -303,11 +322,18 @@ jobs:
           fi
           bash scripts/verify/macos-swift-runtime.sh "$BIN"
 
-      # These run post-upload like the guard above — safe, because the upload
-      # went into a draft that `publish` only undrafts if this job is green.
+      # The promise to Ubuntu 22.04 and Debian 12, on the program and on every
+      # library the AppImage carries.
+      - name: Verify the glibc floor
+        if: runner.os == 'Linux'
+        run: >-
+          node scripts/verify/glibc-floor.mjs --max 2.35
+          src-tauri/target/release/lumasync
+          src-tauri/target/release/bundle/appimage/LumaSync.AppDir
+
       # --hard-kill: the SIGINT shutdown hook is debug-only (ci.yml covers it).
       - name: Launch smoke test on the mounted .dmg
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           DMGDIR=src-tauri/target/universal-apple-darwin/release/bundle/dmg
@@ -328,6 +354,7 @@ jobs:
 
       - name: Launch smoke test on the AppImage
         if: runner.os == 'Linux'
+        shell: bash
         env:
           # The AppImage runtime wants FUSE 2, which runner images do not
           # promise. Extracting runs the same shipped payload without coupling
@@ -350,7 +377,7 @@ jobs:
             --hard-kill
 
       - name: Launch smoke test on the Windows release binary
-        if: matrix.os == 'windows-latest'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $binary = "src-tauri/target/release/lumasync.exe"
@@ -362,58 +389,187 @@ jobs:
             --log-file "$env:LOCALAPPDATA\com.lumasync.app\logs\lumasync.log" `
             --hard-kill
 
-  publish:
-    name: Publish release
-    needs: build-and-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
+      - name: Collect the installers
+        run: >-
+          node scripts/release/collect-bundles.mjs --os ${{ runner.os }}
+          --version ${{ needs.gates.outputs.version }} --out out
+
+      - name: Hand the installers on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ runner.os }}
+          path: out/
+          if-no-files-found: error
+          overwrite: true
+          # Compressed already.
+          compression-level: 0
+          # Also how long the signature can wait for its approval.
+          retention-days: 7
+
+  # The place for a Windows code signature. It changes the bytes the updater
+  # signature covers, so it has to come first. Skipped until the repository
+  # variable WINDOWS_CODESIGN is `on`, set together with the step that signs.
+  codesign-windows:
+    name: Windows code signature
+    needs: build
+    if: github.event_name == 'push' && vars.WINDOWS_CODESIGN == 'on'
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      # Only the verifier script and the shipped public key are needed.
+      - name: Fetch the unsigned installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-Windows
+          path: out
+
+      # Replace with the provider's step. It signs the files in `out` in place.
+      - name: Sign the installers
+        run: throw "WINDOWS_CODESIGN is on, but this job has no signing step yet"
+
+      - name: Verify the signatures
+        run: |
+          $files = Get-ChildItem out -File
+          if (-not $files) { throw "no installers to check" }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "$($file.Name): $($signature.Status)" }
+            "$($file.Name): $($signature.SignerCertificate.Subject)"
+          }
+
+      - name: Hand the signed installers on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codesigned-Windows
+          path: out/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  # The only job that holds the updater key, the trust anchor of every update.
+  # It runs no build and no package script, and waits for the maintainer.
+  sign:
+    name: Sign the updates
+    needs: [gates, build, codesign-windows]
+    # `codesign-windows` may be skipped but not failed, and a skipped job skips
+    # what needs it unless the condition says otherwise.
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.build.result == 'success' &&
+      (needs.codesign-windows.result == 'success' || needs.codesign-windows.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-signing
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: |
-            scripts/verify/updater-signatures.mjs
-            src-tauri/tauri.conf.json
-          sparse-checkout-cone-mode: false
 
-      # The single point where a build becomes visible to the updater. Assert
-      # every platform is present first — a merge regression in tauri-action
-      # would otherwise ship a feed that silently skips a whole OS.
-      - name: Verify the updater feed covers every platform
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      # Only the Tauri CLI is used, so no package may run code here, not even
+      # the ones listed as trusted.
+      - name: Install the Tauri CLI
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Fetch the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: out
+          merge-multiple: true
+
+      # The same file names, so they replace the unsigned ones.
+      - name: Fetch the code-signed Windows installers
+        if: needs.codesign-windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codesigned-Windows
+          path: out
+
+      - name: Sign for the updater
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
+          UPDATER_SIGNING_KEY_PASSWORD: ${{ secrets.UPDATER_SIGNING_KEY_PASSWORD }}
+          VERSION: ${{ needs.gates.outputs.version }}
+        run: node scripts/release/sign-bundles.mjs --dir out --version "$VERSION"
+
+      - name: Hand the signed release on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [gates, sign]
+    if: "!cancelled() && github.event_name == 'push' && needs.sign.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write to the releases page. It never sees the key.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the signed release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+
+      - name: Fetch the notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+
+      # Refuses a missing or unknown file, a wrong key and a signature for another
+      # version, before anything reaches the releases page.
+      - name: Write the updater feed
+        run: >-
+          node scripts/release/make-update-feed.mjs --dir out --tag "$TAG"
+          --repo "$GITHUB_REPOSITORY" --notes notes.md --out latest.json
+
+      # A draft is excluded from `/releases/latest/download/latest.json`, so no
+      # installed copy sees a half-filled release. A re-run fills the same draft.
+      - name: Fill the draft release
+        env:
+          PRERELEASE: ${{ needs.gates.outputs.prerelease }}
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -O latest.json
-          for key in darwin-aarch64 darwin-x86_64 windows-x86_64 linux-x86_64; do
-            if ! jq -e --arg k "$key" '.platforms[$k]' latest.json >/dev/null; then
-              echo "::error::latest.json is missing platform '$key'; refusing to publish." >&2
-              jq -r '.platforms | keys[]' latest.json >&2
-              exit 1
-            fi
-          done
-          echo "latest.json covers $(jq -r '.platforms | keys | length' latest.json) platform keys."
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --prerelease="$PRERELEASE" --title "LumaSync $TAG" --notes-file notes.md
+          fi
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != true ]; then
+            echo "::error::$TAG is already published; its files are not replaced."
+            exit 1
+          fi
+          gh release upload "$TAG" out/* latest.json --repo "$GITHUB_REPOSITORY" --clobber
 
-      # Every artefact the feed names is downloaded from the draft and checked
-      # against the pubkey the tagged tree ships — the same check each installed
-      # copy runs before it applies an update. A key rotated in the tree but not
-      # in CI secrets (or the reverse) fails here instead of on users' machines.
+      # What was uploaded, read back from the draft, against the pubkey the tagged
+      # tree ships — the same check each installed copy runs before it applies an
+      # update. From here on `latest.json` is the uploaded one.
       - name: Verify updater artefact signatures
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: node scripts/verify/updater-signatures.mjs --feed latest.json --repo "$GITHUB_REPOSITORY" --expect-version "${TAG#v}"
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -O latest.json --clobber
+          node scripts/verify/updater-signatures.mjs --feed latest.json --repo "$GITHUB_REPOSITORY" --expect-version "${TAG#v}"
 
       # The anchor is a prerelease so it stays out of /releases/latest, and
       # stable tags refresh it too — see docs/architecture/build-and-release.md.
       - name: Refresh the beta channel feed
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
           ANCHOR: beta-channel
         run: |
           set -euo pipefail
@@ -427,8 +583,6 @@ jobs:
           gh release upload "$ANCHOR" latest-beta.json --repo "$GITHUB_REPOSITORY" --clobber
           echo "beta feed now points at $(jq -r '.version' latest-beta.json) (from $TAG)."
 
+      # The single point where a build becomes visible to the updater.
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

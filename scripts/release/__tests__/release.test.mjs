@@ -238,3 +238,43 @@ describe("the Tauri CLI's own signatures", () => {
     // Eight starts of the CLI.
   }, 30_000);
 });
+
+describe("the release workflow", () => {
+  const workflow = readFileSync(".github/workflows/release.yml", "utf8").replaceAll("\r\n", "\n");
+  const [head, body] = workflow.split("\njobs:\n");
+  const jobs = Object.fromEntries(
+    body
+      .split(/^ {2}(?=[a-z-]+:$)/m)
+      .slice(1)
+      .map((job) => [job.slice(0, job.indexOf(":")), job]),
+  );
+  const jobsWith = (text) => Object.keys(jobs).filter((name) => jobs[name].includes(text));
+
+  it("starts on a version tag or by hand, never on a branch or a pull request", () => {
+    expect(Object.keys(jobs)).toEqual(["gates", "build", "codesign-windows", "sign", "publish"]);
+    expect(/^on:\n([\s\S]*?)\n\n/m.exec(head)[1]).toBe('  push:\n    tags:\n      - "v*.*.*"\n  workflow_dispatch:');
+  });
+
+  it("hands the updater key to the signing job alone", () => {
+    expect(jobsWith("${{ secrets.UPDATER_SIGNING_KEY }}")).toEqual(["sign"]);
+    expect(jobsWith("environment: release-signing")).toEqual(["sign"]);
+    expect(jobs.build).not.toContain("secrets.");
+  });
+
+  it("lets only the publishing job write, and gives it no key", () => {
+    expect(jobsWith("contents: write")).toEqual(["publish"]);
+    expect(jobs.publish).not.toContain("UPDATER_SIGNING_KEY");
+  });
+
+  it("stops a run started by hand after the build", () => {
+    for (const name of ["codesign-windows", "sign", "publish"]) {
+      expect(/^ {4}if:[\s\S]*?(?=^ {4}\w)/m.exec(jobs[name])[0], name).toContain("github.event_name == 'push' &&");
+    }
+  });
+
+  it("pins every action to a commit", () => {
+    const used = [...workflow.matchAll(/uses: (\S+)/g)].map(([, action]) => action).filter((a) => !a.startsWith("./"));
+    expect(used.length).toBeGreaterThan(0);
+    for (const action of used) expect(action).toMatch(/@[0-9a-f]{40}$/);
+  });
+});
