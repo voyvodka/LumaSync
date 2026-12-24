@@ -3,6 +3,9 @@
 LumaSync makes the lights behind your screen follow the picture. These pages take you from the download to working
 light, and help when something does not work.
 
+> The guides describe version 2.0, which is not released yet. In 1.5.4 some names and pages differ, and a USB strip on
+> Adalight firmware stays dark until you choose **Adalight** under **Firmware Profile** on the Lights page.
+
 | Page | What it covers |
 |---|---|
 | [Install](install.md) | The right file for your system, and the warnings you will see |

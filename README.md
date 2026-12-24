@@ -19,6 +19,10 @@ online only for updates and to find a Hue Bridge.
 
 ## Get started
 
+> This page and the guides describe version 2.0, which is not released yet. In 1.5.4, the download below, some names and
+> pages differ, and a USB strip on Adalight firmware stays dark until you choose **Adalight** under **Firmware Profile** on
+> the Lights page.
+
 1. **[Download](https://github.com/voyvodka/LumaSync/releases/latest)** the file for your system. The installers are not signed
    with a Windows or Apple certificate, so both systems warn you; [Install](docs/guide/install.md) shows what to press.
 2. Open LumaSync and follow the steps at the top: add a light, say how your LEDs run, turn on Ambilight.
@@ -44,7 +48,7 @@ online only for updates and to find a Hue Bridge.
 
 | Light | What you need |
 |---|---|
-| USB strip | A WS2812B, WS2811 or SK6812 RGBW strip on a controller with one of the chips below, running Adalight firmware at 115200 baud. [More](docs/guide/usb-strip.md) |
+| USB strip | A WS2812B or WS2811 strip on a controller with one of the chips below, running Adalight firmware at 115200 baud. SK6812 RGBW needs LumaSync v1 firmware, which you write yourself. [More](docs/guide/usb-strip.md) |
 | WLED | Any WLED device on your network. [More](docs/guide/wled.md) |
 | Philips Hue | A square Hue Bridge or a Bridge Pro, and an entertainment area made in the Hue app. [More](docs/guide/philips-hue.md) |
 

@@ -18,8 +18,8 @@ Bridge not found? Type its address under **Address**. The Hue app shows it in th
 
 ## Good to know
 
-- **When off** says what the lights do when you press Off: turn off, or go back to how they were. Quitting LumaSync always
-  puts them back.
+- **When off** says what the lights do when you press Off: turn off, or go back to how they were. Quitting LumaSync
+  puts them back; after a crash, or with a bridge that answers slowly, some can keep the colour LumaSync gave them.
 - **Colour** on the bridge's page evens out the lights against each other. It is one setting for Hue and strips alike;
   **Adjust → Reset to defaults** takes an old one away.
 - With more than one screen, choose the one to follow under **Captured screen**, in Ambilight's settings on the Lights page.

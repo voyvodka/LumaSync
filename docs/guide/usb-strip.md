@@ -2,10 +2,11 @@
 
 ## What you need
 
-- A strip whose LEDs are set one by one: WS2812B, WS2811 or SK6812 RGBW. A strip with one colour for its whole length cannot
-  follow the screen.
-- A controller with a supported USB chip (below), running **Adalight** firmware at 115200 baud, or firmware you wrote from
-  the [LumaSync serial protocol](../architecture/serial-protocol.md). LumaSync has no firmware of its own to download yet.
+- A strip whose LEDs are set one by one: WS2812B or WS2811. A strip with one colour for its whole length cannot follow the
+  screen.
+- A controller with a supported USB chip (below), running **Adalight** firmware at 115200 baud.
+- For an SK6812 RGBW strip, Adalight is not enough: it shows wrong colours. It needs firmware you write yourself from the
+  [LumaSync serial protocol](../architecture/serial-protocol.md); LumaSync has none to download yet.
 - A supply of its own for the strip. A WS2812B LED draws up to 60 mA at 5 V in full white, so 100 LEDs need 6 A. LED Setup
   shows the most your strip can draw. Do not run a long strip from the USB port.
 
