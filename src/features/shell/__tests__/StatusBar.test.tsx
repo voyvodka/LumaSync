@@ -44,6 +44,35 @@ describe("StatusBar", () => {
     expect(onAction).toHaveBeenCalledOnce();
   });
 
+  // Tab from the chip went to the next chip, and nothing tied the sentence to the dialog.
+  it("moves the keyboard to its action, described by the sentence, and back to the chip after", () => {
+    render(<StatusBar uiMode="full" items={[{ id: "usb", label: "USB", state: "Off", kind: "off", attention: attention() }]} />);
+    const chip = screen.getByTestId("status-chip-USB");
+    fireEvent.click(chip);
+
+    expect(screen.getByRole("button", { name: "Devices ›" })).toHaveFocus();
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription("The strip is not connected.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Devices ›" }));
+    expect(chip).toHaveFocus();
+  });
+
+  // Plugging the strip in took the open sentence away; unplugging it days later brought it up unasked.
+  it("does not open again by itself when the trouble comes back", () => {
+    const usb = (kind: "off" | "ok") => (
+      <StatusBar uiMode="full" items={[{ id: "usb", label: "USB", state: kind, kind, attention: attention() }]} />
+    );
+    const { rerender } = render(usb("off"));
+    fireEvent.click(screen.getByTestId("status-chip-USB"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    rerender(usb("ok"));
+    rerender(usb("off"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("status-chip-USB")).toHaveAttribute("aria-expanded", "false");
+  });
+
   // A left-out Hue is amber, yet still opens its sentence; a healthy chip opens nothing.
   it("keeps a chip's sentence on every state but ok", () => {
     const { rerender } = render(

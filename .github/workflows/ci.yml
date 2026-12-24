@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   # Everything that reads the same files on every system and needs no Rust build.
-  # The name is a status context meant for branch protection: keep it. See
+  # The name is a status context branch protection requires: keep it. See
   # docs/architecture/build-and-release.md, "CI splits by what actually varies".
   frontend:
     name: Frontend checks
@@ -244,7 +244,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo install --locked cargo-audit
+          cargo install --locked cargo-audit@0.23.0
           cargo audit
 
   # WDIO e2e + the UI audit probe, on the one OS the `embedded` WebDriver

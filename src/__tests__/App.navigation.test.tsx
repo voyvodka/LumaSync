@@ -2,13 +2,15 @@
 // deep link makes, and what is persisted. The navigation store is what the
 // sections read, so these go through it rather than through layout props.
 
+import { StrictMode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   CALIBRATION,
   PAIRED,
+  applyOutputsMock,
   bootDone,
   env,
   loadShellStateMock,
@@ -41,6 +43,7 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { resetHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { ConfirmDialog } from "../shared/ui/ConfirmDialog/ConfirmDialog";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -48,6 +51,10 @@ beforeEach(() => {
   __resetHueHealthStoreForTests();
   resetHealth();
   resetAppHarness();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("App navigation", () => {
@@ -213,5 +220,69 @@ describe("App navigation", () => {
     await act(async () => env.heldLeave?.());
     await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
     expect(screen.getByTestId("led-setup")).toHaveTextContent("closed");
+  });
+});
+
+// "Leave without saving?" is modal, yet ⌥1 turned the lights off behind it, and ⌘, or a tab quietly
+// changed where its answer would lead.
+describe("App behind a confirm dialog", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    });
+
+  function tree(asking: boolean) {
+    return (
+      <>
+        <App />
+        {asking && (
+          <ConfirmDialog title="Leave?" body="Unsaved" confirmLabel="Leave" cancelLabel="Stay" onConfirm={() => {}} onCancel={() => {}} />
+        )}
+      </>
+    );
+  }
+
+  it("holds the shortcuts, the tabs and the mode toggle until it is answered", async () => {
+    loadShellStateMock.mockResolvedValue({ uiMode: "full", lastSection: "lights", ledCalibration: CALIBRATION });
+    const { rerender } = render(tree(true));
+    await bootDone();
+    const before = applyOutputsMock.mock.calls.length;
+    const devices = screen.getByTestId("section-tab-devices");
+
+    press({ code: "Digit1", key: "1", altKey: true });
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) press({ code: "Comma", key: ",", ...modifier });
+    act(() => devices.click());
+    act(() => screen.getByText("open-led-setup").click());
+
+    expect(devices.closest("[role=tablist]")).toHaveAttribute("data-locked");
+    expect(screen.getByTestId("ui-mode-toggle")).toHaveAttribute("data-locked");
+    expect(applyOutputsMock.mock.calls.length).toBe(before);
+    expect(screen.getByTestId("active-section")).toHaveTextContent("lights");
+
+    rerender(tree(false));
+    press({ code: "Digit1", key: "1", altKey: true });
+    await waitFor(() => expect(applyOutputsMock.mock.calls.length).toBe(before + 1));
+    act(() => devices.click());
+    await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("devices"));
+  });
+
+  // The tabs and the toggle are what usually raise the question, and they are inert until it is gone.
+  it.each(["section-tab-devices", "ui-mode-toggle"])("gives focus back to %s once it is answered", async (opener) => {
+    const focus = HTMLElement.prototype.focus;
+    // A browser ignores focus() inside an inert subtree; the test DOM does not.
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      if (this.closest("[inert]") === null) focus.call(this);
+    });
+    loadShellStateMock.mockResolvedValue({ uiMode: "full", lastSection: "lights", ledCalibration: CALIBRATION });
+    const { rerender } = render(<StrictMode>{tree(false)}</StrictMode>);
+    await bootDone();
+    screen.getByTestId(opener).focus();
+
+    rerender(<StrictMode>{tree(true)}</StrictMode>);
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByTestId(opener).closest("[inert]")).not.toBeNull();
+    rerender(<StrictMode>{tree(false)}</StrictMode>);
+
+    await waitFor(() => expect(screen.getByTestId(opener)).toHaveFocus());
   });
 });

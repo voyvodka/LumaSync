@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { persistWindowState, restoreWindowState } from "../windowGeometry";
+import { noteFrame, persistWindowState, restoreWindowState } from "../windowGeometry";
 import { resizeToMode } from "../windowAnimator";
 import {
   availableMonitorsMock,
@@ -37,6 +37,7 @@ vi.mock("../launchApi", () => harness.launchApiModule);
 
 beforeEach(() => {
   harness.resetWindowHarness();
+  noteFrame("compact", 1);
 });
 
 afterEach(() => {
@@ -413,6 +414,7 @@ describe("Scenario 13 — dragging the window edge is remembered", () => {
     setupPersistedState(
       makePersistedState({ uiMode: "full", lastFullSize: { width: 900, height: 620 } }),
     );
+    noteFrame("full", 1);
     // The user drags the window out to 1200×800; inner is what the restore path
     // reads back, so that is what has to be stored.
     innerSizeMock.mockResolvedValue({ width: 1200, height: 800 });
@@ -427,6 +429,7 @@ describe("Scenario 13 — dragging the window edge is remembered", () => {
     // outer is 28 px taller than inner. Persisting the outer rect would restore
     // 828, whose next save reads 856, and the window grows on every cycle.
     setupPersistedState(makePersistedState({ uiMode: "full" }));
+    noteFrame("full", 1);
     innerSizeMock.mockResolvedValue({ width: 1200, height: 800 });
     outerSizeMock.mockResolvedValue({ width: 1200, height: 828 });
 

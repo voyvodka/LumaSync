@@ -132,6 +132,22 @@ fn endpoint_for(channel: &str) -> &'static str {
     }
 }
 
+/// The feed's own RFC 3339 text. `Update::date` is parsed, and prints in a form no JS engine reads.
+fn feed_date(feed: &serde_json::Value) -> Option<String> {
+    feed["pub_date"].as_str().map(str::to_owned)
+}
+
+/// Keeps what a check resolved for the install call, unless the user has left the channel it asked:
+/// a slow answer from the beta feed would then be what Install installs on stable.
+fn keep_answer<T>(slot: &Mutex<Option<T>>, answer: Option<T>, asked: &str, current: &str) {
+    if asked != current {
+        return;
+    }
+    if let Ok(mut slot) = slot.lock() {
+        *slot = answer;
+    }
+}
+
 #[tauri::command]
 pub async fn check_for_update<R: Runtime>(
     app: AppHandle<R>,
@@ -199,16 +215,19 @@ pub async fn check_for_update<R: Runtime>(
                 version: update.version.clone(),
                 current_version: update.current_version.clone(),
                 body: update.body.clone(),
-                date: update.date.map(|d| d.to_string()),
+                date: feed_date(&update.raw_json),
             };
             log::info!(
                 "[updater] channel={channel} offers {} (running {})",
                 metadata.version,
                 metadata.current_version
             );
-            if let Ok(mut slot) = pending.0.lock() {
-                *slot = Some(update);
-            }
+            keep_answer(
+                &pending.0,
+                Some(update),
+                &channel,
+                &read_update_channel(&app),
+            );
             Ok(UpdateCheckResponse {
                 status: CommandStatus::new(
                     "UPDATER_UPDATE_AVAILABLE",
@@ -220,9 +239,7 @@ pub async fn check_for_update<R: Runtime>(
             })
         }
         Ok(None) => {
-            if let Ok(mut slot) = pending.0.lock() {
-                *slot = None;
-            }
+            keep_answer(&pending.0, None, &channel, &read_update_channel(&app));
             Ok(UpdateCheckResponse {
                 status: CommandStatus::new(
                     "UPDATER_UP_TO_DATE",
@@ -326,10 +343,12 @@ pub async fn download_and_install_update<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     use super::{
-        endpoint_for, resolve_update_channel, ProgressThrottle, BETA_ENDPOINT, STABLE_ENDPOINT,
+        endpoint_for, feed_date, keep_answer, resolve_update_channel, ProgressThrottle,
+        BETA_ENDPOINT, STABLE_ENDPOINT,
     };
 
     const MS: Duration = Duration::from_millis(1);
@@ -445,6 +464,30 @@ mod tests {
             let parsed: Result<tauri::Url, _> = endpoint.parse();
             assert!(parsed.is_ok(), "{endpoint} must parse");
         }
+    }
+
+    /// The prompt parses it with `new Date`, which takes this form and not the `time` crate's.
+    #[test]
+    fn the_release_date_reaches_the_prompt_as_the_feed_wrote_it() {
+        let feed =
+            serde_json::json!({ "version": "2.0.0", "pub_date": "2026-09-14T10:52:27.000Z" });
+        assert_eq!(
+            feed_date(&feed).as_deref(),
+            Some("2026-09-14T10:52:27.000Z")
+        );
+        assert_eq!(feed_date(&serde_json::json!({ "version": "2.0.0" })), None);
+    }
+
+    #[test]
+    fn an_answer_from_a_channel_already_left_is_not_kept_for_the_install() {
+        let slot = Mutex::new(None);
+        keep_answer(&slot, Some("2.0.0"), "stable", "stable");
+        keep_answer(&slot, Some("2.1.0-rc.1"), "beta", "stable");
+        assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
+        keep_answer(&slot, None, "beta", "stable");
+        assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
+        keep_answer(&slot, None, "stable", "stable");
+        assert_eq!(*slot.lock().unwrap(), None);
     }
 
     /// `latest.json` is not signed, so without this an old, genuine build can be

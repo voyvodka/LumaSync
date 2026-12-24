@@ -118,7 +118,8 @@ rebuilding LED Setup; apply it to every new screen:
   amber (red for a letting-go, which starts on Cancel). The centred `ConfirmDialog` is only for a
   question nothing on screen asked, such as leaving LED Setup with an unsaved layout: the Hue
   channel pull asked through it, with the old uppercase mono buttons, and read as another app's
-  dialog over the page. A popover opens on the side it asks for unless it would run off the window
+  dialog over the page. A popover moves with its control while the page scrolls or the window is resized,
+  and closes once the control has left its scroller. It opens on the side it asks for unless it would run off the window
   there and fits on the other: a colour-order list opened below a row near the foot of the window
   was cut off by it.
 - **Before building, show options.** Two or three directions with a sketch each, a recommendation,
@@ -229,7 +230,9 @@ returning focus on close — or it is a `ConfirmDialog`, which does all of that.
 the trap is worse than neither: assistive technology treats the background as inert while Tab still
 walks into it. A popover that does not block (the shared `Popover` as a `dialog`, the room-map shortcut list)
 says `aria-modal="false"`. A scrim starts at `var(--lm-titlebar-h)`, never `inset: 0`: covering the
-title bar takes the drag region and the window controls with it (`modalScrimLayering.test.ts`). It
+title bar takes the drag region and the window controls with it (`modalScrimLayering.test.ts`).
+What the trap cannot reach asks `isModalOpen()` (`src/shared/lib/modalOpen.ts`), which `useDialogFocus`
+counts: the app-wide shortcuts, the zoom keys, and the title bar's tabs and mode toggle. It
 dims with `--lm-scrim`: the three modals had drifted to three depths.
 
 **Live regions are `polite`.** The one `assertive` region is the error boundary's fallback.
@@ -285,9 +288,11 @@ module is what threw, so no bridge it uses may pull feature code in.
 **No false affordances.** A global shortcut is declared once in `KEYBIND_REGISTRY`
 (`shared/contracts/shell.ts`); `useGlobalKeybinds` handles it and `ModeStrip` and Settings → Help draw
 their badges from the same entry, so a badge cannot outlive its handler — before that hook the badges
-were decorative. Matching is on `event.code`, because on a Turkish layout `Alt+1` produces `¡` in
-`event.key`, and editable targets swallow the key so a rename field is not a mode switch. The
-room-map editor's shortcut list is its own.
+were decorative. The mode digits match on `event.code`, because on a Turkish layout `Alt+1` produces `¡`
+in `event.key`; the settings comma matches on `event.key`, because the key that prints a comma there is
+not the one `event.code` calls `Comma`. A field that takes text swallows the key, so a rename field is
+not a mode switch; a slider does not, since it keeps focus after a drag. The room-map editor's shortcut
+list is its own.
 
 **The error screen says what happened in a line and offers one thing to do.** Restart is its one
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut

@@ -65,7 +65,7 @@ export interface UpdateMetadata {
   currentVersion: string;
   /** Release notes, rendered by `UpdateModal`'s own parser. */
   body?: string | null;
-  /** Publication date as the feed reported it; not parsed by the shell. */
+  /** Publication date as the feed wrote it, RFC 3339; the prompt shows its day and month. */
   date?: string | null;
 }
 

@@ -5,15 +5,24 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SHELL_EVENTS, type ShellState } from "@/shared/contracts/shell";
+
 import {
+  availableMonitorsMock,
   backend,
+  innerSizeMock,
   makePersistedState,
+  onMovedMock,
+  onResizedMock,
+  outerPositionMock,
   readStartHiddenMock,
   setFocusMock,
+  setMinSizeMock,
   setPositionMock,
   setSizeMock,
   setupPersistedState,
   showMock,
+  tauriEventModule,
   unminimizeMock,
 } from "./support/windowTestHarness";
 
@@ -90,6 +99,150 @@ describe("Scenario 17 — an autostart launch stays in the tray", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Whatever fails at launch, the window is shown
+// ---------------------------------------------------------------------------
+
+describe("a launch that fails before the show", () => {
+  async function init(state: ShellState) {
+    vi.resetModules();
+    return (await import("../windowLifecycle")).initWindowLifecycle({ state });
+  }
+
+  beforeEach(() => {
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("shows the window when placing it fails, and still reports the failure", async () => {
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("refused");
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The user goes on to move that window and close it to the tray, all session long.
+  it("still follows the window when placing it fails, without calling the launch ready", async () => {
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("refused");
+
+    expect(onMovedMock).toHaveBeenCalledTimes(1);
+    expect(onResizedMock).toHaveBeenCalledTimes(1);
+    expect(tauriEventModule.listen).toHaveBeenCalledWith(SHELL_EVENTS.CLOSE_TO_TRAY, expect.any(Function));
+    const { STARTUP_READY_MARKER } = await import("../windowLifecycle");
+    expect(console.info).not.toHaveBeenCalledWith(STARTUP_READY_MARKER);
+  });
+
+  it("still follows the window when showing it fails, which bootstrap tries again", async () => {
+    showMock.mockRejectedValueOnce(new Error("not yet"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("not yet");
+
+    expect(onMovedMock).toHaveBeenCalledTimes(1);
+    expect(onResizedMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Full is what is saved, compact is what the frame was left at: neither a move nor a refit may
+  // write the one down as the size of the other.
+  it.each([
+    ["it is moved", async () => (onMovedMock.mock.calls[0]![0] as () => void)()],
+    ["its interface size is applied", async () => (await import("../windowLifecycle")).resizeToMode("compact", { animate: false })],
+  ])("keeps the remembered full size of a window it could not grow when %s", async (_name, act) => {
+    const lastFullSize = { width: 1280, height: 800 };
+    const state = makePersistedState({ uiMode: "full", lastFullSize });
+    setupPersistedState(state);
+    innerSizeMock.mockResolvedValue({ width: 320, height: 480 });
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+    await expect(init(state)).rejects.toThrow("refused");
+
+    await act();
+
+    await vi.waitFor(() => expect(backend.patches().length).toBeGreaterThan(0));
+    expect(backend.state()).toMatchObject({ lastFullSize, windowCenterX: 960, windowCenterY: 540 });
+  });
+
+  it("stays in the tray after a failure on a --tray launch", async () => {
+    readStartHiddenMock.mockResolvedValue(true);
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("refused");
+
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  // The position moves back onto a screen after a monitor is unplugged; a full disk is no reason to stay hidden.
+  it.each([
+    ["a saved centre off every screen", { windowCenterX: 9_000, windowCenterY: 9_000 }],
+    ["no saved centre and a window off screen", { windowCenterX: null, windowCenterY: null }],
+  ])("finishes the launch when the corrected position cannot be saved: %s", async (_name, saved) => {
+    outerPositionMock.mockResolvedValue({ x: 9_000, y: 9_000 });
+    backend.failNextWrite(new Error("disk full"));
+
+    await init(makePersistedState(saved));
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a saved centre", { windowCenterX: 960, windowCenterY: 540 }],
+    ["no saved centre", { windowCenterX: null, windowCenterY: null }],
+  ])("finishes the launch when the centred position cannot be saved with no monitor known: %s", async (_name, saved) => {
+    availableMonitorsMock.mockResolvedValue([]);
+    backend.failNextWrite(new Error("disk full"));
+
+    await init(makePersistedState(saved));
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The launch's one show, asked for from outside the lifecycle too
+// ---------------------------------------------------------------------------
+
+describe("showAtLaunch", () => {
+  beforeEach(() => {
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  it("shows the window when the lifecycle never ran", async () => {
+    vi.resetModules();
+    await (await import("../launchShow")).showAtLaunch();
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing once the launch has shown the window or left it in the tray", async () => {
+    vi.resetModules();
+    readStartHiddenMock.mockResolvedValue(true);
+    await (await import("../windowLifecycle")).initWindowLifecycle();
+    readStartHiddenMock.mockResolvedValue(false);
+    await (await import("../launchShow")).showAtLaunch();
+
+    // The same after a reload of the page, which starts the modules afresh.
+    vi.resetModules();
+    await (await import("../launchShow")).showAtLaunch();
+
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it("shows once for two callers at the same time, and tries again after a failed show", async () => {
+    vi.resetModules();
+    const { showAtLaunch } = await import("../launchShow");
+    showMock.mockRejectedValueOnce(new Error("not yet"));
+    await expect(showAtLaunch()).rejects.toThrow("not yet");
+    showMock.mockClear();
+
+    await Promise.all([showAtLaunch(), showAtLaunch()]);
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A page reload (Vite in dev, the error boundary's fallback) is not a launch
 // ---------------------------------------------------------------------------
 
@@ -118,6 +271,35 @@ describe("a page reload of the same window", () => {
     expect(setFocusMock).not.toHaveBeenCalled();
     expect(setPositionMock).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith(reloaded.STARTUP_READY_MARKER);
+  });
+
+  // The error screen's Restart falls back to a reload. Shown is not placed: the full layout was
+  // drawn in the compact frame the window is created with.
+  it.each([
+    ["a crash before the window was placed", async () => (await import("../launchShow")).showAtLaunch()],
+    [
+      "a launch that could not place the window",
+      async () => {
+        setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+        await (await import("../windowLifecycle")).initWindowLifecycle().catch(() => {});
+      },
+    ],
+  ])("places the window after %s, without showing it again", async (_name, firstLoad) => {
+    readStartHiddenMock.mockResolvedValue(false);
+    setupPersistedState(makePersistedState({ uiMode: "full", lastFullSize: { width: 1280, height: 800 } }));
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.resetModules();
+    await firstLoad();
+    expect(showMock).toHaveBeenCalledTimes(1);
+    expect(setSizeMock).not.toHaveBeenCalled();
+
+    vi.resetModules();
+    const reloaded = await import("../windowLifecycle");
+    await reloaded.initWindowLifecycle();
+
+    expect(setSizeMock).toHaveBeenLastCalledWith(expect.objectContaining({ width: 1280, height: 800 }));
+    expect(reloaded.framedUiMode()).toBe("full");
+    expect(showMock).toHaveBeenCalledTimes(1);
   });
 });
 

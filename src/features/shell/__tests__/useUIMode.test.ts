@@ -34,7 +34,6 @@ describe("useUIMode — transition orchestration", () => {
   it("resizes to the target mode and swaps currentMode after fade-in", async () => {
     const { result } = renderHook(() => useUIMode());
     expect(result.current.currentMode).toBe("compact");
-    expect(result.current.isUITransitioning).toBe(false);
 
     let switchPromise!: Promise<void>;
     act(() => {
@@ -50,7 +49,7 @@ describe("useUIMode — transition orchestration", () => {
 
     expect(resizeToModeMock).toHaveBeenCalledWith("full");
     expect(result.current.currentMode).toBe("full");
-    expect(result.current.isUITransitioning).toBe(false);
+    expect(result.current.isContentVisible).toBe(true);
   });
 
   it("re-entrancy guard: a second switch during an active transition is ignored", async () => {
@@ -181,7 +180,6 @@ describe("useUIMode — interface size", () => {
     expect(document.documentElement.style.getPropertyValue("--lm-chrome-scale")).toBe("0.8");
     expect(zoomResizeMock).toHaveBeenCalledWith("compact", { zoom: 1.25, fromZoom: 1 });
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
   });
 
   it("does not fade for the size the window is already framed at", async () => {
@@ -228,7 +226,6 @@ describe("useUIMode — interface size", () => {
       await run;
     });
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
     expect(errorSpy).toHaveBeenCalledWith("[LumaSync] changing the interface size failed:", expect.any(Error));
     errorSpy.mockRestore();
   });
@@ -320,12 +317,10 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     expect(resizeToModeMock).toHaveBeenCalledWith("full");
     expect(result.current.currentMode).toBe("full");
     expect(result.current.isContentVisible).toBe(false);
-    expect(result.current.isUITransitioning).toBe(true);
 
     await settle(1);
 
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
 
     act(() => {
       void result.current.switchUIMode("compact");
@@ -336,7 +331,6 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     expect(resizeToModeMock).toHaveBeenLastCalledWith("compact");
     expect(result.current.currentMode).toBe("compact");
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
   });
 
   it("with frames firing, fades in on the second frame and never waits on the fallback", async () => {
@@ -359,7 +353,6 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     flushFrame();
     await settle();
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -375,7 +368,6 @@ describe("useUIMode — paint waits when animation frames stop", () => {
 
     expect(result.current.currentMode).toBe("compact");
     expect(result.current.isContentVisible).toBe(true);
-    expect(result.current.isUITransitioning).toBe(false);
     expect(errorSpy).toHaveBeenCalledWith("[LumaSync] switchUIMode failed:", expect.any(Error));
 
     act(() => {

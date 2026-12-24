@@ -254,6 +254,11 @@ Every `actions/checkout` sets `persist-credentials: false`: no job
 pushes (releases go through `gh` and the REST API), so leaving the token in the checkout's config
 only exposes it to every later step.
 
+**A tool a workflow installs names its version too**: `cargo-audit`, `cargo-deny` and
+`license-checker-rseidelsohn`. The audit runs in the job that makes the installers, before them, and the newest
+release of a tool could also want a newer Rust than the pinned one. `release.test.mjs` refuses one without a
+version. Dependabot does not see these; renew them when the workflow is touched.
+
 **The supply-chain gates, and which job owns each.**
 
 - **`cargo audit`** (in `ci.yml` and `release.yml`) owns Rust advisories, and
@@ -324,19 +329,14 @@ never be offered the next.
 `__tests__/foo.test.ts`), never co-located. Mock the Tauri boundary for deterministic frontend
 tests. Only add or adjust tests for changed behaviour.
 
-**Work lands on `main` through pull requests.** Branch protection requires four checks:
+**Work lands on `main` through pull requests.** Branch protection requires five checks:
 `Build and Check (ubuntu-24.04)`, `Build and Check (macos-latest)`,
-`Build and Check (windows-latest)`, `Analyze (javascript-typescript)`. Renaming a workflow job
+`Build and Check (windows-latest)`, `Analyze (javascript-typescript)`, `Frontend checks`. Renaming a workflow job
 renames its status context, and a required context that no job produces blocks every PR until an
 admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
 deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those names.
-
-**`Frontend checks` is meant to be the fifth required check.** Vitest, the type checks and the contract
-checks ran inside the required Ubuntu job until they got a job of their own, so while branch protection
-does not list it, a PR with a red `Frontend checks` can merge. A context can only be required once
-`main` produces it, or every open PR waits for a check that never comes.
-`gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
+must never take one of those names. A context can only be required once `main` produces it, or every
+open PR waits for a check that never comes. `gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
 
 **CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
 `check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
@@ -469,8 +469,8 @@ hoisted linker for a single-package repo, which flattens every transitive depend
 level of `node_modules`. That silently removes the phantom-dependency protection the previous pnpm
 setup gave us: an import of a package we never declared would resolve at runtime and pass CI, then
 break for anyone installing with a different resolver. Isolated keeps the symlinked layout, so only
-the declared dependencies sit at the top level — `ls node_modules | wc -l` should report 17, not
-several hundred. Do not drop the file to "simplify" the install.
+the declared dependencies sit at the top level: a name in `ls node_modules` that `package.json` does
+not list means the setting is not in force. Do not drop the file to "simplify" the install.
 
 **`bun test` is not `bun run test`.** The first is Bun's own runner, which ignores
 `vitest.config.ts` and turns the suite into hundreds of failures that read like a regression.

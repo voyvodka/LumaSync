@@ -34,6 +34,8 @@ interface Props {
    * copy — better than a white screen.
    */
   t?: TFunction;
+  /** The window's own answer to a crash: the main one is created hidden and may not be up yet. */
+  onCaught?: () => void;
 }
 
 interface State {
@@ -87,6 +89,7 @@ export class GlobalErrorBoundary extends Component<Props, State> {
       error,
       errorInfo,
     );
+    this.props.onCaught?.();
   }
 
   private handleRestart = () => {
@@ -241,7 +244,11 @@ export class GlobalErrorBoundary extends Component<Props, State> {
  * context is ready. Consumers should use this export rather than the
  * raw class so the fallback card respects the user's language.
  */
-export function GlobalErrorBoundaryWithI18n({ children }: { children: ReactNode }) {
+export function GlobalErrorBoundaryWithI18n({ children, onCaught }: Pick<Props, "children" | "onCaught">) {
   const { t } = useTranslation();
-  return <GlobalErrorBoundary t={t}>{children}</GlobalErrorBoundary>;
+  return (
+    <GlobalErrorBoundary t={t} onCaught={onCaught}>
+      {children}
+    </GlobalErrorBoundary>
+  );
 }
