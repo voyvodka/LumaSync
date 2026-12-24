@@ -16,7 +16,7 @@ const HUE_TARGET_INTERVAL: Duration = Duration::from_millis(25);
 /// While nothing moves everything goes out again this often: WLED leaves the live mode without
 /// packets, and an Adalight sketch turns its strip off. It also bounds what a change that woke nobody
 /// is late by.
-const REST_REFRESH: Duration = Duration::from_millis(500);
+pub(super) const REST_REFRESH: Duration = Duration::from_millis(500);
 
 const TWIN_FRAME_INTERVAL: Duration = Duration::from_millis(TWIN_FRAME_INTERVAL_MS);
 

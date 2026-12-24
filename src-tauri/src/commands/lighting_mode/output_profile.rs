@@ -124,12 +124,12 @@ mod tests {
             protocol: WledProtocol::Ddp,
         });
         let limits = profile(wled, StripWire::default(), 300).limits;
-        assert_eq!((limits.interval, limits.min_gap), (ms(16), ms(8)));
+        assert_eq!((limits.interval, limits.min_gap), (ms(16), ms(9)));
 
         // 164 LEDs: 45 ms is what the writer leaves between two packets, rounded up.
         let serial = UsbOutputPlan::Serial("COM1".into());
         let limits = profile(serial, StripWire::default(), 164).limits;
         assert_eq!((limits.interval, limits.min_gap), (ms(45), ms(42)));
-        assert_eq!((limits.refresh, limits.delay), (ms(45), ms(0)));
+        assert_eq!((limits.refresh, limits.delay), (ms(500), ms(0)));
     }
 }

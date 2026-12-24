@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use log::{info, warn};
 
 use super::output_profile::OutputLimits;
-use super::schedule::Turn;
+use super::schedule::{Turn, REST_REFRESH};
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
@@ -79,20 +79,19 @@ impl StripPace {
         // session must report `link_max_fps: 0.0` / unconstrained, the same as
         // a Hue-only session (see contract note on `RuntimeTelemetrySnapshot`).
         let (config, budget) = resolve_quality_config(&Some(plan.clone()), total_leds, wire);
-        let interval = Duration::from_millis(config.base_interval_ms);
+        let closest = Duration::from_millis(config.closest_ms);
+        let fresh_gap = budget
+            .is_none()
+            .then(|| closest.max(SHOWS_A_LED_IN * u32::from(total_leds)));
         Self {
             limits: OutputLimits {
-                interval,
-                min_gap: Duration::from_millis(config.closest_ms),
-                // Not what counts at rest: `OutputSchedule` refreshes every output in one step.
-                refresh: interval,
+                interval: Duration::from_millis(config.base_interval_ms),
+                min_gap: fresh_gap.unwrap_or(closest),
+                refresh: REST_REFRESH,
                 delay: Duration::ZERO,
             },
             fresh: false,
-            fresh_gap: budget.is_none().then(|| {
-                let shows_in = SHOWS_A_LED_IN * u32::from(total_leds);
-                shows_in.max(Duration::from_millis(config.closest_ms))
-            }),
+            fresh_gap,
             sent_at: None,
             finals_left: FINAL_SENDS,
             gate: AmbilightWorkerQualityState::new(config),
