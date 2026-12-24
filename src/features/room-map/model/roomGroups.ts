@@ -82,12 +82,15 @@ export function wallBeside(box: Box, side: Side, corners: readonly RoomCorner[])
   const [low, high] = SIDES_OF[axis === "x" ? "y" : "x"];
   const other = axis === "x" ? "y" : "x";
   const shared = Math.min(SLACK_M, box[high] - box[low]) - 1e-6;
+  const middle = (box[`${axis}0`] + box[`${axis}1`]) / 2;
   let [best, nearest] = [-1, Infinity];
   corners.forEach((a, i) => {
     const b = corners[(i + 1) % corners.length]!;
     if (a[axis] !== b[axis] || Math.min(Math.max(a[other], b[other]), box[high]) - Math.max(Math.min(a[other], b[other]), box[low]) < shared) return;
     const gap = side[1] === "0" ? box[side] - a[axis] : a[axis] - box[side];
-    if (gap <= -TOUCH_M || gap >= nearest) return;
+    // On that side of its middle: a wall just behind a strip or a lamp is not the one before it.
+    const past = side[1] === "0" ? middle - a[axis] : a[axis] - middle;
+    if (gap <= -TOUCH_M || past < -1e-6 || gap >= nearest) return;
     [best, nearest] = [i, gap];
   });
   return best;

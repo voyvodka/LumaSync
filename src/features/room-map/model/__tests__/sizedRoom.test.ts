@@ -270,6 +270,27 @@ describe("strips", () => {
     expect(run(strip([[3.99, 2], [3.99, 0.01], [2, 0.01]]), 1, 0.5)).toEqual([[4.99, 2], [4.99, 0.01], [3, 0.01]]);
   });
 
+  // The wall behind a thing with no depth was read as the one before it too, and it was drawn onto that wall.
+  it.each<[string, [number, number][], [number, number][]]>([
+    ["the TV wall", [[1, 0.01], [3, 0.01]], [[1.5, 0.01], [3.5, 0.01]]],
+    ["the left wall", [[0.03, 1], [0.03, 3]], [[0.03, 1.625], [0.03, 3.625]]],
+    ["the back wall", [[1, 3.58], [3, 3.58]], [[1.5, 4.58], [3.5, 4.58]]],
+    ["the right wall", [[3.99, 1], [3.99, 3]], [[4.99, 1.625], [4.99, 3.625]]],
+  ])("keeps a straight one as far off %s as it was", (_wall, points, moved) => {
+    expect(run(strip(points), 1, 1)).toEqual(moved);
+  });
+
+  it("takes one round a door along with the door, its heights as they were", () => {
+    const door = { id: "d", kind: "door" as const, x: 1.5, y: 0, width: 0.9, heightMeters: 2.05, hinge: "left" as const, swing: "in" as const };
+    const own = strip([[1.02, 0.01], [1.02, 0.01], [1.98, 0.01], [1.98, 0.01]], { mountHeightMeters: 0, rises: [2.08, 2.08, 0] });
+    for (const [dw, dd] of [[1, 0], [2, 1], [-1, -1]] as const) {
+      const room = sized({ ...PLAIN, usbStrips: [own], structures: [door] }, dw, dd);
+      const [now, at] = [room.usbStrips[0]!, room.structures![0] as { x: number }];
+      expect(Math.abs((now.startX + now.endX) / 2 - at.x)).toBeLessThan(0.01);
+      expect([now.startY, now.endY, now.rises]).toEqual([0.01, 0.01, own.rises]);
+    }
+  });
+
   it("keeps one bent round the room at its near wall, and cuts it to a smaller one", () => {
     const round = strip([[0.01, 2], [0.01, 0.01], [3.99, 0.01], [3.99, 2]]);
     expect(run(round, 1, 0)).toEqual([[0.01, 2], [0.01, 0.01], [3.99, 0.01], [3.99, 2]]);
