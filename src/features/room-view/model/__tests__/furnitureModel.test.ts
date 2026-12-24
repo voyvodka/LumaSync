@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { autoVariant, classifyFurniture, placedSurfaceTop, toneCss } from "../furnitureModel";
+import { autoVariant, classifyFurniture, drawnTvUnit, placedSurfaceTop, toneCss, topUnderScreen } from "../furnitureModel";
 
 const piece = (
   id: string,
@@ -223,5 +223,34 @@ describe("classifyFurniture — a computer and a speaker stand on what is under 
 
   it("reads a variant of `other` it does not know as the plain box", () => {
     expect(modelOf(room([piece("x", "other", 1, 1, 0.5, 0.5, { variant: "printer" as never })]), "x")).toEqual({ kind: "box" });
+  });
+});
+
+describe("topUnderScreen — a unit under the TV, however it is turned", () => {
+  const tv = { x: 2.2, y: 0.05, width: 1.2, height: 0.08, mountHeightMeters: 1 };
+  /** 1.8 m along the TV wall and 0.4 m deep, its middle at (2.5, `middle`): stored that way, or upright and turned. */
+  const across = (middle: number) => piece("u", "storage", 1.6, middle - 0.2, 1.8, 0.4, { variant: "tvUnit" });
+  const turned = (middle: number) => piece("u", "storage", 2.3, middle - 0.9, 0.4, 1.8, { variant: "tvUnit", rotation: 90 });
+  const read = (unit: FurniturePlacement) => {
+    const config = room([unit], tv);
+    const models = classifyFurniture(config);
+    return { top: topUnderScreen(config, models), drawn: drawnTvUnit(config, models) };
+  };
+
+  it.each([
+    ["under it", 0.25, 0.46],
+    ["a hand in front of it", 0.55, 0.46],
+    ["further out", 0.8, 0],
+  ])("finds one %s", (_where, middle, top) => {
+    expect(read(across(middle)).top).toBe(top);
+    expect(read(turned(middle))).toEqual(read(across(middle)));
+  });
+
+  it("draws no second unit in the turned one", () => {
+    expect(read(turned(0.25)).drawn).toBeNull();
+  });
+
+  it("leaves out one that only its stored box puts under the screen", () => {
+    expect(read(piece("u", "storage", 1.2, 0, 1.8, 0.4, { variant: "tvUnit", rotation: 90 })).top).toBe(0);
   });
 });

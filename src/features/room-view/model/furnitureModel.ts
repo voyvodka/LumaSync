@@ -106,6 +106,11 @@ function toLocal(item: FurniturePlacement, px: number, py: number): { x: number;
   return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
+function covers(item: FurniturePlacement, px: number, py: number): boolean {
+  const at = toLocal(item, px, py);
+  return Math.abs(at.x) <= item.width / 2 && Math.abs(at.y) <= item.height / 2;
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 export const armWidth = (width: number) => clamp(width * 0.085, 0.1, 0.2);
@@ -305,8 +310,7 @@ export function pieceAt(
     if (!model) continue;
     const top = placedSurfaceTop(model, resolveFurnitureTop(item));
     if (top < LOWEST_SEAT || (best && top <= best.top)) continue;
-    const at = toLocal(item, x, y);
-    if (Math.abs(at.x) <= item.width / 2 && Math.abs(at.y) <= item.height / 2) best = { item, top };
+    if (covers(item, x, y)) best = { item, top };
   }
   return best;
 }
@@ -319,6 +323,9 @@ export const WALL_REACH = 0.4;
  *  otherwise, a screen set right on one of the bracket's or the wall's limits was drawn the other way. */
 export const offTvWall = (y: number, roomDepth: number): number => y - roomDepth / 2 - -roomDepth / 2;
 
+/** How far in front of a piece the screen still counts as over it, in steps no piece is shallow enough to fall between. */
+const UNDER_SCREEN_REACH = [0, 0.1, 0.2, 0.3];
+
 /** The highest top under the screen, a hand in front of or behind it included. */
 export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number {
   const tv = config.tvAnchor;
@@ -326,7 +333,7 @@ export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string
   const [x, y] = [tv.x + tv.width / 2, tv.y + tv.height / 2];
   return config.furniture.reduce((top, f) => {
     const model = models.get(f.id);
-    if (!model || x < f.x || x > f.x + f.width || y < f.y - 0.3 || y > f.y + f.height) return top;
+    if (!model || !UNDER_SCREEN_REACH.some((reach) => covers(f, x, y + reach))) return top;
     return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
   }, 0);
 }
