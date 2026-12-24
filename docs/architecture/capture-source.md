@@ -123,9 +123,21 @@ the monitor has moved (`heal`), unless another choice was made meanwhile.
 the list and the choice: what the windows are told (`DisplaySnapshot.capture`) and what the capture is
 told to open (`CaptureTarget`), so no window makes up a fallback of its own. The preview, the twin and
 a test pattern's shape go by it too (`light_display`). The state says which display was matched, never
-that its capture opened; that is `RuntimeHealth`'s. A choice that was made and is gone is `missing`, one
-of an older version that was never matched `earlierMissing`; no window shows either yet, and the log
-says where the light comes from whenever that changes. Whoever finds an answer that differs from the
+that its capture opened; that is `RuntimeHealth`'s. A choice that was made and is gone is `waiting` for
+ten seconds (`MISSING_AFTER`), as long as the lights hold the last picture: a monitor that wakes, a dock
+or a changed input is back by then, and nothing jumps to another screen for it. Then it is `missing`,
+and the main display stands in (`WITHOUT_THE_CHOSEN`; staying dark instead is one constant away and
+tested). It is waited for from the moment it was last there, so an app that starts, or a mode that
+starts, while the choice already reads as missing uses the stand-in at once. While it is waited for the
+displays are looked at again after 1, 2, 4, 8, 15 and 30 seconds, in case the system reports a late
+monitor in none of its messages. A choice of an older version that was never matched is
+`earlierMissing`. The notices say each but `waiting`, and offer the one display that is connected or the
+way to LED Setup. LED Setup keeps the missing display as its title and lays the strip out at its last
+seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
+connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open overlay and the preview's
+twin go along with their display (`follow_displays`): placed again when it changes, off the screen while
+it is gone, and the twin over the stand-in once there is one, where a test scene ends. The log says where the light comes from
+whenever that changes. Whoever finds an answer that differs from the
 last one, a window that asks included, tells the main window (`displays://changed`), so a page that is
 open beside the one that asked hears of it.
 
@@ -147,8 +159,7 @@ Whether every system reports a display that joins late after a wake is unverifie
 **One source per worker, whatever captures come and go behind it.** A worker is given one
 `SupervisedSource` (`ambilight_capture/supervised.rs`) and one frame slot (`LatestFrame`, `slot.rs`)
 for its whole life, so a capture can be opened again under it without closing an output, taking a
-transaction's turn or starting the smoothing afresh. For now the source opens one capture and passes
-it through. What the pieces promise:
+transaction's turn or starting the smoothing afresh. What the pieces promise:
 
 - **A capture is opened through `OpenCapture`,** the platform's or a test's script. It is told which
   display (`CaptureTarget`) and the shortest gap between frames, and brings frames through its own
@@ -171,18 +182,63 @@ it through. What the pieces promise:
 - **The worker looks at its source once a second** (`worker/source_watch.rs`): `tick` for what the
   source does for itself, `state` for how it is doing. A failed read alone says neither.
 
+**A capture comes back by itself.** A locked screen, a graphics driver that restarts, a monitor that
+is switched off or changes its resolution each end a capture, and each used to leave the lights on the
+last picture until the user pressed the mode again. The source now closes what is left and opens
+another, for a moved target too. `supervised/policy.rs` is the rule alone, with no clock or thread;
+`supervised.rs` carries it out.
+
+- **What the lights do.** They keep the last picture for ten seconds, then go dark over two
+  (`HOLD`, `FADE`), and come back with the first new frame.
+- **When it tries.** After 0.5, 1, 2, 4, 8, 15, 30 and then every 60 seconds, without an end: installing
+  a graphics driver takes minutes. A change of the displays, a return from away and a press try at once
+  and start the pauses over. A capture that opened but shows nothing within three seconds failed too
+  (`FIRST_FRAME`). Five captures in ten minutes that each showed something and stopped are asked for
+  once a minute, so the lights cannot blink.
+- **When it does not.** A refusal by Windows is asked about once more. A missing macOS permission is
+  looked at every ten seconds without asking for it. Where an open could raise the system's own
+  question (macOS), nobody's absence may fill the screen with it: two opens in an outage, at 2 and 30
+  seconds, and then the user's press. A stop the user made from the macOS menu bar is theirs: only a
+  press starts it again. `StartedBy` says whether a person is there: a press, the launch, or nobody (a
+  settings refresh, a strip that joins, a return).
+- **Who opens.** One thread, there only while something is wrong, decides; each open has a thread of its
+  own, because a system call that never returns would otherwise hold the next try, and with it an Off.
+  What an open brings back after its turn is over is closed unseen: the slot's session and the target's
+  revision say whether it still is what is wanted. Dropping the source waits for neither thread.
+- **What is told.** `CaptureWatch` lasts as long as the runtime and is what a start, `away.rs`, the
+  display list and the telemetry share. A stop is told after two seconds, since most are over by then;
+  `captureRecovery` says whether it is being tried, keeps stopping, or needs the user.
+
+A fetched source (X11) has nothing that dies in the background: a failed read is its only sign, so it
+is opened again by the same rule (`is_pulled`).
+
+**A black picture is said, once.** Protected video is handed to a capture as black, so the lights go out
+during a film and look broken. `picture_black.rs` tells it from pixels and from one fact beside them.
+The middle of the picture (15 to 70 % of its height) has no sample above 2, and the strips above and
+below are at least 92 % black, which leaves room for a subtitle and a player's buttons but not for a
+taskbar: a video in a window has a desktop around it. A black wallpaper would pass that, so some program
+must also be keeping the display on, as every player does (`SystemExecutionState` on Windows, the power
+assertions on macOS; X11 has no such list and says nothing). The system is asked only while the picture
+is black. After twenty seconds of both it is `RuntimeHealth.pictureBlack`. A held or faded picture, a
+capture that is not running, an effect and a test scene are black of our own and never count, and the
+time is counted in seconds rather than frames, as a protected video may send none. The window says it
+once each time the app runs, and keeps it until it has been on screen for twelve seconds, since the user
+is watching the film. What each player hands over, and whether it holds the display on, is unverified on
+hardware.
+
 ## Gotchas
 
 - **A push source that dies says so through its slot.** No frame wakes the worker any more, and a
-  still screen sends none either, so silence proves nothing. The callbacks that hear of it call
+  still screen sends none either, so silence proves nothing after the first frame. The callbacks that hear of it call
   `SessionWriter::fail`, which is final for that session: Windows' `on_closed` (`AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND`)
   and an error from its frame handler (its own code), which ends the `windows-capture` thread; on
   macOS the stream delegate's stop (`AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE`, ScreenCaptureKit's own
   words in the log). `latest` then returns the error, and `wait_beyond` reports no frame but still
   waits its time out, so the loop keeps its pace; the worker reads the failed source twice a second
-  (`FAILED_CAPTURE_INTERVAL`) to keep the error recent, and the outputs go on with the last frame.
-  Nothing restarts the capture by itself: a settings refresh, a retune and an output choice all keep
-  the dead worker. The user's own repeat does — the running mode chosen again on any surface, the
+  (`FAILED_CAPTURE_INTERVAL`). Two more ends reach no callback: a graphics device Windows removed and a
+  capture thread that finished without a word, which `CaptureSession::ended` is asked about on every
+  tick. The source opens the capture again ("A capture comes back by itself"); a settings refresh, a
+  retune and an output choice leave that alone. The user's own repeat restarts at once — the running mode chosen again on any surface, the
   captured display picked again, or Hue's Start again and Reconnect — as it does for a worker that stopped on a panic
   (`ApplyRequest::restart_dead_worker`, `LightingWorkerRuntime::dead`). The main window sends that
   press only while the pushed health says the lights stalled; a press on a mode that runs is no
@@ -197,6 +253,6 @@ it through. What the pieces promise:
 - **The pointer is left out of the picture.** Parked at a screen edge it would land in an edge LED's sample. ScreenCaptureKit is configured with `with_shows_cursor(false)`. WGC gets `CursorCaptureSettings::WithoutCursor` where `is_cursor_settings_supported()` says the setting exists; on a Windows 10 build without it, `windows-capture` would refuse the whole start with `CursorConfigUnsupported`, so there the pointer stays in the picture and the log says so. A refusal that does not name its setting costs the pointer last (`start_in_order`), after the frame and the pace, because only one more try is spent on it: no Windows is known to refuse it.
 - **A failed start on Windows is told by the system's own number.** `windows-capture` drops the error of a refused display (`ItemConvertFailed`), so the display is handed to it in a wrapper that keeps the number (`AskedMonitor`). `E_ACCESSDENIED` there is `AMBILIGHT_CAPTURE_ACCESS_REFUSED`: Windows refuses this app a capture, seen by others on builds where every privacy switch was on, so the notice offers the settings page (`ms-settings:privacy-graphicscaptureprogrammatic`) and does not claim a switch is off. A handle that names no display any more is `…MONITOR_NOT_FOUND`, a graphics device that went at any step `…DEVICE_LOST`, and only what none of these explains keeps an internal code. The log has the number, the settings tried and the Windows build. No refusal could be tried on hardware; the numbers are tested as a table, and a display that is gone against Windows itself.
 - **A capture failure *after* a successful start can only travel through telemetry.** The command already returned `AMBILIGHT_MODE_STARTED`, so no status code is left to carry it. `RuntimeTelemetrySnapshot.last_capture_error_code` holds the reason, sticky for the worker's lifetime, and `last_capture_error_at_secs` is what separates "failing now" from "failed once and recovered" — read them together or a display unplugged an hour ago looks identical to one unplugged a second ago. A push source reaches that branch only through its failed slot (above); a pull source by returning the error. The failure branch of the worker loop carries its own `flush_if_due` for exactly this reason: the success branch owns the only other flush, so without it a sustained outage would freeze telemetry at the last good frame.
-- **The UI learns about a stall by push, not by polling telemetry.** `get_runtime_telemetry` is only polled while Settings → Appearance "Show stats for nerds" is on, and it is off by default, so the stall notice (and the Lights page's serial link-budget note) cannot ride that poll. Each flush instead derives a `RuntimeHealth` — the failure reason while it is younger than `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`, plus the link budget — and `RuntimeTelemetryWindow` emits `telemetry://health-changed` to the main window only when it differs from what that worker last sent: once at the worker's first flush (which also overwrites whatever the previous worker left), once when a stall starts, once when it clears. A worker that ends having reported something sends the empty value from its `Drop`. The emitter is a process-wide sink registered in `lib.rs` setup, because the worker is handed only the snapshot `Arc`; a worker started before registration publishes nothing. The frontend attaches one listener per window for the app's lifetime and seeds it with a single `get_runtime_telemetry` read, which covers a WebView reload in the middle of a stall — the worker will not repeat itself until something changes. That read's `health` is the value last published, kept in `TelemetryStore` at every place that pushes one and also where no sink is registered; working it out again from the numbers beside it brought back the stall and the link budget of a worker that was gone. The link is one strip's: `linkBaud` is the speed of the strip `linkMaxFps` is about, sent with it so no window has to guess which. Cost: nothing per frame; one comparison per one-second flush, and an event only on a change.
+- **The UI learns about a stall by push, not by polling telemetry.** `get_runtime_telemetry` is only polled while Settings → Appearance "Show stats for nerds" is on, and it is off by default, so the stall notice (and the Lights page's serial link-budget note) cannot ride that poll. Each flush instead derives a `RuntimeHealth` — what `CaptureWatch` says of the capture (where none watches, the failure reason while it is younger than `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`), plus the link budget — and `RuntimeTelemetryWindow` emits `telemetry://health-changed` to the main window only when it differs from what that worker last sent: once at the worker's first flush (which also overwrites whatever the previous worker left), once when a stall starts, once when it clears. A worker that ends having reported something sends the empty value from its `Drop`. The emitter is a process-wide sink registered in `lib.rs` setup, because the worker is handed only the snapshot `Arc`; a worker started before registration publishes nothing. The frontend attaches one listener per window for the app's lifetime and seeds it with a single `get_runtime_telemetry` read, which covers a WebView reload in the middle of a stall — the worker will not repeat itself until something changes. That read's `health` is the value last published, kept in `TelemetryStore` at every place that pushes one and also where no sink is registered; working it out again from the numbers beside it brought back the stall and the link budget of a worker that was gone. The link is one strip's: `linkBaud` is the speed of the strip `linkMaxFps` is about, sent with it so no window has to guess which. Cost: nothing per frame; one comparison per one-second flush, and an event only on a change.
 - **Collection stays on with the setting off, because it costs nothing worth gating.** Per frame the worker adds two or three `u32` increments, one `f32` store into a struct it owns and one `Instant::now()` for the flush check — no lock, no allocation; once a second it locks an uncontended mutex to publish, cloning a string only while capture is failing, and appends one 16-byte sample to the capture-rate history — a `VecDeque` allocated once at 300 entries, so the push never allocates. A standalone `rustc -O` replica of that bookkeeping measured about 20 ns per frame on an Apple-silicon Mac, 15 ns of it the clock read: roughly 1 µs per second at 60 fps, against a 50 ms frame interval. Hue adds one relaxed atomic increment per packet. None of it is worth a flag, and the stall push above depends on the same window. What the setting removes is the reading side: the 1 Hz `get_runtime_telemetry` IPC, its JSON round trip, and the Hue runtime lock plus `format!` it takes per call, and the readout's `get_runtime_telemetry_history`. The readout reads both every 2 s while it is open even with the lights off, because the history outlives the worker and the gap up to now is part of what it shows.
 - **The capture-rate history is kept in Rust so it is there when the readout opens.** Five minutes of one-per-flush samples (`epochMs`, `fps`, `targetFps`) live in the app-lifetime telemetry store, not the worker, so they span mode changes; a stopped worker adds nothing and the readout draws that as a gap, never as zero. A synthetic test pattern records none — it captures nothing. `targetFps` is the rate capture was *asked* for (`capture_interval_for`: 20 for Hue alone, about 30 with a strip), a ceiling rather than a goal: capture counts distinct frames, so a still screen reads well under it with nothing wrong. Judging the rate against it — the status bar's fixed 45/25 thresholds do not, and a Hue-only session can never read above "low" — still has to allow for that. The timestamps are wall clock, for display; `Instant` does not advance while a Mac sleeps, so an age-based scheme would join samples from either side of a sleep into one line.
