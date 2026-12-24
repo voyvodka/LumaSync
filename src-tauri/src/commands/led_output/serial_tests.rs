@@ -417,6 +417,21 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
     assert!(paced > super::wire::wire_duration(498));
 }
 
+/// One wait for a packet and one for the wire is all that wakes the writer; the third is room for a
+/// wake nobody asked for.
+#[test]
+fn the_writer_wakes_for_its_packets_alone() {
+    const PACKETS: usize = 50;
+    let (sender, logs) = scripted_sender(PortScript::default(), no_pacing);
+    for n in 0..PACKETS {
+        sender.send("COM7", &[n as u8]).expect("queued");
+        sender.wait_idle("COM7");
+    }
+    assert_eq!(first_log(&logs).packets().len(), PACKETS);
+    let waits = sender.writer_waits("COM7");
+    assert!(waits <= PACKETS * 3, "{waits} waits for {PACKETS} packets");
+}
+
 #[test]
 fn streaming_never_drains_the_port() {
     let (sender, logs) = scripted_sender(PortScript::default(), no_pacing);

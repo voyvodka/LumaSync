@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +17,8 @@ use reqwest::blocking::Client as BlockingClient;
 use super::super::dtls::connect_dtls;
 use super::super::easing::HueEasing;
 use super::super::frame::{
-    clip_channels_to_gamut, encode_huestream_frame, HueAreaChannel, HueColorSender, HueFrameRx,
+    clip_channels_to_gamut, encode_huestream_frame, HueAreaChannel, HueColorSender, HueColorUpdate,
+    HueFrameRx,
 };
 use super::channels::HueLightMetadata;
 use super::entertainment::{
@@ -45,7 +47,7 @@ pub(super) fn dtls_write_failed_during_stop(
 
 /// Keep-alive: with no new frame for this long, the last one is sent again so
 /// the bridge does not close the session after ~10 s of silence.
-const HUE_DTLS_KEEPALIVE: Duration = Duration::from_secs(2);
+pub(super) const HUE_DTLS_KEEPALIVE: Duration = Duration::from_secs(2);
 
 /// Why a send loop ended: said by `run`, logged by its caller, so how a stop's
 /// failed write is told from a fault is testable without a log.
@@ -72,6 +74,29 @@ impl DtlsLoopExit {
     }
 }
 
+/// The loop's clock and its two waits, together so a test can run it on time of its own.
+pub(super) trait SenderTime {
+    fn now(&self) -> Instant;
+    fn recv(&self, rx: &HueFrameRx, longest: Duration) -> Result<HueColorUpdate, RecvTimeoutError>;
+    fn sleep(&self, time: Duration);
+}
+
+struct RealTime;
+
+impl SenderTime for RealTime {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn recv(&self, rx: &HueFrameRx, longest: Duration) -> Result<HueColorUpdate, RecvTimeoutError> {
+        rx.recv_timeout(longest)
+    }
+
+    fn sleep(&self, time: Duration) {
+        thread::sleep(time);
+    }
+}
+
 /// One DTLS session's send loop, apart from the socket so the frame it picks
 /// is testable. `min_interval` is `HUE_SENDER_MIN_INTERVAL_MS` outside tests.
 pub(crate) struct DtlsSendLoop<'a> {
@@ -87,9 +112,19 @@ pub(crate) struct DtlsSendLoop<'a> {
 impl DtlsSendLoop<'_> {
     /// Returns once every sender handle is gone or a write fails, saying which.
     pub(crate) fn run<W: std::io::Write>(&self, stream: &mut W, rx: &HueFrameRx) -> DtlsLoopExit {
-        let mut last_sent_at = Instant::now()
+        self.run_on(&RealTime, stream, rx)
+    }
+
+    pub(super) fn run_on<W: std::io::Write>(
+        &self,
+        time: &impl SenderTime,
+        stream: &mut W,
+        rx: &HueFrameRx,
+    ) -> DtlsLoopExit {
+        let mut last_sent_at = time
+            .now()
             .checked_sub(self.min_interval)
-            .unwrap_or_else(Instant::now);
+            .unwrap_or_else(|| time.now());
         // The easing time constant is one tick, so a step never lags the
         // newest target by much more than one packet.
         let mut easing = HueEasing::new(self.channels.len(), self.min_interval);
@@ -100,19 +135,17 @@ impl DtlsSendLoop<'_> {
             let wait = if easing.settled() {
                 self.keepalive
             } else {
-                (last_sent_at + self.min_interval).saturating_duration_since(Instant::now())
+                (last_sent_at + self.min_interval).saturating_duration_since(time.now())
             };
-            let waited = match rx.recv_timeout(wait) {
+            let waited = match time.recv(rx, wait) {
                 Ok(update) => Some(update),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    return DtlsLoopExit::Closed;
-                }
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return DtlsLoopExit::Closed,
             };
 
-            let elapsed = Instant::now().saturating_duration_since(last_sent_at);
+            let elapsed = time.now().saturating_duration_since(last_sent_at);
             if elapsed < self.min_interval {
-                thread::sleep(self.min_interval - elapsed);
+                time.sleep(self.min_interval - elapsed);
             }
 
             // Taken after the pacing sleep, not before it: a frame that arrived
@@ -127,7 +160,7 @@ impl DtlsSendLoop<'_> {
                 easing.retarget(&update.channel_colors, update.brightness, update.motion);
             }
 
-            let (colors, brightness) = easing.step(Instant::now());
+            let (colors, brightness) = easing.step(time.now());
             encode_huestream_frame(self.area_id, self.channels, colors, brightness, &mut frame);
             if stream.write_all(&frame).is_err() {
                 // A stop's deactivate PUT ends the bridge session under a
@@ -142,7 +175,7 @@ impl DtlsSendLoop<'_> {
             // Increment packet counter for telemetry.
             self.packet_counter.fetch_add(1, AtomicOrdering::Relaxed);
 
-            last_sent_at = Instant::now();
+            last_sent_at = time.now();
         }
     }
 }

@@ -1,15 +1,20 @@
 //! The DTLS send loop: newest-frame-on-hand, the send floor, and telling a
 //! write failure that is just the stop in progress apart from a real fault.
 
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::super::frame::{build_huestream_frame, HueColorSender};
+use super::super::frame::{
+    build_huestream_frame, HueColorSender, HueColorUpdate, HueFrameRx, HueMotion,
+};
 use super::dtls_loop::{
-    dtls_write_failed_during_stop, DtlsLoopExit, DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS,
+    dtls_write_failed_during_stop, DtlsLoopExit, DtlsSendLoop, SenderTime, HUE_DTLS_KEEPALIVE,
+    HUE_SENDER_MIN_INTERVAL_MS,
 };
 use super::entertainment::DeactivateToken;
 use super::test_support::bridge_channel;
@@ -216,4 +221,151 @@ fn the_loop_says_how_it_ended() {
         exit_of(&mut RecordingSocket(written), &DeactivateToken::new(), true),
         DtlsLoopExit::Closed
     );
+}
+
+// ---------------------------------------------------------------------------
+// The loop on a clock the test owns
+// ---------------------------------------------------------------------------
+
+/// The targets a run is given, by when each is put.
+type Targets = VecDeque<(Duration, f32, HueMotion)>;
+
+struct ScriptedTime {
+    started: Instant,
+    now: Cell<Duration>,
+    targets: RefCell<Targets>,
+    /// Dropped at the end, which ends the loop.
+    sender: RefCell<Option<HueColorSender>>,
+    ends: Duration,
+    wakes: Cell<usize>,
+}
+
+impl ScriptedTime {
+    /// Puts whatever is due by `at`.
+    fn go_to(&self, at: Duration) {
+        self.now.set(at.max(self.now.get()));
+        let mut targets = self.targets.borrow_mut();
+        while let Some((_, level, motion)) =
+            targets.pop_front_if(|(due, ..)| *due <= self.now.get())
+        {
+            if let Some(sender) = &*self.sender.borrow() {
+                sender.try_send_channels(vec![[level; 3]], 1.0, motion);
+            }
+        }
+        if self.now.get() >= self.ends {
+            self.sender.take();
+        }
+    }
+}
+
+impl SenderTime for ScriptedTime {
+    fn now(&self) -> Instant {
+        self.started + self.now.get()
+    }
+
+    fn recv(&self, rx: &HueFrameRx, longest: Duration) -> Result<HueColorUpdate, RecvTimeoutError> {
+        self.wakes.set(self.wakes.get() + 1);
+        if let Ok(update) = rx.recv_timeout(Duration::ZERO) {
+            return Ok(update);
+        }
+        let until = self.now.get() + longest;
+        let next = self.targets.borrow().front().map(|(due, ..)| *due);
+        self.go_to(until.min(self.ends).min(next.unwrap_or(until)));
+        rx.recv_timeout(Duration::ZERO)
+    }
+
+    fn sleep(&self, time: Duration) {
+        self.go_to(self.now.get() + time);
+    }
+}
+
+struct TimedSocket<'a> {
+    time: &'a ScriptedTime,
+    sent: Vec<(Duration, Vec<u8>)>,
+}
+
+impl std::io::Write for TimedSocket<'_> {
+    fn write(&mut self, packet: &[u8]) -> std::io::Result<usize> {
+        self.sent.push((self.time.now.get(), packet.to_vec()));
+        Ok(packet.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Sent {
+    packets: Vec<(Duration, Vec<u8>)>,
+    wakes: usize,
+}
+
+impl Sent {
+    fn since(&self, from: Duration) -> usize {
+        self.packets.iter().filter(|(at, _)| *at >= from).count()
+    }
+}
+
+/// The production loop at its production numbers, over one lamp.
+fn sent(targets: Targets, ends: Duration) -> Sent {
+    let channels = vec![bridge_channel(0)];
+    let (sender, rx) = HueColorSender::with_mailbox(1);
+    let time = ScriptedTime {
+        started: Instant::now(),
+        now: Cell::new(Duration::ZERO),
+        targets: RefCell::new(targets),
+        sender: RefCell::new(Some(sender)),
+        ends,
+        wakes: Cell::new(0),
+    };
+    let mut socket = TimedSocket {
+        time: &time,
+        sent: Vec::new(),
+    };
+    let exit = DtlsSendLoop {
+        area_id: "area",
+        channels: &channels,
+        light_metadata: &HashMap::new(),
+        packet_counter: &AtomicU32::new(0),
+        deactivate_token: &DeactivateToken::new(),
+        min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
+        keepalive: HUE_DTLS_KEEPALIVE,
+    }
+    .run_on(&time, &mut socket, &rx);
+    assert_eq!(exit, DtlsLoopExit::Closed);
+    Sent {
+        packets: socket.sent,
+        wakes: time.wakes.get(),
+    }
+}
+
+/// The same level every 25 ms, as the worker hands it over from a screen that does not change.
+fn still_screen(ends: Duration) -> Targets {
+    (0..)
+        .map(|turn| Duration::from_millis(25) * turn)
+        .take_while(|at| *at < ends)
+        .map(|at| (at, 0.4, HueMotion::Ease))
+        .collect()
+}
+
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+/// A second, over ten minutes of the same target.
+const STILL_PACKETS: f64 = 20.1;
+
+#[test]
+fn a_still_screen_costs_the_bridge_so_many_packets() {
+    let still = sent(still_screen(TEN_MINUTES), TEN_MINUTES);
+    let packets = still.packets.len() as f64 / TEN_MINUTES.as_secs_f64();
+    assert!(packets <= STILL_PACKETS, "{packets:.2} packets a second");
+}
+
+#[test]
+fn a_sender_nobody_hands_a_target_only_keeps_its_session_alive() {
+    let settled = Duration::from_secs(1);
+    let quiet = sent([(Duration::ZERO, 0.4, HueMotion::Snap)].into(), TEN_MINUTES);
+    let packets = quiet.since(settled) as f64 / (TEN_MINUTES - settled).as_secs_f64();
+    let wakes = quiet.wakes as f64 / TEN_MINUTES.as_secs_f64();
+    assert!((0.49..=0.51).contains(&packets), "{packets:.2} a second");
+    assert!(wakes <= 0.6, "{wakes:.2} wakes a second");
 }

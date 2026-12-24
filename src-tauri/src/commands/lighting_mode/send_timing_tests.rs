@@ -772,6 +772,60 @@ fn the_preview_gets_its_frames_whatever_it_runs_beside() {
     }
 }
 
+/// What a screen that stands still costs a second: how often the worker wakes, and what each output
+/// is sent.
+#[derive(Debug)]
+struct StillCost {
+    wakes: f64,
+    strip: f64,
+    hue: f64,
+}
+
+const STILL_WLED: StillCost = StillCost {
+    wakes: 62.6,
+    strip: 62.5,
+    hue: 0.0,
+};
+const STILL_USB_164: StillCost = StillCost {
+    wakes: 22.3,
+    strip: 22.3,
+    hue: 0.0,
+};
+const STILL_HUE: StillCost = StillCost {
+    wakes: 40.1,
+    strip: 0.0,
+    hue: 40.1,
+};
+const STILL_BOTH: StillCost = StillCost {
+    wakes: 100.0,
+    strip: 62.5,
+    hue: 40.1,
+};
+
+#[test]
+fn a_still_screen_costs_no_more_than_its_budget() {
+    for (strip, hue, budget) in [
+        (Strip::Wled, false, STILL_WLED),
+        (Strip::Usb(164), false, STILL_USB_164),
+        (Strip::None, true, STILL_HUE),
+        (Strip::Wled, true, STILL_BOTH),
+    ] {
+        let ran = run(Case {
+            hue,
+            ..Case::new(strip, Picture::Still, 1.0)
+        });
+        let cost = StillCost {
+            wakes: a_second(ran.wakes),
+            strip: a_second(ran.strip.len()),
+            hue: a_second(ran.hue.len()),
+        };
+        assert!(
+            cost.wakes <= budget.wakes && cost.strip <= budget.strip && cost.hue <= budget.hue,
+            "{strip:?}, Hue {hue}: {cost:.1?} against {budget:?}"
+        );
+    }
+}
+
 /// The gaps are those of 30, 20, 17 and 12.5 frames a second. A repeat kept back for the frame to
 /// come once cut the last three to one packet a frame.
 #[test]

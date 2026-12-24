@@ -114,6 +114,9 @@ struct WriterSlot {
     failure: Option<LedOutputError>,
     closing: bool,
     exited: bool,
+    /// The writer's waits so far.
+    #[cfg(test)]
+    waits: usize,
 }
 
 struct WriterShared {
@@ -280,6 +283,10 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, pacing: Wr
                 if slot.pending && now >= next_write_at {
                     break;
                 }
+                #[cfg(test)]
+                {
+                    slot.waits += 1;
+                }
                 slot = if slot.pending {
                     shared
                         .changed
@@ -398,6 +405,13 @@ impl SerialLedPacketSender {
         F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
     {
         Self::new(Arc::new(factory), Duration::ZERO, pacing)
+    }
+
+    #[cfg(test)]
+    pub(super) fn writer_waits(&self, port_name: &str) -> usize {
+        let sessions = self.sessions.lock().expect("sessions lock");
+        let waits = sessions.live[port_name].shared.lock().waits;
+        waits
     }
 
     fn lock_sessions(&self) -> Result<std::sync::MutexGuard<'_, Sessions>, LedOutputError> {
