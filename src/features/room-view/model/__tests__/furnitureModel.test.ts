@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { autoVariant, classifyFurniture, drawnTvUnit, placedSurfaceTop, toneCss, topUnderScreen } from "../furnitureModel";
+import { autoVariant, classifyFurniture, deskPartUnder, drawnTvUnit, monitorOnDesk, pieceAt, placedSurfaceTop, toneCss, topUnderScreen } from "../furnitureModel";
 
 const piece = (
   id: string,
@@ -252,5 +252,91 @@ describe("topUnderScreen — a unit under the TV, however it is turned", () => {
 
   it("leaves out one that only its stored box puts under the screen", () => {
     expect(read(piece("u", "storage", 1.2, 0, 1.8, 0.4, { variant: "tvUnit", rotation: 90 })).top).toBe(0);
+  });
+});
+
+describe("classifyFurniture — a desk with a shape or legs of its own", () => {
+  const monitor: RoomMapConfig["tvAnchor"] = { x: 1.5, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" };
+  const corner = (over: Partial<FurniturePlacement> = {}) => piece("d", "table", 1, 0, 1.6, 1.4, { variant: "desk", deskShape: "cornerLeft", ...over });
+  const lookOf = (config: RoomMapConfig) => {
+    const model = modelOf(config, "d");
+    return model?.kind === "desk" ? model.look : undefined;
+  };
+
+  it("leaves a desk that names none of them the model it always had", () => {
+    expect(modelOf(room([piece("d", "table", 1, 0, 1.4, 0.7, { variant: "desk" })], monitor), "d")).toEqual({ kind: "desk", screenX: expect.closeTo(0.1) });
+    const newer = { deskShape: "u", deskLegs: "castors" } as unknown as Partial<FurniturePlacement>;
+    expect(modelOf(room([piece("d", "table", 1, 0, 1.4, 0.7, { variant: "desk", ...newer })]), "d")).toEqual({ kind: "desk", screenX: null });
+  });
+
+  // Known only by its screen, it became a dining table the size of its box when the screen was moved.
+  it("reads a table with a shape as a desk without a model picked or a screen over it", () => {
+    expect(modelOf(room([corner({ variant: undefined })]), "d")).toEqual({ kind: "desk", screenX: null, look: { shape: "cornerLeft", legs: "frame" } });
+  });
+
+  it("covers its run and its wing, and leaves its open corner to the floor", () => {
+    const config = room([corner()]);
+    const models = classifyFurniture(config);
+    const under = (x: number, y: number) => pieceAt(config.furniture, models, x, y)?.item.id ?? null;
+    expect([under(2.4, 0.3), under(1.2, 1.2), under(2.2, 1.2)]).toEqual(["d", "d", null]);
+    // On the line where the two meet, whatever a sum of its size comes to.
+    for (const height of [1.1, 1.23, 1.37, 1.6]) {
+      const one = room([corner({ height })]);
+      expect(pieceAt(one.furniture, classifyFurniture(one), 1.2, Math.min(Math.max(height / 2, 0.55), 0.7))).not.toBeNull();
+    }
+  });
+
+  it("holds the screen by the part it is on", () => {
+    const run = deskPartUnder(corner(), 2, 0.2);
+    expect([run.x, run.y, run.width, run.height].map((v) => Math.round(v * 100) / 100)).toEqual([1, 0, 1.6, 0.7]);
+    expect(deskPartUnder(corner(), 1.2, 1.2).y).toBeCloseTo(0.7);
+    expect(monitorOnDesk(room([corner()], { ...monitor!, x: 2.1, y: 1.15 }))).toBeNull();
+    expect(lookOf(room([corner()], { ...monitor!, x: 0.95, y: 1.15 }))).toMatchObject({ screenOnWing: true });
+  });
+
+  it("stands a wall desk on its frame away from a wall, and says so", () => {
+    const hung = (y: number, rotation = 0) => lookOf(room([piece("d", "table", 1, y, 1.4, 0.6, { variant: "desk", deskLegs: "wall", rotation })]));
+    expect(hung(0)).toEqual({ shape: "straight", legs: "wall" });
+    expect(hung(0, 180)).toEqual({ shape: "straight", legs: "wall", flipped: true });
+    expect(hung(0.3)).toEqual({ shape: "straight", legs: "frame", loose: true });
+  });
+
+  it("tells a corner with its back at a wall and none along its wing", () => {
+    expect(lookOf(room([corner({ deskLegs: "wall" })]))).toEqual({ shape: "cornerLeft", legs: "frame", loose: "wing" });
+    expect(lookOf(room([corner({ deskLegs: "wall", y: 1 })]))).toEqual({ shape: "cornerLeft", legs: "frame", loose: true });
+  });
+
+  it("turns a straight desk's legs from a wall at its front, on whichever wall", () => {
+    const { widthMeters: W, depthMeters: D } = room([]).dimensions;
+    const at = (cx: number, cy: number, rotation: number, over: Partial<FurniturePlacement> = {}) =>
+      lookOf(room([piece("d", "table", cx - 0.7, cy - 0.35, 1.4, 0.7, { variant: "desk", deskLegs: "drawers", rotation, ...over })]))?.flipped;
+    expect([at(0.35, 2, 90), at(W - 0.35, 2, 270), at(2, D - 0.35, 0), at(2, 0.35, 180)]).toEqual([true, true, true, true]);
+    expect([at(0.35, 2, 270), at(2, D - 0.35, 180), at(2, 0.35, 0), at(2, 2, 90)]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(at(0.35, 2, 90, { deskShape: "curved" })).toBeUndefined();
+  });
+
+  it("stands a desk too small for its legs on the frame, and says so", () => {
+    const small = (width: number, height: number, deskLegs: "wood" | "lift" | "drawers") => lookOf(room([piece("d", "table", 1, 1, width, height, { variant: "desk", deskLegs })]));
+    expect(small(0.7, 0.6, "drawers")).toEqual({ shape: "straight", legs: "frame", cramped: "drawers" });
+    expect(small(0.8, 0.35, "lift")).toMatchObject({ legs: "frame", cramped: "lift" });
+    expect(small(0.7, 0.4, "wood")).toEqual({ shape: "straight", legs: "wood" });
+    expect(small(0.35, 0.6, "wood")).toMatchObject({ cramped: "wood" });
+  });
+
+  it("tells its legs of a computer under it, and not of one that stands on it", () => {
+    const box = (over: Partial<FurniturePlacement> = {}) => piece("pc", "other", 2.3, 0.1, 0.22, 0.45, { variant: "computer", rotation: 180, ...over });
+    const under = (extra: FurniturePlacement, over: Partial<FurniturePlacement> = {}) =>
+      lookOf(room([piece("d", "table", 1.2, 0, 1.6, 0.7, { variant: "desk", deskLegs: "lift", ...over }), extra]))?.beneath;
+    expect(under(box())).toEqual([{ x: expect.closeTo(0.41), y: expect.closeTo(-0.025), hw: expect.closeTo(0.11), hd: expect.closeTo(0.225) }]);
+    expect(under(box({ rotation: 90 }))![0]).toMatchObject({ hw: expect.closeTo(0.225), hd: expect.closeTo(0.11) });
+    expect(under(box({ topMeters: 0.8 }))).toBeUndefined();
+    expect(under(box({ x: 3.4 }))).toBeUndefined();
+  });
+
+  it("has less room under a wall desk's shallow body", () => {
+    const wall = piece("d", "table", 1, 0, 1.4, 0.6, { variant: "desk", deskLegs: "wall" });
+    const box = piece("pc", "other", 1.3, 0.05, 0.22, 0.45, { variant: "computer", topMeters: 0.65 });
+    expect(modelOf(room([wall, box]), "pc")).toMatchObject({ under: null, on: "furniture-d" });
+    expect(modelOf(room([{ ...wall, deskLegs: "wood" }, box]), "pc")).toMatchObject({ under: "furniture-d" });
   });
 });

@@ -289,6 +289,19 @@ describe("useRoomMapObjects — a new piece lands where nothing stands", () => {
     expect(overlaps(first, second)).toBe(false);
   });
 
+  it("uses the open corner of a corner desk", () => {
+    // All of the room but the desk and the corner in its arms is taken.
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 0, y: 0, width: 3, height: 2, deskShape: "cornerLeft" as const };
+    const wall = { id: "w", type: "storage" as const, x: 0, y: 2, width: 3, height: 1 };
+    const config = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 3, depthMeters: 3, heightMeters: 2.5 }, furniture: [desk, wall] };
+    const { result, written } = renderObjects(config);
+    act(() => result.current.handleAddFurniture("plant"));
+    const plant = written(0).furniture[2]!;
+    expect(plant.x).toBeGreaterThanOrEqual(0.6);
+    expect(plant.y).toBeGreaterThanOrEqual(0.7);
+    expect(plant.y + plant.height).toBeLessThanOrEqual(2);
+  });
+
   it("lets a rug go under furniture, where it belongs", () => {
     const { result, written } = renderObjects(DEFAULT_ROOM_MAP);
     act(() => result.current.handleAddFurniture("sofa"));

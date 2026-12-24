@@ -28,6 +28,8 @@ export interface ApplyOptions {
   continued?: boolean;
   /** The room's size or finish, which leave a room laid out from a template as good as untouched. */
   keepsLaidOut?: boolean;
+  /** A typed size, worked out from the room before the first one in a row. */
+  fromFirstSize?: boolean;
 }
 
 /** Makes another room the open one: handed the layouts, this room and the saved strips as they are
@@ -421,6 +423,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         type: "apply",
         patch,
         keepsLaidOut: options?.keepsLaidOut,
+        fromFirstSize: options?.fromFirstSize,
         gesture: options?.gesture
           ? { key: options.gesture, at: Date.now(), continued: options.continued && !pressedRef.current }
           : undefined,

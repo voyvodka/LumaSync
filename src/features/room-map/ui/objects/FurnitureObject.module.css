@@ -7,6 +7,11 @@
     touch-action: none;
   }
 
+  /* A corner desk's box holds the floor of its open corner: only the drawn top takes a press, and what stands
+     in the corner takes its own. */
+  .open { pointer-events: none; }
+  .open :global(path) { pointer-events: auto; }
+
   .drawing {
     width: 100%;
     height: 100%;

@@ -664,20 +664,21 @@ describe("RoomMapEditor — resizing the room", () => {
     persistState.configOverride = {};
   });
 
-  it("keeps Hue channels in the bridge's cube while metre objects shift with the centre", () => {
+  it("keeps Hue channels in the bridge's cube while metre objects keep their share of the room", () => {
     const { getByTestId } = render(<RoomMapEditor />);
 
     act(() => {
       getByTestId("grow-room").click();
     });
 
-    // 5 x 4 -> 7 x 6 shifts metre objects by half the growth, (1, 1).
+    // 5 x 4 -> 7 x 6: the sofa keeps its share of the space left of it and before it.
     const patch = written();
     expect(patch.dimensions).toMatchObject({ widthMeters: 7, depthMeters: 6 });
-    expect(patch.furniture).toEqual([expect.objectContaining({ x: 2, y: 3 })]);
-    // Channels are fractions of the room and follow it with no write; adding
-    // the metre shift once pushed x from 0.5 to 1.5, outside [-1, 1].
-    expect(patch).not.toHaveProperty("hueChannels");
+    expect(patch.furniture).toEqual([expect.objectContaining({ x: 1.667, y: 3.25 })]);
+    // Channels are fractions of the room and follow it as they are; adding a
+    // metre shift once pushed x from 0.5 to 1.5, outside [-1, 1].
+    expect(persistState.config!.hueChannels).toHaveLength(1);
+    expect(patch.hueChannels).toEqual(persistState.config!.hueChannels);
   });
 
   it("keeps a Hue zone a cube of its edge in the grown room, its light where the bridge has it", async () => {
@@ -997,8 +998,8 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     await act(async () => view.getByTestId("grow-room").click());
     const patch = written(0);
     expect(patch.furniture!.map((f) => f.id)).toEqual(["mine"]);
-    // The saved room is 5 m wide: a metre more each side of its middle.
-    expect(patch.furniture![0]!.x).toBeCloseTo(2);
+    // The saved room is 5 m wide and goes to 7: 1 m of 4.5 free becomes 1.444 of 6.5.
+    expect(patch.furniture![0]!.x).toBeCloseTo(1.444);
     persistState.configOverride = {};
   });
 

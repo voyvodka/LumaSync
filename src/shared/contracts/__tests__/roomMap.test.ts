@@ -10,6 +10,7 @@ import {
   hueChannelsForArea,
   mergeHueChannels,
   replaceHueChannel,
+  resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
   resolveStripMountHeight,
@@ -138,6 +139,33 @@ describe("furniture resolvers", () => {
     expect(resolveFurnitureVariant(piece({ type: "table", variant: "bookshelf" }))).toBeUndefined();
     expect(resolveFurnitureTone(piece({ type: "sofa", tone: "slate" }))).toBe("slate");
     expect(resolveFurnitureTone(piece({ type: "sofa", tone: "walnut" }))).toBeUndefined();
+    expect(resolveFurnitureTone(piece({ type: "table", tone: "birch" }))).toBe("birch");
+    expect(resolveFurnitureTone(piece({ type: "storage", tone: "birch" }))).toBeUndefined();
+  });
+});
+
+describe("resolveDeskStyle", () => {
+  const table = (over: Record<string, unknown>) => ({ id: "t", type: "table", x: 0, y: 0, width: 1.4, height: 0.7, ...over }) as FurniturePlacement;
+
+  it("reads what was picked, each on its own", () => {
+    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "cornerLeft" }))).toEqual({ shape: "cornerLeft", legs: "frame" });
+    expect(resolveDeskStyle(table({ deskLegs: "lift", deskLegTone: "white" }))).toEqual({ shape: "straight", legs: "lift", legTone: "white" });
+  });
+
+  it("is none for a desk that names nothing, or only what every desk had", () => {
+    expect(resolveDeskStyle(table({ variant: "desk" }))).toBeNull();
+    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "straight", deskLegs: "frame" }))).toBeNull();
+  });
+
+  // A newer build's shape, or a file edited by hand: the desk is still there to be opened and changed.
+  it("reads a value it does not know as absent, and leaves the others as they are", () => {
+    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "u", deskLegs: 7, deskLegTone: "oak" }))).toBeNull();
+    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "u", deskLegs: "wall" }))).toEqual({ shape: "straight", legs: "wall" });
+  });
+
+  it("is not read under another model or type", () => {
+    expect(resolveDeskStyle(table({ variant: "dining", deskShape: "curved" }))).toBeNull();
+    expect(resolveDeskStyle(table({ type: "storage", deskShape: "curved" }))).toBeNull();
   });
 });
 

@@ -124,4 +124,19 @@ describe("placeComputer", () => {
     const both = { ...right, furniture: [...right.furniture, drawers(1.6)] };
     for (const room of [both, DEFAULT_ROOM_MAP]) expect(added(room, [placeComputer(room)])[0]!.model).toEqual({ kind: "computer", base: 0, on: null, under: null });
   });
+
+  it("goes to the end the desk's chest leaves free, and at a wing to its inner edge", () => {
+    expect(middle(placeComputer(desk({ deskLegs: "drawers" }))).x).toBeCloseTo(1.75);
+    const config = desk({ height: 1.4, deskShape: "cornerRight" });
+    const [{ item, model }] = added(config, [placeComputer(config)]) as [ReturnType<typeof added>[number]];
+    expect(model).toMatchObject({ under: "furniture-desk" });
+    // The wing is 0.576 m wide, its inner edge at 2.524; under the run, not out in the open corner.
+    expect(middle(item).x).toBeCloseTo(2.6);
+    expect(middle(item).y).toBeCloseTo(0.35);
+  });
+
+  it("clears the board that closes the back of a desk on the wall", () => {
+    const at = placeComputer(desk({ height: 0.5, deskLegs: "wall" }));
+    expect(at.y).toBeGreaterThanOrEqual(0.05);
+  });
 });

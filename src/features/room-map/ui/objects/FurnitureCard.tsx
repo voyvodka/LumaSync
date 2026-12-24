@@ -1,12 +1,18 @@
 import { useTranslation } from "react-i18next";
 
+import { DESK_MIN, LEGS_LEAST } from "@/features/room-view/model/deskPlan";
 import { autoVariant, classifyFurniture, furnitureColours, modelTop } from "@/features/room-view/model/furnitureModel";
 import {
+  DESK_LEG_TONES,
+  DESK_LEGS,
+  type DeskLegTone,
   FURNITURE_CATALOGUE,
   FURNITURE_TYPES,
+  FURNITURE_VARIANTS,
   type FurniturePlacement,
   type FurnitureType,
   type FurnitureVariant,
+  resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
   resolveFurnitureType,
@@ -25,9 +31,12 @@ import type { CardSource } from "../dock/DockCard";
 import { IconRotate } from "../dock/dockIcons";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
+import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
 const MAX_TOP_METRES = 3;
+/** What a frame that lifts reaches. */
+const LIFT_METRES = [0.6, 1.3] as const;
 const MIN_SIDE_METRES = 0.1;
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const TYPES = Object.values(FURNITURE_TYPES);
@@ -62,6 +71,20 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
   const outside = outsideOutline(item.x + item.width / 2, item.y + item.height / 2, resolveRoomFootprint(config));
   const update = (patch: Partial<FurniturePlacement>, held?: boolean) => actions.onUpdateFurniture(item.id, patch, held);
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
+  const desk = model?.kind === "desk" ? model : null;
+  const deskFields = useDeskFields(item, desk, source);
+  const style = desk && resolveDeskStyle(item);
+  const lifts = style?.legs === DESK_LEGS.LIFT;
+  const { loose, cramped } = desk?.look ?? {};
+  const least = cramped && LEGS_LEAST[cramped];
+  // Why it stands on the steel frame and not on the legs picked.
+  const onFrame = loose
+    ? { text: t(loose === "wing" ? "roomMap:inspector.deskWingOffWall" : "roomMap:inspector.deskOffWall"), note: t(loose === "wing" ? "roomMap:inspector.deskWingNeedsWall" : "roomMap:inspector.deskNeedsWall") }
+    : least
+      ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: least[0].toFixed(2), depth: least[1].toFixed(2) }) }
+      : null;
+  // One an older build made too small for its shape is a straight one, and is typed as that.
+  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
   const side = (key: "width" | "height", label: string): Field => ({
     key,
     label,
@@ -70,11 +93,72 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     rank: 2,
     pair: "size",
     unit: "m",
-    min: MIN_SIDE_METRES,
+    min: key === "width" ? leastWidth : leastDepth,
     value: item[key],
     disabled: locked,
     onCommit: (next, held) => next !== undefined && update({ [key]: next }, held),
   });
+
+  const modelFields: Field[] =
+    spec.variants.length === 0
+      ? []
+      : [
+          {
+            key: "model",
+            label: t("roomMap:inspector.modelLabel"),
+            caption: variant ? undefined : t("roomMap:inspector.modelAutoLabel"),
+            hint: t("roomMap:inspector.modelInfo"),
+            kind: "pick",
+            span: 3,
+            rank: 1,
+            value: variant ?? AUTO,
+            shown: variant ? undefined : autoName,
+            disabled: locked,
+            options: [
+              { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
+              ...spec.variants.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
+            ],
+            onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant))),
+          },
+        ];
+  const topFields: Field[] =
+    type === "rug" || !model
+      ? []
+      : [
+          {
+            key: "top",
+            label: t("roomMap:inspector.heightLabel"),
+            hint: t("roomMap:inspector.topHint", { metres: modelTop(model).toFixed(2) }),
+            kind: "number",
+            span: 2,
+            rank: lifts ? 1 : 3,
+            unit: "m",
+            min: lifts ? LIFT_METRES[0] : MIN_SIDE_METRES,
+            max: lifts ? LIFT_METRES[1] : MAX_TOP_METRES,
+            optional: true,
+            value: resolveFurnitureTop(item),
+            placeholder: modelTop(model).toFixed(2),
+            disabled: locked,
+            onCommit: (topMeters, held) => update({ topMeters }, held),
+          },
+        ];
+  const depthField = side("height", t("roomMap:inspector.depthLabel"));
+  const angleField: Field = {
+    key: "angle",
+    label: t("roomMap:inspector.furnitureRotationLabel"),
+    kind: "number",
+    span: 2,
+    rank: 1,
+    unit: "°",
+    decimals: 0,
+    step: 1,
+    min: 0,
+    max: 359,
+    normalize: wrapDegrees,
+    value: item.rotation ?? 0,
+    disabled: locked,
+    onCommit: (rotation, held) => update({ rotation }, held),
+  };
 
   return children({
     id,
@@ -87,78 +171,51 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status: outside
       ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
-      : { text: furnitureOwnName(item) ? typeName : `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m` },
+      : onFrame
+        ? { text: onFrame.text, warn: true, title: onFrame.note }
+        : { text: furnitureOwnName(item) ? typeName : `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m` },
+    note: onFrame?.note,
     main: lock.main,
+    // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
+    // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
     quick: [
-      ...(spec.variants.length > 0
-        ? ([
-            {
-              key: "model",
-              label: t("roomMap:inspector.modelLabel"),
-              caption: variant ? undefined : t("roomMap:inspector.modelAutoLabel"),
-              hint: t("roomMap:inspector.modelInfo"),
-              kind: "pick",
-              span: 3,
-              rank: 1,
-              value: variant ?? AUTO,
-              shown: variant ? undefined : autoName,
-              disabled: locked,
-              options: [
-                { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
-                ...spec.variants.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
-              ],
-              onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant))),
-            },
-          ] satisfies Field[])
-        : []),
+      ...(desk ? deskFields : modelFields),
+      ...(lifts ? topFields : []),
       {
         key: "tone",
         label: t("roomMap:inspector.toneLabel"),
         kind: "node",
         span: 1,
         rank: 1,
-        node: <TonePicker value={resolveFurnitureTone(item)} tones={spec.tones} disabled={locked} onChange={(tone) => update({ tone })} />,
+        node: (
+          <TonePicker
+            value={resolveFurnitureTone(item)}
+            tones={spec.tones}
+            disabled={locked}
+            onChange={(tone) => update({ tone })}
+            name={desk ? t("roomMap:inspector.deskTopTone") : undefined}
+            other={
+              desk
+                ? {
+                    name: t("roomMap:inspector.deskLegsLabel"),
+                    value: style?.legTone,
+                    tones: DESK_LEG_TONES,
+                    onChange: (tone) => update({ variant: FURNITURE_VARIANTS.DESK, deskLegTone: tone as DeskLegTone | undefined }),
+                  }
+                : undefined
+            }
+          />
+        ),
       },
       side("width", t("roomMap:inspector.widthLabel")),
-      side("height", t("roomMap:inspector.depthLabel")),
-      {
-        key: "angle",
-        label: t("roomMap:inspector.furnitureRotationLabel"),
-        kind: "number",
-        span: 2,
-        rank: 1,
-        unit: "°",
-        decimals: 0,
-        step: 1,
-        min: 0,
-        max: 359,
-        normalize: wrapDegrees,
-        value: item.rotation ?? 0,
-        disabled: locked,
-        onCommit: (rotation, held) => update({ rotation }, held),
-      },
+      ...(lifts ? [] : [depthField]),
+      ...(desk ? [] : [angleField]),
     ],
     more: [
-      ...(type !== "rug" && model
-        ? ([
-            {
-              key: "top",
-              label: t("roomMap:inspector.heightLabel"),
-              hint: t("roomMap:inspector.topHint", { metres: modelTop(model).toFixed(2) }),
-              kind: "number",
-              span: 2,
-              rank: 3,
-              unit: "m",
-              min: MIN_SIDE_METRES,
-              max: MAX_TOP_METRES,
-              optional: true,
-              value: resolveFurnitureTop(item),
-              placeholder: modelTop(model).toFixed(2),
-              disabled: locked,
-              onCommit: (topMeters, held) => update({ topMeters }, held),
-            },
-          ] satisfies Field[])
-        : []),
+      // First, so that it follows the width where that is here too.
+      ...(lifts ? [depthField] : []),
+      ...(desk ? [angleField, ...modelFields] : []),
+      ...(lifts ? [] : topFields),
       {
         key: "type",
         label: t("roomMap:inspector.furnitureTypeLabel"),

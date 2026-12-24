@@ -59,6 +59,38 @@ describe("buildRoomScene", () => {
   });
 });
 
+describe("buildRoomScene — a corner desk", () => {
+  const config: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    furniture: [
+      { id: "desk", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 1.4, deskShape: "cornerLeft" },
+      { id: "chair", type: "chair", variant: "office", x: 1.75, y: 0.78, width: 0.58, height: 0.58 },
+    ],
+  };
+  const pressed = (rotation: number, x: number, y: number) => {
+    const [desk, chair] = config.furniture;
+    const room = buildRoomScene({ ...config, furniture: [{ ...desk!, rotation }, chair!] }, { ...OPTIONS, accents });
+    const at = roomToScene(x, y, 5, config.dimensions);
+    const hit = pickObject({ origin: at, direction: { x: 0, y: -1, z: 0 } }, room.pickables);
+    disposeScene(room.scene);
+    return hit;
+  };
+
+  it("is picked on its run and its wing, and leaves its open corner to the chair and the floor", () => {
+    expect(pressed(0, 2.3, 0.3)).toBe("furniture-desk");
+    expect(pressed(0, 1.2, 1.2)).toBe("furniture-desk");
+    expect(pressed(0, 2.0, 1.0)).toBe("furniture-chair");
+    expect(pressed(0, 2.5, 1.35)).toBeNull();
+  });
+
+  it("turns its open corner with it", () => {
+    // Half a turn about its middle: the run is now at the front, the wing at the right.
+    expect(pressed(180, 1.2, 1.2)).toBe("furniture-desk");
+    expect(pressed(180, 2.4, 0.2)).toBe("furniture-desk");
+    expect(pressed(180, 1.3, 0.2)).toBeNull();
+  });
+});
+
 describe("buildRoomScene — structures", () => {
   const built: RoomMapConfig = {
     ...DEFAULT_ROOM_MAP,
