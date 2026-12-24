@@ -98,6 +98,9 @@ mod gone_output_tests;
 mod transition_tests;
 
 #[cfg(test)]
+mod source_tests;
+
+#[cfg(test)]
 mod usb_output_tests;
 
 #[cfg(test)]

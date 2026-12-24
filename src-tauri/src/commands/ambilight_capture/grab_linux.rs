@@ -1,11 +1,26 @@
 //! One X11 grab per call.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use xcap::Monitor;
 
 use super::reduce::frame_from_rgba;
+use super::slot::SessionWriter;
+use super::supervised::OpenedCapture;
 use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
+
+/// The worker fetches at the rate the plan asks for, so the interval and the writer stay unused.
+pub(super) fn start_grabbing(
+    monitor: Monitor,
+    _interval: Duration,
+    _frames: SessionWriter,
+) -> Result<OpenedCapture, AmbilightCaptureError> {
+    Ok(OpenedCapture::Pulled(Box::new(LinuxFrameSource {
+        monitor,
+        logged_downscale: None,
+    })))
+}
 
 /// Pull-mode frame source. xcap does not expose a streaming/callback
 /// API on Linux (X11 / Wayland share the same blocking
@@ -18,9 +33,9 @@ use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
 /// falls through to PipeWire / xdg-desktop-portal underneath; we do not
 /// block that and make no promises about it. No release is named here on
 /// purpose — see `docs/architecture/capture-and-pipeline.md`.
-pub(super) struct LinuxFrameSource {
-    pub(super) monitor: Monitor,
-    pub(super) logged_downscale: Option<(u32, u32)>,
+struct LinuxFrameSource {
+    monitor: Monitor,
+    logged_downscale: Option<(u32, u32)>,
 }
 
 impl AmbilightFrameSource for LinuxFrameSource {

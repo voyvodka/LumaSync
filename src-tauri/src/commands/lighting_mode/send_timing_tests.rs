@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::{Ipv4Addr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use super::usb_output::UsbOutputPlan;
 use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
 use super::AMBILIGHT_FRAME_ATTEMPTS;
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
 use crate::commands::hue::frame::{
     HueAreaChannel, HueColorSender, HueColorUpdate, HueScreenRegion,
@@ -203,7 +203,7 @@ impl WorkerTime for TestTime {
         self.started + script.now
     }
 
-    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, u64)>) -> bool {
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
         let mut script = self.lock();
         self.book(&mut script);
         if script.now >= script.ends {
@@ -241,7 +241,7 @@ impl WorkerTime for TestTime {
                 .publish(picture_frame(shade, self.started + arrival));
         }
         drop(script);
-        frames.is_some_and(|(slot, seen)| slot.wait_newer(seen, Duration::ZERO))
+        frames.is_some_and(|(slot, seen)| slot.wait_beyond(seen, Duration::ZERO))
     }
 }
 
@@ -375,6 +375,8 @@ struct Ran {
     beside: Vec<Duration>,
     wakes: usize,
     pulls: usize,
+    /// The worker's looks at a pushed source.
+    looks: usize,
     telemetry: RuntimeTelemetrySnapshot,
 }
 
@@ -420,6 +422,7 @@ struct Running {
     time: Arc<TestTime>,
     ended: Receiver<()>,
     release: Sender<()>,
+    looks: Arc<AtomicUsize>,
     telemetry: SharedRuntimeTelemetry,
     /// Bound and never read: a datagram for nobody is refused on some systems.
     _device: UdpSocket,
@@ -432,6 +435,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
     let watchdog = Watchdog::arm("send_timing", Duration::from_secs(300));
     let guard = worker_test_guard();
     let source = PushSource::holding(picture_frame([30; 3], Instant::now()));
+    let looks = Arc::clone(&source.ticks);
     let (color_sender, hue_updates) = HueColorSender::recording(1);
     let (finished, ended) = channel();
     let (release, released) = channel();
@@ -527,6 +531,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         time,
         ended,
         release,
+        looks,
         telemetry,
         _device: device,
         _guard: guard,
@@ -553,6 +558,7 @@ fn run(case: Case) -> Ran {
         beside: std::mem::take(&mut script.beside),
         wakes: script.wakes,
         pulls: script.pulls,
+        looks: running.looks.load(Ordering::SeqCst),
         telemetry,
     }
 }
@@ -638,6 +644,15 @@ const SMOOTHINGS: [Option<LightingSmoothingPreset>; 4] = [
     Some(LightingSmoothingPreset::Intense),
     None,
 ];
+
+/// What a capture that comes back by itself does for itself, on a still screen as on a moving one.
+#[test]
+fn the_source_is_looked_at_once_a_second() {
+    for picture in [Picture::Still, Picture::Every(33.0)] {
+        let ran = run(Case::new(Strip::Wled, picture, 3.0));
+        assert!((55..=60).contains(&ran.looks), "{picture:?}: {}", ran.looks);
+    }
+}
 
 /// `cargo test --lib cut_lag_report -- --ignored --nocapture`
 #[test]

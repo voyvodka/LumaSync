@@ -21,7 +21,7 @@ use super::latency::{frame_level, LatencyMeter, LatencySink};
 use super::live::AmbilightLiveSettings;
 use super::pacing::AmbilightWorkerQualityState;
 use super::{AMBILIGHT_CAPTURE_ATTEMPTS, AMBILIGHT_FRAME_ATTEMPTS};
-use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame};
+use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame, Seen};
 use crate::commands::hue::frame::HueMotion;
 use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
@@ -33,12 +33,12 @@ mod strips;
 mod twin;
 
 pub(super) use hue_push::HueOutputFollower;
-use source_watch::FAILED_CAPTURE_INTERVAL;
+use source_watch::{SourceWatch, FAILED_CAPTURE_INTERVAL};
 pub(super) use start::start_ambilight_worker;
 use strips::StripOutput;
 use twin::TwinOutput;
 
-/// No single wait is longer, so a stop is seen within this long.
+/// No single wait is longer, so a stop is seen within this long where nothing wakes the loop.
 const MAX_WAIT: Duration = Duration::from_millis(50);
 
 /// Where the smoothing reads time. Waits and send pacing read `WorkerTime`; a
@@ -50,9 +50,9 @@ pub(super) type SmoothingClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub(super) trait WorkerTime: Send + Sync {
     fn now(&self) -> Instant;
 
-    /// Until `until`, or until the slot holds a frame whose `seq` is not the one
-    /// given: `true` when it does.
-    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, u64)>) -> bool;
+    /// Until `until`, or until the slot holds a frame newer than `Seen` (`true`) or was poked
+    /// since (`false`).
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool;
 }
 
 struct RealTime;
@@ -62,10 +62,10 @@ impl WorkerTime for RealTime {
         Instant::now()
     }
 
-    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, u64)>) -> bool {
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
         let wait = until.saturating_duration_since(Instant::now());
         match frames {
-            Some((slot, seen)) => slot.wait_newer(seen, wait),
+            Some((slot, seen)) => slot.wait_beyond(seen, wait),
             None => {
                 if !wait.is_zero() {
                     thread::sleep(wait);
@@ -159,7 +159,7 @@ struct WorkerLoop {
     hue_beat: SendBeat,
     twin: TwinOutput,
     latency_meter: Option<LatencyMeter>,
-    capture_fail_count: u32,
+    source_watch: SourceWatch,
     /// 0 is never a frame's seq, so the first frame on hand — the warm-up
     /// one, if nothing newer came — is analysed.
     seen_seq: u64,
@@ -184,9 +184,12 @@ struct WorkerLoop {
 impl WorkerLoop {
     fn run(mut self) {
         while !self.cancelled() {
+            // Before anything a poke stands for is read, so one that comes after ends the wait.
+            let pokes = self.frame_signal.as_ref().map_or(0, |slot| slot.pokes());
             self.follow_hue_stream();
+            self.watch_source(self.time.now());
             let next_step = self.next_step();
-            let frame_ready = self.wait_for_frame(next_step);
+            let frame_ready = self.wait_for_frame(next_step, pokes);
             if self.cancelled() {
                 break;
             }
@@ -239,12 +242,16 @@ impl WorkerLoop {
 
     /// Sleeps until there is a frame to capture or the next output step is due. `true` when the
     /// source is to be read.
-    fn wait_for_frame(&self, next_step: Instant) -> bool {
+    fn wait_for_frame(&self, next_step: Instant, pokes: u64) -> bool {
         let now = self.time.now();
         match &self.frame_signal {
             Some(signal) => {
                 let until = next_step.min(now + MAX_WAIT);
-                if self.time.wait_until(until, Some((signal, self.seen_seq))) {
+                let seen = Seen {
+                    seq: self.seen_seq,
+                    pokes,
+                };
+                if self.time.wait_until(until, Some((signal, seen))) {
                     // The slot keeps the newest until its turn, so the last one before a still
                     // screen is never the one passed over.
                     let due = self.capture_beat.due(now);
@@ -306,13 +313,16 @@ impl WorkerLoop {
         if let Some(meter) = self.latency_meter.as_mut() {
             meter.observe_frame(frame_level(&frame), frame.captured_at);
         }
+        self.source_watch.saw(&frame);
         self.analyze(&frame, read_frame_settings(&self.live_settings));
-        self.last_frame = Some(frame);
-        // Unique frames only: this is what capture fps reports.
-        self.telemetry_window.record_capture();
-        if self.unsent_frame {
-            self.telemetry_window.record_slot_overwrite();
+        // Unique frames of the screen only: this is what capture fps reports.
+        if !frame.held {
+            self.telemetry_window.record_capture();
+            if self.unsent_frame {
+                self.telemetry_window.record_slot_overwrite();
+            }
         }
+        self.last_frame = Some(frame);
         self.unsent_frame = true;
         Some(ms_between(capture_started, self.time.now()))
     }

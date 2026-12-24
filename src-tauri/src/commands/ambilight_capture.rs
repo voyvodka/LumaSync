@@ -1,18 +1,19 @@
 //! Screen capture: the frame, the source trait, and the factory that opens
 //! one for the platform.
 //!
-//! - `target` — which display the chosen id names
+//! - `target` — which display a capture is told to open
+//! - `supervised` — the capture a worker holds, above the platform's
 //! - `open_windows`, `open_macos`, `open_linux` — the capture itself;
 //!   `start_order` holds the settings a Windows one starts with
 //! - `reduce`, `reduce_windows`, `grab_linux` — a native frame made small
 //! - `slot` — where a callback leaves its newest frame
-//! - `borders` — black bar detection
+//! - `borders`, `picture_black` — what a picture shows
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-mod borders;
+pub(crate) mod borders;
 #[cfg(target_os = "linux")]
 mod grab_linux;
 #[cfg(target_os = "linux")]
@@ -21,13 +22,17 @@ mod open_linux;
 mod open_macos;
 #[cfg(target_os = "windows")]
 mod open_windows;
+pub(crate) mod picture_black;
 mod reduce;
 #[cfg(target_os = "windows")]
 mod reduce_windows;
-mod slot;
+#[cfg(test)]
+pub(crate) mod scripted;
+pub(crate) mod slot;
 #[cfg(any(target_os = "windows", test))]
 mod start_order;
-mod target;
+pub(crate) mod supervised;
+pub(crate) mod target;
 
 pub use borders::{detect_black_borders, BlackBorderInsets, BLACK_BORDER_THRESHOLD};
 #[cfg(target_os = "linux")]
@@ -38,9 +43,13 @@ use open_macos as platform;
 use open_windows as platform;
 #[cfg(target_os = "macos")]
 use reduce::MAX_CAPTURE_DIM;
-pub use slot::LatestFrame;
+pub use slot::{LatestFrame, Seen};
 #[cfg(test)]
 pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
+
+use supervised::SupervisedSource;
+pub use supervised::{CapturePlan, OpenCapture};
+pub use target::{CaptureTarget, TargetCell};
 
 /// Reasons the frontend handles already (`AMBILIGHT_CAPTURE_REASON` in `capture.ts`) and no capture
 /// gives yet.
@@ -67,6 +76,9 @@ pub struct CapturedFrame {
     /// the same frame twice is recognisable. Never 0.
     pub seq: u64,
     pub captured_at: Instant,
+    /// Shown in place of a capture that has nothing to show, so it counts as no capture: not in the
+    /// frame rate, not in the history, not as a picture that reads black.
+    pub held: bool,
 }
 
 impl CapturedFrame {
@@ -77,6 +89,7 @@ impl CapturedFrame {
             pixels_rgb,
             seq: NEXT_FRAME_SEQ.fetch_add(1, Ordering::Relaxed),
             captured_at: Instant::now(),
+            held: false,
         }
     }
 
@@ -110,6 +123,19 @@ impl AmbilightCaptureError {
     }
 }
 
+/// How a source is doing, for who watches it: a failed read says only that there is no picture.
+// Only a capture that comes back by itself is ever anything but live.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceState {
+    #[default]
+    Live,
+    /// Its capture stopped and it is trying to bring it back.
+    Retrying,
+    /// Only the user can bring it back.
+    NeedsUser,
+}
+
 pub trait AmbilightFrameSource: Send {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError>;
 
@@ -119,6 +145,19 @@ pub trait AmbilightFrameSource: Send {
     fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
         None
     }
+
+    fn state(&self) -> SourceState {
+        SourceState::Live
+    }
+
+    /// The user asks for a capture that stopped. `true` when the source brings it back itself, so
+    /// the worker can stay.
+    fn retry_now(&self) -> bool {
+        false
+    }
+
+    /// Once a second, from the worker.
+    fn tick(&mut self) {}
 }
 
 /// Called when the user is back from sleep, a lock or a dark display: a setting
@@ -133,21 +172,31 @@ pub(crate) fn forget_refused_settings() {
 /// followed the output plan.
 pub const DEFAULT_CAPTURE_INTERVAL: Duration = Duration::from_millis(50);
 
-pub fn create_live_frame_source(
-    display_id: Option<&str>,
-) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
-    create_live_frame_source_at(display_id, DEFAULT_CAPTURE_INTERVAL)
+/// This system's way to open a capture.
+pub fn platform_capture() -> Arc<dyn OpenCapture> {
+    Arc::new(platform::PlatformCapture)
 }
 
-/// `interval` is the shortest gap the OS is asked to leave between frames
-/// (see `capture_interval_for` in `lighting_mode`). A pull source ignores it:
-/// the worker paces its calls.
-pub fn create_live_frame_source_at(
-    display_id: Option<&str>,
-    interval: Duration,
+/// The capture a worker is given, whatever `opener` opens behind it.
+pub fn open_live_source(
+    opener: &Arc<dyn OpenCapture>,
+    plan: &CapturePlan,
 ) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
-    platform::create_live_frame_source(display_id, interval)
-        .map(|source| Box::new(Counted::new(source)) as Box<dyn AmbilightFrameSource>)
+    SupervisedSource::open(opener, plan)
+        .map(|source| Box::new(Counted::new(Box::new(source))) as Box<dyn AmbilightFrameSource>)
+}
+
+/// The main display at the default rate, on this system's own capture.
+// Read by a debug build's capture probe alone.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub fn create_live_frame_source() -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
+    open_live_source(
+        &platform_capture(),
+        &CapturePlan {
+            target: TargetCell::new(CaptureTarget::Saved(None)),
+            interval: DEFAULT_CAPTURE_INTERVAL,
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +254,18 @@ impl AmbilightFrameSource for Counted {
     fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
         self.0.frame_signal()
     }
+
+    fn state(&self) -> SourceState {
+        self.0.state()
+    }
+
+    fn retry_now(&self) -> bool {
+        self.0.retry_now()
+    }
+
+    fn tick(&mut self) {
+        self.0.tick();
+    }
 }
 
 /// Keep every window of this app out of the live capture, or let them back
@@ -232,15 +293,22 @@ pub fn set_capture_excepted_window(window: Option<u32>) {
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 mod platform {
-    use super::{AmbilightCaptureError, AmbilightFrameSource};
+    use super::slot::SessionWriter;
+    use super::supervised::{OpenCapture, OpenOrder, OpenedCapture};
+    use super::AmbilightCaptureError;
 
-    pub(super) fn create_live_frame_source(
-        _display_id: Option<&str>,
-        _interval: std::time::Duration,
-    ) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
-        Err(AmbilightCaptureError::InvalidFrame(
-            "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM",
-        ))
+    pub(super) struct PlatformCapture;
+
+    impl OpenCapture for PlatformCapture {
+        fn open(
+            &self,
+            _order: &OpenOrder,
+            _frames: SessionWriter,
+        ) -> Result<OpenedCapture, AmbilightCaptureError> {
+            Err(AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM",
+            ))
+        }
     }
 }
 
@@ -276,7 +344,7 @@ mod tests {
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     #[test]
     fn live_source_factory_returns_coded_unsupported_error_on_unsupported_platform() {
-        let error = match create_live_frame_source(None) {
+        let error = match create_live_frame_source() {
             Ok(_) => panic!("unsupported platform live source should fail"),
             Err(error) => error,
         };

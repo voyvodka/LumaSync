@@ -1,7 +1,94 @@
-//! Which display a capture opens for the id the user chose.
+//! Which display a capture opens: what it is told to, and today's match by the saved id.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 use super::AmbilightCaptureError;
+
+/// A connected display by the handle its system captures it with. The handle is good while the
+/// display stays connected, and is never saved.
+// Each system builds one of the three.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeDisplay {
+    /// Windows: `HMONITOR`.
+    Monitor(isize),
+    /// macOS: `CGDirectDisplayID`. With its size, since a stream is made for one.
+    Display { id: u32, width: u32, height: u32 },
+    /// X11: the RandR output's name.
+    Output(String),
+}
+
+/// What a capture is told to open.
+// The display list gives no handles yet, so everything is opened as `Saved`.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaptureTarget {
+    /// The platform finds the display itself, by its saved id, and takes the main one when none
+    /// matches: where the display list and the capture cannot be brought together.
+    Saved(Option<String>),
+    /// Nothing is chosen: whatever is the main display.
+    FollowMain(NativeDisplay),
+    Chosen {
+        key: String,
+        native: NativeDisplay,
+    },
+    /// The chosen display is missing and the main one stands in for it.
+    StandIn {
+        missing: String,
+        native: NativeDisplay,
+    },
+    /// Nothing is opened. Never reaches a platform.
+    Waiting,
+}
+
+/// The target of a running capture, which a change of display writes and the capture compares with
+/// what it opened. So a change that comes while an open is in flight is still found after it.
+#[derive(Debug)]
+pub struct TargetCell {
+    revision: AtomicU64,
+    /// With its own copy of the revision, so the two are read as one.
+    slot: Mutex<(u64, CaptureTarget)>,
+}
+
+impl TargetCell {
+    pub fn new(target: CaptureTarget) -> Arc<Self> {
+        Arc::new(Self {
+            revision: AtomicU64::new(0),
+            slot: Mutex::new((0, target)),
+        })
+    }
+
+    pub fn read(&self) -> (u64, CaptureTarget) {
+        self.slot
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone()
+    }
+}
+
+// No capture looks at its target again yet.
+#[allow(dead_code)]
+impl TargetCell {
+    /// `false`, with the revision as it was, when `target` is the one that is there: nothing is
+    /// opened again for it.
+    pub fn set(&self, target: CaptureTarget) -> bool {
+        let mut slot = self.slot.lock().unwrap_or_else(|err| err.into_inner());
+        if slot.1 == target {
+            return false;
+        }
+        slot.0 += 1;
+        slot.1 = target;
+        self.revision.store(slot.0, Ordering::Release);
+        true
+    }
+
+    /// Without the lock, for a look every second.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+}
 
 /// Stable handle for a capture target enumerated by the platform adapter.
 ///
@@ -86,7 +173,29 @@ pub(super) fn select_named_monitor<M>(
 
 #[cfg(test)]
 mod tests {
-    use super::{select_display_index, select_named_monitor, DisplayCandidate};
+    use super::{
+        select_display_index, select_named_monitor, CaptureTarget, DisplayCandidate, NativeDisplay,
+        TargetCell,
+    };
+
+    #[test]
+    fn a_target_gets_a_new_revision_only_when_it_is_another() {
+        let chosen = |monitor| CaptureTarget::Chosen {
+            key: "tv".into(),
+            native: NativeDisplay::Monitor(monitor),
+        };
+        let cell = TargetCell::new(chosen(1));
+        let (opened, target) = cell.read();
+        assert_eq!((opened, target), (cell.revision(), chosen(1)));
+
+        assert!(!cell.set(chosen(1)));
+        assert_eq!(cell.revision(), opened);
+
+        // The same display under another handle, as after a renumbering.
+        assert!(cell.set(chosen(2)));
+        assert!(cell.revision() > opened);
+        assert_eq!(cell.read(), (cell.revision(), chosen(2)));
+    }
 
     // ------------------------------------------------------------------
     // select_display_index — display selection helper

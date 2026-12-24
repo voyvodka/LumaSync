@@ -19,7 +19,8 @@ use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
 use crate::commands::ambilight_capture::{
-    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource, LatestFrame,
+    open_live_source, platform_capture, AmbilightCaptureError, AmbilightFrameSource, CapturePlan,
+    CaptureTarget, LatestFrame, OpenCapture, TargetCell,
 };
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -57,6 +58,30 @@ type AmbilightFrameSourceFactory = dyn Fn(AmbilightCaptureRequest) -> Result<Box
     + Send
     + Sync;
 
+/// What a worker reads for each kind of request, with the screen opened by `opener`.
+pub(super) fn frame_sources_over(opener: Arc<dyn OpenCapture>) -> Arc<AmbilightFrameSourceFactory> {
+    Arc::new(move |req: AmbilightCaptureRequest| {
+        if req.effect.is_some() {
+            Ok(create_effect_frame_source())
+        } else if let Some(test) = req.test_pattern {
+            Ok(create_synthetic_frame_source(
+                test,
+                req.led_calibration,
+                req.pattern_phase,
+                req.pattern_live,
+            ))
+        } else {
+            open_live_source(
+                &opener,
+                &CapturePlan {
+                    target: TargetCell::new(CaptureTarget::Saved(req.display_id)),
+                    interval: req.frame_interval,
+                },
+            )
+        }
+    })
+}
+
 pub(super) struct LightingWorkerRuntime {
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) handle: JoinHandle<()>,
@@ -71,7 +96,7 @@ pub(super) struct LightingWorkerRuntime {
     /// this field (refcount → 0) from the calling thread — the Tauri command
     /// thread. This ensures `SCStream::stop_capture` is never called from the
     /// worker thread, preventing a macOS crash on rapid mode switches.
-    pub(super) _frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
+    pub(super) frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
     /// Where the worker reported a panic, cleared once it is let go.
     pub(super) telemetry: SharedRuntimeTelemetry,
 }
@@ -83,9 +108,21 @@ impl LightingWorkerRuntime {
         self.handle.is_finished() || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
     }
 
+    /// A dead capture whose source brings it back itself: this worker can stay.
+    pub(super) fn retry_capture(&self) -> bool {
+        !self.handle.is_finished()
+            && self
+                .frame_source
+                .lock()
+                .is_ok_and(|source| source.retry_now())
+    }
+
     pub(super) fn stop(self) {
         let t0 = std::time::Instant::now();
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(slot) = &self.frame_signal {
+            slot.poke();
+        }
         if let Err(panic) = self.handle.join() {
             let message = panic
                 .downcast_ref::<&str>()
@@ -97,9 +134,9 @@ impl LightingWorkerRuntime {
         }
         let join_ms = t0.elapsed().as_millis();
         info!("[stop-worker] join completed in {join_ms}ms");
-        // `_frame_source` drops here — from the calling (command) thread,
+        // `frame_source` drops here — from the calling (command) thread,
         // after the worker thread has already released its Arc clone.
-        // MacOSLiveFrameSource::Drop spawns a thread to call stop_capture()
+        // MacOSCaptureSession::Drop spawns a thread to call stop_capture()
         // so this drop is non-blocking.
     }
 }
@@ -147,20 +184,7 @@ impl Default for LightingRuntimeOwner {
             effect_clock: EffectClockSlot::default(),
             output_bridge: LedOutputBridge::default(),
             preview: Default::default(),
-            frame_source_factory: Arc::new(|req: AmbilightCaptureRequest| {
-                if req.effect.is_some() {
-                    Ok(create_effect_frame_source())
-                } else if let Some(test) = req.test_pattern {
-                    Ok(create_synthetic_frame_source(
-                        test,
-                        req.led_calibration,
-                        req.pattern_phase,
-                        req.pattern_live,
-                    ))
-                } else {
-                    create_live_frame_source_at(req.display_id.as_deref(), req.frame_interval)
-                }
-            }),
+            frame_source_factory: frame_sources_over(platform_capture()),
             closing: Arc::default(),
         }
     }

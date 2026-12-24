@@ -9,6 +9,7 @@ use std::time::Duration;
 use log::info;
 
 use super::hue_push::{log_hue_output, HueOutputFollower};
+use super::source_watch::SourceWatch;
 use super::strips::{open_strips, send_first_frame, OpenedStrips};
 use super::twin::TwinOutput;
 use super::{ms_between, observed_cost_ms, WorkerLoop, WorkerPacing};
@@ -217,7 +218,7 @@ pub(in super::super) fn start_ambilight_worker(
             hue_beat: SendBeat::default(),
             twin: TwinOutput::new(twin_sink, preview),
             latency_meter: measuring.then(LatencyMeter::default),
-            capture_fail_count: 0,
+            source_watch: SourceWatch::new(time.now()),
             seen_seq: 0,
             last_frame: None,
             analyzed_with: None,
@@ -239,6 +240,6 @@ pub(in super::super) fn start_ambilight_worker(
         frame_signal: kept_signal,
         started,
         telemetry: telemetry_snapshot_for_stop,
-        _frame_source: frame_source_arc,
+        frame_source: frame_source_arc,
     })
 }

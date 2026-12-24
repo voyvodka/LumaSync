@@ -476,7 +476,7 @@ fn apply_mode_change_inner(
         && owner
             .worker
             .as_ref()
-            .is_some_and(|worker| !(restart_dead_worker && worker.dead()))
+            .is_some_and(|worker| !(restart_dead_worker && worker.dead()) || worker.retry_capture())
         && next_usb_plan.as_ref() == owner.strips.mode_plan()
         && next_extras.iter().eq(owner.strips.asked_beside())
         && preview_retune

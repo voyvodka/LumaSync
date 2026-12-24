@@ -1,18 +1,17 @@
 //! Opens a ScreenCaptureKit stream on a display, and keeps its filter.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use screencapturekit::cv::CVPixelBufferLockFlags;
 use screencapturekit::prelude::*;
 
 use super::super::screen_capture_permission::ensure_screen_capture_access;
-use super::slot::LatestFrame;
-use super::target::{select_display_index, DisplayCandidate};
-use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
-
-type SharedFrame = Arc<LatestFrame>;
+use super::slot::SessionWriter;
+use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
+use super::target::{select_display_index, CaptureTarget, DisplayCandidate, NativeDisplay};
+use super::{AmbilightCaptureError, CapturedFrame};
 
 #[repr(C)]
 struct MachTimebaseInfo {
@@ -44,7 +43,7 @@ fn host_time_age(then: u64) -> Option<Duration> {
     (age < Duration::from_millis(500)).then_some(age)
 }
 
-/// Resolve the SCDisplay matching the persisted `display_id` hint,
+/// The `SCDisplay` a target names. A saved id matches by the hint in it,
 /// falling back to the primary (main) display on any mismatch.
 ///
 /// `DisplayInfoPayload.id` on macOS is `"<tao-name>:<x>:<y>"` where
@@ -55,7 +54,7 @@ fn host_time_age(then: u64) -> Option<Duration> {
 /// stable while a display stays connected. On unplug/replug the
 /// persisted id stops matching and we revert to primary via
 /// `CGMainDisplayID`.
-fn select_display(display_id: Option<&str>) -> Result<SCDisplay, AmbilightCaptureError> {
+fn select_display(target: &CaptureTarget) -> Result<SCDisplay, AmbilightCaptureError> {
     // The only caller allowed to prompt — see screen_capture_permission.
     if ensure_screen_capture_access().blocks_capture() {
         return Err(AmbilightCaptureError::InvalidFrame(
@@ -75,6 +74,31 @@ fn select_display(display_id: Option<&str>) -> Result<SCDisplay, AmbilightCaptur
             "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
         ));
     }
+
+    let display_id = match target {
+        CaptureTarget::Saved(id) => id.as_deref(),
+        CaptureTarget::FollowMain(NativeDisplay::Display { id, .. })
+        | CaptureTarget::Chosen {
+            native: NativeDisplay::Display { id, .. },
+            ..
+        }
+        | CaptureTarget::StandIn {
+            native: NativeDisplay::Display { id, .. },
+            ..
+        } => {
+            return displays
+                .into_iter()
+                .find(|display| display.display_id() == *id)
+                .ok_or(AmbilightCaptureError::InvalidFrame(
+                    "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+                ));
+        }
+        _ => {
+            return Err(AmbilightCaptureError::InvalidFrame(
+                "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+            ));
+        }
+    };
 
     let main_id = unsafe { main_display_id_ffi() };
 
@@ -134,11 +158,23 @@ unsafe fn main_display_id_ffi() -> u32 {
     unsafe { CGMainDisplayID() }
 }
 
-pub(super) fn create_live_frame_source(
-    display_id: Option<&str>,
-    interval: Duration,
-) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
-    let display = select_display(display_id)?;
+pub(super) struct PlatformCapture;
+
+impl OpenCapture for PlatformCapture {
+    fn open(
+        &self,
+        order: &OpenOrder,
+        frames: SessionWriter,
+    ) -> Result<OpenedCapture, AmbilightCaptureError> {
+        start_stream(order, frames).map(|session| OpenedCapture::Pushed(Box::new(session)))
+    }
+}
+
+fn start_stream(
+    order: &OpenOrder,
+    frames: SessionWriter,
+) -> Result<MacOSCaptureSession, AmbilightCaptureError> {
+    let display = select_display(&order.target)?;
 
     let start_failed =
         |_| AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_SESSION_START_FAILED");
@@ -167,7 +203,7 @@ pub(super) fn create_live_frame_source(
     };
 
     // The output plan's rate (20 Hz for Hue alone, 30 with a strip).
-    let frame_interval = CMTime::new(interval.as_millis().clamp(1, 1000) as i64, 1000);
+    let frame_interval = CMTime::new(order.interval.as_millis().clamp(1, 1000) as i64, 1000);
 
     let config = SCStreamConfiguration::new()
         .with_width(capture_width)
@@ -176,10 +212,7 @@ pub(super) fn create_live_frame_source(
         .with_shows_cursor(false)
         .with_minimum_frame_interval(&frame_interval);
 
-    let latest_frame: SharedFrame = LatestFrame::new();
-    let frame_writer = Arc::clone(&latest_frame);
-
-    let stopped = Arc::clone(&latest_frame);
+    let stopped = frames.clone();
     let on_stop = ErrorHandler::new(move |error: SCError| {
         log::warn!("[ambilight-capture/macos] the stream stopped: {error}");
         stopped.fail(AmbilightCaptureError::FrameUnavailable);
@@ -247,7 +280,7 @@ pub(super) fn create_live_frame_source(
 
             let mut frame = CapturedFrame::new(width, height, pixels_rgb);
             frame.captured_at = captured_at;
-            frame_writer.publish(frame);
+            frames.publish(frame);
         },
         SCStreamOutputType::Screen,
     );
@@ -268,11 +301,7 @@ pub(super) fn create_live_frame_source(
     reconcile(&mut state, wanted);
     drop(state);
 
-    Ok(Box::new(MacOSLiveFrameSource {
-        latest_frame,
-        stream,
-        id,
-    }))
+    Ok(MacOSCaptureSession { stream, id })
 }
 
 /// The running stream and what it should leave out of the display. An
@@ -405,13 +434,12 @@ pub(super) fn set_capture_excepted_window(window: Option<u32>) {
     reconcile(&mut state, wanted);
 }
 
-struct MacOSLiveFrameSource {
-    latest_frame: SharedFrame,
+struct MacOSCaptureSession {
     stream: SCStream,
     id: u64,
 }
 
-impl Drop for MacOSLiveFrameSource {
+impl Drop for MacOSCaptureSession {
     fn drop(&mut self) {
         {
             let mut state = FILTER_STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -445,16 +473,8 @@ impl Drop for MacOSLiveFrameSource {
     }
 }
 
-impl AmbilightFrameSource for MacOSLiveFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        self.latest_frame.latest()
-    }
+impl CaptureSession for MacOSCaptureSession {}
 
-    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
-        Some(Arc::clone(&self.latest_frame))
-    }
-}
-
-// Safety: SCStream is created and owned; the Arc<Mutex<>> shared state is Send+Sync.
+// Safety: SCStream is created and owned; the frame slot it writes to is Send+Sync.
 // The closure handler is moved into SCStream which manages its own dispatch queue.
-unsafe impl Send for MacOSLiveFrameSource {}
+unsafe impl Send for MacOSCaptureSession {}

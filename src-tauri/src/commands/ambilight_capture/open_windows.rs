@@ -1,8 +1,5 @@
 //! Opens a Windows Graphics Capture session on a display.
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use windows_capture::capture::{
     CaptureControl, GraphicsCaptureApiError, GraphicsCaptureApiHandler,
 };
@@ -16,15 +13,34 @@ use windows_capture::settings::{
     MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
 
-use super::reduce_windows::reduced_frame;
-use super::slot::LatestFrame;
+use super::reduce_windows::FrameReducer;
+use super::slot::SessionWriter;
 use super::start_order::{
     is_device_loss, left_out, start_in_order, LeftOut, Refusal, StartSettings, SETTLED,
 };
-use super::target::{select_named_monitor, DisplayCandidate};
-use super::{AmbilightCaptureError, AmbilightFrameSource, CapturedFrame};
+use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture};
+use super::target::{select_named_monitor, CaptureTarget, DisplayCandidate, NativeDisplay};
+use super::AmbilightCaptureError;
 
-type SharedFrame = Arc<LatestFrame>;
+fn monitor_of(target: &CaptureTarget) -> Result<Monitor, AmbilightCaptureError> {
+    match target {
+        CaptureTarget::Saved(id) => resolve_monitor(id.as_deref()),
+        CaptureTarget::FollowMain(NativeDisplay::Monitor(handle))
+        | CaptureTarget::Chosen {
+            native: NativeDisplay::Monitor(handle),
+            ..
+        }
+        | CaptureTarget::StandIn {
+            native: NativeDisplay::Monitor(handle),
+            ..
+        } => Ok(Monitor::from_raw_hmonitor(
+            std::ptr::with_exposed_provenance_mut(handle.cast_unsigned()),
+        )),
+        _ => Err(AmbilightCaptureError::InvalidFrame(
+            "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+        )),
+    }
+}
 
 /// Resolve a `Monitor` for the requested capture display.
 ///
@@ -49,12 +65,23 @@ fn resolve_monitor(display_id: Option<&str>) -> Result<Monitor, AmbilightCapture
     })
 }
 
-pub(super) fn create_live_frame_source(
-    display_id: Option<&str>,
-    interval: Duration,
-) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
-    let latest_frame = LatestFrame::new();
-    let monitor = resolve_monitor(display_id)?;
+pub(super) struct PlatformCapture;
+
+impl OpenCapture for PlatformCapture {
+    fn open(
+        &self,
+        order: &OpenOrder,
+        frames: SessionWriter,
+    ) -> Result<OpenedCapture, AmbilightCaptureError> {
+        start_session(order, &frames).map(|session| OpenedCapture::Pushed(Box::new(session)))
+    }
+}
+
+fn start_session(
+    order: &OpenOrder,
+    frames: &SessionWriter,
+) -> Result<WindowsCaptureSession, AmbilightCaptureError> {
+    let monitor = monitor_of(&order.target)?;
     // The rate the output plan asks for (20 or 30 Hz), same as macOS.
     //
     // `Default` leaves the WGC interval alone, which means `on_frame_arrived`
@@ -76,13 +103,13 @@ pub(super) fn create_live_frame_source(
             },
             SecondaryWindowSettings::Default,
             if settings.paced {
-                MinimumUpdateIntervalSettings::Custom(interval)
+                MinimumUpdateIntervalSettings::Custom(order.interval)
             } else {
                 MinimumUpdateIntervalSettings::Default
             },
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
-            Arc::clone(&latest_frame),
+            frames.clone(),
         ))
         .inspect_err(|error| {
             log::warn!("[ambilight-capture/windows] start with {settings:?} refused: {error}");
@@ -116,10 +143,9 @@ pub(super) fn create_live_frame_source(
         None => {}
     }
 
-    Ok(Box::new(WindowsLiveFrameSource {
-        latest_frame,
+    Ok(WindowsCaptureSession {
         capture_control: Some(capture_control),
-    }))
+    })
 }
 
 fn start_refusal(error: &GraphicsCaptureApiError<&'static str>) -> Refusal {
@@ -164,12 +190,11 @@ fn map_start_error(error: GraphicsCaptureApiError<&'static str>) -> AmbilightCap
     AmbilightCaptureError::InvalidFrame(code)
 }
 
-struct WindowsLiveFrameSource {
-    latest_frame: SharedFrame,
+struct WindowsCaptureSession {
     capture_control: Option<CaptureControl<WindowsLiveCaptureHandler, &'static str>>,
 }
 
-impl Drop for WindowsLiveFrameSource {
+impl Drop for WindowsCaptureSession {
     fn drop(&mut self) {
         // stop() joins the WGC thread; detach so this Drop stays
         // non-blocking. See docs/architecture/capture-and-pipeline.md.
@@ -183,37 +208,21 @@ impl Drop for WindowsLiveFrameSource {
     }
 }
 
-impl AmbilightFrameSource for WindowsLiveFrameSource {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        self.latest_frame.latest()
-    }
-
-    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
-        Some(Arc::clone(&self.latest_frame))
-    }
-}
+impl CaptureSession for WindowsCaptureSession {}
 
 struct WindowsLiveCaptureHandler {
-    latest_frame: SharedFrame,
-    logged_downscale: Option<(u32, u32)>,
-}
-
-impl WindowsLiveCaptureHandler {
-    fn publish_frame(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
-        let frame = reduced_frame(frame, &mut self.logged_downscale)?;
-        self.latest_frame.publish(frame);
-        Ok(())
-    }
+    frames: SessionWriter,
+    reducer: FrameReducer,
 }
 
 impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
-    type Flags = SharedFrame;
+    type Flags = SessionWriter;
     type Error = &'static str;
 
     fn new(ctx: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
         Ok(Self {
-            latest_frame: ctx.flags,
-            logged_downscale: None,
+            reducer: FrameReducer::new(ctx.flags.clone()),
+            frames: ctx.flags,
         })
     }
 
@@ -224,17 +233,16 @@ impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
         frame: &mut Frame,
         _capture_control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
-        let published = self.publish_frame(frame);
-        if let Err(code) = published {
-            self.latest_frame
-                .fail(AmbilightCaptureError::InvalidFrame(code));
+        let taken = self.reducer.take(frame);
+        if let Err(code) = taken {
+            self.frames.fail(AmbilightCaptureError::InvalidFrame(code));
         }
-        published
+        taken
     }
 
     fn on_closed(&mut self) -> Result<(), Self::Error> {
         log::warn!("[ambilight-capture/windows] the captured display closed");
-        self.latest_frame.fail(AmbilightCaptureError::InvalidFrame(
+        self.frames.fail(AmbilightCaptureError::InvalidFrame(
             "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
         ));
         Ok(())
@@ -245,7 +253,28 @@ impl GraphicsCaptureApiHandler for WindowsLiveCaptureHandler {
 mod tests {
     use windows_capture::settings::GraphicsCaptureItemType;
 
+    use super::super::{CapturedFrame, LatestFrame};
     use super::*;
+
+    #[test]
+    fn a_display_is_opened_by_the_handle_it_is_given() {
+        let native = NativeDisplay::Monitor(0x1234);
+        for target in [
+            CaptureTarget::FollowMain(native.clone()),
+            CaptureTarget::Chosen {
+                key: "tv".into(),
+                native: native.clone(),
+            },
+            CaptureTarget::StandIn {
+                missing: "tv".into(),
+                native,
+            },
+        ] {
+            let monitor = monitor_of(&target).expect("a handle needs no lookup");
+            assert_eq!(monitor.as_raw_hmonitor().addr(), 0x1234, "{target:?}");
+        }
+        assert!(monitor_of(&CaptureTarget::Waiting).is_err());
+    }
 
     #[test]
     fn a_refused_setting_is_told_from_a_refused_display() {
@@ -279,10 +308,11 @@ mod tests {
     #[test]
     fn a_closed_display_fails_the_frame_slot() {
         let latest_frame = LatestFrame::new();
-        latest_frame.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
+        let frames = latest_frame.begin_session();
+        frames.publish(CapturedFrame::new(1, 1, vec![[1, 2, 3]]));
         let mut handler = WindowsLiveCaptureHandler {
-            latest_frame: Arc::clone(&latest_frame),
-            logged_downscale: None,
+            reducer: FrameReducer::new(frames.clone()),
+            frames,
         };
 
         handler.on_closed().expect("closing is not an error");

@@ -224,7 +224,7 @@ pub fn spawn_capture_probe() {
 fn capture_probe() {
     let started = Instant::now();
 
-    let mut source = match create_live_frame_source(None) {
+    let mut source = match create_live_frame_source() {
         Ok(source) => source,
         Err(error) => return report_capture_error(&error.as_reason()),
     };
