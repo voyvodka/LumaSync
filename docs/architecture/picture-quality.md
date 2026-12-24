@@ -218,7 +218,10 @@ near-black grey green. Everything up to the byte is floating point, and the byte
 Brightness comes before the rounding for WLED and Adalight, which the host dims; dimming a byte already
 rounded lost most of a dark scene. A LumaSync v1 frame carries its brightness and the device applies it
 (`serial-protocol.md`), so its pixels are rounded at full brightness and its brightness byte is what it
-was. An SK6812's white LED takes over the shared light before the rounding.
+was. An SK6812's white LED takes over the shared light before the rounding: as much as red, green and blue have
+in common for a neutral one, and for a warm or a cool one as much of its own colour as the light holds
+(`take_white`), so white on a warm strip is its warm white with the green and blue that it lacks. The two
+colours are those of the temperatures such strips are sold at, not measured ones.
 
 What we draw is not measured, and arrives as drawn: `Rounding::Drawn` is each byte to its nearest, no
 shared fraction, no hold. Solid, black, the LED test and the latency scene use it, so a held Solid

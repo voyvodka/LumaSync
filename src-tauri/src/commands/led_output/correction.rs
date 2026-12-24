@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::wire::LedColorOrder;
+use super::wire::{LedColorOrder, LedWhiteTone};
 use oklab::{light_of_oklab, Lanes, Oklab};
 
 pub(crate) mod oklab;
@@ -258,6 +258,21 @@ fn fade_dark<const N: usize>(light: Lanes<N>, dark: f32) -> Lanes<N> {
 }
 
 // ---------------------------------------------------------------------------
+// White LED
+// ---------------------------------------------------------------------------
+
+/// What a white LED makes at full, its brightest channel at 1: the light of the temperature strips of
+/// that name are sold at, 3000 K and 8000 K, as nobody has measured one yet. Neutral is what red, green
+/// and blue make together, which is what every white LED was taken for.
+fn white_led_light(tone: LedWhiteTone) -> Option<[f32; 3]> {
+    match tone {
+        LedWhiteTone::Neutral => None,
+        LedWhiteTone::Warm => Some([1.0, 0.477, 0.154]),
+        LedWhiteTone::Cool => Some([0.766, 0.802, 1.0]),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Encoder plan — colour corrections derived once, applied per light
 // ---------------------------------------------------------------------------
 
@@ -279,6 +294,9 @@ pub struct EncoderPlan {
     dark: Option<f32>,
     /// What it is given was drawn, not measured: a dark colour in it is meant.
     drawn: bool,
+    /// The light of its white LED at full, for an output that has one; `None` where that is what red,
+    /// green and blue make together.
+    white_led: Option<[f32; 3]>,
     /// Unlike the fields above, retunable on a running sink: it costs nothing
     /// to change, so it is patched in place rather than rebuilding the plan.
     color_order: LedColorOrder,
@@ -308,6 +326,7 @@ impl EncoderPlan {
             dark: (corrections.dark_threshold > 0.0)
                 .then(|| (corrections.dark_threshold / 100.0).powf(2.2)),
             drawn: false,
+            white_led: None,
             color_order: LedColorOrder::Rgb,
         }
     }
@@ -323,6 +342,16 @@ impl EncoderPlan {
         self
     }
 
+    /// The plan of an output whose white LED has this colour.
+    pub(crate) fn with_white_tone(mut self, tone: LedWhiteTone) -> Self {
+        self.white_led = white_led_light(tone);
+        self
+    }
+
+    pub(super) fn white_led(&self) -> Option<[f32; 3]> {
+        self.white_led
+    }
+
     /// Patches only the order; the curves and the other stages are untouched.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
         self.color_order = order;
@@ -332,13 +361,15 @@ impl EncoderPlan {
         self.color_order
     }
 
-    /// The corrections of `corrected` from here on, for the same output: its wire order, and what
-    /// kind of picture it shows, stay.
+    /// The corrections of `corrected` from here on, for the same output: its wire order, its white
+    /// LED, and what kind of picture it shows stay.
     pub fn follow(&mut self, corrected: &EncoderPlan) {
-        *self = corrected
-            .clone()
-            .with_color_order(self.color_order)
-            .for_drawn(self.drawn);
+        *self = Self {
+            color_order: self.color_order,
+            white_led: self.white_led,
+            drawn: self.drawn,
+            ..corrected.clone()
+        };
     }
 
     /// What the output has to be given to show `colour`, 0 to 1 in the steps of its wire: saturation,

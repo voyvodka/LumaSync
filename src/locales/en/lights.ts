@@ -245,6 +245,13 @@ export default {
       firmwareExpectsRgb: "The connected controller expects 3 bytes per LED. Pick WS2812B, or flash an RGBW build.",
       firmwareExpectsRgbw: "The connected controller expects 4 bytes per LED. Pick SK6812 RGBW, or flash an RGB build.",
     },
+    whiteTone: {
+      label: "White LED",
+      hint: "The colour of the strip's own white, as it was sold: warm is about 3000 K. Pick neutral if whites look right as they are.",
+      warm: "Warm",
+      neutral: "Neutral",
+      cool: "Cool",
+    },
     colorOrder: {
       currentAria: "Current colour order: {{order}}",
       identify: {

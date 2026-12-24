@@ -81,8 +81,9 @@ impl OutputStage {
         brightness: f32,
     ) -> &[[u8; 4]] {
         if self.rounding == Rounding::Drawn {
+            let white = self.white();
             let lights = colours.iter().map(|&c| self.plan.light(c, saturation));
-            draw(&mut self.bytes, lights, self.white_led, brightness);
+            draw(&mut self.bytes, lights, white, brightness);
             self.held.clear();
         } else {
             self.settle(colours, saturation, brightness);
@@ -92,12 +93,21 @@ impl OutputStage {
 
     /// The bytes of a picture given in codes, each to its nearest.
     pub(crate) fn render_drawn(&mut self, codes: &[[u8; 3]], brightness: f32) -> &[[u8; 4]] {
+        let white = self.white();
         let lights = codes
             .iter()
             .map(|rgb| self.plan.correct_precise(rgb.map(f32::from)));
-        draw(&mut self.bytes, lights, self.white_led, brightness);
+        draw(&mut self.bytes, lights, white, brightness);
         self.held.clear();
         &self.bytes
+    }
+
+    fn white(&self) -> White {
+        match (self.white_led, self.plan.white_led()) {
+            (false, _) => White::None,
+            (true, None) => White::Neutral,
+            (true, Some(light)) => White::Toned(light),
+        }
     }
 
     fn settle(&mut self, colours: &[Oklab], saturation: f32, brightness: f32) {
@@ -113,6 +123,7 @@ impl OutputStage {
             _ => [0.5; LANES],
         };
         let scale = brightness * 255.0;
+        let tone = self.plan.white_led().unwrap_or([1.0; 3]);
         let strip = colours.chunks(LANES).zip(self.bytes.chunks_mut(LANES));
         for ((colours, bytes), held) in strip.zip(&mut self.held) {
             let mut lanes = [[0.0; LANES]; 3];
@@ -128,11 +139,11 @@ impl OutputStage {
             let mut steps = [r, g, b, [0.0; LANES]];
             if self.white_led {
                 for i in 0..LANES {
-                    let w = r[i].min(g[i]).min(b[i]);
-                    steps[3][i] = w;
-                    for channel in &mut steps[..3] {
-                        channel[i] -= w;
+                    let (rest, w) = take_white([r[i], g[i], b[i]], tone);
+                    for (channel, rest) in steps.iter_mut().zip(rest) {
+                        channel[i] = rest;
                     }
+                    steps[3][i] = w;
                 }
             }
             settle_lanes(&steps, &share, held);
@@ -147,15 +158,45 @@ impl OutputStage {
 fn draw(
     bytes: &mut Vec<[u8; 4]>,
     lights: impl Iterator<Item = [f32; 3]>,
-    white_led: bool,
+    white: White,
     brightness: f32,
 ) {
+    let byte = |v: f32| (v * 255.0).round() as u8;
     bytes.clear();
     bytes.extend(lights.map(|light| {
-        let [r, g, b] = scale_brightness(light, brightness).map(|v| (v * 255.0).round() as u8);
-        let w = if white_led { r.min(g).min(b) } else { 0 };
+        let light = scale_brightness(light, brightness);
+        if let White::Toned(tone) = white {
+            let (rest, w) = take_white(light, tone);
+            let [r, g, b] = rest.map(byte);
+            return [r, g, b, byte(w)];
+        }
+        // On the bytes, so a drawn colour adds up to the bytes it has without a white LED.
+        let [r, g, b] = light.map(byte);
+        let w = if white == White::Neutral {
+            r.min(g).min(b)
+        } else {
+            0
+        };
         [r - w, g - w, b - w, w]
     }));
+}
+
+/// A pixel's white LED: none, one like red, green and blue together, or one of its own colour.
+#[derive(Clone, Copy, PartialEq)]
+enum White {
+    None,
+    Neutral,
+    Toned([f32; 3]),
+}
+
+/// As much of `light` as a white LED of this colour can take over, and what is left for the others.
+#[inline(always)]
+fn take_white(light: [f32; 3], tone: [f32; 3]) -> ([f32; 3], f32) {
+    let w = (light[0] / tone[0])
+        .min(light[1] / tone[1])
+        .min(light[2] / tone[2]);
+    let rest = std::array::from_fn(|c| (light[c] - w * tone[c]).max(0.0));
+    (rest, w)
 }
 
 /// `steps` to whole ones: rounded up from `share` of a step on, the last one kept while they are
@@ -310,6 +351,48 @@ mod tests {
             [mixed(0), mixed(1), mixed(2), mixed(3)],
             [9.75, 0.0, 0.0, 10.5]
         );
+    }
+
+    /// A warm white LED shows warm white by itself, and white with the green and blue it lacks. What the
+    /// four make together is the light that was asked for.
+    #[test]
+    fn a_white_led_of_its_own_colour_takes_over_what_it_can_make() {
+        use super::super::wire::LedWhiteTone;
+        let warm = [1.0, 0.477, 0.154];
+        for (rounding, slack) in [(Rounding::Shared, 0.51), (Rounding::Drawn, 0.51)] {
+            let plan = EncoderPlan::default().with_white_tone(LedWhiteTone::Warm);
+            let mut stage = OutputStage::new(plan, rounding, true);
+            let bytes = stage.render(&[Oklab::of_light(warm.map(|v| v * 0.5)); 8], 1.0, 1.0);
+            for &[r, g, b, w] in bytes {
+                assert!(
+                    r <= 1 && g <= 1 && b <= 1 && w.abs_diff(128) <= 1,
+                    "{bytes:?}"
+                );
+            }
+            let mixed = |bytes: &[[u8; 4]], c: usize| {
+                bytes.iter().map(|b| f32::from(b[c])).sum::<f32>() / 8.0
+            };
+            for light in [[1.0; 3], [0.3, 0.6, 0.2], [0.8, 0.1, 0.0]] {
+                let bytes = stage.render(&[Oklab::of_light(light); 8], 1.0, 1.0);
+                let white = mixed(bytes, 3);
+                for c in 0..3 {
+                    let made = mixed(bytes, c) + white * warm[c];
+                    let asked = light[c] * 255.0;
+                    assert!(
+                        (made - asked).abs() < 2.0 * slack,
+                        "{light:?}: {made} for {asked}"
+                    );
+                }
+            }
+        }
+        // The one that is not told is what it always was.
+        let shown = |tone| {
+            let plan = EncoderPlan::default().with_white_tone(tone);
+            let mut stage = OutputStage::new(plan, Rounding::Drawn, true);
+            stage.render_drawn(&[[200, 150, 90]], 1.0)[0]
+        };
+        assert_eq!(shown(LedWhiteTone::Neutral), [123, 53, 0, 26]);
+        assert_ne!(shown(LedWhiteTone::Cool), shown(LedWhiteTone::Neutral));
     }
 
     /// Dimmed before it is rounded: at a tenth, dark tones are still apart on the wall.

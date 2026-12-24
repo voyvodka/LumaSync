@@ -499,6 +499,41 @@ fn v1_light_is_not_dimmed_by_the_host() {
     assert_eq!(adalight[6], 45);
 }
 
+/// The tone of the strip's white LED is the strip's own: it comes with its wire, and a correction that
+/// moves leaves it.
+#[test]
+fn a_strips_white_led_keeps_its_tone_through_a_new_correction() {
+    let packet = |white_tone, kelvin| {
+        let sender = Arc::new(FakeSender::successful());
+        let wire = StripWire {
+            white_tone,
+            ..StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw)
+        };
+        let mut sink = SerialSink::on_wire(
+            LedOutputBridge::from_sender(sender.clone()),
+            Some("COM9".into()),
+            1.0,
+            wire,
+            &ColorCorrectionConfig::default(),
+        );
+        sink.follow(&EncoderPlan::new(&ColorCorrectionConfig {
+            kelvin,
+            ..ColorCorrectionConfig::default()
+        }));
+        sink.send_frame(&[[255; 3]]).expect("send");
+        sender.writes().remove(0).1[5..9].to_vec()
+    };
+    use crate::commands::led_output::LedWhiteTone;
+    assert_eq!(packet(LedWhiteTone::Neutral, 6500), [0, 0, 0, 255]);
+    // Red is all in the warm white; green and blue make up what it lacks of white.
+    assert_eq!(packet(LedWhiteTone::Warm, 6500), [0, 133, 216, 255]);
+    let warmer = packet(LedWhiteTone::Warm, 3000);
+    assert!(
+        warmer[1] < 30 && warmer[2] < 30 && warmer[3] > 225,
+        "{warmer:?}"
+    );
+}
+
 /// A live order change must not rebuild the curves — a gamma other than 2.2
 /// costs three thousand `powf`s, and the worker applies the order every frame.
 #[test]

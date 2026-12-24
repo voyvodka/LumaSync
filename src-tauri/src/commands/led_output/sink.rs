@@ -62,7 +62,11 @@ impl SerialSink {
             port_name,
             brightness,
             baud: wire.baud,
-            encoder: PacketEncoder::new(wire.profile, wire.chip, EncoderPlan::new(corrections)),
+            encoder: PacketEncoder::new(
+                wire.profile,
+                wire.chip,
+                EncoderPlan::new(corrections).with_white_tone(wire.white_tone),
+            ),
         }
     }
 

@@ -248,6 +248,13 @@ const lights: Catalogue<typeof enLights> = {
       firmwareExpectsRgb: "Bağlı denetleyici LED başına 3 bayt bekliyor. WS2812B'yi seç ya da RGBW sürümünü yükle.",
       firmwareExpectsRgbw: "Bağlı denetleyici LED başına 4 bayt bekliyor. SK6812 RGBW'yi seç ya da RGB sürümünü yükle.",
     },
+    whiteTone: {
+      label: "Beyaz LED",
+      hint: "Şeridin kendi beyazının rengi, satıldığı adıyla: sıcak yaklaşık 3000 K'dir. Beyazlar şu an doğru görünüyorsa nötrü seç.",
+      warm: "Sıcak",
+      neutral: "Nötr",
+      cool: "Soğuk",
+    },
     colorOrder: {
       currentAria: "Geçerli renk sırası: {{order}}",
       identify: {

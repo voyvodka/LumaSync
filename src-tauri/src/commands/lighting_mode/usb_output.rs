@@ -211,7 +211,9 @@ impl SolidUsbOutput {
                     self.wire.chip,
                     payload.brightness,
                     &triplets,
-                    &EncoderPlan::new(correction).with_color_order(self.color_order),
+                    &EncoderPlan::new(correction)
+                        .with_color_order(self.color_order)
+                        .with_white_tone(self.wire.white_tone),
                 );
                 // A cached session can be dead after an unplug and replug: its write fails and the
                 // sender drops it, so one more try opens the port afresh. Once, and only for this
