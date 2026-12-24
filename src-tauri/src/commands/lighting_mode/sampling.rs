@@ -55,6 +55,8 @@ pub(super) struct BlackBorderCache {
     changed: bool,
     /// The capture time of the last frame read; `None` reads the next one.
     last_read: Option<Instant>,
+    /// Of the frames read so far.
+    size: (u32, u32),
     enabled: bool,
 }
 
@@ -95,6 +97,7 @@ impl BlackBorderCache {
             settled: false,
             changed: false,
             last_read: None,
+            size: (0, 0),
             enabled,
         }
     }
@@ -104,18 +107,27 @@ impl BlackBorderCache {
             return;
         }
         self.enabled = enabled;
-        self.rows = AxisCandidate::default();
-        self.cols = AxisCandidate::default();
-        self.settled = false;
-        if enabled {
-            self.last_read = None;
-        } else if self.insets != BlackBorderInsets::default() {
+        self.start_over();
+        if !enabled && self.insets != BlackBorderInsets::default() {
             self.insets = BlackBorderInsets::default();
             self.changed = true;
         }
     }
 
+    /// The next frame is read, however soon, and its answer taken at once.
+    fn start_over(&mut self) {
+        self.rows = AxisCandidate::default();
+        self.cols = AxisCandidate::default();
+        self.settled = false;
+        self.last_read = None;
+    }
+
     pub(super) fn update_if_due(&mut self, frame: &CapturedFrame) {
+        // Another display, or this one at another resolution: bars found before are not its own.
+        if self.size != (frame.width, frame.height) {
+            self.size = (frame.width, frame.height);
+            self.start_over();
+        }
         let too_soon = |at| frame.captured_at.saturating_duration_since(at) < Self::UPDATE_INTERVAL;
         if !self.enabled || self.last_read.is_some_and(too_soon) {
             return;
@@ -548,6 +560,29 @@ mod tests {
         );
         cache.absorb_read(Some(bars(0.13)));
         assert_eq!(cache.insets(), &bars(0.13));
+    }
+
+    /// The chosen display went while a film ran and the main one stands in, under the same worker.
+    #[test]
+    fn a_picture_of_another_size_is_read_at_once() {
+        let shows = |(w, h): (u32, u32), bar: u32| {
+            let pixels = (0..h).flat_map(|y| {
+                let lit = (bar..h - bar).contains(&y);
+                (0..w).map(move |x| {
+                    if lit {
+                        [80 + (x % 90) as u8; 3]
+                    } else {
+                        [0; 3]
+                    }
+                })
+            });
+            CapturedFrame::new(w, h, pixels.collect())
+        };
+        let mut cache = BlackBorderCache::new(true);
+        cache.update_if_due(&shows((640, 360), 46));
+        assert!(cache.insets().top > 0.1);
+        cache.update_if_due(&shows((480, 270), 0));
+        assert_eq!(cache.insets(), &BlackBorderInsets::default());
     }
 
     // Detection quantises to a scan step; a read one step off is the same crop.

@@ -43,8 +43,9 @@ These edges are deliberate:
   middle of the width with bar again above it, which reads as subtitles and takes the top's depth.
 - The cache moves an axis — the letterbox rows or the pillarbox columns, each on its own — only when three
   reads in a row agree on a new depth to within a scan step (about 1.5 s), so a subtitle or a shot does
-  not make the edge LEDs jump; the first read after detection is switched on is taken at once, and time is
-  the frames' own (`captured_at`). When the crop moves, the scene stage skips that frame's change measure
+  not make the edge LEDs jump; the first read after detection is switched on, or of a picture of another
+  size (another display, another resolution), is taken at once, and time is the frames' own
+  (`captured_at`). When the crop moves, the scene stage skips that frame's change measure
   (`forget_previous_frame`): a histogram read in a different rectangle would look like a cut.
 - **A settled letterbox is held while something is written over its bottom bar.** No single frame can
   tell a line across the bar's edge from picture, and two lines, or one across the edge, used to pull
