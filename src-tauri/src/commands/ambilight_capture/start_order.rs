@@ -10,6 +10,18 @@ pub(super) struct StartSettings {
     pub borderless: bool,
     /// At the rate the output plan asks for instead of the screen's own.
     pub paced: bool,
+    /// Without the pointer in the picture, where it lights the edge it is parked at.
+    pub pointerless: bool,
+}
+
+impl StartSettings {
+    fn within(self, left: Self) -> Self {
+        Self {
+            borderless: self.borderless && left.borderless,
+            paced: self.paced && left.paced,
+            pointerless: self.pointerless && left.pointerless,
+        }
+    }
 }
 
 /// What a failed start says about the settings it was given.
@@ -19,31 +31,44 @@ pub(super) enum Refusal {
     Borderless,
     /// This Windows cannot pace a capture.
     Pacing,
+    /// This Windows cannot leave the pointer out.
+    Pointer,
     /// Windows refused something and did not say what.
     Unnamed,
     /// No other settings would help: a refused display, a lost graphics device.
     Final,
 }
 
-const IN_ORDER: [StartSettings; 3] = [
+/// Tried in this order, each without what is known to be refused.
+const IN_ORDER: [StartSettings; 5] = [
     StartSettings {
         borderless: true,
         paced: true,
+        pointerless: true,
     },
     StartSettings {
         borderless: false,
         paced: true,
+        pointerless: true,
     },
     StartSettings {
         borderless: true,
         paced: false,
+        pointerless: true,
+    },
+    StartSettings {
+        borderless: false,
+        paced: false,
+        pointerless: true,
+    },
+    // Last and once, as every Windows takes it: a start that nothing can save leaves its graphics
+    // memory behind at every try, and no Windows is known to refuse the pointer's setting.
+    StartSettings {
+        borderless: false,
+        paced: false,
+        pointerless: false,
     },
 ];
-
-const PLAIN: StartSettings = StartSettings {
-    borderless: false,
-    paced: false,
-};
 
 /// The settings a start settled for after Windows refused better ones without
 /// saying which. Every such refusal leaves the frame pool and graphics device
@@ -68,10 +93,8 @@ impl Settled {
     }
 
     fn within(&self, supported: StartSettings) -> StartSettings {
-        self.lock().map_or(supported, |settled| StartSettings {
-            borderless: supported.borderless && settled.borderless,
-            paced: supported.paced && settled.paced,
-        })
+        self.lock()
+            .map_or(supported, |settled| supported.within(settled))
     }
 }
 
@@ -102,11 +125,21 @@ pub(super) fn start_in_order<T, E>(
     mut start: impl FnMut(StartSettings) -> Result<T, E>,
 ) -> Result<(T, StartSettings), E> {
     let mut left = settled.within(supported);
+    let mut tried: Vec<StartSettings> = Vec::new();
     let mut refused_unnamed = false;
-    for settings in IN_ORDER {
-        if (settings.borderless && !left.borderless) || (settings.paced && !left.paced) {
+    let mut last_error = None;
+    let mut lines = IN_ORDER.into_iter().peekable();
+    while let Some(line) = lines.peek() {
+        let settings = line.within(left);
+        // One that lacks a setting of its line is the same as a later line.
+        if settings.borderless != line.borderless
+            || settings.paced != line.paced
+            || tried.contains(&settings)
+        {
+            lines.next();
             continue;
         }
+        tried.push(settings);
         let error = match start(settings) {
             Ok(started) => {
                 if refused_unnamed {
@@ -119,15 +152,16 @@ pub(super) fn start_in_order<T, E>(
         match refusal(&error) {
             Refusal::Borderless => left.borderless = false,
             Refusal::Pacing => left.paced = false,
-            Refusal::Unnamed => refused_unnamed = true,
+            Refusal::Pointer => left.pointerless = false,
+            Refusal::Unnamed => {
+                refused_unnamed = true;
+                lines.next();
+            }
             Refusal::Final => return Err(error),
         }
+        last_error = Some(error);
     }
-    let started = start(PLAIN)?;
-    if refused_unnamed {
-        *settled.lock() = Some(PLAIN);
-    }
-    Ok((started, PLAIN))
+    Err(last_error.expect("the last line is always tried"))
 }
 
 /// A capture start on a Windows that refuses borderless capture.
@@ -163,14 +197,28 @@ mod tests {
     const ALL: StartSettings = StartSettings {
         borderless: true,
         paced: true,
+        pointerless: true,
     };
     const FRAMED: StartSettings = StartSettings {
         borderless: false,
-        paced: true,
+        ..ALL
     };
     const UNPACED: StartSettings = StartSettings {
-        borderless: true,
         paced: false,
+        ..ALL
+    };
+    const PLAIN: StartSettings = StartSettings {
+        borderless: false,
+        paced: false,
+        pointerless: true,
+    };
+    const BARE: StartSettings = StartSettings {
+        pointerless: false,
+        ..PLAIN
+    };
+    const POINTED: StartSettings = StartSettings {
+        pointerless: false,
+        ..ALL
     };
 
     /// A Windows that accepts some settings and answers the rest with `refuses`.
@@ -210,7 +258,7 @@ mod tests {
             Outcome,
             &'static [StartSettings],
         );
-        let rows: [Row; 11] = [
+        let rows: [Row; 15] = [
             ("nothing refused", ALL, |_| None, Ok(ALL), &[ALL]),
             (
                 "no pacing before Windows 11 24H2",
@@ -273,7 +321,35 @@ mod tests {
                 ALL,
                 |_| Some(Refusal::Unnamed),
                 Err(Refusal::Unnamed),
-                &[ALL, FRAMED, UNPACED, PLAIN],
+                &[ALL, FRAMED, UNPACED, PLAIN, BARE],
+            ),
+            (
+                "an old Windows 10 without any of the settings",
+                BARE,
+                |s| (s != BARE).then_some(Refusal::Unnamed),
+                Ok(BARE),
+                &[BARE],
+            ),
+            (
+                "a Windows that keeps the pointer in the picture",
+                POINTED,
+                |s| s.pointerless.then_some(Refusal::Pointer),
+                Ok(POINTED),
+                &[POINTED],
+            ),
+            (
+                "the pointer's setting missing although the system said otherwise",
+                ALL,
+                |s| s.pointerless.then_some(Refusal::Pointer),
+                Ok(POINTED),
+                &[ALL, POINTED],
+            ),
+            (
+                "the pointer's setting refused with an unknown error",
+                ALL,
+                |s| s.pointerless.then_some(Refusal::Unnamed),
+                Ok(BARE),
+                &[ALL, FRAMED, UNPACED, PLAIN, BARE],
             ),
             (
                 "a refused display is asked for once",

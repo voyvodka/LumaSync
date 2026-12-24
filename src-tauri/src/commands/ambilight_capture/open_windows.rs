@@ -106,7 +106,11 @@ fn start_session(
         };
         WindowsLiveCaptureHandler::start_free_threaded(Settings::new(
             item,
-            CursorCaptureSettings::Default,
+            if settings.pointerless {
+                CursorCaptureSettings::WithoutCursor
+            } else {
+                CursorCaptureSettings::Default
+            },
             if settings.borderless {
                 DrawBorderSettings::WithoutBorder
             } else {
@@ -135,6 +139,7 @@ fn start_session(
     let supported = StartSettings {
         borderless: GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false),
         paced: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
+        pointerless: GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false),
     };
     let (capture_control, settings) =
         start_in_order(&SETTLED, supported, StartError::refusal, start)
@@ -158,6 +163,9 @@ fn start_session(
             "[ambilight-capture/windows] Windows refused to pace the capture; frames come at the screen's rate"
         ),
         None => {}
+    }
+    if let Some(left_out) = left_out(supported.pointerless, settings.pointerless) {
+        log::info!("[ambilight-capture/windows] the pointer stays in the picture: {left_out:?}");
     }
 
     Ok(WindowsCaptureSession {
@@ -223,6 +231,7 @@ impl StartError {
         match session {
             CaptureApiError::BorderConfigUnsupported => Refusal::Borderless,
             CaptureApiError::MinimumUpdateIntervalUnsupported => Refusal::Pacing,
+            CaptureApiError::CursorConfigUnsupported => Refusal::Pointer,
             // The frame pool, the session and the settings all fail as this one.
             CaptureApiError::WindowsError(_) if !self.device_lost() => Refusal::Unnamed,
             _ => Refusal::Final,
@@ -378,6 +387,10 @@ mod tests {
         assert_eq!(
             refusal(CaptureApiError::MinimumUpdateIntervalUnsupported),
             Refusal::Pacing
+        );
+        assert_eq!(
+            refusal(CaptureApiError::CursorConfigUnsupported),
+            Refusal::Pointer
         );
         assert_eq!(refusal(CaptureApiError::Unsupported), Refusal::Final);
         assert_eq!(
