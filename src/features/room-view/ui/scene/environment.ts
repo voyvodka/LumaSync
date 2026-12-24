@@ -15,10 +15,10 @@ import { FLOOR_FINISHES, type FloorFinish, WALL_COLORS, type WallColor } from "@
 import { cornerCoordinates, insideAlong, type OutlineEdge, type PlanCorner } from "../../model/roomOutline";
 import { FLOOR_PALETTE, type FloorLook, WALL_PALETTE } from "../../model/surfaceColours";
 import { PALETTE } from "./palette";
+import type { FinishKind } from "./finishes";
 import { block, type Part, seeded } from "./parts";
 
 const PLANK_WIDTH = 0.19;
-const PLANK_GAP = 0.005;
 const PLANK_MIN = 0.9;
 const PLANK_SPREAD = 1.3;
 export const WALL_THICKNESS = 0.1;
@@ -42,6 +42,32 @@ function outlineRects(
     for (const [x0, x1] of insideAlong(widthM, depthM, corners, true, (y0 + y1) / 2)) rects.push({ x0, x1, y0, y1 });
   }
   return rects;
+}
+
+/** What each floor is made of, and how dark the line between its pieces is beside them. */
+export function floorFinish(finish: FloorFinish): { kind: FinishKind; seam: number } {
+  const look: FloorLook = FLOOR_PALETTE[finish] ?? FLOOR_PALETTE.oak;
+  if ("planks" in look) return { kind: "plank", seam: 0.42 };
+  const light = (c: number) => new Color(c).getHSL({ h: 0, s: 0, l: 0 }).l;
+  return look.size === 0 ? { kind: "fabric", seam: 1 } : { kind: "slab", seam: light(look.gap) / light(look.slab) };
+}
+
+/** Marks what is on the floor's mesh but not a piece of its top: no line round it, no grain. */
+export const NOT_FLOOR = 9;
+/** Set over a piece laid along z, so its grain follows. */
+const TURNED = 4;
+
+/** One plank or slab as the flat top it shows. Its lines are drawn from `uv`, which runs −1 to 1
+ *  across it: a real gap was under a pixel wide and broke into dashes. */
+function laid(x0: number, z0: number, x1: number, z1: number, color: number, turned = false): Part {
+  // `u` runs along the piece and `v` across it.
+  const uv = turned ? [-1, -1, 1, -1, 1, 1, -1, 1].map((k, i) => (i % 2 === 0 ? k + TURNED : k)) : [-1, -1, -1, 1, 1, 1, 1, -1];
+  const geometry = new BufferGeometry()
+    .setAttribute("position", new BufferAttribute(new Float32Array([x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0]), 3))
+    .setAttribute("normal", new BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3))
+    .setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2))
+    .setIndex([0, 1, 2, 0, 2, 3]);
+  return { geometry, color };
 }
 
 /** Planks laid along the room's longer side, staggered, each a shade of oak: real wood rows
@@ -85,8 +111,7 @@ export function floorParts(
     for (let k = 0; k + 1 < bounds.length; k++) {
       const b0 = bounds[k]!;
       const b1 = bounds[k + 1]!;
-      const plankAcross = b1 - b0 - PLANK_GAP;
-      if (plankAcross <= 0.01) continue;
+      if (b1 - b0 <= 0.01) continue;
       const across0 = (b0 + b1) / 2;
       for (const [from, to] of insideAlong(widthM, depthM, corners, alongX, across0 + across / 2)) {
         const l0 = from - length / 2;
@@ -99,13 +124,7 @@ export function floorParts(
           if (s1 - s0 > 0.03) {
             const base = planks[Math.floor(rand() * planks.length)] ?? planks[0];
             const color = shade(base, 0.97 + rand() * 0.05);
-            const along = s1 - s0 - PLANK_GAP;
-            const mid = (s0 + s1) / 2;
-            parts.push(
-              alongX
-                ? block(along, 0.02, plankAcross, mid, -0.02, across0, color, 0)
-                : block(plankAcross, 0.02, along, across0, -0.02, mid, color, 0),
-            );
+            parts.push(alongX ? laid(s0, b0, s1, b1, color) : laid(b0, s0, b1, s1, color, true));
           }
           pos += span;
         }
@@ -161,10 +180,9 @@ function slabs(
   alternate?: number,
 ): void {
   const rand = seeded(((widthM * 5.13 + depthM * 2.71) % 1) || 0.5);
-  const gap = size > 0 ? 0.004 : 0;
   for (const r of rects) {
     if (size === 0) {
-      parts.push(block(r.x1 - r.x0, 0.02, r.y1 - r.y0, (r.x0 + r.x1) / 2 - widthM / 2, -0.02, (r.y0 + r.y1) / 2 - depthM / 2, colour, 0));
+      parts.push(laid(r.x0 - widthM / 2, r.y0 - depthM / 2, r.x1 - widthM / 2, r.y1 - depthM / 2, colour));
       continue;
     }
     for (let x = Math.floor(r.x0 / size) * size; x < r.x1 - 1e-6; x += size) {
@@ -173,13 +191,11 @@ function slabs(
         const x1 = Math.min(x + size, r.x1);
         const y0 = Math.max(y, r.y0);
         const y1 = Math.min(y + size, r.y1);
-        if (x1 - x0 - gap <= 0.01 || y1 - y0 - gap <= 0.01) continue;
+        if (x1 - x0 <= 0.01 || y1 - y0 <= 0.01) continue;
         const shadeBy = 0.96 + rand() * 0.06;
         // A checkerboard counts its squares from the room's corner, so the grid does not shift with a cut.
         const odd = alternate !== undefined && (Math.round(x / size) + Math.round(y / size)) % 2 !== 0;
-        parts.push(
-          block(x1 - x0 - gap, 0.02, y1 - y0 - gap, (x0 + x1) / 2 - widthM / 2, -0.02, (y0 + y1) / 2 - depthM / 2, shade(odd ? alternate : colour, shadeBy), 0),
-        );
+        parts.push(laid(x0 - widthM / 2, y0 - depthM / 2, x1 - widthM / 2, y1 - depthM / 2, shade(odd ? alternate : colour, shadeBy)));
       }
     }
   }
@@ -204,7 +220,7 @@ function herringbone(
   const w = HERRING_WIDTH;
   const l = HERRING_LENGTH;
   const rand = seeded(((widthM * 3.71 + depthM * 1.93) % 1) || 0.5);
-  const lay = (x0: number, y0: number, x1: number, y1: number) => {
+  const lay = (x0: number, y0: number, x1: number, y1: number, turned = false) => {
     const base = planks[Math.floor(rand() * planks.length)] ?? planks[0]!;
     const colour = shade(base, 0.96 + rand() * 0.07);
     for (const r of rects) {
@@ -212,10 +228,8 @@ function herringbone(
       const cx1 = Math.min(x1, r.x1);
       const cy0 = Math.max(y0, r.y0);
       const cy1 = Math.min(y1, r.y1);
-      if (cx1 - cx0 - PLANK_GAP <= 0.01 || cy1 - cy0 - PLANK_GAP <= 0.01) continue;
-      parts.push(
-        block(cx1 - cx0 - PLANK_GAP, 0.02, cy1 - cy0 - PLANK_GAP, (cx0 + cx1) / 2 - widthM / 2, -0.02, (cy0 + cy1) / 2 - depthM / 2, colour, 0),
-      );
+      if (cx1 - cx0 <= 0.005 || cy1 - cy0 <= 0.005) continue;
+      parts.push(laid(cx0 - widthM / 2, cy0 - depthM / 2, cx1 - widthM / 2, cy1 - depthM / 2, colour, turned));
     }
   };
   // u = x + y = 2ml, v = x − y = 2nw at a lattice point; each plank reaches l + w beyond its point.
@@ -229,7 +243,7 @@ function herringbone(
       const py = -n * w + m * l;
       if (px > widthM || py > depthM || px + l + w < 0 || py + l < 0) continue;
       lay(px, py, px + l, py + w);
-      lay(px + l, py, px + l + w, py + l);
+      lay(px + l, py, px + l + w, py + l, true);
     }
   }
 }
@@ -313,31 +327,41 @@ export function wallFootShade(edges: readonly OutlineEdge[], gaps: ReadonlyMap<n
   return geometry;
 }
 
-/** A soft shadow under a footprint: an opaque-ish core fading to nothing a margin outside it,
- *  built as geometry with per-vertex alpha so it keeps its edge width at any size and rotation —
+/** Dark under the piece, then falling off quickly and trailing: one straight ramp read as a sticker's edge. */
+const SHADE_RINGS = [[0, 1], [0.25, 0.52], [0.55, 0.16], [1, 0]] as const;
+const SHADE_CORNER = 5;
+
+/** A soft shadow under a footprint, `margin` past it and rounded at its corners, or an ellipse when
+ *  `round`: geometry with per-vertex alpha, so it keeps its edge width at any size and rotation —
  *  a stretched blur texture would smear on a long sofa. */
-export function contactShadow(halfW: number, halfD: number, strength: number, place: Matrix4): BufferGeometry {
-  const hw = Math.max(halfW - 0.02, 0.01);
-  const hd = Math.max(halfD - 0.02, 0.01);
-  const ow = halfW + SHADOW_MARGIN;
-  const od = halfD + SHADOW_MARGIN;
+export function contactShadow(halfW: number, halfD: number, strength: number, place: Matrix4, round = false, margin = SHADOW_MARGIN): BufferGeometry {
   const y = 0.003;
-  // Inner corners 0–3, outer corners 4–7, both clockwise from the back left.
-  const positions = new Float32Array([
-    -hw, y, -hd, hw, y, -hd, hw, y, hd, -hw, y, hd,
-    -ow, y, -od, ow, y, -od, ow, y, od, -ow, y, od,
-  ]);
-  const colours = new Float32Array(8 * 4);
-  for (let i = 0; i < 4; i++) colours[i * 4 + 3] = strength;
-  const index = [0, 2, 1, 0, 3, 2];
-  for (let i = 0; i < 4; i++) {
-    const a = i;
-    const b = (i + 1) % 4;
-    index.push(a, b, b + 4, a, b + 4, a + 4);
-  }
+  const [hw, hd] = [Math.max(halfW - 0.015, 0.005), Math.max(halfD - 0.015, 0.005)];
+  const around = SHADE_CORNER * 4;
+  const positions: number[] = [];
+  const colours: number[] = [];
+  const index: number[] = [];
+  SHADE_RINGS.forEach(([out, share], ring) => {
+    for (let i = 0; i < around; i++) {
+      const corner = Math.floor(i / SHADE_CORNER);
+      const angle = round ? (i / around) * Math.PI * 2 : ((corner + (i % SHADE_CORNER) / (SHADE_CORNER - 1)) * Math.PI) / 2;
+      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      // A rectangle's rings turn about its corners, so the outer ones are as round as they are far out.
+      const [ax, az] = round ? [hw * c, hd * s] : [corner % 3 === 0 ? hw : -hw, corner < 2 ? hd : -hd];
+      positions.push(ax + c * out * margin, y, az + s * out * margin);
+      colours.push(0, 0, 0, strength * share);
+      if (ring === 0) {
+        if (i > 1) index.push(0, i, i - 1);
+        continue;
+      }
+      const a = ring * around + i;
+      const b = ring * around + ((i + 1) % around);
+      index.push(a - around, b, a, a - around, b - around, b);
+    }
+  });
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new BufferAttribute(colours, 4));
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("color", new BufferAttribute(new Float32Array(colours), 4));
   geometry.setIndex(index);
   geometry.applyMatrix4(place);
   return geometry;

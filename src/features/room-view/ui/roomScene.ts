@@ -7,6 +7,7 @@ import { lampColour } from "../model/lampColours";
 import {
   AdditiveBlending,
   BoxGeometry,
+  BufferAttribute,
   type BufferGeometry,
   type Camera,
   Color,
@@ -50,7 +51,7 @@ import {
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
-import { contactShadow, floorParts, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
+import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { classifyFurniture, contactShade, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
@@ -221,7 +222,14 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const edges = roomEdges(W, D, corners);
   const finish = resolveRoomSurfaces(config);
   const gaps = doorGaps(config, edges);
-  const floor = mergeParts([...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)], solid(finish.floor === "carpet" ? 0.95 : 0.72), false);
+  const laidFloor = [...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)];
+  for (const { geometry } of laidFloor) {
+    if (geometry.getAttribute("uv")) continue;
+    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2).fill(NOT_FLOOR), 2));
+  }
+  const { kind: floorKind, seam } = floorFinish(finish.floor);
+  const defines = options.coldKey !== undefined ? { SPIKE_COLD_KEY: options.coldKey } : undefined;
+  const floor = mergeParts(laidFloor, finishMaterial(floorKind, { lambert: options.lambert, defines, seam }), false);
   if (floor) {
     floor.castShadow = false;
     scene.add(floor);
@@ -429,7 +437,6 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
 
   // One mesh per material: a room is still a handful of draws.
-  const defines = options.coldKey !== undefined ? { SPIKE_COLD_KEY: options.coldKey } : undefined;
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
   for (const { kind, castShadow, parts, owners } of byFinish.values()) {
