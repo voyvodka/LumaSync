@@ -495,6 +495,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     duplicate: "Çoğalt",
     delete: "Sil",
     rotate: "15° döndür",
+    rotateQuarter: "90° döndür",
   },
   carryHint: {
     turn: "döndür",
@@ -515,7 +516,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     duplicate: "Çoğalt",
     fitToView: "Görünüme sığdır",
     delete: "Sil",
-    rotate: "15° Döndür",
+    rotate: "15° döndür",
+    rotateQuarter: "90° döndür",
     deselect: "Bir adım geri: önce nesne, sonra bölgesi",
     nudgeLarge: "Seçimi 1m kaydır",
     nudge: "Seçimi 0.1m kaydır",

@@ -492,6 +492,7 @@ export default {
     duplicate: "Duplicate",
     delete: "Delete",
     rotate: "Rotate 15°",
+    rotateQuarter: "Rotate 90°",
   },
   carryHint: {
     turn: "rotate",
@@ -513,6 +514,7 @@ export default {
     fitToView: "Fit to view",
     delete: "Delete",
     rotate: "Rotate 15°",
+    rotateQuarter: "Rotate 90°",
     deselect: "Step back: the object, then its zone",
     nudgeLarge: "Nudge selection 1m",
     nudge: "Nudge selection 0.1m",

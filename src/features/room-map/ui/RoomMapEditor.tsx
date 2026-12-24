@@ -95,7 +95,7 @@ import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import type { ApplyOptions } from "../state/useRoomMapState";
 import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
-import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
+import { ARROW_DIRECTIONS, QUARTER_TURN_DEG, TURN_DEG, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
 import { useStandingSpot } from "../state/useStandingSpot";
@@ -622,7 +622,7 @@ export function RoomMapEditor({
       if (e.key === "Delete" || e.key === "Backspace") {
         handleDeleteSelection();
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
-        handleRotate();
+        handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
       } else if (selectedId) {
         handleArrowNudge(e, asSeen);
       } else if (inRoom) {
@@ -751,14 +751,18 @@ export function RoomMapEditor({
     }
 
     if (adapter?.rotateBy) {
-      actions.push({
-        label: t("roomMap:contextMenu.rotate"),
-        shortcut: "R",
+      const turn = (label: string, shortcut: string, degrees: number) => ({
+        label,
+        shortcut,
         onClick: () => {
           select(id);
-          handleRotate();
+          handleRotate(degrees);
         },
       });
+      actions.push(
+        turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
+        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : "Shift+R", QUARTER_TURN_DEG),
+      );
     }
 
     if (adapter?.remove) {
@@ -871,7 +875,7 @@ export function RoomMapEditor({
     },
     onDuplicate: handleDuplicate,
     onDelete: deleteById,
-    onRotate: handleRotate,
+    onRotate: () => handleRotate(),
     onUpdateHueZone: handleHueZoneUpdate,
     onPreviewHueZone: (zoneId, zone) => {
       const view = roomDropRef.current;

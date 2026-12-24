@@ -1405,3 +1405,53 @@ describe("RoomMapEditor — Esc in a field", () => {
     expect(roomMapSaves()).toHaveLength(0);
   });
 });
+
+describe("RoomMapEditor — turning by the keys", () => {
+  const press = (root: HTMLElement, shiftKey: boolean, repeat = false) => fireEvent.keyDown(root, { key: shiftKey ? "R" : "r", code: "KeyR", shiftKey, repeat });
+  const angle = () => (store.state.roomMap as RoomMapConfig).furniture[0]?.rotation;
+  const settled = () => act(async () => void vi.advanceTimersByTime(GESTURE_COALESCE_MS + 10));
+
+  async function picked(patch: { rotation?: number; locked?: boolean }) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [{ ...SOFA, ...patch }] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    await flush();
+    return root;
+  }
+
+  it("turns by 15° with R and by 90° with ⇧R, each press its own undo step", async () => {
+    const root = await picked({ rotation: 15 });
+    press(root, true);
+    press(root, false);
+    await settled();
+    expect(angle()).toBe(120);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(105);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(15);
+  });
+
+  it("is one undo step for a held key", async () => {
+    const root = await picked({ rotation: 0 });
+    press(root, true);
+    press(root, true, true);
+    press(root, true, true);
+    await settled();
+    expect(angle()).toBe(270);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(angle()).toBe(0);
+  });
+
+  it("refuses a locked piece", async () => {
+    const root = await picked({ rotation: 0, locked: true });
+    press(root, true);
+    await settled();
+    expect(angle()).toBe(0);
+  });
+});

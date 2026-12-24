@@ -1602,6 +1602,16 @@ describe("RoomView3D", () => {
       expect(onMovePiece.mock.calls[0]![1]).toBeLessThan(2.24);
     });
 
+    it("turns the carried piece by 15° with R and by 90° with ⇧R, as they turn a piece at rest", async () => {
+      const { onMovePiece, at, press } = await open();
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "R", shiftKey: true }));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(105);
+    });
+
     /** What the merged meshes hold, a lifted piece's points folded away. */
     const drawnPoints = () => {
       const points: number[] = [];
