@@ -425,6 +425,8 @@ export const FURNITURE_TONES = {
   WALNUT: "walnut",
   WHITE: "white",
   BLACK: "black",
+  BIRCH: "birch",
+  GREY: "grey",
 } as const;
 
 export type FurnitureTone = (typeof FURNITURE_TONES)[keyof typeof FURNITURE_TONES];
@@ -445,10 +447,19 @@ const FABRIC_TONES = [
 ] as const;
 const WOOD_TONES = [FURNITURE_TONES.OAK, FURNITURE_TONES.WALNUT, FURNITURE_TONES.WHITE, FURNITURE_TONES.BLACK] as const;
 
+const TABLE_TONES = [
+  FURNITURE_TONES.OAK,
+  FURNITURE_TONES.BIRCH,
+  FURNITURE_TONES.WALNUT,
+  FURNITURE_TONES.WHITE,
+  FURNITURE_TONES.GREY,
+  FURNITURE_TONES.BLACK,
+] as const;
+
 /** What each type can be drawn as and coloured with. */
 export const FURNITURE_CATALOGUE = {
   sofa: { variants: [V.STRAIGHT, V.CORNER_LEFT, V.CORNER_RIGHT], tones: FABRIC_TONES },
-  table: { variants: [V.DESK, V.COFFEE, V.DINING, V.SIDE], tones: WOOD_TONES },
+  table: { variants: [V.DESK, V.COFFEE, V.DINING, V.SIDE], tones: TABLE_TONES },
   chair: { variants: [V.DINING, V.OFFICE, V.ARMCHAIR, V.BENCH, V.STOOL, V.BEANBAG], tones: FABRIC_TONES },
   bed: { variants: [], tones: FABRIC_TONES },
   storage: { variants: [V.SIDEBOARD, V.BOOKSHELF, V.WARDROBE, V.NIGHTSTAND, V.TV_UNIT, V.DRESSER], tones: WOOD_TONES },

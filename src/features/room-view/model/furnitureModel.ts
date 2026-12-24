@@ -635,6 +635,8 @@ export const FURNITURE_TONE_COLORS = {
   walnut: 0x6b4a33,
   white: 0xe6e1d8,
   black: 0x2a2a2c,
+  birch: 0xd6b88c,
+  grey: 0x9c958b,
 } satisfies Record<FurnitureTone, number>;
 
 /** A 0xRRGGBB colour as CSS, built at run time so no raw hex sits in the source. */

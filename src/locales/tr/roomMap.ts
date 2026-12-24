@@ -237,6 +237,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       walnut: "Ceviz",
       white: "Beyaz",
       black: "Siyah",
+      birch: "Huş",
+      grey: "Gri",
     },
   },
   settings: {

@@ -138,6 +138,8 @@ describe("furniture resolvers", () => {
     expect(resolveFurnitureVariant(piece({ type: "table", variant: "bookshelf" }))).toBeUndefined();
     expect(resolveFurnitureTone(piece({ type: "sofa", tone: "slate" }))).toBe("slate");
     expect(resolveFurnitureTone(piece({ type: "sofa", tone: "walnut" }))).toBeUndefined();
+    expect(resolveFurnitureTone(piece({ type: "table", tone: "birch" }))).toBe("birch");
+    expect(resolveFurnitureTone(piece({ type: "storage", tone: "birch" }))).toBeUndefined();
   });
 });
 

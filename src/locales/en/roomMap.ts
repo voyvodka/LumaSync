@@ -234,6 +234,8 @@ export default {
       walnut: "Walnut",
       white: "White",
       black: "Black",
+      birch: "Birch",
+      grey: "Grey",
     },
   },
   settings: {

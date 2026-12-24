@@ -101,8 +101,8 @@ const FABRICS = new Set<number>([PALETTE.pillowCamel, PALETTE.pillowCream, PALET
  *  wood are its own, the rest comes from the shared palette. */
 function tagFinishes(parts: Part[], f: Finish) {
   const fabric = new Set([f.fabric, f.fabricDeep, f.cushion]);
-  // White and black are paint, not timber: a lacquer with no grain.
-  const painted = f.wood === FURNITURE_TONE_COLORS.white || f.wood === FURNITURE_TONE_COLORS.black;
+  // White, black and grey are paint, not timber: a lacquer with no grain.
+  const painted = f.wood === FURNITURE_TONE_COLORS.white || f.wood === FURNITURE_TONE_COLORS.black || f.wood === FURNITURE_TONE_COLORS.grey;
   const wood = new Set([f.woodDark, f.wood, ...WOOD_SHADES.map((k) => shade(f.wood, k))]);
   const lacquerSide = shade(PALETTE.lacquer, CARCASS);
   for (const part of parts) {
