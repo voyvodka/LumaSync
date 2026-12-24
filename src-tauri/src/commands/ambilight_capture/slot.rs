@@ -98,10 +98,14 @@ impl LatestFrame {
 
     fn fail_from(&self, session: u64, error: AmbilightCaptureError) {
         let mut slot = self.lock();
-        if slot.takes(session) {
-            slot.state = SessionState::Failed;
-            slot.failure = Some(error);
+        if !slot.takes(session) {
+            return;
         }
+        slot.state = SessionState::Failed;
+        slot.failure = Some(error);
+        drop(slot);
+        // No frame ends the wait for it, and a worker at rest waits long.
+        self.poke();
     }
 
     pub fn failed(&self) -> bool {
@@ -389,6 +393,28 @@ mod tests {
         slot.poke();
         ended.recv_timeout(LONG / 2).expect("the poke was heard");
         reader.join().unwrap();
+    }
+
+    /// On a still screen nothing else ends the wait of a worker at rest for half a second.
+    #[test]
+    fn a_failure_ends_the_wait_once() {
+        let slot = LatestFrame::new();
+        let session = slot.begin_session();
+        session.publish(grey(1));
+        let seen = |pokes| Seen {
+            seq: Some(slot.latest().map_or(0, |frame| frame.seq)),
+            pokes,
+        };
+        let before = seen(slot.pokes());
+
+        session.fail(GONE);
+        let started = Instant::now();
+        assert!(!slot.wait_beyond(before, LONG), "no frame came");
+        assert!(started.elapsed() < LONG / 2, "it waited the failure out");
+
+        let told = slot.pokes();
+        session.fail(LOST);
+        assert_eq!(slot.pokes(), told, "the first one was told already");
     }
 
     #[test]
