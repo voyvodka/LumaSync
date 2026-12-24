@@ -7,7 +7,7 @@ import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeome
 import { pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
-import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
+import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
 import {
   type BeamStructure,
   type ColumnStructure,
@@ -44,6 +44,7 @@ const PANE = [1, 1.04, 1.12, 1.24, 1.42, 1.2, 0.72, 0.5];
 /** Under 30° the leaf read as a shut door, and in slate it matched the pane and the niche's back. */
 const DOOR_AJAR = (30 * Math.PI) / 180;
 const CASING = 0.05;
+const CASING_PROUD = 0.02;
 const FRAME_BAR = 0.05;
 const FRAME_PROUD = 0.03;
 /** A window's top stays this far under its wall's: the reference never notches a wall's top. */
@@ -206,9 +207,9 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
   }
   const side = p.width / 2 + CASING / 2;
   parts.push(
-    slab(p, p.along - side, CASING, 0, height + CASING, 0, 0.02, FRAME),
-    slab(p, p.along + side, CASING, 0, height + CASING, 0, 0.02, FRAME),
-    slab(p, p.along, p.width, height, CASING, 0, 0.02, FRAME),
+    slab(p, p.along - side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
+    slab(p, p.along + side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
+    slab(p, p.along, p.width, height, CASING, 0, CASING_PROUD, FRAME),
   );
   return parts;
 }
@@ -231,6 +232,30 @@ export function decorLights(config: RoomMapConfig, ceiling: number): DecorLight[
     out.push({ id: s.id, x: s.x, y: s.y, fixture: s.fixture, height: decorLightHeight(s, ceiling), colour: (r << 16) | (g << 8) | b });
   }
   return out;
+}
+
+export interface WallFrame {
+  wall: Pick<WallAnchor, "alongX" | "at" | "lo" | "inward">;
+  /** Along the wall and up it, in room metres. */
+  from: number;
+  to: number;
+  low: number;
+  high: number;
+  /** How far it stands off the wall. */
+  proud: number;
+}
+
+/** The frames of the doors and windows, over which something laid on their wall has to run. */
+export function wallFrames(config: RoomMapConfig): WallFrame[] {
+  return resolveRoomStructures(config).flatMap((s): WallFrame[] => {
+    if (s.kind !== STRUCTURE_KINDS.DOOR && s.kind !== STRUCTURE_KINDS.WINDOW) return [];
+    const wall = anchorWallItem(s, config);
+    if (!wall) return [];
+    const door = s.kind === STRUCTURE_KINDS.DOOR;
+    const half = wall.width / 2 + (door ? CASING : 0);
+    const [low, high] = door ? [0, s.heightMeters + CASING] : [s.sillMeters, s.sillMeters + s.heightMeters];
+    return [{ wall, from: wall.centre - half, to: wall.centre + half, low, high, proud: door ? CASING_PROUD : FRAME_PROUD }];
+  });
 }
 
 /** How high the walls must stand to keep every window and niche under their top, or 0. */

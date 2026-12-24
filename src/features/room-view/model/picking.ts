@@ -37,7 +37,7 @@ export interface Pickable {
 }
 
 /** `tilt` is its slope (radians) before it is turned by `angle`: a run straight up a wall is at a quarter. */
-export type PickLeg = Pick<Pickable, "centre" | "half" | "angle"> & { tilt?: number };
+export type PickLeg = Pick<Pickable, "centre" | "half" | "angle" | "hidden"> & { tilt?: number };
 
 export interface PickRay {
   origin: ScenePoint;
@@ -110,6 +110,7 @@ export function pickObject(ray: PickRay, items: readonly Pickable[], minLightHal
       item.kind === "light" ? (half.map((h) => Math.max(h, minLightHalf)) as [number, number, number]) : half;
     let t: number | null = null;
     for (const leg of item.legs ?? [item]) {
+      if (leg.hidden) continue;
       const d = rayBoxDistance(ray, { ...item, ...leg, half: grow(leg.half) });
       if (d !== null && (t === null || d < t)) t = d;
     }

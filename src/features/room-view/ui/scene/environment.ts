@@ -22,7 +22,7 @@ const PLANK_WIDTH = 0.19;
 const PLANK_MIN = 0.9;
 const PLANK_SPREAD = 1.3;
 export const WALL_THICKNESS = 0.1;
-const SKIRTING_HEIGHT = 0.07;
+export const SKIRTING_HEIGHT = 0.07;
 
 function shade(hex: number, factor: number): number {
   return new Color(hex).multiplyScalar(factor).getHex();

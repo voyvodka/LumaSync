@@ -22,6 +22,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
+  type Object3D,
   type Quaternion,
   Scene,
   Vector3,
@@ -377,6 +378,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const stripMaterials: MeshBasicMaterial[] = [];
   const tapes: LedTape[] = [];
   const backlight = backlightOf(config)?.strip;
+  /** What of the strips lies on each wall, by edge index. */
+  const onWall = new Map<number, { objects: Object3D[]; picks: { hidden?: boolean }[] }>();
   for (const strip of config.usbStrips) {
     const id = usbStripObjectId(strip.stripId);
     if (screen && strip === backlight) {
@@ -390,7 +393,20 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     tapes.push(...drawn.tapes);
     scene.add(...drawn.objects);
     liftable(id, drawn.pivot.x, drawn.pivot.z).extras.push(...drawn.objects);
-    pickables.push({ id, kind: "light", ...drawn.pick, line: true, rises: true });
+    const pickable: Pickable = { id, kind: "light", ...drawn.pick, line: true, rises: true };
+    pickables.push(pickable);
+    for (const { wall, leg, top, objects } of drawn.onWalls) {
+      if (top <= WALL_CUT_HEIGHT) continue;
+      const edge = edges.findIndex((e) => {
+        const alongX = e.outwardZ !== 0;
+        const from = alongX ? Math.min(e.ax, e.bx) + W / 2 : Math.min(e.az, e.bz) + D / 2;
+        return alongX === wall.alongX && Math.abs((alongX ? e.az + D / 2 : e.ax + W / 2) - wall.at) < 1e-6 && Math.abs(from - wall.lo) < 1e-6;
+      });
+      const there = onWall.get(edge) ?? { objects: [], picks: [] };
+      onWall.set(edge, there);
+      there.objects.push(...objects);
+      there.picks.push(pickable.legs?.[leg] ?? pickable);
+    }
   }
 
   // Never below a mounted screen's top edge, nor so low a window's top would notch it.
@@ -479,7 +495,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       mesh,
       outward: new Vector3(e.outwardX, 0, e.outwardZ),
       items: spans.length > 0 ? spanHider(spans) : null,
-      picks: [...(build.picks.get(i) ?? []), ...pictures],
+      picks: [...(build.picks.get(i) ?? []), ...pictures, ...(onWall.get(i)?.picks ?? [])],
+      strips: onWall.get(i)?.objects ?? [],
       lowered: false,
     };
   });
@@ -702,6 +719,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
           wall.lowered = lowered;
           items?.(lowered);
           for (const pick of wall.picks) pick.hidden = lowered;
+          for (const strip of wall.strips) strip.visible = !lowered;
           changed = true;
         }
         return lowered;

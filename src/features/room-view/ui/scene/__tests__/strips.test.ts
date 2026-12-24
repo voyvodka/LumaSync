@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { TAPE_WIDTH } from "../ledTape";
+import { TAPE_DEPTH, TAPE_WIDTH } from "../ledTape";
 import { type DrawnStrip, drawStrip, stripsTop } from "../strips";
 
 /** 4 × 3 m and 2.6 m high: a plan point is 2 m and 1.5 m off its place in the scene. */
@@ -101,6 +101,25 @@ describe("drawStrip — heights", () => {
     for (const led of high) expect(led.y).toBeLessThan(2.55);
   });
 
+  it("folds the tape left over upwards at the skirting and the floor", () => {
+    const over = (strip: UsbStripPlacement) => {
+      const { leds } = inScene(drawStrip(strip, ROOM)!);
+      return leds.slice(2).flat();
+    };
+    // Down a wall and along its skirting, 7 cm high and 1.4 cm out.
+    const along: UsbStripPlacement = { stripId: "s", startX: 0.01, startY: 2.5, corners: [{ x: 0.01, y: 2.5 }], endX: 0.01, endY: 1.6, mountHeightMeters: 1, rises: [-0.92, -0.92], ledCount: 200, ledsPerMeter: 60 };
+    expect(over(along).length).toBeGreaterThan(80);
+    for (const led of over(along)) expect(led.y).toBeGreaterThan(0.08);
+    // Off the wall, sloping down to 5 cm.
+    const slope: UsbStripPlacement = { ...along, startX: 1, startY: 1, corners: [{ x: 2, y: 1 }], endX: 3, endY: 1, mountHeightMeters: 0.7, rises: [0, -0.65] };
+    for (const led of over(slope)) expect(led.y).toBeGreaterThan(TAPE_WIDTH / 2);
+  });
+
+  it("folds the tape left over into the room, not through the wall it lies along", () => {
+    const corner: UsbStripPlacement = { stripId: "s", startX: 2.5, startY: 0.02, corners: [{ x: 0.02, y: 0.02 }], endX: 0.02, endY: 1.2, mountHeightMeters: 0, ledCount: 300, ledsPerMeter: 60 };
+    for (const led of inScene(drawStrip(corner, ROOM)!).leds.flat()) expect(led.x).toBeGreaterThan(-2);
+  });
+
   it("stays between the floor and the ceiling", () => {
     const low = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: 2 } };
     const { leds } = inScene(drawStrip(door, low)!);
@@ -111,6 +130,32 @@ describe("drawStrip — heights", () => {
     const { leds, dashes } = inScene(drawStrip({ ...shelf, rises: undefined, corners: null, endX: 3, ledCount: 60 }, ROOM)!);
     expect(dashes).toEqual([]);
     expect(leds[0]![59]!.x - leds[0]![0]!.x).toBeCloseTo((2 * 59) / 60, 5);
+  });
+
+  // The card said how much was over and the room spread every LED over the desk's edge.
+  it("keeps the LEDs of a bent level strip at its density too: what is over is folded, what is missing dashed", () => {
+    const desk: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0.1, corners: [{ x: 1, y: 0.8 }, { x: 2.6, y: 0.8 }], endX: 2.6, endY: 0.1, mountHeightMeters: 0.73, ledCount: 300, ledsPerMeter: 60 };
+    const { leds, dashes } = inScene(drawStrip(desk, ROOM)!);
+    expect(leds.flat()).toHaveLength(300);
+    expect(leds.slice(0, 3).flat()).toHaveLength(180);
+    expect(dashes).toEqual([]);
+    expect(inScene(drawStrip({ ...desk, ledCount: 150 }, ROOM)!).dashes).toHaveLength(1);
+    expect(inScene(drawStrip({ ...desk, ledsPerMeter: null }, ROOM)!).leds).toHaveLength(3);
+  });
+
+  // A frame 5 cm wide stands 2 cm off the wall and the tape 1 cm: along a door it was gone.
+  it("runs on the face of a door's or a window's frame, the whole of it on that wall in one plane", () => {
+    const out = (strip: UsbStripPlacement, config: RoomMapConfig) => inScene(drawStrip(strip, config)!).leds.map((leg) => leg[0]!.z + 1.5);
+    const framed: RoomMapConfig = { ...ROOM, structures: [{ id: "d", kind: "door", x: 1.5, y: 0, width: 0.93, heightMeters: 2, hinge: "left", swing: "out" }] };
+    for (const z of out(door, framed)) expect(z).toBeGreaterThan(0.02 + TAPE_DEPTH / 2);
+    for (const z of out(door, framed)) expect(z).toBeLessThan(0.03);
+    // Clear of it, the wall is where it lies.
+    const wide = { ...door, startX: 0.5, corners: [{ x: 0.5, y: 0.01 }, { x: 2.5, y: 0.01 }], endX: 2.5 };
+    for (const z of out(wide, framed)) expect(z).toBeCloseTo(0.01, 6);
+    const glass: RoomMapConfig = { ...ROOM, structures: [{ id: "w", kind: "window", x: 1.5, y: 0, width: 1.4, sillMeters: 0.9, heightMeters: 1.2 }] };
+    const level: UsbStripPlacement = { stripId: "s", startX: 0.5, startY: 0.01, endX: 2.5, endY: 0.01, mountHeightMeters: 1.5, ledCount: 60 };
+    expect(out(level, glass)[0]).toBeGreaterThan(0.03 + TAPE_DEPTH / 2);
+    expect(out({ ...level, mountHeightMeters: 0.5 }, glass)[0]).toBeCloseTo(0.01, 6);
   });
 
   it("is picked on each of its runs, the bare part too, inside a box round them all", () => {
