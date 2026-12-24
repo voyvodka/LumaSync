@@ -25,7 +25,7 @@ use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateS
 use crate::commands::led_output::LedOutputBridge;
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
-use crate::commands::runtime_telemetry::RuntimeTelemetryState;
+use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::commands::wled_discovery::forget_wled_with;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
@@ -248,24 +248,60 @@ fn a_wled_device_a_test_lights_can_be_forgotten() {
     assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
 }
 
-/// The same with a mode of the user's: its worker writes the port until its own turn to end.
+/// A mode, or a test over Off, whose own turn to end waits behind a slow bridge. Its worker went on
+/// writing, opened the port the moment it was back, and both attempts to reconnect met the app's own
+/// handle: the strip stayed dark until the user pressed Try again.
 #[test]
-fn a_mode_that_ends_with_its_strip_leaves_the_port_free() {
+fn an_unplugged_port_stays_free_until_it_is_connected_again() {
+    for over_off in [false, true] {
+        let rig = Rig::new(RigSetup::default());
+        let held = count_open_ports(&rig);
+        if over_off {
+            light_a_test(&rig);
+        } else {
+            choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+        }
+        let open = || held.load(Ordering::SeqCst);
+        wait_until("the strip is lit", || open() == 1);
+        let state = rig.state();
+        let turn = block_on(state.transitions.lock());
+        let telemetry = rig.app.state::<RuntimeTelemetryState>().shared_snapshot();
+
+        unplug(&rig);
+        wait_until("the worker's writes are refused", || {
+            assert_eq!(open(), 0, "the port is free, over_off={over_off}");
+            read_runtime_telemetry(&telemetry)
+                .unwrap()
+                .last_output_error_code
+                .as_deref()
+                == Some("LED_OUTPUT_PORT_OPEN_FAILED")
+        });
+        assert!(rig.worker_running(), "over_off={over_off}");
+
+        rig.set_serial_connected(true);
+        output_connected(
+            &rig.handle(),
+            &UsbOutputPlan::Serial(TEST_PORT.to_string()),
+            ConnectedBy::Itself,
+        );
+        wait_until("the strip is lit again", || open() == 1);
+        // The unplug's turn is still queued; closing, it starts no worker behind the rig's own stop.
+        state.mark_closing();
+        drop(turn);
+    }
+}
+
+/// The watcher's news of a lost port can come after the connect that brought it back.
+#[test]
+fn a_port_connected_again_by_the_time_it_is_called_lost_is_still_written() {
     let rig = Rig::new(RigSetup::default());
     let held = count_open_ports(&rig);
     choose(&rig, LightingModeKind::Ambilight, &["usb"]);
-    let state = rig.state();
-    let turn = block_on(state.transitions.lock());
 
-    unplug(&rig);
-    wait_until("the mode opened the port again", || {
+    follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], false);
+
+    wait_until("the strip is written again", || {
         held.load(Ordering::SeqCst) == 1
-    });
-    drop(turn);
-
-    wait_until("the mode ended", || !rig.worker_running());
-    wait_until("the port is free for the reconnect", || {
-        held.load(Ordering::SeqCst) == 0
     });
 }
 

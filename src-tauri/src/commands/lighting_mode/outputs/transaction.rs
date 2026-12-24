@@ -1415,8 +1415,6 @@ pub(crate) async fn drop_local_output<R: Runtime>(
     no_output_left(app);
     let dropped = take_out_local_output(app, gone).await;
     end_borrowed_on_gone_output(app).await;
-    // What ended here, a mode or a test, may have opened the port again since it was unplugged.
-    forget_unplugged_writers(app).await;
     dropped
 }
 

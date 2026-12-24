@@ -9,8 +9,8 @@ use super::super::usb_output::UsbOutputPlan;
 use super::*;
 
 /// Ends the test or scene that writes to an output the registry no longer holds, as its own stop
-/// does: the mode it interrupted comes back on what is left. Left running, it opened the port again
-/// as soon as it was back, and every connect then met the app's own handle.
+/// does: the mode it interrupted comes back on what is left. Left running, it kept writing
+/// to an output nobody has, and no Disconnect or Forget could take the output from it.
 pub(super) async fn end_borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) {
     if !blocking(app, borrowed_on_gone_output)
         .await
@@ -36,7 +36,6 @@ pub(super) async fn end_borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) 
     if let Err(error) = ended {
         warn!("[outputs] the test or scene on a gone output did not end: {error}");
     }
-    forget_unplugged_writers(app).await;
 }
 
 fn borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
@@ -61,18 +60,4 @@ fn same_output(left: &UsbOutputPlan, written: &UsbOutputPlan) -> bool {
         (UsbOutputPlan::Wled(left), UsbOutputPlan::Wled(written)) => left.ip == written.ip,
         _ => left == written,
     }
-}
-
-/// Lets go of the writers of ports that were unplugged under a run which has ended since. The run
-/// may have opened one again between the unplug and its end, and nothing else would close it.
-pub(super) async fn forget_unplugged_writers<R: Runtime>(app: &AppHandle<R>) {
-    let _ = blocking(app, |app| {
-        let state = app.state::<LightingRuntimeState>();
-        let left = state.lock_owner_recovered().strips.unplugged_leftovers();
-        for port in left {
-            state.forget_serial_session(&port);
-        }
-        Ok(())
-    })
-    .await;
 }

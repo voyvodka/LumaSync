@@ -459,6 +459,10 @@ pub(crate) fn output_connected<R: Runtime>(
     let Some(state) = app.try_state::<LightingRuntimeState>() else {
         return;
     };
+    // First: whatever takes the strip below writes it.
+    if let UsbOutputPlan::Serial(port) = output {
+        state.serial_port_back(port);
+    }
     let selected = state.outputs.usb_came_back();
     state
         .outputs

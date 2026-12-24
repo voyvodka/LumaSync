@@ -194,6 +194,15 @@ cached writer may still hold the port exclusively — unless a connect of it lan
 listing. The watcher never unbinds WLED. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
 exclusive handle, so a very fast replug can find the port held once.
 
+**An unplugged port is not opened again until it connects.** What runs on it goes on writing until its
+own turn to end, and a slow Hue bridge can hold that turn for many seconds. A write used to open the port
+the moment it was back, exclusively, so both of the reconnect's attempts met the app's own handle and
+the strip stayed dark until the user pressed Try again. The watcher now calls the port lost
+(`lose_serial_port`, `Sessions::lost` in `serial.rs`) and every write to it is refused as a port that
+does not open, which costs nothing while a port is up. A connect of it, whoever asked, clears that before
+the lighting hears of the strip (`output_connected`). A plain disconnect, on a port that is still there,
+does not mark it.
+
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also
 opened the port would be a second open, and there is no window while the app sits in the tray. The
 watcher's first successful listing is the launch. Every saved strip whose port is on it gets one

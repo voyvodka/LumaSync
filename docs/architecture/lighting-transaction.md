@@ -537,8 +537,8 @@ refresh onto an output that is left, therefore ask the runtime whether a test or
 output the registry no longer holds, and end it the way its own stop does
 (`end_borrowed_on_gone_output`). It used to run on: an unplugged strip was opened again by the test the
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
-for as long as the test lit the strip. A writer opened between the unplug and the end of whatever ran
-is let go too (`forget_unplugged_writers`).
+for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
+port is not opened at all until it connects (`device-output.md`).
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose
