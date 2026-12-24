@@ -90,6 +90,20 @@ pub enum UsbOutputPlan {
     Wled(WledSinkConfig),
 }
 
+impl SerialOutputStatus {
+    fn unplugged(&mut self) {
+        let lost = failed_connect_status(
+            &self.port_name,
+            "PORT_NOT_FOUND",
+            "The serial port went away.",
+            Some("unplugged".to_string()),
+        );
+        self.connected = false;
+        self.status = lost.status;
+        self.updated_at_unix_ms = lost.updated_at_unix_ms;
+    }
+}
+
 /// What `serial_disconnected` replaced.
 pub struct DisconnectedSerial {
     entry: SerialOutputStatus,
@@ -419,19 +433,28 @@ impl LocalOutputRegistry {
         let mut changed = false;
         if let Some(entry) = inner.serial.get_mut(port) {
             if entry.connected && entry.updated_at_unix_ms < listed_at {
-                let lost = failed_connect_status(
-                    port,
-                    "PORT_NOT_FOUND",
-                    "The serial port went away.",
-                    Some("unplugged".to_string()),
-                );
-                entry.connected = false;
-                entry.status = lost.status;
-                entry.updated_at_unix_ms = lost.updated_at_unix_ms;
+                entry.unplugged();
                 changed = true;
             }
         }
         changed.then(|| inner.changed())
+    }
+
+    /// The watcher found `port` gone, and what its entry says is that an open of it was refused. That is
+    /// over with the port: the strip is unplugged now, and comes back by itself. No strip was lost by
+    /// it, so nothing follows for the lighting.
+    pub fn refused_port_left(&self, port: &str, listed_at: u128) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        let entry = inner.serial.get_mut(port)?;
+        let refused = !matches!(
+            entry.status.code.as_str(),
+            "DISCONNECTED" | "PORT_NOT_FOUND"
+        );
+        if entry.connected || !refused || entry.updated_at_unix_ms >= listed_at {
+            return None;
+        }
+        entry.unplugged();
+        Some(inner.changed())
     }
 
     /// The user let go of `port`. `None` when it is not the connected one; otherwise the snapshot

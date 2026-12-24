@@ -140,7 +140,7 @@ describe("a strip and a WLED device both connected", () => {
 });
 
 describe("boot-time port rejection", () => {
-  it.each(["PORT_UNSUPPORTED", "PORT_NOT_FOUND"] as const)(
+  it.each(["PORT_UNSUPPORTED", "CONNECT_IO_ERROR"] as const)(
     "takes usb out of the session on %s, says why, and saves nothing",
     (reason) => {
       setWledBound(WLED_HOST, false);

@@ -81,7 +81,7 @@ function announcePortsChanged(appeared: string[], lost: string[]): void {
 /** Refuse the saved port, the way the launch does: `usb` leaves the session and nothing is saved. */
 export function rejectSerialPort(
   portName: string,
-  reason: "PORT_UNSUPPORTED" | "PORT_NOT_FOUND",
+  reason: "PORT_UNSUPPORTED" | "CONNECT_IO_ERROR",
 ): void {
   mutate((w) => {
     w.serial.connectedPort = null;

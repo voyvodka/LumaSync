@@ -27,9 +27,16 @@ export function useAdvertisedFirmware(
   const connectedAt = entry?.updatedAtUnixMs ?? null;
   const [checked, setChecked] = useState<{ answer: FirmwareProfileEvent; connectedAt: number | null } | null>(null);
 
-  useEffect(() => bus.subscribe((answer) => setChecked({ answer, connectedAt })), [bus, connectedAt]);
+  useEffect(
+    () =>
+      bus.subscribe((answer) => {
+        if (answer.portName === portName) setChecked({ answer, connectedAt });
+      }),
+    [bus, portName, connectedAt],
+  );
 
-  if (checked !== null && checked.connectedAt === connectedAt) {
+  // The port too: a strip that moves to another one keeps its page.
+  if (checked !== null && checked.answer.portName === portName && checked.connectedAt === connectedAt) {
     return {
       profile: checked.answer.advertisedFirmwareProfile,
       pixelLayout: checked.answer.advertisedPixelLayout,

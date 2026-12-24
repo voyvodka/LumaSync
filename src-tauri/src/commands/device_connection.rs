@@ -16,7 +16,7 @@ use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
-use super::port_gate::PortGates;
+use super::port_gate::{Attempted, PortGates};
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
@@ -491,7 +491,7 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, port_access.io()).await
+            attempt_connect(app, port_name, port_access.io(), by).await
         })
         .await;
     if opened && status.connected {
@@ -508,7 +508,8 @@ async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     io: Arc<dyn SerialPortIo>,
-) -> SerialConnectionStatus {
+    by: ConnectedBy,
+) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
     let port_name_for_blocking = port_name.to_string();
@@ -526,6 +527,16 @@ async fn attempt_connect<R: tauri::Runtime>(
         admitted: false,
     });
 
+    // The open and its settle take two seconds, in which the strip can be forgotten or moved.
+    if by == ConnectedBy::Itself && !local_reconnect::is_saved(app, port_name) {
+        return Attempted::Dropped(failed_connect_status(
+            port_name,
+            "DISCONNECTED",
+            "No saved strip is on the port any more.",
+            None,
+        ));
+    }
+
     let (status, snapshot) = match outcome {
         ConnectOutcome::Connected { status } => {
             let snapshot = registry.serial_connected(status.clone());
@@ -538,7 +549,7 @@ async fn attempt_connect<R: tauri::Runtime>(
         }
     };
     local_outputs::announce(app, snapshot);
-    status
+    Attempted::Answered(status)
 }
 
 /// Synchronous core of `connect_serial_port`, run on the blocking pool.
@@ -608,7 +619,7 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
         Err(error) => ConnectOutcome::Failed {
             status: failed_connect_status(
                 &port_name,
-                connect_error_code(&error),
+                connect_error_code(io, &port_name, &error),
                 "Serial port connection attempt failed.",
                 Some(error.to_string()),
             ),
@@ -699,10 +710,12 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
     let port_access = app.state::<SerialPortAccess>();
     let io = port_access.io();
     let port = port_name.clone();
-    port_access
+    let handle = app.clone();
+    let result = port_access
         .gates
         .check(&port, async {
             tokio::task::spawn_blocking(move || {
+                release_idle_writer(&handle, &port_name);
                 run_serial_health_check_blocking(io.as_ref(), port_name)
             })
             .await
@@ -716,7 +729,53 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
                 message: "Health check worker terminated unexpectedly.".to_string(),
                 details: Some(join_error.to_string()),
             }])
-        })
+        });
+    // Not waited for: the runtime lock can be held for as long as a mode takes to start.
+    tauri::async_runtime::spawn_blocking(move || hand_port_back(&app, &port));
+    result
+}
+
+/// A mode started while the check held the port was refused it and runs without the strip, which is
+/// still connected, so no connect follows to bring it in. The lighting is told as if one had.
+fn hand_port_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use super::lighting_mode::{snapshot::UsbHeldOutReason, LightingModeKind};
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    let connected = app
+        .state::<LocalOutputRegistry>()
+        .connected_serial_ports()
+        .iter()
+        .any(|port| port == port_name);
+    // `Deselected` is the user's word on a strip that came by itself, and stays.
+    let deselected =
+        lighting.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected);
+    if !connected
+        || deselected
+        || lighting.outputs.intent().kind == LightingModeKind::Off
+        || lighting.drives_serial(port_name)
+    {
+        return;
+    }
+    super::lighting_mode::outputs::output_connected(
+        app,
+        &UsbOutputPlan::Serial(port_name.to_string()),
+        ConnectedBy::User,
+    );
+}
+
+/// The lighting keeps a strip's writer after Off, so that the next mode does not reset the board, and
+/// the writer holds the port exclusively. A running mode's is left: its next frame would open the port
+/// again, under the check.
+fn release_idle_writer<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str) {
+    use tauri::Manager;
+    let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
+        return;
+    };
+    if !lighting.drives_serial(port_name) {
+        lighting.forget_serial_session(port_name);
+    }
 }
 
 /// Synchronous core of `run_serial_health_check`, run on the blocking pool.
@@ -822,7 +881,7 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             steps.push(HealthStepResult {
                 step: "CONNECT_AND_VERIFY".to_string(),
                 pass: false,
-                code: connect_error_code(&error).to_string(),
+                code: connect_error_code(io, &port_name, &error).to_string(),
                 message: "Could not open serial port for health check.".to_string(),
                 details: Some(error.to_string()),
             });
@@ -939,7 +998,17 @@ fn is_macos_tty_path(name: &str) -> bool {
     }
 }
 
-fn connect_error_code(error: &serialport::Error) -> &'static str {
+/// serialport answers `NoDevice` both for a port that is gone and for one another program holds
+/// (Windows' "access denied", `EBUSY`, a failed `flock`); the listing tells them apart.
+fn connect_error_code(
+    io: &dyn SerialPortIo,
+    port_name: &str,
+    error: &serialport::Error,
+) -> &'static str {
+    let still_listed = || {
+        io.available_ports()
+            .map_or(true, |ports| ports.iter().any(|p| p.port_name == port_name))
+    };
     match error.kind() {
         // The macOS CH340 driver can wedge — after the app was killed mid-stream, or after rapid
         // open/close — and then refuses every open's termios setup with EINVAL until the cable is
@@ -947,6 +1016,7 @@ fn connect_error_code(error: &serialport::Error) -> &'static str {
         serialport::ErrorKind::Unknown if error.description == "Invalid argument" => {
             "CONNECT_REPLUG_REQUIRED"
         }
+        serialport::ErrorKind::NoDevice if still_listed() => "CONNECT_IO_ERROR",
         serialport::ErrorKind::NoDevice => "PORT_NOT_FOUND",
         serialport::ErrorKind::InvalidInput => "CONNECT_INVALID_INPUT",
         serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {
@@ -1047,13 +1117,16 @@ pub const SERIAL_WATCH_INTERVAL: Duration = Duration::from_millis(1_500);
 /// One listing that misses a port is not an unplug.
 const MISSES_BEFORE_LOST: u8 = 2;
 
-/// What one poll decided: the event to announce, the ports whose cached writers to drop, and the
-/// registry after any port it cleared.
+/// What one poll decided: the event to announce, the ports whose cached writers to drop, the
+/// connected ports that were missing for less than an unplug, and the registry after any port it
+/// cleared. `strip_lost` says one of those was connected.
 #[derive(Default)]
 pub struct SerialWatchOutcome {
     pub event: Option<SerialPortsChangedEvent>,
     pub forget: Vec<String>,
+    pub bounced: Vec<String>,
     pub registry: Option<local_outputs::LocalOutputsSnapshot>,
+    pub strip_lost: bool,
 }
 
 /// The watcher's memory between polls. Enumeration opens nothing on any platform, so a poll never
@@ -1096,9 +1169,13 @@ impl SerialWatch {
         let mut watched: BTreeSet<String> = present.clone();
         watched.extend(connected.clone());
         let mut lost = Vec::new();
+        let mut bounced = Vec::new();
         for name in &watched {
             if now.contains(name) {
-                self.misses.remove(name);
+                let missed = self.misses.remove(name).unwrap_or(0);
+                if (1..MISSES_BEFORE_LOST).contains(&missed) && connected.contains(name) {
+                    bounced.push(name.clone());
+                }
                 continue;
             }
             let count = self
@@ -1126,8 +1203,14 @@ impl SerialWatch {
             .cloned()
             .collect();
         let mut cleared = None;
+        let mut strip_lost = false;
         for port in &lost {
-            cleared = registry.serial_lost(port, listed_at).or(cleared);
+            if let Some(snapshot) = registry.serial_lost(port, listed_at) {
+                cleared = Some(snapshot);
+                strip_lost = true;
+            } else if let Some(snapshot) = registry.refused_port_left(port, listed_at) {
+                cleared = Some(snapshot);
+            }
         }
         // `>=`, not `lost`: a connect that finished after the listing skips the clear once, and the
         // port stays in `watched` while it is a connected one, so the next poll tries again.
@@ -1140,12 +1223,16 @@ impl SerialWatch {
         }) {
             if let Some(snapshot) = registry.serial_lost(&port, listed_at) {
                 cleared = Some(snapshot);
+                strip_lost = true;
                 forget.push(port);
             }
         }
 
         if appeared.is_empty() && lost.is_empty() && cleared.is_none() {
-            return SerialWatchOutcome::default();
+            return SerialWatchOutcome {
+                bounced,
+                ..SerialWatchOutcome::default()
+            };
         }
         SerialWatchOutcome {
             event: Some(SerialPortsChangedEvent {
@@ -1154,7 +1241,9 @@ impl SerialWatch {
                 lost,
             }),
             forget,
+            bounced,
             registry: cleared,
+            strip_lost,
         }
     }
 }
@@ -1204,7 +1293,6 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
         listed_at,
         &app.state::<LocalOutputRegistry>(),
     );
-    let strip_lost = outcome.registry.is_some();
     // The registry first: a reader that sees a port go learns from it whether the strip was lost.
     if let Some(snapshot) = outcome.registry {
         local_outputs::announce(app, snapshot);
@@ -1224,7 +1312,8 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             log::warn!("[serial-watch] could not announce the change: {error}");
         }
     }
-    follow_lost_ports(app, &outcome.forget, strip_lost);
+    local_reconnect::ports_bounced(app, outcome.bounced);
+    follow_lost_ports(app, &outcome.forget, outcome.strip_lost);
 }
 
 /// Drops the lost ports' cached writers. When the running mode wrote to one of them and another
@@ -1358,6 +1447,30 @@ mod tests {
         );
     }
 
+    // Not an unplug, but the cable may have been out: whoever writes only once has to write again.
+    #[test]
+    fn a_connected_port_back_after_one_missed_poll_has_bounced() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        connected_at(&state, "COM3", 5);
+        let both = || vec![supported("COM3"), supported("COM4")];
+        watch.poll(both(), 10, &state);
+        assert!(watch.poll(Vec::new(), 20, &state).bounced.is_empty());
+
+        let back = watch.poll(both(), 30, &state);
+        // The connected one alone: no strip runs on the other.
+        assert_eq!(back.bounced, vec!["COM3".to_string()]);
+        assert!(back.event.is_none());
+        assert!(back.forget.is_empty());
+        assert!(watch.poll(both(), 40, &state).bounced.is_empty());
+
+        // A whole unplug is a loss and a return, not a bounce.
+        for at in [50, 60, 70] {
+            assert!(watch.poll(Vec::new(), at, &state).bounced.is_empty());
+        }
+        assert!(watch.poll(both(), 80, &state).bounced.is_empty());
+    }
+
     // A replug connect that landed after the listing was taken is not wiped by it.
     #[test]
     fn a_connect_newer_than_the_listing_is_left_alone() {
@@ -1407,15 +1520,36 @@ mod tests {
         assert!(outcome.registry.is_none());
     }
 
+    // The lighting drops `usb` for a lost strip, and a port that was only refused lit nothing.
+    #[test]
+    fn a_refused_port_that_leaves_is_announced_and_is_no_lost_strip() {
+        let mut watch = super::SerialWatch::default();
+        let state = super::LocalOutputRegistry::default();
+        state.serial_failed(
+            Some("COM3"),
+            super::failed_connect_status("COM3", "CONNECT_IO_ERROR", "busy", None),
+        );
+        let later = super::now_unix_ms() + 10;
+        watch.poll(vec![supported("COM3")], later, &state);
+        watch.poll(Vec::new(), later, &state);
+
+        let refused = watch.poll(Vec::new(), later, &state);
+        assert!(refused.registry.is_some());
+        assert!(!refused.strip_lost);
+
+        connected_at(&state, "COM3", later);
+        let connected = watch.poll(Vec::new(), later + 1, &state);
+        assert!(connected.strip_lost);
+    }
+
     #[test]
     fn a_port_the_system_refuses_asks_for_a_replug() {
-        let wedged = serialport::Error::new(serialport::ErrorKind::Unknown, "Invalid argument");
-        assert_eq!(
-            super::connect_error_code(&wedged),
-            "CONNECT_REPLUG_REQUIRED"
-        );
-        let other = serialport::Error::new(serialport::ErrorKind::Unknown, "Something else");
-        assert_eq!(super::connect_error_code(&other), "CONNECT_FAILED");
+        let code = |description| {
+            let error = serialport::Error::new(serialport::ErrorKind::Unknown, description);
+            super::connect_error_code(&OnePort { reply: Vec::new() }, PORT, &error)
+        };
+        assert_eq!(code("Invalid argument"), "CONNECT_REPLUG_REQUIRED");
+        assert_eq!(code("Something else"), "CONNECT_FAILED");
     }
 
     // ---------------------------------------------------------------------------
@@ -1761,6 +1895,63 @@ mod tests {
 
         fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
             Ok(Box::new(UnpluggedPort))
+        }
+    }
+
+    /// A listed port whose open answers what serialport says of a port that is gone and of one
+    /// another program holds. `vanishes`: it leaves the listing as it is opened.
+    struct RefusedPort {
+        vanishes: bool,
+        opened: std::sync::atomic::AtomicBool,
+    }
+
+    impl RefusedPort {
+        fn new(vanishes: bool) -> Self {
+            Self {
+                vanishes,
+                opened: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+    }
+
+    impl SerialPortIo for RefusedPort {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            if self.vanishes && self.opened.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            self.opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(serialport::Error::new(
+                serialport::ErrorKind::NoDevice,
+                "Access is denied.",
+            ))
+        }
+    }
+
+    #[test]
+    fn a_port_another_program_holds_is_not_called_missing() {
+        for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
+            let outcome =
+                super::connect_serial_port_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let super::ConnectOutcome::Failed { status, admitted } = outcome else {
+                panic!("the open was refused");
+            };
+            assert!(admitted);
+            assert_eq!(status.status.code, code, "connect, vanishes={vanishes}");
+            let details = status.status.details.expect("the reason is carried");
+            assert!(details.contains("Access is denied."), "got {details}");
+
+            let check =
+                run_serial_health_check_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let step = check.steps.last().expect("a step");
+            assert_eq!(
+                (step.step.as_str(), step.code.as_str()),
+                ("CONNECT_AND_VERIFY", code),
+                "check, vanishes={vanishes}"
+            );
         }
     }
 
