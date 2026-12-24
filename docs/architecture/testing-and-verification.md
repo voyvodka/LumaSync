@@ -136,6 +136,9 @@ The `Load report` job (`perf.yml`) does this on the three systems: for a pull re
 twice the time on a quiet runner, uploads the numbers, and is no required check: a shared runner is
 noise, and people learn to press "again".
 
+What the program and its page use as a whole, with windows and a tray, is `scripts/perf/app-load.mjs`
+([`debugging.md`](../debugging.md), "What the whole app costs").
+
 The bench is a child of `lighting_mode`, mounted from `src/bench/`, because the types it drives are
 private to it. A second program would see none of them, and would make a plain `cargo run` ambiguous.
 

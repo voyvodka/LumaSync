@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LumaSync bench screen</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #202633; cursor: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas></canvas>
+<script>
+  // What Ambilight looks at while the whole app is measured: `?still`, `?page` or `?film`. Drawn from
+  // the clock and a fixed seed, so every run sees the same.
+  const canvas = document.querySelector("canvas");
+  const ink = canvas.getContext("2d");
+  const kind = location.search.slice(1) || "still";
+  const [width, height] = [canvas.width = 960, canvas.height = 540];
+  const FILM_FPS = 24;
+  const SHOT = 96;
+  const HUES = [28, 210, 95, 340, 185, 50];
+
+  function film(frame) {
+    const shot = Math.floor(frame / SHOT);
+    const bar = height * 0.128;
+    const drift = (frame % SHOT) * 1.5;
+    const light = ink.createLinearGradient(-drift, 0, width * 1.3 - drift, height);
+    const hue = HUES[shot % HUES.length];
+    light.addColorStop(0, `hsl(${hue} 70% ${shot % 3 === 2 ? 8 : 45}%)`);
+    light.addColorStop(1, `hsl(${hue + 60} 50% 12%)`);
+    ink.fillStyle = light;
+    ink.fillRect(0, 0, width, height);
+    ink.fillStyle = `hsl(${hue + 180} 80% 60%)`;
+    ink.fillRect((frame * 4) % width, height * 0.45, 90, 120);
+    ink.fillStyle = "#000";
+    ink.fillRect(0, 0, width, bar);
+    ink.fillRect(0, height - bar, width, bar);
+    if (Math.floor(frame / 60) % 2 === 1) {
+      ink.fillStyle = "#eee";
+      ink.font = "22px sans-serif";
+      ink.textAlign = "center";
+      ink.fillText("A line that somebody says,", width / 2, height - bar * 0.6);
+      ink.fillText("and the one after it.", width / 2, height - bar * 0.2);
+    }
+  }
+
+  function page(offset) {
+    ink.fillStyle = "#fafafa";
+    ink.fillRect(0, 0, width, height);
+    for (let row = Math.floor(offset / 24); row * 24 - offset < height; row += 1) {
+      const y = row * 24 - offset;
+      if (row % 16 < 5) ink.fillStyle = `hsl(${(Math.floor(row / 16) * 67) % 360} 60% 50%)`;
+      else ink.fillStyle = "#444";
+      if (row % 16 < 5) ink.fillRect(180, y, 600, 24);
+      else ink.fillRect(120, y + 7, 420 + ((row * 137) % 300), 9);
+    }
+  }
+
+  let shown = -1;
+  function draw(now) {
+    if (kind === "film") {
+      const frame = Math.floor((now / 1000) * FILM_FPS);
+      if (frame !== shown) film((shown = frame));
+    } else {
+      page(kind === "page" ? now * 0.2 : 0);
+    }
+    if (kind !== "still") requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+</script>

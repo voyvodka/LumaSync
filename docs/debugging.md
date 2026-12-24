@@ -60,6 +60,39 @@ Patterns worth grepping for:
 | `HUE_STREAM_NOT_READY_ACTIVE_STREAMER` | The bridge holds a stale session |
 | `AMBILIGHT_CAPTURE_PERMISSION_DENIED` | macOS screen recording permission missing |
 
+## What the whole app costs
+
+```bash
+node scripts/perf/app-load.mjs                 # says what it would do, and does nothing
+node scripts/perf/app-load.mjs --nobody-here   # about twenty minutes, Windows only
+```
+
+It builds the release program and holds each load for a minute: lights off in the compact window, the
+full window and the tray; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
+colour; the LED preview open, and closed again. For each it prints the processor time, graphics time,
+context switches, private memory and handles of the program and of its page, and the packets a second
+the strip got. `--only ambilight-film` runs one. The 3D room has no row while release builds leave it out.
+
+**It takes over the screen**, so it runs only when told that nobody is there. The display has to be on:
+a screen that is off gives the capture nothing.
+
+**It cannot reach the installed app's settings.** `src-tauri/tauri.bench.conf.json` gives the build an
+identifier of its own, and with it another settings folder, log, page folder, running instance and
+keychain service. Four things hold it to that, in this order:
+
+1. The script refuses to write into any folder that is the installed app's, inside it, around it or a
+   link to it.
+2. It refuses a program that does not carry the bench's identifier.
+3. It starts the program with `LUMASYNC_EXPECT_IDENTIFIER`, and a build with another one ends itself
+   before it reads a file or calls the running app (`src-tauri/src/build_identity.rs`).
+4. It reads the settings folder from the first line of the program's log and ends it if that is not
+   the bench's. Afterwards the installed app's `shell-state.json` must have the same bytes and the same
+   time as before, or the run fails.
+
+The strip is this computer: a WLED device the script plays on one of the computer's own addresses, port
+80 for its answers and 4048 for the light. The app refuses a loopback address, and what is sent to an
+address of one's own never reaches the network. The script does not start while LumaSync runs.
+
 ## Webview devtools
 
 `Cmd + Option + I` on macOS in a dev build. The console shows the same `[LumaSync]` lines the log

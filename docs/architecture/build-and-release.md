@@ -154,6 +154,12 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` runs these only on a tag, so a change to them is proven by the next release
 candidate.
 
+**The keychain service is the running build's identifier.** Only the settings folder, the page's data
+and the running instance followed it before, so a build with an identifier of its own still read and
+could overwrite the installed app's Hue credentials. The shipped app keeps `com.lumasync.app`, which a
+test pins: another service would leave every paired user's credentials behind. `app-load.mjs`
+measures such a build ([`debugging.md`](../debugging.md), "What the whole app costs").
+
 **The `Load report` job uses no Rust cache.** `setup-rust` takes an empty `shared-key` for that. A
 release build shares nothing with CI's debug builds, and gigabytes read once a week would push the
 caches every PR needs out of the repository's 10 GB. What the job measures is in
