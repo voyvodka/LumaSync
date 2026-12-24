@@ -5,11 +5,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ShellState } from "@/shared/contracts/shell";
+
 import {
+  availableMonitorsMock,
   backend,
   makePersistedState,
+  outerPositionMock,
   readStartHiddenMock,
   setFocusMock,
+  setMinSizeMock,
   setPositionMock,
   setSizeMock,
   setupPersistedState,
@@ -86,6 +91,109 @@ describe("Scenario 17 — an autostart launch stays in the tray", () => {
 
     expect(showMock).toHaveBeenCalledTimes(1);
     expect(setFocusMock).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whatever fails at launch, the window is shown
+// ---------------------------------------------------------------------------
+
+describe("a launch that fails before the show", () => {
+  async function init(state: ShellState) {
+    vi.resetModules();
+    return (await import("../windowLifecycle")).initWindowLifecycle({ state });
+  }
+
+  beforeEach(() => {
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("shows the window when placing it fails, and still reports the failure", async () => {
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("refused");
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays in the tray after a failure on a --tray launch", async () => {
+    readStartHiddenMock.mockResolvedValue(true);
+    setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
+
+    await expect(init(makePersistedState({}))).rejects.toThrow("refused");
+
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  // The position moves back onto a screen after a monitor is unplugged; a full disk is no reason to stay hidden.
+  it.each([
+    ["a saved centre off every screen", { windowCenterX: 9_000, windowCenterY: 9_000 }],
+    ["no saved centre and a window off screen", { windowCenterX: null, windowCenterY: null }],
+  ])("finishes the launch when the corrected position cannot be saved: %s", async (_name, saved) => {
+    outerPositionMock.mockResolvedValue({ x: 9_000, y: 9_000 });
+    backend.failNextWrite(new Error("disk full"));
+
+    await init(makePersistedState(saved));
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a saved centre", { windowCenterX: 960, windowCenterY: 540 }],
+    ["no saved centre", { windowCenterX: null, windowCenterY: null }],
+  ])("finishes the launch when the centred position cannot be saved with no monitor known: %s", async (_name, saved) => {
+    availableMonitorsMock.mockResolvedValue([]);
+    backend.failNextWrite(new Error("disk full"));
+
+    await init(makePersistedState(saved));
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The launch's one show, asked for from outside the lifecycle too
+// ---------------------------------------------------------------------------
+
+describe("showAtLaunch", () => {
+  beforeEach(() => {
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  it("shows the window when the lifecycle never ran", async () => {
+    vi.resetModules();
+    await (await import("../launchShow")).showAtLaunch();
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing once the launch has shown the window or left it in the tray", async () => {
+    vi.resetModules();
+    readStartHiddenMock.mockResolvedValue(true);
+    await (await import("../windowLifecycle")).initWindowLifecycle();
+    readStartHiddenMock.mockResolvedValue(false);
+    await (await import("../launchShow")).showAtLaunch();
+
+    // The same after a reload of the page, which starts the modules afresh.
+    vi.resetModules();
+    await (await import("../launchShow")).showAtLaunch();
+
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it("shows once for two callers at the same time, and tries again after a failed show", async () => {
+    vi.resetModules();
+    const { showAtLaunch } = await import("../launchShow");
+    showMock.mockRejectedValueOnce(new Error("not yet"));
+    await expect(showAtLaunch()).rejects.toThrow("not yet");
+    showMock.mockClear();
+
+    await Promise.all([showAtLaunch(), showAtLaunch()]);
+
+    expect(showMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -17,7 +17,8 @@ import { markStartup } from "@/shared/lib/startupTiming";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
 
 import { pushTrayLabels } from "./useTrayIntegration";
-import { initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
+import { showAtLaunch } from "./launchShow";
+import { framedUiMode, initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
 import { primaryStripOf } from "@/features/strips/model/stripSelectors";
 
 /**
@@ -65,11 +66,13 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
     const { t } = sink;
 
     async function bootstrap() {
+      const saved: BootLightingInput = {};
       try {
         // Before the window is sized and shown, or it appears at full size
         // still rendering the compact layout.
         markStartup("shell mounted");
         const state = await loadShellState();
+        saved.lightingMode = state.lightingMode;
         sink.setUIMode(state.uiMode ?? "compact");
 
         // What the first frame shows comes from the stored state, set before the window is shown:
@@ -142,41 +145,44 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
             })();
           },
         });
-
-        // H3 — the restore must NOT strip "usb" from the persisted targets; cold
-        // launch races the strip's reconnect. See docs/architecture/ui-and-shell.md.
-        // Rust keeps it selected and runs without it while no strip is there.
-
-        // Before boot is called done: Rust can have a strip connected by now, and until the registry
-        // is read the shell would say no light is. `refresh` never throws.
-        await localOutputs.refresh();
-
-        // Deliberately no `validateHueCredentials` here — setting `hueStartConfig`
-        // re-arms the reachability poll, and doing both probed the bridge twice.
-
-        // Always asked, Off included: it is what tells Rust the saved choice.
-        // Not awaited: it can wait seconds on a Hue start, and neither the
-        // tray labels nor the rest of the shell depend on it.
-        void sink
-          .restoreLighting({ lightingMode: state.lightingMode })
-          .catch((err) => {
-            console.error("[LumaSync] launch lighting restore failed:", err);
-          })
-          .finally(() => setLightingRestored(true));
-
-        pushTrayLabels();
-
-        // The LED preview surfaces are never auto-opened on boot — persisted
-        // visibility is deliberately not acted on here.
-
-        setBootstrapDone(true);
-        markStartup("bootstrap done");
       } catch (err) {
         console.warn("[LumaSync] Shell lifecycle bootstrap error:", err);
-        // Still mark bootstrap complete so UI is not permanently blocked
-        setBootstrapDone(true);
-        setLightingRestored(true);
+        // Hidden, the app looks as if it never started; and a saved full layout must not be drawn
+        // in a frame that was never grown for it.
+        sink.setUIMode(framedUiMode());
+        await showAtLaunch().catch((showErr: unknown) => {
+          console.error("[LumaSync] showing the window after a failed launch failed too:", showErr);
+        });
       }
+
+      // H3 — the restore must NOT strip "usb" from the persisted targets; cold
+      // launch races the strip's reconnect. See docs/architecture/ui-and-shell.md.
+      // Rust keeps it selected and runs without it while no strip is there.
+
+      // Before boot is called done: Rust can have a strip connected by now, and until the registry
+      // is read the shell would say no light is. `refresh` never throws.
+      await localOutputs.refresh();
+
+      // Deliberately no `validateHueCredentials` here — setting `hueStartConfig`
+      // re-arms the reachability poll, and doing both probed the bridge twice.
+
+      // Always asked, Off included: it is what tells Rust the saved choice.
+      // Not awaited: it can wait seconds on a Hue start, and neither the
+      // tray labels nor the rest of the shell depend on it.
+      void sink
+        .restoreLighting(saved)
+        .catch((err) => {
+          console.error("[LumaSync] launch lighting restore failed:", err);
+        })
+        .finally(() => setLightingRestored(true));
+
+      pushTrayLabels();
+
+      // The LED preview surfaces are never auto-opened on boot — persisted
+      // visibility is deliberately not acted on here.
+
+      setBootstrapDone(true);
+      markStartup("bootstrap done");
     }
 
     void bootstrap();

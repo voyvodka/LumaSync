@@ -34,14 +34,20 @@ import { loadShellState, saveShellState } from "../persistence/windowShellState"
 /** Duration of the animated window resize between UI modes. */
 const UI_MODE_RESIZE_DURATION_MS = 220;
 
-/** The interface size the window's frame was last sized for. */
+/** The interface size and the mode the window's frame was last sized for; it is created compact. */
 let framedZoom = 1;
+let framedMode: UIMode = "compact";
 
 export function framedUiZoom(): number {
   return framedZoom;
 }
 
-export function noteFramedUiZoom(zoom: number): void {
+export function framedUiMode(): UIMode {
+  return framedMode;
+}
+
+export function noteFrame(mode: UIMode, zoom: number): void {
+  framedMode = mode;
   framedZoom = zoom;
 }
 
@@ -291,9 +297,10 @@ export async function resizeToMode(
     cancelPendingGeometryPersist();
   }
 
+  noteFrame(mode, zoom);
+
   // Re-apply the target mode's min-size so OS resize handles enforce the floor.
   await applyModeLimits(win, mode, workArea, zoom);
-  framedZoom = zoom;
 
   if (opts?.persist === false) return;
   // The window already has the new size: a failed write must not throw out before the layout swaps,
