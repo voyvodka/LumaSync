@@ -42,6 +42,20 @@ pub use slot::LatestFrame;
 #[cfg(test)]
 pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
 
+/// Reasons the frontend handles already (`AMBILIGHT_CAPTURE_REASON` in `capture.ts`) and no capture
+/// gives yet.
+#[allow(dead_code)]
+pub(crate) mod reasons {
+    /// The system refuses this app a capture; no other start setting changes that.
+    pub(crate) const ACCESS_REFUSED: &str = "AMBILIGHT_CAPTURE_ACCESS_REFUSED";
+    /// The graphics device went: a driver update or reset.
+    pub(crate) const DEVICE_LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
+    /// The system ended a running stream.
+    pub(crate) const STREAM_STOPPED: &str = "AMBILIGHT_CAPTURE_STREAM_STOPPED";
+    /// The user pressed Stop in the system's own capture menu.
+    pub(crate) const STOPPED_BY_USER: &str = "AMBILIGHT_CAPTURE_STOPPED_BY_USER";
+}
+
 static NEXT_FRAME_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]

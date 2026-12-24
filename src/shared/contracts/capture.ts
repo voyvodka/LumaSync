@@ -24,6 +24,14 @@ export const AMBILIGHT_CAPTURE_REASON = {
   D3D_INIT_FAILED: "AMBILIGHT_CAPTURE_D3D_INIT_FAILED",
   MESSAGE_LOOP_FAILED: "AMBILIGHT_CAPTURE_MESSAGE_LOOP_FAILED",
   THREAD_START_FAILED: "AMBILIGHT_CAPTURE_THREAD_START_FAILED",
+  /** The system refuses this app a capture, for a reason no setting of ours lifts. */
+  ACCESS_REFUSED: "AMBILIGHT_CAPTURE_ACCESS_REFUSED",
+  /** The graphics device went: a driver update or reset. */
+  DEVICE_LOST: "AMBILIGHT_CAPTURE_DEVICE_LOST",
+  /** The system ended a running stream. */
+  STREAM_STOPPED: "AMBILIGHT_CAPTURE_STREAM_STOPPED",
+  /** The user pressed Stop in the system's own capture menu. */
+  STOPPED_BY_USER: "AMBILIGHT_CAPTURE_STOPPED_BY_USER",
   LED_OUTPUT_PORT_UNAVAILABLE: "LED_OUTPUT_PORT_UNAVAILABLE",
   LED_OUTPUT_PORT_OPEN_FAILED: "LED_OUTPUT_PORT_OPEN_FAILED",
   LED_OUTPUT_DEVICE_NOT_CONNECTED: "LED_OUTPUT_DEVICE_NOT_CONNECTED",
@@ -35,7 +43,7 @@ export const AMBILIGHT_CAPTURE_REASON = {
 export type AmbilightCaptureReason =
   (typeof AMBILIGHT_CAPTURE_REASON)[keyof typeof AMBILIGHT_CAPTURE_REASON];
 
-/** What the user can do about it — 23 reasons, 6 buckets, because most are log-only. */
+/** What the user can do about it — 28 reasons, 8 buckets, because most are log-only. */
 export const CAPTURE_FAILURE_BUCKET = {
   /** macOS screen recording. The preflight cannot separate "denied" from "never
    *  asked", so copy must read "check this permission", never "you denied it". */
@@ -46,6 +54,10 @@ export const CAPTURE_FAILURE_BUCKET = {
   TRANSIENT: "transient",
   /** No capture backend on this platform. */
   UNSUPPORTED: "unsupported",
+  /** The system refused; trying again changes nothing. */
+  REFUSED: "refused",
+  /** They stopped it themselves, outside the app. */
+  STOPPED_BY_USER: "stoppedByUser",
   /** Not a capture problem — the LED output port went away. */
   OUTPUT: "output",
   /** Everything else, including reasons this build does not know about. */
@@ -65,6 +77,10 @@ const BUCKET_BY_REASON: Readonly<Record<AmbilightCaptureReason, CaptureFailureBu
   [AMBILIGHT_CAPTURE_REASON.SESSION_START_FAILED]: CAPTURE_FAILURE_BUCKET.TRANSIENT,
   // Usually a wedged `replayd`, which a restart of the stream does clear.
   [AMBILIGHT_CAPTURE_REASON.SHAREABLE_CONTENT_FAILED]: CAPTURE_FAILURE_BUCKET.TRANSIENT,
+  [AMBILIGHT_CAPTURE_REASON.DEVICE_LOST]: CAPTURE_FAILURE_BUCKET.TRANSIENT,
+  [AMBILIGHT_CAPTURE_REASON.STREAM_STOPPED]: CAPTURE_FAILURE_BUCKET.TRANSIENT,
+  [AMBILIGHT_CAPTURE_REASON.ACCESS_REFUSED]: CAPTURE_FAILURE_BUCKET.REFUSED,
+  [AMBILIGHT_CAPTURE_REASON.STOPPED_BY_USER]: CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER,
   [AMBILIGHT_CAPTURE_REASON.FRAME_LOCK_FAILED]: CAPTURE_FAILURE_BUCKET.INTERNAL,
   [AMBILIGHT_CAPTURE_REASON.FRAME_BUFFER_FAILED]: CAPTURE_FAILURE_BUCKET.INTERNAL,
   [AMBILIGHT_CAPTURE_REASON.PIXEL_BUFFER_INVALID]: CAPTURE_FAILURE_BUCKET.INTERNAL,
@@ -123,7 +139,7 @@ export function describeCaptureFailure(details: string | null | undefined): Capt
 export const CAPTURE_COMMANDS = {
   /** Non-prompting probe. Never throws; safe to call before every start. */
   GET_SCREEN_CAPTURE_PERMISSION: "get_screen_capture_permission",
-  /** Deep-links the Screen Recording pane. No-op code off macOS. */
+  /** Opens the system's page for it. `UNSUPPORTED` where there is none. */
   OPEN_SCREEN_CAPTURE_SETTINGS: "open_screen_capture_settings",
 } as const;
 

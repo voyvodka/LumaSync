@@ -84,6 +84,8 @@ export default {
         transient: "Lighting didn't start — switch the mode off and on to retry",
         unsupported: "Lighting didn't start — screen capture isn't supported here",
         output: "Lighting didn't start — no LED strip is connected",
+        refused: "Lighting didn't start — Windows refused screen capture",
+        stoppedByUser: "Lighting didn't start — screen capture was stopped from macOS",
         internal: "Lighting didn't start — screen capture failed ({{reason}})",
         internalNoReason: "Lighting didn't start — screen capture failed",
       },

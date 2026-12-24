@@ -113,6 +113,8 @@ describe("buildShellNotices", () => {
       [CAPTURE_FAILURE_BUCKET.TRANSIENT, "shell:notices.messages.startFailed.transient"],
       [CAPTURE_FAILURE_BUCKET.UNSUPPORTED, "shell:notices.messages.startFailed.unsupported"],
       [CAPTURE_FAILURE_BUCKET.OUTPUT, "shell:notices.messages.startFailed.output"],
+      [CAPTURE_FAILURE_BUCKET.REFUSED, "shell:notices.messages.startFailed.refused"],
+      [CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER, "shell:notices.messages.startFailed.stoppedByUser"],
     ])("says why a %s start failed in one sentence", (bucket, key) => {
       expect(byId({ startFailure: { bucket, reason: "X" } }, SHELL_NOTICE_IDS.START_FAILED).message).toBe(key);
     });

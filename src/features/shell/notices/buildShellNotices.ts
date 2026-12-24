@@ -142,6 +142,8 @@ const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | 
   [CAPTURE_FAILURE_BUCKET.TRANSIENT]: "shell:notices.messages.startFailed.transient",
   [CAPTURE_FAILURE_BUCKET.UNSUPPORTED]: "shell:notices.messages.startFailed.unsupported",
   [CAPTURE_FAILURE_BUCKET.OUTPUT]: "shell:notices.messages.startFailed.output",
+  [CAPTURE_FAILURE_BUCKET.REFUSED]: "shell:notices.messages.startFailed.refused",
+  [CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER]: "shell:notices.messages.startFailed.stoppedByUser",
 };
 
 const PREVIEW_OPEN_FAILED_MESSAGE: Record<PreviewOpenFailure, TranslationKey> = {
