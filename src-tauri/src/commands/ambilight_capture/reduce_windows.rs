@@ -1,60 +1,173 @@
-//! The picture of a frame Windows hands over, reduced.
+//! The frames Windows hands over, made small and published.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 use windows_capture::frame::Frame;
 
-use super::reduce::{NativePicture, Reducer};
 use super::slot::SessionWriter;
-use super::CapturedFrame;
+use super::AmbilightCaptureError;
+use card::Card;
+
+mod card;
+#[cfg(test)]
+mod tests;
+
+/// How long after its turn a frame on the card waits for a newer one: longer than a screen of 60 Hz
+/// takes to bring it, so that this only ever reads the last frame before the picture stopped.
+const LAST_FRAME_WAIT: Duration = Duration::from_millis(20);
 
 /// Takes the frames of one capture, on its thread, and publishes the small ones.
+///
+/// Windows before 11 24H2 brings a frame at every refresh, whatever gap it was asked for. Of those
+/// only one in each gap is copied to memory. The others stay on the card, one over the other, and
+/// the last of them is read by a thread of this capture once no newer one comes: it may be what the
+/// screen shows for the next hour.
 pub(super) struct FrameReducer {
-    frames: SessionWriter,
-    /// The gap asked for between two frames. Windows before 11 24H2 cannot keep it and brings one at
-    /// every refresh.
-    // Every frame is read back as it comes, so far.
-    #[allow(dead_code)]
+    /// The gap asked for between two frames.
     interval: Duration,
-    readback: Readback,
-    reducer: Reducer,
+    shared: Arc<Shared>,
+    last_frame_reader: Option<thread::JoinHandle<()>>,
+}
+
+struct Shared {
+    frames: SessionWriter,
+    state: Mutex<State>,
+    /// Rung for a reader that is idle: a frame waits on the card, or the capture is over.
+    bell: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    card: Option<Card>,
+    /// When the frame read last was taken.
+    last_read: Option<Instant>,
+    /// When the frame that waits on the card was taken.
+    waiting: Option<Instant>,
+    reader_is_idle: bool,
+    is_over: bool,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// Until the capture is over: reads the frame left on the card, `wait` after the one before it.
+    fn read_last_frames(&self, wait: Duration) {
+        let mut state = self.lock();
+        while !state.is_over {
+            let Some(taken) = state.waiting else {
+                state.reader_is_idle = true;
+                state = self.bell.wait(state).unwrap_or_else(|err| err.into_inner());
+                state.reader_is_idle = false;
+                continue;
+            };
+            let due = state.last_read.unwrap_or(taken) + wait;
+            let left = due.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                state = self
+                    .bell
+                    .wait_timeout(state, left)
+                    .unwrap_or_else(|err| err.into_inner())
+                    .0;
+                continue;
+            }
+            state.waiting = None;
+            state.last_read = Some(taken);
+            match state.card.as_mut().map(|card| card.read_kept(taken)) {
+                Some(Ok(frame)) => self.frames.publish(frame),
+                Some(Err(code)) => self.frames.fail(AmbilightCaptureError::InvalidFrame(code)),
+                None => {}
+            }
+        }
+    }
 }
 
 impl FrameReducer {
     pub(super) fn new(frames: SessionWriter, interval: Duration) -> Self {
         Self {
-            frames,
             interval,
-            readback: Readback::default(),
-            reducer: Reducer::default(),
+            shared: Arc::new(Shared {
+                frames,
+                state: Mutex::default(),
+                bell: Condvar::new(),
+            }),
+            last_frame_reader: None,
         }
     }
 
     pub(super) fn take(&mut self, frame: &mut Frame) -> Result<(), &'static str> {
-        let reduced = self.reduced(frame)?;
-        self.frames.publish(reduced);
+        // Before the readback, which waits for the card and belongs to the frame's age.
+        let taken = captured_at(frame.timestamp().map_or(0, |stamp| stamp.Duration));
+        self.take_texture(
+            frame.device(),
+            frame.device_context(),
+            frame.as_raw_texture(),
+            frame.desc(),
+            taken,
+        )
+    }
+
+    fn take_texture(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        desc: &D3D11_TEXTURE2D_DESC,
+        taken: Instant,
+    ) -> Result<(), &'static str> {
+        let shared = Arc::clone(&self.shared);
+        let mut state = shared.lock();
+        let is_early = state
+            .last_read
+            .is_some_and(|at| taken < at + self.interval - self.interval / 8);
+        let state = &mut *state;
+        let card = state.card.get_or_insert_with(|| Card::new(device, context));
+        if is_early && self.reads_last_frames(card) && card.keep(texture, desc).is_ok() {
+            state.waiting = Some(taken);
+            if state.reader_is_idle {
+                shared.bell.notify_all();
+            }
+            return Ok(());
+        }
+        state.waiting = None;
+        state.last_read = Some(taken);
+        shared.frames.publish(card.read(texture, desc, taken)?);
         Ok(())
     }
 
-    fn reduced(&mut self, frame: &Frame) -> Result<Arc<CapturedFrame>, &'static str> {
-        // Before the readback, which waits for the card and belongs to the frame's age.
-        let captured_at = captured_at(frame.timestamp().map_or(0, |stamp| stamp.Duration));
-        let reducer = &mut self.reducer;
-        self.readback
-            .read(
-                frame.device(),
-                frame.device_context(),
-                frame.as_raw_texture(),
-                frame.desc(),
-                |picture| reducer.reduce(picture, captured_at),
-            )
-            .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")?
+    /// Whether somebody reads the frame that is left on the card. The thread for it starts with the
+    /// first one, so a capture that Windows paces has none.
+    fn reads_last_frames(&mut self, card: &Card) -> bool {
+        if self.last_frame_reader.is_some() {
+            return true;
+        }
+        // The capture library and Windows may use the context while the thread does.
+        let Ok(context) = card.context().cast::<ID3D11Multithread>() else {
+            return false;
+        };
+        // SAFETY: a call without conditions, on a context that is alive.
+        let _ = unsafe { context.SetMultithreadProtected(true) };
+        let shared = Arc::clone(&self.shared);
+        let wait = self.interval + LAST_FRAME_WAIT;
+        self.last_frame_reader = thread::Builder::new()
+            .name("last-frame".into())
+            .spawn(move || shared.read_last_frames(wait))
+            .ok();
+        self.last_frame_reader.is_some()
+    }
+}
+
+impl Drop for FrameReducer {
+    fn drop(&mut self) {
+        self.shared.lock().is_over = true;
+        self.shared.bell.notify_all();
     }
 }
 
@@ -94,312 +207,4 @@ fn captured_at(stamp: i64) -> Instant {
 fn age_of(stamp: i64, now: i64) -> Option<Duration> {
     let age = Duration::from_nanos(u64::try_from(now - stamp).ok()?.saturating_mul(100));
     (age < Duration::from_millis(500)).then_some(age)
-}
-
-/// The way of a texture out of the graphics card: copied to one the processor may read, which is
-/// kept for the next frame. `Frame::buffer` makes a new one of the screen's size every time, and
-/// packs padded rows into another buffer.
-#[derive(Default)]
-struct Readback {
-    staging: Option<ID3D11Texture2D>,
-    /// Bytes ordered from the card so far.
-    #[cfg(test)]
-    copied: usize,
-    #[cfg(test)]
-    created: usize,
-}
-
-impl Readback {
-    /// `texture`, of a four-byte format, as `read` finds it in memory.
-    fn read<T>(
-        &mut self,
-        device: &ID3D11Device,
-        context: &ID3D11DeviceContext,
-        texture: &ID3D11Texture2D,
-        desc: &D3D11_TEXTURE2D_DESC,
-        read: impl FnOnce(&NativePicture) -> T,
-    ) -> windows::core::Result<T> {
-        let staging = match self.staging.take_if(|kept| matches(kept, desc)) {
-            Some(kept) => kept,
-            None => {
-                #[cfg(test)]
-                {
-                    self.created += 1;
-                }
-                staging_for(device, desc)?
-            }
-        };
-        #[cfg(test)]
-        {
-            self.copied += desc.Width as usize * desc.Height as usize * 4;
-        }
-        // SAFETY: both textures are of `device`, whose context this is, and of one size and format;
-        // the staging one is not mapped, since `Mapped` unmaps it before it is kept.
-        unsafe { context.CopyResource(&staging, texture) };
-        let answer = {
-            let mapped = Mapped::new(context, &staging)?;
-            read(&mapped.picture(desc))
-        };
-        self.staging = Some(staging);
-        Ok(answer)
-    }
-}
-
-fn matches(staging: &ID3D11Texture2D, desc: &D3D11_TEXTURE2D_DESC) -> bool {
-    let mut kept = D3D11_TEXTURE2D_DESC::default();
-    // SAFETY: fills the struct it is given.
-    unsafe { staging.GetDesc(&mut kept) };
-    (kept.Width, kept.Height, kept.Format) == (desc.Width, desc.Height, desc.Format)
-}
-
-fn staging_for(
-    device: &ID3D11Device,
-    desc: &D3D11_TEXTURE2D_DESC,
-) -> windows::core::Result<ID3D11Texture2D> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: desc.Width,
-        Height: desc.Height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: desc.Format,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_STAGING,
-        BindFlags: 0,
-        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-        MiscFlags: 0,
-    };
-    let mut texture = None;
-    // SAFETY: `desc` is a valid staging texture without initial data.
-    unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }?;
-    texture.ok_or_else(windows::core::Error::empty)
-}
-
-/// A staging texture while the processor reads it. Mapping waits until the card has made the copy.
-struct Mapped<'a> {
-    context: &'a ID3D11DeviceContext,
-    texture: &'a ID3D11Texture2D,
-    memory: D3D11_MAPPED_SUBRESOURCE,
-}
-
-impl<'a> Mapped<'a> {
-    fn new(
-        context: &'a ID3D11DeviceContext,
-        texture: &'a ID3D11Texture2D,
-    ) -> windows::core::Result<Self> {
-        let mut memory = D3D11_MAPPED_SUBRESOURCE::default();
-        // SAFETY: a staging texture made for reading, with one subresource.
-        unsafe { context.Map(texture, 0, D3D11_MAP_READ, 0, Some(&mut memory)) }?;
-        Ok(Self {
-            context,
-            texture,
-            memory,
-        })
-    }
-
-    fn picture(&self, desc: &D3D11_TEXTURE2D_DESC) -> NativePicture<'_> {
-        let pitch = self.memory.RowPitch as usize;
-        let rows = (desc.Height as usize).saturating_sub(1);
-        // The last row is only promised as far as its pixels go.
-        let len = pitch * rows + desc.Width as usize * 4;
-        NativePicture {
-            // SAFETY: `Map` maps every row of the texture until `Unmap`, which waits for `self`.
-            bytes: unsafe { std::slice::from_raw_parts(self.memory.pData.cast(), len) },
-            width: desc.Width,
-            height: desc.Height,
-            pitch,
-        }
-    }
-}
-
-impl Drop for Mapped<'_> {
-    fn drop(&mut self) {
-        // SAFETY: mapped in `new`, on the same context.
-        unsafe { self.context.Unmap(self.texture, 0) };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
-    use windows::Win32::Graphics::Direct3D11::{
-        D3D11CreateDevice, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_USAGE_DEFAULT,
-    };
-    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
-
-    use super::*;
-
-    /// Windows' own graphics device in software: no card and no screen is asked for anything.
-    struct SoftwareCard {
-        device: ID3D11Device,
-        context: ID3D11DeviceContext,
-    }
-
-    impl SoftwareCard {
-        fn new() -> Self {
-            let (mut device, mut context) = (None, None);
-            // SAFETY: every pointer is to a local that outlives the call.
-            unsafe {
-                D3D11CreateDevice(
-                    None,
-                    D3D_DRIVER_TYPE_WARP,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    None,
-                    D3D11_SDK_VERSION,
-                    Some(&mut device),
-                    None,
-                    Some(&mut context),
-                )
-            }
-            .expect("the software device");
-            Self {
-                device: device.expect("device"),
-                context: context.expect("context"),
-            }
-        }
-
-        /// A frame as the capture hands one over.
-        fn frame(&self, width: u32, height: u32, blue: u8) -> Texture {
-            let pixels = pixels(width, height, blue);
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: width,
-                Height: height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let data = D3D11_SUBRESOURCE_DATA {
-                pSysMem: pixels.as_ptr().cast(),
-                SysMemPitch: width * 4,
-                SysMemSlicePitch: 0,
-            };
-            let mut texture = None;
-            // SAFETY: `data` covers the whole texture and is read before the call returns.
-            unsafe {
-                self.device
-                    .CreateTexture2D(&desc, Some(&data), Some(&mut texture))
-            }
-            .expect("texture");
-            Texture {
-                texture: texture.expect("texture"),
-                desc,
-            }
-        }
-
-        fn reduce(
-            &self,
-            readback: &mut Readback,
-            reducer: &mut Reducer,
-            frame: &Texture,
-        ) -> Arc<CapturedFrame> {
-            readback
-                .read(
-                    &self.device,
-                    &self.context,
-                    &frame.texture,
-                    &frame.desc,
-                    |picture| reducer.reduce(picture, Instant::now()),
-                )
-                .expect("the card answers")
-                .expect("the picture is whole")
-        }
-    }
-
-    /// Each pixel says where it is.
-    fn pixels(width: u32, height: u32, blue: u8) -> Vec<u8> {
-        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-        for y in 0..height {
-            for x in 0..width {
-                pixels.extend_from_slice(&[x as u8, y as u8, blue, 255]);
-            }
-        }
-        pixels
-    }
-
-    struct Texture {
-        texture: ID3D11Texture2D,
-        desc: D3D11_TEXTURE2D_DESC,
-    }
-
-    /// What one frame costs to bring out of the card, in bytes, by the size of the screen.
-    const COPIED: [((u32, u32), usize); 5] = [
-        ((1920, 1080), 8_294_400),
-        ((2560, 1440), 14_745_600),
-        ((3440, 1440), 19_814_400),
-        ((5120, 1440), 29_491_200),
-        ((3840, 2160), 33_177_600),
-    ];
-
-    #[test]
-    fn a_frame_is_copied_once_and_comes_out_as_it_lies_in_the_card() {
-        let card = SoftwareCard::new();
-        for ((width, height), budget) in COPIED {
-            let (mut readback, mut reducer) = (Readback::default(), Reducer::default());
-            let small = card.reduce(&mut readback, &mut reducer, &card.frame(width, height, 7));
-            assert!(
-                readback.copied <= budget,
-                "{width}x{height}: {} bytes",
-                readback.copied
-            );
-            let in_memory = NativePicture {
-                bytes: &pixels(width, height, 7),
-                width,
-                height,
-                pitch: width as usize * 4,
-            };
-            let expected = Reducer::default()
-                .reduce(&in_memory, Instant::now())
-                .expect("whole");
-            assert!(small.pixels_rgb == expected.pixels_rgb, "{width}x{height}");
-        }
-    }
-
-    #[test]
-    fn a_frames_stamp_counts_while_it_can_be_this_frames() {
-        let now = 7_000_000_000;
-        let ms = Duration::from_millis;
-        assert_eq!(age_of(now, now), Some(ms(0)));
-        assert_eq!(age_of(now - 330_000, now), Some(ms(33)));
-        assert_eq!(age_of(now + 1, now), None);
-        assert_eq!(age_of(now - 5_000_000, now), None);
-        assert_eq!(age_of(0, now), None);
-    }
-
-    #[test]
-    fn a_stamp_is_a_moment_of_our_own_clock() {
-        // The stamp is cut to 100 ns.
-        let before = Instant::now() - Duration::from_micros(1);
-        let at = captured_at(system_relative_now());
-        assert!((before..=Instant::now()).contains(&at));
-        assert!(captured_at(system_relative_now() - 200_000) < at);
-    }
-
-    #[test]
-    fn frames_of_one_size_share_the_texture_they_are_read_through() {
-        let card = SoftwareCard::new();
-        let (mut readback, mut reducer) = (Readback::default(), Reducer::default());
-        for blue in 0..5 {
-            let small = card.reduce(&mut readback, &mut reducer, &card.frame(640, 360, blue));
-            assert_eq!(small.pixels_rgb[0], [0, 0, blue]);
-        }
-        assert_eq!(readback.created, 1);
-        // The display changed its resolution.
-        let small = card.reduce(&mut readback, &mut reducer, &card.frame(500, 300, 9));
-        assert_eq!((small.width, small.height), (500, 300));
-        assert_eq!(small.pixels_rgb[500 * 300 - 1], [243, 43, 9]);
-        assert_eq!(readback.created, 2);
-    }
 }

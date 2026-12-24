@@ -128,27 +128,47 @@ and a strip beside the mode's that cannot start is left out rather than failing 
 interval is chosen before the strips open, from every strip asked for, so a fast strip that then
 fails to start leaves the capture at its pace until the run is replanned — a few wasted frames, never
 a slower one. 30 rather than 60: with the strip smoothed between frames on every output step, the next
-frame is new information arriving ~8 ms sooner on average, at 1.5 times the capture cost on
-Windows, where every frame is a full-resolution GPU readback. ScreenCaptureKit and WGC are asked
+frame is new information arriving ~8 ms sooner on average, at 1.5 times the capture cost. ScreenCaptureKit
+and WGC are asked
 for the rate; X11 is polled at it. The scene stage's per-frame rates (the change envelope's
 release, the ambience memory, the σ envelope) are rescaled to the real gap between analysed
 frames, so they mean the same at 20 and 30 Hz. The histogram change signal is not: it compares
 consecutive frames, so a slow pan reads slightly smaller at 30 Hz. A cut reads the same.
 
-**A frame is fetched into memory that is used again.** On Windows and X11 a frame arrives whole and is
-made small by `Reducer` (`reduce.rs`), which fills the block of an old frame that nobody holds any more
-instead of asking for 0.7 MB a frame; four blocks are kept, as many as the slot and the worker ever hold
-between them. On Windows the copy out of the graphics card goes through one texture for the life of the
-capture (`Readback`, `reduce_windows.rs`), and the rows are read by their pitch, straight from it. The
-library's own way makes a new texture of the screen's size every frame, and packs padded rows into
-another buffer first. Padding is not rare: an NVIDIA card pads the 13,760 bytes of a 3440-pixel row to
-13,824. On an RTX 4060 Ti, in release and taken in turn with the way before, a 3440×1440 frame went from
-8.5 to 3.4 ms, 1080p from 1.7 to 1.6 and 4K from 5.7 to 5.5; the copy itself is what is left. What one
-frame costs in bytes is a test, `a_frame_is_copied_once_and_comes_out_as_it_lies_in_the_card`, on
-Windows' software device, so it needs neither a card nor a screen.
+**Windows makes the picture small on the graphics card.** A whole frame is 8 MB at 1080p and 33 MB at 4K,
+and all but one pixel in 9 or 36 was thrown away once it had been copied to memory. The frame is now
+copied inside the card into a texture that has its own halvings, the card averages it down
+(`GenerateMips`), and only the smallest halving with a longer edge of at least 480 pixels is copied out
+(`reduce_windows/card.rs`): 480 × 270 for 1080p and 4K, 640 × 360 for 1440p, 860 × 360 for 3440 × 1440.
+No screen costs more than 2 MB a frame (`at_most_two_megabytes_a_frame_leave_the_card`). Everything after
+it reads the size off the frame, so nothing may count in pixels of a 640-pixel picture. The texture is of
+an sRGB format, so the card averages light and not codes.
 
-**A small pixel is the light of four, not one of its cell.** `Reducer` takes one pixel for every
-`stride` × `stride` of the screen, and a single one of them flickered wherever fine detail moved under
+**A card that cannot is found out before the first frame.** Averaging returns no error, and a driver that
+does nothing, or averages codes, would only make wrong colours. So a checkerboard is drawn into a corner
+of each new texture and read back small: half the light of white is code 188. The first frame itself
+would be no test, because a black one looks the same either way. If that or any call fails, also in the
+middle of a capture, the frame is copied out whole and made small by the processor as on X11, for the
+rest of that capture, with one line in the log. No frame is lost by it.
+
+**The last frame of a burst is read though it came too early.** Windows before 11 24H2 brings a frame at
+every refresh whatever it was asked for. Only one in each gap is copied to memory; the others are copied
+inside the card, each over the one before. Dropping them instead would lose the last one, which may be
+what the screen shows for the next hour, so a thread of the capture (`last-frame`) reads it 20 ms after
+its turn if nothing newer has come. The thread starts with the first frame that comes early, so a
+capture that Windows paces has none. Whether a frame is early is told by the stamps of the frames, not by
+when they arrive: a late wake must not hold back a frame that Windows did pace.
+
+**A frame is fetched into memory that is used again.** `Reducer` (`reduce.rs`) fills the block of an old
+frame that nobody holds any more instead of asking for a new one a frame; four blocks are kept, as many as
+the slot and the worker ever hold between them. On Windows the copy out of the card goes through one
+texture for the life of the capture (`Readback`), and the rows are read by their pitch, straight from it:
+a card pads them, an NVIDIA one the 13,760 bytes of a 3440-pixel row to 13,824. The tests of all this run
+on Windows' software device, so they need neither a card nor a screen; `report_cost_of_a_frame` measures
+a real one.
+
+**A small pixel is the light of four, not one of its cell.** Where the processor makes the picture small (X11,
+and a Windows card that cannot), `Reducer` takes one pixel for every `stride` × `stride` of the screen, and a single one of them flickered wherever fine detail moved under
 it: a scrolling page of text changed the lights with every line. Four are read, two by two and about
 half a cell apart, decoded to light by a table, averaged and encoded again by another. Averaging the
 codes instead would read a black and white checkerboard as 128, where half the light of white is 188.
