@@ -25,6 +25,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
   const save = (metres: number | undefined) => actions.onDecorLightHeightChange(light.id, metres);
   const hang = () => save(undefined);
   const drag = useHeldEdit<{ height: number }>({
+    stored: light,
     preview: (next) => actions.onPreviewLightRise(id, next && next.height - stored),
     same: (held) => Math.abs(held.height - stored) < 1e-9,
     commit: ({ height }) => (height === hangsAt ? hang() : save(height)),

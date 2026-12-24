@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from "react";
 
 /** A field or slider dragged across: each step is shown without being saved, and release saves once. */
 export function useHeldEdit<T extends object>({
+  stored,
   preview,
   same,
   commit,
 }: {
+  /** The record the value belongs to; the same object after a commit means the map kept it as it was. */
+  stored: object;
   /** Shows the value without saving it, `null` the stored one; false when nothing can show it. */
   preview: (next: T | null) => boolean;
   /** Whether the held value is the stored one, so release has nothing to save. */
@@ -24,6 +27,13 @@ export function useHeldEdit<T extends object>({
     },
     [],
   );
+  const committedOn = useRef<object | null>(null);
+  useEffect(() => {
+    const was = committedOn.current;
+    committedOn.current = null;
+    // Clamped back or refused, no room comes to take the preview's place.
+    if (was === stored) putBack.current(null);
+  });
   /** False when the value could not be shown held: the caller saves the step instead. */
   const hold = (next: T) => {
     if (!preview(next)) return false;
@@ -34,8 +44,12 @@ export function useHeldEdit<T extends object>({
   const release = () => {
     if (!held) return;
     setHeld(null);
-    if (same(held)) preview(null);
-    else commit(held);
+    if (same(held)) {
+      preview(null);
+      return;
+    }
+    committedOn.current = stored;
+    commit(held);
   };
   return { held, hold, release };
 }

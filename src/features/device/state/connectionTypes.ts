@@ -36,7 +36,10 @@ export interface DeviceConnectionControllerState {
   isConnecting: boolean;
   isHealthChecking: boolean;
   activeOperation: DeviceOperation;
-  latestHealthCheck: HealthCheckView | null;
+  /** The port being checked, while one is. */
+  healthCheckingPort: string | null;
+  /** The last check of each port. */
+  healthChecks: Readonly<Partial<Record<string, HealthCheckView>>>;
 }
 
 export interface DeviceConnectionControllerDeps {

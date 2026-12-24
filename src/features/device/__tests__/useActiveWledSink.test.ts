@@ -126,4 +126,35 @@ describe("useActiveWledSink", () => {
 
     expect(result.current.savedSink).toEqual(sink);
   });
+
+  // The listener hears only the keys a save wrote; most saves say nothing about the strips.
+  it("keeps the saved device through a save that is not about the strips", async () => {
+    const sink = { ip: "192.168.1.42", port: 4048, ledCount: 60, protocol: "ddp" as const };
+    loadMock.mockResolvedValue({
+      ledStrips: [{ id: "s1", enabled: true, hardware: {}, transport: { kind: "wled", sink } }],
+    } as Awaited<ReturnType<typeof shellStoreType.load>>);
+    const { outputs } = registry({ revision: 1, outputs: [], driven: null, wledRestore: null });
+    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
+    await waitFor(() => expect(result.current.savedSink).toEqual(sink));
+
+    act(() => {
+      for (const listener of savedListeners) listener({ lastSection: "devices" });
+    });
+
+    expect(result.current.savedSink).toEqual(sink);
+  });
+
+  it("follows a file not yet migrated, whose device Rust writes under its old key", async () => {
+    loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
+    const { outputs } = registry(wledBound);
+    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const sink = { ip: "192.168.1.42", port: 4048, ledCount: 48, protocol: "ddp" };
+
+    act(() => {
+      for (const listener of savedListeners) listener({ lastWledSink: sink });
+    });
+
+    expect(result.current.savedSink).toEqual(sink);
+  });
 });

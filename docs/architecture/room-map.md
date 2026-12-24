@@ -138,7 +138,9 @@ ceiling. Both fields follow the same rule while dragged across: the 3D room show
 held, and release writes once. In the plan, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
 carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
-is held during a drag the same way, the box turning with the field. Carried or raised, only its centre is written, so a zone
+is held during a drag the same way, the box turning with the field. A release the map answers with the
+same record puts the preview back (`useHeldEdit`): a light at its zone's edge, dragged further out, left
+its box standing. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
 light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
@@ -196,7 +198,10 @@ flagged as a key auto-repeat, fold into one undo step, and their save waits unti
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider and wheel, and the on-canvas LED count use it. A pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
-and calls back once, on release. Undo can remove the selected object, so the reducer drops a
+and calls back once, on release. On release the object drops that position before it calls back, and is
+drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
+unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
+room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
 selection that no longer resolves. History is snapshots, so undoing past an `adopt` also takes the
 adopted change back; the adopts that exist are rare and re-run on the next bridge read.
 
@@ -550,7 +555,10 @@ for the Showroom — far over a frame. On the first move, `RoomScene.lift` copie
 out of the merged meshes into a group of its own and collapses them onto the origin, a zero-area
 point (`room-view/ui/scene/lift.ts`), so nothing is rebuilt while it is held. On landing, the scene
 rebuilt from the landed room replaces both. A refused landing, Esc, or a rebuild by another writer
-mid-carry copies the vertices back. A wheel turn before the first move lifts the piece too. A desk
+mid-carry copies the vertices back, and so does a landing the map answers with the room it had: a
+cabinet carried out past its own corner is clamped to where it stood, no new room comes, and it stayed
+outside the walls. The view finds that out from the render that follows the landing (`landed` in
+`RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
 carries the monitor standing on it: the screen rides along without turning and lands by as far as
 the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its

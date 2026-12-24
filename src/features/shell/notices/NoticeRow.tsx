@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconChevronDown, IconClose } from "@/shared/ui/icons";
@@ -84,6 +84,8 @@ export function NoticeRow({
 }: NoticeRowProps) {
   const { t } = useTranslation();
   const { notice } = entry;
+  // Read as the row mounts and dropped once played: an action mounted again, as the row collapses, would play it anew.
+  const [arriving, setArriving] = useState(replaced);
   const toggleLabel = toggle
     ? toggle.expanded
       ? t("shell:notices.showLess")
@@ -109,7 +111,8 @@ export function NoticeRow({
       data-testid={notice.testId}
       data-notice-id={notice.id}
       data-wrapped={wrapped || undefined}
-      data-replaced={replaced || undefined}
+      data-replaced={arriving || undefined}
+      onAnimationEnd={arriving ? () => setArriving(false) : undefined}
       data-kind={notice.kind}
       {...notice.data}
     >

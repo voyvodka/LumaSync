@@ -53,7 +53,7 @@ function renderZone({
   zones?: HueZone[];
   channels?: HueChannelPlacement[];
 } = {}) {
-  const { actions, onClose } = renderCard(
+  const { actions, onClose, store } = renderCard(
     { kind: "hueZone", zone },
     {
       config: { ...ROOM, dimensions: { widthMeters: roomWidthM, depthMeters: roomDepthM, heightMeters: roomHeightM } },
@@ -62,6 +62,12 @@ function renderZone({
       actions: { ...cardActions(), onPreviewHueZone: (_id, next) => onPreview?.(next) ?? false },
     },
   );
+  // The map answers an edit with a new zone, as the editor's does.
+  let stored = zone;
+  actions.onUpdateHueZone.mockImplementation((_id, patch) => {
+    stored = { ...stored, ...patch };
+    store({ kind: "hueZone", zone: stored });
+  });
   openMore();
   return {
     ...actions,

@@ -247,6 +247,28 @@ fn the_watcher_clears_a_lost_strip_only_when_nothing_connected_it_after_the_list
 }
 
 #[test]
+fn a_refusal_gives_way_to_the_unplug_and_a_strip_let_go_of_does_not() {
+    let registry = LocalOutputRegistry::default();
+    registry.serial_failed(Some("COM3"), failed("CONNECT_IO_ERROR"));
+    registry.serial_connected(connected("COM4", 10));
+    registry.serial_disconnected("COM4").expect("let go");
+
+    let after = u128::MAX;
+    assert!(registry.refused_port_left("COM3", 0).is_none(), "newer");
+    assert!(registry.refused_port_left("COM3", after).is_some());
+    assert!(registry.refused_port_left("COM3", after).is_none(), "once");
+    assert!(registry.refused_port_left("COM4", after).is_none());
+    assert_eq!(
+        serial_entry(&registry, "COM3"),
+        Some((false, "PORT_NOT_FOUND".into()))
+    );
+    assert_eq!(
+        serial_entry(&registry, "COM4"),
+        Some((false, "DISCONNECTED".into()))
+    );
+}
+
+#[test]
 fn forgetting_a_different_wled_device_changes_nothing() {
     let registry = LocalOutputRegistry::default();
     registry.wled_bound(wled(42));

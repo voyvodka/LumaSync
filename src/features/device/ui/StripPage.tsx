@@ -11,9 +11,10 @@ import {
   SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
 } from "@/shared/contracts/device";
-import { normalizeColorOrder } from "@/shared/contracts/mode";
+import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
+import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
@@ -56,6 +57,10 @@ export interface StripPageProps {
   autoFlash?: boolean;
   onAutoFlashDone?: () => void;
 }
+
+/** A mode writes to the local output, and holds the strip's port open to do it. */
+const selectLocalOutputLit = (state: LightingControlState | null) =>
+  state !== null && state.lightingMode.kind !== LIGHTING_MODE_KIND.OFF && state.outputTargets.includes("usb");
 
 /**
  * A USB strip's page: its state in a word and the one thing to do about it, its layout, the
@@ -192,21 +197,23 @@ export function StripPage({
 
   // Why it is not lighting: the user's own failed connect first, else what Rust recorded for the port.
   // A port let go of (DISCONNECTED) is not a failure, nor one unplugged: the state word says that.
+  const unplugged = entry?.status.code === DEVICE_ERROR_CODES.PORT_NOT_FOUND;
   const entryFailed =
     entry !== null &&
     !entry.connected &&
     entry.status.code !== SERIAL_OUTPUT_STATUS.DISCONNECTED &&
-    entry.status.code !== DEVICE_ERROR_CODES.PORT_NOT_FOUND &&
+    !unplugged &&
     entry.status.code !== SERIAL_CONNECT_STATUS.OK;
-  const userFailed = !connected && connectFailedOn(device, port);
+  const userFailed = !connected && !unplugged && connectFailedOn(device, port);
   // Held through a retry: the note stays where it is rather than closing and reopening on the same words.
   const failure = useHeldValue(userFailed ? device.statusCard : entryFailed ? entry.status : null, connecting);
 
-  // The controller keeps one result for whichever port was checked; this page shows it only for the
-  // port it checked, so a strip moved to another controller does not show the old one's pass.
-  const [checkedPort, setCheckedPort] = useState<string | null>(null);
-  const health = checkedPort === port ? device.latestHealthCheck : null;
-  const checking = useHeldFlag(device.isHealthChecking && checkedPort === port);
+  const health = device.healthChecks[port] ?? null;
+  const checking = useHeldFlag(device.healthCheckingPort === port);
+  // The check has to open the port itself, so on a strip the lights are using it could only fail.
+  const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
+  const [askedInUse, setAskedInUse] = useState(false);
+  if (askedInUse && !inUse) setAskedInUse(false);
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   const healthResult: HealthResult | null =
     health === null
@@ -345,8 +352,18 @@ export function StripPage({
             checking={checking}
             canCheck={connected}
             blocked={device.isHealthChecking}
+            notRun={
+              askedInUse ? (
+                <RowNote tone="status" testId="strip-health-in-use">
+                  {t("device:strip.health.inUse")}
+                </RowNote>
+              ) : null
+            }
             onCheck={() => {
-              setCheckedPort(port);
+              if (inUse) {
+                setAskedInUse(true);
+                return;
+              }
               device.selectPort(port);
               void device.runHealthCheck();
             }}
