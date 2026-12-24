@@ -72,7 +72,7 @@ export function useRooms(
     [editLayouts],
   );
 
-  const onSwitch = useCallback((id: string) => change((kept, room) => switchRoom(kept, room, id, newStripId)), [change]);
+  const onSwitch = useCallback((id: string) => change((kept, room, strips) => switchRoom(kept, room, id, strips, newStripId)), [change]);
   const onCopy = useCallback(() => {
     const id = crypto.randomUUID();
     change((kept, room) => addRoom(kept, room, { id, config: room }));

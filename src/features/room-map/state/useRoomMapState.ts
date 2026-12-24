@@ -5,6 +5,8 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
+import type { LedStrip } from "@/shared/contracts/strips";
+import { stripsOf } from "@/features/strips/model/stripSelectors";
 import { imageLabel } from "../model/imageLabel";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
@@ -26,9 +28,9 @@ export interface ApplyOptions {
   continued?: boolean;
 }
 
-/** Makes another room the open one: handed the layouts and this room as they are stored, its last
- *  edits in it. `null` when there is no such change to make. */
-export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig) => RoomLayoutsWrite | null;
+/** Makes another room the open one: handed the layouts, this room and the saved strips as they are
+ *  stored, the room's last edits in it. `null` when there is no such change to make. */
+export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig, strips: readonly LedStrip[]) => RoomLayoutsWrite | null;
 /** `refused`: another change was under way, or this one no longer applies. */
 export type RoomChangeResult = "opened" | "failed" | "refused";
 
@@ -311,7 +313,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         await shellStore.update((current) => {
           const room = mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, leaving.config);
           const known = normalizeRoomLayouts(current.roomLayouts);
-          write.opened = known.activeId === leaving.roomId ? request.change(known, room) : null;
+          write.opened = known.activeId === leaving.roomId ? request.change(known, room, stripsOf(current)) : null;
           return write.opened ?? writeIntoRoom(current, leaving.roomId, (stored) => mergeEditorSave(stored, base, leaving.config));
         });
         writtenRef.current.set(leaving.roomId, leaving.config);
