@@ -392,7 +392,9 @@ beside a payload it goes where the payload goes. Ambilight and effects read it f
 retune never saves it: the page that moves it does. Until that save, `StoredTuning` keeps the retuned
 value and `payload_for` prefers it to the file, or a restart in between would show the old one. The
 save takes over (`TuningCell::correction_saved`): from then on the file is what counts, so a
-correction saved from anywhere else is not hidden by an older drag. A start in flight may have read
+correction saved from anywhere else is not hidden by an older drag. A save covers what was retuned
+before its write began (`corrections_retuned`); a drag that moves on while the file is written keeps
+its value until its own save. A start in flight may have read
 the file before that save and still owes its lights the drag; its commit replays the value once and
 drops it. The settings refresh that follows a save finds the running value equal and changes nothing.
 

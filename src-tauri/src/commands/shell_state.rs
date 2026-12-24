@@ -933,11 +933,13 @@ pub async fn get_shell_state(
 }
 
 /// A window's write: announced, and handed to the lighting runtime, which
-/// re-applies the running mode when a setting it reads changed.
+/// re-applies the running mode when a setting it reads changed. `retuned` is
+/// `corrections_retuned` from before the write.
 fn window_wrote<R: Runtime>(
     app: &AppHandle<R>,
     changed: &ShellStateChanged,
     transition: StateTransition<'_>,
+    retuned: u64,
 ) {
     emit_changed(app, changed);
     // A strips write is named by what it changed on the primary strip, so a
@@ -961,6 +963,9 @@ fn window_wrote<R: Runtime>(
             .chain(changed.remove.iter().map(String::as_str))
             .chain(strip_keys.iter().copied())
     };
+    if keys().any(|key| key == "colorCorrection") {
+        super::lighting_mode::outputs::note_correction_saved(app, retuned);
+    }
     super::lighting_mode::outputs::note_settings_saved(app, keys());
     super::hue::health::note_settings_saved(app, keys());
     if changed.set.contains_key("uiZoom") || changed.remove.iter().any(|key| key == "uiZoom") {
@@ -1002,11 +1007,12 @@ pub(crate) fn patch_as_window<R: Runtime>(
     store: &ShellStateStore,
     patch: ShellStatePatchRequest,
 ) -> Result<u64, String> {
+    let retuned = super::lighting_mode::outputs::corrections_retuned(app);
     store.patch(
         patch.set,
         patch.remove,
         patch.writer_id,
-        |changed, transition| window_wrote(app, changed, transition),
+        |changed, transition| window_wrote(app, changed, transition, retuned),
     )
 }
 
@@ -1016,11 +1022,12 @@ pub async fn replace_shell_state<R: Runtime>(
     request: ShellStateReplaceRequest,
 ) -> Result<ShellStateWriteResult, String> {
     write_off_the_workers(app, move |app, store| {
+        let retuned = super::lighting_mode::outputs::corrections_retuned(app);
         store.replace(
             request.state,
             request.expected_revision,
             request.writer_id,
-            |changed, transition| window_wrote(app, changed, transition),
+            |changed, transition| window_wrote(app, changed, transition, retuned),
         )
     })
     .await

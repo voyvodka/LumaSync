@@ -103,6 +103,20 @@ pub(crate) async fn away_with<R: Runtime>(
     }
 }
 
+/// What `note_correction_saved` is told after a write that starts now.
+pub fn corrections_retuned<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    app.try_state::<LightingRuntimeState>()
+        .map_or(0, |state| state.tuning.corrections_retuned())
+}
+
+/// A window saved the colour correction, in a write that began at `covered`
+/// (`corrections_retuned`). The re-apply is `note_settings_saved`'s.
+pub fn note_correction_saved<R: Runtime>(app: &AppHandle<R>, covered: u64) {
+    if let Some(state) = app.try_state::<LightingRuntimeState>() {
+        state.tuning.correction_saved(covered);
+    }
+}
+
 /// Called for every write a window makes to the shell state. A write naming a
 /// setting the running mode reads re-applies the mode once the edit settles.
 /// This replaces the per-setting re-dispatches each settings panel used to
@@ -138,9 +152,6 @@ pub fn note_settings_saved<'k, R: Runtime>(
     }
     if read.contains(&"selectedDisplayId") {
         state.outputs.display_chosen.store(true, Ordering::SeqCst);
-    }
-    if read.contains(&"colorCorrection") {
-        state.tuning.correction_saved();
     }
     for key in &read {
         let named = match *key {

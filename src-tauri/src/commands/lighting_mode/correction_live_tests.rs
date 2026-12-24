@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::gone_output_tests::{choose, light_a_test, wait_until};
 use super::live::{AmbilightLiveSettings, ColorCorrectionLive};
-use super::outputs::{note_settings_saved, restart_hue_with};
+use super::outputs::restart_hue_with;
 use super::test_support::{calibration, Rig, RigSetup, PORT};
 use super::tuning::{retune_lighting, Accepting, LightingTuning, RetuneOutcome, TuningCell};
 use super::{AmbilightPayload, LightingModeKind, SolidColorPayload};
@@ -20,6 +20,8 @@ use crate::commands::led_output::{scale_brightness, ColorCorrectionConfig, Encod
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::feed::{refresh, twin_colour};
 use crate::commands::preview::PreviewSessionState;
+use crate::commands::shell_state::{patch_as_window, ShellStatePatchRequest, ShellStateStore};
+use crate::events::SHELL_STATE_CHANGED_EVENT;
 
 /// The one colour on the screen, and of the Solid mode.
 const SHOWN: [u8; 3] = [200, 120, 40];
@@ -78,8 +80,15 @@ fn retune(rig: &Rig, tuning: LightingTuning) -> String {
 
 /// The page's save, which the mode follows once it settles.
 fn save(rig: &Rig, correction: &ColorCorrectionConfig) {
-    rig.seed(json!({ "colorCorrection": correction }));
-    note_settings_saved(&rig.handle(), ["colorCorrection"]);
+    let mut set = serde_json::Map::new();
+    set.insert("colorCorrection".into(), json!(correction));
+    let patch = ShellStatePatchRequest {
+        set,
+        remove: Vec::new(),
+        writer_id: Some("main".into()),
+    };
+    let store = rig.app.state::<ShellStateStore>();
+    patch_as_window(&rig.handle(), &store, patch).expect("the save lands");
 }
 
 /// A still screen of one colour, over one strip or two.
@@ -266,7 +275,7 @@ fn a_save_during_a_start_leaves_the_commit_its_correction_once() {
     ));
     assert_eq!(cell.stored().unsaved_correction(), Some(warm()));
 
-    cell.correction_saved();
+    cell.correction_saved(cell.corrections_retuned());
     assert_eq!(cell.stored().unsaved_correction(), None);
     block_on(cell.commit(accepting(), read_by_the_start, true));
     assert_eq!(shown.snapshot().1, warm());
@@ -302,6 +311,40 @@ fn an_unsaved_correction_outlasts_a_restart_and_a_save_takes_over() {
     wait_for(&rig, 2, &cold());
     choose(&rig, LightingModeKind::Ambilight, &["usb"]);
     wait_for(&rig, 2, &cold());
+}
+
+/// A pause in a drag saves; the hand moves on while the file is still being written.
+#[test]
+fn a_retune_during_a_save_outlasts_that_save() {
+    let (rig, _) = rig_with(1, json!({}));
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    assert_eq!(retune(&rig, correction_alone(warm())), "RETUNE_APPLIED");
+    // The change is announced once the file is written and before anything else hears of it.
+    let handle = rig.handle();
+    rig.app.once(SHELL_STATE_CHANGED_EVENT, move |_| {
+        let state = handle.state::<super::LightingRuntimeState>();
+        let moved_on = state.tuning.retune(correction_alone(cold()));
+        assert!(matches!(block_on(moved_on), RetuneOutcome::Applied));
+    });
+
+    save(&rig, &warm());
+
+    let unsaved = || rig.state().tuning.stored().unsaved_correction();
+    assert_eq!(unsaved(), Some(cold()));
+    wait_for(&rig, 1, &cold());
+    rig.log.clear();
+    // Another set of outputs is another worker, which reads the file but for what is unsaved.
+    choose(&rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    wait_for(&rig, 1, &cold());
+    let sent = sent_to(&rig, LEDS[0]);
+    assert!(sent.iter().all(|&pixel| pixel == corrected(&cold())));
+
+    // The drag's own save, and then one from elsewhere.
+    for saved in [cold(), warm()] {
+        save(&rig, &saved);
+        assert_eq!(unsaved(), None);
+        wait_for(&rig, 1, &saved);
+    }
 }
 
 #[test]

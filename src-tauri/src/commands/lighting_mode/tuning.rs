@@ -249,6 +249,8 @@ struct TuningInner {
     applied: Option<u64>,
     /// The Solid colour a strip lost while a transaction held the outputs; its commit sends it.
     owed_solid: Option<SolidColorPayload>,
+    /// How many corrections were retuned, so a save knows whether one came after it began.
+    corrections: u64,
 }
 
 /// `turn` orders retunes against each other and against a transaction's
@@ -375,10 +377,21 @@ impl TuningCell {
         self.lock().applied = None;
     }
 
-    /// A save named the colour correction, so the file is as new as anything retuned. A start in
-    /// flight may have read the file before that and still owes its lights the retuned one.
-    pub(crate) fn correction_saved(&self) {
+    /// How many corrections were retuned so far. Read before a write to the shell state starts, for
+    /// `correction_saved` after it.
+    pub(crate) fn corrections_retuned(&self) -> u64 {
+        self.lock().corrections
+    }
+
+    /// A save named the colour correction, so the file is as new as the `covered` corrections
+    /// retuned before its write began. One retuned while the file was written is newer still and
+    /// waits for a save of its own. A start in flight may have read the file before that and still
+    /// owes its lights the retuned one.
+    pub(crate) fn correction_saved(&self, covered: u64) {
         let mut inner = self.lock();
+        if inner.corrections != covered {
+            return;
+        }
         if inner.accepting.is_none() && inner.awaiting.is_some() {
             inner.stored.correction_saved = true;
         } else {
@@ -514,6 +527,7 @@ impl TuningCell {
             if let Some(correction) = &tuning.color_correction {
                 inner.stored.color_correction = Some(correction.clone());
                 inner.stored.correction_saved = false;
+                inner.corrections += 1;
             }
             // The shared brightness moves for a retune that reaches the mode or
             // the one coming up, never for another kind — and with the
