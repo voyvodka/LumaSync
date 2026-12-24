@@ -6,9 +6,10 @@ import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } fr
 
 import { colorOrderFromAnswers, useColorOrderIdentify } from "../useColorOrderIdentify";
 
-const result = (code: LedTestStatusCode, active: boolean, previewOnly = false): LedTestPatternResult => ({
+const result = (code: LedTestStatusCode, active: boolean, previewOnly = false, runId = 1): LedTestPatternResult => ({
   active,
   previewOnly,
+  runId: active ? runId : null,
   status: { code, message: "", details: null },
 });
 const STARTED = result(LED_TEST_STATUS.PATTERN_STARTED, true);
@@ -23,8 +24,12 @@ function setup(start: () => Promise<LedTestPatternResult>, stop: () => Promise<L
     onApplied: vi.fn<(order: LedColorOrder) => void>(),
     current: "rgb" as LedColorOrder,
   };
-  const hook = renderHook(() => useColorOrderIdentify(deps));
-  return { deps, hook };
+  const hook = renderHook(({ endedTestRun }) => useColorOrderIdentify({ ...deps, endedTestRun }), {
+    initialProps: { endedTestRun: 0 },
+  });
+  /** Rust says that every run up to `run` is over. */
+  const end = (run: number) => act(async () => hook.rerender({ endedTestRun: run }));
+  return { deps, hook, end };
 }
 
 async function answerAll(hook: ReturnType<typeof setup>["hook"], answers: ("r" | "g" | "b")[]) {
@@ -111,5 +116,85 @@ describe("useColorOrderIdentify", () => {
     expect(hook.result.current.state).toEqual({ step: "idle" });
     expect(deps.save).toHaveBeenCalledTimes(1);
     expect(deps.save).toHaveBeenCalledWith("rbg");
+  });
+});
+
+// Rust ends the probe by itself: a lock, an unplug, a mode chosen in the tray. The question went on
+// asking which colour a dark strip shows.
+describe("useColorOrderIdentify — a probe Rust ended", () => {
+  const run = (id: number) => result(LED_TEST_STATUS.PATTERN_STARTED, true, false, id);
+
+  /** Starts answer when the test lets them, in order. */
+  function heldStarts() {
+    const waiting: Array<(value: LedTestPatternResult) => void> = [];
+    const start = () => new Promise<LedTestPatternResult>((resolve) => waiting.push(resolve));
+    const reply = (value: LedTestPatternResult) => act(async () => waiting.shift()?.(value));
+    return { start, reply };
+  }
+
+  it("says so while it asks, and sends no stop, on leaving either", async () => {
+    const { deps, hook, end } = setup(async () => run(4));
+    await act(async () => hook.result.current.begin());
+    await end(3);
+    expect(hook.result.current.state.step).toBe("probe");
+
+    await end(4);
+
+    expect(hook.result.current.state).toEqual({ step: "failed", reason: "ended" });
+    await act(async () => hook.result.current.cancel());
+    expect(deps.stop).not.toHaveBeenCalled();
+  });
+
+  it("keeps the three answers, which Save needs no lit strip for", async () => {
+    const { deps, hook, end } = setup(async () => run(4));
+    await act(async () => hook.result.current.begin());
+    await answerAll(hook, ["g", "r", "b"]);
+
+    await end(4);
+    expect(hook.result.current.state).toEqual({ step: "result", order: "grb", pending: false });
+
+    await act(async () => hook.result.current.apply());
+    expect(deps.save).toHaveBeenCalledWith("grb");
+    expect(deps.onApplied).toHaveBeenCalledWith("grb");
+    expect(hook.result.current.state.step).toBe("verify");
+    expect(deps.stop).not.toHaveBeenCalled();
+  });
+
+  it("hears an end that arrives before the start's own reply", async () => {
+    const { start, reply } = heldStarts();
+    const { deps, hook, end } = setup(start);
+    await act(async () => hook.result.current.begin());
+
+    await end(5);
+    expect(hook.result.current.state).toMatchObject({ step: "probe", pending: true });
+    await reply(run(5));
+
+    expect(hook.result.current.state).toEqual({ step: "failed", reason: "ended" });
+    expect(deps.stop).not.toHaveBeenCalled();
+  });
+
+  // The start of the next colour queued behind the mode that ended the probe, and lit it again over that mode.
+  it("takes back a next colour that came as another run", async () => {
+    const { start, reply } = heldStarts();
+    const { deps, hook, end } = setup(start);
+    await act(async () => hook.result.current.begin());
+    await reply(run(1));
+    await act(async () => hook.result.current.answer("g"));
+
+    await end(1);
+    await reply(run(2));
+
+    expect(deps.stop).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.state).toEqual({ step: "failed", reason: "ended" });
+  });
+
+  it("starts afresh after an end", async () => {
+    let next = 1;
+    const { hook, end } = setup(async () => run(next));
+    await act(async () => hook.result.current.begin());
+    await end(1);
+    next = 2;
+    await act(async () => hook.result.current.begin());
+    expect(hook.result.current.state).toMatchObject({ step: "probe", slot: 0, pending: false });
   });
 });

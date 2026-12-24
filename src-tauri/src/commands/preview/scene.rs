@@ -262,6 +262,11 @@ pub async fn start_preview_scene<R: Runtime>(
             "No strip, WLED panel or Hue stream to light.",
             None,
         ),
+        SceneLighting::NobodyThere => (
+            PREVIEW_SCENE_START_FAILED,
+            "The scene does not start while the lights are off for a user who is away.",
+            Some("away".to_string()),
+        ),
         SceneLighting::Failed(status) => scene_start_failure(status),
     };
     let session = take_down_scene(&app).await;

@@ -91,6 +91,8 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
 #[derive(Default)]
 pub(crate) struct EventLog {
     seq: AtomicU64,
+    /// USB writes fail until this entry is in the log.
+    usb_fails_until: Mutex<Option<&'static str>>,
     entries: Mutex<Vec<(u64, String)>>,
     packets: Mutex<Vec<(u64, Vec<u8>)>>,
     /// Ports whose cached writer was dropped; kept apart from `entries`, which tests match exactly.
@@ -154,7 +156,8 @@ impl LedPacketSender for RecordingUsb {
             .failures
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
-        if failing {
+        let until = *self.log.usb_fails_until.lock().unwrap();
+        if failing || until.is_some_and(|entry| self.log.seq_of(entry).is_none()) {
             self.log.record("usb:write-failed");
             return Err(LedOutputError {
                 code: "LED_OUTPUT_WRITE_FAILED",
@@ -780,6 +783,12 @@ impl Rig {
     /// The next `writes` USB writes fail with `LED_OUTPUT_WRITE_FAILED`.
     pub(crate) fn fail_usb_writes(&self, writes: usize) {
         self.usb_failures.store(writes, Ordering::SeqCst);
+    }
+
+    /// USB writes fail until `entry` is in the log. For a failure at a start while a worker still runs:
+    /// a counted one can be used up by that worker's next frame.
+    pub(crate) fn fail_usb_writes_until(&self, entry: &'static str) {
+        self.log.usb_fails_until.lock().unwrap().replace(entry);
     }
 
     pub(crate) fn fail_capture(&self, reason: Option<&'static str>) {

@@ -358,6 +358,7 @@ function Shell() {
         ? modeGuard.reason
         : null,
     hueHeldOutReason: mode.hueHeldOutReason,
+    endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
     bootstrapDone,

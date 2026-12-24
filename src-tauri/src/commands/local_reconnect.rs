@@ -12,8 +12,6 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
 use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
-use super::lighting_mode::snapshot::LightingPhase;
-use super::lighting_mode::tuning::LightingTuning;
 use super::lighting_mode::{LightingModeKind, LightingRuntimeState};
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
@@ -218,10 +216,10 @@ pub(super) fn ports_bounced<R: Runtime>(app: &AppHandle<R>, bounced: Vec<String>
     }
 }
 
-/// As a retune to the colour that runs, whose failed write is logged and changes nothing else.
-/// Applying the mode again would end it, Hue with it, on a port that refuses its first open. A dead
-/// session is reopened by the write, and a live one shows what it showed. A retune does not say
-/// whether its write landed, so it is always sent twice.
+/// As a retune would send it, whose failed write is logged and changes nothing else. Applying the mode
+/// again would end it, Hue with it, on a port that refuses its first open. A dead session is reopened
+/// by the write, and a live one shows what it showed. Whether the write landed is not told, so it is
+/// always sent twice.
 async fn send_solid_again<R: Runtime>(app: &AppHandle<R>, port: &str) {
     let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
         return;
@@ -237,16 +235,8 @@ async fn send_solid_again<R: Runtime>(app: &AppHandle<R>, port: &str) {
         if running.mode.kind != LightingModeKind::Solid || !there || !lighting.drives_serial(port) {
             return;
         }
-        // A mode change on its way writes the strip itself, and its new colour must not be replaced.
-        if running.phase != LightingPhase::Idle {
-            continue;
-        }
         log::info!("[reconnect] {port} was gone for a moment; sending its colour again");
-        let colour = LightingTuning {
-            solid: running.mode.solid,
-            ..LightingTuning::default()
-        };
-        lighting.tuning.retune(colour).await;
+        lighting.tuning.resend_solid(running.mode.solid).await;
     }
 }
 

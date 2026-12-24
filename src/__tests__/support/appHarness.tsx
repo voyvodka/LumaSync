@@ -275,6 +275,7 @@ function LayoutProbe() {
         {hueReconnecting ? "reconnecting" : hueStreaming ? "streaming" : "none"}
       </p>
       <p data-testid="output-targets">{lighting.outputTargets.join(",")}</p>
+      <p data-testid="ended-test-run">{lighting.endedTestRun}</p>
       <p data-testid="transitioning">{String(lighting.isModeTransitioning)}</p>
       <p data-testid="local-sink">
         {lighting.localSink ? `${lighting.localSink.transport}:${lighting.localSink.id}` : "none"}
@@ -439,6 +440,7 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    endedTestRun: 0,
     ...overrides,
     revision: env.revision,
   };

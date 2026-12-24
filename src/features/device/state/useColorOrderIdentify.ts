@@ -22,6 +22,8 @@ export type IdentifyFailure =
   | "noCalibration"
   /** An LED preview scene owns the lights. */
   | "sceneActive"
+  /** Rust ended the probe while it asked: a lock, an unplug, a mode chosen elsewhere. */
+  | "ended"
   | "startFailed"
   | "saveFailed"
   /** The order was saved but the probe could not be confirmed stopped. */
@@ -63,6 +65,8 @@ export interface ColorOrderIdentifyDeps {
   onApplied: (order: LedColorOrder) => void;
   /** The order in effect before identification, for the verify step's undo. */
   current: LedColorOrder;
+  /** Every test run up to this one has ended (`useEndedTestRun`). */
+  endedTestRun: number;
 }
 
 export interface ColorOrderIdentify {
@@ -98,6 +102,7 @@ function startThrew(error: unknown): LedTestPatternResult {
   return {
     active: false,
     previewOnly: false,
+    runId: null,
     status: {
       code: LED_TEST_STATUS.PATTERN_RUNTIME_ERROR,
       message: parseCommandError(error).message,
@@ -112,6 +117,7 @@ export function useColorOrderIdentify({
   save,
   onApplied,
   current,
+  endedTestRun,
 }: ColorOrderIdentifyDeps): ColorOrderIdentify {
   const [state, setState] = useState<IdentifyState>({ step: "idle" });
 
@@ -122,6 +128,8 @@ export function useColorOrderIdentify({
   // stop with no test running restores no prior mode and turns the lights off,
   // so it is only ever sent while this is true.
   const probeLiveRef = useRef(false);
+  /** The run of the last start that was active. */
+  const runIdRef = useRef<number | null>(null);
   const inFlightRef = useRef<Promise<LedTestPatternResult> | null>(null);
 
   const depsRef = useRef({ start, stop, save, onApplied, current });
@@ -160,6 +168,8 @@ export function useColorOrderIdentify({
 
   const runSlot = useCallback(
     async (slot: ProbeSlot, answers: ProbeColor[], generation: number) => {
+      // The next colour goes to the probe that is lit; a first one starts its own.
+      const held = slot === 0 ? null : runIdRef.current;
       // What `stopProbe` waits on, so it settles only once `probeLiveRef`
       // reflects this start, and never rejects.
       const liveness = depsRef.current
@@ -175,7 +185,10 @@ export function useColorOrderIdentify({
         .then((result) => {
           // A failed retune may leave the previous slot lit, so a start that
           // is not active never clears the flag.
-          if (result.active) probeLiveRef.current = true;
+          if (result.active) {
+            probeLiveRef.current = true;
+            runIdRef.current = result.runId ?? null;
+          }
           return result;
         });
       inFlightRef.current = liveness;
@@ -183,9 +196,11 @@ export function useColorOrderIdentify({
       if (inFlightRef.current === liveness) inFlightRef.current = null;
       if (generation !== generationRef.current) return;
 
-      const failure = probeStartFailure(result);
+      // Another run: the probe had ended, and this start lit it again over whatever ended it.
+      const relit = held !== null && result.active && result.runId !== held;
+      const failure = relit ? "ended" : probeStartFailure(result);
       if (failure) {
-        console.error("[LumaSync] colour-order probe did not reach the strip:", result.status);
+        if (!relit) console.error("[LumaSync] colour-order probe did not reach the strip:", result.status);
         await stopProbe();
         if (generation !== generationRef.current) return;
         setState({ step: "failed", reason: failure });
@@ -195,6 +210,14 @@ export function useColorOrderIdentify({
     },
     [stopProbe],
   );
+
+  // On `state` too: the end can come before the reply of the start it is about.
+  useEffect(() => {
+    if (runIdRef.current === null || endedTestRun < runIdRef.current) return;
+    probeLiveRef.current = false;
+    // Three answers given need no lit strip, and a start in flight answers for itself.
+    if (state.step === "probe" && !state.pending) setState({ step: "failed", reason: "ended" });
+  }, [endedTestRun, state]);
 
   const begin = useCallback(() => {
     generationRef.current += 1;

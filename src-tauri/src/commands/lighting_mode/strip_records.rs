@@ -163,14 +163,19 @@ impl StripRecords {
 
     /// The strip on `plan` came back: the run that asked for it and did not get it no longer counts
     /// as having asked, so the next apply tries it again, and one that still writes it paints it.
-    pub(super) fn came_back(&mut self, plan: &UsbOutputPlan) {
+    /// True for a strip that went under a run which still writes it: its controller started again
+    /// without a frame.
+    pub(super) fn came_back(&mut self, plan: &UsbOutputPlan) -> bool {
+        let mut went_under_the_run = false;
         self.0.retain_mut(|record| {
             if &record.strip.plan != plan {
                 return true;
             }
+            went_under_the_run |= record.unplugged && record.state == StripState::Running;
             record.unplugged = false;
             record.state != StripState::Refused
         });
+        went_under_the_run
     }
 
     /// The output the running mode writes the "usb" channel to, `None` when it writes none.

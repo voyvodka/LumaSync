@@ -202,9 +202,11 @@ cached writer may still hold the port exclusively — unless a connect of it lan
 listing. The watcher never unbinds WLED. A connected port that is back after a single miss is no loss,
 but its cable may have been out and its controller restarted dark. An Ambilight, effect or test worker lights it with its next frame; a Solid colour was
 one frame, so `ports_bounced` (`local_reconnect.rs`) sends it again, 0.5 s after the return and 2 s
-after that: the write reopens a dead session and changes nothing on a live one. It goes as a retune,
-not as the mode applied again, because an apply whose write is refused ends the mode, Hue with it, and
-a port that has just come back can refuse its first open. A cable out for less than one poll is not
+after that: the write reopens a dead session and changes nothing on a live one. It goes the way a retune
+does (`TuningCell::resend_solid`), not as the mode applied again, because an apply whose write is
+refused ends the mode, Hue with it, and a port that has just come back can refuse its first open. While
+a transaction holds the outputs the colour is owed, and its commit sends it: a Hue restart can hold them
+for 13 s and leaves the strip as it is. A cable out for less than one poll is not
 seen at all. A writer stuck in a write past `WRITER_EXIT_TIMEOUT` is detached with its
 exclusive handle, so a very fast replug can find the port held once.
 
@@ -215,7 +217,9 @@ the strip stayed dark until the user pressed Try again. The watcher now calls th
 (`lose_serial_port`, `Sessions::lost` in `serial.rs`) and every write to it is refused as a port that
 does not open, which costs nothing while a port is up. A connect of it, whoever asked, clears that before
 the lighting hears of the strip (`output_connected`). A plain disconnect, on a port that is still there,
-does not mark it.
+does not mark it. When the strip is back before the unplug's turn has come, that turn finds the same mode
+on the same outputs and writes nothing, so a Solid colour is sent again the same way
+(`StripRecords::came_back`).
 
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also
 opened the port would be a second open, and there is no window while the app sits in the tray. The
