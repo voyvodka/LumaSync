@@ -43,6 +43,8 @@ use open_macos as platform;
 use open_windows as platform;
 #[cfg(target_os = "macos")]
 use reduce::MAX_CAPTURE_DIM;
+#[cfg(test)]
+pub(crate) use slot::SessionWriter;
 pub use slot::{LatestFrame, Seen, WorkerWake};
 #[cfg(test)]
 pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
@@ -292,6 +294,12 @@ pub fn set_capture_excepted_window(window: Option<u32>) {
     platform::set_capture_excepted_window(window);
     #[cfg(not(target_os = "macos"))]
     let _ = window;
+}
+
+/// The processor's share of making a native frame small, for the bench.
+#[cfg(test)]
+pub(crate) fn reduce_native_frame(rgba: &[u8], width: u32, height: u32) -> CapturedFrame {
+    reduce::frame_from_rgba(rgba, width, height, &mut Some((width, height))).expect("a whole frame")
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
