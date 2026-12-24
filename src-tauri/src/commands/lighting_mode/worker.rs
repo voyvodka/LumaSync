@@ -27,6 +27,7 @@ use crate::commands::hue::frame::HueMotion;
 use crate::commands::led_output::EncoderPlan;
 use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
+use crate::commands::thread_priority;
 
 mod hue_push;
 mod source_watch;
@@ -269,6 +270,7 @@ impl WorkerLoop {
     }
 
     fn run(mut self) {
+        thread_priority::raise();
         loop {
             // Before anything a poke stands for is read, the stop included, so one that comes after
             // ends the wait.

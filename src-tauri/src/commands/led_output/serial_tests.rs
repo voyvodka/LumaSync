@@ -543,6 +543,37 @@ fn packets_keep_the_distance_of_their_speed() {
     }
 }
 
+#[test]
+fn the_writer_runs_ahead_of_what_fills_the_processor_and_its_caller_does_not() {
+    use crate::commands::thread_priority::has_asked;
+
+    struct NotesPriority(Arc<AtomicBool>);
+    impl Write for NotesPriority {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.store(has_asked(), Ordering::SeqCst);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    std::thread::spawn(|| {
+        let raised = Arc::new(AtomicBool::new(false));
+        let noted = Arc::clone(&raised);
+        let sender =
+            super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_port_name| {
+                Ok(Box::new(NotesPriority(Arc::clone(&noted))))
+            });
+        sender.send_and_wait("COM1", &[1]).expect("written");
+        assert!(raised.load(Ordering::SeqCst));
+        assert!(!has_asked(), "a command that sends stays where it was");
+    })
+    .join()
+    .expect("the writer is raised, its caller not");
+}
+
 /// One wait for a packet and one for the wire is all that wakes the writer; the third is room for a
 /// wake nobody asked for.
 #[test]

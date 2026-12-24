@@ -196,3 +196,12 @@ future, or half a second old, is not this frame's and gives way to when the fram
 nothing: there it is when the grab began. The strip's own response and the display's are outside it:
 those need a camera or a photodiode, so the popup calls the number "pipeline delay" and claims nothing
 about light.
+
+**The threads that send run ahead of a busy processor.** With every core busy, as in a game that renders
+as fast as it can, Windows ended a wait of 16 ms late by 9 to 17 ms in the middle and by 40 ms one time
+in a hundred; a thread at "above normal" ended it 0.5 ms late (Ryzen 5 5600, both in turn,
+`report_waits_under_full_load`). The worker, the serial writer and Hue's sender ask for that when their
+loops begin (`thread_priority::raise`), and on macOS for the user-interactive class. They mostly sleep,
+so what they take from the game is small. The capture's own thread is left at normal: it waits for the
+graphics card, and what it would cost a game at a raised priority has not been measured. Linux gives no
+program the right to it.

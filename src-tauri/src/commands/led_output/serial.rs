@@ -12,6 +12,7 @@ use super::wire::{link_pacing, wire_duration, DEFAULT_SERIAL_BAUD};
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
+use crate::commands::thread_priority;
 
 const OUTPUT_TIMEOUT_MS: u64 = 500;
 
@@ -304,6 +305,7 @@ impl Drop for WriterSession {
 /// wire time before taking another, so the OS buffer never holds a backlog.
 /// The first write also waits for the settle; a close cuts that wait short.
 fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link) {
+    thread_priority::raise();
     let Link { baud, pacing } = link;
     let mut packet = Vec::new();
     loop {

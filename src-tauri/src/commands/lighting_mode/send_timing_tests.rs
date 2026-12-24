@@ -39,6 +39,7 @@ use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
     SharedRuntimeTelemetry, TelemetryQueueHealth,
 };
+use crate::commands::thread_priority;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 mod rest;
@@ -209,6 +210,8 @@ struct Script {
     beside: Vec<Duration>,
     wakes: Vec<Duration>,
     longest_wait: Duration,
+    /// The thread the loop runs on asked to be put ahead.
+    raised: bool,
     pulls: usize,
     stall_at: Option<Duration>,
     loss_at: Option<Duration>,
@@ -316,6 +319,7 @@ impl WorkerTime for TestTime {
 
     fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
         let mut script = self.lock();
+        script.raised = thread_priority::has_asked();
         self.book(&mut script);
         if script.now >= script.ends {
             let finished = script.finished.take();
@@ -655,6 +659,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             beside: Vec::new(),
             wakes: Vec::new(),
             longest_wait: Duration::ZERO,
+            raised: false,
             pulls: 0,
             stall_at: case.stalls.then_some(STALL_AT),
             loss_at: case.loses_capture.then_some(LOSS_AT),
@@ -735,6 +740,7 @@ fn run_for(case: Case, lasts: Duration) -> Ran {
         "a wait of {:?}: a stop is seen only after it",
         script.longest_wait
     );
+    assert!(script.raised, "a busy processor makes the worker wait");
     Ran {
         strip: std::mem::take(&mut script.strip),
         hue: std::mem::take(&mut script.hue),

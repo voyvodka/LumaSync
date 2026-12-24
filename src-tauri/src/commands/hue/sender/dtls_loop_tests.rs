@@ -30,6 +30,43 @@ impl std::io::Write for RecordingSocket {
     }
 }
 
+/// Fails the loop's first write, noting whether its thread was raised.
+struct NotesPriority(Arc<Mutex<Option<bool>>>);
+
+impl std::io::Write for NotesPriority {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        *self.0.lock().unwrap() = Some(crate::commands::thread_priority::has_asked());
+        Err(std::io::ErrorKind::ConnectionReset.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_sender_runs_ahead_of_what_fills_the_processor() {
+    let (sender, rx) = HueColorSender::with_mailbox(1);
+    sender.try_send(1, 2, 3, 1.0);
+    let noted: Arc<Mutex<Option<bool>>> = Arc::default();
+    let mut stream = NotesPriority(Arc::clone(&noted));
+    thread::spawn(move || {
+        DtlsSendLoop {
+            area_id: "area",
+            channels: &[bridge_channel(0)],
+            light_metadata: &HashMap::new(),
+            packet_counter: &AtomicU32::new(0),
+            deactivate_token: &DeactivateToken::new(),
+            min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
+            keepalive: HUE_DTLS_KEEPALIVE,
+        }
+        .run(&mut stream, &rx);
+    })
+    .join()
+    .expect("the loop ends with the failed write");
+    assert_eq!(*noted.lock().unwrap(), Some(true));
+}
+
 /// Item 16: the loop took a frame, slept out the send floor, then sent the
 /// frame it took — up to one interval stale. Frames that arrive during the
 /// sleep are newer, and the newest is the one that must go out.

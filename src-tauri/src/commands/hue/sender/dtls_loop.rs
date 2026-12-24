@@ -25,6 +25,7 @@ use super::entertainment::{
     activate_entertainment_config, deactivate_with_token, new_shutdown_signal,
     signal_shutdown_complete, DeactivateToken, ShutdownSignal,
 };
+use crate::commands::thread_priority;
 
 /// Minimum interval between Hue color pushes in the background sender thread.
 /// 50ms = 20 Hz max, well within CLIP v2 limits and imperceptibly fast.
@@ -116,6 +117,7 @@ pub(crate) struct DtlsSendLoop<'a> {
 impl DtlsSendLoop<'_> {
     /// Returns once every sender handle is gone or a write fails, saying which.
     pub(crate) fn run<W: std::io::Write>(&self, stream: &mut W, rx: &HueFrameRx) -> DtlsLoopExit {
+        thread_priority::raise();
         self.run_on(&RealTime, stream, rx)
     }
 
