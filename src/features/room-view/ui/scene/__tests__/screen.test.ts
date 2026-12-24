@@ -191,6 +191,18 @@ describe("buildScreen — the backlight", () => {
   });
 });
 
+describe("buildScreen — how far off the wall", () => {
+  // The showroom's TV: 16 cm out in an 8 m room, which puts its bracket right on the width it changes at.
+  it("measures it as the scene does, so a screen on a limit keeps the bracket it had", () => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 12.5, depthMeters: 8, heightMeters: 2.7 }, tvAnchor: { x: 3.6, y: 0.12, width: 1.4, height: 0.08 }, furniture: [], usbStrips: [] };
+    const { parts, layout } = buildScreen(config, classifyFurniture(config))!;
+    const arm = parts
+      .map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute))
+      .find((box) => Math.abs(box.max.y - box.min.y - 0.09) < 1e-4 && box.min.y < layout.centre.y && box.max.y > layout.centre.y)!;
+    expect(arm.max.x - arm.min.x).toBeCloseTo(0.07);
+  });
+});
+
 describe("buildScreen — its style", () => {
   const unit = { id: "unit", type: "storage" as const, variant: "tvUnit" as const, x: 0.9, y: 0, width: 2, height: 0.45, rotation: 180 };
   const strip = { stripId: "s", startX: 1.4, startY: 0.05, endX: 2.6, endY: 0.05, ledCount: 60 };

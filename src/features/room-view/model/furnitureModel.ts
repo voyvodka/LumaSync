@@ -315,6 +315,9 @@ export const TV_UNIT_HEIGHT = 0.46;
 const TV_UNIT_DEPTH = 0.42;
 /** A screen this close to the TV wall hangs on it; further out it stands in the room. */
 export const WALL_REACH = 0.4;
+/** A plan depth as the scene measures it from the TV wall. By way of the room's middle on purpose: rounded
+ *  otherwise, a screen set right on one of the bracket's or the wall's limits was drawn the other way. */
+export const offTvWall = (y: number, roomDepth: number): number => y - roomDepth / 2 - -roomDepth / 2;
 
 /** The highest top under the screen, a hand in front of or behind it included. */
 export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number {
@@ -335,7 +338,7 @@ export function drawnTvUnit(config: RoomMapConfig, models: ReadonlyMap<string, F
   const spot = screenSpot(config)!;
   if (spot.bottom < TV_UNIT_HEIGHT + 0.02) return null;
   const width = Math.min(Math.max(tv.width * 1.15, 0.9), config.dimensions.widthMeters - 0.1);
-  return { x: spot.x - width / 2, y: spot.y <= WALL_REACH ? 0.02 : spot.y - 0.16, width, depth: TV_UNIT_DEPTH };
+  return { x: spot.x - width / 2, y: offTvWall(spot.y, config.dimensions.depthMeters) <= WALL_REACH ? 0.02 : spot.y - 0.16, width, depth: TV_UNIT_DEPTH };
 }
 
 function chairModel(item: FurniturePlacement, variant: FurnitureVariant | undefined, desks: readonly FurniturePlacement[]): FurnitureModel {

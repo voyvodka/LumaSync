@@ -14,7 +14,7 @@ import {
   screenHeightPerWidth,
 } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, drawnTvUnit, type FurnitureModel, monitorOnDesk, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
+import { classifyFurniture, drawnTvUnit, type FurnitureModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
 import { tvMountHeight } from "./roomSpace";
 
 /** A monitor's panel stands this far in from its desk's back. */
@@ -75,7 +75,8 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
     }
   }
   const bottom = mount - height / 2;
-  const onWall = y <= WALL_REACH;
+  const toWall = offTvWall(y, dims.depthMeters);
+  const onWall = toWall <= WALL_REACH;
 
   // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
   const unit = drawnTvUnit(config, models);
@@ -94,7 +95,7 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   else if (plate && gap <= STAND_MAX) by = "plate";
   else if (monitor) by = style === SCREEN_STYLES.DISC ? "disc" : "column";
   else by = gap > 0.3 ? "column" : "feet";
-  return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, unit, support, gap, toWall: y };
+  return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, unit, support, gap, toWall };
 }
 
 const ARM_SPAN = 0.5;
