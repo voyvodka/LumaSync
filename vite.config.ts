@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { leanShaders } from "./scripts/build/leanShaders";
+
 const { version } = JSON.parse(readFileSync("./package.json", "utf-8")) as { version: string };
 const { entryKb } = JSON.parse(readFileSync("./scripts/verify/chunk-budgets.json", "utf-8")) as { entryKb: number };
 
@@ -55,28 +57,6 @@ function devMockPlugins(): Plugin[] {
       },
     },
   ];
-}
-
-/**
- * Shader text ships as it is written, and its indentation and comments came to 8 kB of the 3D room's
- * chunk. Build only: a shader edited by name is matched on one line of three's text, which keeps its
- * words (`shaderEdits.test.ts` holds the anchors to that).
- */
-function leanShaders(): Plugin {
-  return {
-    name: "lumasync:lean-shaders",
-    apply: "build",
-    enforce: "pre",
-    transform(code, id) {
-      const three = id.endsWith("three.module.js");
-      if (!three && !code.includes("/* glsl */")) return null;
-      const lean = code.replace(
-        /\/\* glsl \*\/ ?`([^`]*)`/g,
-        (_, glsl: string) => `\`${glsl.replace(/\/\/[^\n]*/g, "").replace(/\n\s+/g, "\n")}\``,
-      );
-      return { code: three ? lean.replace(/\\n(?:\\t| )+/g, "\\n") : lean, map: null };
-    },
-  };
 }
 
 // @ts-expect-error process is a nodejs global

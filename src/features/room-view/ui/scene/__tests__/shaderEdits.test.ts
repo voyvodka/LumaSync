@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { leanGlsl } from "../../../../../../scripts/build/leanShaders";
 import { classifyFurniture } from "../../../model/furnitureModel";
 import { buildBeams } from "../beams";
+import { FRESNEL_OFFSET } from "../bloom";
 import { type FinishKind, finishMaterial } from "../finishes";
 import { buildGlow } from "../glow";
 import { buildScreen } from "../screen";
@@ -14,19 +16,17 @@ const SOURCE = { MeshStandardMaterial: ShaderLib.standard, MeshLambertMaterial: 
 /** Compiles `material` against three's own shaders and says which of its edits found nothing to edit. */
 function missed(material: Material): { edits: number; lost: string[] } {
   const { vertexShader, fragmentShader } = SOURCE[material.type as keyof typeof SOURCE];
-  const lost: string[] = [];
   const spy = vi.spyOn(String.prototype, "replace");
+  let edits: { text: string; anchor: string }[];
   try {
     material.onBeforeCompile({ uniforms: {}, vertexShader, fragmentShader } as never, null as never);
-    spy.mock.contexts.forEach((text, i) => {
-      const [anchor] = spy.mock.calls[i]!;
-      // The build takes the indentation out of three's shaders, so an anchor is part of one line.
-      if (!String(text).includes(String(anchor)) || /[\n\t]/.test(String(anchor))) lost.push(String(anchor));
-    });
-    return { edits: spy.mock.calls.length, lost };
+    edits = spy.mock.contexts.map((text, i) => ({ text: String(text), anchor: String(spy.mock.calls[i]![0]) }));
   } finally {
     spy.mockRestore();
   }
+  // The build ships three's shaders lean, and these anchors as they are written.
+  const lost = edits.filter(({ text, anchor }) => !text.includes(anchor) || !leanGlsl(text).includes(anchor)).map(({ anchor }) => anchor);
+  return { edits: edits.length, lost };
 }
 
 const materialsIn = (object: Object3D) => {
@@ -51,6 +51,13 @@ describe("the room's shader edits", () => {
     for (const name of ["material.specularColorBlended", "vec3 specularColor", "geometryViewDir", "geometryNormal", "radiance", "hemisphereLights", "roughnessFactor", "objectNormal", "transformed"]) {
       expect(all, name).toContain(name);
     }
+  });
+
+  // Marked as glsl where it is written, so the build makes both sides lean alike.
+  it("find the line they replace: the room's curve", () => {
+    const text = ShaderChunk.tonemapping_pars_fragment;
+    expect(text).toContain(FRESNEL_OFFSET);
+    expect(leanGlsl(text)).toContain(leanGlsl(FRESNEL_OFFSET));
   });
 
   it("find the line they replace: a lamp's lit shape", () => {
