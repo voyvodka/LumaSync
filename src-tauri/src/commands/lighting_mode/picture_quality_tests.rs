@@ -694,6 +694,37 @@ fn black_ends_at_nothing_and_white_at_full() {
     }
 }
 
+/// A slow fade that ends on a screen that stands still, which sends no more frames: what is left of the
+/// scene before it goes from every light, those behind the viewer too.
+#[test]
+fn a_fade_to_black_ends_in_black_on_a_still_screen() {
+    // Over a second, and at once.
+    for frames in [30, 1] {
+        let mut rig = Rig::new(Setup {
+            // On the wall behind the viewer, where a lamp shows the colour of the whole picture.
+            lamp: Some((0.0, -1.0)),
+            ..Setup::default()
+        });
+        rig.plays((0..30).map(|_| plain([128; 3])), 16);
+        let fade = (1..=frames).map(|n| plain([(128 - 128 * n / frames) as u8; 3]));
+        rig.plays(fade, 16);
+        let mut last = f32::MAX;
+        for _ in 0..125 {
+            rig.now += Duration::from_millis(16);
+            let level = lightness(rig.step().lamp);
+            assert!(level <= last + 1e-3, "{last} to {level}: not steadily");
+            last = level;
+        }
+        let shown = rig.step();
+        // Hue has 65,535 steps.
+        let lamp = shown.lamp.iter().fold(0.0f32, |most, &v| most.max(v)) * 65_535.0;
+        let what = format!("two seconds after a fade to black of {frames} frames");
+        at_most(&format!("{what}, lamp, Hue's steps"), lamp, 0.1);
+        let lit = shown.wire.iter().flatten().filter(|&&byte| byte > 0);
+        at_most(&format!("{what}, lit bytes"), lit.count() as f32, 0.0);
+    }
+}
+
 /// A picture painted for the lights arrives as painted: every LED the byte of its own code, however
 /// far apart the LEDs are.
 #[test]

@@ -381,7 +381,11 @@ things, in this order, per frame:
    plain mean exactly. The memory follows the lights four times slower in a picture at rest and twice as
    fast at a cut, and as far as a frame is a cut the lights lean towards its own colour instead
    (`ambience_now`): remembered at one slow rate, the last scene stood in every light for seconds, and
-   after a cut to black the whole strip still glowed two seconds later. It is one continuous method for
+   after a cut to black the whole strip still glowed two seconds later. A screen that stands still sends
+   no frame, so a second's fade to black used to leave a lamp behind the viewer at 13 % of full light
+   until the picture changed. After 100 ms without one the last frame is looked at again every 40 ms
+   (`next_still_look`), with nothing sampled, until the memory is there: from what the lights lean towards
+   at that moment, so that none turns back, and at the speed of a cut. It is one continuous method for
    every frame and every light, never a choice between methods; hue cancellation (teal and orange, red and
    blue) is not something any weighted mean undoes, and is not attempted. The extra work is a max/min and
    three multiply-adds per sample inside the pass that already computes the plain mean.
@@ -436,4 +440,5 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Subtitle over a dark picture: the lamp below, one and two lines | +11, +17 L\*, now 0, 0 | +1, +5 |
 | One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.5 | |
 | Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.1 | |
+| Two seconds after a second's fade to black, the screen still since: a lamp behind the viewer | 13 % of full light, now 0 | 0 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

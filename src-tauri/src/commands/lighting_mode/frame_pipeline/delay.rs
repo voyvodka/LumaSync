@@ -33,14 +33,19 @@ pub(super) struct DelayLine {
 
 impl DelayLine {
     /// Holds back what `fill` writes for the frame `seq`. A frame analysed again, for a setting that
-    /// moved, takes the place of what was waiting of it: one more instead would push a frame out.
+    /// moved, takes the place of what was waiting of it: one more instead would push a frame out. One
+    /// that is looked at again later, on a screen that stands still, has a time of its own.
     pub(super) fn put(
         &mut self,
         (seq, captured_at): (u64, Instant),
         (pace, hurry, since): (Pace, f32, Duration),
         fill: impl FnOnce(&mut Aim),
     ) {
-        if let Some(waiting) = self.waiting.back_mut().filter(|aim| aim.seq == seq) {
+        if let Some(waiting) = self
+            .waiting
+            .back_mut()
+            .filter(|aim| (aim.seq, aim.captured_at) == (seq, captured_at))
+        {
             waiting.pace = pace;
             waiting.hurry = waiting.hurry.max(hurry);
             fill(waiting);

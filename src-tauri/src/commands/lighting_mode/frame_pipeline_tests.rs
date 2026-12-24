@@ -2757,6 +2757,40 @@ fn a_delay_shows_the_same_picture_later() {
     }
 }
 
+/// The last frame of a fade, and then a screen that stands still: the room's colour goes on to that
+/// frame's, at the same moments however the outputs are stepped, and that much later with a delay.
+#[test]
+fn a_still_screen_settles_the_same_at_any_output_rate_and_delay() {
+    let run = |delay: u64, every: u64| {
+        let mut run = Delayed::by(delay);
+        let mut shown = Vec::new();
+        for ms in 0..4000 {
+            if ms % 33 == 0 && ms < 990 {
+                run.sees(ms / 33, 200 - 6 * (ms / 33) as u8, ms);
+            }
+            if ms % every == 0 {
+                shown.push((ms, run.shows(ms)));
+            }
+        }
+        (shown, run)
+    };
+    let (prompt, settled) = run(0, 5);
+    assert!(settled.pipeline.at_rest());
+    let at = |ms: u64| &prompt[(ms / 5) as usize].1;
+    assert!(
+        apart(at(1050), at(3995)) > 0.05,
+        "the scene before is still in the lights"
+    );
+    for (delay, every) in [(0, 50), (0, 145), (200, 5), (300, 40)] {
+        for (ms, shown) in run(delay, every).0 {
+            if let Some(before) = ms.checked_sub(delay) {
+                let gap = apart(&shown, at(before));
+                assert!(gap < 2e-4, "{delay} ms, every {every}, at {ms}: {gap}");
+            }
+        }
+    }
+}
+
 /// A slider moved twenty times a second analyses the frame on hand again and again. Each takes the
 /// place of what waits of the same frame, so every frame is still shown, at its time.
 #[test]

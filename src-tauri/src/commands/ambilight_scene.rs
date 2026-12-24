@@ -60,6 +60,9 @@ const CHANGE_HI: f32 = 0.12;
 /// lights, in a picture at rest and at a cut, where it must not hold them back.
 const AMBIENCE_LAG_REST: f32 = 4.0;
 const AMBIENCE_LAG_CUT: f32 = 0.5;
+/// This close to its target, in light, the memory of a screen that stands still is there: under one
+/// of Hue's 65,536 steps.
+const AMBIENCE_THERE: f32 = 0.000_01;
 /// A frame-statistics sample counts `1 + AMBIENCE_CHROMA_GAIN · (max − min) / 255` towards the
 /// ambience colour's chromaticity. 2 keeps a white UI's tint shift under ~0.005 Δu′v′ while a frame
 /// whose colour sits in a fifth of it no longer averages to grey; 20 turned white UIs blue.
@@ -184,6 +187,8 @@ pub struct SceneAnalyzer {
     last_change: f32,
     frame_mean: [f32; 3],
     ambience: Option<[f32; 3]>,
+    /// The last frame's own ambience colour, which the memory is on its way to.
+    ambience_target: [f32; 3],
     /// The ambience the lights lean towards this frame: the memory, and as far as the frame is a
     /// cut, the frame's own, which what is remembered of the last scene must not hold back.
     ambience_now: [f32; 3],
@@ -243,6 +248,7 @@ impl SceneAnalyzer {
             last_change: 0.0,
             frame_mean: [0.0; 3],
             ambience: None,
+            ambience_target: [0.0; 3],
             ambience_now: [0.0; 3],
             hurry: 0.0,
             frame_interval: SMOOTHING_REFERENCE_INTERVAL,
@@ -343,7 +349,7 @@ impl SceneAnalyzer {
         self.hurry = smoothstep(CHANGE_LO, CHANGE_HI, self.change_env);
 
         if count > 0 {
-            let target = ambience_target(
+            self.ambience_target = ambience_target(
                 self.frame_mean,
                 [
                     weighted[0] / weight_total,
@@ -352,15 +358,46 @@ impl SceneAnalyzer {
                 ],
             );
             let lag = AMBIENCE_LAG_REST + (AMBIENCE_LAG_CUT - AMBIENCE_LAG_REST) * self.hurry;
-            let rate = pace.rate(self.hurry) / lag;
-            let rate = 1.0 - decay(rate * self.frame_interval.as_secs_f32());
-            let towards = |from: [f32; 3], share: f32| -> [f32; 3] {
-                std::array::from_fn(|c| from[c] + share * (target[c] - from[c]))
-            };
-            let memory = self.ambience.map_or(target, |prev| towards(prev, rate));
-            self.ambience = Some(memory);
-            self.ambience_now = towards(memory, self.hurry);
+            self.follow_ambience(pace, lag);
         }
+    }
+
+    /// The last frame still stands, `since_previous` after it was observed or this was called: what
+    /// the lights lean towards goes on to its ambience colour, from where it is and as fast as at a
+    /// cut, there being no movement to keep out of the lights. A screen that stands still sends no
+    /// frame to carry it there.
+    pub fn observe_still(&mut self, pace: Pace, since_previous: Duration) {
+        self.frame_interval = since_previous;
+        // The lights go on at the speed the frame gave them: slower, one shown ahead would step back.
+        self.last_change = 0.0;
+        self.change_env *= retention_for_interval(HURRY_KEPT, since_previous);
+        // Not from the memory: after a cut the lights have left that behind, and would turn back to it.
+        self.ambience = self.ambience.map(|_| self.ambience_now);
+        self.follow_ambience(pace, AMBIENCE_LAG_CUT);
+        let target = self.ambience_target;
+        let left = self.ambience.unwrap_or(target).into_iter().zip(target);
+        if left.fold(0.0, |most, (m, t)| f32::max(most, (m - t).abs())) < AMBIENCE_THERE {
+            self.ambience = Some(target);
+        }
+        self.ambience_now = self.ambience.unwrap_or(target);
+    }
+
+    /// The memory is where the last frame sends it: another look at that frame would change nothing.
+    pub fn ambience_arrived(&self) -> bool {
+        self.ambience
+            .is_none_or(|memory| memory == self.ambience_target)
+    }
+
+    fn follow_ambience(&mut self, pace: Pace, lag: f32) {
+        let target = self.ambience_target;
+        let rate = pace.rate(self.hurry) / lag;
+        let rate = 1.0 - decay(rate * self.frame_interval.as_secs_f32());
+        let towards = |from: [f32; 3], share: f32| -> [f32; 3] {
+            std::array::from_fn(|c| from[c] + share * (target[c] - from[c]))
+        };
+        let memory = self.ambience.map_or(target, |prev| towards(prev, rate));
+        self.ambience = Some(memory);
+        self.ambience_now = towards(memory, self.hurry);
     }
 
     /// How fast every light goes this frame at least: 0 at the preset's speed for
