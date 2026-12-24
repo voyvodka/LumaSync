@@ -671,23 +671,24 @@ thinks it revoked is still there.
 ### Reading the capture line
 
 ```
-[smoke-capture] frame=640x360 pixels=230400 avg=31,28,44 borders=0.0000,0.0000,0.0000,0.0000 ms=412
+[smoke-capture] frame=480x270 pixels=129600 avg=31,28,44 borders=0.0000,0.0000,0.0000,0.0000 ms=412
 [smoke-capture] SKIP code=AMBILIGHT_CAPTURE_PERMISSION_DENIED
 [smoke-capture] FAIL code=AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND
 ```
 
 `frame=` is the size *after* the platform's downscale, which is the number GAP 3 and
-backlog #234 are about: macOS asks SCStream to scale on the GPU, Windows does the same
-arithmetic on the CPU, Linux does it per pull. A line reporting the panel's native
+backlog #234 are about: macOS asks SCStream to scale on the GPU, Windows does it on the
+graphics card, Linux per pull on the CPU. A line reporting the panel's native
 resolution is the gap, quantified, rather than asserted.
 
-The first local run put a number on something the prose had rounded off. All three
-paths divide by an **integer** factor (`MAX_CAPTURE_DIM / longest side`, floored, min
+The first local run put a number on something the prose had rounded off. macOS, Linux and a
+Windows card that cannot shrink divide by an **integer** factor (`MAX_CAPTURE_DIM / longest side`, floored, min
 1), so "capped at 640 px" is really "capped at 640 px only when the ratio happens to
 land on one". A 1800-px-wide display divides by 2 and captures at **900×584** — 1.98×
 the pixels of a true 640-px cap, on every frame. The cap is a ceiling of 1279 px in
-the worst case, not 640. Worth knowing before anyone reads a Windows frame size as
-proof of parity.
+the worst case, not 640. Windows halves on the card instead, so 1080p and 4K both give
+480×270 there ([`output-timing.md`](output-timing.md)). Worth knowing before anyone reads a
+frame size as proof of parity.
 
 `borders=` is `top,right,bottom,left` as fractions, from the same
 `detect_black_borders` the live worker runs, at the same threshold —
