@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { Popover } from "@/shared/ui/Popover/Popover";
 
@@ -18,11 +19,15 @@ export interface TemplatesPopoverProps {
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
+  /** Above the dock, or below the rooms' name. */
+  side?: "above" | "below";
   onPreview: (template: RoomMapConfig | null) => void;
-  onApply: (template: RoomMapConfig, name: string) => void;
+  onApply: (template: RoomMapConfig) => void;
+  /** A pick would open one more room, and there is no space for it: said, and a press does nothing. */
+  full?: boolean;
 }
 
-export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onApply }: TemplatesPopoverProps) {
+export function TemplatesPopover({ open, onClose, anchorRef, id, side = "above", onPreview, onApply, full = false }: TemplatesPopoverProps) {
   const { t, i18n } = useTranslation();
   const language = i18n?.language;
   const templates = useMemo(
@@ -40,6 +45,9 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
   const landing = useRef(false);
   // Moves, not enters: a card opening under a still pointer, where Templates… was pressed, was entered.
   const hovered = useRef<string | null>(null);
+  // A pick hands the keys on before the drawer is drawn closed: that blur is no leaving, and must not
+  // take the picked room off the stage while it is being written.
+  const picked = useRef(false);
   const want = (id: string | null, template: RoomMapConfig | null) => {
     if (intent.current !== null) clearTimeout(intent.current);
     // The pointer leaves the cards as they animate out: a preview from then would outlive the drawer.
@@ -53,6 +61,7 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
   useEffect(() => {
     hovered.current = null;
     if (open) {
+      picked.current = false;
       landing.current = true;
       gridRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
       landing.current = false;
@@ -70,7 +79,7 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
   );
 
   return (
-    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="above" width={540} id={id} label={t("roomMap:palette.templates")} role="dialog">
+    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side={side} width={540} id={id} label={t("roomMap:palette.templates")} role="dialog">
       <div
         ref={gridRef}
         className={styles.grid}
@@ -81,7 +90,7 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
         }}
         onBlur={(event) => {
           const next = event.relatedTarget as Node | null;
-          if (!open || (next && (gridRef.current?.contains(next) || anchorRef.current?.contains(next)))) return;
+          if (!open || picked.current || (next && (gridRef.current?.contains(next) || anchorRef.current?.contains(next)))) return;
           onClose();
           if (!next) anchorRef.current?.focus();
         }}
@@ -107,9 +116,12 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
               aria-describedby={`${id}-${template.id}`}
               title={t(template.descKey)}
               data-testid={`template-${template.id}`}
+              aria-disabled={full || undefined}
               onClick={() => {
+                if (full) return;
                 if (intent.current !== null) clearTimeout(intent.current);
-                onApply(template.built, t(template.nameKey));
+                picked.current = true;
+                onApply(template.built);
               }}
             >
               <span className={styles.thumb} aria-hidden="true">
@@ -124,6 +136,11 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, onPreview, onAp
           );
         })}
       </div>
+      {full && (
+        <p className={styles.full} role="status" data-testid="templates-full">
+          {t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}
+        </p>
+      )}
     </Popover>
   );
 }

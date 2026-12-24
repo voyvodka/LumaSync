@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   FurniturePlacement,
   RoomMapConfig,
@@ -23,6 +23,10 @@ export const ARROW_DIRECTIONS: Partial<Record<string, Arrow>> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
+
+/** R's turn, and ⇧R's. */
+export const TURN_DEG = 15;
+export const QUARTER_TURN_DEG = 90;
 
 export interface UseRoomMapObjectsArgs {
   config: RoomMapConfig;
@@ -50,7 +54,8 @@ export interface UseRoomMapObjectsReturn {
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
   handleDelete: () => void;
-  handleRotate: () => void;
+  /** `held`: the key repeats, so its turns are one undo step. */
+  handleRotate: (degrees?: number, held?: boolean) => void;
   handleDuplicate: (id: string) => void;
   /** `asSeen` turns the key into the plan's direction where the room is seen turned. */
   handleArrowNudge: (e: React.KeyboardEvent<HTMLDivElement>, asSeen?: (arrow: Arrow) => Arrow) => void;
@@ -189,13 +194,19 @@ export function useRoomMapObjects({
     deleteById(selectedId);
   }, [selectedId, deleteById]);
 
-  const handleRotate = useCallback(() => {
-    if (selectedId && isLocked(selectedId)) return;
-    const ref = selectedId ? parseObjectId(selectedId) : null;
-    const rotateBy = ref ? roomObjectAdapter(ref).rotateBy : null;
-    if (!ref || !rotateBy) return;
-    apply(rotateBy(config, ref, 15));
-  }, [selectedId, config, apply, isLocked]);
+  const turnPress = useRef(0);
+  const handleRotate = useCallback(
+    (degrees: number = TURN_DEG, held = false) => {
+      if (selectedId && isLocked(selectedId)) return;
+      const ref = selectedId ? parseObjectId(selectedId) : null;
+      const rotateBy = ref ? roomObjectAdapter(ref).rotateBy : null;
+      if (!ref || !rotateBy) return;
+      // Its own key each press: two quick ones stay two undo steps.
+      if (!held) turnPress.current += 1;
+      apply((cfg) => rotateBy(cfg, ref, degrees), { gesture: `turn:${selectedId}:${turnPress.current}`, continued: held });
+    },
+    [selectedId, apply, isLocked],
+  );
 
   const handleDuplicate = useCallback(
     (id: string) => {

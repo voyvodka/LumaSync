@@ -1,12 +1,13 @@
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { cx } from "@/shared/lib/cx";
 import { Callout, type CalloutAction, type CalloutTone } from "@/shared/ui/Callout/Callout";
 
+import { leaveField } from "../leaveField";
 import styles from "./DockParts.module.css";
 
 /** A name that reads as text at rest and edits in place: Enter or leaving keeps it, Esc puts it
- *  back, and an empty one returns to what it was. */
+ *  back and leaves, and an empty one returns to what it was. */
 export function NameField({
   value: shown,
   label,
@@ -21,10 +22,13 @@ export function NameField({
 }) {
   const [draft, setDraft] = useState(shown);
   const [editing, setEditing] = useState(false);
+  // Leaving on Esc blurs, and a blur keeps what was typed.
+  const givenUp = useRef(false);
   if (!editing && draft !== shown) setDraft(shown);
 
   const commit = () => {
     setEditing(false);
+    if (givenUp.current) return;
     const trimmed = draft.trim();
     if (!trimmed) {
       setDraft(shown);
@@ -45,6 +49,7 @@ export function NameField({
       spellCheck={false}
       data-dock-first={first || undefined}
       onFocus={(e) => {
+        givenUp.current = false;
         setEditing(true);
         // Typing replaces the name, as it replaces a number.
         e.currentTarget.select();
@@ -60,8 +65,10 @@ export function NameField({
           e.preventDefault();
           commit();
         } else if (e.key === "Escape") {
+          givenUp.current = true;
           setDraft(shown);
           setEditing(false);
+          leaveField(e.currentTarget);
         }
       }}
     />

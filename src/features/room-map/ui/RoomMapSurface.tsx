@@ -1,19 +1,21 @@
-import { type CSSProperties, type Ref, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, lazy, type Ref, startTransition, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
+import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import { roomAwareStatus } from "../model/roomAware";
-import { applyRoomTemplate, isRoomMapEmpty } from "../model/roomTemplate";
+import { applyRoomTemplate, isBare, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
 import styles from "./RoomMapSurface.module.css";
+import { RoomPicker } from "./RoomPicker";
 import { ViewStage } from "./view/ViewStage";
 
 export const ROOM_FACES = { VIEW: "view", EDIT: "edit" } as const;
@@ -31,6 +33,8 @@ const { Component: TemplateSelector, preload: preloadTemplates } = preloadableCo
   () => import("./TemplateSelector").then((m) => m.TemplateSelector),
   PartUnloaded,
 );
+
+const TemplatesPopover = lazy(() => import("./dock/TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 /** Said in the part's place, so the switch above it still leads back to the room. */
 function PartUnloaded({ onRetry }: UnloadedProps) {
@@ -94,17 +98,47 @@ export function RoomMapSurface({
 }: RoomMapSurfaceProps) {
   const { t } = useTranslation();
   const doc = useRoomMapDocument();
-  const { config, replace } = doc;
+  const { config, notice, rooms } = doc;
   const [failed, setFailed] = useState(failure);
   // Not stored: the map always opens on the room, and Edit is a step into it.
   const [face, setFace] = useState<RoomFace>(failed ? ROOM_FACES.EDIT : ROOM_FACES.VIEW);
   // The first face appears as the map opens; a switch brings its chrome in, a return from the
   // templates the whole face.
   const [arrival, setArrival] = useState<"chrome" | "whole" | null>(null);
-  // A blank room on an untouched map changes nothing, so no history says that it was picked.
-  const [picked, setPicked] = useState(false);
   // Edit opened from the light card takes the keys, or they would fall to the page with the card.
   const [editTakesFocus, setEditTakesFocus] = useState(false);
+  // As with a template pick: a blank room has nothing to look at, so it opens where it is drawn. Going
+  // back from it goes back to the room's face too.
+  const [seenRoom, setSeenRoom] = useState(doc.roomSeq);
+  const [movedToEdit, setMovedToEdit] = useState<number | null>(null);
+  if (seenRoom !== doc.roomSeq) {
+    setSeenRoom(doc.roomSeq);
+    if (face !== ROOM_FACES.EDIT && isBare(config)) {
+      setArrival("chrome");
+      setFace(ROOM_FACES.EDIT);
+      setMovedToEdit(doc.roomSeq);
+    }
+  }
+  const { backSeq } = rooms;
+  const [seenBack, setSeenBack] = useState(backSeq);
+  if (seenBack !== backSeq) {
+    setSeenBack(backSeq);
+    if (movedToEdit === doc.roomSeq - 1 && !failed) {
+      setArrival("chrome");
+      setFace(ROOM_FACES.VIEW);
+    }
+  }
+  // An empty map with no edit history opens on the templates, in either face. Undo back past a template
+  // keeps the editor, since its Redo is the way back and the picker has none; View has neither, so there
+  // the cards come back. Nor is a blank room picked by hand empty, which its mark says for good, or one
+  // among others: the page would take the way to the other rooms with it.
+  const empty = isRoomMapEmpty(config) && !resolveLaidOut(config) && !rooms.kept;
+  const [wasEmpty, setWasEmpty] = useState(empty);
+  const [emptiedInView, setEmptiedInView] = useState(false);
+  if (wasEmpty !== empty) {
+    setWasEmpty(empty);
+    setEmptiedInView(empty && face === ROOM_FACES.VIEW);
+  }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
   const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
 
@@ -116,6 +150,7 @@ export function RoomMapSurface({
   const handleFace = useCallback(
     (next: RoomFace) => {
       const swap = () => {
+        notice.clear();
         setArrival("chrome");
         setEditTakesFocus(false);
         // Asking for the room again is the way to try it again.
@@ -126,7 +161,7 @@ export function RoomMapSurface({
       if (next === ROOM_FACES.EDIT) startTransition(swap);
       else swap();
     },
-    [noteFailure],
+    [noteFailure, notice.clear],
   );
 
   const handleViewFail = useCallback(
@@ -157,46 +192,109 @@ export function RoomMapSurface({
     [failed, handleFace, noteFailure],
   );
 
+  // The first screen lays its pick out in place: nothing is in the room, and there is no other.
+  const { onPick } = rooms;
   const handleTemplateSelect = useCallback(
     (template: RoomMapConfig) => {
-      const next = applyRoomTemplate(config, template);
-      replace(next);
-      setPicked(true);
+      const shown = applyRoomTemplate(config, template);
+      void onPick(template, { to: "here", shown });
       setArrival("whole");
       setEditTakesFocus(true);
       // A blank room has nothing to look at: it opens where it is drawn.
-      if (isRoomMapEmpty(next)) setFace(ROOM_FACES.EDIT);
+      if (isBare(shown)) setFace(ROOM_FACES.EDIT);
     },
-    [config, replace],
+    [config, onPick],
   );
+
+  const pickerRef = useRef<HTMLButtonElement | null>(null);
+  const templatesId = useId();
+  const [listOpen, setListOpen] = useState(false);
+  const [templates, setTemplates] = useState<"closed" | "open" | "unread">("unread");
+  // Deleting down to one room keeps the name while its list is up, or the list went from under the press.
+  const named = rooms.kept || listOpen;
+  const wasNamed = useRef(named);
+  useLayoutEffect(() => {
+    const gone = wasNamed.current && !named;
+    wasNamed.current = named;
+    if (gone && (!document.activeElement || document.activeElement === document.body)) switchRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [named]);
+
+  // The press on the line, and the room it was over, take the keys with them.
+  const seenBackRef = useRef(backSeq);
+  useLayoutEffect(() => {
+    if (seenBackRef.current === backSeq) return;
+    seenBackRef.current = backSeq;
+    if (!document.activeElement || document.activeElement === document.body) switchRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [backSeq]);
+
+  // Undo while a line offers it, wherever the keys are: a pick from the list leaves them on its button,
+  // and View has no Undo of its own. The editor takes the key first, and says so.
+  const undoLine = notice.line?.undo !== undefined;
+  const { undo } = doc;
+  useEffect(() => {
+    if (!undoLine) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.code !== "KeyZ" || event.shiftKey) return;
+      // A template can be on show in the room's place under an open drawer.
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not([aria-hidden="true"])')) return;
+      event.preventDefault();
+      undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undoLine, undo]);
 
   const waiting = (
     <div className="flex h-full items-center justify-center">
       <span className="text-sm text-ink-faint">{t("roomMap:loading")}</span>
     </div>
   );
-  if (doc.loading) return waiting;
+  // In every answer below, so the region stands before the first line it reads: one that mounts with its
+  // text says nothing.
+  // The room that opened has its own, or a line gone from beside it would have it read out again.
+  const said = (
+    <>
+      <span className="sr-only" role="status" aria-live="polite" data-testid="room-said">
+        {notice.line?.text}
+      </span>
+      <span className="sr-only" role="status" aria-live="polite" data-testid="room-opened">
+        {rooms.announce}
+      </span>
+    </>
+  );
+  if (doc.loading) {
+    return (
+      <>
+        {said}
+        {waiting}
+      </>
+    );
+  }
 
   // A map that could not be read is not an empty one: a template or an edit would write over it.
   if (doc.loadFailed) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: doc.reload }}>
-          {t("roomMap:loadError")}
-        </Callout>
-      </div>
+      <>
+        {said}
+        <div className="flex h-full items-center justify-center p-6">
+          <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: doc.reload }}>
+            {t("roomMap:loadError")}
+          </Callout>
+        </div>
+      </>
     );
   }
 
-  // An empty map with no edit history opens on the templates, in either face. Undo back past a
-  // template keeps the editor: its Redo is the way back, and the picker had none.
-  if (isRoomMapEmpty(config) && !picked && !doc.canUndo && !doc.canRedo) {
+  if (empty && (emptiedInView || (!doc.canUndo && !doc.canRedo))) {
     return (
-      // The line the map was read under stays until the templates are in.
-      <Suspense fallback={waiting}>
-        <TemplateSelector onSelect={handleTemplateSelect} />
-        <PlanAhead />
-      </Suspense>
+      <>
+        {said}
+        {/* The line the map was read under stays until the templates are in. */}
+        <Suspense fallback={waiting}>
+          <TemplateSelector onSelect={handleTemplateSelect} focusOnMount={emptiedInView} />
+          <PlanAhead />
+        </Suspense>
+      </>
     );
   }
 
@@ -207,43 +305,87 @@ export function RoomMapSurface({
   });
 
   return (
-    <div className={styles.surface}>
-      <FaceSwitch ref={switchRef} onReach={preloadEditor} face={face} viewFailed={failed !== null} onChange={handleFace} />
-      <Suspense fallback={waiting}>
-        <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
-          {face === ROOM_FACES.VIEW ? (
-            <ViewStage
-              doc={doc}
-              lampFamilies={lampFamilies}
-              roomAware={roomAware}
-              hueReachable={hueReachable}
-              onEdit={() => {
-                handleFace(ROOM_FACES.EDIT);
-                setEditTakesFocus(true);
+    <>
+      {said}
+      <div className={styles.surface} data-named={named || undefined}>
+        <FaceSwitch ref={switchRef} onReach={preloadEditor} face={face} viewFailed={failed !== null} onChange={handleFace} />
+        {named && (
+          <div className={styles.rooms}>
+            <RoomPicker
+              rooms={rooms.rooms}
+              activeId={rooms.activeId}
+              busy={rooms.busy}
+              failed={rooms.failed}
+              onSwitch={rooms.onSwitch}
+              onRename={rooms.onRename}
+              onDelete={rooms.onDelete}
+              onCopy={rooms.onCopy}
+              onFromTemplate={() => setTemplates("open")}
+              onOpenChange={(up) => {
+                // A blank room opens in Edit, whichever face it is picked in.
+                preloadEditor();
+                setListOpen(up);
               }}
-              onNavigateToDevices={onNavigateToDevices}
-              onFail={handleViewFail}
+              triggerRef={pickerRef}
             />
-          ) : (
-            <RoomMapEditor
-              doc={doc}
-              onNavigateToDevices={onNavigateToDevices}
-              onOpenLedSetup={onOpenLedSetup}
-              hueReachable={hueReachable}
-              roomAware={roomAware}
-              focusOnMount={editTakesFocus}
-              lampFamilies={lampFamilies}
-              onApplyTemplate={replace}
-              room3d={!failed}
-              onRoomFail={handleViewFail}
-              roomFailure={roomFailure}
-            />
-          )}
-        </div>
-      </Suspense>
-    </div>
+            {templates !== "unread" && (
+              <Suspense fallback={null}>
+                <TemplatesPopover
+                  open={templates === "open"}
+                  onClose={() => setTemplates("closed")}
+                  anchorRef={pickerRef}
+                  id={templatesId}
+                  side="below"
+                  onPreview={noPreview}
+                  full={rooms.full}
+                  onApply={(template) => {
+                    setTemplates("closed");
+                    void onPick(template, { to: "beside" });
+                    pickerRef.current?.focus();
+                  }}
+                />
+              </Suspense>
+            )}
+          </div>
+        )}
+        <Suspense fallback={waiting}>
+          <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
+            {face === ROOM_FACES.VIEW ? (
+              <ViewStage
+                doc={doc}
+                lampFamilies={lampFamilies}
+                roomAware={roomAware}
+                hueReachable={hueReachable}
+                onEdit={() => {
+                  handleFace(ROOM_FACES.EDIT);
+                  setEditTakesFocus(true);
+                }}
+                onNavigateToDevices={onNavigateToDevices}
+                onFail={handleViewFail}
+              />
+            ) : (
+              <RoomMapEditor
+                doc={doc}
+                onNavigateToDevices={onNavigateToDevices}
+                onOpenLedSetup={onOpenLedSetup}
+                hueReachable={hueReachable}
+                roomAware={roomAware}
+                focusOnMount={editTakesFocus}
+                lampFamilies={lampFamilies}
+                room3d={!failed}
+                onRoomFail={handleViewFail}
+                roomFailure={roomFailure}
+              />
+            )}
+          </div>
+        </Suspense>
+      </div>
+    </>
   );
 }
+
+// The list stands over the room it was opened from: only the dock's drawer leaves space to show one in.
+const noPreview = () => {};
 
 /** A blank room opens in Edit, so the editor is read while the templates are being looked at. */
 function PlanAhead() {

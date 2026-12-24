@@ -790,7 +790,8 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   probing at once. `hueOffBehavior` stays: it is a preference about Off, not about this bridge.
 - **Room-map placements stay.** `roomMap.hueChannels` and the Hue zones are the user's layout,
   scoped by entertainment-area id, and the room map already treats them as never-deleted by anything
-  but the user (`room-map.md`: Reset keeps them, the editor never deletes a channel). Pairing the same
+  but the user (`room-map.md`: a template keeps them, the editor never deletes a channel), in the rooms kept
+  beside the open one as in it. Pairing the same
   bridge again finds them; another bridge's areas have other ids and never see them.
 - **The keychain pair is deleted only if it is this bridge's** (`forget_pair_for_bridge`): a pair
   recorded for another bridge id stays; an unscoped or address-owned one is deleted, since it serves

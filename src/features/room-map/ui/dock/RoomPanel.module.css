@@ -89,39 +89,35 @@
     border-top: 1px solid var(--lm-line);
   }
 
-  /* Starting over asks first, so the button itself stays a quiet line of red text. */
-  .templates,
-  .reset {
+  .templates {
     align-self: flex-start;
     height: 32px;
     padding: 0 8px;
     border: 0;
     border-radius: 7px;
     background: transparent;
-    color: var(--lm-red);
+    color: var(--lm-ink-dim);
     font: 500 12px/1 var(--lm-sans);
     cursor: pointer;
     transition: background var(--lm-dur-quick);
   }
-  .templates { color: var(--lm-ink-dim); }
-  .templates:hover {
+  .templates:hover:not(:disabled) {
     background: var(--lm-panel-2);
     color: var(--lm-ink);
   }
-  .reset:hover { background: color-mix(in srgb, var(--lm-red) 10%, transparent); }
-  .templates:focus-visible,
-  .reset:focus-visible {
+  .templates:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .templates:focus-visible {
     outline: 2px solid transparent;
     box-shadow: var(--lm-focus-ring-inset);
   }
 
-  :global(:root[data-reduced-motion]) .templates,
-  :global(:root[data-reduced-motion]) .reset { transition: none; }
+  :global(:root[data-reduced-motion]) .templates { transition: none; }
 
   @media (forced-colors: active) {
-    .templates,
-    .reset { color: LinkText; }
-    .templates:focus-visible,
-    .reset:focus-visible { outline: 2px solid Highlight; }
+    .templates { color: LinkText; }
+    .templates:focus-visible { outline: 2px solid Highlight; }
   }
 }

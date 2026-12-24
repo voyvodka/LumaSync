@@ -128,8 +128,11 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       const pop = ref.current;
       if (!anchor || !pop) return;
       const a = anchor.getBoundingClientRect();
-      // scrollHeight: once a max height clamps it, the box no longer says how tall its content is.
-      const h = Math.max(pop.offsetHeight, pop.scrollHeight);
+      // Once a max height clamps it, the box no longer says how tall its content is: the scroller inside
+      // does. Read off the box alone, a capped one looked as if it fitted, and grew and shrank in turn.
+      const content = pop.firstElementChild;
+      const scroller = childScrolls ? content?.firstElementChild : content;
+      const h = Math.max(pop.offsetHeight, pop.scrollHeight) + (scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0);
       const w =
         width === "fit" ? Math.min(Math.max(pop.offsetWidth, a.width), window.innerWidth - 16) : width;
       const left = Math.max(8, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - 8));
@@ -191,7 +194,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       window.removeEventListener("resize", follow);
       observer?.disconnect();
     };
-  }, [open, anchorRef, side, width, closeWithAnchor]);
+  }, [open, anchorRef, side, width, closeWithAnchor, childScrolls]);
 
   useEffect(() => {
     const node = ref.current;

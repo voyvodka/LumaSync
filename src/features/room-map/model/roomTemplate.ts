@@ -1,30 +1,77 @@
-import { DEFAULT_ROOM_DIMENSIONS, type RoomMapConfig, resolveRoomFootprint, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { backlightOf } from "./backlight";
+import { liesAsConnected, liesAsHeld, newStripPlace } from "./newStripPlace";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { BLANK_TEMPLATE_ID } from "./roomNames";
 import { cubeZones } from "./zoneCube";
 
 const SIDES = ["widthMeters", "depthMeters", "heightMeters"] as const;
 
-/**
- * Whether the room map opens on the template picker: nothing the user placed or
- * set would be lost to a template. A strip linked to a port does not count — connecting a
- * controller on Devices → USB writes one, and that must not take the templates
- * away from a first-time USB user. Hue channels do not count either: the
- * bridge sync seeds them a moment after the map opens, so counting them took
- * the picker away under a first-time Hue user's pointer. A template keeps both,
- * and the Hue zones and the room's finish.
- * A strip drawn without a port does count.
- */
-export function isRoomMapEmpty(config: RoomMapConfig): boolean {
+/** Whether there is nothing to look at but the walls, connected strips and the bridge's lights aside. */
+export function isBare(config: RoomMapConfig): boolean {
   return (
     // A room drawn into an L is a choice already made, even with nothing in it yet.
     resolveRoomFootprint(config).length === 4 &&
-    SIDES.every((side) => config.dimensions[side] === DEFAULT_ROOM_DIMENSIONS[side]) &&
     config.imageLayers.length === 0 &&
     !config.tvAnchor &&
     config.furniture.length === 0 &&
     !(Array.isArray(config.structures) && config.structures.length > 0) &&
     config.usbStrips.every((strip) => Boolean(strip.portName))
+  );
+}
+
+/**
+ * Whether nothing the user placed would be lost with this room. A strip linked to a port does not count
+ * while it lies as its connect left it — connecting a controller on Devices → USB writes one, and that
+ * must not take the templates away from a first-time USB user. One bent, raised, locked or moved does:
+ * a template keeps the strip but lays it out anew. Hue channels do not count: the bridge sync seeds them
+ * a moment after the map opens, so counting them took the picker away under a first-time Hue user's
+ * pointer. A template keeps them, the Hue zones and the room's finish. A strip drawn without a port does
+ * count.
+ */
+export function holdsNothing(config: RoomMapConfig): boolean {
+  return isBare(config) && config.usbStrips.every((strip) => liesAsConnected(strip, config));
+}
+
+/** Whether the room map opens on the template picker: nothing in the room, and its size not set. */
+export function isRoomMapEmpty(config: RoomMapConfig): boolean {
+  return holdsNothing(config) && SIDES.every((side) => config.dimensions[side] === DEFAULT_ROOM_DIMENSIONS[side]);
+}
+
+/** As its template left it, but for its size and finish. */
+export function isUntouched(config: RoomMapConfig): boolean {
+  const laidOut = resolveLaidOut(config);
+  return laidOut !== undefined && !laidOut.edited;
+}
+
+/**
+ * Whether a template must open beside this room instead of in its place. A name the user typed always
+ * says so. A room that holds nothing never does, since a template keeps the rest of it; and one laid out
+ * from a template only once it was changed, or trying three templates would leave three rooms. A blank one
+ * takes its strips as they lay in the room before it, so it also does once no room in `others`, the rest
+ * the user keeps, holds one of them that way: with that room deleted, its strip's place is here alone.
+ */
+export function isRoomWorkedOn(config: RoomMapConfig, name: string | undefined, others: readonly RoomMapConfig[]): boolean {
+  if (name !== undefined) return true;
+  if (holdsNothing(config)) return false;
+  if (!isUntouched(config)) return true;
+  if (config.laidOut?.template !== BLANK_TEMPLATE_ID) return false;
+  const held = others.flatMap((room) => room.usbStrips ?? []);
+  return !config.usbStrips.every((strip) => liesAsConnected(strip, config) || held.some((other) => liesAsHeld(strip, other, config)));
+}
+
+/** Connected strips brought into another room, after the ones `placed` there: each as it lies, held inside.
+ *  One that nobody placed is laid as a connect lays it there: it lies as its connect left it, or behind the
+ *  screen of a template nobody has changed, and that place goes with the template. */
+function bringStrips(strips: readonly UsbStripPlacement[], current: RoomMapConfig, room: RoomMapConfig, placed: UsbStripPlacement[]): UsbStripPlacement[] {
+  const light = isUntouched(current) ? backlightOf(current)?.strip : undefined;
+  return strips.reduce(
+    (laid, strip) => [
+      ...laid,
+      strip === light || liesAsConnected(strip, current) ? { ...strip, ...newStripPlace({ ...room, usbStrips: laid }) } : keepStripInside(strip, roomBoxOf(room)),
+    ],
+    placed,
   );
 }
 
@@ -39,28 +86,25 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
   const [first, ...others] = current.usbStrips.filter((strip) => Boolean(strip.portName));
   const [placement, ...otherTemplateStrips] = template.usbStrips;
 
-  const room = roomBoxOf(template);
   let usbStrips: UsbStripPlacement[];
   let tvAnchor = template.tvAnchor;
   if (!first) {
     usbStrips = template.usbStrips;
   } else if (!placement) {
-    usbStrips = [first, ...others].map((strip) => keepStripInside(strip, room));
+    usbStrips = bringStrips([first, ...others], current, template, []);
   } else {
     // The template's screen names its strip by the id the connected one replaces.
     if (tvAnchor?.backlightStripId === placement.stripId) tvAnchor = { ...tvAnchor, backlightStripId: first.stripId };
-    usbStrips = [
-      {
-        ...placement,
-        stripId: first.stripId,
-        portName: first.portName,
-        ledCount: first.ledCount,
-        // The density is the tape's, like its LED count; the template's run is still drawn as is.
-        ...(first.ledsPerMeter !== undefined ? { ledsPerMeter: first.ledsPerMeter } : {}),
-      },
-      ...others.map((strip) => keepStripInside(strip, room)),
-      ...otherTemplateStrips,
-    ];
+    const own = {
+      ...placement,
+      stripId: first.stripId,
+      portName: first.portName,
+      ledCount: first.ledCount,
+      // The density is the tape's, like its LED count; the template's run is still drawn as is. A `null`
+      // is the word on the place it had (`placedByHand`), and stays there.
+      ...(typeof first.ledsPerMeter === "number" ? { ledsPerMeter: first.ledsPerMeter } : {}),
+    };
+    usbStrips = bringStrips(others, current, { ...template, tvAnchor }, [own, ...otherTemplateStrips]);
   }
 
   // A template lays out the furniture and the room's build; the room's finish is the user's and stays.
