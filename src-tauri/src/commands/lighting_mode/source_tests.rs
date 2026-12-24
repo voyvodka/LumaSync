@@ -156,7 +156,8 @@ fn whatever_the_worker_reads_besides_frames_pokes_it_when_it_changes() {
     pokes("a preview that opens", &|| twin.set(true));
     pokes("a preview that asks", &|| twin.ask_for_frame());
     pokes("a stop", &|| {
-        choose(&rig, LightingModeKind::Off, &["usb", "hue"]);
+        let worker = rig.state().lock_owner_recovered().worker.take();
+        worker.expect("a worker runs").stop();
     });
 }
 
