@@ -232,6 +232,8 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   const persist = useCallback(
     (roomId: string, next: RoomMapConfig) =>
       enqueue(async () => {
+        // Until the file is read, what is on screen is an empty stand-in, not the user's room.
+        if (!readRef.current) return;
         const base = writtenRef.current.get(roomId) ?? null;
         if (await writeEdit(roomId, (room) => mergeEditorSave(room, base, next))) writtenRef.current.set(roomId, next);
         else writtenRef.current.delete(roomId);

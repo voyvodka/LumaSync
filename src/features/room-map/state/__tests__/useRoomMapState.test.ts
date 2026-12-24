@@ -103,6 +103,26 @@ describe("useRoomMapState — load", () => {
     await waitFor(() => expect(result.current.config.dimensions.widthMeters).toBe(7));
     expect(result.current.loadFailed).toBe(false);
   });
+
+  // The bridge names its lights whether or not the map could be read: the empty stand-in went to the
+  // file with them, over the user's room.
+  it("writes nothing over a room it could not read, and saves again once it has", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockLoad.mockRejectedValueOnce(new Error("store unavailable"));
+    const { result, unmount } = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(result.current.loadFailed).toBe(true));
+    const lights = [{ channelIndex: 1, x: 0, y: 0, z: 0 }];
+    act(() => result.current.adopt({ hueChannels: lights }));
+    await act(async () => {});
+    mockLoad.mockResolvedValueOnce({ roomMap: { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 7, depthMeters: 4, heightMeters: 2.6 } } });
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.config.dimensions.widthMeters).toBe(7));
+    expect(roomMapSaves()).toHaveLength(0);
+    act(() => result.current.adopt({ hueChannels: lights }));
+    await waitFor(() => expect(roomMapSaves()).toHaveLength(1));
+    unmount();
+    consoleError.mockRestore();
+  });
 });
 
 describe("useRoomMapState — another writer", () => {
