@@ -3,6 +3,7 @@ import {
   resolveRoomFootprint,
   resolveStripCorners,
   resolveStripMountHeight,
+  type RoomDimensions,
   type RoomMapConfig,
   translateStrip,
   type UsbStripPlacement,
@@ -21,6 +22,8 @@ const STEP_M = 0.05;
 const SAME_PLACE_M = 0.005;
 /** Between a new strip and one already lying on its line. */
 const BESIDE_M = 0.3;
+
+const sameRun = (a: StripRun, b: StripRun) => (["startX", "startY", "endX", "endY"] as const).every((key) => Math.abs(a[key] - b[key]) <= SAME_PLACE_M);
 
 /** The longest stretch of the line at `y` that is in the room, wall to wall. */
 function stretchAt(room: Room, y: number, width: number): { from: number; to: number } {
@@ -74,19 +77,31 @@ export function newStripPlace(room: Room): StripRun {
   return { startX: line.from + inset, startY: line.at, endX: line.to - inset, endY: line.at };
 }
 
-/**
- * Whether a connected strip in a room without a screen lies as its connect left it. Read from the strip,
- * since nothing marks one that was only dragged: straight, and where `newStripPlace` lays one here, or in
- * the first map with the room's size typed since, which moves everything by half the difference. One it
- * cannot tell counts as placed: that costs a room kept too many, the other way round a strip's place.
- */
-export function liesAsConnected(strip: UsbStripPlacement, room: Room): boolean {
-  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripMountHeight(strip) !== undefined) return false;
-  const usbStrips = room.usbStrips.filter((other) => other !== strip);
+/** The lines a connect lays strips on in a rectangular room without a screen, nearest the TV wall first. */
+function connectLines(dimensions: RoomDimensions): StripRun[] {
+  const line = newStripPlace({ dimensions, usbStrips: [] });
+  const lines = [line];
+  for (let y = line.startY + BESIDE_M; y < dimensions.depthMeters; y += BESIDE_M) lines.push({ ...line, startY: y, endY: y });
+  return lines;
+}
+
+/** A strip as a size typed since the first map's moved it: by half the difference, held inside. */
+function sizedSince<T extends UsbStripPlacement>(strip: T, room: Pick<RoomMapConfig, "dimensions">): T {
   const { widthMeters, depthMeters } = room.dimensions;
-  const { widthMeters: firstWidth, depthMeters: firstDepth } = DEFAULT_ROOM_DIMENSIONS;
-  const [dx, dy] = [(widthMeters - firstWidth) / 2, (depthMeters - firstDepth) / 2];
-  const first = newStripPlace({ dimensions: DEFAULT_ROOM_DIMENSIONS, usbStrips: usbStrips.map((other) => translateStrip(other, -dx, -dy)) });
-  const moved = keepStripInside(translateStrip({ stripId: "", ledCount: 0, ...first }, dx, dy), roomBoxOf(room));
-  return [newStripPlace({ ...room, usbStrips }), first, moved].some((run) => (["startX", "startY", "endX", "endY"] as const).every((key) => Math.abs(run[key] - strip[key]) <= SAME_PLACE_M));
+  const [dx, dy] = [(widthMeters - DEFAULT_ROOM_DIMENSIONS.widthMeters) / 2, (depthMeters - DEFAULT_ROOM_DIMENSIONS.depthMeters) / 2];
+  return keepStripInside(translateStrip(strip, dx, dy), roomBoxOf(room));
+}
+
+/**
+ * Whether a connected strip in a bare rectangular room lies as its connect left it: straight, and on one
+ * of the lines a connect uses here, or in the first map with the room's size typed since. Which line does
+ * not depend on the other strips: an older build laid every one on the first, and one left alone stays on
+ * its own. Read from the strip, since an older build marked none that was dragged. One it cannot tell
+ * counts as placed: that costs a room kept too many, the other way round a strip's place.
+ */
+export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions">): boolean {
+  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripMountHeight(strip) !== undefined) return false;
+  const first = connectLines(DEFAULT_ROOM_DIMENSIONS);
+  const moved = first.map((run) => sizedSince({ stripId: "", ledCount: 0, ...run }, room));
+  return [...connectLines(room.dimensions), ...first, ...moved].some((run) => sameRun(run, strip));
 }

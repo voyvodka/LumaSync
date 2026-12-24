@@ -127,8 +127,9 @@ room's panel.
   part three templates tried would be three rooms. A template keeps a connected strip but not its place, so
   one the user bent, raised, locked or moved is something held (`liesAsConnected`): the rule once passed it
   over, and a pick took a strip bent along the walls back to a straight line. A strip put down by hand is marked
-  now (`placedByHand`), but one dragged in an older build is not, so it is told by its place; where that cannot be
-  told, a room too many is kept rather than a place lost. The template's place is not the user's, so the mark
+  now (`placedByHand`), but one dragged in an older build is not, so it is told by its place: straight, on one of the
+  lines a connect uses, whatever other strips there are, since builds up to 1.5.4 laid every strip on the first.
+  Where that cannot be told, a room too many is kept rather than a place lost. The template's place is not the user's, so the mark
   stays behind with the old one. The
   first screen always lays out in place, and "From a template…" in the list always adds a room. In a full list the drawer says why nothing opens.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the

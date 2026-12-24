@@ -62,6 +62,27 @@ describe("isRoomMapEmpty", () => {
     expect(isRoomMapEmpty(map({ usbStrips: [first, second] }))).toBe(true);
   });
 
+  // An older build laid every one on the first line, and one left alone stays on the line it was given.
+  it.each<[string, Partial<UsbStripPlacement>[]]>([
+    ["two an older build laid on one line", [{}, {}]],
+    ["the second, left alone once the first was removed", [{ startY: 1.3, endY: 1.3 }]],
+    ["the third, with the first still there", [{}, { startY: 1.6, endY: 1.6 }]],
+  ])("still does with %s", (_what, places) => {
+    const strips = places.map((place, i) => strip({ stripId: `usb-${i}`, portName: `COM${i + 3}`, ...place }));
+    const connected = map({ usbStrips: strips });
+    expect(isRoomMapEmpty(connected)).toBe(true);
+    const sized = map(resizeRoom(connected, { widthMeters: 3.2, depthMeters: 4.4, heightMeters: 2.5 }, 100));
+    expect(isRoomWorkedOn(sized, undefined)).toBe(false);
+  });
+
+  it.each<[string, Partial<UsbStripPlacement>]>([
+    ["between two of those lines", { startY: 1.45, endY: 1.45 }],
+    ["on one of them but shorter", { startY: 1.3, endY: 1.3, endX: 3 }],
+    ["before the first", { startY: 0.7, endY: 0.7 }],
+  ])("does not with one %s", (_where, place) => {
+    expect(isRoomMapEmpty(map({ usbStrips: [strip({ portName: PORT, ...place })] }))).toBe(false);
+  });
+
   it("does not when the user drew a strip, placed a TV or furniture", () => {
     expect(isRoomMapEmpty(map({ usbStrips: [strip()] }))).toBe(false);
     expect(isRoomMapEmpty(map({ tvAnchor: TV_TEMPLATE.tvAnchor }))).toBe(false);
