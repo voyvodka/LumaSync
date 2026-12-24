@@ -963,9 +963,6 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         info!("[set_lighting_mode] runtime lock waited {lock_ms}ms");
     }
 
-    // Read BEFORE apply_mode_change clears it: a live mode change that
-    // supersedes a test drops the mode the test would restore.
-    let superseded_test = owner.preview.active_test_pattern.is_some();
     // The user's choice ends the scene and is not undone, so its worker is a
     // plain one.
     let superseded_scene = owner.preview.scene.take().is_some();
@@ -989,8 +986,10 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         },
     );
     // In the same critical section as the change itself, so a late or racing
-    // Stop cannot revive the pre-test mode over the user's new selection.
-    if superseded_test {
+    // Stop cannot revive the pre-test mode over the user's new selection. Asked
+    // of what runs now: a restart that failed leaves a prior with no test, and a
+    // refused choice leaves the test, whose stop still needs it.
+    if owner.preview.active_test_pattern.is_none() {
         owner.preview.test_prior = None;
     }
     // Release the runtime lock before broadcasting so a re-entrant
@@ -1027,17 +1026,12 @@ pub fn stop_lighting_blocking<R: Runtime>(
     runtime_state.tuning.close_blocking();
     let result = {
         let mut owner = runtime_state.lock_owner()?;
-        // Capture whether a synthetic test was running
-        // BEFORE apply_mode_change clears it.
-        let superseded_test = owner.preview.active_test_pattern.is_some();
         let superseded_scene = owner.preview.scene.take().is_some();
         owner.preview.session_prior = None;
         let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
-        if superseded_test {
-            owner.preview.test_prior = None;
-        }
+        owner.preview.test_prior = None;
         (result, superseded_scene)
     };
     let (result, superseded_scene) = result;

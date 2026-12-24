@@ -113,6 +113,7 @@ fn a_choice_that_fails_to_start_still_ends_the_test_it_replaced() {
 #[test]
 fn a_refused_choice_that_leaves_the_test_running_ends_nothing() {
     let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["usb"]);
     light_a_test(&rig);
     let mut broken = super::calibration_for_tests();
     broken["totalLeds"] = json!(60);
@@ -125,6 +126,11 @@ fn a_refused_choice_that_leaves_the_test_running_ends_nothing() {
 
     assert!(rig.worker_running() && rig.state().test_pattern_active());
     assert_eq!(ended(&rig), 0);
+
+    // Its stop still brings the mode before it back.
+    rig.seed(json!({ "ledCalibration": super::calibration_for_tests() }));
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
 }
 
 /// An edited layout or another colour restarts the test in place, and its window goes on with the run
@@ -173,4 +179,20 @@ fn a_test_whose_restart_fails_is_stopped_back_to_its_mode() {
 
     assert_eq!(ended(&rig), run);
     assert_eq!(rig.running().kind, LightingModeKind::Solid);
+}
+
+/// The page answers a refused restart with a stop. A mode chosen in between is what it leaves alone.
+#[test]
+fn a_mode_chosen_after_a_failed_restart_outlasts_the_tests_stop() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["usb"]);
+    light_a_test(&rig);
+    rig.fail_capture(Some("INVALID_FRAME"));
+    assert!(!send_test(&rig, 1.6).active);
+    rig.fail_capture(None);
+
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
 }
