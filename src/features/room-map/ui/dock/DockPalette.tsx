@@ -1,7 +1,7 @@
 import { lazy, type MouseEvent, Suspense, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { FurnitureType } from "@/shared/contracts/roomMap";
+import type { FurnitureType, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { IconPlus } from "@/shared/ui/icons";
 
@@ -18,7 +18,7 @@ const loadLibrary = () => import("./LibraryPopover");
 const LibraryPopover = lazy(() => loadLibrary().then((m) => ({ default: m.LibraryPopover })));
 
 export interface DockPaletteProps {
-  hasTv: boolean;
+  screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
   onAddTv: Press;
   /** The TV card once there is a TV: it takes you to the one there is. */
@@ -33,7 +33,7 @@ export interface DockPaletteProps {
   drop?: LibraryDrop;
 }
 
-export function DockPalette({ hasTv, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop }: DockPaletteProps) {
+export function DockPalette({ screen, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -59,7 +59,7 @@ export function DockPalette({ hasTv, onAddFurniture, onAddTv, onSelectTv, onAddS
         tabIndex={tileProps("add").tabIndex}
         onKeyDown={tileProps("add").onKeyDown}
         onFocus={tileProps("add").onFocus}
-        className={cx(styles.action, open && styles.open)}
+        className={cx(styles.action, styles.add, open && styles.open)}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? libraryId : undefined}
@@ -106,7 +106,7 @@ export function DockPalette({ hasTv, onAddFurniture, onAddTv, onSelectTv, onAddS
             onClose={() => setOpen(false)}
             anchorRef={addRef}
             id={libraryId}
-            hasTv={hasTv}
+            screen={screen}
             hue={hue}
             drop={drop}
             onAddFurniture={closing(onAddFurniture)}

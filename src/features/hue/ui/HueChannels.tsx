@@ -79,7 +79,7 @@ interface Props {
   username?: string;
   /** Entertainment area ID for write-back (CHAN-05). */
   areaId?: string;
-  /** When true, the save-to-bridge button is disabled with tooltip. */
+  /** Taking and saving positions are off, and the page says why. */
   isStreaming?: boolean;
   /** The bridge's arrangement as last known for this area. Absent ⇒ never read
    *  or written from here. */
@@ -99,7 +99,7 @@ interface Props {
   zones?: readonly HueZone[];
   /** Light id → the Hue app's name. A light missing here is shown by count. */
   lightNames?: Readonly<Record<string, string>>;
-  /** Blinks a channel's lights once. Absent ⇒ no Identify buttons. */
+  /** Blinks a channel's lights, while Hue streams too. Absent ⇒ no Blink buttons. */
   onIdentify?: (lightIds: string[]) => Promise<HueIdentifyStatus>;
 }
 
@@ -359,17 +359,16 @@ export function HueChannels({
       if (!onIdentify) return;
       setIdentifyingIndex(channelIndex);
       showResult(null);
-      const started = Date.now();
       try {
         const status = await onIdentify(lightIds);
         if (status.code !== HUE_IDENTIFY_STATUS.OK) {
           console.warn(`[LumaSync] Hue identify: ${status.code}${status.details ? ` — ${status.details}` : ""}`);
           showResult({ kind: "identifyFailed", code: status.code }, DETAIL_DISMISS_MS);
-        } else {
-          // The bridge answers at once; the light blinks for seconds after. The button says so
-          // for as long, or it flicked back to "Identify" before the light had started.
-          const left = HUE_IDENTIFY_SIGNAL_MS - (Date.now() - started);
-          if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+        }
+        // The answer comes as the blink begins, and in a stream that may be a second after the
+        // press. The button says it is blinking for as long as the light does.
+        if (status.code === HUE_IDENTIFY_STATUS.OK || status.code === HUE_IDENTIFY_STATUS.PARTIAL) {
+          await new Promise((resolve) => setTimeout(resolve, HUE_IDENTIFY_SIGNAL_MS));
         }
       } finally {
         setIdentifyingIndex(null);
@@ -412,7 +411,7 @@ export function HueChannels({
   // with our placements applied.
   const bridgeBusy = isStreaming || isStale;
   const hasSaveAction = Boolean(bridgeIp && areaId) && username !== undefined && channels.length > 0;
-  // Same pairing prerequisites as the save, and its streaming note says why the button is off.
+  // Same pairing prerequisites as the save, but not its streaming gate: a stream blinks its own lights.
   const identifyEnabled = hasSaveAction && onIdentify !== undefined;
   const actionBusy = isSaving || isPulling;
   // Said on the page, not in a tooltip: a disabled button shows no title.
@@ -554,10 +553,9 @@ export function HueChannels({
                   control={
                     identifyEnabled && ch.lightIds.length > 0 ? (
                       <RowButton
-                        disabled={isStreaming || identifyingIndex !== null}
+                        disabled={identifyingIndex !== null}
                         aria-busy={identifying || undefined}
                         aria-label={t("hue:channelMap.identifyAriaLabel", { index: idLabel })}
-                        aria-describedby={busyNote ? busyNoteId : undefined}
                         onClick={() => {
                           void runIdentify(ch.index, ch.lightIds);
                         }}

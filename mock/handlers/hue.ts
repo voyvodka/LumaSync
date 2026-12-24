@@ -388,14 +388,22 @@ export const hueHandlers = {
     return { status: status(HUE_LIGHT_NAMES_STATUS.OK, "Hue light names loaded."), lights };
   },
 
-  [HUE_COMMANDS.IDENTIFY_LIGHTS]: () => {
+  /** While streaming the stream answers, for the lights it carries, without asking the bridge; the
+   *  mock's stream always runs over DTLS. */
+  [HUE_COMMANDS.IDENTIFY_LIGHTS]: ({ lightIds }) => {
     const { hue } = getWorld();
     if (hue.streaming) {
-      return status(HUE_IDENTIFY_STATUS.BLOCKED_STREAMING, "Hue is streaming to these lights.");
+      const missing = lightIds.filter((id) => !hue.channels.some((c) => `light-${c.index}` === id));
+      if (hueRuntimeFault(hue) !== null || missing.length === lightIds.length) {
+        return status(HUE_IDENTIFY_STATUS.BLOCKED_STREAMING, "The Hue stream cannot blink this light now.");
+      }
+      return missing.length === 0
+        ? status(HUE_IDENTIFY_STATUS.OK, "The light blinks.")
+        : status(HUE_IDENTIFY_STATUS.PARTIAL, "Some of the lights did not blink.", missing.join("; "));
     }
     if (!hue.reachable) return status(HUE_IDENTIFY_STATUS.FAILED, "No Hue light was identified.", "Bridge unreachable");
     if (!hue.credentialValid) return status(HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED, "Key rejected");
-    return status(HUE_IDENTIFY_STATUS.OK, "The light blinks once.");
+    return status(HUE_IDENTIFY_STATUS.OK, "The light blinks.");
   },
 } satisfies TypedHandlers;
 

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { leaveFieldIn } from "@/shared/lib/editableTarget";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { cx } from "@/shared/lib/cx";
 import { focusAnchor } from "./focusAnchor";
@@ -169,7 +170,9 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node;
       const inside = ref.current?.contains(target) || anchorRef.current?.contains(target);
-      if (!inside && ![...nested.current].some((node) => node.contains(target))) onClose();
+      if (inside || [...nested.current].some((node) => node.contains(target))) return;
+      leaveFieldIn(ref.current);
+      onClose();
     };
     const onKey = (event: KeyboardEvent) => {
       // Esc closes the innermost popover only; every one listens on the document.

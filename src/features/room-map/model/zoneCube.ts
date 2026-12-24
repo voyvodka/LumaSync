@@ -162,3 +162,13 @@ function toCube(zone: HueZone, lights: readonly { x: number; y: number; z: numbe
     centerZ: place("z", "Z", zone.centerZ),
   };
 }
+
+/** An arrow key's step for a zone's centre, in the bridge's cube, and ⇧'s. */
+export const ZONE_CENTER_KEY_STEP = 0.05;
+export const ZONE_CENTER_KEY_STEP_LARGE = 0.2;
+
+/** The centre as the zone's cube allows it, the same rule the write applies. */
+export function clampZoneCenter(zone: HueZone, x: number, y: number, room: RoomDimensions) {
+  const cube = withCubeEdge(zone, zoneEdge(zone, room), room, { x, y, z: zone.centerZ });
+  return { x: cube.centerX, y: cube.centerY };
+}

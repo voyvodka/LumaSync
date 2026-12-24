@@ -1,4 +1,4 @@
-import { type Box3, Color } from "three";
+import { type Box3, Color, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import { FLOOR_FINISHES, WALL_COLORS } from "@/shared/contracts/roomMap";
@@ -36,6 +36,18 @@ describe("floorParts", () => {
       expect(box.max.x).toBeLessThanOrEqual(1.5 + 1e-6);
       expect(box.min.z).toBeGreaterThanOrEqual(-1 - 1e-6);
       expect(box.max.z).toBeLessThanOrEqual(1 + 1e-6);
+    }
+  });
+
+  // Laid the other way a plank faced the ground, and its half of the floor was not drawn.
+  it("lays every piece face up, along the room or across it", () => {
+    for (const [finish, w, d] of [[FLOOR_FINISHES.OAK, 3, 2], [FLOOR_FINISHES.OAK, 2, 3], [FLOOR_FINISHES.HERRINGBONE, 2, 2], [FLOOR_FINISHES.TILE_DARK, 2, 2]] as const) {
+      const pieces = floorParts(w, d, null, [], finish).filter((part) => part.geometry.getAttribute("uv"));
+      expect(pieces.length).toBeGreaterThan(5);
+      for (const { geometry } of pieces) {
+        const [a, b, c] = [0, 1, 2].map((i) => new Vector3().fromBufferAttribute(geometry.getAttribute("position"), geometry.index!.getX(i)));
+        expect(b!.sub(a!).cross(c!.sub(a!)).y).toBeGreaterThan(0);
+      }
     }
   });
 

@@ -2,21 +2,24 @@
 // Each kind is one shared material per scene, so a room stays a handful of draws. The fine detail —
 // a weave, a grain, a brushed sheen — is computed from the world position in the shader, so it
 // needs no UVs or texture files and keeps its scale on a piece of any size.
-import { type Material, MeshLambertMaterial, MeshStandardMaterial } from "three";
+import { DoubleSide, FrontSide, type Material, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial } from "three";
 
-export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf";
+export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf" | "plank" | "slab" | "pane";
 
 /** Roughness and metalness per kind, and how strong the shader's detail is. */
 const FINISH: Record<FinishKind, { roughness: number; metalness: number; detail: number }> = {
   fabric: { roughness: 0.94, metalness: 0, detail: 1 },
   wood: { roughness: 0.58, metalness: 0, detail: 1 },
-  metal: { roughness: 0.34, metalness: 0.7, detail: 1 },
-  satin: { roughness: 0.38, metalness: 0.25, detail: 0 },
+  metal: { roughness: 0.34, metalness: 0.6, detail: 1 },
+  satin: { roughness: 0.34, metalness: 0.2, detail: 0 },
   matte: { roughness: 0.82, metalness: 0, detail: 0 },
   leaf: { roughness: 0.55, metalness: 0, detail: 1 },
+  plank: { roughness: 0.52, metalness: 0, detail: 1 },
+  slab: { roughness: 0.5, metalness: 0, detail: 1 },
+  pane: { roughness: 1, metalness: 0, detail: 0 },
 };
 
-const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, satin: 0, matte: 0 };
+const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, plank: 5, slab: 6, satin: 0, matte: 0, pane: 0 };
 
 // Value noise from a cheap hash. The frequencies stay at centimetres and up: a millimetre weave
 // aliases into moiré at the view's distance and reads as noise, not cloth.
@@ -56,40 +59,92 @@ const DETAIL = /* glsl */ `
     tone = 0.82 + 0.3 * spot + 0.12 * clamp(n.y, 0.0, 1.0);
     rough = 0.15 * (0.5 - spot);
   #elif LM_FINISH == 3
-    float brush = lmNoise(vec2((p.x + p.z) * 180.0, p.y * 4.0));
+    float brush = lmNoise(vec2((p.x + p.z) * 60.0, p.y * 4.0));
     tone = 0.97 + 0.06 * brush;
     rough = 0.1 * (brush - 0.5);
+  #elif LM_FINISH >= 5
+    if (lmPiece.y < 5.0) {
+      bool turned = lmPiece.x > 2.0;
+      #if LM_FINISH == 5
+        vec2 run = turned ? p.zx : p.xz;
+        float grain = lmNoise(vec2(run.x * 2.4, run.y * 46.0) + lmNoise(run * vec2(1.6, 9.0)) * 2.4);
+        tone = 0.93 + 0.13 * grain;
+        rough = 0.14 * (0.5 - grain);
+      #else
+        tone = 0.96 + 0.05 * lmNoise(p.xz * 3.0) + 0.03 * lmNoise(p.xz * 17.0);
+      #endif
+    }
   #endif
   diffuseColor.rgb *= mix(1.0, tone, LM_DETAIL);
   lmRoughnessShift = rough * LM_DETAIL;
 }
 `;
 
-/** The scene's material for `kind`. Lambert, the spike's cheaper shader, keeps only the colour. */
-export function finishMaterial(kind: FinishKind, options: { lambert: boolean; defines?: Record<string, unknown> }): Material {
-  if (options.lambert) {
-    const material = new MeshLambertMaterial({ vertexColors: true });
-    if (options.defines) material.defines = { ...options.defines };
-    return material;
-  }
+// The line round each piece of a floor, 4 mm wide and never less than its share of a pixel.
+const SEAMS = /* glsl */ `
+if (lmPiece.y < 5.0) {
+  vec2 at = vec2(lmPiece.x > 2.0 ? lmPiece.x - 4.0 : lmPiece.x, lmPiece.y);
+  vec2 ax = dFdx(at), ay = dFdy(at), px = dFdx(lmWorldPos.xz), py = dFdy(lmWorldPos.xz);
+  vec2 off = (1.0 - abs(at)) / max(sqrt(ax * ax + ay * ay), vec2(1e-5));
+  float wide = 0.002 / max(sqrt(abs(px.x * py.y - px.y * py.x)), 1e-5);
+  float line = clamp(max(wide, 0.5) + 0.5 - min(off.x, off.y), 0.0, 1.0) * min(wide * 2.0, 1.0);
+  diffuseColor.rgb *= mix(1.0, LM_SEAM, min(line, 1.0));
+}
+`;
+
+// What there is to reflect: the room's own sky and floor, read off its hemisphere light so a mood
+// carries them, with a bright band where a window would be. Without it metal drew black.
+const REFLECTION = /* glsl */ `
+#if NUM_HEMI_LIGHTS > 0
+{
+  float up = dot(reflect(-geometryViewDir, geometryNormal), hemisphereLights[0].direction);
+  float band = exp(-pow2((up - 0.45) / mix(0.12, 0.6, material.roughness)));
+  radiance += (mix(hemisphereLights[0].groundColor, hemisphereLights[0].skyColor, smoothstep(-0.5, 0.7, up)) + hemisphereLights[0].skyColor * band) * LM_REFLECT;
+}
+#endif
+`;
+
+// A floor lies face up to every light and to the camera: at a surface's usual sheen, and with the room
+// reflected in it, walnut and terracotta drew greyer than their own swatches.
+const SOFT_SHEEN = /* glsl */ `
+material.specularColor *= 0.4;
+material.specularColorBlended *= 0.4;
+`;
+
+/** The scene's material for `kind`. Lambert, the spike's cheaper shader, keeps only the colour. `seam`
+ *  is how dark a floor's lines are, a share of its own colour. */
+export function finishMaterial(kind: FinishKind, options: { lambert: boolean; defines?: Record<string, unknown>; seam?: number }): Material {
+  // A window's glass shows the sky, whatever light falls on it in here.
+  if (kind === "pane") return new MeshBasicMaterial({ vertexColors: true });
   const spec = FINISH[kind];
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: spec.roughness, metalness: spec.metalness });
-  material.defines = { ...(options.defines ?? {}), LM_FINISH: KIND_INDEX[kind], LM_DETAIL: spec.detail.toFixed(1) };
-  if (spec.detail > 0) {
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 lmWorldPos;\nvarying vec3 lmWorldNormal;")
-        .replace(
-          "#include <worldpos_vertex>",
-          "#include <worldpos_vertex>\nlmWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nlmWorldNormal = mat3(modelMatrix) * objectNormal;",
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 lmWorldPos;\nvarying vec3 lmWorldNormal;\n${NOISE}`)
-        .replace("#include <color_fragment>", `#include <color_fragment>\nfloat lmRoughnessShift = 0.0;\n${DETAIL}`)
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + lmRoughnessShift, 0.04, 1.0);");
-    };
-    // One compiled program per kind, not one per material instance.
-    material.customProgramCacheKey = () => `lm-finish-${kind}`;
-  }
+  const floor = KIND_INDEX[kind] >= 5;
+  // A leaf is one sheet, seen from above and below.
+  const look = { vertexColors: true, side: kind === "leaf" ? DoubleSide : FrontSide };
+  const { lambert } = options;
+  const material = lambert ? new MeshLambertMaterial(look) : new MeshStandardMaterial({ ...look, roughness: spec.roughness, metalness: spec.metalness });
+  material.defines = { ...material.defines, ...options.defines, LM_FINISH: KIND_INDEX[kind], LM_DETAIL: lambert ? "0.0" : spec.detail.toFixed(1), LM_REFLECT: 0.36, LM_SEAM: (options.seam ?? 1).toFixed(2) };
+  // Lambert keeps the plain colours, and the lines of a floor, which nothing else draws.
+  if (lambert && !floor) return material;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 lmWorldPos;\nvarying vec3 lmWorldNormal;\nvarying vec2 lmPiece;")
+      .replace(
+        "#include <worldpos_vertex>",
+        "#include <worldpos_vertex>\nlmWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nlmWorldNormal = mat3(modelMatrix) * objectNormal;\nlmPiece = uv;",
+      );
+    const fragment = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 lmWorldPos;\nvarying vec3 lmWorldNormal;\nvarying vec2 lmPiece;\n${NOISE}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\nfloat lmRoughnessShift = 0.0;\n${lambert ? "" : DETAIL}${floor ? SEAMS : ""}`);
+    if (lambert) {
+      shader.fragmentShader = fragment;
+      return;
+    }
+    const rough = fragment.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + lmRoughnessShift, 0.04, 1.0);");
+    shader.fragmentShader = floor
+      ? rough.replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${SOFT_SHEEN}`)
+      : rough.replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>\n${REFLECTION}`);
+  };
+  // One compiled program per kind, not one per material instance.
+  material.customProgramCacheKey = () => `lm-finish-${kind}-${options.seam ?? 1}-${lambert}`;
   return material;
 }

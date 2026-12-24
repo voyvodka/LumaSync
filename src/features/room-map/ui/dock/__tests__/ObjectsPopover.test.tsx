@@ -73,7 +73,7 @@ describe("ObjectsPopover", () => {
     expect(names).toEqual([
       "roomMap:objectPanel.tvLabel",
       "Couch",
-      'Couch, roomMap:inspector.zoneChannelCount {"count":1}',
+      'Couch, roomMap:view.lightCount {"count":1}',
       "Shelf",
       "Floor lamp",
     ]);

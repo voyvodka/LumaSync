@@ -34,14 +34,14 @@ export interface UseRoomMapHueZonesReturn {
   handleAddHueZone: (footprint?: CubeFootprint) => void;
   handleDeleteHueZone: (zoneId: string) => void;
   handleRenameHueZone: (zoneId: string, name: string) => void;
-  /** Without `dropped`, the stored light lands at the zone's middle. */
-  handleAssignChannelToZone: (channelIndex: number, targetZoneId: string | null, dropped?: DroppedLight) => void;
+  /** Without `dropped`, the stored light lands at the zone's middle. False when refused, as the two below. */
+  handleAssignChannelToZone: (channelIndex: number, targetZoneId: string | null, dropped?: DroppedLight) => boolean;
   /** `held`: a key's run of steps, one undo step and one save. Without `centerZ`, its height stays. */
-  handleHueZoneCenterChange: (zoneId: string, centerX: number, centerY: number, held?: boolean, centerZ?: number) => void;
+  handleHueZoneCenterChange: (zoneId: string, centerX: number, centerY: number, held?: boolean, centerZ?: number) => boolean;
   handleHueZoneUpdate: (zoneId: string, patch: Partial<HueZone>) => void;
   /** One undo step per release: unlike a field's stream, two resizes a beat apart must not merge.
    *  Without `centerZ`, its bottom stays. */
-  handleHueZoneResize: (zoneId: string, footprint: CubeFootprint & { centerZ?: number }) => void;
+  handleHueZoneResize: (zoneId: string, footprint: CubeFootprint & { centerZ?: number }) => boolean;
 }
 
 const SHAPE_KEYS = ["centerX", "centerY", "centerZ", "scaleX", "scaleY", "scaleZ"] as const;
@@ -148,9 +148,8 @@ export function useRoomMapHueZones({
 
   // One handler for both channel→zone paths (the light's zone picker and the zone's light chips).
   const handleAssignChannelToZone = useCallback(
-    (channelIndex: number, targetZoneId: string | null, dropped?: DroppedLight) => {
-      edit((room) => assignChannel(room, { channelIndex, areaId: hueAreaId, zoneId: targetZoneId, dropped }));
-    },
+    (channelIndex: number, targetZoneId: string | null, dropped?: DroppedLight) =>
+      edit((room) => assignChannel(room, { channelIndex, areaId: hueAreaId, zoneId: targetZoneId, dropped })),
     [edit, hueAreaId],
   );
 
@@ -159,7 +158,7 @@ export function useRoomMapHueZones({
     : null;
 
   const handleHueZoneCenterChange = useCallback(
-    (zoneId: string, centerX: number, centerY: number, held = false, centerZ?: number) => {
+    (zoneId: string, centerX: number, centerY: number, held = false, centerZ?: number) =>
       edit(
         (room) =>
           updateZone(room, zoneId, (zone) =>
@@ -170,8 +169,7 @@ export function useRoomMapHueZones({
             }),
           ),
         held ? { gesture: `hue-zone:${zoneId}:centerX,centerY` } : undefined,
-      );
-    },
+      ),
     [edit],
   );
 
@@ -195,7 +193,7 @@ export function useRoomMapHueZones({
   );
 
   const handleHueZoneResize = useCallback(
-    (zoneId: string, footprint: CubeFootprint & { centerZ?: number }) => {
+    (zoneId: string, footprint: CubeFootprint & { centerZ?: number }) =>
       edit((room) =>
         updateZone(room, zoneId, (zone) =>
           withCubeEdge(zone, footprint.edge, room.dimensions, {
@@ -204,8 +202,7 @@ export function useRoomMapHueZones({
             z: footprint.centerZ ?? bottomKeptCenterZ(zone, footprint.edge, room.dimensions),
           }),
         ),
-      );
-    },
+      ),
     [edit],
   );
 

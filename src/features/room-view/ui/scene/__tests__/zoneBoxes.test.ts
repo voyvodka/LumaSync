@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { HueZone } from "@/shared/contracts/roomMap";
 
+import type { ScenePoint } from "../../../model/roomSpace";
 import { buildZoneBoxes } from "../zoneBoxes";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
@@ -105,7 +106,7 @@ describe("buildZoneBoxes", () => {
   });
 
   it("carries the held zone's lights with it, where each sits in the cube", () => {
-    const light = { zoneId: "a", rel: { x: 0.5, y: 0.5, z: -1 }, half: [0.1, 0.1, 0.1] as const, offset: { x: 0, y: 0.05, z: 0 } };
+    const light = { zoneId: "a", rel: { x: 0.5, y: 0.5, z: -1 }, half: [0.1, 0.1, 0.1] as const, standAt: ({ x, y, z }: ScenePoint) => ({ x, y: y + 0.05, z }) };
     const boxes = buildZoneBoxes([zone("a"), zone("b")], dims, { lights: [light, { ...light, zoneId: "b" }] });
     const [mine, other] = boxes.group.children.filter((c) => c.name === "zone-light");
     boxes.mark({ active: "a", held: "a", others: [] });

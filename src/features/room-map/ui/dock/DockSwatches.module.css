@@ -1,19 +1,26 @@
 @layer components {
-  /* The tone at rest: its disc and a quiet chevron, nothing more. */
+  /* A colour at rest: its disc and a quiet chevron in one column of the dock's grid. */
   .button {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    justify-content: space-between;
+    width: 40px;
     height: 32px;
-    padding: 0 6px;
+    padding: 0 3px 0 5px;
     border: 0;
-    border-radius: 7px;
-    background: transparent;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 6%);
     transition: background var(--lm-dur-quick);
   }
   .button:hover:not(:disabled),
-  .open { background: rgb(255 255 255 / 4%); }
+  .open { background: rgb(255 255 255 / 9%); }
+  .button > .disc {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-color: var(--lm-ink-faint);
+  }
   .button:focus-visible {
     outline: 2px solid transparent;
     box-shadow: var(--lm-focus-ring-inset);
@@ -33,11 +40,6 @@
     flex-wrap: wrap;
     gap: 2px;
     padding: 4px;
-  }
-
-  .inline {
-    display: flex;
-    flex-shrink: 0;
   }
 
   /* A 32 px hit area around a 20 px disc; the chosen one gets a ring and a check, not colour alone. */
@@ -92,6 +94,7 @@
       outline-offset: 1px;
     }
     .disc { forced-color-adjust: none; }
+    .button { outline: 1px solid ButtonBorder; }
     .open { outline: 1px solid Highlight; }
   }
 }

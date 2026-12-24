@@ -1,16 +1,15 @@
 /**
- * HueZoneInspector — a zone is a cube in metres: one edge and its base's height. The edge grows from
+ * HueZoneCard — a zone is a cube in metres: one edge and its base's height. The edge grows from
  * the base, is capped by the headroom Rust leaves a zone near a wall, and pushes the base down only
  * once the top meets the ceiling. Its colour is one of the
  * palette's six, and its lights join and leave from their chips.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
-import { HueZoneInspector } from "../HueZoneInspector";
+import { cardActions, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -54,34 +53,25 @@ function renderZone({
   zones?: HueZone[];
   channels?: HueChannelPlacement[];
 } = {}) {
-  const handlers = {
-    onUpdate: vi.fn<(patch: Partial<HueZone>) => void>(),
-    onRename: vi.fn<(name: string) => void>(),
-    onAssignChannel: vi.fn<(channelIndex: number, zoneId: string | null) => void>(),
-    onDelete: vi.fn<() => void>(),
-    onClose: vi.fn<() => void>(),
-  };
+  const { actions, onClose, store } = renderCard(
+    { kind: "hueZone", zone },
+    {
+      config: { ...ROOM, dimensions: { widthMeters: roomWidthM, depthMeters: roomDepthM, heightMeters: roomHeightM } },
+      zones,
+      channels,
+      actions: { ...cardActions(), onPreviewHueZone: (_id, next) => onPreview?.(next) ?? false },
+    },
+  );
   // The map answers an edit with a new zone, as the editor's does.
-  const Owner = () => {
-    const [stored, setStored] = useState(zone);
-    handlers.onUpdate.mockImplementation((patch) => setStored((current) => ({ ...current, ...patch })));
-    return (
-      <HueZoneInspector
-        zone={stored}
-        zoneIndex={0}
-        zones={zones}
-        channels={channels}
-        roomWidthM={roomWidthM}
-        roomDepthM={roomDepthM}
-        roomHeightM={roomHeightM}
-        onPreview={onPreview}
-        {...handlers}
-      />
-    );
-  };
-  render(<Owner />);
+  let stored = zone;
+  actions.onUpdateHueZone.mockImplementation((_id, patch) => {
+    stored = { ...stored, ...patch };
+    store({ kind: "hueZone", zone: stored });
+  });
+  openMore();
   return {
-    ...handlers,
+    ...actions,
+    onClose,
     size: screen.getByTestId("hue-zone-size-input") as HTMLInputElement,
     height: screen.getByTestId("hue-zone-height-input") as HTMLInputElement,
   };
@@ -101,10 +91,10 @@ function drag(input: HTMLInputElement, toX: number) {
   fireEvent.pointerUp(box, { pointerId: 1 });
 }
 
-describe("HueZoneInspector — a drag across a field", () => {
+describe("HueZoneCard — a drag across a field", () => {
   it("is shown held while it lasts and saved once, when let go", () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => true);
-    const { onUpdate, size } = renderZone({ onPreview });
+    const { onUpdateHueZone, size } = renderZone({ onPreview });
     const box = size.closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(box, { clientX: 120, pointerId: 1 });
@@ -112,51 +102,51 @@ describe("HueZoneInspector — a drag across a field", () => {
     // Ten steps of 5 cm: 1.25 m to 1.75 m, shown in the field and the room but not saved.
     expect(size.value).toBe("1.75");
     expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ scaleX: 0.35, scaleZ: 0.7 }));
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onUpdateHueZone).not.toHaveBeenCalled();
     fireEvent.pointerUp(box, { pointerId: 1 });
-    expect(onUpdate).toHaveBeenCalledTimes(1);
-    expect(onUpdate).toHaveBeenLastCalledWith({ centerX: 0, centerY: 0, centerZ: expect.closeTo(0.2, 5), scaleX: 0.35, scaleY: 0.4375, scaleZ: 0.7 });
+    expect(onUpdateHueZone).toHaveBeenCalledTimes(1);
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(0.2, 5), scaleX: 0.35, scaleY: 0.4375, scaleZ: 0.7 });
     expect(onPreview).not.toHaveBeenCalledWith(null);
   });
 
   it("puts the zone back when the drag ends where it began", () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => true);
     // Its base 0.5 m up, a value the field's two places hold exactly.
-    const { onUpdate, height } = renderZone({ onPreview, zone: { ...BASE_ZONE, centerZ: -0.1 } });
+    const { onUpdateHueZone, height } = renderZone({ onPreview, zone: { ...BASE_ZONE, centerZ: -0.1 } });
     const box = height.closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(box, { clientX: 120, pointerId: 1 });
     fireEvent.pointerMove(box, { clientX: 100, pointerId: 1 });
     fireEvent.pointerUp(box, { pointerId: 1 });
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onUpdateHueZone).not.toHaveBeenCalled();
     expect(onPreview).toHaveBeenLastCalledWith(null);
   });
 
   it("saves each step where no room view can show it", () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => false);
-    const { onUpdate, size } = renderZone({ onPreview });
+    const { onUpdateHueZone, size } = renderZone({ onPreview });
     drag(size, 40);
-    expect(onUpdate).toHaveBeenCalledTimes(2);
-    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ scaleX: 0.35 }));
+    expect(onUpdateHueZone).toHaveBeenCalledTimes(2);
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", expect.objectContaining({ scaleX: 0.35 }));
   });
 });
 
-describe("HueZoneInspector — size and height", () => {
+describe("HueZoneCard — size and height", () => {
   it("shows its edge in metres and writes it over each side of the room, on the same base", () => {
-    const { onUpdate, size } = renderZone();
+    const { onUpdateHueZone, size } = renderZone();
     expect(size.value).toBe("1.25");
     commit(size, "0.75");
     // The base stays 0.625 m up: the 0.75 m cube's centre is 1 m up, -0.2 in Hue units.
-    expect(onUpdate).toHaveBeenLastCalledWith({ centerX: 0, centerY: 0, centerZ: expect.closeTo(-0.2, 5), scaleX: 0.15, scaleY: 0.1875, scaleZ: 0.3 });
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { centerX: 0, centerY: 0, centerZ: expect.closeTo(-0.2, 5), scaleX: 0.15, scaleY: 0.1875, scaleZ: 0.3 });
   });
 
   it("shows its base's height in metres and moves it between the floor and the ceiling", () => {
-    const { onUpdate, height } = renderZone();
+    const { onUpdateHueZone, height } = renderZone();
     expect(Number(height.value)).toBeCloseTo(0.63, 2);
     expect(height).toHaveAttribute("aria-valuemin", "0");
     expect(height).toHaveAttribute("aria-valuemax", "1.25");
     commit(height, "1");
-    expect(onUpdate.mock.calls[0]![0].centerZ).toBeCloseTo(0.3, 5);
+    expect(onUpdateHueZone.mock.calls[0]![1].centerZ).toBeCloseTo(0.3, 5);
   });
 
   it("holds both fields while the room's size has not loaded, rather than dividing by it", () => {
@@ -169,48 +159,53 @@ describe("HueZoneInspector — size and height", () => {
 // Rust refuses `|center| + scale > 1` (`validate_zone_shape`). Bounding the size
 // by the room alone let a wall-side zone grow past that, and the refusal was
 // invisible because nothing read `status.code`.
-describe("HueZoneInspector — headroom at the wall", () => {
+describe("HueZoneCard — headroom at the wall", () => {
   const NEAR_WALL: HueZone = { ...BASE_ZONE, centerX: 0.7, centerY: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4 };
 
   it("caps its edge at the centre's remaining headroom, not the room's", () => {
     // centerX 0.7 leaves a scale of at most 0.3 of the 5 m width: 1.5 m.
-    const { onUpdate, size } = renderZone({ zone: NEAR_WALL });
+    const { onUpdateHueZone, size } = renderZone({ zone: NEAR_WALL });
     expect(size).toHaveAttribute("aria-valuemax", "1.5");
     commit(size, "1.5");
-    const patch = onUpdate.mock.calls[0]![0];
+    const patch = onUpdateHueZone.mock.calls[0]![1];
     expect(Math.abs(NEAR_WALL.centerX) + patch.scaleX!).toBeLessThanOrEqual(1 + 1e-9);
   });
 
   it("reaches the ceiling from the middle and goes no further", () => {
-    const { onUpdate, size } = renderZone();
+    const { onUpdateHueZone, size } = renderZone();
     commit(size, "3");
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onUpdateHueZone).not.toHaveBeenCalled();
     commit(size, "2.5");
-    expect(onUpdate.mock.calls[0]![0].scaleZ).toBeCloseTo(1, 5);
-    expect(onUpdate.mock.calls[0]![0].centerZ).toBeCloseTo(0, 5);
+    expect(onUpdateHueZone.mock.calls[0]![1].scaleZ).toBeCloseTo(1, 5);
+    expect(onUpdateHueZone.mock.calls[0]![1].centerZ).toBeCloseTo(0, 5);
   });
 });
 
-describe("HueZoneInspector — colour", () => {
+describe("HueZoneCard — colour", () => {
+  const openColour = () => fireEvent.click(screen.getByRole("button", { name: /^roomMap:zoneProperties\.color/ }));
+
   it("writes a palette token, so the zone follows the theme", () => {
-    const { onUpdate } = renderZone();
+    const { onUpdateHueZone } = renderZone();
+    openColour();
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:zoneProperties.swatch.rose" }));
-    expect(onUpdate).toHaveBeenLastCalledWith({ borderColor: "var(--lm-zone-5)" });
+    expect(onUpdateHueZone).toHaveBeenLastCalledWith("zone-1", { borderColor: "var(--lm-zone-5)" });
   });
 
   it("reads a colour stored as hex by the old inspector as its swatch", () => {
     renderZone({ zone: { ...BASE_ZONE, borderColor: "#10B981" } });
+    openColour();
     expect(screen.getByRole("radio", { name: "roomMap:zoneProperties.swatch.emerald" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("marks no swatch for a colour of the user's own, and keeps it until one is pressed", () => {
-    const { onUpdate } = renderZone({ zone: { ...BASE_ZONE, borderColor: "#123456" } });
+    const { onUpdateHueZone } = renderZone({ zone: { ...BASE_ZONE, borderColor: "#123456" } });
+    openColour();
     for (const radio of screen.getAllByRole("radio")) expect(radio).toHaveAttribute("aria-checked", "false");
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onUpdateHueZone).not.toHaveBeenCalled();
   });
 });
 
-describe("HueZoneInspector — its lights", () => {
+describe("HueZoneCard — its lights", () => {
   const lamp = (channelIndex: number, extra: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
     channelIndex,
     channelId: channelIndex,
@@ -228,11 +223,11 @@ describe("HueZoneInspector — its lights", () => {
   });
 
   it("adds a light with a press and takes it out with another", () => {
-    const { onAssignChannel } = renderZone({ channels: [lamp(0, { zoneId: "zone-1" }), lamp(1)] });
+    const { onAssignChannelToZone } = renderZone({ channels: [lamp(0, { zoneId: "zone-1" }), lamp(1)] });
     fireEvent.click(screen.getByTestId("hue-zone-chip-1"));
-    expect(onAssignChannel).toHaveBeenLastCalledWith(1, "zone-1");
+    expect(onAssignChannelToZone).toHaveBeenLastCalledWith(1, "zone-1");
     fireEvent.click(screen.getByTestId("hue-zone-chip-0"));
-    expect(onAssignChannel).toHaveBeenLastCalledWith(0, null);
+    expect(onAssignChannelToZone).toHaveBeenLastCalledWith(0, null);
   });
 
   it("says which zone a light is in now when it is another one", () => {
@@ -241,26 +236,26 @@ describe("HueZoneInspector — its lights", () => {
   });
 
   it("leaves a locked light where it is: joining a zone may bring it inside", () => {
-    const { onAssignChannel } = renderZone({ channels: [lamp(0, { locked: true })] });
+    const { onAssignChannelToZone } = renderZone({ channels: [lamp(0, { locked: true })] });
     const chip = screen.getByTestId("hue-zone-chip-0");
     expect(chip).toBeDisabled();
     fireEvent.click(chip);
-    expect(onAssignChannel).not.toHaveBeenCalled();
+    expect(onAssignChannelToZone).not.toHaveBeenCalled();
   });
 });
 
-describe("HueZoneInspector — name and actions", () => {
-  it("renames, deletes and closes from its first row", () => {
+describe("HueZoneCard — name and actions", () => {
+  it("renames, deletes and closes from its row", () => {
     const handlers = renderZone();
     const name = screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" }) as HTMLInputElement;
     expect(name.value).toBe("Sofa back-light");
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: "Behind the sofa" } });
     fireEvent.keyDown(name, { key: "Enter" });
-    expect(handlers.onRename).toHaveBeenCalledWith("Behind the sofa");
+    expect(handlers.onRenameHueZone).toHaveBeenCalledWith("zone-1", "Behind the sofa");
     fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
     fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.close" }));
-    expect(handlers.onDelete).toHaveBeenCalledTimes(1);
+    expect(handlers.onDeleteHueZone).toHaveBeenCalledWith("zone-1");
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "roomMap:objectPanel.lock" })).toBeNull();
   });

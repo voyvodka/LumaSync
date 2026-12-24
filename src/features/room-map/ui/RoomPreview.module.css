@@ -12,16 +12,15 @@
     vector-effect: non-scaling-stroke;
   }
 
-  .screen,
   .strip {
+    stroke: var(--lm-zone-6);
+    stroke-width: 2px;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }
-  .screen { stroke: var(--lm-zone-3); stroke-width: 3px; }
-  .strip { stroke: var(--lm-zone-6); stroke-width: 2px; }
 
   @media (forced-colors: active) {
     .floor { fill: Canvas; stroke: CanvasText; }
-    .screen, .strip { stroke: CanvasText; }
+    .strip { stroke: CanvasText; }
   }
 }

@@ -70,3 +70,41 @@ fn the_health_commands_answer_with_a_snapshot_and_never_reject() {
 
     invoke(&webview, "retry_hue_health", json!({})).expect("retry_hue_health resolves");
 }
+
+/// A blink while Hue streams is answered by the stream, over the real command:
+/// OK for a light it carries, the coded refusal for one it does not.
+#[test]
+fn identify_answers_from_a_running_stream() {
+    use tauri::Manager;
+
+    use crate::commands::hue::state_store::test_helpers::{live_stream_context, PacketLog};
+    use crate::commands::hue::state_store::{HueRuntimeState, HueRuntimeStateStore};
+
+    let app = mock_app(tauri::generate_handler![
+        crate::commands::hue::lights::identify_hue_lights
+    ]);
+    let webview = main_webview(&app);
+    let runtime = app.state::<HueRuntimeStateStore>().runtime_arc();
+    {
+        let mut owner = runtime.lock().expect("runtime");
+        owner.state = HueRuntimeState::Running;
+        owner.set_active_stream(Some(live_stream_context(
+            "192.168.1.2",
+            &[&["light-1"]],
+            PacketLog::default(),
+        )));
+    }
+    let blink = |light: &str| {
+        invoke(
+            &webview,
+            "identify_hue_lights",
+            json!({ "bridgeIp": "192.168.1.2", "username": "", "lightIds": [light] }),
+        )
+        .expect("identify resolves")
+    };
+
+    assert_eq!(blink("light-1")["code"], json!("HUE_IDENTIFY_OK"));
+    let refused = blink("light-9");
+    assert_eq!(refused["code"], json!("HUE_IDENTIFY_BLOCKED_STREAMING"));
+    assert_eq!(refused["details"], json!(null));
+}

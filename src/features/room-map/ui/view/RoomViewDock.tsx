@@ -2,17 +2,16 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef
 import { useTranslation } from "react-i18next";
 
 import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
-import { HUE_IDENTIFY_STATUS } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { isBacklightStrip } from "../../model/backlight";
 import type { ViewLight } from "../../model/viewLights";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
-import type { UsbStripStatus } from "../../state/useUsbStripStatus";
+import type { UsbStripConnectionStatus, UsbStripStatus } from "../../state/useUsbStripStatus";
 import { DockFrame } from "../dock/DockFrame";
-import type { UsbStripConnectionStatus } from "../objects/UsbStripInspector";
 import type { PaletteHueArea } from "../dock/HueAreaNote";
+import { type Blink, hueBlink } from "./hueBlink";
 import { ViewLightCard } from "./ViewLightCard";
 import { type LitLamps, ViewLightRow } from "./ViewLightRow";
 
@@ -32,8 +31,6 @@ export interface RoomViewDockProps {
   blink: StripBlink;
   canIdentify: boolean;
   level: number | null;
-  /** Hue is streaming: the bridge will not blink a light, so the card says so before the press. */
-  hueStreaming?: boolean;
   lit?: LitLamps | null;
   channels?: readonly HueChannelPlacement[];
   onSelect: (id: string) => void;
@@ -62,7 +59,6 @@ export function RoomViewDock({
   blink,
   canIdentify,
   level,
-  hueStreaming = false,
   lit = null,
   channels = [],
   onSelect,
@@ -137,43 +133,17 @@ export function RoomViewDock({
         ? strips.find((s) => isBacklightStrip(s, { tvAnchor: tv, usbStrips: strips }))
         : undefined;
   const stripNow = strip ? stripStatus(strip) : undefined;
-  const hueFailure = selected && identify.failure?.id === selected.id ? identify.failure.code : null;
   const stripFailure = selected && blink.failure?.id === selected.id ? blink.failure.outcome : null;
-  const card = (light: ViewLight) =>
-    light.kind === "hue"
-      ? {
-          connection: hueBridgeStatus,
-          canIdentify: canIdentify && !hueStreaming && light.lightIds.length > 0 && !light.ghost,
-          identifying: identify.busyId === light.id,
-          identifyFailure:
-            hueFailure === null
-              ? null
-              : hueFailure === HUE_IDENTIFY_STATUS.BLOCKED_STREAMING
-                ? t("hue:channelMap.identifyBlocked")
-                : hueFailure === HUE_IDENTIFY_STATUS.PARTIAL
-                  ? t("hue:channelMap.identifyPartial")
-                  : t("hue:channelMap.identifyFailed"),
-          identifyUnavailable: light.ghost
-            ? t("roomMap:inspector.hueGhostShort")
-            : light.lightIds.length === 0
-              ? t("roomMap:view.identifyUnmatched")
-              : !canIdentify
-                ? t("roomMap:view.identifyUnavailable")
-                : hueStreaming
-                  ? t("hue:channelMap.identifyBlocked")
-                  : null,
-          onIdentify: () => identify.identify(light.id, light.lightIds),
-        }
-      : light.kind === "decor"
-        ? { canIdentify: false, identifying: false, identifyFailure: null, identifyUnavailable: null, onIdentify: () => {} }
-        : {
-          connection: stripNow?.status,
-          canIdentify: stripNow?.status === "connected",
-          identifying: blink.busyId === light.id,
-          identifyFailure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
-          identifyUnavailable: !strip ? t("roomMap:view.blinkNoBacklight") : t("roomMap:view.blinkOffline"),
-          onIdentify: () => void blink.blink(light.id, stripNow?.port ?? null),
-        };
+  const blinkFor = (light: ViewLight): Blink | null => {
+    if (light.kind === "decor") return null;
+    if (light.kind === "hue") return hueBlink(identify, light, canIdentify, t);
+    return {
+      busy: blink.busyId === light.id,
+      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.status === "connected" ? null : t("roomMap:view.blinkOffline"),
+      failure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
+      onPress: () => void blink.blink(light.id, stripNow?.port ?? null),
+    };
+  };
 
   return (
     <DockFrame
@@ -195,7 +165,8 @@ export function RoomViewDock({
           light={selected}
           port={stripNow?.port}
           level={level}
-          {...card(selected)}
+          connection={selected.kind === "hue" ? hueBridgeStatus : stripNow?.status}
+          blink={blinkFor(selected)}
           onBack={(event) => back(event.detail === 0)}
           onEdit={() => onEdit(selected.id)}
           drive={

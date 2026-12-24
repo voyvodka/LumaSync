@@ -34,14 +34,18 @@ describe("useLandCarried — a light let go", () => {
   it("is offered to `dropInto` where it landed, and written only when that declines it", () => {
     const apply = vi.fn<RoomMapDocument["apply"]>();
     const dropInto = vi.fn((_: unknown) => true);
-    const { result, rerender } = renderHook(({ take }) => useLandCarried({ apply, config: lit, hueAreaId: null, scopedConfig: lit }, (ch) => dropInto(ch) && take), {
-      initialProps: { take: true },
+    const { result, rerender } = renderHook(({ take }) => useLandCarried({ apply, config: lit, hueAreaId: null, scopedConfig: lit }, (ch) => (dropInto(ch) ? take : null)), {
+      initialProps: { take: true as boolean | null },
     });
     expect(result.current(hueChannelObjectId(2), 1, 0, 0)).toBe(true);
     // 1 m right of a 4 m room's middle is x 0.5 of the bridge cube.
     expect(dropInto.mock.calls[0]?.[0]).toMatchObject({ channelIndex: 2, x: 0.5 });
     expect(apply).not.toHaveBeenCalled();
+    // A zone that refuses it moves nothing, so the room has to put it back.
     rerender({ take: false });
+    expect(result.current(hueChannelObjectId(2), 1, 0, 0)).toBe(false);
+    expect(apply).not.toHaveBeenCalled();
+    rerender({ take: null });
     expect(result.current(hueChannelObjectId(2), 1, 0, 0)).toBe(true);
     expect(apply).toHaveBeenCalledTimes(1);
   });

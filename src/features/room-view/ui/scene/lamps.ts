@@ -7,7 +7,7 @@ import { FIXTURE_LIGHT } from "../../model/fixtureLight";
 import { CEILING_MOUNT_M, type LampFamily, ONE_SIDED } from "../../model/lampFamily";
 import type { ScenePoint } from "../../model/roomSpace";
 import { PALETTE } from "./palette";
-import { block, type Part, ring, rod, transformParts } from "./parts";
+import { bar, block, type Part, ring, rod, transformParts, turned } from "./parts";
 
 export type LampShape = "globe" | "drum" | "flare" | "bar";
 
@@ -18,6 +18,8 @@ export interface LampGlow {
   shape: LampShape;
   /** The lit part's turn; absent ⇒ upright and square to the room. */
   rotation?: Quaternion;
+  /** The height its light is cast from; absent ⇒ just under the lit part. */
+  castFrom?: number;
 }
 
 export interface LampFixture {
@@ -29,8 +31,7 @@ export interface LampFixture {
   back?: { aim: Vector3; spread: number };
 }
 
-
-
+const SIDES = [-1, 1] as const;
 const CANOPY = 0xefe9df;
 const BAR = 0x1d1e21;
 const BULB_RADIUS = 0.055;
@@ -51,22 +52,26 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
     case "lightstrip":
       return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar" } };
     case "tube":
-      return { body: [], glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
+      return { body: shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, x + side * (half("tube") + 0.014), y - 0.025, z, BAR, 0.012), finish: "matte" }))), glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
     case "floorLamp": {
       const shadeY = Math.max(y, 0.6);
       return {
         body: [
-          rod(0.15, 0.16, 0.02, x, 0, z, PALETTE.metal, 24),
-          rod(0.012, 0.012, Math.max(shadeY - 0.12, 0.05), x, 0.02, z, PALETTE.metal, 8),
+          turned([[0, 0], [0.15, 0], [0.155, 0.008], [0.14, 0.022], [0.03, 0.028], [0.013, 0.05]], x, 0, z, PALETTE.metal, 32),
+          rod(0.011, 0.011, Math.max(shadeY - 0.05, 0.05), x, 0.04, z, PALETTE.metal, 10),
+          // The spider that carries the shade, seen through its open top.
+          ...shadeless([{ ...rod(0.014, 0.014, 0.03, x, shadeY + 0.13, z, PALETTE.metal, 12), finish: "matte" }]),
         ],
-        glow: { at: { x, y: shadeY, z }, radii: [0.16, 0.13, 0.16], shape: "drum" },
+        glow: { at: { x, y: shadeY, z }, radii: [0.17, 0.13, 0.17], shape: "drum" },
       };
     }
     case "tableLamp": {
       // A table lamp stands on what is under it: placed high, its stem ran up to the ceiling.
       const shadeY = Math.min(Math.max(y, surface + 0.28), surface + 0.55);
+      const h = Math.max(shadeY - surface - 0.08, 0.05);
       return {
-        body: [rod(0.055, 0.075, Math.max(shadeY - surface - 0.1, 0.05), x, surface, z, CANOPY, 16)],
+        // A turned foot, round below and drawn in to a neck.
+        body: [turned([[0, 0], [0.045, 0], [0.054, h * 0.06], [0.064, h * 0.18], [0.069, h * 0.32], [0.067, h * 0.46], [0.055, h * 0.62], [0.036, h * 0.76], [0.022, h * 0.88], [0.018, h]], x, surface, z, CANOPY, 28)],
         glow: { at: { x, y: shadeY, z }, radii: [0.12, 0.09, 0.12], shape: "drum" },
       };
     }
@@ -76,8 +81,9 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       // Lit all over though a Cher's dish is opaque: from the camera above, a dark dish read as off.
       const r = radiusOf("pendant");
       return {
-        body: overhead([
+        body: shadeless([
           rod(0.004, 0.004, Math.max(ceiling - shadeY - 0.1, 0.02), x, shadeY + 0.1, z, BAR, 6),
+          turned([[r * 0.42, 0], [r * 0.3, 0.018], [0.03, 0.03], [0.022, 0.06], [0, 0.062]], x, shadeY + 0.095, z, PALETTE.metal, 28),
           rod(0.06, 0.06, 0.02, x, ceiling - 0.02, z, CANOPY, 16),
         ]),
         glow: { at: { x, y: shadeY + 0.05, z }, radii: [r, 0.05, r], shape: "flare" },
@@ -88,24 +94,25 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       // The diffuser stands proud of its rim: under a plate, the camera from above saw a grey disc.
       const r = radiusOf("ceiling");
       return {
-        body: overhead([ring(r - 0.02, r, 0.012, x, ceiling - 0.012, z, CANOPY)]),
+        body: shadeless([ring(r - 0.02, r, 0.012, x, ceiling - 0.012, z, CANOPY)]),
         glow: { at: { x, y: ceiling - 0.01, z }, radii: [r - 0.01, 0.012, r - 0.01], shape: "drum" },
         beam: { aim: DOWN.clone(), spread: spreadOf("ceiling") },
       };
     }
     case "go": {
-      // A Go is a pebble on its cradle: wider than tall, lit all over.
+      // A Go is a pebble on its cradle: wider than tall, lit all over. Cast from under it, its light
+      // started inside the table and left the top dark.
       const domeY = surface + 0.06;
       return {
         body: [rod(0.085, 0.09, 0.012, x, surface, z, CANOPY, 24)],
-        glow: { at: { x, y: domeY, z }, radii: [radiusOf("go"), 0.05, radiusOf("go")], shape: "globe" },
+        glow: { at: { x, y: domeY, z }, radii: [radiusOf("go"), 0.05, radiusOf("go")], shape: "globe", castFrom: domeY + 0.34 },
       };
     }
     case "spot":
       // Set in the ceiling: a trim ring round a lens that throws its light down. The lens stands
       // proud of the trim, since the camera only ever sees the ceiling from above.
       return {
-        body: overhead([ring(0.045, 0.065, 0.01, x, ceiling - 0.01, z, CANOPY)]),
+        body: shadeless([ring(0.045, 0.065, 0.01, x, ceiling - 0.01, z, CANOPY)]),
         glow: { at: { x, y: ceiling - 0.004, z }, radii: [0.05, 0.008, 0.05], shape: "drum" },
         beam: { aim: DOWN.clone(), spread: spreadOf("downlight") },
       };
@@ -117,7 +124,7 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       const bulbY = ceiling - BULB_DROP;
       const socket = bulbY + BULB_RADIUS * 0.7;
       return {
-        body: overhead([
+        body: shadeless([
           rod(0.022, 0.018, 0.05, x, socket, z, BAR, 12),
           rod(0.004, 0.004, ceiling - socket - 0.065, x, socket + 0.05, z, BAR, 6),
           rod(0.045, 0.045, 0.015, x, ceiling - 0.015, z, CANOPY, 20),
@@ -157,7 +164,7 @@ function oneSided(family: LampFamily, at: ScenePoint, surface: number, ceiling: 
     case "signe": {
       // Signe's light is its back: a lit spine up a dark pole, washing the wall it leans to.
       const height = 1.45;
-      body.push(rod(0.12, 0.13, 0.015, 0, surface, 0, PALETTE.metal, 20), block(0.03, height, 0.03, 0, surface + 0.015, 0, BAR, 0.006));
+      body.push(turned([[0, 0], [0.125, 0], [0.13, 0.006], [0.12, 0.015], [0, 0.017]], 0, surface, 0, PALETTE.metal, 32), block(0.03, height, 0.03, 0, surface + 0.015, 0, BAR, 0.006));
       glow = { at: local(0, surface + 0.015 + height / 2, -0.017), radii: [0.012, half("signe"), 0.004], shape: "bar", rotation: turn };
       beam = throwOf("signe", throwAt);
       break;
@@ -167,22 +174,32 @@ function oneSided(family: LampFamily, at: ScenePoint, surface: number, ceiling: 
       const { tilt } = FIXTURE_LIGHT.iris.throw!;
       const r = radiusOf("iris");
       const centreY = surface + 0.11;
-      body.push(rod(0.055, 0.06, 0.018, 0, surface, 0, CANOPY, 20), block(0.018, centreY - surface, 0.018, 0, surface, 0.035, CANOPY, 0.006));
-      glow = { at: local(0, centreY, 0), radii: [r, 0.03, r], shape: "drum", rotation: tilted(tilt) };
+      const rim = ring(r - 0.004, r + 0.008, 0.016, 0, -0.008, 0, CANOPY, 40);
+      rim.geometry.rotateX(tilt - Math.PI / 2);
+      rim.geometry.translate(0, centreY, 0);
+      body.push(rim, turned([[0, 0], [0.058, 0], [0.06, 0.008], [0.05, 0.018], [0.014, 0.026]], 0, surface, 0, CANOPY, 24), block(0.018, centreY - surface - 0.02, 0.018, 0, surface, 0.035, CANOPY, 0.006));
+      glow = { at: local(0, centreY, 0), radii: [r, 0.045, r], shape: "globe", rotation: tilted(tilt) };
       beam = throwOf("iris", throwAt);
       break;
     }
     case "spot": {
       const headY = Math.max(at.y, surface + 0.12);
-      glow = { at: local(0, headY, 0), radii: [0.045, 0.045, 0.045], shape: "globe" };
-      if (headY - surface <= SPOT_STAND_M) {
+      const standing = headY - surface <= SPOT_STAND_M;
+      const { tilt } = FIXTURE_LIGHT[standing ? "spot" : "hungSpot"].throw!;
+      // A can with its lens at the mouth, turned the way it throws: a ball said nothing of that.
+      const aimed = (k: number) => [0, headY + Math.sin(tilt) * k, -Math.cos(tilt) * k] as const;
+      body.push(bar(aimed(-0.055), aimed(0.045), 0.034, 0.046, BAR, 20));
+      const [, lensY, lensZ] = aimed(0.047);
+      glow = { at: local(0, lensY, lensZ), radii: [0.04, 0.006, 0.04], shape: "drum", rotation: tilted(tilt) };
+      if (standing) {
         body.push(rod(0.04, 0.045, 0.02, 0, surface, 0, BAR, 12), rod(0.01, 0.01, Math.max(headY - surface - 0.06, 0.02), 0, surface + 0.02, 0, BAR, 6));
         beam = throwOf("spot", throwAt);
         break;
       }
       // Stood on the desk below, a spot at head height grew a two-metre pole.
+      shadeless(body);
       body.push(
-        ...overhead([
+        ...shadeless([
           rod(0.008, 0.008, Math.max(ceiling - headY - 0.04, 0.02), 0, headY + 0.04, 0, BAR, 6),
           rod(0.035, 0.035, 0.015, 0, ceiling - 0.015, 0, CANOPY, 16),
         ]),
@@ -193,19 +210,26 @@ function oneSided(family: LampFamily, at: ScenePoint, surface: number, ceiling: 
     case "wall": {
       const y = Math.max(at.y, surface + 0.15);
       const { height = 0.24 } = FIXTURE_LIGHT.wall;
-      glow = { at: local(0, y, 0), radii: [radiusOf("wall"), height / 2, 0.042], shape: "drum", rotation: turn };
+      glow = { at: local(0, y, 0), radii: [radiusOf("wall"), height / 2, 0.042], shape: "bar", rotation: turn };
+      // Its light leaves above and below a plate that hides the lamp from the room.
+      for (const z of [0.046, -0.046]) body.push(block(radiusOf("wall") * 2 + 0.012, height - 0.013, 0.012, 0, y - height / 2 - 0.002, z, CANOPY, 0.004));
+      for (const side of SIDES) body.push(block(0.008, height - 0.013, 0.088, side * (radiusOf("wall") + 0.002), y - height / 2 - 0.002, 0, CANOPY, 0.003));
       beam = throwOf("wall", throwAt);
       const { back } = FIXTURE_LIGHT.wall;
       transformParts(body, place);
       return { body, glow, beam, back: back && { aim: throwAt(back.tilt), spread: back.spread } };
     }
     default: {
-      // Bloom: a small bowl tipped on its foot, a wash thrown up the wall in front of it.
+      // Bloom: an opaque bowl tipped on its foot, its lens thrown up the wall in front of it.
       const { tilt } = FIXTURE_LIGHT.bloom.throw!;
       const r = radiusOf("bloom");
-      const centreY = surface + 0.08;
-      body.push(rod(0.05, 0.055, 0.02, 0, surface, 0, CANOPY, 20));
-      glow = { at: local(0, centreY, 0), radii: [r, 0.05, r], shape: "flare", rotation: tilted(tilt) };
+      const centreY = surface + 0.072;
+      const round = Array.from({ length: 9 }, (_, i) => [r * Math.sin((i * Math.PI) / 16), 0.008 - 0.06 * Math.cos((i * Math.PI) / 16)] as const);
+      const bowl = turned([...round, [r, 0.03], [r - 0.004, 0.034]], 0, 0, 0, CANOPY, 32);
+      bowl.geometry.rotateX(tilt - Math.PI / 2);
+      bowl.geometry.translate(0, centreY, 0);
+      body.push(bowl, turned([[0, 0], [0.048, 0], [0.05, 0.006], [0.036, 0.022], [0, 0.03]], 0, surface, 0, CANOPY, 24));
+      glow = { at: local(0, centreY + Math.sin(tilt) * 0.03, -Math.cos(tilt) * 0.03), radii: [r - 0.004, 0.009, r - 0.004], shape: "drum", rotation: tilted(tilt) };
       beam = throwOf("bloom", throwAt);
       break;
     }
@@ -223,7 +247,8 @@ function throwOf(family: LampFamily | "hungSpot", throwAt: (tilt: number) => Vec
   return light && { aim: throwAt(light.tilt), spread: light.spread };
 }
 
-function overhead(parts: Part[]): Part[] {
+/** What hangs overhead, or is joined only by a lit part, which casts none: its shadow lay loose. */
+function shadeless(parts: Part[]): Part[] {
   for (const part of parts) part.castShadow = false;
   return parts;
 }

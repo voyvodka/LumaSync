@@ -5,7 +5,11 @@ import { useLocalOutputs } from "@/features/device/state/localOutputsStore";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { shallowEqual } from "@/shared/lib/store";
 
-import type { UsbStripConnectionStatus } from "../ui/objects/UsbStripInspector";
+/**
+ * Whether the strip's port is the one connected. `unknown` ⇒ no port snapshot has loaded yet, and
+ * nothing is said rather than guessed. `unlinked` ⇒ the strip names no port.
+ */
+export type UsbStripConnectionStatus = "connected" | "disconnected" | "unlinked" | "unknown";
 
 export interface UsbStripStatus {
   stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };

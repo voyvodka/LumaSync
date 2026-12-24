@@ -1,11 +1,4 @@
 @layer components {
-  .caption {
-    flex-shrink: 0;
-    padding-left: 4px;
-    font-size: 11px;
-    color: var(--lm-ink-faint);
-  }
-
   /* One line of lights; what does not fit scrolls sideways. The padding gives the focus ring room
      the scroll box would clip, and the margin takes it back. */
   .chips {

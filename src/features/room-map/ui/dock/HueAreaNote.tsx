@@ -5,7 +5,7 @@ import { HUE_AREA_CHANNELS_STATUS } from "@/shared/contracts/hue";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 
 import type { HueAreaState } from "../../model/hueAreaState";
-import { Note } from "./InspectorParts";
+import { Note } from "./DockParts";
 
 export interface PaletteHueArea {
   state: HueAreaState;

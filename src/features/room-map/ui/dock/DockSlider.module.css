@@ -9,15 +9,6 @@
     padding: 0 8px;
     border-radius: 7px;
   }
-  .prefix {
-    display: grid;
-    flex-shrink: 0;
-    place-items: center;
-    color: var(--lm-ink-faint);
-    font: 10px var(--lm-mono);
-  }
-  .prefix svg { width: 12px; height: 12px; }
-
   /* The amber part is the value: the track fills up to the thumb. */
   .input {
     flex: 1;

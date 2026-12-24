@@ -25,7 +25,7 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import type { HueZone, RoomCorner, RoomDimensions } from "@/shared/contracts/roomMap";
 
-import { zoneSceneBox } from "../../model/roomSpace";
+import { type ScenePoint, zoneSceneBox } from "../../model/roomSpace";
 import { pillTexture } from "./pill";
 import { zoneGrips } from "../../model/zoneGesture";
 import { OVERLAY } from "./bloom";
@@ -77,8 +77,8 @@ export interface ZoneLight {
   rel: { x: number; y: number; z: number };
   half: readonly [number, number, number];
   angle?: number;
-  /** From the zone point to the box's middle: a fixture's lit part is not where it is stored. */
-  offset: { x: number; y: number; z: number };
+  /** The box's middle with the light stored at `at`: a fixture's lit part is not where it is stored. */
+  standAt: (at: ScenePoint) => ScenePoint;
 }
 
 export interface ZoneBoxes {
@@ -328,11 +328,12 @@ export function buildZoneBoxes(
         box.visible = light.zoneId === zoneId;
         if (!box.visible) continue;
         // Hue's y runs toward the screen wall, the scene's z away from it.
-        box.position.set(
-          across.x + (light.rel.x * edge) / 2 + light.offset.x,
-          centreY + (light.rel.z * height) / 2 + light.offset.y,
-          across.z - (light.rel.y * (rect.y1 - rect.y0)) / 2 + light.offset.z,
-        );
+        const lit = light.standAt({
+          x: across.x + (light.rel.x * edge) / 2,
+          y: centreY + (light.rel.z * height) / 2,
+          z: across.z - (light.rel.y * (rect.y1 - rect.y0)) / 2,
+        });
+        box.position.set(lit.x, lit.y, lit.z);
       }
       showReach({ x, z, w, d, base: Math.max(centreY - height / 2, 0), top: Math.min(centreY + height / 2, dims.heightMeters) });
       placeTags();

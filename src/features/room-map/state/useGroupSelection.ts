@@ -4,9 +4,9 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import { stripCentre } from "@/shared/contracts/roomMap";
 
 import { moveGroup } from "../model/groupMove";
+import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
-import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
-import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 
 /** Several objects at once — furniture, the TV, Hue lights, strips: ⇧-click adds or takes one away,
@@ -139,18 +139,8 @@ export function useGroupSelection({
       handleDelete();
       return;
     }
-    // One patch folded over every member: removing them one by one wrote each from the same stale
-    // map, so only the last removal stuck. Hue lights are the bridge's and are only deselected.
-    apply((cfg) => {
-      let next = cfg;
-      for (const id of group) {
-        const ref = parseObjectId(id);
-        const adapter = ref ? roomObjectAdapter(ref) : null;
-        if (!ref || !adapter?.remove || adapter.isLocked(next, ref, { hueAreaId })) continue;
-        next = { ...next, ...adapter.remove(next, ref) };
-      }
-      return { furniture: next.furniture, usbStrips: next.usbStrips, tvAnchor: next.tvAnchor, imageLayers: next.imageLayers };
-    });
+    // Hue lights are the bridge's and are only deselected.
+    apply((cfg) => removeGroup(cfg, group, { hueAreaId }));
     setGroup([]);
     select(null);
   }, [grouped, group, handleDelete, apply, hueAreaId, select]);

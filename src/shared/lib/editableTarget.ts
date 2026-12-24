@@ -7,3 +7,10 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
+
+/** Leaves the field being edited inside `within`, so it saves what was typed. For a press that takes
+ *  the field away: React reports no blur for an element it unmounts. */
+export function leaveFieldIn(within: Element | null): void {
+  const field = document.activeElement;
+  if (isEditableTarget(field) && within?.contains(field)) (field as HTMLElement).blur();
+}
