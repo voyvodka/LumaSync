@@ -130,7 +130,11 @@ room's panel.
   now (`placedByHand`), but one dragged in an older build is not, so it is told by its place: straight, on one of the
   lines a connect uses, whatever other strips there are, since builds up to 1.5.4 laid every strip on the first.
   Where that cannot be told, a room too many is kept rather than a place lost. The template's place is not the user's, so the mark
-  stays behind with the old one. The
+  stays behind with the old one. **A blank room takes the strips as they lay in the room before it,** so an untouched
+  one counts too once no other kept room holds such a strip the same way (`liesAsHeld`: port, place, corners,
+  height): with the old room deleted, a pick took the last copy of a strip bent along the walls. A strip that a
+  template nobody changed had put behind its screen is not the user's to keep: the blank room lays it as a connect
+  would (`withoutScreen`), or a blank room tried between two templates would stay in the list. The
   first screen always lays out in place, and "From a template…" in the list always adds a room. In a full list the drawer says why nothing opens.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the
   room's size and finish changed. The reducer sets it on every edit; the three callers that must not mark it
@@ -818,7 +822,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   position. A template does the same.
 - **A blank room is an empty template, not the empty map.** It goes through `applyRoomTemplate`
   with `DEFAULT_ROOM_MAP`, so the Hue channels and zones (the bridge sync's) and every port-linked
-  strip (Devices') survive, the first one keeping its placement. Writing `DEFAULT_ROOM_MAP` over the
+  strip (Devices') survive, the first one keeping its placement unless an untouched template gave it. Writing `DEFAULT_ROOM_MAP` over the
   config once wiped all three, and the map then disagreed with both owners until they re-synced.
 - **Undo never takes a Hue light away.** No edit adds or removes one, so a light the bridge named after an
   edit is carried over the undo of it (`keepNamedLights`). Without that the lights went with the undo of a

@@ -1,7 +1,9 @@
 import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { liesAsConnected } from "./newStripPlace";
+import { backlightOf } from "./backlight";
+import { liesAsConnected, liesAsHeld, newStripPlace } from "./newStripPlace";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { BLANK_TEMPLATE_ID } from "./roomNames";
 import { cubeZones } from "./zoneCube";
 
 const SIDES = ["widthMeters", "depthMeters", "heightMeters"] as const;
@@ -46,11 +48,24 @@ export function isUntouched(config: RoomMapConfig): boolean {
 /**
  * Whether a template must open beside this room instead of in its place. A name the user typed always
  * says so. A room that holds nothing never does, since a template keeps the rest of it; and one laid out
- * from a template only once it was changed, or trying three templates would leave three rooms.
+ * from a template only once it was changed, or trying three templates would leave three rooms. A blank one
+ * takes its strips as they lay in the room before it, so it also does once no room in `others`, the rest
+ * the user keeps, holds one of them that way: with that room deleted, its strip's place is here alone.
  */
-export function isRoomWorkedOn(config: RoomMapConfig, name: string | undefined): boolean {
+export function isRoomWorkedOn(config: RoomMapConfig, name: string | undefined, others: readonly RoomMapConfig[]): boolean {
   if (name !== undefined) return true;
-  return !holdsNothing(config) && !isUntouched(config);
+  if (holdsNothing(config)) return false;
+  if (!isUntouched(config)) return true;
+  if (config.laidOut?.template !== BLANK_TEMPLATE_ID) return false;
+  const held = others.flatMap((room) => room.usbStrips ?? []);
+  return !config.usbStrips.every((strip) => liesAsConnected(strip, config) || held.some((other) => liesAsHeld(strip, other, config)));
+}
+
+/** The connected strip as a room without its screen takes it: as it lies, unless a template nobody has
+ *  changed put it behind that screen. That place goes with the template, and it lies as a connect lays it. */
+function withoutScreen(strip: UsbStripPlacement, current: RoomMapConfig, room: RoomMapConfig, others: UsbStripPlacement[]): UsbStripPlacement {
+  if (!isUntouched(current) || backlightOf(current)?.strip !== strip) return strip;
+  return { ...strip, ...newStripPlace({ ...room, usbStrips: others }) };
 }
 
 /**
@@ -70,7 +85,7 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
   if (!first) {
     usbStrips = template.usbStrips;
   } else if (!placement) {
-    usbStrips = [first, ...others].map((strip) => keepStripInside(strip, room));
+    usbStrips = [withoutScreen(first, current, template, others), ...others].map((strip) => keepStripInside(strip, room));
   } else {
     // The template's screen names its strip by the id the connected one replaces.
     if (tvAnchor?.backlightStripId === placement.stripId) tvAnchor = { ...tvAnchor, backlightStripId: first.stripId };

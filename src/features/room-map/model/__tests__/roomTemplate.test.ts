@@ -72,7 +72,7 @@ describe("isRoomMapEmpty", () => {
     const connected = map({ usbStrips: strips });
     expect(isRoomMapEmpty(connected)).toBe(true);
     const sized = map(resizeRoom(connected, { widthMeters: 3.2, depthMeters: 4.4, heightMeters: 2.5 }, 100));
-    expect(isRoomWorkedOn(sized, undefined)).toBe(false);
+    expect(isRoomWorkedOn(sized, undefined, [])).toBe(false);
   });
 
   it.each<[string, Partial<UsbStripPlacement>]>([
@@ -214,6 +214,14 @@ describe("applyRoomTemplate", () => {
     expect(applyRoomTemplate(map({ usbStrips: [connected] }), DEFAULT_ROOM_MAP).usbStrips).toEqual([connected]);
   });
 
+  it("lays the strip anew under the empty template when only a template had placed it, and no strip the user moved", () => {
+    const laid = { ...applyRoomTemplate(map({ usbStrips: [strip({ portName: PORT })] }), TV_TEMPLATE), laidOut: { template: "tv55" } };
+    const [own] = applyRoomTemplate(laid, DEFAULT_ROOM_MAP).usbStrips;
+    expect(own).toEqual(strip({ portName: PORT }));
+    const edited = { ...laid, laidOut: { template: "tv55", edited: true as const } };
+    expect(applyRoomTemplate(edited, DEFAULT_ROOM_MAP).usbStrips).toEqual(laid.usbStrips);
+  });
+
   it("is the template as-is when nothing is connected", () => {
     expect(applyRoomTemplate(map(), TV_TEMPLATE).usbStrips).toEqual(TV_TEMPLATE.usbStrips);
   });
@@ -238,7 +246,7 @@ describe("isRoomWorkedOn", () => {
     ["a blank room with a light moved in it", map({ laidOut: { template: "empty", edited: true } }), undefined, false],
     ["a blank room with a light moved in it, sized after its strip was connected", { ...sized(BLANK, 3.2, 4.4), laidOut: { template: "empty", edited: true } }, undefined, false],
     ["a blank room with its strip put along the walls", { ...BLANK, usbStrips: [strip({ portName: PORT, corners: [{ x: 4, y: 2 }] })], laidOut: { template: "empty", edited: true } }, undefined, true],
-    ["a blank room just made, whose strip came along as it was", { ...BLANK, usbStrips: [strip({ portName: PORT, mountHeightMeters: 1 })] }, undefined, false],
+    ["a blank room just made, whose strip came along raised and is in no other room", { ...BLANK, usbStrips: [strip({ portName: PORT, mountHeightMeters: 1 })] }, undefined, true],
     ["a template as it came", laid(), undefined, false],
     ["a template changed", laid({ laidOut: { template: "bedroom", edited: true } }), undefined, true],
     ["a furnished room from before the mark", map({ furniture: [BED] }), undefined, true],
@@ -246,7 +254,17 @@ describe("isRoomWorkedOn", () => {
     ["an untouched room the user named", laid(), "Salon", true],
     ["a blank room the user named", map(), "Salon", true],
   ])("reads %s", (_what, config, name, worked) => {
-    expect(isRoomWorkedOn(config, name)).toBe(worked);
+    expect(isRoomWorkedOn(config, name, [])).toBe(worked);
+  });
+
+  it("reads a blank room by whether another holds its strip on that port, at that height, bent and placed the same", () => {
+    const mine = strip({ portName: PORT, mountHeightMeters: 1, corners: [{ x: 4, y: 3 }] });
+    const blank = { ...BLANK, usbStrips: [mine] };
+    const beside = (patch: Partial<UsbStripPlacement>) => isRoomWorkedOn(blank, undefined, [map(), map({ usbStrips: [{ ...mine, stripId: "theirs", ...patch }] })]);
+    expect(beside({})).toBe(false);
+    for (const patch of [{ portName: "COM9" }, { mountHeightMeters: 2 }, { corners: [{ x: 4, y: 2 }] }, { corners: undefined }, { startX: 1.2 }]) {
+      expect(beside(patch)).toBe(true);
+    }
   });
 
   it("reads every template as untouched, laid over a furnished room with lights and a strip", () => {
@@ -254,7 +272,7 @@ describe("isRoomWorkedOn", () => {
     for (const template of ROOM_TEMPLATES) {
       const next = applyRoomTemplate(current, template.config());
       expect(next.laidOut).toEqual({ template: template.id });
-      expect(isRoomWorkedOn(next, undefined)).toBe(false);
+      expect(isRoomWorkedOn(next, undefined, [])).toBe(false);
     }
   });
 });

@@ -105,3 +105,13 @@ export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConf
   const moved = first.map((run) => sizedSince({ stripId: "", ledCount: 0, ...run }, room));
   return [...connectLines(room.dimensions), ...first, ...moved].some((run) => sameRun(run, strip));
 }
+
+/** Whether a strip in a blank room lies as another room holds it: on its port, at its height, bent as it
+ *  is and in its place, moved only by the way into the first map's size and a size typed since. */
+export function liesAsHeld(strip: UsbStripPlacement, held: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions">): boolean {
+  if (!strip.portName || strip.portName !== held.portName || resolveStripMountHeight(strip) !== resolveStripMountHeight(held)) return false;
+  const brought = sizedSince(keepStripInside(held, roomBoxOf({ dimensions: DEFAULT_ROOM_DIMENSIONS })), room);
+  const [mine, theirs] = [resolveStripCorners(strip), resolveStripCorners(brought)];
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_PLACE_M;
+  return sameRun(strip, brought) && mine.length === theirs.length && mine.every((corner, i) => near(corner.x, theirs[i]!.x) && near(corner.y, theirs[i]!.y));
+}

@@ -73,7 +73,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
 
   const open = rooms.find((room) => room.id === roomId);
   const full = rooms.length >= ROOM_LAYOUTS_MAX;
-  const workedOn = isRoomWorkedOn(config, open?.typed);
+  const workedOn = isRoomWorkedOn(config, open?.typed, list.flatMap((room) => room.config ?? []));
 
   // What the operations read as they run: a press held over from a line outlives the render it was shown in.
   const latest = useRef({ state, open, list, workedOn });

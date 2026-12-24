@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapC
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 
+import { resizeRoom } from "../../model/roomResize";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { useRoomMapState } from "../useRoomMapState";
@@ -676,6 +677,45 @@ describe("useRooms — a pick of a template", () => {
     await settle();
     expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toEqual([{ ...along, ledsPerMeter: null }]);
     expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
+  });
+
+  const bent = strip({ portName: "COM3", startX: 0.1, startY: 3.9, endX: 0.1, endY: 0.1, corners: [{ x: 4.9, y: 3.9 }, { x: 4.9, y: 0.1 }], mountHeightMeters: 2.3, locked: true });
+
+  it("keeps an untouched blank room once it alone holds a strip put along the walls, that strip field by field", async () => {
+    const { result } = await open({ roomMap: room({ usbStrips: [bent] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("empty")));
+    await settle();
+    const blank = result.current.map.roomId;
+    expect(blank).not.toBe(FIRST_ROOM_ID);
+    act(() => result.current.rooms.onDelete(FIRST_ROOM_ID));
+    await settle();
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    expect(kept(blank)?.config?.usbStrips).toEqual([bent]);
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "ldesk" });
+  });
+
+  it.each([5, 7])("lets a template take that blank room's place while the room %i m wide it came from holds the strip", async (width) => {
+    const { result } = await open({ roomMap: room({ ...wide(width), usbStrips: [{ ...bent, startX: width - 0.1, endX: width - 0.1 }] }), ledStrips: saved("COM3") });
+    act(() => void result.current.rooms.onPick(template("empty")));
+    await settle();
+    act(() => result.current.map.apply((cfg) => resizeRoom(cfg, { ...cfg.dimensions, widthMeters: 6 }, 100), { keepsLaidOut: true }));
+    await settle();
+    act(() => void result.current.rooms.onPick(template("ldesk")));
+    await settle();
+    expect(result.current.rooms.rooms).toHaveLength(2);
+    expect(kept(FIRST_ROOM_ID)?.config?.usbStrips).toHaveLength(1);
+  });
+
+  // The strip was where the template before it had its screen: nobody put it there.
+  it("keeps one room when the blank one is tried between two templates, with a strip connected", async () => {
+    const { result } = await open({ roomMap: room({ usbStrips: [strip({ portName: "COM3" })] }), ledStrips: saved("COM3") });
+    for (const id of ["ldesk", "empty", "bedroom"]) {
+      act(() => void result.current.rooms.onPick(template(id)));
+      await settle();
+    }
+    expect(result.current.rooms.kept).toBe(false);
+    expect(onDisk().roomMap?.laidOut).toEqual({ template: "bedroom" });
   });
 
   it("keeps one room through three templates tried with a size typed in each", async () => {
