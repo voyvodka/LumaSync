@@ -211,14 +211,21 @@ describe("FurnitureObject — a resize let go", () => {
   // The corner under the pointer went as the piece turned thin, and the resize never ended.
   it("keeps the handle it began with while the piece turns thin under it", () => {
     const onChange = vi.fn<(placement: FurniturePlacement) => void>();
-    const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} zoom={0.5} selected onChange={onChange} />);
-    render(ui);
+    const layer = document.createElement("div");
+    document.body.appendChild(layer);
+    const view = (placement: FurniturePlacement) => (
+      <SelectionLayerContext.Provider value={layer}>
+        <FurnitureObject {...BASE_PROPS} zoom={0.5} selected placement={placement} onChange={onChange} />
+      </SelectionLayerContext.Provider>
+    );
+    const { rerender } = render(view(BASE_PLACEMENT));
     const corner = layer.querySelector<HTMLElement>("[data-testid=frame-handle-se]")!;
     fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
     fireEvent.pointerMove(corner, { clientX: 0, clientY: -20, pointerId: 1 });
     expect(corner.isConnected).toBe(true);
     fireEvent.pointerUp(corner, { clientX: 0, clientY: -20, pointerId: 1 });
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ width: 2, height: 0.5 }));
+    rerender(view(onChange.mock.calls[0]![0]));
     expect(layer.querySelector("[data-testid=frame-handle-se]")).toBeNull();
     expect(layer.querySelector("[data-testid=frame-handle-e]")).not.toBeNull();
   });
@@ -237,5 +244,38 @@ describe("FurnitureObject — a resize let go", () => {
     fireEvent.pointerUp(handle, { pointerId: 1 });
     expect(piece.style.width).toBe(before);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("FurnitureObject — a gesture the map answers with the same piece", () => {
+  // The map clamps, or a group cannot move: `onChange` comes back with nothing new to draw.
+  const box = (el: HTMLElement) => ({ left: el.style.left, top: el.style.top, width: el.style.width, transform: el.style.transform });
+  const drag = (el: HTMLElement, dx: number, dy: number) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: dx, clientY: dy, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: dx, clientY: dy, pointerId: 1 });
+  };
+
+  it.each([
+    ["moved", null],
+    ["resized", "frame-handle-e"],
+    ["turned", "frame-rotate"],
+  ])("draws it as stored once it is let go %s", (_, handle) => {
+    const { ui, layer } = withLayer(<FurnitureObject {...BASE_PROPS} selected onChange={() => {}} />);
+    const { container } = render(ui);
+    const piece = container.querySelector<HTMLElement>("[data-furniture-id]")!;
+    const before = box(piece);
+    drag(handle ? layer.querySelector<HTMLElement>(`[data-testid=${handle}]`)! : piece, 90, 0);
+    expect(box(piece)).toEqual(before);
+  });
+
+  it("draws the dragged one of a group as stored when the group did not move", () => {
+    const onGroupDragEnd = vi.fn<(dx: number, dy: number) => void>();
+    const { container } = render(<FurnitureObject {...BASE_PROPS} grouped onGroupDragMove={() => {}} onGroupDragEnd={onGroupDragEnd} />);
+    const piece = container.querySelector<HTMLElement>("[data-furniture-id]")!;
+    const before = box(piece);
+    drag(piece, 90, 0);
+    expect(onGroupDragEnd).toHaveBeenCalledTimes(1);
+    expect(box(piece)).toEqual(before);
   });
 });

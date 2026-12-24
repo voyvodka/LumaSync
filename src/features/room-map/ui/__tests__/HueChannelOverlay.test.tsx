@@ -228,6 +228,17 @@ describe("HueChannelOverlay — a click is not a drag", () => {
     expect({ left: wrapper.style.left, top: wrapper.style.top }).toEqual(home);
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
   });
+
+  it("draws the light as stored after a drop the map answers with nothing", () => {
+    const { onChange, dot } = renderOne();
+    const wrapper = dot.parentElement!;
+    const home = wrapper.style.cssText;
+    fireEvent.pointerDown(dot, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(dot, { clientX: 160, clientY: 130, pointerId: 1 });
+    fireEvent.pointerUp(dot, { clientX: 160, clientY: 130, pointerId: 1 });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(wrapper.style.cssText).toBe(home);
+  });
 });
 
 describe("HueChannelOverlay — W4-J #3 simultaneous zone visibility", () => {
@@ -325,6 +336,20 @@ describe("HueChannelOverlay — a zone-centre drag the zone does not outlive", (
       onHueZoneCenterChange={onHueZoneCenterChange}
     />
   );
+
+  it("draws the zone as stored after a drop the map answers with nothing", () => {
+    const onHueZoneCenterChange = vi.fn<(id: string, x: number, y: number, held?: boolean) => void>();
+    const { container } = render(overlay(ZONE, onHueZoneCenterChange));
+    const marker = container.querySelector(`[data-zone-center-id="${ZONE.id}"]`) as HTMLElement;
+    const box = container.querySelector(`[data-zone-bounds-id="${ZONE.id}"]`) as HTMLElement;
+    marker.setPointerCapture = () => {};
+    const before = [marker.style.cssText, box.style.cssText];
+    fireEvent.pointerDown(marker, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(marker, { clientX: 130, clientY: 110, pointerId: 1 });
+    fireEvent.pointerUp(marker, { clientX: 130, clientY: 110, pointerId: 1 });
+    expect(onHueZoneCenterChange).toHaveBeenCalledTimes(1);
+    expect([marker.style.cssText, box.style.cssText]).toEqual(before);
+  });
 
   it("lets go of Escape when the zone goes away mid-drag", () => {
     const { container, rerender } = render(overlay(ZONE));
@@ -557,6 +582,17 @@ describe("HueChannelOverlay — zone grips", () => {
     fireEvent.pointerUp(w, { pointerId: 1 });
     expect(box.style.cssText).toBe(before);
     expect(onHueZoneResize).not.toHaveBeenCalled();
+  });
+
+  it("draws the box and its lights as stored after a resize the map answers with nothing", () => {
+    const { onHueZoneResize, grip, box, light } = renderGrips();
+    const w = grip("w");
+    const before = [box.style.cssText, light.style.cssText];
+    fireEvent.pointerDown(w, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(w, { clientX: -80, clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(w, { pointerId: 1 });
+    expect(onHueZoneResize).toHaveBeenCalledTimes(1);
+    expect([box.style.cssText, light.style.cssText]).toEqual(before);
   });
 
   it("lets go of Escape when the grips go away mid-drag", () => {

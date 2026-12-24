@@ -141,7 +141,7 @@ export function ImageLayerInspector({
             value={opacity}
             disabled={locked}
             onChange={(next) => onUpdate({ opacity: Math.trunc(next) })}
-            readout={`${opacity}%`}
+            readout={t("common:percent", { value: opacity })}
           />
         </>
       }
