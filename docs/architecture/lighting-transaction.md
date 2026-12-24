@@ -385,6 +385,17 @@ every drag after a test or scene answered `RETUNE_NOT_RUNNING` until the next tr
 never writes the running mode's copy (`active_mode`), so whatever reads that copy for its payload
 reads the store over it: the twin's still Solid frame, and the restore after a test or scene.
 
+**The colour correction rides a retune, alone or beside a payload.** It is one value for every light,
+so alone it reaches whatever mode runs, and `RETUNE_DEFERRED` then means whichever mode is coming up;
+beside a payload it goes where the payload goes. Ambilight and effects read it from the runtime's cell
+(`capture-and-pipeline.md`, the fast-path guard); Solid sends its colour again. It is a setting, so a
+retune never saves it: the page that moves it does. Until that save, `StoredTuning` keeps the retuned
+value and `payload_for` prefers it to the file, or a restart in between would show the old one. The
+save takes over (`TuningCell::correction_saved`): from then on the file is what counts, so a
+correction saved from anywhere else is not hidden by an older drag. A start in flight may have read
+the file before that save and still owes its lights the drag; its commit replays the value once and
+drops it. The settings refresh that follows a save finds the running value equal and changes nothing.
+
 **One brightness for every mode.** `StoredTuning.brightness` is the only authority; each payload's
 own field is what it was chosen with, and `stored()` stamps the shared value over it, as do
 `payload_for` (a default Solid or Effect included, since it runs), the commit's replay and

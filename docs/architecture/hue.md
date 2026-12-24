@@ -644,7 +644,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
     not end a mode because its Hue output ended, so a Hue-only worker would go on capturing the
     screen with nothing to send.
 - **A Solid colour is held in the live slot, because nothing re-sends it.** Solid sends once when it
-  is applied and once per retune, and no worker follows the stream for it. A new DTLS session starts
+  is applied and once per retune, one of the colour correction included, and no worker follows the stream for it. A new DTLS session starts
   from black and its keep-alive repeats that, so a reconnect or a restart used to leave the lamps
   black under a card that read Streaming. `HueOutputLive::hold_solid` keeps the colour (after colour
   correction) beside the stream's context, and `publish` hands it to every stream that comes up while

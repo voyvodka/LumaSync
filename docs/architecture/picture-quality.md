@@ -100,7 +100,8 @@ deprecated alias kept so pre-v1.4 call sites compile.
 
 **One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every per-pixel
 correction — device-calibration saturation, Kelvin multipliers (computed once, never per pixel),
-per-channel gamma LUTs, colour order — built once per sink or worker. The serial encoders, `CorrectedWledSink`,
+per-channel gamma LUTs, colour order — built once per sink or worker, and once for all of them when
+the correction moves. The serial encoders, `CorrectedWledSink`,
 the Hue channels and the twin overlay all go through it; `apply_color_correction_rgb` is a one-off
 wrapper for Solid colours. Saturation has one implementation (`apply_saturation_to_pixel`) and
 host-side brightness one (`scale_brightness`, for Adalight, WLED and the twin). The order is the
