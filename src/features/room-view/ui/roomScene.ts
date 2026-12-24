@@ -129,8 +129,6 @@ export interface RoomSceneOptions {
   shadows: boolean;
   /** Lambert shading instead of the standard (PBR) material — a smaller shader to compile. */
   lambert: boolean;
-  /** Measuring only: a define that makes the shaders new to WebKit's cache, so they compile cold. */
-  coldKey?: number;
   /** Each Hue channel's fixture by channel index; one not listed draws as a bulb. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
 }
@@ -208,13 +206,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const lights = roomLights(W, D, H, options.shadows);
   scene.add(lights.hemisphere, lights.key, lights.fill);
 
-  const solid = (roughness: number, metalness = 0): Material => {
-    const material = options.lambert
-      ? new MeshLambertMaterial({ vertexColors: true })
-      : new MeshStandardMaterial({ vertexColors: true, roughness, metalness });
-    if (options.coldKey !== undefined) material.defines = { SPIKE_COLD_KEY: options.coldKey };
-    return material;
-  };
+  const solid = (roughness: number, metalness = 0): Material =>
+    options.lambert ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, roughness, metalness });
 
   // The rectangle is drawn as no outline at all.
   const footprint = resolveRoomFootprint(config);
@@ -430,7 +423,6 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
 
   // One mesh per material: a room is still a handful of draws.
-  const defines = options.coldKey !== undefined ? { SPIKE_COLD_KEY: options.coldKey } : undefined;
   // Counted before merging: a part goes in unindexed, a shadow as it is.
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
@@ -438,7 +430,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const counts = parts.map(({ geometry }) => geometry.index?.count ?? geometry.getAttribute("position").count);
     let material = materials.get(kind);
     if (!material) {
-      material = finishMaterial(kind, { lambert: options.lambert, defines });
+      material = finishMaterial(kind, { lambert: options.lambert });
       materials.set(kind, material);
     }
     const mesh = mergeParts(parts, material);

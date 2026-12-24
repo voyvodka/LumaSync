@@ -18,6 +18,7 @@ const gl = vi.hoisted(() => ({
   orbits: [] as Array<{ object: { zoom: number }; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void } }>,
   renderers: [] as Array<{
     domElement: HTMLCanvasElement;
+    shadowMap: { enabled: boolean };
     render: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
     forceContextLoss: ReturnType<typeof vi.fn>;
@@ -112,6 +113,9 @@ class StubResizeObserver {
   disconnect() {}
 }
 
+/** A room with no size on screen is never drawn. */
+const sized = () => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+
 describe("RoomView3D", () => {
   let realResizeObserver: typeof globalThis.ResizeObserver;
 
@@ -129,6 +133,7 @@ describe("RoomView3D", () => {
     cleanup();
     __closeParkedRoomViewForTests();
     vi.useRealTimers();
+    vi.restoreAllMocks();
     globalThis.ResizeObserver = realResizeObserver;
   });
 
@@ -498,6 +503,117 @@ describe("RoomView3D", () => {
       await vi.advanceTimersByTimeAsync(50);
     });
     expect(renderer?.render.mock.calls.length).toBe(before + 1);
+  });
+
+  it("draws nothing while the room is still", async () => {
+    sized();
+    render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    const drawn = gl.renderers[0]!.render.mock.calls.length;
+    expect(drawn).toBeGreaterThan(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(gl.renderers[0]!.render.mock.calls.length).toBe(drawn);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("on a computer too slow for the full room", () => {
+    let frameMs = 16;
+    let queue: Array<{ id: number; run: FrameRequestCallback }> = [];
+    beforeEach(() => {
+      frameMs = 16;
+      queue = [];
+      let id = 0;
+      vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+        queue.push({ id: ++id, run });
+        return id;
+      });
+      vi.stubGlobal("cancelAnimationFrame", (gone: number) => {
+        queue = queue.filter((entry) => entry.id !== gone);
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Draws until nothing asks for a frame, each `frameMs` after the last. */
+    const drain = (most = 400) => {
+      let at = performance.now();
+      for (let i = 0; i < most && queue.length > 0; i++) {
+        at += frameMs;
+        const batch = queue;
+        queue = [];
+        for (const { run } of batch) run(at);
+      }
+      expect(queue).toHaveLength(0);
+    };
+    const move = (frames: number) => {
+      const orbit = gl.orbits[gl.orbits.length - 1] as unknown as { update: () => boolean };
+      let left = frames;
+      orbit.update = () => --left > 0;
+      gl.renderers[gl.renderers.length - 1]!.domElement.dispatchEvent(new Event("webglcontextrestored"));
+      drain();
+    };
+    const open = async () => {
+      sized();
+      const view = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      return view;
+    };
+
+    // three damps by the frame: at ten a second a turn let go drifted on, and drew, for ten seconds.
+    it("lets a turn run out in the same time at ten frames a second as at sixty", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      await open();
+      const orbit = gl.orbits[0] as unknown as { dampingFactor: number };
+      const keptAfterASecond = (ms: number) => {
+        frameMs = ms;
+        move(10);
+        return (1 - orbit.dampingFactor) ** (1000 / ms);
+      };
+      const sixty = keptAfterASecond(1000 / 60);
+      expect(keptAfterASecond(100)).toBeCloseTo(sixty, 5);
+      expect(sixty).toBeLessThan(0.05);
+    });
+
+    it("swaps the full room for a lighter one once the turn ends, with a picture up all along, and once only", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const { container } = await open();
+      const full = gl.renderers[0]!;
+      expect(full.shadowMap.enabled).toBe(true);
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const light = gl.renderers[1]!;
+      expect(light.shadowMap.enabled).toBe(false);
+      // The new one is still compiling: the full picture stays under it.
+      expect(container.contains(full.domElement)).toBe(true);
+      expect(full.dispose).not.toHaveBeenCalled();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      expect(light.render).toHaveBeenCalled();
+      expect(container.contains(full.domElement)).toBe(false);
+      expect(full.dispose).toHaveBeenCalledTimes(1);
+
+      move(60);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      expect(gl.renderers).toHaveLength(2);
+    });
+
+    it("keeps the lighter room for every view opened after it", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const { unmount } = await open();
+      frameMs = 100;
+      move(60);
+      unmount();
+      render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+      expect(gl.renderers[gl.renderers.length - 1]!.shadowMap.enabled).toBe(false);
+    });
+
+    it("keeps the full room where a turn runs at thirty frames a second or better", async () => {
+      await open();
+      frameMs = 33.4;
+      move(120);
+      expect(gl.renderers).toHaveLength(1);
+    });
   });
 
   it("reports a missing WebGL context instead of throwing out of the effect", () => {
