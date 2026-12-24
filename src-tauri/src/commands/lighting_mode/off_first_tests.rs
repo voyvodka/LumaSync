@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
 
+use super::hue_driver::HueAreaVerdict;
 use super::outputs::{
-    apply_outputs_with, drop_local_output, prepare_away, release_hue_with, restart_hue_with,
-    ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin,
+    apply_outputs_with, drop_local_output, note_hue_reachable, output_connected, prepare_away,
+    release_hue_with, restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge,
+    ConnectedBy, Gone, LightingOrigin,
 };
 use super::runtime::LightingRuntimeOwner;
 use super::snapshot::{
@@ -22,6 +24,7 @@ use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
+use crate::commands::local_outputs::UsbOutputPlan;
 
 type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
 
@@ -439,4 +442,76 @@ fn an_off_behind_the_launch_restore_wins_over_a_strip_that_came_meanwhile() {
 
     assert_eq!(code(stop), "OUTPUTS_APPLIED", "nothing overtook the Off");
     assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// Autostart before Wi-Fi is up, and the computer locked while the restore waits for the bridge: the
+/// bridge's first answer lit the locked room.
+#[test]
+fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_bridge() {
+    let rig = launch_rig(json!(["hue"]));
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED",
+    );
+    rig.hue.script_probes(&[HueAreaVerdict::Unreachable]);
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    wait_until("the restore parked", || {
+        rig.state().outputs.waits_for_the_bridge()
+    });
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the restore is taken over");
+    block_on(leave.run(&rig.handle())).unwrap();
+    assert!(!rig.state().outputs.waits_for_the_bridge());
+    note_hue_reachable(&rig.handle(), true);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the restore comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    assert!(rig.hue.streaming());
+}
+
+/// The same with the strip as what the restore waits for.
+#[test]
+fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_strip() {
+    let rig = launch_rig(json!(["usb"]));
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    assert!(rig.state().outputs.waits_for_a_strip());
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the restore is taken over");
+    block_on(leave.run(&rig.handle())).unwrap();
+    assert!(!rig.state().outputs.waits_for_a_strip());
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the restore comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    assert!(
+        rig.state().outputs.waits_for_a_strip(),
+        "the strip may still be settling after the wake"
+    );
+    rig.set_serial_connected(true);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(super::TEST_PORT.to_string()),
+        ConnectedBy::Itself,
+    );
+    wait_until("the restore resumed on the strip", || {
+        rig.running().kind == LightingModeKind::Solid
+    });
+}
+
+/// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
+#[test]
+fn a_lock_after_off_brings_nothing_back() {
+    let rig = launch_rig(json!(["usb"]));
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    answer(send_off(&rig));
+
+    assert!(prepare_away(&rig.handle(), AwayEdge::Leave).is_none());
+    assert!(prepare_away(&rig.handle(), AwayEdge::Return).is_none());
 }

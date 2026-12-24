@@ -244,7 +244,10 @@ through the boot restore. A choice still waiting to run when the user leaves is 
 the away Off takes its turn. The return puts back the mode only, never the targets: a strip
 unplugged while away stays out. A mode chosen while away drops the return, so coming back never
 overturns what the user did; a launch restore while away (a reload, a crashed webview) stays Off
-and leaves the return in place, so it cannot light a locked screen. Each edge is recorded on the
+and leaves the return in place, so it cannot light a locked screen. A launch restore that ended Off
+and still waits for the bridge or a strip is taken over the same way: leaving cancels the wait and
+keeps its mode, and the return runs it as a launch again (`PutOut::launching`), so it waits once more
+for whatever is still missing. The wait used to run on behind the lock and light the room. Each edge is recorded on the
 thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights

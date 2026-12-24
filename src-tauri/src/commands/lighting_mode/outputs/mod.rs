@@ -380,6 +380,15 @@ struct BootSinkWait {
     deadline: Instant,
 }
 
+/// What going away put out.
+#[derive(Clone, Copy, Debug)]
+struct PutOut {
+    kind: LightingModeKind,
+    /// It was still a launch restore waiting for the bridge or a strip; it comes back as one, so it
+    /// waits again for whichever is still missing.
+    launching: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct OutputsState {
     next_ticket: AtomicU64,
@@ -399,7 +408,7 @@ pub(crate) struct OutputsState {
     unasked_output: AtomicBool,
     /// What going away put out, for coming back to put back. Memory only: a
     /// crash while away resumes the last real choice from disk at launch.
-    away: Mutex<Option<LightingModeKind>>,
+    away: Mutex<Option<PutOut>>,
     /// A launch restore Hue was left out of because the bridge did not
     /// answer, waiting for the health monitor to see it reachable.
     boot_hue_parked: Mutex<Option<BootRetryPlan>>,
@@ -717,10 +726,33 @@ impl OutputsState {
         locked(&self.boot_retry).is_some()
     }
 
+    /// The mode of a launch restore that ended Off and still waits to run.
+    fn waiting_launch(&self) -> Option<LightingModeKind> {
+        let resumed = |plan: BootRetryPlan| match plan {
+            BootRetryPlan::Resume { kind, .. } => Some(kind),
+            BootRetryPlan::Rejoin { .. } => None,
+        };
+        let area = locked(&self.boot_retry).as_ref().map(|retry| retry.plan);
+        let bridge = *locked(&self.boot_hue_parked);
+        let strip = *locked(&self.boot_sink_wait);
+        area.and_then(resumed)
+            .or_else(|| bridge.and_then(resumed))
+            .or_else(|| {
+                strip
+                    .filter(|wait| Instant::now() < wait.deadline)
+                    .map(|wait| wait.kind)
+            })
+    }
+
     fn cancel_boot_sink_wait(&self, reason: &str) {
         if locked(&self.boot_sink_wait).take().is_some() {
             info!("[outputs] boot wait for a strip cancelled: {reason}");
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waits_for_the_bridge(&self) -> bool {
+        self.boot_hue_parked()
     }
 
     #[cfg(test)]

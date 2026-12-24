@@ -40,15 +40,27 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 return None;
             }
             let intent = outputs.intent();
-            if !intent.known || intent.kind == LightingModeKind::Off {
+            if !intent.known || intent.owes_off() {
                 return None;
             }
+            let put_out = if intent.kind == LightingModeKind::Off {
+                // Off, but a launch restore would still light it once the bridge or a strip answers.
+                PutOut {
+                    kind: outputs.waiting_launch()?,
+                    launching: true,
+                }
+            } else {
+                PutOut {
+                    kind: intent.kind,
+                    launching: false,
+                }
+            };
             // A choice still on its way in is saved now: the Off below takes
             // its turn before it would have been.
             if intent.persist_mode {
                 persist_mode(app, &intent.kind, &state.tuning.stored());
             }
-            locked(&outputs.away).replace(intent.kind);
+            locked(&outputs.away).replace(put_out);
             let ticket = outputs.admit_mode(|intent| {
                 intent.kind = LightingModeKind::Off;
                 intent.persist_mode = false;
@@ -60,9 +72,14 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         }
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
-            let kind = locked(&outputs.away).take()?;
-            let ticket = outputs.admit_mode(|intent| intent.run(kind));
-            (ticket, TxKind::Away { resume: true })
+            let back = locked(&outputs.away).take()?;
+            let ticket = outputs.admit_mode(|intent| intent.run(back.kind));
+            let kind = if back.launching {
+                TxKind::Boot
+            } else {
+                TxKind::Away { resume: true }
+            };
+            (ticket, kind)
         }
     };
     Some(AwayTurn { ticket, kind })
