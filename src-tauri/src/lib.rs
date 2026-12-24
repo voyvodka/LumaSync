@@ -50,6 +50,7 @@ mod commands {
 mod macos_window;
 
 // Lights off while the user is away, and back when they return.
+mod autostart;
 mod away;
 mod startup_timing;
 
@@ -690,6 +691,8 @@ pub fn run() {
                     log::warn!("[room-map] no app data dir — background prune skipped: {error}")
                 }
             }
+
+            autostart::follow_this_program(app.handle());
 
             // Build tray menu
             let (menu, tray_state) = build_tray_menu(app.handle())?;

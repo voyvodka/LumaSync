@@ -414,7 +414,12 @@ and `initWindowLifecycle` restores the geometry but skips its one `show()`, so t
 opens the window where it was left. The startup marker is still logged. A failed read shows the
 window: an app that never appears is worse than one that opens at login. A second launch carrying
 `--tray` (the autostart entry firing over an instance already running) does not raise the window
-either. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
+either. The entry holds the path of the program that wrote it, so after a change of installer, a
+moved app or a newer AppImage it still started the old one, or nothing, with the switch on. A release
+build whose entry is on and names another path registers itself again at launch (`autostart.rs`); of
+two installed copies, the one started last wins. It writes only on a difference, since macOS
+announces each rewritten login item, and never from a disk image or a translocated app, whose path is
+gone by the next login. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
 tray's Open LumaSync.
 
 **A hard exit bypasses Tauri's plugin `destroy()`, which leaks the single-instance socket.** Every
