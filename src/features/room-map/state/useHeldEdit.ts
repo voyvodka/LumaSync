@@ -36,7 +36,11 @@ export function useHeldEdit<T extends object>({
   });
   /** False when the value could not be shown held: the caller saves the step instead. */
   const hold = (next: T) => {
-    if (!preview(next)) return false;
+    if (!preview(next)) {
+      // The view it was held in is gone; kept, release would save it over the steps saved since.
+      setHeld(null);
+      return false;
+    }
     setHeld(next);
     return true;
   };
@@ -51,5 +55,12 @@ export function useHeldEdit<T extends object>({
     committedOn.current = stored;
     commit(held);
   };
-  return { held, hold, release };
+  /** Drops what is held, unsaved; false when nothing is. */
+  const cancel = () => {
+    if (!held) return false;
+    setHeld(null);
+    preview(null);
+    return true;
+  };
+  return { held, hold, release, cancel };
 }

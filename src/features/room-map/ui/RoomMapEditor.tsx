@@ -3,13 +3,13 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
-import { ROOM_VIEW_3D_AVAILABLE, RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
+import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
@@ -25,9 +25,11 @@ import {
   ROOM_MAP_BACKGROUND_ERROR,
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
-import { isEditableTarget } from "@/shared/lib/editableTarget";
+import { isEditableTarget, leaveFieldIn } from "@/shared/lib/editableTarget";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
+import { IconClose } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
@@ -44,10 +46,12 @@ import {
 } from "../model/objectId";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
+import { type Arrow, arrowOnPlan } from "../model/cameraArrows";
 import { carryHint } from "../model/carryHint";
 import { buildObjectList } from "../model/objectList";
 import { dropZones, zoneDrop } from "../model/zoneDrop";
 import { zoneMarks } from "../model/zoneMarks";
+import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } from "../model/zoneCube";
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -75,21 +79,26 @@ import { isBacklightStrip, moveTvWithBacklight } from "../model/backlight";
 import { keepEditedInside, keepPlacedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { refitRetapedStrip } from "../model/stripFit";
 import { gridStepMetres } from "../model/gridStep";
+import { removeGroup } from "../model/groupRemove";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { useCameraCommand } from "../state/useCameraCommand";
+import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
-import { useRoomMapObjects } from "../state/useRoomMapObjects";
+import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
+import { useStandingSpot } from "../state/useStandingSpot";
 import { HoverChip } from "./view/HoverChip";
+import { type BlinkTarget, hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls, EDIT_STAGES, type EditStage } from "./CornerControls";
 import { ROOM_MAP_FIT_INSETS, ROOM_MAP_PREVIEW_INSETS } from "./dock/dockGeometry";
-import type { InspectorActions } from "./dock/DockInspector";
+import type { CardActions } from "./dock/DockCard";
+import type { GroupSelection } from "./dock/GroupCard";
 import { RoomDock } from "./dock/RoomDock";
 import { HueChannelOverlay } from "./HueChannelOverlay";
 import { IS_MAC } from "./keyCaps";
@@ -121,9 +130,16 @@ export interface RoomMapEditorProps {
   lampFamilies?: ReadonlyMap<number, LampFamily>;
   /** The room laid out from a template, the user's own lights and finish kept; one undo step. */
   onApplyTemplate?: (room: RoomMapConfig) => void;
-  /** Whether the room can be edited in 3D; a WebGL failure reports through `onRoomFail`. */
+  /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
+  /** Said over the plan while the 3D room could not be drawn; null once dismissed or before any failure. */
+  roomFailure?: RoomFailure | null;
+}
+
+export interface RoomFailure {
+  onRetry: () => void;
+  onDismiss: () => void;
 }
 
 // What the editor drew the room as last, for the session: Edit opens on it again. Not stored —
@@ -162,6 +178,7 @@ export function RoomMapEditor({
   onApplyTemplate,
   room3d = false,
   onRoomFail,
+  roomFailure = null,
 }: RoomMapEditorProps) {
   const { t } = useTranslation();
   const {
@@ -266,7 +283,7 @@ export function RoomMapEditor({
   });
   // Memoised: the overlay is, and a fresh map each render redrew every dot through a pan.
   const facings = useMemo(
-    () => (ROOM_VIEW_3D_AVAILABLE ? hueFacings(visibleHueChannels, config, lampFamilies) : undefined),
+    () => hueFacings(visibleHueChannels, config, lampFamilies),
     [visibleHueChannels, config, lampFamilies],
   );
   const overhead = useMemo(() => hueOverhead(visibleHueChannels, config, lampFamilies), [visibleHueChannels, config, lampFamilies]);
@@ -278,9 +295,7 @@ export function RoomMapEditor({
   const dropIntoZone = useCallback(
     (channel: HueChannelPlacement) => {
       const into = zoneDrop(channel, dropZones(areaZones, activeHueZoneId, showHueZones));
-      if (!into) return false;
-      handleAssignChannelToZone(channel.channelIndex, into.zoneId, { channel, at: into.at });
-      return true;
+      return into && handleAssignChannelToZone(channel.channelIndex, into.zoneId, { channel, at: into.at });
     },
     [areaZones, showHueZones, activeHueZoneId, handleAssignChannelToZone],
   );
@@ -435,13 +450,9 @@ export function RoomMapEditor({
   // Carried or raised, only its middle is written: its size stays as stored, not re-read from a rectangle clamped to the room.
   const handleRoomZoneChange = useCallback(
     (zoneId: string, rect: ZoneRect, resized: boolean, centerZ: number) => {
-      if (resized) {
-        handleHueZoneResize(zoneId, { ...rectToZone(rect, widthMeters, depthMeters, heightMeters), centerZ });
-        return true;
-      }
+      if (resized) return handleHueZoneResize(zoneId, { ...rectToZone(rect, widthMeters, depthMeters, heightMeters), centerZ });
       const centre = planMetresToHue((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2, widthMeters, depthMeters);
-      handleHueZoneCenterChange(zoneId, centre.x, centre.y, false, centerZ);
-      return true;
+      return handleHueZoneCenterChange(zoneId, centre.x, centre.y, false, centerZ);
     },
     [handleHueZoneResize, handleHueZoneCenterChange, widthMeters, depthMeters, heightMeters],
   );
@@ -456,6 +467,8 @@ export function RoomMapEditor({
     },
     [apply],
   );
+  const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
+  const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
   const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
     useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   const handleFurnitureSelect = useCallback(
@@ -490,7 +503,7 @@ export function RoomMapEditor({
   );
   const handleHueChannelChange = useCallback(
     (updated: HueChannelPlacement) => {
-      if (dropIntoZone(updated)) return;
+      if (dropIntoZone(updated) !== null) return;
       apply((cfg) => {
         const before = cfg.hueChannels.find(
           (ch) => ch.channelIndex === updated.channelIndex && (ch.entertainmentAreaId ?? "") === (updated.entertainmentAreaId ?? ""),
@@ -522,6 +535,30 @@ export function RoomMapEditor({
       );
     },
     [apply],
+  );
+
+  const roomDropRef = useRef<RoomDropTarget | null>(null);
+  // In 3D an arrow means what it means on screen, which turns with the camera.
+  const asSeen = useCallback((arrow: Arrow) => (inRoom && roomDropRef.current ? arrowOnPlan(arrow, roomDropRef.current.azimuth()) : arrow), [inRoom]);
+  // The 3D stage's own arrows; the plan's zone marker and viewport take theirs.
+  const handleRoomArrow = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const arrow = ARROW_DIRECTIONS[e.key];
+      if (!arrow) return;
+      e.preventDefault();
+      if (!activeHueZone) {
+        sendCamera(arrow.x > 0 ? "right" : arrow.x < 0 ? "left" : arrow.y < 0 ? "up" : "down");
+        return;
+      }
+      const { x, y } = asSeen(arrow);
+      const step = e.shiftKey ? ZONE_CENTER_KEY_STEP_LARGE : ZONE_CENTER_KEY_STEP;
+      const next = clampZoneCenter(activeHueZone, activeHueZone.centerX + x * step, activeHueZone.centerY - y * step, config.dimensions);
+      if (next.x === activeHueZone.centerX && next.y === activeHueZone.centerY) return;
+      // Shown at once: the room is built again only when the steps rest, and the new one draws the zone there itself.
+      roomDropRef.current?.holdZone(activeHueZone.id, { ...activeHueZone, centerX: next.x, centerY: next.y });
+      if (!handleHueZoneCenterChange(activeHueZone.id, next.x, next.y, true)) roomDropRef.current?.holdZone(activeHueZone.id, null);
+    },
+    [activeHueZone, asSeen, config.dimensions, handleHueZoneCenterChange, sendCamera],
   );
 
   const handleKeyDown = useCallback(
@@ -571,14 +608,16 @@ export function RoomMapEditor({
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
         handleRotate();
       } else if (selectedId) {
-        handleArrowNudge(e);
-      } else if (!inRoom) {
+        handleArrowNudge(e, asSeen);
+      } else if (inRoom) {
+        handleRoomArrow(e);
+      } else {
         // Arrows were a dead key with nothing selected, which left keyboard-only
         // users no way to move the viewport at all.
         handleArrowPan(e);
       }
     },
-    [handleDeleteSelection, handleRotate, handleArrowNudge, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
@@ -625,7 +664,6 @@ export function RoomMapEditor({
     () => resolveRoomFootprint({ dimensions: config.dimensions, footprint: config.footprint }),
     [config.dimensions, config.footprint],
   );
-  const roomDropRef = useRef<RoomDropTarget | null>(null);
   const planGhostRef = useRef<PlanDropGhostHandle | null>(null);
   const libraryDrop = useLibraryDrop({
     rootRef,
@@ -669,6 +707,15 @@ export function RoomMapEditor({
     [selectedId],
   );
 
+  // Selected first, as a press on the plan selects: the menu's R turns the selection.
+  const handleRoomMenu = useCallback(
+    (objectId: string, x: number, y: number) => {
+      handleRoomPick(objectId);
+      setContextMenu({ x, y, targetId: objectId });
+    },
+    [handleRoomPick],
+  );
+
   // The menu as last opened: it settles out with its items after a pick or a press elsewhere.
   const lastMenu = useRef(contextMenu);
   if (contextMenu !== null) lastMenu.current = contextMenu;
@@ -679,6 +726,7 @@ export function RoomMapEditor({
 
     const parsed = parseObjectId(id);
     const adapter = parsed ? roomObjectAdapter(parsed) : null;
+    const many = grouped && groupSet.has(id);
     if (adapter?.duplicate) {
       actions.push({
         label: t("roomMap:contextMenu.duplicate"),
@@ -700,23 +748,43 @@ export function RoomMapEditor({
 
     if (adapter?.remove) {
       actions.push({
-        label: t("roomMap:contextMenu.delete"),
+        label: many ? t("roomMap:dock.deleteAll") : t("roomMap:contextMenu.delete"),
         shortcut: IS_MAC ? "⌫" : t("roomMap:shortcuts.keys.del"),
         danger: true,
-        onClick: () => deleteById(id),
+        // The shortcut beside it takes the whole selection, so this does too.
+        onClick: () => (many ? handleDeleteSelection() : deleteById(id)),
       });
     }
 
     return actions;
   };
 
+  const identify = useHueIdentify(doc.hueBridgeIp);
+  const { report: reportSpot, follow: followSpot } = useStandingSpot();
+  const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
+  // and leaves with the light it is about.
+  const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
+  const groupSelection = (): GroupSelection | null => {
+    if (!grouped) return null;
+    const rows = buildObjectList(docScopedConfig, t);
+    return {
+      names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
+      removable: Object.keys(removeGroup(docConfig, groupSet, { hueAreaId })).length > 0,
+      holdsHue: [...groupSet].some((id) => parseObjectId(id)?.kind === "hue"),
+      // The room carries one piece at a time.
+      movesTogether: !inRoom,
+      onDelete: handleDeleteSelection,
+    };
+  };
+
   // Inline closures: the dock is not memoised, and each reads the saved room now, never a preview.
-  const inspectorActions: InspectorActions = {
+  const inspectorActions: CardActions = {
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
-    onUpdateTvAnchor: (patch) => {
+    onUpdateTvAnchor: (patch, held) => {
       if (!docConfig.tvAnchor) return;
-      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}` });
+      apply({ tvAnchor: keepPlacedInside({ ...docConfig.tvAnchor, ...patch }, roomBoxOf(docConfig)) }, { gesture: `tv:${Object.keys(patch).sort().join(",")}`, continued: held });
     },
     onUpdateFurniture: (id, patch) => {
       apply(
@@ -762,10 +830,10 @@ export function RoomMapEditor({
       const next = updateDecorLight(docConfig, structureId, patch);
       if (next) apply(next, { gesture: `decor:${structureId}:${Object.keys(patch).sort().join(",")}` });
     },
-    onDecorLightHeightChange: (structureId, height) => {
+    onDecorLightHeightChange: (structureId, height, held) => {
       const next =
         height === undefined ? updateDecorLight(docConfig, structureId, { dropMeters: undefined }) : setDecorLightHeight(docConfig, structureId, height);
-      if (next) apply(next, { gesture: `decor-height:${structureId}` });
+      if (next) apply(next, { gesture: `decor-height:${structureId}`, continued: held });
     },
     onDriveDecorWithHue: (structureId, channelIndex) => {
       const channel = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
@@ -774,13 +842,13 @@ export function RoomMapEditor({
       apply(next);
       select(hueChannelObjectId(channelIndex));
     },
-    onHueChannelHeightChange: (channelIndex, worldZ) => {
+    onHueChannelHeightChange: (channelIndex, worldZ, held) => {
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       // A slider, like the opacity one.
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, setHueChannelWorldZ(target, docConfig.zones, worldZ)) },
-        { gesture: `hue-height:${channelIndex}` },
+        { gesture: `hue-height:${channelIndex}`, continued: held },
       );
     },
     onRename: handleRename,
@@ -791,6 +859,7 @@ export function RoomMapEditor({
     },
     onDuplicate: handleDuplicate,
     onDelete: deleteById,
+    onRotate: handleRotate,
     onUpdateHueZone: handleHueZoneUpdate,
     onPreviewHueZone: (zoneId, zone) => {
       const view = roomDropRef.current;
@@ -802,6 +871,11 @@ export function RoomMapEditor({
       view?.holdLight(channelIndex, channel);
       return view !== null;
     },
+    onPreviewLightRise: (objectId, rise) => {
+      const view = roomDropRef.current;
+      view?.raiseLight(objectId, rise);
+      return view !== null;
+    },
     onRenameHueZone: handleRenameHueZone,
     onDeleteHueZone: handleDeleteHueZone,
     onAssignChannelToZone: handleAssignChannelToZone,
@@ -811,7 +885,7 @@ export function RoomMapEditor({
   };
 
   // The dock shows the room as it is: a preview is the stage's alone.
-  const hasTv = !!docConfig.tvAnchor;
+  const screenShown = docConfig.tvAnchor ? screenKindOf(docConfig) : null;
   const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.length > 0 || hueZones.length > 0;
   const freeHeight = Math.max(0, canvasSize.h - ROOM_MAP_FIT_INSETS.top - ROOM_MAP_FIT_INSETS.bottom);
 
@@ -838,6 +912,10 @@ export function RoomMapEditor({
         data-stage={inRoom ? EDIT_STAGES.ROOM : EDIT_STAGES.PLAN}
         data-switched={stageSwitched || undefined}
         data-previewing={preview ? "" : undefined}
+        // A piece is selected on the press, which takes the card and its field away.
+        onPointerDownCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest(`[${ROOM_MAP_VIEWPORT_ATTR}]`)) leaveFieldIn(rootRef.current);
+        }}
       >
         {inRoom ? (
           <RoomView3DHost
@@ -853,10 +931,13 @@ export function RoomMapEditor({
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}
+            selectedLocked={selectedLocked}
+            onMenu={handleRoomMenu}
             onPickZone={handleRoomZonePick}
             onChangeZone={handleRoomZoneChange}
             onFail={(failure) => onRoomFail?.(failure)}
             dropRef={roomDropRef}
+            onSpot={reportSpot}
             morphKey={morphKey}
           />
         ) : (
@@ -967,6 +1048,7 @@ export function RoomMapEditor({
             {config.tvAnchor && (
               <TvAnchorObject
                 placement={config.tvAnchor}
+                autoKind={autoScreenKind(config)}
                 pxPerMeter={pxPerMeter}
                 selected={selectedId === TV_ANCHOR_OBJECT_ID}
                 added={addedId === TV_ANCHOR_OBJECT_ID}
@@ -1085,9 +1167,33 @@ export function RoomMapEditor({
           }}
         />
 
-        <Reveal open={Boolean(error || imageError || hueZoneRejection)} className={styles.alerts}>
-          {error || imageError || hueZoneRejection ? (
+        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={styles.alerts}>
+          {error || imageError || hueZoneRejection || blinkFailure || roomFailure ? (
             <div className={styles.alertList}>
+              {roomFailure && (
+                <div className={styles.dismissable}>
+                  <Callout
+                    tone="warning"
+                    action={{
+                      label: t("roomMap:persistRetry"),
+                      onClick: () => {
+                        focusEditor();
+                        roomFailure.onRetry();
+                      },
+                    }}
+                  >
+                    {t("roomMap:face.viewFailed")}
+                  </Callout>
+                  <IconButton
+                    label={t("roomMap:hueZones.rejected.dismiss")}
+                    icon={<IconClose />}
+                    onClick={() => {
+                      focusEditor();
+                      roomFailure.onDismiss();
+                    }}
+                  />
+                </div>
+              )}
               {error && (
                 <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
                   {t("roomMap:persistError")}
@@ -1100,6 +1206,7 @@ export function RoomMapEditor({
                     : t("roomMap:imageImportError")}
                 </Callout>
               )}
+              {blinkFailure && <Callout tone="warning">{blinkFailure}</Callout>}
               {hueZoneRejection && (
                 <Callout tone="error" action={{ label: t("roomMap:hueZones.rejected.dismiss"), onClick: dismissHueZoneRejection }}>
                   {t(HUE_ZONE_REFUSAL_KEYS[hueZoneRejection])}
@@ -1114,16 +1221,18 @@ export function RoomMapEditor({
           zones={areaZones}
           selectedId={docSelectedId}
           activeHueZoneId={activeHueZoneId}
+          group={groupSelection()}
+          followSpot={inRoom && !preview ? followSpot : null}
+          blinkOf={blinkOf}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
-          modelChoices={ROOM_VIEW_3D_AVAILABLE}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
-            hasTv,
+            screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,
@@ -1159,19 +1268,17 @@ export function RoomMapEditor({
             onShowHueZonesChange: setShowHueZones,
             onPlan: !inRoom,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
-            surfaces: ROOM_VIEW_3D_AVAILABLE
-              ? {
-                  value: config.surfaces,
-                  onChange: (patch) =>
-                    apply(
-                      (cfg) => ({
-                        // A hand-edited file may hold anything here; only an object is spread.
-                        surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
-                      }),
-                      { gesture: "room-surfaces" },
-                    ),
-                }
-              : undefined,
+            surfaces: {
+              value: config.surfaces,
+              onChange: (patch) =>
+                apply(
+                  (cfg) => ({
+                    // A hand-edited file may hold anything here; only an object is spread.
+                    surfaces: { ...(typeof cfg.surfaces === "object" && cfg.surfaces !== null ? cfg.surfaces : {}), ...patch },
+                  }),
+                  { gesture: "room-surfaces" },
+                ),
+            },
           }}
           onReset={reset}
           templates={onApplyTemplate && dockTemplates}

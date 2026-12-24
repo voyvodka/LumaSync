@@ -7,7 +7,7 @@ import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
 import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
-import type { UsbStripConnectionStatus } from "./UsbStripInspector";
+import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 
 interface UsbStripObjectProps {
   placement: UsbStripPlacement;

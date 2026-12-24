@@ -1,48 +1,42 @@
 // Mount height is optional on purpose: absent ⇒ the worker resolves 40% of the
 // room height at runtime, so a room-height edit moves it. The field must never
 // write that default into storage, only an explicit value or `undefined`.
-import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TvAnchorInspector } from "../TvAnchorInspector";
+import { setPreference } from "@/features/persistence/preferences";
 import type { TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+
+import { field, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+
+vi.mock("@/features/persistence/preferences", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/persistence/preferences")>();
+  return {
+    ...actual,
+    usePreference: ((key: never) => (key === "roomMapScreenUnit" ? unit.shown : actual.usePreference(key))) as typeof actual.usePreference,
+    setPreference: vi.fn<typeof actual.setPreference>(),
+  };
+});
+const unit = vi.hoisted(() => ({ shown: "inch" as "inch" | "cm" }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, opts?: Record<string, unknown>) =>
-      opts ? `${key} ${JSON.stringify(opts)}` : key,
+    t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key} ${JSON.stringify(opts)}` : key),
   }),
 }));
 
 const baseTv: TvAnchorPlacement = { x: 1.5, y: 0, width: 1.2, height: 0.1 };
 
-function renderInspector(
+function show(
   tv: TvAnchorPlacement = baseTv,
   roomHeightMeters = 2.5,
   sizeUnit: "inch" | "cm" = "inch",
-  modelChoices = true,
   strips: readonly UsbStripPlacement[] = [],
 ) {
-  const onUpdate = vi.fn<(patch: Partial<TvAnchorPlacement>) => void>();
-  const onDelete = vi.fn<() => void>();
-  const onSizeUnitChange = vi.fn<(unit: "inch" | "cm") => void>();
-  render(
-    <TvAnchorInspector
-      tv={tv}
-      roomHeightMeters={roomHeightMeters}
-      autoKind="tv"
-      modelChoices={modelChoices}
-      strips={strips}
-      sizeUnit={sizeUnit}
-      onSizeUnitChange={onSizeUnitChange}
-      onUpdate={onUpdate}
-      onToggleLock={vi.fn<() => void>()}
-      onDelete={onDelete}
-      onClose={vi.fn<() => void>()}
-    />,
-  );
-  const mount = screen.getByLabelText("roomMap:inspector.tvMountHeightLabel") as HTMLInputElement;
-  return { onUpdate, onDelete, onSizeUnitChange, mount };
+  unit.shown = sizeUnit;
+  const config = { ...ROOM, dimensions: { ...ROOM.dimensions, heightMeters: roomHeightMeters }, tvAnchor: tv, usbStrips: [...strips] };
+  const { actions } = renderCard({ kind: "tv", tv }, { config });
+  return { onUpdate: actions.onUpdateTvAnchor, onDelete: actions.onDelete, mount: field("roomMap:inspector.heightLabel") };
 }
 
 function commit(input: HTMLInputElement, value: string) {
@@ -51,89 +45,128 @@ function commit(input: HTMLInputElement, value: string) {
   fireEvent.keyDown(input, { key: "Enter" });
 }
 
-describe("TvAnchorInspector mount height", () => {
-  beforeEach(cleanup);
+beforeEach(cleanup);
 
+describe("TvCard — mount height", () => {
   it("shows the computed default as a placeholder, not a value", () => {
-    const { mount } = renderInspector(baseTv, 2.5);
+    const { mount } = show(baseTv, 2.5);
     expect(mount.value).toBe("");
     expect(mount.placeholder).toBe("1.00");
   });
 
-  it("recomputes the placeholder from the room height, and says so behind its ⓘ", () => {
-    const { mount } = renderInspector(baseTv, 3);
+  it("recomputes the placeholder from the room height, and says so in its description", () => {
+    const { mount } = show(baseTv, 3);
     expect(mount.placeholder).toBe("1.20");
-    fireEvent.click(screen.getByRole("button", { name: /^common:hintFor .*tvMountHeightLabel/ }));
-    expect(screen.getByText(/roomMap:inspector\.tvMountHeightHint/)).toHaveTextContent('"metres":"1.20"');
+    expect(mount).toHaveAccessibleDescription('roomMap:inspector.tvMountHeightHint {"metres":"1.20"}');
+  });
+
+  it("follows the slider as one change while it is dragged", () => {
+    const { onUpdate } = show();
+    const slider = screen.getByRole("slider");
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: "1.21" } });
+    fireEvent.change(slider, { target: { value: "1.31" } });
+    expect(onUpdate.mock.calls.map(([, held]) => held)).toEqual([false, true]);
+    fireEvent.pointerUp(slider);
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: "1.41" } });
+    expect(onUpdate.mock.lastCall?.[1]).toBe(false);
   });
 
   it("writes an explicit mount height on commit", () => {
-    const { onUpdate, mount } = renderInspector();
+    const { onUpdate, mount } = show();
     commit(mount, "1.35");
     expect(onUpdate).toHaveBeenCalledTimes(1);
-    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: 1.35 });
+    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: 1.35 }, false);
   });
 
   it("never writes the default when an empty field is focused and left", () => {
-    const { onUpdate, mount } = renderInspector();
+    const { onUpdate, mount } = show();
     fireEvent.focus(mount);
     fireEvent.blur(mount);
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
   it("clearing writes undefined so the default is resolved at runtime again", () => {
-    const { onUpdate, mount } = renderInspector({ ...baseTv, mountHeightMeters: 1.1 });
+    const { onUpdate, mount } = show({ ...baseTv, mountHeightMeters: 1.1 });
     expect(mount.value).toBe("1.10");
     commit(mount, "");
-    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: undefined });
+    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: undefined }, undefined);
   });
 
   // Out of range puts the old value back rather than writing the nearest bound (design-language.md).
   it("puts the old value back for a height above the room", () => {
-    const { onUpdate, mount } = renderInspector(baseTv, 2.5);
+    const { onUpdate, mount } = show(baseTv, 2.5);
     commit(mount, "4");
     expect(onUpdate).not.toHaveBeenCalled();
-    expect((mount as HTMLInputElement).value).toBe("");
+    expect(mount.value).toBe("");
   });
 
   it("puts the old value back for a height at or below the floor", () => {
-    const { onUpdate, mount } = renderInspector({ ...baseTv, mountHeightMeters: 1.1 }, 2.5);
+    const { onUpdate, mount } = show({ ...baseTv, mountHeightMeters: 1.1 }, 2.5);
     commit(mount, "-1");
     expect(onUpdate).not.toHaveBeenCalled();
-    expect((mount as HTMLInputElement).value).toBe("1.10");
+    expect(mount.value).toBe("1.10");
   });
 
   it("takes the top of the range as typed", () => {
-    const { onUpdate, mount } = renderInspector(baseTv, 2.5);
+    const { onUpdate, mount } = show(baseTv, 2.5);
     commit(mount, "2,5");
-    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: 2.5 });
+    expect(onUpdate).toHaveBeenCalledWith({ mountHeightMeters: 2.5 }, false);
   });
 
   it("does not rewrite an unchanged explicit value", () => {
-    const { onUpdate, mount } = renderInspector({ ...baseTv, mountHeightMeters: 1.1 });
+    const { onUpdate, mount } = show({ ...baseTv, mountHeightMeters: 1.1 });
     fireEvent.focus(mount);
     fireEvent.blur(mount);
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
   it("warns in a word when a room-height edit left the mount above the ceiling, the reason as its tooltip", () => {
-    renderInspector({ ...baseTv, mountHeightMeters: 2.8 }, 2.5);
+    show({ ...baseTv, mountHeightMeters: 2.8 }, 2.5);
     const note = screen.getByText("roomMap:inspector.tvAboveCeilingShort");
     expect(note.closest("[title]")).toHaveAttribute("title", "roomMap:inspector.tvMountHeightAboveCeiling");
   });
 
   it("deletes from the row's end, but not while the TV is locked", () => {
-    const { onDelete } = renderInspector();
+    const { onDelete } = show();
     fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
-    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledWith("tv");
     cleanup();
-    renderInspector({ ...baseTv, locked: true });
+    show({ ...baseTv, locked: true });
     expect(screen.getByRole("button", { name: "roomMap:objectPanel.delete" })).toBeDisabled();
   });
 
 });
 
-describe("TvAnchorInspector — screen size", () => {
+describe("TvCard — a monitor on its desk", () => {
+  // Its top at 0.755 m, a 60 cm wide 16:9 panel 33.75 cm tall: on its stand its middle is at 1.02 m,
+  // and with its foot on the top at 0.94.
+  const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+  const monitor = { ...baseTv, x: 1.5, y: 0.2, width: 0.6 };
+  const open = (tv: TvAnchorPlacement) => {
+    unit.shown = "inch";
+    renderCard({ kind: "tv", tv }, { config: { ...ROOM, tvAnchor: tv, furniture: [desk] } });
+    return field("roomMap:inspector.heightLabel");
+  };
+
+  it("offers the height it stands at, not the wall's, while it has none of its own", () => {
+    const mount = open(monitor);
+    expect(mount.placeholder).toBe("1.02");
+    expect(mount).toHaveAccessibleDescription('roomMap:inspector.tvMountHeightDeskHint {"metres":"1.02"}');
+  });
+
+  it("goes no lower than the desk lets it be drawn", () => {
+    expect(open({ ...monitor, mountHeightMeters: 0.3 }).value).toBe("0.94");
+    expect(Number((screen.getByRole("slider") as HTMLInputElement).min)).toBeCloseTo(0.94375, 5);
+  });
+
+  it("is a TV like any other once it is picked as one", () => {
+    expect(open({ ...monitor, screenKind: "tv" }).placeholder).toBe("1.00");
+  });
+});
+
+describe("TvCard — screen size", () => {
   beforeEach(() => {
     cleanup();
     vi.useFakeTimers();
@@ -144,14 +177,14 @@ describe("TvAnchorInspector — screen size", () => {
 
   // The footprint's depth moved the screen off its wall and read as the screen's size.
   it("asks for the diagonal, not the footprint", () => {
-    renderInspector();
+    show();
     expect(size().value).toBe("54");
-    expect(size()).toHaveAccessibleName('roomMap:inspector.screenSizeLabel {"width":"1.20","height":"0.68"}');
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(4);
+    expect(size()).toHaveAccessibleName("roomMap:inspector.screenSizeLabel");
+    expect(screen.getByText("1.20 × 0.68 m")).toBeInTheDocument();
   });
 
   it("writes the width a typed diagonal makes, keeping the screen's centre", () => {
-    const { onUpdate } = renderInspector();
+    const { onUpdate } = show();
     commit(size(), "65");
     const patch = onUpdate.mock.lastCall![0];
     expect(patch.width).toBeCloseTo(1.439, 3);
@@ -159,30 +192,25 @@ describe("TvAnchorInspector — screen size", () => {
   });
 
   it("shows centimetres where they were chosen, and its unit switches between the two", () => {
-    const { onSizeUnitChange } = renderInspector(baseTv, 2.5, "cm");
+    show(baseTv, 2.5, "cm");
     expect(size().value).toBe("138");
     const unit = screen.getByRole("button", { name: "roomMap:inspector.screenSizeToInch" });
     fireEvent.pointerDown(unit, { button: 0 });
     fireEvent.pointerUp(unit, { button: 0 });
     fireEvent.click(unit);
-    expect(onSizeUnitChange).toHaveBeenCalledWith("inch");
+    expect(setPreference).toHaveBeenLastCalledWith("roomMapScreenUnit", "inch");
     expect(size()).not.toHaveFocus();
   });
 
   it("switches the unit of a locked screen too, a view choice that writes nothing", () => {
-    const { onUpdate, onSizeUnitChange } = renderInspector({ ...baseTv, locked: true });
+    const { onUpdate } = show({ ...baseTv, locked: true });
     fireEvent.click(screen.getByRole("button", { name: "roomMap:inspector.screenSizeToCm" }));
-    expect(onSizeUnitChange).toHaveBeenCalledWith("cm");
+    expect(setPreference).toHaveBeenLastCalledWith("roomMapScreenUnit", "cm");
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
-  it("offers a shape only where the 3D room draws it", () => {
-    renderInspector(baseTv, 2.5, "inch", false);
-    expect(screen.queryByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / })).toBeNull();
-  });
-
   it("keeps the diagonal across a new shape, and stores 16:9 as nothing", () => {
-    const { onUpdate } = renderInspector();
+    const { onUpdate } = show();
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / }));
     fireEvent.click(screen.getByRole("option", { name: "21:9" }));
     act(() => {
@@ -193,7 +221,7 @@ describe("TvAnchorInspector — screen size", () => {
     expect(patch.width! * Math.hypot(1, 9 / 21)).toBeCloseTo(baseTv.width * Math.hypot(1, 9 / 16), 3);
     expect(patch.x! + patch.width! / 2).toBeCloseTo(baseTv.x + baseTv.width / 2, 6);
     cleanup();
-    const again = renderInspector({ ...baseTv, screenAspect: "21:9" });
+    const again = show({ ...baseTv, screenAspect: "21:9" });
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.screenAspectLabel: / }));
     fireEvent.click(screen.getByRole("option", { name: "16:9" }));
     act(() => {
@@ -203,7 +231,7 @@ describe("TvAnchorInspector — screen size", () => {
   });
 });
 
-describe("TvAnchorInspector — screen kind", () => {
+describe("TvCard — screen kind", () => {
   beforeEach(() => {
     cleanup();
     vi.useFakeTimers();
@@ -213,6 +241,7 @@ describe("TvAnchorInspector — screen kind", () => {
   const picker = () => screen.getByRole("button", { name: /^roomMap:inspector\.screenKindLabel: / });
   /** A pick lands after the list's short exit. */
   const choose = (name: string | RegExp) => {
+    openMore();
     fireEvent.click(picker());
     fireEvent.click(screen.getByRole("option", { name }));
     act(() => {
@@ -221,20 +250,20 @@ describe("TvAnchorInspector — screen kind", () => {
   };
 
   it("names what Auto reads as and stores a pick", () => {
-    const { onUpdate } = renderInspector();
-    expect(picker().textContent).toContain("roomMap:inspector.screenKind.tv");
+    const { onUpdate } = show();
+    expect(screen.getByTestId("dock-card-name")).toHaveTextContent("roomMap:inspector.screenKind.tv");
     choose("roomMap:inspector.screenKind.monitor");
     expect(onUpdate).toHaveBeenLastCalledWith({ screenKind: "monitor" });
   });
 
   it("clears the pick back to Auto", () => {
-    const { onUpdate } = renderInspector({ ...baseTv, screenKind: "monitor" });
+    const { onUpdate } = show({ ...baseTv, screenKind: "monitor" });
     choose(/roomMap:inspector\.screenKindAuto/);
     expect(onUpdate).toHaveBeenLastCalledWith({ screenKind: undefined });
   });
 });
 
-describe("TvAnchorInspector — backlight", () => {
+describe("TvCard — backlight", () => {
   beforeEach(() => {
     cleanup();
     vi.useFakeTimers();
@@ -254,14 +283,14 @@ describe("TvAnchorInspector — backlight", () => {
   };
 
   it("names the strip Auto picks, by its LEDs and port, and binds another", () => {
-    const { onUpdate } = renderInspector(baseTv, 2.5, "inch", true, [behind, across]);
+    const { onUpdate } = show(baseTv, 2.5, "inch", [behind, across]);
     expect(picker().textContent).toContain('roomMap:inspector.backlightAuto {"name":"roomMap:objectPanel.ledLabel {\\"count\\":\\"40\\"} · COM3"}');
     choose('roomMap:objectPanel.ledLabel {"count":"60"}');
     expect(onUpdate).toHaveBeenLastCalledWith({ backlightStripId: "far" });
   });
 
   it("stores None as null and Auto as no binding", () => {
-    const { onUpdate } = renderInspector({ ...baseTv, backlightStripId: "far" }, 2.5, "inch", true, [behind, across]);
+    const { onUpdate } = show({ ...baseTv, backlightStripId: "far" }, 2.5, "inch", [behind, across]);
     choose("roomMap:inspector.backlightNone");
     expect(onUpdate).toHaveBeenLastCalledWith({ backlightStripId: null });
     choose(/roomMap:inspector\.backlightAuto/);
@@ -271,19 +300,19 @@ describe("TvAnchorInspector — backlight", () => {
   it("names a port by its device, and counts the strips Auto takes when there are several", () => {
     const usb = { ...behind, portName: "/dev/cu.usbserial-110" };
     const beside = { ...behind, stripId: "bl2", portName: undefined };
-    renderInspector(baseTv, 2.5, "inch", true, [usb, beside]);
+    show(baseTv, 2.5, "inch", [usb, beside]);
     fireEvent.click(picker());
     expect(screen.getByRole("option", { name: 'roomMap:objectPanel.ledLabel {"count":"40"} · cu.usbserial-110' })).toBeTruthy();
     expect(screen.getByRole("option", { name: 'roomMap:inspector.backlightAutoMany {"count":2}' })).toBeTruthy();
   });
 
   it("reads a binding to a strip that is gone as Auto", () => {
-    renderInspector({ ...baseTv, backlightStripId: "deleted" }, 2.5, "inch", true, [behind, across]);
+    show({ ...baseTv, backlightStripId: "deleted" }, 2.5, "inch", [behind, across]);
     expect(picker().textContent).toContain("roomMap:inspector.backlightAuto");
   });
 
   it("is not offered in a room with no strips", () => {
-    renderInspector();
+    show();
     expect(screen.queryByTestId("tv-backlight")).toBeNull();
   });
 });

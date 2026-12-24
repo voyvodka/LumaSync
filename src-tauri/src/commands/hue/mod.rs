@@ -6,6 +6,7 @@
 //! - `frame` — HueStream binary frame builder, channel data model, RGB→XY
 //! - `dtls` — DTLS 1.2 PSK handshake (cipher pinned to PSK-AES128-GCM-SHA256)
 //! - `easing` — the DTLS sender's per-tick step towards the newest target
+//! - `pulse` — the blink laid over a running stream
 //! - `sender` — DTLS / HTTP-fallback background sender threads,
 //!   entertainment_configuration activate/deactivate, channel resolution
 //! - `state_store` — runtime ownership types, DTOs, state machine enums,
@@ -54,6 +55,7 @@ pub mod hue_config;
 pub mod light_restore;
 pub mod lights;
 pub mod pin_store;
+mod pulse;
 pub mod reconnect;
 pub mod retry;
 pub mod sender;

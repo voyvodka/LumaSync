@@ -31,34 +31,6 @@ export function IconRefresh() {
   );
 }
 
-export function IconLock() {
-  return (
-    <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="7" width="10" height="7" rx="1" />
-      <path d="M5 7V5a3 3 0 0 1 6 0v2" />
-    </svg>
-  );
-}
-
-export function IconUnlock() {
-  return (
-    <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="7" width="10" height="7" rx="1" />
-      <path d="M5 7V5a3 3 0 0 1 6 0" />
-    </svg>
-  );
-}
-
-export function IconOpacity() {
-  return (
-    <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="8" cy="8" r="6" />
-      <path d="M8 2v12" />
-      <path d="M8 2a6 6 0 0 1 0 12" fill="currentColor" opacity="0.3" />
-    </svg>
-  );
-}
-
 export function IconAmbilight() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -110,15 +82,6 @@ export function IconLockClosed() {
     <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <rect x="2.5" y="5" width="7" height="5.5" rx="1" />
       <path d="M4 5V3.5a2 2 0 0 1 4 0V5" />
-    </svg>
-  );
-}
-
-export function IconLockOpen() {
-  return (
-    <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2.5" y="5" width="7" height="5.5" rx="1" />
-      <path d="M4 5V3.5a2 2 0 0 1 4 0" />
     </svg>
   );
 }

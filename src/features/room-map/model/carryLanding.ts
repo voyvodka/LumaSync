@@ -1,11 +1,11 @@
 import { type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
-import { tvMountHeight } from "@/features/room-view/model/roomSpace";
 import { clamp } from "@/shared/lib/math";
 
 import { moveTvWithBacklight } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
-import { hueToMetres, metresToHue, planMetresToHue, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
+import { metresToHue, planMetresToHue, setHueChannelWorldZ } from "./hueChannelPosition";
 import { updateScopedHueChannel } from "./hueChannelScope";
+import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
@@ -62,9 +62,7 @@ export function landCarried(
       if (!moved?.hueChannels || !raised) return moved;
       const H = config.dimensions.heightMeters;
       const hueChannels = updateScopedHueChannel(moved.hueChannels, ctx.hueAreaId, ref.channelIndex, (ch) => {
-        // Drawn at the TV's height until its own is known, so that is where the rise starts from.
-        const from = ch.zOrigin ? hueToMetres(resolveHueChannelWorldZ(ch, config.zones), H) : tvMountHeight(config.tvAnchor, config.dimensions);
-        return setHueChannelWorldZ(ch, config.zones, metresToHue(clamp(from + raised.rise, 0, H), H));
+        return setHueChannelWorldZ(ch, config.zones, metresToHue(clamp(lightHeightMetres(ch, config) + raised.rise, 0, H), H));
       });
       return { ...moved, hueChannels };
     }

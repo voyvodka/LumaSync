@@ -1,0 +1,82 @@
+@layer components {
+  .disc {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--lm-ink-faint);
+    border-radius: 50%;
+    color: var(--lm-bg);
+    font: 700 8px/1 var(--lm-sans);
+  }
+  .discGhost {
+    border-style: dashed;
+    background: transparent;
+    color: var(--lm-ink-dim);
+  }
+
+  /* A value at rest, a field on intent — the DecimalField's tint and underline. */
+  .nameBox {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    border-radius: 8px;
+    transition: background var(--lm-dur-quick);
+  }
+  .nameBox:hover { background: rgb(255 255 255 / 4%); }
+  .nameEditing,
+  .nameEditing:hover { background: rgb(255 255 255 / 6%); }
+  .nameBox::after {
+    content: "";
+    position: absolute;
+    right: 8px;
+    bottom: 4px;
+    left: 8px;
+    height: 1px;
+    background: var(--lm-amber);
+    transform: scaleX(0);
+    transition: transform var(--lm-dur-base) var(--lm-ease-out);
+    pointer-events: none;
+  }
+  .nameEditing::after { transform: scaleX(1); }
+  .name {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--lm-ink);
+    font: 600 13px/32px var(--lm-sans);
+    text-overflow: ellipsis;
+    outline: none;
+    caret-color: var(--lm-amber);
+  }
+
+  .note {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .noteCallout { align-items: center; min-width: 0; }
+  .noteCallout > span:first-child { margin-top: 0; }
+  .noteCallout :global(p) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :global(:root[data-reduced-motion]) .nameBox,
+  :global(:root[data-reduced-motion]) .nameBox::after { transition: none; }
+
+  @media (forced-colors: active) {
+    .nameEditing { outline: 2px solid Highlight; }
+    .nameBox::after { background: Highlight; }
+    /* The fill and the zone's ring are what tell lights and zones apart. */
+    .disc { border-color: CanvasText; forced-color-adjust: none; }
+  }
+}

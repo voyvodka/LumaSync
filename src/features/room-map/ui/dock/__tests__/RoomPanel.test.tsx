@@ -52,6 +52,7 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
     showHueZones: true,
     onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
+    surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
     ...overrides,
   };
 }
@@ -136,11 +137,6 @@ describe("RoomPanel — what the plan draws", () => {
 });
 
 describe("RoomPanel — the room's floor and walls", () => {
-  it("offers them only where the 3D room draws them", () => {
-    renderPanel();
-    expect(screen.queryByRole("radiogroup", { name: "roomMap:settings.floor" })).toBeNull();
-  });
-
   it("marks what is stored and hands over only the surface picked", () => {
     const onChange = vi.fn<(patch: { floor?: string; walls?: string }) => void>();
     renderPanel(settings({ surfaces: { value: { floor: "walnut" }, onChange } }));
@@ -152,10 +148,14 @@ describe("RoomPanel — the room's floor and walls", () => {
 });
 
 describe("RoomPanel — on the 3D stage", () => {
-  it("hides the plan's grid and zone switches, which the 3D room does not draw", () => {
-    renderPanel(settings({ onPlan: false }));
+  // The zones' switch was hidden with the grid's while it still changed what the 3D room drew.
+  it("hides the plan's grid switch, and keeps the zones' one, which works on both", () => {
+    const onShowHueZonesChange = vi.fn<(show: boolean) => void>();
+    renderPanel(settings({ onPlan: false, onShowHueZonesChange }));
     expect(screen.queryByLabelText("roomMap:settings.showGrid")).toBeNull();
-    expect(screen.queryByLabelText("roomMap:settings.showHueZones")).toBeNull();
+    const zones = screen.getByLabelText("roomMap:settings.showHueZones");
+    fireEvent.click(zones);
+    expect(onShowHueZonesChange).toHaveBeenCalledWith(zones.getAttribute("aria-checked") !== "true");
     expect(screen.getByLabelText("roomMap:settings.roomHeight")).toBeInTheDocument();
     cleanup();
     renderPanel();

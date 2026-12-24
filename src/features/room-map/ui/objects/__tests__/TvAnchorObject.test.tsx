@@ -71,6 +71,27 @@ describe("TvAnchorObject", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ x: 1.55, y: 0.3 }));
   });
 
+  it("is drawn as the kind it was picked as, else as it reads", () => {
+    const kindOf = (placement: TvAnchorPlacement, autoKind?: "tv" | "monitor") => {
+      const { container, unmount } = render(
+        <TvAnchorObject placement={placement} autoKind={autoKind} pxPerMeter={80} selected={false} gridStepPx={40} snapEnabled onSelect={() => {}} onChange={() => {}} />,
+      );
+      const kind = container.querySelector("[data-screen]")?.getAttribute("data-screen");
+      unmount();
+      return kind;
+    };
+    expect(kindOf(tv)).toBe("tv");
+    expect(kindOf(tv, "monitor")).toBe("monitor");
+    expect(kindOf({ ...tv, screenKind: "tv" }, "monitor")).toBe("tv");
+  });
+
+  it("is named as the kind it is drawn as", () => {
+    const { container } = render(
+      <TvAnchorObject placement={{ ...tv, screenKind: "monitor" }} pxPerMeter={80} selected={false} gridStepPx={40} snapEnabled onSelect={() => {}} onChange={() => {}} />,
+    );
+    expect(container.textContent).toBe("roomMap:inspector.screenKind.monitor");
+  });
+
   describe("its selection frame", () => {
     const renderSelected = (placement: TvAnchorPlacement = tv, zoom = 1) => {
       const onChange = vi.fn<(updated: TvAnchorPlacement) => void>();

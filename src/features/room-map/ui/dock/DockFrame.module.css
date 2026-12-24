@@ -1,26 +1,24 @@
 @layer components {
   /* Floats over the room's foot at one height whatever it shows, so nothing above it moves. Both
-     faces' docks share it, so a switch between them leaves the box where it was. 920 px holds the
-     palette's Turkish names in one row; at 760 every one was cut. */
+     faces' docks share it, so a switch between them leaves the box where it was. 972 px holds every
+     card's most used values in Turkish; a wide window has room for the rest of them. */
   .dock {
     position: absolute;
     bottom: var(--room-dock-bottom);
     left: 50%;
     z-index: 40;
-    display: grid;
-    grid-template-columns: 32px 1px minmax(0, 1fr);
+    display: flex;
     align-items: center;
-    gap: 10px;
-    width: min(920px, calc(100% - 24px));
+    gap: 12px;
+    width: min(972px, calc(100% - 24px));
     height: var(--room-dock-h);
-    padding: 10px;
+    padding: 0 12px;
     border: 1px solid var(--lm-line-2);
     border-radius: 14px;
     background: var(--lm-panel-2);
     box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
     transform: translateX(-50%);
   }
-  .single { grid-template-columns: minmax(0, 1fr); }
   .glass {
     border-color: color-mix(in srgb, var(--lm-ink) 10%, transparent);
     background: color-mix(in srgb, var(--lm-panel-2) 64%, transparent);
@@ -29,18 +27,28 @@
   }
 
   .separator {
-    align-self: stretch;
+    flex-shrink: 0;
+    width: 1px;
+    height: 36px;
     background: var(--lm-line-2);
   }
 
   .content {
+    flex: 1 1 0;
     min-width: 0;
-    height: 70px;
+    height: 48px;
   }
   .swap {
-    --page-height: 70px;
+    --page-height: 48px;
     --page-inset: 0;
     --page-gap: 0;
+  }
+
+  @media (max-width: 980px) {
+    .dock { gap: 8px; padding: 0 10px; }
+  }
+  @media (min-width: 1360px) {
+    .dock { width: 1120px; }
   }
 
   @media (forced-colors: active) {

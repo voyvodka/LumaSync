@@ -42,6 +42,16 @@ describe("buildObjectList", () => {
     expect(rows.find((r) => r.type === "decor")?.id).toBe("decor-l1");
   });
 
+  it("calls the screen a monitor where it is drawn as one, picked or standing on a desk", () => {
+    const named = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), t).find((r) => r.type === "tv")?.label;
+    const tvAnchor = { x: 1.3, y: 0.1, width: 0.7, height: 0.05 };
+    expect(named({ tvAnchor })).toBe("roomMap:objectPanel.tvLabel");
+    expect(named({ tvAnchor: { ...tvAnchor, screenKind: "monitor" } })).toBe("roomMap:inspector.screenKind.monitor");
+    const furniture = [{ id: "d", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.4, height: 0.7 }];
+    expect(named({ tvAnchor, furniture })).toBe("roomMap:inspector.screenKind.monitor");
+    expect(named({ tvAnchor: { ...tvAnchor, screenKind: "tv" }, furniture })).toBe("roomMap:objectPanel.tvLabel");
+  });
+
   it("prefixes each id by kind, and leaves the TV anchor unprefixed", () => {
     const rows = buildObjectList(
       configWith({

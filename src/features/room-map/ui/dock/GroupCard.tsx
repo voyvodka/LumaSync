@@ -1,0 +1,44 @@
+import { useTranslation } from "react-i18next";
+
+import { IconTrash } from "@/shared/ui/icons";
+
+import type { CardRender } from "./card";
+import styles from "./CardParts.module.css";
+
+export interface GroupSelection {
+  names: readonly string[];
+  /** Whether Delete takes anything away: a group of locked pieces and Hue lights stays as it is. */
+  removable: boolean;
+  /** A Hue light is the bridge's: it stays when the rest goes. */
+  holdsHue: boolean;
+  /** Whether dragging a piece here moves them all. */
+  movesTogether: boolean;
+  /** What the Delete key does. */
+  onDelete: () => void;
+}
+
+/** Several objects at once: how many, which, and the one thing done to them all. */
+export function GroupCard({ group, children }: { group: GroupSelection; children: CardRender }) {
+  const { t } = useTranslation();
+  return children({
+    id: "group",
+    mark: <span className={styles.count}>{group.names.length}</span>,
+    name: t("roomMap:dock.groupSelected", { count: group.names.length }),
+    status: { text: group.names.join(", ") },
+    roomy: true,
+    main: {
+      label: t("roomMap:dock.deleteAll"),
+      icon: <IconTrash />,
+      disabled: !group.removable,
+      title: group.holdsHue ? t("roomMap:dock.deleteAllHue") : undefined,
+      testId: "dock-delete-all",
+      onPress: group.onDelete,
+    },
+    quick: group.movesTogether
+      ? [{ key: "together", label: "", kind: "node", span: 4, wide: 5, rank: 2, node: <span className={styles.aside}>{t("roomMap:dock.groupHint")}</span> }]
+      : [],
+    more: [],
+    verbs: [],
+    moreVerbs: [],
+  });
+}

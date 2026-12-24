@@ -75,3 +75,12 @@ export function IconIdentify() {
     </svg>
   );
 }
+
+export function IconRotate() {
+  return (
+    <svg viewBox="0 0 12 12" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9.8 4.2A4.2 4.2 0 1 0 10.2 7" />
+      <path d="M10 1.6v2.8H7.2" />
+    </svg>
+  );
+}

@@ -11,12 +11,13 @@ import { resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import { isCubeZone, zoneEdge } from "../../model/zoneCube";
 
 import { __resetEditStage } from "../RoomMapEditor";
-import { __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
+import { __openOnPlanForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
 
 // The editor on the surface that owns its map; the 3D face and its switch are RoomMapSurface's tests.
-const RoomMapEditor = (props: Omit<RoomMapSurfaceProps, "view3dAvailable">) => (
-  <RoomMapSurface view3dAvailable={false} {...props} />
-);
+const RoomMapEditor = (props: RoomMapSurfaceProps) => {
+  __openOnPlanForTests();
+  return <RoomMapSurface {...props} />;
+};
 
 // ---------------------------------------------------------------------------
 // Module-level mocks
@@ -256,10 +257,6 @@ const room3d = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
-  // False here so the inspector's model choice stays as the other tests expect; a test passes
-  // `view3dAvailable` itself.
-  ROOM_VIEW_3D_AVAILABLE: false,
-  preloadRoomView3D: () => {},
   RoomView3DHost: ({
     config,
     onPick,
@@ -757,7 +754,8 @@ describe("RoomMapEditor — letting go of a selection", () => {
 
 describe("RoomMapEditor — the 3D room as the editing stage", () => {
   const openEdit = async () => {
-    const view = render(<RoomMapSurface view3dAvailable />);
+    __resetRoomViewFailure();
+    const view = render(<RoomMapSurface />);
     await act(async () => {});
     // The editor reads its grid settings as it mounts; flushed here, they land inside act.
     await act(async () => (view.getByRole("radio", { name: "roomMap:face.edit" }) as HTMLElement).click());
@@ -898,7 +896,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     const canvas = view.getByTestId("room-map-canvas");
     const pan = [canvas.dataset.panX, canvas.dataset.panY];
     persistState.configOverride = { dimensions: { widthMeters: 9, depthMeters: 7 } };
-    view.rerender(<RoomMapSurface view3dAvailable />);
+    view.rerender(<RoomMapSurface />);
     await act(async () => {});
     expect([canvas.dataset.panX, canvas.dataset.panY]).toEqual(pan);
     persistState.configOverride = {};

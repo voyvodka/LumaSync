@@ -1,19 +1,22 @@
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { furnitureColours } from "@/features/room-view/model/furnitureModel";
-import type { FurnitureType } from "@/shared/contracts/roomMap";
+import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
+import { type FurnitureType, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
+import { furnitureName } from "../../model/furnitureName";
 import { FURNITURE_TILES } from "../../model/paletteTiles";
+import { screenKindName } from "../../model/screenName";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
+import { ScreenGlyph } from "../objects/ScreenGlyph";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
 import styles from "./LibraryPopover.module.css";
 
@@ -32,7 +35,8 @@ export interface LibraryPopoverProps {
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
-  hasTv: boolean;
+  /** The screen the room has, as it is drawn; null without one. */
+  screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
   onAddTv: Press;
   onSelectTv: Press;
@@ -55,7 +59,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, screen, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -72,18 +76,21 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
 
   const tv: Card = {
     id: "tv",
-    name: t("roomMap:objectPanel.tvLabel"),
-    label: hasTv ? t("roomMap:palette.selectTv") : t("roomMap:palette.add", { name: t("roomMap:objectPanel.tvLabel") }),
-    glyph: <TvGlyph placed={hasTv} />,
-    drag: hasTv ? undefined : { kind: "tv" },
-    onClick: hasTv ? onSelectTv : onAddTv,
+    name: screenKindName(screen ?? SCREEN_KINDS.TV, t),
+    label:
+      screen === null
+        ? t("roomMap:palette.add", { name: t("roomMap:objectPanel.tvLabel") })
+        : t(screen === SCREEN_KINDS.MONITOR ? "roomMap:palette.selectMonitor" : "roomMap:palette.selectTv"),
+    glyph: <ScreenTile kind={screen ?? SCREEN_KINDS.TV} placed={screen !== null} />,
+    drag: screen === null ? { kind: "tv" } : undefined,
+    onClick: screen === null ? onAddTv : onSelectTv,
   };
   const cards: Card[] =
     shown === LIBRARY_TABS.FURNITURE
       ? [
           tv,
           ...FURNITURE_TILES.map((tile): Card => {
-            const name = t(`roomMap:furniture.type.${tile.type}`);
+            const name = furnitureName({ type: tile.type }, t);
             return {
               id: tile.type,
               name,
@@ -172,12 +179,30 @@ export function LibraryPopover({ open, onClose, anchorRef, id, hasTv, onAddFurni
   );
 }
 
-function TvGlyph({ placed }: { placed: boolean }) {
+/** What each kind of screen stands on in the room, and its own width, in metres. */
+const SCREEN_TILE = {
+  tv: { type: "storage", model: { kind: "tvUnit" }, width: 1.6, depth: 0.45, screen: 1.15, turn: 180 },
+  monitor: { type: "table", model: { kind: "desk", screenX: 0 }, width: 1.2, depth: 0.7, screen: 0.7, turn: 0 },
+} as const satisfies Record<ScreenKind, { type: FurnitureType; model: FurnitureModel; width: number; depth: number; screen: number; turn: number }>;
+
+/** The screen from above on what it stands on, as the plan draws the two: alone, a panel three
+ *  centimetres deep was a line on the card. */
+function ScreenTile({ kind, placed }: { kind: ScreenKind; placed: boolean }) {
+  const { type, model, width, depth, screen, turn } = SCREEN_TILE[kind];
+  const frame = { w: width * 1.08, h: (width * 1.08 * 36) / 56 };
+  const [x, y] = [(frame.w - width) / 2, (frame.h - depth) / 2];
+  const colours = furnitureColours({ id: kind, type, x: 0, y: 0, width, height: depth }, model);
   return (
-    <span className={styles.drawn} style={{ color: TYPE_DOT_COLOR.tv }}>
-      <svg viewBox="0 0 56 36" width="56" height="36" fill="none">
-        <rect x="6" y="4" width="44" height="25" rx="2" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M22 33h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <span className={styles.drawn}>
+      <svg viewBox={`0 0 ${frame.w} ${frame.h}`} width="56" height="36">
+        <g transform={`rotate(${turn} ${frame.w / 2} ${frame.h / 2})`}>
+          <svg x={x} y={y} width={width} height={depth}>
+            <FurnitureGlyph model={model} colours={colours} width={width} depth={depth} />
+          </svg>
+        </g>
+        <svg x={(frame.w - screen) / 2} y={y + 0.08} width={screen} height={0.08} overflow="visible">
+          <ScreenGlyph width={screen} depth={0.08} kind={kind} aspect={SCREEN_ASPECTS.R16_9} />
+        </svg>
       </svg>
       {placed && (
         <span className={styles.badge}>

@@ -1,26 +1,19 @@
 @layer components {
-  .page {
-    display: grid;
-    grid-template-rows: 32px 32px;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-  }
+  /* More lights than fit scroll sideways; the edge with more past it fades. */
   .row {
     display: flex;
     align-items: center;
     gap: 2px;
+    width: 100%;
     min-width: 0;
-  }
-  /* Eight lights and more scroll sideways; the edge with more past it fades. */
-  .scroll {
+    height: 100%;
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .scroll::-webkit-scrollbar { display: none; }
-  .scroll[data-more="end"] { mask-image: linear-gradient(90deg, black calc(100% - 20px), transparent); }
-  .scroll[data-more="start"] { mask-image: linear-gradient(90deg, transparent, black 20px); }
-  .scroll[data-more="both"] { mask-image: linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent); }
+  .row::-webkit-scrollbar { display: none; }
+  .row[data-more="end"] { mask-image: linear-gradient(90deg, black calc(100% - 20px), transparent); }
+  .row[data-more="start"] { mask-image: linear-gradient(90deg, transparent, black 20px); }
+  .row[data-more="both"] { mask-image: linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent); }
 
   .chip {
     display: inline-flex;
@@ -90,7 +83,7 @@
     text-overflow: ellipsis;
   }
 
-  /* Between the Hue lights and the house's own, which LumaSync does not drive. */
+  /* Between the Hue lights, the house's own, which LumaSync does not drive, and the strips and screen. */
   .sep {
     flex: 0 0 auto;
     width: 1px;
@@ -101,20 +94,17 @@
   .decor .name { color: var(--lm-ink-faint); }
 
   .hint {
-    flex: 1 1 0;
-    min-width: 0;
+    flex-shrink: 0;
     padding: 0 8px;
-    overflow: hidden;
-    color: var(--lm-ink-faint);
-    font-size: 11.5px;
-    text-overflow: ellipsis;
+    color: var(--lm-ink-dim);
+    font-size: 12px;
     white-space: nowrap;
   }
 
   :global(:root[data-reduced-motion]) .chip { transition: none; }
 
   @media (forced-colors: active) {
-    .scroll[data-more] { mask-image: none; }
+    .row[data-more] { mask-image: none; }
     .sep { background: CanvasText; }
     .chip:focus-visible { outline: 2px solid Highlight; }
     .chip[data-lit] { box-shadow: none; border: 1px solid CanvasText; }

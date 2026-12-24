@@ -62,9 +62,10 @@ fetched only when the view opens and never warmed on idle; it mounts only while 
 visible (`RoomView3DHost`); it draws on a change rather than every frame; and on close it disposes
 the scene, forces the WebGL context lost and shrinks the canvas to 1×1 — measured, WebKit otherwise
 kept ~120 MB in its GPU process until something else collected the canvas. Its lazy `import()` sits
-inside `RoomView3DHost`, so warming the room map's chunk on idle does not fetch three.js. A failure
-to get a context falls back to the plan, logs, and stops offering the view until the app restarts,
-rather than reaching the window's error boundary.
+inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
+fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
+back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
+window's error boundary.
 
 **Shell state reaches sections through stores.** `App.tsx` used to hand `SettingsLayout` every
 lighting value, the navigation state and the updater's, two of them as fresh closures, so the

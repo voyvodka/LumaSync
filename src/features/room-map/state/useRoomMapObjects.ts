@@ -6,16 +6,17 @@ import type {
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 import { resolveFurnitureType, resolveRoomFootprint } from "@/shared/contracts/roomMap";
+import type { Arrow } from "../model/cameraArrows";
 import { FURNITURE_DEFAULT_SIZE } from "../model/furnitureKinds";
 import { TV_DEFAULT_FOOTPRINT } from "../model/libraryDrop";
 import { freeSpotFor } from "../model/pieceGeometry";
 import { outsideOutline } from "../model/roomFootprint";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
-import { roomObjectAdapter, type NudgeDirection } from "../model/roomObjectKinds";
+import { roomObjectAdapter } from "../model/roomObjectKinds";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
 
-const ARROW_DIRECTIONS: Partial<Record<string, Omit<NudgeDirection, "coarse">>> = {
+export const ARROW_DIRECTIONS: Partial<Record<string, Arrow>> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
   ArrowUp: { x: 0, y: -1 },
@@ -47,7 +48,8 @@ export interface UseRoomMapObjectsReturn {
   handleDelete: () => void;
   handleRotate: () => void;
   handleDuplicate: (id: string) => void;
-  handleArrowNudge: (e: React.KeyboardEvent<HTMLDivElement>) => void;
+  /** `asSeen` turns the key into the plan's direction where the room is seen turned. */
+  handleArrowNudge: (e: React.KeyboardEvent<HTMLDivElement>, asSeen?: (arrow: Arrow) => Arrow) => void;
   handleUpdatePosition: (id: string, x: number, y: number, options?: ApplyOptions) => void;
   /** Renames any kind that takes a name, the viewed area's Hue light included. */
   handleRename: (id: string, label: string) => void;
@@ -181,11 +183,12 @@ export function useRoomMapObjects({
   );
 
   const handleArrowNudge = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
+    (e: React.KeyboardEvent<HTMLDivElement>, asSeen: (arrow: Arrow) => Arrow = (arrow) => arrow) => {
       if (!selectedId || isLocked(selectedId)) return;
-      const direction = ARROW_DIRECTIONS[e.key];
-      if (!direction) return;
+      const arrow = ARROW_DIRECTIONS[e.key];
+      if (!arrow) return;
       e.preventDefault();
+      const direction = asSeen(arrow);
 
       const ref = parseObjectId(selectedId);
       const nudge = ref ? roomObjectAdapter(ref).nudge : null;
