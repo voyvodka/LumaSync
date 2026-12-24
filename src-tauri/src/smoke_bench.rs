@@ -6,6 +6,9 @@
 //! carries them with `--expect`. See docs/architecture/build-and-release.md,
 //! "The CI platform bench".
 
+#[cfg(target_os = "windows")]
+mod routes;
+
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::commands::ambilight_capture::{
@@ -311,5 +314,29 @@ fn report_capture_error(code: &str) {
         log::warn!("[smoke-capture] SKIP code={code}");
     } else {
         log::error!("[smoke-capture] FAIL code={code}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C. Both capture routes, on a machine that refuses
+// ---------------------------------------------------------------------------
+
+/// Try Graphics Capture and Desktop Duplication on every display and report what Windows answered,
+/// with its build, whether this process is elevated and the stored consent. No-op unless
+/// `LUMASYNC_SMOKE_ROUTES=1`. See docs/architecture/build-and-release.md, "The CI platform bench".
+#[cfg(target_os = "windows")]
+pub fn spawn_routes_probe() {
+    if !armed(std::env::var("LUMASYNC_SMOKE_ROUTES")) {
+        return;
+    }
+
+    let spawned = std::thread::Builder::new()
+        .name("smoke-routes".into())
+        .spawn(|| {
+            std::thread::sleep(CAPTURE_SETTLE);
+            routes::probe();
+        });
+    if let Err(error) = spawned {
+        log::error!("[smoke-routes] FAIL detail={error}");
     }
 }

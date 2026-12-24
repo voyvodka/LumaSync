@@ -776,11 +776,13 @@ pub fn run() {
             #[cfg(debug_assertions)]
             smoke_overlay::spawn_trigger_watcher(app.handle());
 
-            // Both no-op unless their env var is `1` — see smoke_bench.rs.
+            // Each a no-op unless its env var is `1` — see smoke_bench.rs.
             #[cfg(debug_assertions)]
             smoke_bench::spawn_credential_roundtrip();
             #[cfg(debug_assertions)]
             smoke_bench::spawn_capture_probe();
+            #[cfg(all(debug_assertions, target_os = "windows"))]
+            smoke_bench::spawn_routes_probe();
 
             // Build tray icon.
             //

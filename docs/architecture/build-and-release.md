@@ -513,7 +513,7 @@ returned, which is a wedged main thread rather than a slow one.
 
 ## The CI platform bench
 
-Two more hooks reuse the same idea — a `#[cfg(debug_assertions)]` function, armed
+Three more hooks reuse the same idea — a `#[cfg(debug_assertions)]` function, armed
 only by an environment variable, reporting one parseable log line — to answer
 questions that need a machine nobody on the project owns: a Credential Manager, a
 Secret Service, a Windows compositor. They live in `src-tauri/src/smoke_bench.rs` and
@@ -527,7 +527,34 @@ accident, and an accidental capture probe costs a screen-recording prompt.
 |---|---|---|
 | Credential round-trip | `LUMASYNC_SMOKE_CREDENTIALS=1` | The OS keychain stores, returns and deletes a secret — Windows Credential Manager and Linux Secret Service, the two backends the maintainer's machine cannot reach |
 | Capture probe | `LUMASYNC_SMOKE_CAPTURE=1` | One real frame comes back from the live capture path at the size the downscale policy promises |
+| Capture routes | `LUMASYNC_SMOKE_ROUTES=1` | What a Windows that refuses to be captured answers, and whether its second route works there. Never run in CI: it is for a machine that refuses |
 | Overlay rescue | `LUMASYNC_SMOKE_OVERLAY_TRIGGER=<path>` | The tray teardown path still empties the screen (above) |
+
+### Reading the capture routes
+
+Some Windows machines refuse Graphics Capture (`0x80070005`) with every privacy switch on, and the
+capture library drops the number. Desktop Duplication is said to work there. Before a second route is
+built, one such machine has to show it:
+
+```
+[smoke-routes] windows=25H2 build=26200.9974 elevated=false
+[smoke-routes] consent=graphicsCaptureProgrammatic machine=Allow user=Allow user-desktop=Allow
+[smoke-routes] route=graphics-capture display=0.0 stopped=item code=0x80070005
+[smoke-routes] route=duplication display=0.0 frame=2560x1440 ms=41 masked=false
+[smoke-routes] route=graphics-capture display=main stopped=AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED
+[smoke-routes] done graphics-capture=refused duplication=works
+```
+
+- `display=0.1` is the second display of the first graphics card. A laptop has two cards and shows its
+  display on one of them, so both are asked.
+- `display=main` is the route Ambilight takes, with its settings and its own reason.
+- `masked=true` says that the system blacked out something it protects.
+- `consent` is what Windows has stored, `-` where there is nothing. It does not predict a refusal; it
+  is there because `Deny` is the user's answer, which a second route must not go around.
+
+`refused` beside `works` is what a second route needs. It is a debug build's hook, so such a machine
+runs `LUMASYNC_SMOKE_ROUTES=1` with the binary of `bun run tauri build --debug --no-bundle` and sends
+these lines. They name no display, person or file.
 
 ### Reading the credential line
 
