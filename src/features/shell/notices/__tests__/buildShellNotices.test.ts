@@ -282,11 +282,14 @@ describe("buildShellNotices", () => {
       expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
     });
 
-    it("names no other screen that is called as the missing one", () => {
-      const twin = missing({ name: "MSI", only: { id: "msi", name: "MSI" } });
+    it.each([
+      [{ id: "msi", name: "MSI" }, "shell:notices.actions.useConnectedScreen"],
+      // Of several connected ones "the connected screen" would name none.
+      [null, "shell:notices.actions.useMainScreen"],
+    ])("names no other screen that is called as the missing one (%#)", (only, label) => {
       const handlers = makeHandlers();
-      const { action } = byId({ missingDisplay: twin }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
-      expect(action?.label).toBe("shell:notices.actions.useConnectedScreen");
+      const { action } = byId({ missingDisplay: missing({ name: "MSI", only }) }, SHELL_NOTICE_IDS.CAPTURE_DISPLAY, handlers);
+      expect(action?.label).toBe(label);
       action?.onClick();
       expect(handlers.useDisplay).toHaveBeenCalledWith("msi");
     });
