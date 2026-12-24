@@ -60,6 +60,31 @@ describe("placeSpeakers", () => {
     }
   });
 
+  // Each side found its own place, and a light on one of them slid that speaker out alone.
+  it("stands the two alike: as far out, and as far from the wall", () => {
+    for (const id of ["ldesk", "gaming"]) {
+      const config = template(id);
+      const [left, right] = placeSpeakers(config).map(middle);
+      const screen = config.tvAnchor!.x + config.tvAnchor!.width / 2;
+      expect(screen - left!.x, id).toBeCloseTo(right!.x - screen, 2);
+      expect(left!.y, id).toBeCloseTo(right!.y, 3);
+      expect(screen - left!.x - config.tvAnchor!.width / 2, id).toBeLessThan(0.3);
+    }
+  });
+
+  it("still puts one on each side where no two places match", () => {
+    const pair = placeSpeakers({
+      ...DEFAULT_ROOM_MAP,
+      furniture: [
+        { id: "desk", type: "table", variant: "desk", x: 1.5, y: 0, width: 1.6, height: 0.7 },
+        { id: "shelf", type: "storage", variant: "bookshelf", x: 2.4, y: 0, width: 0.15, height: 0.6 },
+      ],
+      tvAnchor: { x: 1.8, y: 0.12, width: 0.6, height: 0.05, screenKind: "monitor" },
+    }).map(middle);
+    expect(pair).toHaveLength(2);
+    expect(pair[1]!.x - 2.4).toBeGreaterThan(1.8 - pair[0]!.x);
+  });
+
   it("does not put a second pair inside the first", () => {
     const config = template("ldesk");
     const first = added(config, placeSpeakers(config)).map(({ item }) => item);

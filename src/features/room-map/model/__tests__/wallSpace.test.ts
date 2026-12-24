@@ -16,7 +16,7 @@ describe("freeWallSpot", () => {
     expect(freeWallSpot(room(), picture(), { x: 2.5, y: 0 })).toEqual({ x: 2.5, y: 0 });
     const spot = freeWallSpot(room({ structures: [picture()] }), picture(), { x: 2.5, y: 0 })!;
     expect(spot.y).toBe(0);
-    expect(Math.abs(spot.x - 2.5)).toBeGreaterThanOrEqual(0.88);
+    expect(Math.abs(spot.x - 2.5)).toBeCloseTo(0.88);
   });
 
   it("counts what reaches its height: a tall piece, the screen and hung curtains, not a low sideboard", () => {
@@ -49,6 +49,16 @@ describe("placePicture", () => {
       if (tv && hung.y === 0) expect(Math.abs(hung.x - tv.x - tv.width / 2), id).toBeGreaterThan(tv.width / 2 + hung.width / 2);
     }
     expect(placePicture(room({ tvAnchor: undefined }))).toMatchObject({ x: 2.5, y: 0 });
+  });
+
+  // Hung as near the screen as it fitted, it sat in the strip's glow with the wall beside it bare.
+  it("hangs it in the middle of the free wall beside the screen, and not far off along a very long one", () => {
+    const beside = (widthMeters: number, x: number) =>
+      placePicture(room({ dimensions: { widthMeters, depthMeters: 4, heightMeters: 2.5 }, tvAnchor: { x, y: 0.05, width: 1.2, height: 0.08, mountHeightMeters: 1.3 } }));
+    expect(beside(4, 0.8)).toMatchObject({ x: 3, y: 0 });
+    const far = beside(12, 1);
+    expect(far.x - far.width / 2 - 2.2).toBeGreaterThan(0.4);
+    expect(far.x - far.width / 2 - 2.2).toBeLessThan(1);
   });
 });
 

@@ -11,7 +11,8 @@ import { coveredHalf } from "./pieceGeometry";
 import { anchorWallItem } from "./roomStructures";
 
 const GAP = 0.08;
-const STEP = 0.05;
+/** How far off what is beside it a centred one goes, along a very long wall. */
+const FURTHEST = 0.6;
 /** A piece this near a wall stands against it. */
 const AGAINST = 0.15;
 const LAMP = 0.1;
@@ -63,12 +64,14 @@ function takenOn(config: RoomMapConfig, edge: number, alongX: boolean, at: numbe
   return taken;
 }
 
-/** Where `item` can hang clear of everything, as near `from` as its wall allows, else on the next wall round;
- *  null in a room with no such place. */
-export function freeWallSpot(config: RoomMapConfig, item: Hanging, from: { x: number; y: number }): { x: number; y: number } | null {
+/** Where `item` can hang clear of everything: on the wall `from` is on, or the next one round where that has
+ *  no room; null in a room with no such place. In the free stretch nearest `from`, as near it as can be, or
+ *  with `centred` in the stretch's middle. */
+export function freeWallSpot(config: RoomMapConfig, item: Hanging, from: { x: number; y: number }, centred = false): { x: number; y: number } | null {
   const start = anchorWallItem({ ...from, width: item.width }, config);
   if (!start) return null;
   const corners = resolveRoomFootprint(config);
+  const reach = item.width / 2 + GAP;
   for (let turn = 0; turn < corners.length; turn++) {
     // From the TV wall to the left one first: the room is seen from its other two, which are cut away.
     const edge = (start.edge - turn + corners.length) % corners.length;
@@ -76,17 +79,24 @@ export function freeWallSpot(config: RoomMapConfig, item: Hanging, from: { x: nu
     const alongX = a.y === b.y;
     const [lo, hi] = alongX ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)];
     const at = alongX ? a.y : a.x;
-    const taken = takenOn(config, edge, alongX, at).filter((t) => t.low < item.bottomMeters + item.heightMeters && t.high > item.bottomMeters);
-    const reach = item.width / 2 + GAP;
     const near = turn === 0 ? start.centre : (lo + hi) / 2;
-    for (let step = 0; step * STEP <= hi - lo; step++) {
-      for (const centre of [near + step * STEP, near - step * STEP]) {
-        if (centre - reach < lo || centre + reach > hi) continue;
-        if (taken.some((t) => centre + reach > t.from && centre - reach < t.to)) continue;
-        const along = Math.round(centre * 100) / 100;
-        return alongX ? { x: along, y: at } : { x: at, y: along };
-      }
+    const taken = takenOn(config, edge, alongX, at)
+      .filter((t) => t.low < item.bottomMeters + item.heightMeters && t.high > item.bottomMeters)
+      .sort((p, q) => p.from - q.from);
+    let best: { along: number; off: number } | null = null;
+    let free = lo;
+    for (const { from: next, to } of [...taken, { from: hi, to: hi }]) {
+      const [first, last] = [free + reach, next - reach];
+      free = Math.max(free, to);
+      if (last < first - 1e-9) continue;
+      const nearest = Math.min(Math.max(near, first), last);
+      const off = Math.abs(nearest - near);
+      if (best && off > best.off + 1e-6) continue;
+      const middle = (first + last) / 2;
+      const along = !centred ? nearest : near < first ? Math.min(middle, first + FURTHEST) : near > last ? Math.max(middle, last - FURTHEST) : middle;
+      best = { along: Math.round(along * 100) / 100, off };
     }
+    if (best) return alongX ? { x: best.along, y: at } : { x: at, y: best.along };
   }
   return null;
 }

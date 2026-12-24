@@ -87,31 +87,47 @@ function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
   return extraAt(variant, spot ?? { x: (widthMeters - width) / 2, y: (depthMeters - depth) / 2 });
 }
 
-/** One on each side of the screen that has room for it, on the top the screen stands over; where that has
- *  room for neither, on what is beside it. With no screen, one on the floor. */
+/** One on each side of the screen, alike where two places match, on the top the screen stands over; where that
+ *  has room for neither, on what is beside it. With no screen, one on the floor. */
 export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
   const hold = screenHold(config);
-  const beside = (side: -1 | 1, onItsTop: boolean): NewPiece | null => {
-    if (!hold) return null;
+  if (hold) {
     const { width, depth } = EXTRA_SIZE.speaker;
     const from = hold.width / 2 + BESIDE + width / 2;
     const back = Math.max(hold.y, OFF_WALL);
-    // Beside the screen first, and before a light that leaves no room there.
-    for (const y of [back, back + depth / 2 + LAMP_REACH + STEP, back + depth + STEP]) {
-      for (let out = from; out <= from + FURTHEST; out += STEP) {
-        const x = hold.x + side * out;
-        const piece = middled("speaker", x, y);
-        const stands = standing(config, piece);
-        if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, x, y, stands.base)) continue;
-        // All of it on that top, not over its edge.
-        if ([-1, 1].every((sx) => [-1, 1].every((sy) => seatAt(config, x + (sx * width) / 2, y + (sy * depth) / 2) === stands.on))) return piece;
+    // Beside the screen, or before a light that leaves no room there.
+    const rows = [back, back + depth / 2 + LAMP_REACH + STEP, back + depth + STEP];
+    const outs = Array.from({ length: Math.round(FURTHEST / STEP) + 1 }, (_, i) => from + i * STEP);
+    const stand = (side: number, out: number, y: number, onItsTop: boolean): NewPiece | null => {
+      const x = hold.x + side * out;
+      const piece = middled("speaker", x, y);
+      const stands = standing(config, piece);
+      if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, x, y, stands.base)) return null;
+      // All of it on that top, not over its edge.
+      const whole = [-1, 1].every((sx) => [-1, 1].every((sy) => seatAt(config, x + (sx * width) / 2, y + (sy * depth) / 2) === stands.on));
+      return whole ? piece : null;
+    };
+    const alone = (side: number, onItsTop: boolean) => {
+      for (const y of rows) {
+        for (const out of outs) {
+          const piece = stand(side, out, y, onItsTop);
+          if (piece) return [piece];
+        }
       }
+      return [];
+    };
+    for (const onItsTop of [true, false]) {
+      // Nearest first, and a row forward sooner than a step further out.
+      for (const out of outs) {
+        for (const y of rows) {
+          const left = stand(-1, out, y, onItsTop);
+          const right = left && stand(1, out, y, onItsTop);
+          if (right) return [left, right];
+        }
+      }
+      const placed = [...alone(-1, onItsTop), ...alone(1, onItsTop)];
+      if (placed.length > 0) return placed;
     }
-    return null;
-  };
-  for (const onItsTop of [true, false]) {
-    const placed = [beside(-1, onItsTop), beside(1, onItsTop)].filter((piece) => piece !== null);
-    if (placed.length > 0) return placed;
   }
   return [onFloor(config, "speaker")];
 }
@@ -135,7 +151,7 @@ export function placeComputer(config: RoomMapConfig): NewPiece {
 
 const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
 
-/** Beside the screen on its wall, or on the longest wall in a room with none; on the next wall round where that
+/** In the free wall beside the screen, or on the longest wall in a room with none; on the next wall round where that
  *  one is full, and in the middle of the longest where they all are. */
 export function placePicture(config: RoomMapConfig): NewPicture {
   const corners = resolveRoomFootprint(config);
@@ -146,5 +162,5 @@ export function placePicture(config: RoomMapConfig): NewPicture {
   const { x, y } = walls.reduce((best, wall) => (wall.long > best.long ? wall : best));
   const tv = config.tvAnchor;
   const from = tv ? { x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 } : { x, y };
-  return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from) ?? { x, y }) };
+  return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from, true) ?? { x, y }) };
 }
