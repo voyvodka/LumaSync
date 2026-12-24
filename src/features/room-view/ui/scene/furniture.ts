@@ -483,23 +483,6 @@ function diningTable(w: number, d: number, f: Finish): Part[] {
   return parts;
 }
 
-/** A box on short legs whose front (−z) carries door seams and handles. */
-function doorsAndHandles(w: number, d: number, doors: number, bottom: number, height: number, handleY: number): Part[] {
-  const parts: Part[] = [];
-  const front = -d / 2 + 0.004;
-  const doorW = w / doors;
-  for (let i = 1; i < doors; i++) {
-    parts.push(block(0.006, height - 0.06, 0.004, -w / 2 + i * doorW, bottom + 0.03, front, PALETTE.floorGap, 0));
-  }
-  for (let i = 0; i < doors; i++) {
-    // Pairs of doors meet at their handles, as a sideboard's do.
-    const toward = i % 2 === 0 ? 1 : -1;
-    const x = -w / 2 + doorW * (i + 0.5) + toward * (doorW / 2 - 0.05);
-    parts.push(block(0.012, 0.12, 0.012, clamp(x, -w / 2 + 0.03, w / 2 - 0.03), handleY, -d / 2 + 0.008, PALETTE.handle, 0.005));
-  }
-  return parts;
-}
-
 /** What a run of fronts is hung with: a bar beside each pair's meeting edge, or a pull across each. */
 type Handle = "bar" | "pull";
 
@@ -543,29 +526,31 @@ function shell(x: number, w: number, d: number, y: number, h: number, t: number,
   ];
 }
 
+/** A sideboard: painted doors under a wooden top, on tapered legs. */
 function cabinet(w: number, d: number, doors: number, f: Finish): Part[] {
-  const legH = 0.08;
-  const bodyH = 0.7;
-  const parts: Part[] = [
-    block(Math.max(w - 0.01, 0.05), bodyH, Math.max(d - 0.01, 0.05), 0, legH, 0, PALETTE.lacquer, 0.015),
-    block(w, 0.025, d, 0, legH + bodyH, 0, f.wood, 0.01),
-    ...doorsAndHandles(w, d, doors, legH, bodyH, legH + bodyH - 0.22),
+  const paint = f.toned ? f.wood : PALETTE.lacquer;
+  return [
+    ...legs(w, d, 0.15, 0.024, f.leg, 0.03, 0.03),
+    carcass(w - 0.012, d - 0.006, 0.14, 0.645, shade(paint, CARCASS)),
+    block(w, 0.022, d, 0, 0.783, 0, f.toned ? shade(f.wood, TOP) : f.wood, 0.008),
+    ...fronts(-w / 2 + 0.01, w - 0.02, d, 0.15, 0.625, doors, 1, paint, "bar"),
   ];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(rod(0.014, 0.02, legH, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), PALETTE.walnut, 8));
-  }
-  return parts;
 }
 
+/** One drawer over an open shelf with a book left on it. */
 function nightstand(w: number, d: number, f: Finish): Part[] {
-  const legH = 0.07;
-  const bodyH = 0.45;
+  const y = 0.13;
+  const split = 0.36;
+  const inset = Math.min(frontInset, d / 4);
+  const box = shell(0, w - 0.008, Math.max(d - inset, 0.02), y, 0.41, 0.018, shade(f.wood, CARCASS), shade(f.wood, 0.5));
+  for (const part of box) part.geometry.translate(0, 0, inset / 2);
   return [
-    block(Math.max(w - 0.01, 0.05), bodyH, Math.max(d - 0.01, 0.05), 0, legH, 0, f.wood, 0.012),
-    block(w, 0.025, d, 0, legH + bodyH, 0, shade(f.wood, 1.06), 0.008),
-    block(Math.max(w - 0.06, 0.04), 0.006, 0.004, 0, legH + bodyH * 0.52, -d / 2 + 0.002, PALETTE.floorGap, 0),
-    block(0.08, 0.012, 0.012, 0, legH + bodyH * 0.72, -d / 2 + 0.006, PALETTE.handle, 0.005),
-    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => rod(0.012, 0.016, legH, sx * (w / 2 - 0.04), 0, sz * (d / 2 - 0.04), PALETTE.walnut, 8))),
+    ...legs(w, d, y + 0.005, 0.018, f.leg, 0.02, 0.02),
+    ...box,
+    carcass(w - 0.03, d - 0.02, split, 0.17, shade(f.wood, CARCASS)),
+    block(w, 0.02, d, 0, 0.53, 0, shade(f.wood, TOP), 0.007),
+    ...fronts(-w / 2 + 0.012, w - 0.024, d, split, 0.165, 1, 1, f.wood, "pull"),
+    ...book(Math.min(0.2, w * 0.5), 0.03, Math.min(0.15, d * 0.4), 0, y + 0.018, -d * 0.12, 0.2, PALETTE.bookBlue),
   ];
 }
 
@@ -650,18 +635,30 @@ function wardrobe(w: number, d: number, height: number, f: Finish): Part[] {
   return parts;
 }
 
+/** A low media bench: ribbed doors either side of an open bay with the players in it. */
 function tvUnit(w: number, d: number, f: Finish): Part[] {
-  const legH = 0.06;
-  const h = 0.46;
-  const drawers = Math.max(2, Math.round(w / 0.5));
+  const y = 0.1;
+  const h = 0.34;
+  const side = shade(f.wood, CARCASS);
+  const bay = w >= 1.1 ? w * 0.36 : 0;
   const parts: Part[] = [
-    block(w, h - legH - 0.025, d, 0, legH, 0, f.wood, 0.015),
-    block(w, 0.025, d, 0, h - 0.025, 0, shade(f.wood, 1.1), 0.008),
+    ...legs(w, d, y + 0.005, 0.02, PALETTE.metal, 0.015, 0.05),
+    block(w, 0.022, d, 0, 0.438, 0, shade(f.wood, TOP), 0.008),
   ];
-  for (let i = 1; i < drawers; i++) {
-    parts.push(block(0.006, h - legH - 0.07, 0.004, -w / 2 + (w * i) / drawers, legH + 0.02, -d / 2 + 0.002, PALETTE.floorGap, 0));
+  const wing = (w - bay) / 2;
+  const depth = Math.max(d - 0.02, 0.02);
+  for (const sx of bay ? SIDES : [0]) {
+    const width = bay ? wing : w;
+    const x = sx * (w / 2 - width / 2);
+    parts.push(block(width - 0.008, h, depth, x, y, 0.008, side, 0.006));
+    const ribs = Math.max(2, Math.round(width / 0.034));
+    for (let i = 0; i < ribs; i++) parts.push(block((width / ribs) * 0.62, h - 0.024, 0.014, x - width / 2 + (width * (i + 0.5)) / ribs, y + 0.012, -d / 2 + 0.007, f.wood, 0));
   }
-  for (const sx of [-1, 1]) parts.push(block(0.03, legH, 0.03, sx * (w / 2 - 0.06), 0, 0, PALETTE.metal, 0.006));
+  if (bay) {
+    parts.push(...shell(0, bay + 0.01, depth - 0.004, y, h, 0.018, side, shade(f.wood, 0.4)));
+    parts.push(block(bay * 0.62, 0.055, d * 0.55, -bay * 0.1, y + 0.018, -d * 0.05, PALETTE.metal, 0.008));
+    parts.push(block(bay * 0.34, 0.035, d * 0.42, bay * 0.05, y + 0.2, -d * 0.05, PALETTE.metalSoft, 0.006), block(bay, 0.016, depth - 0.03, 0, y + 0.182, 0.008, side, 0));
+  }
   return parts;
 }
 
@@ -895,25 +892,14 @@ function beanbag(w: number, d: number, f: Finish): Part[] {
   return [body, ball(0.02, 0, 0.59, d * 0.15, f.fabricDeep, 8)];
 }
 
-/** A chest of drawers: three rows of fronts, each with a pair of pulls, on short legs. */
+/** A chest of drawers: three rows of fronts, a pull on each, on short legs. */
 function dresser(w: number, d: number, f: Finish): Part[] {
-  const legH = 0.08;
-  const bodyH = 0.82;
-  const rows = 3;
-  const parts: Part[] = [
-    block(Math.max(w - 0.01, 0.05), bodyH, Math.max(d - 0.01, 0.05), 0, legH, 0, f.wood, 0.014),
-    block(w, 0.025, d, 0, legH + bodyH - 0.005, 0, shade(f.wood, 1.06), 0.01),
+  return [
+    ...legs(w, d, 0.13, 0.022, f.leg, 0.025, 0.03),
+    carcass(w - 0.012, d - 0.006, 0.12, 0.78, shade(f.wood, CARCASS)),
+    block(w, 0.024, d, 0, 0.896, 0, shade(f.wood, TOP), 0.008),
+    ...fronts(-w / 2 + 0.01, w - 0.02, d, 0.13, 0.755, w > 0.7 ? 2 : 1, 3, f.wood, "pull"),
   ];
-  const rowH = (bodyH - 0.04) / rows;
-  for (let i = 1; i < rows; i++) parts.push(block(w - 0.03, 0.006, 0.004, 0, legH + 0.02 + rowH * i, -d / 2 + 0.002, PALETTE.floorGap, 0));
-  for (let i = 0; i < rows; i++) {
-    const y = legH + 0.02 + rowH * (i + 0.5);
-    for (const sx of w > 0.7 ? [-1, 1] : [0]) parts.push(block(0.1, 0.012, 0.014, sx * w * 0.26, y, -d / 2 + 0.007, PALETTE.handle, 0.005));
-  }
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(rod(0.014, 0.018, legH, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), PALETTE.walnut, 8));
-  }
-  return parts;
 }
 
 /** Base cabinets under a stone worktop with a sink and a hob let into it; an island's top runs
