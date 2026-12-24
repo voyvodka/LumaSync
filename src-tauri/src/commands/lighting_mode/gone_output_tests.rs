@@ -366,9 +366,9 @@ fn a_strip_a_refresh_went_on_without_is_asked_once_more() {
     rig.seed(json!({ "firmwareProfile": "adalight" }));
     // The start's one write.
     rig.fail_usb_writes(1);
+    rig.log.clear();
 
     block_on(refresh_running_with(&rig.handle())).unwrap();
-    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
 
     wait_until("the strip joined again", || {
         rig.running().targets == Some(vec!["usb".to_string(), "hue".to_string()])
@@ -376,6 +376,10 @@ fn a_strip_a_refresh_went_on_without_is_asked_once_more() {
     wait_until("the outputs say so", || {
         rig.state().snapshot.read().selected_targets == [Usb, Hue]
     });
+    // From the log: on a slow machine the second try is over before the refresh's result can be read.
+    let hue_alone = rig.log.seq_of("mode:ambilight:hue");
+    assert!(hue_alone.is_some(), "{:?}", rig.log.events());
+    assert!(hue_alone < rig.log.seq_of("mode:ambilight:usb,hue"));
     assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
 }
 
