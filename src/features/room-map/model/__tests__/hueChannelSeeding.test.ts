@@ -112,6 +112,37 @@ describe("seedChannelPlacements", () => {
   });
 });
 
+describe("a light stored outside the room", () => {
+  const outside: HueChannelPlacement = {
+    channelIndex: 0,
+    channelId: 0,
+    x: 2.3,
+    y: 0.4,
+    z: 0.35,
+    zOrigin: HUE_CHANNEL_HEIGHT_ORIGIN.USER,
+    label: "Sofa lamp",
+    locked: true,
+  };
+
+  it("takes the bridge's position and keeps its name, lock and height", () => {
+    const { resolved, needsWrite } = seedChannelPlacements([CHANNELS[0]!], [outside], []);
+    expect(resolved).toEqual([{ ...outside, x: -1, y: 0 }]);
+    expect(needsWrite).toBe(true);
+  });
+
+  it("is settled by that one write", () => {
+    const { resolved } = seedChannelPlacements([CHANNELS[0]!], [outside], []);
+    expect(seedChannelPlacements([CHANNELS[0]!], resolved, []).needsWrite).toBe(false);
+  });
+
+  it("is not one bound to a zone, whose absolute pair is stale", () => {
+    const bound = { ...outside, zoneId: "zone-1", zoneRelativePosition: { x: 0.5, y: 0, z: 0 } };
+    const { resolved, needsWrite } = seedChannelPlacements([CHANNELS[0]!], [bound], [ZONE]);
+    expect(resolved[0]!.x).toBeCloseTo(0.5, 6);
+    expect(needsWrite).toBe(false);
+  });
+});
+
 describe("legacy height adoption", () => {
   const withBridgeZ = (i: number, positionZ: number | null) => ({ ...CHANNELS[i]!, positionZ });
   const legacy = (overrides: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({

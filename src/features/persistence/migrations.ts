@@ -8,7 +8,7 @@
  * helper short-circuits and returns the input unchanged.
  *
  * `1 → 2` folds `hueZones` into `zones` and drops stray `ZoneDefinition`
- * records (never shipped) — see docs/architecture/{hue,contracts-and-state}.md.
+ * records (1.3.0 and 1.4.0 wrote them) — see docs/architecture/{hue,contracts-and-state}.md.
  *
  * `2 → 3` — the corner-anchored window geometry
  * (`windowX` / `windowY` / `windowWidth` / `windowHeight`) is replaced by
@@ -21,7 +21,7 @@
  * corner fields.
  */
 
-import type { HueZone, LegacyHueZone } from "@/shared/contracts/roomMap";
+import type { HueZone, LegacyHueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import {
   SHELL_STATE_SCHEMA_VERSION,
   type ShellState,
@@ -30,6 +30,7 @@ import { stripsFromLegacy } from "@/features/strips/model/legacyStrips";
 import type { LegacyV7StripKeys } from "@/shared/contracts/strips";
 
 import { cubeZonesV12 } from "./cubeZonesV12";
+import { dropDamagedRecords } from "./damagedRecords";
 import {
   HUE_REGION_PRESET_POSITIONS,
   ROOM_MAP_V6,
@@ -37,6 +38,7 @@ import {
   moveHueChannelToWorld,
   type HueRegionPreset,
 } from "./frozenHueSteps";
+import { unplaceResizedLightsV12 } from "./resizedLightsV12";
 
 // ---------------------------------------------------------------------------
 // Legacy ShellState shape — used by the v2 → v3 migration step to read the
@@ -107,6 +109,7 @@ type LegacyWindowGeometry = {
  * - Otherwise each step (`1 → 2`, `2 → 3`, …) runs in order; later steps
  *   only run when the running version is still below their target.
  * - `upTo` stops the chain at that version, so a step's test reads its own result.
+ * - Damaged records are taken out first, so a step only ever sees whole ones.
  */
 export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_SCHEMA_VERSION): ShellState {
   const currentVersion = state.schemaVersion ?? 1;
@@ -114,64 +117,99 @@ export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_
     return state;
   }
 
-  let next = state;
+  let next = dropDamagedRecords(state);
 
   // 1 → 2: fold legacy hueZones into zones:HueZone[], drop logical leftovers
   if ((next.schemaVersion ?? 1) < 2 && 2 <= upTo) {
-    next = migrateV1ToV2(next);
+    next = runStep(next, 2, migrateV1ToV2);
   }
 
   // 2 → 3: replace corner+size geometry with mode-invariant center point
   if ((next.schemaVersion ?? 1) < 3 && 3 <= upTo) {
-    next = migrateV2ToV3(next);
+    next = runStep(next, 3, migrateV2ToV3);
   }
 
   // 3 → 4: re-fold hueZones the Lights dock stranded after 1 → 2 had run
   if ((next.schemaVersion ?? 1) < 4 && 4 <= upTo) {
-    next = migrateV3ToV4(next);
+    next = runStep(next, 4, migrateV3ToV4);
   }
 
   // 4 → 5: stamp each Hue channel placement with its entertainment area
   if ((next.schemaVersion ?? 1) < 5 && 5 <= upTo) {
-    next = migrateV4ToV5(next);
+    next = runStep(next, 5, migrateV4ToV5);
   }
 
   // 5 → 6: fold the retired region overrides into channel positions
   if ((next.schemaVersion ?? 1) < 6 && 6 <= upTo) {
-    next = migrateV5ToV6(next);
+    next = runStep(next, 6, migrateV5ToV6);
   }
 
   // 6 → 7: drop the keys nothing read
   if ((next.schemaVersion ?? 1) < 7 && 7 <= upTo) {
-    next = migrateV6ToV7(next);
+    next = runStep(next, 7, migrateV6ToV7);
   }
 
   // 7 → 8: store the local output as strips
   if ((next.schemaVersion ?? 1) < 8 && 8 <= upTo) {
-    next = migrateV7ToV8(next);
+    next = runStep(next, 8, migrateV7ToV8);
   }
 
   // 8 → 9: drop the old LED preview's keys
   if ((next.schemaVersion ?? 1) < 9 && 9 <= upTo) {
-    next = migrateV8ToV9(next);
+    next = runStep(next, 9, migrateV8ToV9);
   }
 
   // 9 → 10: drop the room map counter nothing read
   if ((next.schemaVersion ?? 1) < 10 && 10 <= upTo) {
-    next = migrateV9ToV10(next);
+    next = runStep(next, 10, migrateV9ToV10);
   }
 
   // 10 → 11: zones span floor to ceiling
   if ((next.schemaVersion ?? 1) < 11 && 11 <= upTo) {
-    next = migrateV10ToV11(next);
+    next = runStep(next, 11, migrateV10ToV11);
   }
 
   // 11 → 12: zones become cubes in metres
   if ((next.schemaVersion ?? 1) < 12 && 12 <= upTo) {
-    next = migrateV11ToV12(next);
+    next = runStep(next, 12, migrateV11ToV12);
   }
 
   return next;
+}
+
+/**
+ * A file at the current version that an older build has saved into since: it leaves the version as it
+ * is and writes its own shapes behind it, so no step would ever run on them. These are the steps that
+ * change nothing in what this version wrote. `10 → 11` is not one of them, since it would reset the
+ * height of every zone, and `7 → 8` is not: a strip changed over there stays as it is here.
+ */
+export function adoptOlderBuildWrites(state: ShellState): ShellState {
+  const steps: [to: number, step: (state: ShellState) => ShellState][] = [
+    [4, migrateV3ToV4],
+    [5, migrateV4ToV5],
+    [6, migrateV5ToV6],
+    [7, migrateV6ToV7],
+    [9, migrateV8ToV9],
+    [10, migrateV9ToV10],
+    [12, migrateV11ToV12],
+  ];
+  const next = steps.reduce((at, [to, step]) => runStep(at, to, step), dropDamagedRecords(state));
+  // It stores a new pairing in the clear, for the bridge it names. The marker says the keychain has
+  // the pair, which would leave the old one in use and the new one in the file for good.
+  if (next.hueAppKey && next.hueClientKey) delete next.credentialStorageBackend;
+  console.info("[LumaSync] migration: took over what an older build saved in this file");
+  return { ...next, schemaVersion: state.schemaVersion };
+}
+
+/** The last resort behind `dropDamagedRecords`: a step that still throws is passed over with its
+ *  data as it was, since stopping there would hold back every later step at every launch. */
+function runStep(state: ShellState, to: number, step: (state: ShellState) => ShellState): ShellState {
+  try {
+    return step(state);
+  } catch (error) {
+    console.error(`[LumaSync] migration: step ${to - 1} → ${to} failed and was skipped; its data is kept as it was`, error);
+    return { ...state, schemaVersion: to };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -180,14 +218,17 @@ export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_
 
 /** One edge in metres on all three sides, each bound light kept where it resolved or, past what the
  *  ceiling-capped cube holds, out of the zone where it stood (`cubeZonesV12`). The kept rooms carry
- *  zones too, and a room switch copies them back into `roomMap`. */
+ *  zones too, and a room switch copies them back into `roomMap`. Unbound lights an older build's room
+ *  resize moved lose that position (`resizedLightsV12`). */
 function migrateV11ToV12(state: ShellState): ShellState {
   const next = { ...state, schemaVersion: 12 } as ShellState;
-  if (state.roomMap) next.roomMap = cubeZonesV12(state.roomMap);
+  // Lights first: one the cube leaves out is stored at its zone's position, which is right.
+  const upgradeRoom = (room: RoomMapConfig) => cubeZonesV12(unplaceResizedLightsV12(room));
+  if (state.roomMap) next.roomMap = upgradeRoom(state.roomMap);
   if (state.roomLayouts) {
     next.roomLayouts = {
       ...state.roomLayouts,
-      rooms: state.roomLayouts.rooms.map((room) => (room.config ? { ...room, config: cubeZonesV12(room.config) } : room)),
+      rooms: state.roomLayouts.rooms.map((room) => (room.config ? { ...room, config: upgradeRoom(room.config) } : room)),
     };
   }
   return next;

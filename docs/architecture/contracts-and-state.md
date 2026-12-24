@@ -201,6 +201,27 @@ or holds a non-object under `shell-state` is logged, copied aside to `shell-stat
 for diagnosis, and replaced in memory by `.bak`. If `.bak` is also missing or bad, the state
 starts empty and an error is logged.
 
+**One copy from before the first upgrade, for the way back.** An older build opens a newer file
+without complaint but reads only part of it: 1.5.4 finds no Hue pairing, takes the strip as it was on
+the day of the upgrade, and its Room tab fails on a kind of furniture it does not know. So the
+first write that raises `schemaVersion` first puts the state it replaces in
+`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. The
+file is written once: a later upgrade finds it there and leaves it, so it always holds what the oldest
+build wrote. `hueAppKey` and `hueClientKey` are left out, because nothing ever deletes the copy and a
+key must not outlive its move to the keychain; the bridge has to be paired again after going back. A
+new install's first writes carry no version, and raising that one is not an upgrade
+(`from_earlier_run`). To go back: quit the app, put the copy in the place of `shell-state.json`,
+install the older build.
+
+**A visit to an older build is taken over on the next load.** An older build leaves `schemaVersion`
+as it finds it and writes its own shapes behind it, so after a visit to 1.5.4 its zones, region choices
+and lights without an area stayed unread, and a key from pairing again stayed in the file in the
+clear. Every build up to schema 6 merges `startupEnabled: false` into each save and this one never
+writes it, so that key in a file at the current version is the sign. `adoptOlderBuildWrites` then runs
+the steps that change nothing in a current state, and drops `credentialStorageBackend` when both keys
+are in the clear so the normal move to the keychain takes the new pair. It skips `10 → 11`, which
+would reset every zone's height, and leaves the strips as this version stored them.
+
 **The format on disk did not change.** It is `{"shell-state": {...}}`, pretty-printed, exactly
 what `serde_json::to_vec_pretty` of plugin-store's map produced. Any other top-level key is
 carried through untouched. A downgrade to a plugin-store release reads the file as it always did
@@ -272,7 +293,8 @@ through the `PersistedShellState` accessors.
 - **Adding or splitting a status code is a soft breaking change.** The new code falls into every consumer's `default` branch and quietly renders the wrong UI; nothing fails. Grep every `switch` on that union before merging.
 - **Hue credentials are not in `shell-state.json`.** They live in the OS keychain — see [`hue.md`](hue.md).
 - **The `2 → 3` window-geometry migration derives a centre that sits ~14 px high on macOS, and that is accepted, not a bug.** The legacy `windowX/Y/Width/Height` fields stored the *inner* content size, but macOS adds ~28 px of title bar to the *outer* rect, and the derived centre can only use what was persisted. The bias self-corrects on the very next move or resize, because the rewritten `persistWindowState` path measures the outer size from then on. Do not "fix" the one-shot migration by reaching for a chrome height — it is platform-dependent and not knowable from persisted state alone.
-- **A migration that drops records needs a reason it is safe.** The `1 → 2` step drops legacy `ZoneDefinition` records with a `console.warn` so the loss is auditable. That is only safe because the shape that produced them never shipped; no released build ever persisted one. A future migration cannot assume the same.
+- **One damaged record does not hold back an upgrade.** `dropDamagedRecords` (`persistence/damagedRecords.ts`) runs before the first step of an older file: a list entry that is not an object goes, a list that is not a list becomes an empty one, a zone without its light list gets the lights bound to it, and the log names the place but never the contents. Without it one `null` in `roomMap.hueChannels` threw inside a step, and the file stayed at its old version at every launch. A step that still throws is skipped with an error in the log and its data left as it was. `migration.damagedRecords.test.ts` breaks every value of whole 1.5.4 and rc.6 files in turn; a new step that cannot read one of them fails there.
+- **A migration that drops records needs a reason it is safe.** The `1 → 2` step drops legacy `ZoneDefinition` records with a `console.warn` so the loss is auditable. 1.3.0 and 1.4.0 did ship an editor that wrote them, so a user who grouped channels there loses the groups. What makes it acceptable is that a logical zone has no entertainment area to become a Hue zone in. The copy from before the first upgrade still holds the records only when the file comes straight from 1.4 or older: 1.5.x ran this step itself and kept no copy, so whoever used it has lost them already. A step that drops anything the user made says so here.
 - **Retiring a stored key takes a step on both sides.** The `6 → 7` step deletes `startupEnabled`, `notificationsEnabled`, `roomMapBackgroundOpacity` and `lightingMode.targets` — safe to drop because nothing in either language read them (launch at login is the OS autostart entry's own state; the saved selection is `lastOutputTargets`). The TypeScript step alone is not enough for a nested key: Rust saves `lightingMode` as a read-modify-write that carries unknown fields through (`persist_mode` in `lighting_mode/outputs/mod.rs`), so it strips `targets` itself, or an older file's copy would outlive the migration. A top-level key is also re-added by anything that merges `DEFAULT_SHELL_STATE` before writing, which is how `startupEnabled` kept reappearing as `false`. The `8 → 9` step drops the old LED preview's `ledPreviewPopupVisible`, `ledTwinEnabledTest`, `lastLedTestPattern` and `ledPreviewHintShown` on the same grounds: the rebuilt preview reads none of them, and a v8 build reads each as absent and takes its own default. The `9 → 10` step drops `roomMapVersion`: every room-map writer bumped it and nothing compared it — the store's revision is what guards a write — and a v9 build reads it as absent and counts again from 0. A v9 build run after v10 writes it back, and it stays there unread until a later migration rewrites the file, since a state already at 10 runs no step; harmless. `verify:shell-contracts` fails if one comes back into `ShellState` or gains a reader. `hueOnboardingStep` left the contract with no step of its own: nothing read or wrote it, so a file that has it keeps it until the next schema step, which should delete it; until then forgetting the bridge still clears it (`HUE_BRIDGE_STATE_KEYS`). The verifier does not check that key.
 - **A value migration keeps what the runtime resolves.** The `10 → 11` step opens every Hue zone to the room's full height (`centerZ 0, scaleZ 1`) and first rewrites each bound light's `zoneRelativePosition.z` to `centerZ + scaleZ · z`, channel by channel through the first zone with its id, the way both resolvers find it. Rust never migrates the file and reads it raw, so the step changes nothing it computes, whichever file it reads; a zone with a non-finite height is left alone rather than repaired, since repairing it would bind lights that resolved unbound. See `room-map.md`.
 - **`generate_handler![]` in `src-tauri/src/lib.rs` is the authoritative registration list.** A `#[tauri::command]` that is not in it does not exist at runtime, and the failure is an unhelpful "command not found" at the call site.
