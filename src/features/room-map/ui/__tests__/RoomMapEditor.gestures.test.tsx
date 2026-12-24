@@ -581,7 +581,7 @@ describe("RoomMapEditor — the room's floor and walls", () => {
     await renderEditor();
     fireEvent.click(screen.getByTestId("dock-room"));
     await flush();
-    const width = screen.getByTestId("room-width");
+    const width = await screen.findByTestId("room-width");
     fireEvent.focus(width);
     fireEvent.change(width, { target: { value: "4" } });
     fireEvent.keyDown(width, { key: "Enter" });
@@ -600,7 +600,7 @@ describe("RoomMapEditor — the room's floor and walls", () => {
     await renderEditor();
     fireEvent.click(screen.getByTestId("dock-room"));
     await flush();
-    fireEvent.click(screen.getByRole("radio", { name: "roomMap:surfaces.walls.clay" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "roomMap:surfaces.walls.clay" }));
     // Swatch picks are one gesture: the save waits for it to go quiet.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 700));
