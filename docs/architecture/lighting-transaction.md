@@ -274,6 +274,11 @@ unlock take their tickets in order and a return that happens to run first still 
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
 back.
 
+With the mode Off there is nothing to put out, but a test pattern or a preview scene can still light the
+strip, and it kept it lit behind the lock and through a sleep. Going away ends it too
+(`end_borrowed_while_away`): asked in the turn, since the snapshot never shows either, the strip is left
+dark, a Hue stream the test had opened is handed back, and nothing is kept for the return.
+
 Each way of being away is tracked on its own (lock, display off, sleep): the lights go out on the
 first and come back only when none is left, so waking to a lock screen keeps them off until the
 unlock. Going to sleep waits up to two seconds for the Off to finish, because the system suspends

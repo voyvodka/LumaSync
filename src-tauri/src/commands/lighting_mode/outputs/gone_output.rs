@@ -1,6 +1,6 @@
-//! What lights an output that is no longer connected, when no mode does: a test pattern or a preview
-//! scene, which the snapshot never shows. docs/architecture/lighting-transaction.md ("A test pattern
-//! is not the mode").
+//! What lights an output when no mode does: a test pattern or a preview scene, which the snapshot never
+//! shows. It ends when its output is no longer connected, and over Off when the user goes away.
+//! docs/architecture/lighting-transaction.md ("A test pattern is not the mode").
 
 use super::super::led_test_pattern::stop_led_test_pattern_blocking;
 use super::super::preview_scene::stop_scene_lighting;
@@ -24,18 +24,58 @@ pub(super) async fn end_borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) 
             return Ok(());
         }
         info!("[outputs] a test or scene lights an output that is gone; ending it");
-        if app.state::<LightingRuntimeState>().scene_active() {
-            stop_scene_lighting(app)?;
-            crate::commands::preview::scene_superseded(app);
-        } else {
-            stop_led_test_pattern_blocking(app)?;
-        }
-        Ok(())
+        end_borrowed(app)
     })
     .await;
     if let Err(error) = ended {
         warn!("[outputs] the test or scene on a gone output did not end: {error}");
     }
+}
+
+/// The user went away with the mode Off: a test or scene that lights something ends, dark, and nothing
+/// is kept to bring back. Asked in the turn, since the snapshot shows neither.
+pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if shell_state::persisted(app).is_some_and(|persisted| persisted.away_lights_kept()) {
+        return Ok(());
+    }
+    let state = app.state::<LightingRuntimeState>();
+    let _turn = state.transitions.lock().await;
+    let ended = blocking(app, |app| {
+        if !borrowed_lights_something(app)? {
+            return Ok(false);
+        }
+        info!("[outputs] the user went away while a test or scene lights the outputs; ending it");
+        end_borrowed(app).map(|()| true)
+    });
+    if !ended.await? {
+        return Ok(());
+    }
+    // The window that opened the stream for its test cannot hand it back from behind the lock.
+    let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
+    let mut outcome = ApplyOutputsOutcome::default();
+    lease_release(app, ticket, hue_driver_for(app).as_ref(), &mut outcome).await
+}
+
+/// Runs in the turn at the lights.
+fn end_borrowed<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if app.state::<LightingRuntimeState>().scene_active() {
+        stop_scene_lighting(app)?;
+        crate::commands::preview::scene_superseded(app);
+    } else {
+        stop_led_test_pattern_blocking(app)?;
+    }
+    Ok(())
+}
+
+/// A test with no output to light runs in the preview window alone.
+fn borrowed_lights_something<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    if !preview_owns_lights(app)? {
+        return Ok(false);
+    }
+    let state = app.state::<LightingRuntimeState>();
+    let owner = state.lock_owner_recovered();
+    let drives_strip = owner.strips.running().next().is_some();
+    Ok(drives_strip || running_targets(&owner.active_mode).contains(&OutputTarget::Hue))
 }
 
 fn borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {

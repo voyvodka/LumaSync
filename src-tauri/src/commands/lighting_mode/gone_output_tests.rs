@@ -22,7 +22,9 @@ use super::snapshot::{
 use super::strip_set::resolve_strips;
 use super::test_support::{Rig, RigSetup};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, TEST_PORT};
+use crate::away::{note as note_away, AwayWatch, Reason as AwayReason};
 use crate::commands::device_connection::follow_lost_ports;
+use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateStore};
 use crate::commands::led_output::LedOutputBridge;
@@ -308,11 +310,83 @@ fn a_port_connected_again_by_the_time_it_is_called_lost_is_still_written() {
     });
 }
 
+// ---------------------------------------------------------------------------
+// A test or a scene over Off, and nobody there
+// ---------------------------------------------------------------------------
+
+fn away_changes(rig: &Rig, locked: bool) {
+    note_away(&rig.handle(), AwayReason::Locked, locked);
+}
+
 fn last_packet_is_black(rig: &Rig) -> bool {
     let packets = rig.log.packets();
     packets
         .last()
         .is_some_and(|(_, packet)| packet.iter().skip(5).take(3).all(|byte| *byte == 0))
+}
+
+/// The mode is Off, so the lock had nothing to put out, and LED Setup's guide or a scene went on
+/// lighting the strip behind it, or through the sleep.
+#[test]
+fn a_lock_ends_a_test_or_a_scene_over_off_and_leaves_the_strip_dark() {
+    for scene in [false, true] {
+        let rig = Rig::new(RigSetup::default());
+        rig.app.manage(AwayWatch::default());
+        if scene {
+            block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+        } else {
+            light_a_test(&rig);
+        }
+        wait_until("the strip is lit", || !rig.log.packets().is_empty());
+
+        away_changes(&rig, true);
+
+        wait_until("the strip is dark", || {
+            !rig.worker_running() && last_packet_is_black(&rig)
+        });
+        assert!(!rig.state().test_pattern_active() && !rig.state().scene_active());
+
+        // It was no mode of the user's, so nothing comes back.
+        away_changes(&rig, false);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+    }
+}
+
+/// LED Setup opened the stream for its test, and the window that would hand it back is behind the lock.
+#[test]
+fn a_lock_hands_back_the_hue_stream_a_test_opened() {
+    let rig = Rig::new(RigSetup::default());
+    rig.app.manage(AwayWatch::default());
+    let lease = ApplyOutputsRequest {
+        mode: None,
+        targets: Some(vec!["usb".to_string(), "hue".to_string()]),
+        origin: LightingOrigin::LeaseHue,
+    };
+    block_on(apply_outputs_with(&rig.handle(), lease)).unwrap();
+    assert!(rig.hue.streaming());
+    light_a_test(&rig);
+
+    away_changes(&rig, true);
+
+    wait_until("the stream is handed back", || !rig.hue.streaming());
+    assert_eq!(rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
+    assert!(!rig.state().test_pattern_active());
+}
+
+#[test]
+fn a_test_over_off_goes_on_when_the_lights_are_kept_on_while_away() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "awayLights": "keep" }),
+        ..RigSetup::default()
+    });
+    rig.app.manage(AwayWatch::default());
+    light_a_test(&rig);
+
+    away_changes(&rig, true);
+
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.worker_running() && rig.state().test_pattern_active());
 }
 
 /// The strip holds the last frame it was sent, and with the mode Off nothing sends another.

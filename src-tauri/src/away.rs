@@ -11,7 +11,7 @@ use std::time::Duration;
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::lighting_mode::outputs::{prepare_away, AwayEdge};
+use crate::commands::lighting_mode::outputs::{end_borrowed_while_away, prepare_away, AwayEdge};
 
 // Linux reports none of these yet.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -76,13 +76,19 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         if active { "on" } else { "off" }
     );
     // Prepared here, in the order the reports arrive; only the lights wait.
-    let Some(turn) = prepare_away(app, edge) else {
+    let turn = prepare_away(app, edge);
+    if turn.is_none() && edge == AwayEdge::Return {
         return;
-    };
+    }
     let app = app.clone();
     let (done, wait) = mpsc::channel();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = turn.run(&app).await {
+        let ran = match turn {
+            Some(turn) => turn.run(&app).await.map(|_| ()),
+            // No mode to put out, but a test or a scene can light the strip over Off.
+            None => end_borrowed_while_away(&app).await,
+        };
+        if let Err(error) = ran {
             warn!("[away] {edge:?} failed: {error}");
         }
         let _ = done.send(());

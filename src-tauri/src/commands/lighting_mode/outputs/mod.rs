@@ -57,7 +57,7 @@ mod wled_off;
 pub use away_tray::*;
 pub use boot::*;
 use bridge_wait::*;
-use gone_output::*;
+pub(crate) use gone_output::*;
 use lease::*;
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
