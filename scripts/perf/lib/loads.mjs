@@ -10,19 +10,22 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "
 
 /**
  * `mode` is the light it starts with, `ui` the window it opens or `null` for the tray, `screen` what
- * the display shows, and `act` what no setting brings about, in the order it is done.
+ * the display shows, and `act` the commands, each with its arguments, that do what no setting brings
+ * about.
  */
 export const LOADS = {
   "off-compact": { mode: "off", ui: "compact", screen: "still" },
   "off-full": { mode: "off", ui: "full", screen: "still" },
   "off-tray": { mode: "off", ui: null, screen: "still" },
+  // Not the same as a start in the tray: this page has been drawn.
+  "off-closed": { mode: "off", ui: "full", screen: "still", act: [["plugin:window|close", { label: "main" }]] },
   "ambilight-still": { mode: "ambilight", ui: null, screen: "still" },
   "ambilight-page": { mode: "ambilight", ui: null, screen: "page" },
   "ambilight-film": { mode: "ambilight", ui: null, screen: "film" },
   effect: { mode: "effect", ui: null, screen: "still" },
   solid: { mode: "solid", ui: null, screen: "still" },
-  "preview-open": { mode: "ambilight", ui: "compact", screen: "film", act: ["open_preview"] },
-  "preview-closed": { mode: "ambilight", ui: "compact", screen: "film", act: ["open_preview", "close_preview"] },
+  "preview-open": { mode: "ambilight", ui: "compact", screen: "film", act: [["open_preview"]] },
+  "preview-closed": { mode: "ambilight", ui: "compact", screen: "film", act: [["open_preview"], ["close_preview"]] },
 };
 
 /** The settings file for `load`, whose one strip is the WLED device at `address`. */

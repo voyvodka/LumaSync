@@ -9,7 +9,7 @@
     "language": "en",
     "uiMode": "compact",
     "updateChannel": "stable",
-    "closeAction": "quit",
+    "closeAction": "tray",
     "notifications": "off",
     "awayLights": "keep",
     "lastOutputTargets": ["usb"],

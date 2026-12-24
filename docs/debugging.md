@@ -64,11 +64,12 @@ Patterns worth grepping for:
 
 ```bash
 node scripts/perf/app-load.mjs                 # says what it would do, and does nothing
-node scripts/perf/app-load.mjs --nobody-here   # about twenty minutes, Windows only
+node scripts/perf/app-load.mjs --nobody-here   # about half an hour, Windows only
 ```
 
-It builds the release program and holds each load for a minute: lights off in the compact window, the
-full window and the tray; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
+It builds the release program and holds each load for a minute, once a page in the tray has been asked
+for its memory: lights off in the compact window, the full window, the tray, and the tray after the full
+window was closed; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
 colour; the LED preview open, and closed again. For each it prints the processor time, graphics time,
 context switches, private memory and handles of the program and of its page, and the packets a second
 the strip got. `--only ambilight-film` runs one. The 3D room has no row while release builds leave it out.

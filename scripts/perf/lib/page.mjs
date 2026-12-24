@@ -52,7 +52,7 @@ async function mainPage(port) {
 }
 
 /** Calls a command of the app as its main window does, and gives back the answer. */
-export async function invoke(port, command) {
+export async function invoke(port, command, args = {}) {
   const page = await retry("the main window's page", () => mainPage(port));
-  return evaluate(page, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)})`);
+  return evaluate(page, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
 }

@@ -39,8 +39,9 @@ const PROGRAM = "lumasync.exe";
 const LEDS = 164;
 /** `ANOTHER_BUILD` in src-tauri/src/build_identity.rs. */
 const ANOTHER_BUILD = 3;
-/** The first check for an update, the first probes and the page's start are over by then. */
-const SETTLE_MS = 20_000;
+/** The first check for an update, the first probes and the page's start are over by then, and a page
+ *  in the tray has been asked for its memory (`REST_AFTER` in window_visibility.rs). */
+const SETTLE_MS = 75_000;
 const START_MS = 60_000;
 const READY = /STARTUP_READY_MARKER = "([^"]+)"/.exec(
   readFileSync(path.join(REPO_ROOT, "src", "features", "shell", "windowLifecycle.ts"), "utf8"),
@@ -66,7 +67,7 @@ const bench = foldersOf(BENCH_IDENTIFIER);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 if (!options["nobody-here"]) {
-  console.log(`Nothing was run. With --nobody-here this takes over the screen for about ${Math.ceil((options.only.length * (seconds + 45)) / 60)} minutes:`);
+  console.log(`Nothing was run. With --nobody-here this takes over the screen for about ${Math.ceil((options.only.length * (seconds + SETTLE_MS / 1000 + 15)) / 60)} minutes:`);
   for (const name of options.only) console.log(`  ${name}: ${JSON.stringify(LOADS[name])}`);
   process.exit(0);
 }
@@ -150,9 +151,9 @@ async function measure(program, name, strip) {
     refuseRealFolder(folder, { bench: bench.data, real: real.data });
     await waitFor("its page was up", app, START_MS, () => log().includes(READY));
     if (load.mode !== "off") await waitFor("the strip was lit", app, START_MS, () => strip.packets() > strip.seen);
-    for (const command of load.act ?? []) {
+    for (const [command, args] of load.act ?? []) {
       await sleep(5_000);
-      await invoke(port, command);
+      await invoke(port, command, args);
     }
     await sleep(SETTLE_MS);
 
