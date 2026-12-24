@@ -192,6 +192,13 @@ describe("RoomMapSurface — faces", () => {
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
   });
 
+  it("opens a room that holds only a traced floor plan on the room, not the templates that would drop it", async () => {
+    stored({ dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 2.5 }, imageLayers: [{ id: "i", path: "/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }] });
+    await renderSurface();
+    expect(screen.queryByTestId("templates")).toBeNull();
+    expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
+  });
+
   it("lays a template out over a furnished room from the editor as one undo step, staying in it", async () => {
     await renderSurface();
     act(() => radio("roomMap:face.edit").click());

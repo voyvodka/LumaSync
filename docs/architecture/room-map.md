@@ -68,9 +68,11 @@ corner and any alert that stay. A pick from the first-run templates fades the wh
 zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
-before either face. Empty means nothing the user placed: the strip a connect on Devices links and the
+before either face. Empty means nothing the user placed or set that a template would drop: a floor plan
+laid under the room counts, and so does a size other than the default. The strip a connect on Devices links and the
 Hue channels the bridge sync seeds do not count, since the sync lands a moment after the map opens
-and once took the picker away under a first-time Hue user's pointer; a template keeps both.
+and once took the picker away under a first-time Hue user's pointer; a template keeps both, as it does
+the zones and the room's finish.
 
 **Over a room, the templates are a drawer above the dock, and the room behind is the preview.**
 Templates, in the dock or the room's settings, opens them over the room instead of replacing it,
@@ -200,9 +202,13 @@ are `apply` (a user edit: one undo entry, one save), `adopt` (a write the user d
 bridge seed, a refused Hue zone mutation's pre-image — which saves but stays out of history, or
 Cmd+Z would restore what the backend refused), `undo`/`redo`, and the two selections. An `apply`
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
-flagged as a key auto-repeat, fold into one undo step, and their save waits until the gesture goes
+flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
-height slider, the image opacity slider and wheel, and the on-canvas LED count use it. A pointer
+height slider, the image opacity slider and wheel, the dock's number fields and the plan's walls use it.
+A size or a place is worked out from the map as the gesture found it, never from the last step, which the walls
+had already cut or moved: a room taken in and let out again kept its cut sofa. So a step's patch names
+everything any step of the drag may have changed, back where it began included. A new press begins a new
+gesture, or two drags across one field were one undo step. Any other pointer
 drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
 and calls back once, on release. On release the object drops that position before it calls back, and is
 drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
@@ -924,7 +930,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   read a newer build's value as absent and leave it stored. The plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
   and the 3D room agree on which way it points; the Edit face reads the bridge's archetypes too,
   for the card's "Auto · Play bar".
-- **A light set down sits on what is there.** Moved on the plan — dragged, typed or carried in 3D —
+- **A light set down sits on what is there.** Moved on the plan — dragged, typed, by the arrow keys or carried in 3D —
   a Hue light that stood on the floor or a piece (within 15 cm of its top) goes on standing on the
   new surface the same distance up, and one the new piece would swallow rises onto its top
   (`model/lightSeat.ts`); one hung above both keeps its height. The 3D room already drew a lamp on
