@@ -511,13 +511,12 @@ export function RoomMapEditor({
     [pick, shiftHeld],
   );
   const handleHueChannelChange = useCallback(
-    (updated: HueChannelPlacement) => {
-      const before = visibleHueChannels.find((ch) => ch.channelIndex === updated.channelIndex);
+    (updated: HueChannelPlacement, before: HueChannelPlacement) => {
       // Before the zone is asked, which takes a light only at a height its cube holds.
-      const seated = before ? seatMovedLight(before, updated, docConfig) : updated;
+      const seated = seatMovedLight(before, updated, docConfig);
       if (dropIntoZone(seated) === null) apply((cfg) => ({ hueChannels: replaceHueChannel(cfg.hueChannels, seated) }));
     },
-    [apply, dropIntoZone, visibleHueChannels, docConfig],
+    [apply, dropIntoZone, docConfig],
   );
   const handleImageLayerSelect = useCallback((id: string) => select(imageLayerObjectId(id)), [select]);
   const handleImageLayerTransformChange = useCallback(

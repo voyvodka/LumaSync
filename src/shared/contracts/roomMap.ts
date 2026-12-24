@@ -163,11 +163,12 @@ export function replaceHueChannel(
   channels: readonly HueChannelPlacement[],
   updated: HueChannelPlacement,
 ): HueChannelPlacement[] {
-  return channels.map((channel) =>
-    channel.channelIndex === updated.channelIndex && areaKey(channel) === areaKey(updated)
-      ? updated
-      : channel,
-  );
+  return channels.map((channel) => (isSameHueChannel(channel, updated) ? updated : channel));
+}
+
+/** The one light, across areas: an index names another in each. */
+export function isSameHueChannel(a: HueChannelPlacement, b: HueChannelPlacement): boolean {
+  return a.channelIndex === b.channelIndex && areaKey(a) === areaKey(b);
 }
 
 /** `null` and `undefined` both mean unscoped — Rust echoes `None` as `null`. */

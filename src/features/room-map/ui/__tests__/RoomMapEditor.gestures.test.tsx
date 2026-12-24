@@ -502,6 +502,24 @@ describe("RoomMapEditor — a light set on what is under it", () => {
     expect(lastSave()!.hueChannels[0]!.zoneId).toBe("z");
     expect(heightOf(lastSave()!)).toBeCloseTo(DESK_TOP, 6);
   });
+
+  // Forgetting a bridge keeps the lights of every area on the map with none of them the one shown.
+  it("moves the light dragged, not another area's with its number, and keeps its height over bare floor", async () => {
+    const onDesk = { ...lamp(DESK_TOP), x: 0, label: "Desk lamp" };
+    const high = { ...lamp(1.6), x: -0.8, y: 0.6, entertainmentAreaId: "area-a", label: "High lamp" };
+    stored({ furniture: [DESK], hueChannels: [onDesk, high] });
+    await renderEditor();
+    const dragged = screen.getByRole("button", { name: "High lamp" });
+    const press = { clientX: 300, clientY: 300, pointerId: 1 };
+    fireEvent.pointerDown(dragged, { ...press, button: 0 });
+    fireEvent.pointerMove(dragged, { ...press, clientX: 340 });
+    fireEvent.pointerUp(dragged, { ...press, clientX: 340 });
+    await flush();
+    const [desk, moved] = lastSave()!.hueChannels;
+    expect(desk).toEqual(onDesk);
+    expect(moved!.x).toBeGreaterThan(high.x);
+    expect(moved!.z).toBe(high.z);
+  });
 });
 
 // `hue-<index>` names no area, so the dock and its inspector have to read

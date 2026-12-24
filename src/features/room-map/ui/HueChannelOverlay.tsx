@@ -1,7 +1,7 @@
 import { memo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
-import { findHueChannel } from "@/shared/contracts/roomMap";
+import { isSameHueChannel } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { hueChannelObjectId } from "../model/objectId";
 import { findBoundZone, hueToMetres, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "../model/hueChannelPosition";
@@ -31,7 +31,7 @@ interface HueChannelOverlayProps {
   zoom?: number;
   selectedId: string | null;
   onSelect: (channelIndex: number) => void;
-  onChange: (updated: HueChannelPlacement) => void;
+  onChange: (updated: HueChannelPlacement, before: HueChannelPlacement) => void;
   /** When true, space is held — don't start drag */
   panMode?: boolean;
   /** Bridge ids the area reports, or `null`/absent when no clean read has
@@ -89,7 +89,7 @@ function withActiveZone(
 }
 
 interface DotPress {
-  channelIndex: number;
+  light: HueChannelPlacement;
   startX: number;
   startY: number;
   /** Where the light is as last painted, in the Hue cube: what a release writes. */
@@ -182,6 +182,8 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
   const putBackDot = (press: DotPress) => {
     if (press.wrapper) Object.assign(press.wrapper.style, press.home);
   };
+  // By area too: with no area known, every area's lights are drawn and share their numbers.
+  const storedLight = ({ light }: DotPress) => channels.find((ch) => isSameHueChannel(ch, light));
   // `lift: false` on both: the dot lifts its wrapper, and the zone's centre lifts nothing.
   const dotDrag = usePointerDrag<DotPress>(
     {
@@ -198,7 +200,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         // Clamp through the bound zone on every drag, selected or not — see
         // docs/architecture/room-map.md. `allHueZones` is canonical; the fallback to
         // `activeHueZone` covers callers that do not pass the full list.
-        const ch = findHueChannel(channels, press.channelIndex);
+        const ch = storedLight(press);
         const boundZone = ch ? findBoundZone(ch, resolvableZones) : null;
         if (boundZone) {
           ({ x: newX, y: newY } = clampWithinZone(newX, newY, boundZone));
@@ -206,7 +208,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         // Snapped where the zone has put it, and kept only if the guide lies inside the zone too.
         if (onSnapDragMove) {
           const at = hueToPlanMetres({ x: newX, y: newY }, roomWidthM, roomDepthM);
-          const snap = onSnapDragMove(hueChannelObjectId(press.channelIndex), at.x, at.y, 0, 0, { free: travel.altKey });
+          const snap = onSnapDragMove(hueChannelObjectId(press.light.channelIndex), at.x, at.y, 0, 0, { free: travel.altKey });
           if (!travel.altKey && (snap.snapX !== null || snap.snapY !== null)) {
             const held = planMetresToHue(snap.snapX ?? at.x, snap.snapY ?? at.y, roomWidthM, roomDepthM);
             const inside = boundZone ? clampWithinZone(held.x, held.y, boundZone) : null;
@@ -233,10 +235,10 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
         markDragging(press.wrapper, false);
         onSnapDragEnd?.();
         putBackDot(press);
-        const ch = findHueChannel(channels, press.channelIndex);
+        const ch = storedLight(press);
         if (ch && (press.at.x !== press.startX || press.at.y !== press.startY)) {
           // Through the zone that bounded the drag, selected or not: the three paths must agree on it.
-          onChange(moveHueChannelToWorld(ch, resolvableZones, press.at.x, press.at.y));
+          onChange(moveHueChannelToWorld(ch, resolvableZones, press.at.x, press.at.y), ch);
         }
       },
       // A click, Esc, or the system taking the pointer: the dot goes back where it was drawn.
@@ -268,7 +270,7 @@ export const HueChannelOverlay = memo(function HueChannelOverlay({
       : drawn;
     const wrapper = e.currentTarget.parentElement;
     dotDrag.start(e, {
-      channelIndex: ch.channelIndex,
+      light: ch,
       startX: start.x,
       startY: start.y,
       at: start,
