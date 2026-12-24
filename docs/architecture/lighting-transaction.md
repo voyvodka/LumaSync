@@ -119,6 +119,9 @@ the local output's own (a start failure whose details are an `LED_OUTPUT_*` or `
 port after a replug, a WLED device that stopped answering) beside another output. Then the mode
 starts again without USB and `usb` drops from the session's selection, as a device-gate refusal
 does; a failure of anything else (capture) still ends the mode (`usb_output_failed`, `outputs/mod.rs`).
+A settings refresh and a strip's join fall back the same way (`or_without_usb`): either can meet the
+dead port in the three seconds before the watcher calls it lost, and used to end the mode there. The
+unplug then only says why the strip is out.
 It used to end the mode with Hue in it, so a replugged strip turned the user's Hue lights off.
 
 **Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a

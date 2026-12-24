@@ -684,27 +684,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     };
                 }
             }
-            // The local output failed its own start beside another output — a dead port after a
-            // replug, a WLED device that stopped answering. Unlike a gate refusal this comes after
-            // the teardown, so the mode starts again on the rest, and USB drops from the
-            // session's selection until a strip connects. Any other failure (capture) still ends
-            // the mode.
-            if usb_output_failed(&result) && run_on.len() > 1 && run_on.contains(&OutputTarget::Usb)
-            {
-                warn!(
-                    "[outputs] #{} the local output failed beside another; running without it: {:?}",
-                    self.ticket, result.status.details
-                );
-                run_on.retain(|t| *t != OutputTarget::Usb);
-                self.drop_target(OutputTarget::Usb);
-                if self.superseded() {
-                    return Ok(Ending::Superseded);
-                }
-                result = match self.apply_or_refuse(&attempt, &run_on, result.mode).await? {
-                    Ok(result) => result,
-                    Err(ending) => return Ok(ending),
-                };
-            }
+            result = match self.or_without_usb(&attempt, &mut run_on, result).await? {
+                Ok(result) => result,
+                Err(ending) => return Ok(ending),
+            };
             running_after = result.mode;
             apply_code = Some(result.status.code);
         }
@@ -810,6 +793,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             Ok(result) => result,
             Err(ending) => return Ok(ending),
         };
+        // A cable just pulled: the watcher needs two polls to say so.
+        let result = match self.or_without_usb(&attempt, &mut targets, result).await? {
+            Ok(result) => result,
+            Err(ending) => return Ok(ending),
+        };
         if result.status.code == "LIGHTING_MODE_SHUTTING_DOWN" {
             return Ok(Ending::ShuttingDown);
         }
@@ -844,6 +832,32 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 self.refuse(attempt, running_after, error).await.map(Err)
             }
         }
+    }
+
+    /// `result`, or the apply that follows it when the local output failed its own start beside
+    /// another output — a dead port after a replug, a WLED device that stopped answering. Unlike a
+    /// gate refusal this comes after the teardown, so the mode starts again on the rest, and USB
+    /// drops from the session's selection until a strip connects. Any other failure (capture) still
+    /// ends the mode.
+    async fn or_without_usb(
+        &mut self,
+        attempt: &Attempt<'_>,
+        run_on: &mut Vec<OutputTarget>,
+        result: LightingModeCommandResult,
+    ) -> Result<Result<LightingModeCommandResult, Ending>, String> {
+        if !usb_output_failed(&result) || run_on.len() < 2 || !run_on.contains(&OutputTarget::Usb) {
+            return Ok(Ok(result));
+        }
+        warn!(
+            "[outputs] #{} the local output failed beside another; running without it: {:?}",
+            self.ticket, result.status.details
+        );
+        run_on.retain(|t| *t != OutputTarget::Usb);
+        self.drop_target(OutputTarget::Usb);
+        if self.superseded() {
+            return Ok(Err(Ending::Superseded));
+        }
+        self.apply_or_refuse(attempt, run_on, result.mode).await
     }
 
     /// `target` did not run: it leaves this session's selection, never the saved one.
@@ -1387,6 +1401,15 @@ async fn take_out_local_output<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
     let Some((ticket, previous)) = state.outputs.admit_drop(&running) else {
+        // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
+        let out_already = running.mode.kind != LightingModeKind::Off
+            && state.outputs.intent().usb_missing
+            && running.usb_held_out_reason.is_none();
+        if gone == Gone::Unplugged && out_already {
+            state.snapshot.publish(app, |snapshot| {
+                snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
+            });
+        }
         return Ok(None);
     };
     let rest = state.outputs.intent().targets;

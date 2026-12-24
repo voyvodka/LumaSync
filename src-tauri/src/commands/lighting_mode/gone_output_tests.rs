@@ -5,12 +5,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 use tauri::async_runtime::block_on;
 use tauri::Manager;
 
 use super::led_test_pattern::apply_and_broadcast;
-use super::outputs::{apply_outputs_with, ApplyOutputsRequest, LightingOrigin};
+use super::outputs::{
+    apply_outputs_with, drop_local_output, output_connected, refresh_running_with,
+    ApplyOutputsRequest, ConnectedBy, Gone, LightingOrigin,
+};
 use super::preview_scene::start_scene_queued;
+use super::snapshot::{OutputTarget::Hue, UsbHeldOutReason};
 use super::strip_set::resolve_strips;
 use super::test_support::{Rig, RigSetup};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, TEST_PORT};
@@ -18,7 +23,7 @@ use crate::commands::device_connection::follow_lost_ports;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateStore};
 use crate::commands::led_output::LedOutputBridge;
-use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
+use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
@@ -262,4 +267,49 @@ fn a_mode_that_ends_with_its_strip_leaves_the_port_free() {
     wait_until("the port is free for the reconnect", || {
         held.load(Ordering::SeqCst) == 0
     });
+}
+
+// ---------------------------------------------------------------------------
+// A re-apply that meets a dead port, before the watcher has missed it twice
+// ---------------------------------------------------------------------------
+
+/// A colour correction saved right after the cable came out: the refresh rebuilt the worker over the
+/// dead port, and its failure put out Hue with it and said nothing.
+#[test]
+fn a_refresh_that_meets_a_dead_port_goes_on_with_hue() {
+    for kind in [LightingModeKind::Ambilight, LightingModeKind::Solid] {
+        let rig = Rig::new(RigSetup::default());
+        choose(&rig, kind, &["usb", "hue"]);
+        rig.log.clear();
+        rig.state().tuning.mark_stale();
+        // A setting the worker is built with, so the refresh starts another.
+        rig.seed(json!({ "firmwareProfile": "adalight" }));
+        rig.fail_usb_writes(usize::MAX);
+
+        block_on(refresh_running_with(&rig.handle())).unwrap();
+
+        assert_eq!(rig.running().kind, kind);
+        assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+        assert!(rig.hue.streaming());
+        assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
+
+        // The watcher's second miss, a moment later: nothing is left to do but to say so.
+        rig.set_serial_connected(false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        let shown = rig.state().snapshot.read();
+        assert_eq!(shown.usb_held_out_reason, Some(UsbHeldOutReason::Unplugged));
+        assert_eq!(shown.selected_targets, [Hue]);
+
+        // And the strip joins again once it is back.
+        rig.fail_usb_writes(0);
+        rig.set_serial_connected(true);
+        output_connected(
+            &rig.handle(),
+            &UsbOutputPlan::Serial(TEST_PORT.to_string()),
+            ConnectedBy::Itself,
+        );
+        wait_until("the strip joined again", || {
+            rig.running().targets == Some(vec!["usb".to_string(), "hue".to_string()])
+        });
+    }
 }
