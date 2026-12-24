@@ -766,7 +766,7 @@ export function RoomMapEditor({
     shownFootprint.current = docConfig.footprint;
     const outside = edited || before ? outsidePieces(docConfig) : [];
     const [first, ...others] = before && outside.length === 0 ? newlyOverlapping(before, docConfig) : outside;
-    const lights = before ? movedLights(before.hueChannels, visibleHueChannels) : 0;
+    const lights = before ? movedLights(before, { hueChannels: visibleHueChannels, zones: docConfig.zones }) : 0;
     const said = [
       ...(first ? [t(outside.length > 0 ? "roomMap:notice.outside" : "roomMap:notice.overlap", { count: others.length + 1 })] : []),
       ...(lights > 0 ? [t("roomMap:notice.lights", { count: lights })] : []),
