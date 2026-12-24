@@ -11,6 +11,8 @@ export interface DockOption<T extends string> {
   label: string;
   /** Before the label, in the list and on the button. */
   mark?: ReactNode;
+  /** Shown, not to be picked: its label says why. */
+  disabled?: boolean;
 }
 
 /**
@@ -75,11 +77,12 @@ export function DockPicker<T extends string>({
         width="fit"
         items={options}
         itemKey={(option) => option.value}
+        isDisabled={(option) => option.disabled ?? false}
         selectedIndex={options.findIndex((option) => option.value === value)}
         renderItem={(option) => (
           <>
             {option.mark && <span className={styles.mark}>{option.mark}</span>}
-            <span>{option.label}</span>
+            <span className={styles.option}>{option.label}</span>
           </>
         )}
         onPick={(index) => {

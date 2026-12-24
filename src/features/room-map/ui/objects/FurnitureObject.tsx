@@ -1,7 +1,8 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
-import type { FurniturePlacement } from "@/shared/contracts/roomMap";
+import { DESK_MIN, deskPlan } from "@/features/room-view/model/deskPlan";
+import { type FurniturePlacement, resolveDeskStyle } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { FurnitureGlyph } from "./FurnitureGlyph";
 import styles from "./FurnitureObject.module.css";
@@ -77,6 +78,9 @@ export const FurnitureObject = memo(function FurnitureObject({
   const gestureStart = useRef(local);
 
   const minSizeM = MIN_SIZE_PX / pxPerMeter;
+  const deskShape = model.kind === "desk" ? (resolveDeskStyle(placement)?.shape ?? "straight") : "straight";
+  // Smaller, a shape has no room for its wing or its curve and would turn straight under the pointer.
+  const [leastW, leastH] = DESK_MIN[deskShape];
   const gridStepM = gridStepPx / pxPerMeter;
   const room = { width: roomWidth, depth: roomDepth };
 
@@ -131,7 +135,7 @@ export const FurnitureObject = memo(function FurnitureObject({
     const ppm = pxPerMeter * zoom;
     const next = resizeFromHandle(start, handleSigns(handle), dx / ppm, dy / ppm, {
       // A speaker is smaller than the least a piece is drawn out to, and stays what it was.
-      min: Math.min(minSizeM, start.w, start.h),
+      min: deskShape === "straight" ? Math.min(minSizeM, start.w, start.h) : [Math.min(leastW, start.w), Math.min(leastH, start.h)],
       step: RESIZE_STEP_M,
       keepRatio,
     });
@@ -162,6 +166,7 @@ export const FurnitureObject = memo(function FurnitureObject({
         className={cx(
           styles.piece,
           placement.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing",
+          deskPlan(local.w, local.h, deskShape).wing !== 0 && styles.open,
           outside && styles.outside,
           grouped && !selected && styles.grouped,
         )}

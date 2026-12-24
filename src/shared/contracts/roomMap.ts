@@ -464,6 +464,8 @@ export const FURNITURE_TONES = {
   WALNUT: "walnut",
   WHITE: "white",
   BLACK: "black",
+  BIRCH: "birch",
+  GREY: "grey",
 } as const;
 
 export type FurnitureTone = (typeof FURNITURE_TONES)[keyof typeof FURNITURE_TONES];
@@ -484,10 +486,19 @@ const FABRIC_TONES = [
 ] as const;
 const WOOD_TONES = [FURNITURE_TONES.OAK, FURNITURE_TONES.WALNUT, FURNITURE_TONES.WHITE, FURNITURE_TONES.BLACK] as const;
 
+const TABLE_TONES = [
+  FURNITURE_TONES.OAK,
+  FURNITURE_TONES.BIRCH,
+  FURNITURE_TONES.WALNUT,
+  FURNITURE_TONES.WHITE,
+  FURNITURE_TONES.GREY,
+  FURNITURE_TONES.BLACK,
+] as const;
+
 /** What each type can be drawn as and coloured with. */
 export const FURNITURE_CATALOGUE = {
   sofa: { variants: [V.STRAIGHT, V.CORNER_LEFT, V.CORNER_RIGHT], tones: FABRIC_TONES },
-  table: { variants: [V.DESK, V.COFFEE, V.DINING, V.SIDE], tones: WOOD_TONES },
+  table: { variants: [V.DESK, V.COFFEE, V.DINING, V.SIDE], tones: TABLE_TONES },
   chair: { variants: [V.DINING, V.OFFICE, V.ARMCHAIR, V.BENCH, V.STOOL, V.BEANBAG], tones: FABRIC_TONES },
   bed: { variants: [], tones: FABRIC_TONES },
   storage: { variants: [V.SIDEBOARD, V.BOOKSHELF, V.WARDROBE, V.NIGHTSTAND, V.TV_UNIT, V.DRESSER], tones: WOOD_TONES },
@@ -497,6 +508,31 @@ export const FURNITURE_CATALOGUE = {
   // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
   other: { variants: [V.COMPUTER, V.SPEAKER], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
+
+/** A desk's top from above. Left and right are the sitter's: `cornerLeft` runs on toward the room on their left. */
+export const DESK_SHAPES = {
+  STRAIGHT: "straight",
+  CURVED: "curved",
+  CORNER_LEFT: "cornerLeft",
+  CORNER_RIGHT: "cornerRight",
+} as const;
+
+export type DeskShape = (typeof DESK_SHAPES)[keyof typeof DESK_SHAPES];
+
+/** What holds a desk up. */
+export const DESK_LEGS = {
+  FRAME: "frame",
+  WOOD: "wood",
+  LIFT: "lift",
+  DRAWERS: "drawers",
+  WALL: "wall",
+} as const;
+
+export type DeskLegs = (typeof DESK_LEGS)[keyof typeof DESK_LEGS];
+
+export const DESK_LEG_TONES = [FURNITURE_TONES.WHITE, FURNITURE_TONES.BLACK] as const;
+
+export type DeskLegTone = (typeof DESK_LEG_TONES)[number];
 
 export interface FurniturePlacement {
   id: string;
@@ -520,6 +556,17 @@ export interface FurniturePlacement {
   /** The piece's own height in metres, from what it stands on: the floor, or for a computer and a
    *  speaker the top under them. Absent ⇒ the model's own. */
   topMeters?: number;
+  /** A desk's own three; read through `resolveDeskStyle`. Absent, or a value this build does not know, which is
+   *  kept as stored: a straight top, a steel frame, and legs in the colour of their kind. */
+  deskShape?: DeskShape;
+  deskLegs?: DeskLegs;
+  deskLegTone?: DeskLegTone;
+}
+
+export interface DeskStyle {
+  shape: DeskShape;
+  legs: DeskLegs;
+  legTone?: DeskLegTone;
 }
 
 const FURNITURE_TYPE_VALUES = new Set<string>(Object.values(FURNITURE_TYPES));
@@ -550,6 +597,23 @@ export function resolveFurnitureTop(item: FurniturePlacement): number | undefine
 export function resolveFurnitureTone(item: FurniturePlacement): FurnitureTone | undefined {
   const tones: readonly string[] = FURNITURE_CATALOGUE[resolveFurnitureType(item.type)].tones;
   return item.tone !== undefined && tones.includes(item.tone) ? item.tone : undefined;
+}
+
+const known = <T extends string>(values: readonly T[], stored: unknown): T | undefined => values.find((value) => value === stored);
+
+const DESK_SHAPE_VALUES = Object.values(DESK_SHAPES);
+const DESK_LEGS_VALUES = Object.values(DESK_LEGS);
+
+/** What a table is shaped and stood on as a desk, or null for one that names none of the three: a desk as it
+ *  always was, or no desk. Under a model other than the desk they are not read. */
+export function resolveDeskStyle(item: Pick<FurniturePlacement, "type" | "variant" | "deskShape" | "deskLegs" | "deskLegTone">): DeskStyle | null {
+  if (resolveFurnitureType(item.type) !== FURNITURE_TYPES.TABLE) return null;
+  if ((resolveFurnitureVariant(item) ?? FURNITURE_VARIANTS.DESK) !== FURNITURE_VARIANTS.DESK) return null;
+  const shape = known(DESK_SHAPE_VALUES, item.deskShape) ?? DESK_SHAPES.STRAIGHT;
+  const legs = known(DESK_LEGS_VALUES, item.deskLegs) ?? DESK_LEGS.FRAME;
+  const legTone = known(DESK_LEG_TONES, item.deskLegTone);
+  if (shape === DESK_SHAPES.STRAIGHT && legs === DESK_LEGS.FRAME && !legTone) return null;
+  return { shape, legs, ...(legTone ? { legTone } : {}) };
 }
 
 // ---------------------------------------------------------------------------

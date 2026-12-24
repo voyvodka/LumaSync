@@ -1,3 +1,4 @@
+import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type RoomMapConfig, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
@@ -95,7 +96,11 @@ export function getObjectRects(config: RoomMapConfig, excludeId: string): Object
   for (const f of config.furniture) {
     const fId = furnitureObjectId(f.id);
     if (fId === excludeId) continue;
-    rects.push(f.rotation ? { id: fId, x: f.x, y: f.y, w: f.width, h: f.height, r: f.rotation } : { id: fId, x: f.x, y: f.y, w: f.width, h: f.height });
+    // A corner desk offers its run and its wing, so a piece goes flush into its open corner too.
+    coveredPieces(f).forEach(({ x, y, width: w, height: h, rotation }, i) => {
+      const id = i === 0 ? fId : `${fId}~wing`;
+      rects.push(rotation ? { id, x, y, w, h, r: rotation } : { id, x, y, w, h });
+    });
   }
 
   // Lights line up with lights; a sofa caught on every bulb would never sit where it was put.

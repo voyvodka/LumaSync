@@ -1,6 +1,7 @@
 // The free stretch of wall a picture is hung on.
 import { baseOf, classifyFurniture, modelTop } from "@/features/room-view/model/furnitureModel";
 import { curtainRun } from "@/features/room-view/model/curtains";
+import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { type RoomMapConfig, resolveFurnitureTop, resolveRoomFootprint, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
@@ -44,7 +45,7 @@ function takenOn(config: RoomMapConfig, edge: number, alongX: boolean, at: numbe
   }
   const models = classifyFurniture(config);
   const near = (x: number, y: number, hx: number, hy: number, reach: number) => Math.abs((alongX ? y : x) - at) < (alongX ? hy : hx) + reach;
-  for (const f of config.furniture) {
+  for (const f of config.furniture.flatMap(coveredPieces)) {
     const model = models.get(f.id);
     if (!model) continue;
     const [x, y] = [f.x + f.width / 2, f.y + f.height / 2];

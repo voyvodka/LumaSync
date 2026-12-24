@@ -1,6 +1,7 @@
 import { Box3, Mesh, type Object3D, RingGeometry } from "three";
 import { describe, expect, it } from "vitest";
 
+import { deskOutline, deskPlan } from "../../../model/deskPlan";
 import type { Pickable } from "../../../model/picking";
 import { PLUMB_NAME } from "../plumb";
 import { buildSelectionMark, floorBand } from "../selection";
@@ -34,6 +35,15 @@ describe("buildSelectionMark", () => {
     const { box } = frameOf({ id: "usb-s", kind: "light", centre: { x: 0, y: 0.003, z: 0 }, half: [1, 0.002, 0.006], angle: Math.PI / 2, line: true });
     expect(box.max.y - box.min.y).toBeLessThan(0.01);
     expect(box.max.z - box.min.z).toBeCloseTo(2.05, 2);
+  });
+
+  it("follows a corner desk's own edge into its open corner", () => {
+    const outline = deskOutline(1.6, 1.4, deskPlan(1.6, 1.4, "cornerLeft"));
+    const { frames, box } = frameOf({ id: "furniture-d", kind: "furniture", centre: { x: 0, y: 0.4, z: 0 }, half: [0.8, 0.4, 0.7], angle: 0, outline });
+    expect([box.min.x, box.max.x, box.min.z, box.max.z].map((v) => Math.abs(v))).toEqual([expect.closeTo(0.84, 1), expect.closeTo(0.84, 1), expect.closeTo(0.74, 1), expect.closeTo(0.74, 1)]);
+    const position = frames[0]!.geometry.getAttribute("position");
+    // Nothing of the frame at the open corner, where the box had one of its own.
+    for (let i = 0; i < position.count; i++) expect(position.getX(i) > 0.2 && -position.getY(i) > 0.3).toBe(false);
   });
 
   // A strip bent round a corner was framed as one box across the corner's open side.

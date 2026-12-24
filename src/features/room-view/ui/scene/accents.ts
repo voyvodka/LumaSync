@@ -7,6 +7,8 @@ import type { ScreenHold } from "../../model/screenHold";
 import type { AccentKit } from "./accentKit";
 import type { Part } from "./parts";
 
+export { desk } from "./deskParts";
+
 const steel = (part: Part): Part => ({ ...part, finish: "metal" });
 const wood = (part: Part): Part => ({ ...part, finish: "wood" });
 /** A broad plate with no grain: the brushed one drew hatching across it. */

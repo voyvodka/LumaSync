@@ -44,6 +44,23 @@ export function floorBand(w: number, d: number, margin = MARGIN, line = LINE): B
     });
   const outer = outline(hw, hd, r);
   const inner = outline(hw - line, hd - line, Math.max(r - line, 0.005));
+  return bandBetween(outer, inner);
+}
+
+/** The band round a piece that is not its box, its outline given in the piece's own frame. */
+export function outlineBand(points: ReadonlyArray<readonly [number, number]>, margin = MARGIN, line = LINE): BufferGeometry {
+  const n = points.length;
+  const off = (by: number) =>
+    points.map(([x, z], i) => {
+      const [a, b] = [points[(i + n - 1) % n]!, points[(i + 1) % n]!];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // The plan's depth runs down the band's own upright axis.
+      return [x - ((b[1] - a[1]) / l) * by, -z - ((b[0] - a[0]) / l) * by, 0];
+    });
+  return bandBetween(off(margin), off(margin - line));
+}
+
+function bandBetween(outer: number[][], inner: number[][]): BufferGeometry {
   const n = outer.length;
   const index = outer.flatMap((_, i) => {
     const j = (i + 1) % n;
@@ -202,7 +219,7 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
           floor.rotation.y = -item.angle;
           floor.position.set(item.centre.x - Math.sin(item.angle) * out, item.centre.y, item.centre.z + Math.cos(item.angle) * out);
         } else {
-          floor = new Mesh(floorBand(hx * 2, hz * 2), material);
+          floor = new Mesh(item.outline ? outlineBand(item.outline) : floorBand(hx * 2, hz * 2), material);
           floor.rotation.set(-Math.PI / 2, -item.angle, 0, "YXZ");
           const top = item.centre.y + hy;
           const reach = Math.hypot(hx, hz) + MARGIN;

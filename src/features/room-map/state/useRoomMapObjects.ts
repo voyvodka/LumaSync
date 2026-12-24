@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import type {
   FurniturePlacement,
   RoomMapConfig,
@@ -101,7 +102,7 @@ export function useRoomMapObjects({
       // other rugs only; anything else keeps clear of every piece but the rugs, and of the TV.
       const rug = type === "rug";
       const around = [
-        ...config.furniture.filter((f) => (resolveFurnitureType(f.type) === "rug") === rug),
+        ...config.furniture.filter((f) => (resolveFurnitureType(f.type) === "rug") === rug).flatMap(coveredPieces),
         ...(config.tvAnchor && !rug ? [config.tvAnchor] : []),
       ];
       const outline = resolveRoomFootprint(config);

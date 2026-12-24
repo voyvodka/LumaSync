@@ -14,6 +14,7 @@ import {
   tvUnitBay,
   wardrobeDoors,
 } from "@/features/room-view/model/furnitureModel";
+import { deskOutline, deskPlan } from "@/features/room-view/model/deskPlan";
 import { cx } from "@/shared/lib/cx";
 
 import styles from "./FurnitureGlyph.module.css";
@@ -74,6 +75,12 @@ class Pen {
     this.shapes.push(
       <rect key={s.key} x={x} y={y} width={w} height={h} rx={Math.min(r, w / 2, h / 2)} fill={hexCss(s.fill)} stroke={this.outline(s)} {...(s.through ? { fillOpacity: 0.35, strokeDasharray: "4 3" } : {})} />,
     );
+  }
+
+  /** A closed outline, in the drawing's own metres. */
+  shape(s: Shape, points: ReadonlyArray<readonly [number, number]>) {
+    const d = `M${points.map(([x, y]) => `${x.toFixed(4)} ${y.toFixed(4)}`).join("L")}Z`;
+    this.shapes.push(<path key={s.key} d={d} fill={hexCss(s.fill)} stroke={this.outline(s)} />);
   }
 
   ellipse(s: Shape, cx: number, cy: number, rx: number, ry: number, rotate = 0) {
@@ -183,18 +190,25 @@ function bench(pen: Pen, w: number, d: number, c: FurnitureColours) {
   for (let i = 0; i < pads; i++) pen.rect({ key: `pad-${i}`, fill: c.fabric }, (w * i) / pads + 0.01, 0.015, w / pads - 0.02, d - 0.03, 0.025);
 }
 
-function desk(pen: Pen, w: number, d: number, screenX: number | null, c: FurnitureColours) {
-  pen.rect({ key: "top", fill: c.wood }, 0, 0, w, d, 0.015);
-  if (screenX === null) return;
+function desk(pen: Pen, w: number, depth: number, { screenX, look }: Extract<FurnitureModel, { kind: "desk" }>, c: FurnitureColours) {
+  const plan = deskPlan(w, depth, look?.shape);
+  const curved = plan.shape === "curved";
+  if (curved || plan.wing !== 0) pen.shape({ key: "top", fill: c.wood }, deskOutline(w, depth, plan).map(([x, y]) => [x + w / 2, y + depth / 2] as const));
+  else pen.rect({ key: "top", fill: c.wood }, 0, 0, w, depth, 0.015);
+  if (screenX === null || look?.screenOnWing) return;
+  // On the run along its back, where the 3D room lays them.
+  const d = plan.runD;
   const kw = Math.min(0.44, w * 0.5);
   const kx = clamp(w / 2 + screenX, kw / 2 + 0.02, w - kw / 2 - 0.02);
   const kd = Math.min(0.14, d * 0.3);
-  const ky = d / 2;
+  const ky = d / 2 - (curved ? 0.03 : 0);
+  // The mouse at the sitter's right, as they have it.
+  const hand = look?.flipped ? -1 : 1;
   const mat = Math.min(kw + 0.34, w - 0.04);
   const matD = Math.min(0.32, d * 0.5);
-  pen.rect({ key: "mat", fill: 0x5c6168, line: null }, clamp(kx + 0.06 - mat / 2, 0.01, w - mat - 0.01), Math.max(ky - matD / 2, 0.005), mat, matD, 0.01);
+  pen.rect({ key: "mat", fill: 0x5c6168, line: null }, clamp(kx + hand * 0.06 - mat / 2, 0.01, w - mat - 0.01), Math.max(ky - matD / 2, 0.005), mat, matD, 0.01);
   pen.rect({ key: "keyboard", fill: shade(DARK, 1.3) }, kx - kw / 2, ky - kd / 2, kw, kd, 0.01);
-  pen.rect({ key: "mouse", fill: shade(DARK, 1.3) }, clamp(kx + kw / 2 + 0.07, 0.02, w - 0.08), ky - Math.min(0.045, d * 0.1), 0.06, Math.min(0.09, d * 0.2), 0.03);
+  pen.rect({ key: "mouse", fill: shade(DARK, 1.3) }, clamp(kx - 0.03 + hand * (kw / 2 + 0.1), 0.02, w - 0.08), ky - Math.min(0.045, d * 0.1), 0.06, Math.min(0.09, d * 0.2), 0.03);
 }
 
 function coffeeTable(pen: Pen, w: number, d: number, c: FurnitureColours) {
@@ -366,7 +380,7 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     case "bench":
       return bench(pen, w, d, c);
     case "desk":
-      return desk(pen, w, d, model.screenX, c);
+      return desk(pen, w, d, model, c);
     case "coffeeTable":
       return coffeeTable(pen, w, d, c);
     case "sideTable":

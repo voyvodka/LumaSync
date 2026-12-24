@@ -85,9 +85,10 @@ import {
 } from "../model/roomFootprint";
 import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
 import { planBacklight } from "../model/planBacklight";
-import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
+import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, stepPoint, stripStartHeight } from "../model/stripPath";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
@@ -571,13 +572,14 @@ export function RoomMapEditor({
   // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
   const editFurniture = useCallback(
     (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
-      apply(
-        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
-        options,
-      ),
+      apply((_cfg, base) => furnitureEdited(base, id, patch), options),
     [apply],
   );
-  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
+  // Its place alone: a gesture on the plan changes nothing else.
+  const handleFurnitureChange = useCallback(
+    ({ id, x, y, width, height, rotation }: FurniturePlacement) => editFurniture(id, { x, y, width, height, rotation }),
+    [editFurniture],
+  );
   const handleUsbStripSelect = useCallback(
     (id: string) => {
       setPickedPoint(null);
@@ -936,6 +938,7 @@ export function RoomMapEditor({
       apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it: run out to the wall
       // and back, its start had moved.

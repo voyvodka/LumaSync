@@ -626,6 +626,45 @@ describe("RoomMapEditor — a light chosen as a ceiling light goes up in the sam
   });
 });
 
+describe("RoomMapEditor — a desk's shape and legs are an undo step each", () => {
+  it("takes in the desk beside it, gives both back on undo, and keeps two quick picks apart", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const side = { id: "side", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 0.6, height: 1.3, label: "Side" };
+    const main = { id: "main", type: "table" as const, variant: "desk" as const, x: 1.6, y: 0, width: 1.4, height: 0.7, label: "Main" };
+    stored({ furniture: [side, main] });
+    const { root } = await renderEditor();
+    const desk = root.querySelector<HTMLElement>("[data-furniture-id=main]")!;
+    fireEvent.pointerDown(desk, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(desk, { clientX: 0, clientY: 0, pointerId: 1 });
+    await flush();
+    const pick = (testId: string, name: string) => {
+      fireEvent.click(screen.getByTestId(testId));
+      fireEvent.click(screen.getByRole("option", { name }));
+      // Lands after the list's short exit; well inside the time two edits of one field join.
+      act(() => vi.advanceTimersByTime(200));
+    };
+    const undo = async () => {
+      fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
+      await flush();
+    };
+    const drawn = () => [...root.querySelectorAll<HTMLElement>("[data-furniture-id]")].map((el) => el.dataset.furnitureId).sort();
+
+    pick("desk-shape", "roomMap:inspector.deskJoins");
+    expect(drawn()).toEqual(["main"]);
+    pick("desk-legs", "roomMap:inspector.deskLegs.wood");
+    pick("desk-legs", "roomMap:inspector.deskLegs.lift");
+    await undo();
+    expect(screen.getByTestId("desk-legs")).toHaveAccessibleName(/deskLegs\.wood$/);
+    await undo();
+    expect(screen.getByTestId("desk-legs")).toHaveAccessibleName(/deskLegs\.frame$/);
+    expect(drawn()).toEqual(["main"]);
+    await undo();
+    expect(drawn()).toEqual(["main", "side"]);
+    await flush();
+    expect(roomMapSaves().pop()?.furniture).toEqual([side, main]);
+  });
+});
+
 describe("canvas objects are memoised", () => {
   // The editor keeps their callbacks stable so a pan commit re-renders none of
   // them; that is worth nothing if the components themselves are not memos.
