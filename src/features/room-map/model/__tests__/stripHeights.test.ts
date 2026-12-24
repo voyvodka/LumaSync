@@ -8,6 +8,7 @@ import { initialRoomMapState, roomMapReducer, type RoomMapPatch } from "../../st
 import { backlightOf } from "../backlight";
 import { landCarried } from "../carryLanding";
 import { moveGroup } from "../groupMove";
+import { liesAsConnected, liesAsHeld, newStripPlace } from "../newStripPlace";
 import { usbStripObjectId } from "../objectId";
 import { reconcileRoomSwitch } from "../roomLayouts";
 import { mergeEditorSave } from "../roomMapMerge";
@@ -64,7 +65,7 @@ describe("a strip's heights", () => {
   });
 
   it("stay when a point is put elsewhere, which turns the strip", () => {
-    const loaded = roomMapReducer(initialRoomMapState(), { type: "hydrate", config: room() });
+    const loaded = roomMapReducer(initialRoomMapState(), { type: "hydrate", roomId: "here", config: room() });
     const at = { x: 2, y: 1.01 };
     const turned = roomMapReducer(loaded, { type: "apply", patch: (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => withPointAt(withPointAt(s, 2, at), 3, at)) }) });
     expect(kept(turned.config)).toMatchObject({ startX: 2, corners: [door.corners![0]!, at], endX: 2, endY: 1.01 });
@@ -78,10 +79,10 @@ describe("a strip's heights", () => {
 
   it("go with the room they were set in when the lights move to another", () => {
     const flat: UsbStripPlacement = { stripId: "now", portName: "COM3", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 90, ledsPerMeter: null };
-    const back = kept(reconcileRoomSwitch(room({ usbStrips: [flat] }), room(), () => "new"), "now");
-    // The tape is the device's: its count, and the user's word that it has no density.
-    expect(back).toMatchObject({ ledCount: 90, ledsPerMeter: null });
-    const away = reconcileRoomSwitch(room(), room({ usbStrips: [{ ...flat, ledsPerMeter: 60 }] }), () => "new").usbStrips[0]!;
+    const back = kept(reconcileRoomSwitch(room({ usbStrips: [flat] }), room(), [], () => "new"), "now");
+    // The count is the device's; `null` was the word on the place in the room just left.
+    expect(back).toMatchObject({ ledCount: 90, ledsPerMeter: 30 });
+    const away = reconcileRoomSwitch(room(), room({ usbStrips: [{ ...flat, ledsPerMeter: 60 }] }), [], () => "new").usbStrips[0]!;
     expect(resolveStripRises(away)).toBeNull();
     expect(stripRunLength(away)).toBe(2);
   });
@@ -94,6 +95,15 @@ describe("a strip's heights", () => {
     kept(applyRoomTemplate(room({ usbStrips: [{ ...door, stripId: "mine", portName: undefined }] }), room()));
   });
 
+  it("count as placed by the user, and tell a room that holds the strip from one that holds it flat", () => {
+    const laid: UsbStripPlacement = { ...newStripPlace(room({ usbStrips: [] })), stripId: "own", portName: "COM3", ledCount: 60 };
+    const raised = { ...laid, rises: [1.2] };
+    expect(liesAsConnected(laid, room({ usbStrips: [laid] }))).toBe(true);
+    expect(liesAsConnected(raised, room({ usbStrips: [raised] }))).toBe(false);
+    expect(liesAsHeld(raised, raised, room())).toBe(true);
+    expect(liesAsHeld(raised, laid, room())).toBe(false);
+  });
+
   it("are the copy's too", () => {
     const { patch } = ROOM_OBJECT_KINDS.usb.duplicate(room(), ref, 0.2)!;
     const copy: UsbStripPlacement = patch.usbStrips![1]!;
@@ -102,7 +112,7 @@ describe("a strip's heights", () => {
   });
 
   it("are one undo step, and come back with a redo", () => {
-    const loaded = roomMapReducer(initialRoomMapState(), { type: "hydrate", config: room() });
+    const loaded = roomMapReducer(initialRoomMapState(), { type: "hydrate", roomId: "here", config: room() });
     const patch: RoomMapPatch = (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => withPointHeight(cfg, s, 1, 1.5)) });
     const edited = roomMapReducer(loaded, { type: "apply", patch });
     expect(heights(edited.config.usbStrips[0])).toEqual([0, 1.5, 2.1, 0]);
