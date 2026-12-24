@@ -401,6 +401,17 @@ pub(crate) fn read_displays<R: Runtime>(
 /// The choice is read under the lock, so an answer made from an older one never gets a newer
 /// revision. Writes the settings, so never on the main thread.
 fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplaySnapshot> {
+    settle_heard(app, look, false)
+}
+
+/// `settle`, after the system `reported` a change or not. One that ends in the list from before, as
+/// when the only monitor comes back or a driver was installed, is still worth another try to a
+/// capture that failed.
+fn settle_heard<R: Runtime>(
+    app: &AppHandle<R>,
+    look: Option<Look>,
+    reported: bool,
+) -> Option<DisplaySnapshot> {
     let state = app.state::<DisplayState>();
     let away = crate::away::is_away(app);
     let (snapshot, changed, moved, wait, verdict, saved) = {
@@ -411,6 +422,9 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
         }
         let Some(displays) = known.displays.as_deref() else {
             aim(app, CaptureTarget::Saved(saved.map(|saved| saved.old_id)));
+            if reported {
+                wake_capture(app);
+            }
             return None;
         };
         let mut verdict = judge(displays, saved.as_ref(), WITHOUT_THE_CHOSEN);
@@ -429,10 +443,8 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
         let (snapshot, changed) = known.tell(shown, verdict.capture.clone());
         (snapshot, changed, moved, wait, verdict, saved)
     };
-    if moved || changed {
-        if let Some(lighting) = app.try_state::<LightingRuntimeState>() {
-            lighting.capture_watch.changed();
-        }
+    if moved || changed || reported {
+        wake_capture(app);
     }
     if let Some(wait) = wait.filter(|_| !away) {
         settle_after(app, wait);
@@ -448,6 +460,13 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
     };
     let failed = !heal(app, &saved, record);
     Some(tell_save(app, failed).unwrap_or(snapshot))
+}
+
+/// What failed before may work now. A capture that runs is left alone.
+fn wake_capture<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(lighting) = app.try_state::<LightingRuntimeState>() {
+        lighting.capture_watch.changed();
+    }
 }
 
 fn announce<R: Runtime>(app: &AppHandle<R>, snapshot: &DisplaySnapshot) {
@@ -564,7 +583,7 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) -> Result<DisplaySnapshot, String> {
 }
 
 /// `refresh` for the watch: whether another look is worth it with nothing heard of.
-fn look_again<R: Runtime>(app: &AppHandle<R>) -> Seen {
+fn look_again<R: Runtime>(app: &AppHandle<R>, reported: bool) -> Seen {
     let look = app.state::<DisplayState>().look(app);
     let whole = match &look {
         Ok((_, displays)) => !is_blind(displays),
@@ -574,7 +593,7 @@ fn look_again<R: Runtime>(app: &AppHandle<R>) -> Seen {
         }
     };
     // Given up for now or not, it can still join without a word.
-    let without = settle(app, look.ok()).is_some_and(|snapshot| {
+    let without = settle_heard(app, look.ok(), reported).is_some_and(|snapshot| {
         !matches!(
             snapshot.capture.state,
             CaptureDisplayState::Main | CaptureDisplayState::Chosen
@@ -1006,7 +1025,9 @@ mod tests {
         desk.connect(vec![main()]);
         let (report, changes) = tokio::sync::mpsc::unbounded_channel();
         let handle = desk.app.handle();
-        let looking = watch::listen(changes, || std::future::ready(look_again(handle)));
+        let looking = watch::listen(changes, |reported| {
+            std::future::ready(look_again(handle, reported))
+        });
         let joins = async {
             tokio::time::sleep(Duration::from_secs(20)).await;
             assert_eq!(desk.target(), stand_in("p2", 1));

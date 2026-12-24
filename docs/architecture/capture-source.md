@@ -200,7 +200,8 @@ another, for a moved target too. `supervised/policy.rs` is the rule alone, with 
   (`HOLD`, `FADE`), and come back with the first new frame.
 - **When it tries.** After 0.5, 1, 2, 4, 8, 15, 30 and then every 60 seconds, without an end: installing
   a graphics driver takes minutes. A change of the displays, a return from away and a press try at once
-  and start the pauses over. A capture that opened but shows nothing within three seconds failed too
+  and start the pauses over; so does a change the system reported that ended in the same list, as after
+  a driver was installed or when the only monitor is back. A capture that opened but shows nothing within three seconds failed too
   (`FIRST_FRAME`). Five captures in ten minutes that each showed something and stopped are asked for
   once a minute, so the lights cannot blink.
 - **When it does not.** A refusal by Windows is asked about once more. A start Windows refuses without a

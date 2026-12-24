@@ -28,8 +28,8 @@ use crate::commands::ambilight_capture::{
     AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen, SourceState,
 };
 use crate::commands::displays::{
-    get_displays, CaptureDisplayState, ConnectedDisplay, DisplayIdentity, DisplayInfoPayload,
-    DisplayState, TestDisplays,
+    get_displays, watch, CaptureDisplayState, ConnectedDisplay, DisplayIdentity,
+    DisplayInfoPayload, DisplayState, TestDisplays,
 };
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, StripWire,
@@ -423,6 +423,7 @@ fn a_stop_while_the_loop_notes_the_pokes_is_never_slept_through() {
 // ---------------------------------------------------------------------------
 
 const LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
+const REFUSED: &str = "AMBILIGHT_CAPTURE_ACCESS_REFUSED";
 
 /// Ambilight on the strip and Hue, over a screen whose recovery runs on a clock of the test's own.
 struct Stage {
@@ -635,6 +636,32 @@ fn the_same_where_the_capture_is_fetched_from() {
             frame_sources_over(screen.clone());
         screen
     });
+}
+
+/// The only monitor went and came back as it was, or a driver was installed: the list is the one from
+/// before, and the system said all the same that something changed.
+#[test]
+fn a_change_that_ends_in_the_same_list_is_worth_another_try() {
+    let stage = Stage::pushing();
+    let displays = TestDisplays::new(Vec::new());
+    displays.answer_with(Ok(vec![monitor("DISPLAY1", "port-1", "a", 1)]));
+    stage.rig.app.manage(displays);
+    stage.light();
+    let handle = stage.rig.handle();
+    watch::start(&handle);
+    stage.screen.refuse(Some(REFUSED));
+    stage.dies(REFUSED);
+    stage.later(Duration::from_secs(5));
+    wait_until("no second try", || stage.opens() == 2);
+    stage.later(Duration::from_secs(3600));
+    stage.dark("the lights did not go dark");
+    assert_eq!(stage.opens(), 2, "nothing was tried for no reason");
+
+    stage.screen.refuse(None);
+    watch::changed(&handle);
+    stage.lit("the report was not heard");
+    assert_eq!(stage.opens(), 3);
+    stage.undisturbed();
 }
 
 #[test]

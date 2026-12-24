@@ -60,10 +60,10 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let looking = app.clone();
-    tauri::async_runtime::spawn(listen(changes, move || {
+    tauri::async_runtime::spawn(listen(changes, move |reported| {
         let app = looking.clone();
         async move {
-            tauri::async_runtime::spawn_blocking(move || look_again(&app))
+            tauri::async_runtime::spawn_blocking(move || look_again(&app, reported))
                 .await
                 .unwrap_or(Seen::Partly)
         }
@@ -83,15 +83,19 @@ pub(crate) fn changed<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Looks once, after every change, and a few times more where a look came to less than it should.
-/// Ends with the sender.
+/// `look` is told whether it follows a change. Ends with the sender.
 pub(super) async fn listen<L, F>(mut changes: UnboundedReceiver<()>, mut look: L)
 where
-    L: FnMut() -> F,
+    L: FnMut(bool) -> F,
     F: Future<Output = Seen>,
 {
     let mut looks = 0;
+    let mut reported = false;
     loop {
-        let again = look().await.again_after().get(looks);
+        let again = look(std::mem::take(&mut reported))
+            .await
+            .again_after()
+            .get(looks);
         looks += 1;
         let heard = match again {
             Some(&wait) => match timeout(wait, changes.recv()).await {
@@ -109,6 +113,7 @@ where
             }
         }
         looks = 0;
+        reported = true;
     }
 }
 
@@ -173,7 +178,7 @@ mod tests {
         let looks: Arc<Mutex<Vec<u64>>> = Arc::default();
         let looked = Arc::clone(&looks);
         let begin = Instant::now();
-        let listener = listen(changes, move || {
+        let listener = listen(changes, move |_| {
             let mut looks = looked.lock().unwrap();
             looks.push(begin.elapsed().as_millis() as u64);
             std::future::ready(seen(looks.len()))
@@ -210,6 +215,25 @@ mod tests {
             *looks.lock().unwrap(),
             [0, 1_000, 3_000, 8_000, 600_500, 601_500, 603_500, 608_500]
         );
+    }
+
+    /// The looks in between find out what a report left open; none of them is news of its own.
+    #[tokio::test(start_paused = true)]
+    async fn only_the_look_after_a_report_is_told_of_one() {
+        let (report, changes) = unbounded_channel();
+        let mut told = Vec::new();
+        let listener = listen(changes, |reported| {
+            told.push(reported);
+            std::future::ready(Seen::Partly)
+        });
+        let user = async move {
+            sleep(Duration::from_secs(60)).await;
+            report.send(()).unwrap();
+            sleep(Duration::from_secs(60)).await;
+        };
+        tokio::join!(listener, user);
+        let first = [false; 4];
+        assert_eq!(told, [&first[..], &[true, false, false, false]].concat());
     }
 
     /// A minute of looking at growing gaps, then only a change.
