@@ -479,6 +479,26 @@ describe("RoomMapEditor — several pieces at once", () => {
     expect(last.usbStrips[0]!.startX).toBeGreaterThan(STRIP.startX);
   });
 
+  // A drag moves pieces, the TV, Hue lights and strips. A house lamp in the group followed the pointer all
+  // the way and jumped back as it was let go.
+  it("leaves a house lamp in the selection where it is while the rest are dragged", async () => {
+    stored({ furniture: [SOFA, CHAIR], structures: [{ id: "lamp", kind: "light", x: 2, y: 1, fixture: "pendant" }] });
+    await renderEditor();
+    const lamp = document.querySelector<HTMLElement>('[data-object-id="decor-lamp"]')!;
+    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
+    for (const [target, pointerId] of [[lamp, 2], [piece("chair"), 3]] as const) {
+      fireEvent.pointerDown(target, { clientX: 200, clientY: 100, pointerId, shiftKey: true });
+      fireEvent.pointerUp(target, { clientX: 200, clientY: 100, pointerId, shiftKey: true });
+    }
+    await flush();
+    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
+    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    expect(piece("chair").style.translate).not.toBe("");
+    expect(lamp.style.translate).toBe("");
+    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+  });
+
   it("opens no menu for the selection on a right-click on empty ground", async () => {
     stored({ furniture: [SOFA] });
     await renderEditor();
@@ -502,6 +522,21 @@ describe("RoomMapEditor — several pieces at once", () => {
     await flush();
     const saves = roomMapSaves();
     expect(saves[saves.length - 1]?.furniture).toEqual([]);
+  });
+});
+
+describe("RoomMapEditor — what stands on a desk and under it", () => {
+  it("draws a speaker over its desk, whatever its own height, and a computer under it within reach of a press", async () => {
+    const at = (id: string, over: object) => ({ id, type: "other" as const, x: 1.1, y: 0.1, width: 0.17, height: 0.2, ...over });
+    stored({
+      furniture: [
+        at("pc", { variant: "computer", x: 2.2, width: 0.22, height: 0.45 }),
+        at("speaker", { variant: "speaker", topMeters: 0.2 }),
+        { id: "desk", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 0.7 },
+      ],
+    });
+    await renderEditor();
+    expect([...document.querySelectorAll("[data-furniture-id]")].map((el) => el.getAttribute("data-furniture-id"))).toEqual(["desk", "speaker", "pc"]);
   });
 });
 

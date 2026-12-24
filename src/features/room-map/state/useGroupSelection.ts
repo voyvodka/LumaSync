@@ -6,8 +6,11 @@ import { stripCentre } from "@/shared/contracts/roomMap";
 import { moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
-import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { RoomMapDocument } from "./useRoomMapDocument";
+
+/** What `moveGroup` moves; the rest of a group is there to be deleted with it. */
+const MOVED: ReadonlySet<string | undefined> = new Set(["furniture", "tv", "usb", "hue"]);
 
 /** Several objects at once — furniture, the TV, Hue lights, strips: ⇧-click adds or takes one away,
  *  a box on the floor takes what it covers. The one last pressed is what the inspector shows;
@@ -115,7 +118,7 @@ export function useGroupSelection({
   const followers = useCallback(
     (except: string) =>
       group
-        .filter((id) => id !== except)
+        .filter((id) => id !== except && MOVED.has(parseObjectId(id)?.kind))
         .map((id) => rootRef.current?.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(id)}"]`))
         .filter((el): el is HTMLElement => !!el),
     [group, rootRef],
