@@ -8,6 +8,7 @@ import {
   type UpdaterStatusCode,
   type UpdateMetadata,
 } from "@/shared/contracts/updater";
+import { updateCheckRequests } from "./updateCheckSchedule";
 import { checkForUpdate, downloadAndInstallUpdate } from "./updaterApi";
 import { listenUpdateDownloadProgress, type UnlistenFn } from "./updaterEventsApi";
 import { useUpdateCheckFailedNotice, type UpdateCheckFailure } from "./useUpdateCheckFailedNotice";
@@ -101,6 +102,8 @@ export function useAutoUpdater() {
   const checkGuardRef = useRef(createLatestOperationGuard());
   /** Who asked for the check in flight, so the one that replaces it still answers them. */
   const runningRef = useRef<UpdateCheckTrigger | null>(null);
+  /** Rust gives the update it found to one install attempt: another needs a check that got an answer. */
+  const spentRef = useRef(false);
 
   const {
     notice: checkFailedNotice,
@@ -162,6 +165,7 @@ export function useAutoUpdater() {
         setChannel(response.channel);
 
         if (response.status.code === UPDATER_STATUS.UPDATE_AVAILABLE && response.update) {
+          spentRef.current = false;
           setCheckedAt(Date.now());
           clearCheckFailed();
           // A background check only changes what the status bar offers, and never puts the prompt over
@@ -170,6 +174,7 @@ export function useAutoUpdater() {
           if (trigger === "background" && !prompted) setDismissedStatus("available");
           setState({ status: "available", update: response.update });
         } else if (response.status.code === UPDATER_STATUS.UP_TO_DATE) {
+          spentRef.current = false;
           setCheckedAt(Date.now());
           clearCheckFailed();
           setState({ status: "idle" });
@@ -217,22 +222,24 @@ export function useAutoUpdater() {
     return runCheck("background");
   }, [runCheck]);
 
-  // The offer came from the feed just left, so it goes at once, and the new one is asked.
-  const recheckForChannel = useCallback(async () => {
+  // The offer came from the feed just left, so it goes at once, and the new one is asked: for the
+  // user when their check was running, by the schedule otherwise, which retries it if it fails.
+  const recheckForChannel = useCallback(() => {
     const { status } = stateRef.current;
     if (status === "downloading" || status === "installing") return;
-    const trigger = runningRef.current ?? "background";
-    const isLatest = checkGuardRef.current.begin();
+    const askedByUser = runningRef.current === "user";
+    checkGuardRef.current.begin();
+    runningRef.current = null;
     setState({ status: "idle" });
-    if ((await readE2eBuild()) || !isLatest()) return;
-    await runCheck(trigger);
+    if (askedByUser) void runCheck("user");
+    else updateCheckRequests.emit();
   }, [runCheck, setState]);
 
   // On the saved value: Rust reads the channel off disk.
   useEffect(
     () =>
       shellStore.onSaved((saved) => {
-        if ("updateChannel" in saved) void recheckForChannel();
+        if ("updateChannel" in saved) recheckForChannel();
       }),
     [recheckForChannel],
   );
@@ -242,6 +249,7 @@ export function useAutoUpdater() {
     // A check in flight has nothing more to say; its answer would take the prompt off the install.
     checkGuardRef.current.begin();
     runningRef.current = null;
+    spentRef.current = true;
     setDismissedStatus(null);
     try {
       let total = 0;
@@ -313,6 +321,8 @@ export function useAutoUpdater() {
       return;
     }
     setDismissedStatus(current.status);
+    // The update is still out there, only no longer Rust's to install: found again, it is back on offer.
+    if (current.status === "error" && spentRef.current) updateCheckRequests.emit();
   }, [setState, setDismissedStatus]);
 
   /** Brings back an update put off with "Later" or found in the background. */

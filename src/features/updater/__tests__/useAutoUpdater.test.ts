@@ -41,7 +41,9 @@ import { listen } from "@tauri-apps/api/event";
 import { shellStore } from "@/features/persistence/shellStore";
 import { readE2eBuild } from "@/features/shell/launchApi";
 import { checkForUpdate, downloadAndInstallUpdate } from "../updaterApi";
+import { UPDATE_CHECK_INTERVAL_MS, UPDATE_CHECK_RETRY_DELAYS_MS } from "../updateCheckSchedule";
 import { useAutoUpdater } from "../useAutoUpdater";
+import { useBackgroundUpdateChecks } from "../useBackgroundUpdateChecks";
 import { isUpdateModalStatus } from "../updateModalStatus";
 import { UPDATE_CHECK_FAILED_NOTICE_MS } from "../useUpdateCheckFailedNotice";
 import type * as updaterApiModule from "../updaterApi";
@@ -91,6 +93,18 @@ function holdNextCheck(): (response: CheckResponse) => Promise<void> {
     });
 }
 
+/** The updater with the schedule that runs its background checks, as the shell has them; its launch check brings `first`. */
+async function renderScheduled(first: CheckResponse) {
+  vi.mocked(checkForUpdate).mockResolvedValueOnce(first);
+  const hook = renderHook(() => {
+    const updater = useAutoUpdater();
+    useBackgroundUpdateChecks(updater.checkForUpdatesInBackground);
+    return updater;
+  });
+  await act(async () => {});
+  return hook;
+}
+
 /** Capture the progress handler so a test can drive it like Rust would. */
 function captureProgressHandler() {
   let handler: ((event: { payload: UpdateDownloadProgress }) => void) | undefined;
@@ -108,6 +122,8 @@ function captureProgressHandler() {
 describe("useAutoUpdater", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // An answer queued and never asked for must not reach the next case.
+    vi.mocked(checkForUpdate).mockReset();
     vi.mocked(shellStore.load).mockResolvedValue(
       { updateChannel: "stable" } as Awaited<ReturnType<typeof shellStore.load>>,
     );
@@ -911,6 +927,77 @@ describe("useAutoUpdater", () => {
     });
   });
 
+  // Rust hands the update it found to one install attempt, so the offer cannot simply be put back:
+  // it left the status bar until the next daily check.
+  describe("closing an install that failed", () => {
+    const shown = (current: ReturnType<typeof useAutoUpdater>) => current.isModalOpen && isUpdateModalStatus(current.state);
+
+    async function withFailedInstall() {
+      const hook = await renderScheduled(offers(UPDATE));
+      vi.mocked(downloadAndInstallUpdate).mockResolvedValue({ status: status(UPDATER_STATUS.INSTALL_FAILED, "dropped") });
+      await act(async () => {
+        await hook.result.current.downloadAndInstall(UPDATE);
+      });
+      expect(shown(hook.result.current)).toBe(true);
+      vi.mocked(checkForUpdate).mockClear();
+      return hook;
+    }
+
+    it("looks the update up again and offers it, without the prompt", async () => {
+      const { result } = await withFailedInstall();
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(offers(UPDATE));
+
+      await act(async () => result.current.dismiss());
+
+      expect(checkForUpdate).toHaveBeenCalledTimes(1);
+      expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+      expect(shown(result.current)).toBe(false);
+    });
+
+    it("does so after a Try again that failed as well", async () => {
+      const { result } = await withFailedInstall();
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails()).mockResolvedValueOnce(offers(UPDATE));
+      await act(async () => {
+        await result.current.checkForUpdates();
+      });
+
+      await act(async () => result.current.dismiss());
+
+      expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+      expect(shown(result.current)).toBe(false);
+    });
+
+    it("tries again within minutes while the network is still away", async () => {
+      vi.useFakeTimers();
+      try {
+        const { result } = await withFailedInstall();
+        vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails()).mockResolvedValueOnce(offers(UPDATE));
+
+        await act(async () => result.current.dismiss());
+        expect(shown(result.current)).toBe(false);
+        await act(() => vi.advanceTimersByTimeAsync(UPDATE_CHECK_RETRY_DELAYS_MS[0]!));
+
+        expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("asks nothing when what failed was only a check", async () => {
+      const { result } = await renderScheduled(upToDate());
+      vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails());
+      await act(async () => {
+        await result.current.checkForUpdates();
+      });
+      vi.mocked(checkForUpdate).mockClear();
+
+      await act(async () => result.current.dismiss());
+
+      expect(checkForUpdate).not.toHaveBeenCalled();
+      expect(shown(result.current)).toBe(false);
+    });
+  });
+
   // Install kept offering, and installing, a prerelease after its user had left the beta.
   describe("a change of channel", () => {
     const BETA = { ...UPDATE, version: "2.0.0-rc.1" };
@@ -921,11 +1008,7 @@ describe("useAutoUpdater", () => {
       });
 
     async function onBeta() {
-      const hook = renderHook(() => useAutoUpdater());
-      vi.mocked(checkForUpdate).mockResolvedValueOnce(offers(BETA, "beta"));
-      await act(async () => {
-        await hook.result.current.checkForUpdatesInBackground();
-      });
+      const hook = await renderScheduled(offers(BETA, "beta"));
       expect(hook.result.current.state).toMatchObject({ status: "available", update: BETA });
       return hook;
     }
@@ -953,7 +1036,7 @@ describe("useAutoUpdater", () => {
     });
 
     it("drops the answer of a check the old channel still owes", async () => {
-      const { result } = renderHook(() => useAutoUpdater());
+      const { result } = await renderScheduled(upToDate("beta"));
       const answerBeta = holdNextCheck();
       await act(async () => {
         void result.current.checkForUpdatesInBackground();
@@ -967,7 +1050,7 @@ describe("useAutoUpdater", () => {
     });
 
     it("still answers a check the user asked for before changing it", async () => {
-      const { result } = renderHook(() => useAutoUpdater());
+      const { result } = await renderScheduled(upToDate());
       holdNextCheck();
       await act(async () => {
         void result.current.checkForUpdates();
@@ -977,6 +1060,33 @@ describe("useAutoUpdater", () => {
       await save({ updateChannel: "stable" });
 
       expect(result.current.upToDateAt).toEqual(expect.any(Number));
+    });
+
+    // The recheck went round the schedule, which took its own replaced check for one that had worked:
+    // nothing looked for a stable update until the next day.
+    it.each([
+      ["with no check running", false],
+      ["with the scheduled check still running", true],
+    ])("retries on the quick schedule when the new feed cannot be reached, %s", async (_name, running) => {
+      vi.useFakeTimers();
+      try {
+        const { result } = await onBeta();
+        if (running) {
+          holdNextCheck();
+          await act(() => vi.advanceTimersByTimeAsync(UPDATE_CHECK_INTERVAL_MS));
+        }
+        vi.mocked(checkForUpdate).mockResolvedValueOnce(checkFails()).mockResolvedValueOnce(offers(UPDATE));
+
+        await save({ updateChannel: "stable" });
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(result.current.state.status).toBe("idle");
+        await act(() => vi.advanceTimersByTimeAsync(UPDATE_CHECK_RETRY_DELAYS_MS[0]!));
+
+        expect(result.current.state).toMatchObject({ status: "available", update: UPDATE });
+        expect(result.current.isModalOpen).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does nothing for any other saved setting, or during an install", async () => {
