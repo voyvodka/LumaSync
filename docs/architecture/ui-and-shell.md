@@ -180,7 +180,9 @@ the veil covers the whole card instead, darkest where its words are.
 **A choice in flight holds presses; it does not dim.** Starting Ambilight's capture takes a few
 hundred milliseconds, and the strip and scenes used to go to 40 % for it and come back, which read
 as the app stalling. While a transaction runs they ignore presses (`busy`), and only a real lock —
-no output, the calibration — shows as disabled. No `aria-busy` either: on the power switch it hid
+no output, the calibration — shows as disabled. Off is the exception and is taken at once: a choice that
+starts Hue can wait many seconds on the bridge with the lights on, and Rust lets the Off through. No
+`aria-busy` either: on the power switch it hid
 the switch's state from a screen reader for the length of every change.
 
 **A scene is made and edited with the page's own controls, inside an explicit edit.** "+" and a

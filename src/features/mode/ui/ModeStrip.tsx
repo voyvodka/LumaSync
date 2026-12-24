@@ -40,6 +40,7 @@ interface ModeStripProps {
   /**
    * A choice is in flight: a press is ignored until it lands, but nothing dims. Ambilight takes a
    * few hundred milliseconds to start capture, and a strip that greyed out for it read as a stall.
+   * Off is taken all the same: a Hue start can wait many seconds on the bridge, with the lights on.
    */
   busy?: boolean;
   /**
@@ -112,7 +113,7 @@ export function ModeStrip({
     return { ...sub, changed: forms.current.get(kind)!.changed };
   };
   const select = (kind: LightingModeKind) => {
-    if (!busy) onSelect(kind);
+    if (!busy || kind === LIGHTING_MODE_KIND.OFF) onSelect(kind);
   };
 
   if (variant === "popup") {
