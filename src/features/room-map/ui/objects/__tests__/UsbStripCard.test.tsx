@@ -18,10 +18,10 @@ vi.mock("react-i18next", () => ({
 const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60 };
 const show = (
   over: Partial<UsbStripPlacement> = {},
-  { status = "unknown", port = null, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
+  { status = "unknown", port = null, config = {}, stripPoint = null, inRoom = false }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null; inRoom?: boolean } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }) });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }), ...(inRoom && { actions: { ...cardActions(), onPickStripPoint: undefined } }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
@@ -225,7 +225,55 @@ describe("UsbStripCard — a height for each point", () => {
     type(height, "0.3");
     expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { mountHeightMeters: 0.3 }, false);
     const slider = screen.getByRole("slider") as HTMLInputElement;
-    expect([slider.min, slider.max]).toEqual(["0", "0.4"]);
+    expect([slider.min, slider.max]).toEqual(["0", "0.388"]);
+  });
+
+  it("tells the start from the end, and takes a point no higher than it is drawn", () => {
+    const { actions, unmount } = show(door, { stripPoint: 0 });
+    expect(field("roomMap:inspector.usbStartHeightLabel").value).toBe("0.00");
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbEndHeightLabel" })).toBeNull();
+    unmount();
+    const end = show(door, { stripPoint: 3 });
+    type(field("roomMap:inspector.usbEndHeightLabel"), "2.5");
+    expect(end.actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { mountHeightMeters: 0, rises: [2.1, 2.1, 2.488] }, false);
+    expect(actions.onUpdateUsbStrip).not.toHaveBeenCalled();
+  });
+
+  it("places the picked point by its own two fields, inside the room, and the strip by its start with none", () => {
+    const { actions, unmount } = show(door, { stripPoint: 2 });
+    openMore();
+    expect([field("roomMap:inspector.xLabel").value, field("roomMap:inspector.yLabel").value]).toEqual(["3.00", "0.01"]);
+    type(field("roomMap:inspector.xLabel"), "3.12");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }, { x: 3.12, y: 0.01 }] }, false);
+    type(field("roomMap:inspector.yLabel"), "9");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }, { x: 3, y: 4 }] }, false);
+    expect(actions.onMoveObject).not.toHaveBeenCalled();
+    unmount();
+    const start = show(door, { stripPoint: 0 });
+    openMore();
+    type(field("roomMap:inspector.xLabel"), "1.9");
+    expect(start.actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { startX: 1.9, startY: 0.01 }, false);
+    start.unmount();
+    const whole = show(door);
+    openMore();
+    type(field("roomMap:inspector.xLabel"), "1.9");
+    expect(whole.actions.onMoveObject).toHaveBeenLastCalledWith("usb-s", 1.9, 0.01, false);
+  });
+
+  it("goes on from the picked end: it becomes the corner and the new end is taken hold of", () => {
+    const { actions } = show({ ...door, rises: [2.1, 2.1, 1] }, { stripPoint: 3 });
+    fireEvent.click(main("roomMap:inspector.usbAddCorner")!);
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }, { x: 3, y: 0.01 }, { x: 3, y: 0.01 }], rises: [2.1, 2.1, 1, 1], endX: 3.3, endY: 0.01 }, undefined);
+    expect(actions.onPickStripPoint).toHaveBeenLastCalledWith("s", 4, 4);
+  });
+
+  // The new corner changes nothing to be seen there, and the button was pressed until all eight were gone.
+  it("asks for the next corner by its main button on the plan alone; the 3D room has it under More", () => {
+    show(door, { status: "connected", port: "COM3", inRoom: true });
+    expect(main("roomMap:inspector.usbManage")).not.toBeNull();
+    expect(main("roomMap:inspector.usbAddCorner")).toBeNull();
+    openMore();
+    expect(screen.getByText("roomMap:inspector.usbAddCorner")).toBeInTheDocument();
   });
 
   it("takes the next corner from its button, and picks it; a picked corner can go", () => {

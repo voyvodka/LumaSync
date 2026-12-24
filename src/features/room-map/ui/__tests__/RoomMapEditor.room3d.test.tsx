@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { furnitureObjectId, hueChannelObjectId } from "../../model/objectId";
+import { furnitureObjectId, hueChannelObjectId, usbStripObjectId } from "../../model/objectId";
 import { __resetEditStage } from "../RoomMapEditor";
 import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
@@ -163,6 +163,18 @@ describe("RoomMapEditor in 3D — the right-click menu", () => {
     act(() => room.props!.onMenu?.(furnitureObjectId("sofa"), 200, 200));
     await act(async () => screen.getByRole("menuitem", { name: "roomMap:contextMenu.rotate" }).click());
     expect(furniture().rotation).toBe(15);
+  });
+});
+
+describe("RoomMapEditor in 3D — a strip's corners", () => {
+  // A new corner is marked on the plan alone: asked for by the main button here, eight were added unseen.
+  it("leaves the main button of a bent strip to its connection", async () => {
+    const bent = { stripId: "s1", startX: 1, startY: 1, corners: [{ x: 2, y: 1 }], endX: 2, endY: 2, ledCount: 60 };
+    await openEdit({ usbStrips: [bent] });
+    act(() => room.props!.onPick?.(usbStripObjectId("s1")));
+    expect(screen.queryByRole("button", { name: "roomMap:inspector.usbAddCorner" })).toBeNull();
+    await act(async () => screen.getByRole("radio", { name: "roomMap:stage.plan" }).click());
+    expect(screen.getByRole("button", { name: "roomMap:inspector.usbAddCorner" })).toBeInTheDocument();
   });
 });
 

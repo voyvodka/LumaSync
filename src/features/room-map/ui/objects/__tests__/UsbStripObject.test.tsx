@@ -260,6 +260,24 @@ describe("UsbStripObject — corners", () => {
     expect(layer(true)).toBeGreaterThan(2);
   });
 
+  // A door's gap is painted over the wall's line, and took the strip across it along.
+  it("draws its run again over the openings it crosses, picked or not", () => {
+    for (const selected of [false, true]) {
+      const { container, unmount } = render(
+        <UsbStripObject placement={PLACEMENT} pxPerMeter={PX_PER_METER} selected={selected} openings={[{ x: 1.5, y: 0.95, width: 0.9, height: 0.1 }]} onSelect={vi.fn()} onChange={vi.fn()} />,
+      );
+      const over = container.querySelector<SVGElement>("[data-over-openings]")!;
+      expect(Number(over.style.zIndex)).toBeGreaterThan(13);
+      expect(over.style.pointerEvents).toBe("none");
+      const clip = over.querySelector("clipPath")!;
+      expect(over.querySelector("polyline")!.getAttribute("clip-path")).toBe(`url(#${clip.id})`);
+      expect(over.querySelector("polyline")!.getAttribute("points")).toBe("80,80 240,80");
+      expect(["x", "y", "width", "height"].map((side) => Number(clip.querySelector("rect")!.getAttribute(side)))).toEqual([120, 76, 72, 8]);
+      unmount();
+    }
+    expect(renderStrip(PLACEMENT).container.querySelector("[data-over-openings]")).toBeNull();
+  });
+
   it("does not bend a locked strip or the TV's backlight", () => {
     for (const { onChange, container } of [renderStrip({ ...PLACEMENT, locked: true }), renderStrip(PLACEMENT, true, false)]) {
       fireEvent.doubleClick(container.querySelector("line")!, { clientX: 160, clientY: 80 });

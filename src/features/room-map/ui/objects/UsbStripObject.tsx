@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, stripPath, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
@@ -6,7 +6,8 @@ import { usbStripObjectId } from "../../model/objectId";
 import type { PlanBacklight } from "../../model/planBacklight";
 import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
-import { pointsAt } from "../../model/stripPath";
+import { pointsAt, withPointAt } from "../../model/stripPath";
+import type { WallOpening } from "../../model/roomStructures";
 import { BacklightBand } from "./BacklightBand";
 import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
@@ -31,6 +32,8 @@ interface UsbStripObjectProps {
   connectionStatus?: UsbStripConnectionStatus;
   /** The room's box: a drag keeps both ends inside it. */
   room?: RoomBox;
+  /** The room's doors and windows, whose gaps are drawn over the walls and so over a strip along one. */
+  openings?: readonly WallOpening[];
   /** Whether a double-click may bend it: the TV's backlight is drawn at the screen and stays straight. */
   bendable?: boolean;
   /** The screen it is behind, once its layout is known: drawn there as its tape, and along its own run
@@ -60,7 +63,11 @@ const AXIS_SNAP_M = 0.15;
 /** A point brought this near the one beside it lands on its spot: the run between them goes straight up. */
 const SPOT_SNAP_M = 0.06;
 
+/** Over the gaps `StructurePlan` cuts out of the walls. */
+const OVER_OPENINGS = 14;
+
 const NO_STOPS: readonly number[] = [];
+const NO_OPENINGS: readonly WallOpening[] = [];
 
 const sameCorners = (a: readonly RoomCorner[], b: readonly RoomCorner[]) =>
   a.length === b.length && a.every((c, i) => c.x === b[i]!.x && c.y === b[i]!.y);
@@ -74,6 +81,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   panMode = false,
   connectionStatus = "unknown",
   room,
+  openings = NO_OPENINGS,
   bendable = true,
   behind = null,
   stops = NO_STOPS,
@@ -85,6 +93,7 @@ export const UsbStripObject = memo(function UsbStripObject({
 }: UsbStripObjectProps) {
   const { t } = useTranslation();
   const landing = useLanding(added);
+  const clipId = useId();
 
   // Held only during a drag, as `FurnitureObject` does: the screen's own strip is put back behind it.
   const [held, setHeld] = useState<UsbStripPlacement | null>(null);
@@ -94,14 +103,6 @@ export const UsbStripObject = memo(function UsbStripObject({
   const corners = resolveStripCorners(local);
   const points: RoomCorner[] = [{ x: local.startX, y: local.startY }, ...corners, { x: local.endX, y: local.endY }];
   const last = points.length - 1;
-
-  const withPoint = (strip: UsbStripPlacement, index: number, p: RoomCorner): UsbStripPlacement => {
-    if (index === 0) return { ...strip, startX: p.x, startY: p.y };
-    if (index === last) return { ...strip, endX: p.x, endY: p.y };
-    const next = [...resolveStripCorners(strip)];
-    next[index - 1] = p;
-    return { ...strip, corners: next };
-  };
 
   /** A dragged point snaps onto, level with, or plumb under, the point either side of it. */
   const snapPoint = (p: RoomCorner, neighbours: readonly RoomCorner[]): { p: RoomCorner; snap: "h" | "v" | null } => {
@@ -131,7 +132,7 @@ export const UsbStripObject = memo(function UsbStripObject({
       const origin = was[handle]!;
       const neighbours = [was[handle - 1], was[handle + 1]].filter((n): n is RoomCorner => n !== undefined);
       const snapped = snapPoint(clampPoint(origin.x + dx, origin.y + dy), neighbours);
-      setHeld(withPoint(from, handle, snapped.p));
+      setHeld(withPointAt(from, handle, snapped.p));
       setAxisSnap(snapped.snap ? { axis: snapped.snap, point: handle } : null);
     },
     drop: () => {
@@ -214,7 +215,15 @@ export const UsbStripObject = memo(function UsbStripObject({
   const sy = px[0]!.y;
   const ex = px[last]!.x;
   const ey = px[last]!.y;
-  const polyline = px.map((p) => `${p.x},${p.y}`).join(" ");
+  const run = {
+    points: px.map((p) => `${p.x},${p.y}`).join(" "),
+    fill: "none",
+    strokeLinejoin: "round",
+    stroke: selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4",
+    strokeWidth: selected ? 2.5 : 2,
+    strokeDasharray: "4 4",
+    style: { pointerEvents: "none" },
+  } as const;
 
   // The arrow points the way the last leg runs, one straight up aside.
   const from = [...px].reverse().find((p) => p.x !== ex || p.y !== ey) ?? px[last - 1]!;
@@ -289,15 +298,7 @@ export const UsbStripObject = memo(function UsbStripObject({
         ))}
         {/* Visible dashed line */}
         <g {...landing}>
-          <polyline
-            points={polyline}
-            fill="none"
-            strokeLinejoin="round"
-            stroke={selected ? (placement.locked ? "rgba(255,255,255,0.4)" : "#ffffff") : "#06b6d4"}
-            strokeWidth={selected ? 2.5 : 2}
-            strokeDasharray="4 4"
-            style={{ pointerEvents: "none" }}
-          />
+          <polyline {...run} />
           <polygon
             points="0,-6 5,0 -5,0"
             fill="#06b6d4"
@@ -339,6 +340,17 @@ export const UsbStripObject = memo(function UsbStripObject({
           </>
         )}
       </svg>
+
+      {openings.length > 0 && (
+        <svg data-over-openings="" className="absolute inset-0 w-full h-full" style={{ zIndex: OVER_OPENINGS, pointerEvents: "none", overflow: "visible" }} aria-hidden="true">
+          <clipPath id={clipId}>
+            {openings.map((o) => (
+              <rect key={`${o.x},${o.y}`} x={o.x * pxPerMeter} y={o.y * pxPerMeter} width={o.width * pxPerMeter} height={o.height * pxPerMeter} />
+            ))}
+          </clipPath>
+          <polyline {...run} clipPath={`url(#${clipId})`} />
+        </svg>
+      )}
 
       {/* One pill over the start handle, its size kept on screen: two stacked labels grew with the
           zoom until they covered the TV. */}
