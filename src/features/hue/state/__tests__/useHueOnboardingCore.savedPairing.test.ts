@@ -14,6 +14,7 @@ const shellLoadMock = vi.fn<() => Promise<Partial<ShellState>>>();
 const shellSaveMock = vi.fn<(partial: Partial<ShellState>) => Promise<void>>();
 const discoverBridgesMock = vi.fn<typeof hueOnboardingApiModule.discoverHueBridges>();
 const forgetBridgeMock = vi.fn<typeof hueOnboardingApiModule.forgetHueBridge>();
+const migrateMock = vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>();
 const pairBridgeMock = vi.fn<typeof hueOnboardingApiModule.pairHueBridge>();
 const validateCredentialsMock = vi.fn<typeof hueOnboardingApiModule.validateHueCredentials>();
 const verifyIpMock = vi.fn<typeof hueOnboardingApiModule.verifyHueBridgeIp>();
@@ -33,7 +34,7 @@ vi.mock("../../hueOnboardingApi", () => ({
     status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
     areas: [],
   }),
-  migrateHueCredentials: vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>(),
+  migrateHueCredentials: (...args: Parameters<typeof migrateMock>) => migrateMock(...args),
   pairHueBridge: (...args: Parameters<typeof pairBridgeMock>) => pairBridgeMock(...args),
   validateHueCredentials: (...args: Parameters<typeof validateCredentialsMock>) => validateCredentialsMock(...args),
   verifyHueBridgeIp: (...args: Parameters<typeof verifyIpMock>) => verifyIpMock(...args),
@@ -232,6 +233,42 @@ describe("useHueOnboardingCore — the saved pairing comes back", () => {
 
     expect(result.current.state).toMatchObject({ isValidatingCredential: false, credentialState });
     expect(shellSaveMock).not.toHaveBeenCalledWith({ hueCredentialStatus: HUE_CREDENTIAL_STATUS.NEEDS_REPAIR });
+  });
+
+  // A 1.5.x file's plaintext key moves to the keychain first, and that can wait on the OS.
+  it.each([
+    ["a new key arrives", (core: Core) => core.current.pair()],
+    ["the bridge is forgotten", (core: Core) => core.current.forgetBridge()],
+  ])("never starts the opening check of the old key when %s before it", async (_what, replaceKey) => {
+    let migrated: () => void = () => {};
+    migrateMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        migrated = () =>
+          resolve({
+            status: { code: "HUE_CREDENTIAL_MIGRATION_FAILED", message: "no keychain", details: null },
+            backend: "plaintext-legacy",
+          });
+      }),
+    );
+    pairBridgeMock.mockResolvedValue({
+      status: { code: "HUE_PAIRING_OK", message: "ok", details: null },
+      credentials: { username: "new-key", clientKey: "CCDD" },
+      credentialStorageBackend: "keychain",
+    });
+    forgetBridgeMock.mockResolvedValue({ code: HUE_FORGET_STATUS.OK, message: "", details: null });
+    const { result } = renderHook(() => useHueOnboardingCore());
+    await waitFor(() => expect(migrateMock).toHaveBeenCalled());
+    await act(async () => {
+      await replaceKey(result);
+    });
+    const { credentialState } = result.current.state;
+
+    await act(async () => {
+      migrated();
+    });
+
+    expect(result.current.state).toMatchObject({ isValidatingCredential: false, credentialState });
+    expect(validateCredentialsMock).not.toHaveBeenCalled();
   });
 
   it("keeps the paired bridge selected when two scans spell its id differently", async () => {

@@ -392,6 +392,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     const patchIfHeld = (patch: (prev: HueOnboardingState) => HueOnboardingState) =>
       patchState((prev) => (prev.credentials === credentials ? patch(prev) : prev));
 
+    if (stateRef.current.credentials !== credentials) return;
     patchState((prev) => ({
       ...prev,
       credentialState: HUE_CREDENTIAL_STATUS.UNKNOWN,
