@@ -70,12 +70,14 @@ export function straightened<T extends UsbStripPlacement>(strip: T): T {
   return { ...strip, corners: null, ...storedStripRises(strip, stripPath(strip).slice(-1).map((end) => end.z)) };
 }
 
-/** The strip's points on the same spot of the plan as its point `index`, itself among them, highest first. */
+/** The strip's points on the same spot of the plan as its point `index`, itself among them: the highest
+ *  first, and of two as high a corner before an end, which is the one just brought there to be raised. */
 export function pointsAt(strip: UsbStripPlacement, index: number): number[] {
   const points = stripPath(strip);
   const at = points[index];
   if (!at) return [];
-  return points.flatMap((p, i) => (Math.hypot(p.x - at.x, p.y - at.y) < 1e-3 ? [i] : [])).sort((a, b) => points[b]!.z - points[a]!.z);
+  const isEnd = (i: number) => Number(i === 0 || i === points.length - 1);
+  return points.flatMap((p, i) => (Math.hypot(p.x - at.x, p.y - at.y) < 1e-3 ? [i] : [])).sort((a, b) => points[b]!.z - points[a]!.z || isEnd(a) - isEnd(b));
 }
 
 /** The number of its last point: 0 is its start, the corners after it. */

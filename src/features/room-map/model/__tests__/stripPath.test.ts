@@ -93,6 +93,8 @@ describe("corners on a run with heights", () => {
     expect(pointsAt(door(), 0)).toEqual([1, 0]);
     expect(pointsAt(door(), 3)).toEqual([2, 3]);
     expect(pointsAt(desk, 1)).toEqual([1]);
+    expect(pointsAt(door({ rises: null }), 0)).toEqual([1, 0]);
+    expect(pointsAt(door({ rises: null }), 3)).toEqual([2, 3]);
   });
 });
 

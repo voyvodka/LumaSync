@@ -253,6 +253,13 @@ describe("UsbStripObject — corners", () => {
     expect(bent.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ corners: null }));
   });
 
+  // The wall's grip is at 2: a double-click for a door's corner cut a notch into the room instead.
+  it("takes a press ahead of the wall it lies along, once it is picked", () => {
+    const layer = (selected: boolean) => Number(renderStrip(PLACEMENT, selected).container.querySelector("svg")!.style.zIndex);
+    expect(layer(false)).toBeLessThan(2);
+    expect(layer(true)).toBeGreaterThan(2);
+  });
+
   it("does not bend a locked strip or the TV's backlight", () => {
     for (const { onChange, container } of [renderStrip({ ...PLACEMENT, locked: true }), renderStrip(PLACEMENT, true, false)]) {
       fireEvent.doubleClick(container.querySelector("line")!, { clientX: 160, clientY: 80 });

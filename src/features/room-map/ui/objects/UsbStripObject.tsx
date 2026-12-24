@@ -51,6 +51,10 @@ interface UsbStripObjectProps {
 /** The whole strip, or one of its points: 0 its start, the last its end, the corners between. */
 type HandleType = "line" | number;
 
+/** Once picked, its line is over the grips of the wall it lies along: a double-click for a corner cut a
+ *  notch into the room. Unpicked, the wall's edge is the wall's. */
+const LINE_LAYER = { idle: 1, picked: 4 } as const;
+
 /** Snap threshold in metres — if difference is within this, snap to axis */
 const AXIS_SNAP_M = 0.15;
 /** A point brought this near the one beside it lands on its spot: the run between them goes straight up. */
@@ -260,7 +264,7 @@ export const UsbStripObject = memo(function UsbStripObject({
       <svg
         data-object-id={usbStripObjectId(placement.stripId)}
         className="absolute inset-0 w-full h-full"
-        style={{ zIndex: 1, pointerEvents: "none", overflow: "visible" }}
+        style={{ zIndex: selected ? LINE_LAYER.picked : LINE_LAYER.idle, pointerEvents: "none", overflow: "visible" }}
       >
         {/* Invisible wide stroke per leg for easier line grab (pointer-events: stroke) */}
         {px.slice(1).map((b, leg) => (
