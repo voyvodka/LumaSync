@@ -902,52 +902,97 @@ function dresser(w: number, d: number, f: Finish): Part[] {
   ];
 }
 
-/** Base cabinets under a stone worktop with a sink and a hob let into it; an island's top runs
- *  over its front (−z) far enough to sit at. */
+/** Base cabinets under a stone worktop with a basin let into it, a tap, and on a long run a hob over an
+ *  oven; an island's top runs over its front (−z) far enough to sit at, its doors on the cook's side. */
 function counter(w: number, d: number, island: boolean, f: Finish): Part[] {
   const kick = 0.1;
-  const worktop = 0.04;
-  const topY = 0.92 - worktop;
+  const topY = 0.88;
   const overhang = island ? Math.min(0.28, d * 0.3) : 0;
-  const bodyD = Math.max(d - overhang - 0.02, Math.min(0.2, d * 0.6));
-  const bodyZ = overhang / 2;
-  const parts: Part[] = [
-    block(w - 0.02, kick, bodyD - 0.08, 0, 0, bodyZ + 0.04, PALETTE.floorGap, 0.005),
-    block(w - 0.01, topY - kick, bodyD, 0, kick, bodyZ, f.wood, 0.01),
-    { ...block(w, worktop, d, 0, topY, 0, PALETTE.stone, 0.012), finish: "satin" },
+  const bodyD = Math.max(d - overhang - 0.012, Math.min(0.2, d * 0.6));
+  const bodyZ = d / 2 - bodyD / 2 - (island ? 0.006 : 0);
+  const satin = (part: Part): Part => ({ ...part, finish: "satin" });
+  const cols = Math.max(1, Math.round(w / 0.6));
+  const oven = w >= 1.8 ? Math.min(Math.floor(cols * 0.72), cols - 1) : -1;
+  const run: Part[] = [];
+  for (let i = 0; i < cols; i++) {
+    const cw = (w - 0.02) / cols;
+    const x = -w / 2 + 0.01 + cw * i;
+    if (i === oven) {
+      const y = kick + 0.03;
+      run.push(satin(block(cw - 0.008, topY - y - 0.01, FRONT, x + cw / 2, y, -bodyD / 2 + REACH + FRONT / 2, PALETTE.metalSoft, 0.004)));
+      run.push(satin(block(cw - 0.07, 0.4, 0.006, x + cw / 2, y + 0.08, -bodyD / 2 + REACH - 0.001, PALETTE.glassBlack, 0)));
+      run.push(satin(block(cw - 0.1, 0.014, REACH, x + cw / 2, y + 0.53, -bodyD / 2 + REACH / 2, PALETTE.steel, 0.005)));
+    } else {
+      // A drawer over a cupboard, the drawers' line running the length of the kitchen.
+      run.push(...fronts(x, cw, bodyD, kick + 0.52, topY - kick - 0.53, 1, 1, f.wood, "pull"), ...fronts(x, cw, bodyD, kick, 0.52, 1, 1, f.wood, "pull"));
+    }
+  }
+  run.push(carcass(w - 0.01, bodyD, kick, topY - kick, shade(f.wood, 0.7)), block(w - 0.03, kick + 0.01, bodyD - 0.09, 0, 0, 0.03, PALETTE.floorGap, 0));
+  if (island) {
+    for (const part of run) part.geometry.rotateY(Math.PI);
+    // Panelled where the stools stand.
+    const panels = Math.max(2, Math.round(w / 0.3));
+    for (let i = 0; i < panels; i++) run.push(block((w - 0.02) / panels - 0.006, topY - kick - 0.004, 0.012, -w / 2 + 0.01 + ((w - 0.02) * (i + 0.5)) / panels, kick, -bodyD / 2 - 0.004, f.wood, 0.003));
+  }
+  for (const part of run) part.geometry.translate(0, 0, bodyZ);
+  const stone = (sw: number, sd: number, x: number, z: number) => satin(block(sw, 0.04, sd, x, topY, z, PALETTE.stone, 0));
+  if (w < 1.2 || bodyD < 0.3) return [...run, stone(w, d, 0, 0)];
+  // The basin is a real hollow: four pieces of worktop round it, its sides and floor below.
+  const sinkX = -w * 0.2;
+  const sinkW = Math.min(0.55, w * 0.25);
+  const sinkD = Math.min(0.4, bodyD - 0.16);
+  const sinkZ = bodyZ - (island ? -1 : 1) * 0.02;
+  const [left, right, front, back] = [sinkX - sinkW / 2 + w / 2, w / 2 - sinkX - sinkW / 2, sinkZ - sinkD / 2 + d / 2, d / 2 - sinkZ - sinkD / 2];
+  const tapZ = sinkZ + (island ? -1 : 1) * (sinkD / 2 + 0.035);
+  const spout = strap(rounded([[0, 0], [0, 0.27], [0.15, 0.27], [0.15, 0.2]], 0.07, 6), 0.02, 0.02, 0, PALETTE.steel, 0.008);
+  spout.geometry.rotateY(island ? -Math.PI / 2 : Math.PI / 2);
+  spout.geometry.translate(sinkX, topY + 0.04, tapZ);
+  const parts = [
+    ...run,
+    stone(left, d, -w / 2 + left / 2, 0),
+    stone(right, d, w / 2 - right / 2, 0),
+    stone(sinkW, front, sinkX, -d / 2 + front / 2),
+    stone(sinkW, back, sinkX, d / 2 - back / 2),
+    satin(block(sinkW, 0.004, sinkD, sinkX, topY + 0.002, sinkZ, PALETTE.metalSoft, 0)),
+    satin(rod(0.03, 0.03, 0.004, sinkX, topY + 0.005, sinkZ, PALETTE.handle, 14)),
+    satin(ring(0, 0.03, 0.012, sinkX, topY + 0.04, tapZ, PALETTE.steel, 14)),
+    satin(spout),
   ];
-  const doors = Math.max(1, Math.round(w / 0.6));
-  const front = bodyZ - bodyD / 2;
-  for (let i = 1; i < doors; i++) parts.push(block(0.006, topY - kick - 0.04, 0.004, -w / 2 + (w * i) / doors, kick + 0.02, front + 0.002, PALETTE.floorGap, 0));
-  for (let i = 0; i < doors; i++) {
-    parts.push(block(Math.min(0.14, w / doors - 0.1), 0.012, 0.014, -w / 2 + (w * (i + 0.5)) / doors, topY - 0.07, front + 0.006, PALETTE.handle, 0.005));
+  for (const side of SIDES) {
+    parts.push(satin(block(0.008, 0.045, sinkD, sinkX + side * (sinkW / 2 - 0.004), topY - 0.002, sinkZ, PALETTE.steel, 0)));
+    parts.push(satin(block(sinkW, 0.045, 0.008, sinkX, topY - 0.002, sinkZ + side * (sinkD / 2 - 0.004), PALETTE.steel, 0)));
   }
-  if (w >= 1.2) {
-    const sinkX = -w / 2 + w * 0.3;
-    const sinkW = Math.min(0.55, w * 0.25);
-    parts.push({ ...block(sinkW, 0.006, Math.min(0.42, bodyD - 0.14), sinkX, topY + worktop - 0.004, bodyZ, PALETTE.steel, 0.02), finish: "satin" });
-    parts.push({ ...rod(0.012, 0.014, 0.24, sinkX, topY + worktop, bodyZ + bodyD / 2 - 0.08, PALETTE.steel, 10), finish: "satin" });
-  }
-  if (w >= 1.8) {
-    const hobX = -w / 2 + w * 0.72;
-    parts.push({ ...block(Math.min(0.6, w * 0.25), 0.006, Math.min(0.5, bodyD - 0.1), hobX, topY + worktop, bodyZ, PALETTE.glassBlack, 0.01), finish: "satin" });
+  if (oven >= 0) {
+    const hobX = w * 0.22;
+    const [hobW, hobD] = [Math.min(0.6, w * 0.25), Math.min(0.5, bodyD - 0.1)];
+    parts.push(satin(block(hobW, 0.006, hobD, hobX, topY + 0.04, bodyZ, PALETTE.glassBlack, 0.003)));
+    for (const [sx, sz] of CORNERS) {
+      const zone = hobD * (sx === sz ? 0.19 : 0.15);
+      parts.push(satin(ring(zone - 0.004, zone, 0.0015, hobX + sx * hobW * 0.24, topY + 0.046, bodyZ + sz * hobD * 0.24, PALETTE.metalSoft, 28)));
+    }
   }
   return parts;
 }
 
-/** A fridge-freezer: one tall body, steel unless a tone paints it, the freezer drawer below, a bar
- *  handle on each door. */
-function fridge(w: number, d: number, body: number): Part[] {
+/** A fridge-freezer: two doors proud of a darker body with a gap between and long recessed grips, a
+ *  vent at its foot and its works behind. */
+function fridge(w: number, d: number, colour: number): Part[] {
   const h = 1.85;
-  const split = 0.72;
-  // The body stands back from the footprint's front by the handles' reach.
-  const reach = 0.045;
-  const front = -d / 2 + reach - 0.001;
-  const satin = (part: Part): Part => ({ ...part, finish: "satin" });
-  return [
-    satin(block(w - 0.01, h, d - reach - 0.005, 0, 0, (reach - 0.005) / 2, body, 0.025)),
-    block(w - 0.03, 0.008, 0.004, 0, split, front, PALETTE.floorGap, 0),
-    satin(block(0.022, 0.5, 0.03, w / 2 - 0.08, split + 0.25, front - 0.017, PALETTE.metalSoft, 0.008)),
-    satin(block(0.022, 0.3, 0.03, w / 2 - 0.08, split - 0.36, front - 0.017, PALETTE.metalSoft, 0.008)),
+  const split = 0.68;
+  const reach = Math.min(0.03, d / 6);
+  const door = Math.min(0.055, d / 5);
+  const face = -d / 2 + reach;
+  const deep = d - reach - door - 0.006;
+  const grip = Math.max(w / 2 - 0.05, 0.02);
+  const parts = [
+    block(w - 0.004, h - 0.05, deep, 0, 0.045, d / 2 - deep / 2 - 0.012, shade(colour, 0.84), 0.012),
+    block(w - 0.03, 0.05, deep, 0, 0, d / 2 - deep / 2 - 0.02, PALETTE.metal, 0),
+    block(w, split - 0.07, door, 0, 0.06, face + door / 2, colour, 0.014),
+    block(w, h - split - 0.01, door, 0, split, face + door / 2, colour, 0.014),
+    block(0.02, 0.62, reach, grip, split + 0.06, -d / 2 + reach / 2, PALETTE.metalSoft, 0.008),
+    block(0.02, 0.3, reach, grip, split - 0.38, -d / 2 + reach / 2, PALETTE.metalSoft, 0.008),
+    block(Math.min(0.1, w * 0.2), 0.045, 0.004, 0, h - 0.42, face - 0.001, PALETTE.glassBlack, 0),
   ];
+  for (let i = 0; i < 9; i++) parts.push(block(w * 0.72, 0.012, 0.01, 0, 0.5 + i * 0.11, d / 2 - 0.006, PALETTE.metal, 0));
+  return parts.map((part): Part => ({ ...part, finish: "satin" }));
 }
