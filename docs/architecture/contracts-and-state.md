@@ -175,6 +175,8 @@ derives from that state, and writes with `replace_shell_state` guarded by the re
 conflict it re-reads and re-runs `fn`, up to five attempts, then rejects. It runs in the window's
 write queue, and its listeners hear the partial once, as for a save. Main window only, like the
 migration write-back. The Devices → USB roster writes and the Devices channel map's placement writes use it.
+`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `hueBridgeSyncedPositions`
+or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
 facade feeds it to `onShellStateSaved` listeners, so a save in the popup reaches the main
