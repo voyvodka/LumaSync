@@ -58,7 +58,6 @@ see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firm
 | Reference | Used for |
 |---|---|
 | [minisign](https://jedisct1.github.io/minisign/) | Updater signatures; the public key is embedded in `tauri.conf.json` |
-| [`tauri-action`](https://github.com/tauri-apps/tauri-action) | The release build. Pinned to a commit SHA because it handles the signing key |
 | [GitHub branch protection API](https://docs.github.com/en/rest/branches/branch-protection) | Checking required status contexts against the job names CI really emits |
 | [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) · [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) | Commit messages and `CHANGELOG.md` format |
 

@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -87,6 +87,46 @@ function verifyMinisign(publicKeyB64, signatureB64, data) {
   return null;
 }
 
+/** The version a signature is bound to, or `null` when it was made without `--app-version`.
+ *  Meaningful only after `verifyMinisign`: the global signature is what covers the comment. */
+export function signedVersion(signatureB64) {
+  const field = parseSignature(signatureB64).trustedComment.split("\t").find((part) => part.startsWith("version:"));
+  return field?.slice("version:".length) ?? null;
+}
+
+/** One result per platform entry; `problem` is null when an installed copy would accept it. */
+export function checkFeed({ feed, pubkey, requireSignedVersion, fetchArtefact }) {
+  // Several platform keys share one artefact (darwin-* is one universal
+  // bundle); fetch each URL once, but check every entry's own signature.
+  const cache = new Map();
+  return Object.entries(feed.platforms ?? {}).map(([platform, entry]) => {
+    let problem;
+    try {
+      if (!entry?.url || !entry?.signature) throw new Error("missing url or signature");
+      if (!cache.has(entry.url)) cache.set(entry.url, fetchArtefact(entry.url));
+      problem = verifyMinisign(pubkey, entry.signature, cache.get(entry.url));
+      if (!problem) {
+        const bound = signedVersion(entry.signature);
+        if (bound === null && requireSignedVersion) {
+          problem = "the signature carries no version, and the app refuses such an update";
+        } else if (bound !== null && bound !== feed.version) {
+          problem = `the signature is for version ${bound}, the feed announces ${feed.version}`;
+        }
+      }
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    return { platform, problem, bytes: cache.get(entry?.url)?.length ?? 0 };
+  });
+}
+
+/** The key and policy every installed copy of this tree checks updates with. */
+export function shippedUpdaterPolicy(configPath = join(repoRoot, "src-tauri", "tauri.conf.json")) {
+  const updater = JSON.parse(readFileSync(configPath, "utf8"))?.plugins?.updater;
+  if (!updater?.pubkey) throw new Error(`no plugins.updater.pubkey in ${configPath}`);
+  return { pubkey: updater.pubkey, requireSignedVersion: updater.requireSignedVersion === true };
+}
+
 /** The feed must point into this repository's releases and nowhere else. Draft
  *  assets are not publicly downloadable, so both forms go through `gh`. */
 function download(url, repo) {
@@ -114,42 +154,26 @@ function download(url, repo) {
 function main() {
   const feedPath = arg("feed");
   const repo = arg("repo", process.env.GITHUB_REPOSITORY);
-  const configPath = arg("config", join(repoRoot, "src-tauri", "tauri.conf.json"));
+  const configPath = arg("config");
   const expectVersion = arg("expect-version");
   if (!feedPath || !repo) fail("usage: --feed <latest.json> --repo <owner/name>");
 
-  const pubkey = JSON.parse(readFileSync(configPath, "utf8"))?.plugins?.updater?.pubkey;
-  if (!pubkey) fail(`no plugins.updater.pubkey in ${configPath}`);
+  const policy = shippedUpdaterPolicy(configPath);
 
   const feed = JSON.parse(readFileSync(feedPath, "utf8"));
   if (expectVersion && feed.version !== expectVersion) {
     fail(`feed says version ${feed.version}, expected ${expectVersion}`);
   }
-  const platforms = Object.entries(feed.platforms ?? {});
-  if (platforms.length === 0) fail("feed lists no platforms");
+  const results = checkFeed({ feed, ...policy, fetchArtefact: (url) => download(url, repo) });
+  if (results.length === 0) fail("feed lists no platforms");
 
-  // Several platform keys share one artefact (darwin-* is one universal
-  // bundle); fetch each URL once, but check every entry's own signature.
-  const cache = new Map();
-  let failures = 0;
-  for (const [platform, entry] of platforms) {
-    let problem;
-    try {
-      if (!entry?.url || !entry?.signature) throw new Error("missing url or signature");
-      if (!cache.has(entry.url)) cache.set(entry.url, download(entry.url, repo));
-      problem = verifyMinisign(pubkey, entry.signature, cache.get(entry.url));
-    } catch (error) {
-      problem = error instanceof Error ? error.message : String(error);
-    }
-    if (problem) {
-      failures += 1;
-      console.error(`::error::${platform}: ${problem}`);
-    } else {
-      console.log(`ok  ${platform}  (${cache.get(entry.url).length} bytes)`);
-    }
+  for (const { platform, problem, bytes } of results) {
+    if (problem) console.error(`::error::${platform}: ${problem}`);
+    else console.log(`ok  ${platform}  (${bytes} bytes)`);
   }
-  if (failures > 0) fail(`${failures} of ${platforms.length} feed entries failed signature verification`);
-  console.log(`All ${platforms.length} feed entries verify against the shipped updater key.`);
+  const failures = results.filter(({ problem }) => problem).length;
+  if (failures > 0) fail(`${failures} of ${results.length} feed entries failed signature verification`);
+  console.log(`All ${results.length} feed entries verify against the shipped updater key.`);
 }
 
-main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

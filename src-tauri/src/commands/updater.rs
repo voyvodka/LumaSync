@@ -446,4 +446,17 @@ mod tests {
             assert!(parsed.is_ok(), "{endpoint} must parse");
         }
     }
+
+    /// `latest.json` is not signed, so without this an old, genuine build can be
+    /// announced as a newer version. The plugin ignores a key it does not know,
+    /// so a misspelt one would switch the check off in silence.
+    #[test]
+    fn the_shipped_config_requires_a_signed_version() {
+        let shipped: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let config: tauri_plugin_updater::Config =
+            serde_json::from_value(shipped["plugins"]["updater"].clone()).unwrap();
+        assert!(config.require_signed_version);
+        assert!(!config.allow_downgrades);
+    }
 }
