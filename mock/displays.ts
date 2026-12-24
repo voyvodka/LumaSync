@@ -73,7 +73,7 @@ function captureStatus(displays: readonly DisplayInfo[]): CaptureDisplayStatus {
   const light = state === CAPTURE_DISPLAY_STATE.CHOSEN ? (chosen ?? displays[0]) : displays[0];
   return {
     state,
-    displayId: state === CAPTURE_DISPLAY_STATE.WAITING ? null : (light?.id ?? null),
+    displayId: state === CAPTURE_DISPLAY_STATE.WAITING || state === CAPTURE_DISPLAY_STATE.MISSING ? null : (light?.id ?? null),
     name: chosen?.label ?? record?.name ?? null,
     width: chosen?.width ?? record?.width ?? null,
     height: chosen?.height ?? record?.height ?? null,

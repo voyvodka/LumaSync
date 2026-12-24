@@ -582,8 +582,8 @@ impl Shared {
             outage.reason = Some(NOT_FOUND);
             outage.next = Next::Nothing;
             if outage.step == 0 {
-                // The capture stopped a moment before the display list said why; the display that
-                // stands in comes this long after the list did.
+                // The capture stopped a moment before the display list said why. The windows are told of
+                // a missing display this long after the list, and the lights go dark with it.
                 outage.since = now;
             }
         } else {

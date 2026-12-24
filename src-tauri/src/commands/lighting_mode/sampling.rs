@@ -560,7 +560,7 @@ mod tests {
         assert_eq!(cache.insets(), &bars(0.13));
     }
 
-    /// The chosen display went while a film ran and the main one stands in, under the same worker.
+    /// Another display was chosen while a film ran, under the same worker.
     #[test]
     fn a_picture_of_another_size_is_read_at_once() {
         let shows = |(w, h): (u32, u32), bar: u32| {

@@ -21,7 +21,7 @@ const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_secs(5),
 ];
 
-/// The same for one that lacks the chosen display, whether or not another stands in: a monitor that
+/// The same for one that lacks the chosen display, whether or not it was given up: a monitor that
 /// joins can be listed before the system has read who it is, and no second report follows.
 const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
     Duration::from_secs(1),

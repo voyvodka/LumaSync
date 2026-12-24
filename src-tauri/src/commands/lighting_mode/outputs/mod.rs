@@ -533,6 +533,11 @@ impl OutputsState {
         Some(self.issue_ticket())
     }
 
+    /// Whether a turn after `since` has said what should run.
+    fn is_said_anew(&self, since: u64) -> bool {
+        locked(&self.intent).mode_ticket > since
+    }
+
     /// A request behind the launch restore that set `plan` has answered its wait already, as it
     /// would have by cancelling it: it said what should run, took Hue out, or, for a rejoin, chose
     /// the outputs.

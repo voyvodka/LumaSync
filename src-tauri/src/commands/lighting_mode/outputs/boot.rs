@@ -2,6 +2,7 @@
 //! health monitor answers, and the wait for a strip to connect.
 
 use super::*;
+use crate::commands::displays::waits_for_the_chosen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReleaseWait {
@@ -453,17 +454,24 @@ pub(super) fn end_a_launch_without_a_picture<R: Runtime>(app: &AppHandle<R>, sin
     tauri::async_runtime::spawn(async move {
         let state = app.state::<LightingRuntimeState>();
         loop {
+            let aimed = state.capture_target.revision();
             tokio::time::sleep(state.outputs.launch_picture_wait()).await;
-            if launch_is_answered(&app, since).await {
+            if launch_is_answered(&app, since, aimed).await {
                 return;
             }
         }
     });
 }
 
-/// Ends the launch where it still shows nothing. `false` while an LED test or a preview has the
-/// lights, which needs no screen: what it gives back is asked about again.
-pub(crate) async fn launch_is_answered<R: Runtime>(app: &AppHandle<R>, since: u64) -> bool {
+/// Ends the launch where it still shows nothing. `false`, to be asked again, while an LED test or a
+/// preview has the lights, which needs no screen; while the chosen display alone is missing, which is
+/// waited for however long it takes; and where the capture was told another display than at `aimed`,
+/// the revision its time began with, since a display that joins has the whole of it.
+pub(crate) async fn launch_is_answered<R: Runtime>(
+    app: &AppHandle<R>,
+    since: u64,
+    aimed: u64,
+) -> bool {
     let state = app.state::<LightingRuntimeState>();
     if state.is_closing() || state.snapshot.read().mode.kind != LightingModeKind::Ambilight {
         return true;
@@ -471,6 +479,12 @@ pub(crate) async fn launch_is_answered<R: Runtime>(app: &AppHandle<R>, since: u6
     let Some(reason) = state.capture_watch.launch_without_a_picture() else {
         return true;
     };
+    if state.outputs.is_said_anew(since) {
+        return true;
+    }
+    if waits_for_the_chosen(app) || state.capture_target.revision() != aimed {
+        return false;
+    }
     if blocking(app, preview_owns_lights).await.unwrap_or(false) {
         return false;
     }

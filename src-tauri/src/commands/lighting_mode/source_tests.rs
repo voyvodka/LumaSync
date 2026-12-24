@@ -119,35 +119,74 @@ fn a_start_opens_the_chosen_monitor_whatever_the_system_calls_it_now() {
         block_on(get_displays(rig.handle())).expect("a list");
     };
     let start = || {
+        let before = rig.capture.asked().len();
         choose(&rig, LightingModeKind::Off, &["usb"]);
         choose(&rig, LightingModeKind::Ambilight, &["usb"]);
-        rig.capture.asked().pop().expect("an open").0
+        let mut opened = rig.capture.asked().split_off(before);
+        opened.pop().map(|open| open.0)
     };
     let chosen = |handle| CaptureTarget::Chosen {
         key: "port-2".into(),
         native: NativeDisplay::Monitor(handle),
     };
-    assert_eq!(start(), chosen(2));
+    assert_eq!(start(), Some(chosen(2)));
 
     connect(vec![
         monitor("DISPLAY1", "port-2", "b", 7),
         monitor("DISPLAY2", "port-1", "a", 8),
     ]);
-    assert_eq!(start(), chosen(7));
+    assert_eq!(start(), Some(chosen(7)));
 
-    // Another monitor on its port: once the wait is over the main display stands in, and is not opened
-    // as the chosen one.
+    // Another monitor on its port. The mode is on, and no picture of another display is taken.
     rig.app
         .state::<DisplayState>()
         .wait_for_missing(Duration::ZERO);
     connect(vec![monitor("DISPLAY1", "port-2", "c", 9)]);
+    assert_eq!(start(), None);
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// Chosen by an earlier version and never seen by this one: which display it was is not known, so the
+/// main one stands in until it turns up.
+#[test]
+fn an_earlier_choice_that_was_never_matched_is_stood_in_for_and_taken_back() {
+    let stage = Stage::set(
+        |rig| rig.push_frames(|| picture(200)),
+        serde_json::json!({ "selectedDisplayId": "DISPLAY2:0:0" }),
+    );
+    let main = || monitor("DISPLAY1", "port-1", "a", 1);
+    let displays = TestDisplays::new(Vec::new());
+    displays.answer_with(Ok(vec![main()]));
+    stage.rig.app.manage(displays);
+    stage
+        .rig
+        .app
+        .state::<DisplayState>()
+        .wait_for_missing(Duration::ZERO);
+    let opened = || stage.screen.asked().pop().expect("an open").0;
+
+    stage.light();
     assert_eq!(
-        start(),
+        opened(),
         CaptureTarget::StandIn {
-            missing: "port-2".into(),
-            native: NativeDisplay::Monitor(9),
+            missing: "DISPLAY2:0:0".into(),
+            native: NativeDisplay::Monitor(1),
         }
     );
+
+    let list = stage.rig.app.state::<TestDisplays>();
+    list.answer_with(Ok(vec![main(), monitor("DISPLAY2", "port-2", "b", 2)]));
+    let back = block_on(get_displays(stage.rig.handle())).expect("a list");
+    assert_eq!(back.capture.state, CaptureDisplayState::Chosen);
+    wait_until("the light did not go to the chosen display", || {
+        stage.opens() == 2
+            && opened()
+                == CaptureTarget::Chosen {
+                    key: "port-2".into(),
+                    native: NativeDisplay::Monitor(2),
+                }
+    });
+    stage.undisturbed();
 }
 
 #[test]
@@ -482,21 +521,22 @@ impl Stage {
         });
     }
 
+    fn source_state(&self) -> SourceState {
+        let state = self.rig.state();
+        let owner = state.lock_owner_recovered();
+        let source = Arc::clone(&owner.worker.as_ref().expect("a worker runs").frame_source);
+        drop(owner);
+        let state = source.lock().unwrap().state();
+        state
+    }
+
     fn dies(&self, reason: &'static str) {
         let slot = slot(&self.rig);
         self.screen
             .newest_session()
             .fail(AmbilightCaptureError::InvalidFrame(reason));
-        let state = || {
-            let state = self.rig.state();
-            let owner = state.lock_owner_recovered();
-            let source = Arc::clone(&owner.worker.as_ref().expect("a worker runs").frame_source);
-            drop(owner);
-            let state = source.lock().unwrap().state();
-            state
-        };
         wait_until("the worker did not hear of it", || {
-            slot.failed() && state() != SourceState::Live && self.screen.running() == 0
+            slot.failed() && self.source_state() != SourceState::Live && self.screen.running() == 0
         });
     }
 
@@ -587,21 +627,22 @@ fn unplugged_while_it_runs(screen: fn(&Rig) -> Arc<ScriptedCapture>) {
         key: "port-2".into(),
         native: NativeDisplay::Monitor(2),
     };
-    let on_main = CaptureTarget::StandIn {
-        missing: "port-2".into(),
-        native: NativeDisplay::Monitor(1),
-    };
     stage.light();
     assert_eq!(opened(), on_tv);
 
     // Gone: nothing is opened for as long as it is waited for.
     let waits = connect(vec![main()]);
     assert_eq!(waits.capture.state, CaptureDisplayState::Waiting);
+    // Its time has been read by then, so the clock may move.
+    wait_until("the capture was kept", || {
+        stage.source_state() != SourceState::Live
+    });
     stage.later(Duration::from_secs(5));
     assert_eq!(stage.opens(), 1);
     assert_eq!(stage.health().capture_failure_code, None, "nothing to tell");
 
-    // Given up: the main display stands in.
+    // Missing: said, and no other display is opened. The picture stands for ten seconds in all, and
+    // fades over two.
     stage
         .rig
         .app
@@ -609,15 +650,21 @@ fn unplugged_while_it_runs(screen: fn(&Rig) -> Arc<ScriptedCapture>) {
         .wait_for_missing(Duration::ZERO);
     let missing = connect(vec![main()]);
     assert_eq!(missing.capture.state, CaptureDisplayState::Missing);
-    wait_until("the main display does not stand in", || {
-        stage.opens() == 2 && opened() == on_main
-    });
+    stage.later(Duration::from_secs(4));
+    stage.lit("the picture went before its time");
+    stage.later(Duration::from_secs(3));
+    stage.dark("the lights did not go dark");
+    stage.later(Duration::from_secs(6 * 3600));
+    assert_eq!(stage.opens(), 1);
+    assert_eq!(stage.health().capture_failure_code, None, "nothing to tell");
+    assert_eq!(stage.rig.running().kind, LightingModeKind::Ambilight);
+    assert!(stage.rig.hue.streaming());
 
     // Back: one open, and nothing else.
     let back = connect(vec![main(), tv()]);
     assert_eq!(back.capture.state, CaptureDisplayState::Chosen);
     wait_until("the light did not go back", || {
-        stage.opens() == 3 && opened() == on_tv
+        stage.opens() == 2 && opened() == on_tv
     });
     stage.rig.log.clear();
     stage.lit("no light from the chosen display");
@@ -625,7 +672,7 @@ fn unplugged_while_it_runs(screen: fn(&Rig) -> Arc<ScriptedCapture>) {
 }
 
 #[test]
-fn a_display_unplugged_while_it_runs_is_waited_for_then_stood_in_for_and_taken_back() {
+fn a_display_unplugged_while_it_runs_is_waited_for_in_the_dark_and_taken_back() {
     unplugged_while_it_runs(|rig| rig.push_frames(|| picture(200)));
 }
 
@@ -885,7 +932,8 @@ fn a_launch_without_a_picture_ends_no_test_that_runs_over_it() {
     let handle = rig.handle();
     let launched = launch(rig);
     assert_eq!(launched.status.code, "OUTPUTS_APPLIED");
-    let time_is_up = || block_on(launch_is_answered(&handle, launched.request_id));
+    let aimed = rig.state().capture_target.revision();
+    let time_is_up = || block_on(launch_is_answered(&handle, launched.request_id, aimed));
     let tests = || {
         let state = rig.state();
         let owner = state.lock_owner_recovered();
@@ -901,6 +949,122 @@ fn a_launch_without_a_picture_ends_no_test_that_runs_over_it() {
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
     assert!(!tests() && time_is_up());
     ends_without_a_picture(rig, LOST);
+}
+
+/// Ambilight on the strip and Hue, saved with the monitor on "port-2" chosen, over `connected`.
+fn launch_for_the_second_monitor(connected: Vec<ConnectedDisplay>) -> Stage {
+    let mut state = saved_ambilight();
+    state["selectedDisplayId"] = "DISPLAY2:0:0".into();
+    state["captureDisplay"] = serde_json::json!({
+        "key": "port-2", "model": "LMA1A2B", "unit": "b", "legacyId": "DISPLAY2:0:0"
+    });
+    let stage = Stage::set(|rig| rig.push_frames(|| picture(200)), state);
+    let displays = TestDisplays::new(Vec::new());
+    displays.answer_with(Ok(connected));
+    stage.rig.app.manage(displays);
+    stage
+}
+
+/// Waits until the open that was refused has landed whole: its next try is counted from there, so the
+/// clock may move.
+fn refused(stage: &Stage, reason: &str) {
+    let watch = &stage.rig.state().capture_watch;
+    wait_until("the refusal was not heard", || {
+        watch.launch_without_a_picture().as_deref() == Some(reason)
+    });
+    // Takes the lock the refusal lands under.
+    let _ = watch.stopped();
+}
+
+/// The computer starts with the TV off. Nothing is wrong with its other monitor, so this is no launch
+/// that can never work: it is dark until the TV is on, however long that takes.
+#[test]
+fn a_launch_waits_for_a_chosen_display_that_is_missing_beside_another() {
+    let main = || monitor("DISPLAY1", "port-1", "a", 1);
+    let stage = launch_for_the_second_monitor(vec![main()]);
+    let rig = &stage.rig;
+    let handle = rig.handle();
+    let connect = |displays| {
+        rig.app.state::<TestDisplays>().answer_with(Ok(displays));
+        block_on(get_displays(rig.handle())).expect("a list")
+    };
+    let launched = launch(rig);
+    assert_eq!(launched.status.code, "OUTPUTS_APPLIED");
+    let aimed = || rig.state().capture_target.revision();
+    let ends = |since| block_on(launch_is_answered(&handle, launched.request_id, since));
+
+    // While it is only waited for, and once the windows say that it is missing.
+    let first = aimed();
+    assert!(!ends(first));
+    rig.app
+        .state::<DisplayState>()
+        .wait_for_missing(Duration::ZERO);
+    let missing = connect(vec![main()]);
+    assert_eq!(missing.capture.state, CaptureDisplayState::Missing);
+    for _ in 0..3 {
+        assert!(!ends(aimed()), "it gives up");
+    }
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+    assert!(rig.hue.streaming());
+    assert_eq!(stage.opens(), 0, "no other display is captured");
+    stage.dark("it is not dark");
+
+    // On at the last moment, and not to be captured yet: it has a whole minute from then on.
+    stage.screen.refuse(Some(LOST));
+    connect(vec![main(), monitor("DISPLAY2", "port-2", "b", 2)]);
+    wait_until("the chosen display was not opened", || stage.opens() == 1);
+    refused(&stage, LOST);
+    assert!(!ends(first), "its time began before it was there");
+    stage.screen.refuse(None);
+    stage.time.advance(Duration::from_millis(500));
+    stage.lit("the chosen display did not light the strip");
+    assert!(ends(aimed()));
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// It is there again, and cannot be captured: then the launch ends as any other.
+#[test]
+fn a_launch_whose_chosen_display_came_and_cannot_be_captured_ends() {
+    let main = || monitor("DISPLAY1", "port-1", "a", 1);
+    let stage = launch_for_the_second_monitor(vec![main()]);
+    stage.screen.refuse(Some(LOST));
+    let launched = launch(&stage.rig);
+    let list = stage.rig.app.state::<TestDisplays>();
+    list.answer_with(Ok(vec![main(), monitor("DISPLAY2", "port-2", "b", 2)]));
+    block_on(get_displays(stage.rig.handle())).expect("a list");
+    wait_until("the chosen display was not opened", || stage.opens() == 1);
+    refused(&stage, LOST);
+
+    let aimed = stage.rig.state().capture_target.revision();
+    let handle = stage.rig.handle();
+    let ended = launch_is_answered(&handle, launched.request_id, aimed);
+    assert!(block_on(ended));
+    ends_without_a_picture(&stage.rig, LOST);
+}
+
+#[test]
+fn a_launch_with_no_display_at_all_still_ends() {
+    let stage = launch_for_the_second_monitor(Vec::new());
+    let outputs = &stage.rig.state().outputs;
+    outputs.set_launch_picture_wait(Duration::from_millis(100));
+    assert_eq!(launch(&stage.rig).status.code, "OUTPUTS_APPLIED");
+    ends_without_a_picture(&stage.rig, GONE);
+}
+
+/// Locked and unlocked while it waits: the return waits anew, and the wait before it is over.
+#[test]
+fn a_launch_that_waits_for_its_display_is_asked_about_by_one_turn_alone() {
+    let stage = launch_for_the_second_monitor(vec![monitor("DISPLAY1", "port-1", "a", 1)]);
+    let handle = stage.rig.handle();
+    let launched = launch(&stage.rig);
+    block_on(away_with(&handle, AwayEdge::Leave)).expect("leaves");
+    let back = block_on(away_with(&handle, AwayEdge::Return)).expect("returns");
+    let back = back.expect("a turn");
+    let aimed = stage.rig.state().capture_target.revision();
+    let ends = |ticket| block_on(launch_is_answered(&handle, ticket, aimed));
+    assert!(ends(launched.request_id));
+    assert!(!ends(back.request_id));
+    assert_eq!(stage.rig.running().kind, LightingModeKind::Ambilight);
 }
 
 #[test]

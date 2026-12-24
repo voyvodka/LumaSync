@@ -78,11 +78,11 @@ export const CAPTURE_DISPLAY_STATE = {
   CHOSEN: "chosen",
   /** Missing for a moment, or no display at all. */
   WAITING: "waiting",
-  /** Missing for longer. With a `displayId`, that display stands in. */
+  /** Missing for longer. Never with a `displayId`: the lights stay dark until it is back. */
   MISSING: "missing",
-  /** Several look like it and none can be singled out. */
+  /** Several look like it and none can be singled out. The main display stands in. */
   UNSURE: "unsure",
-  /** A choice of an older version that was never matched to a display. */
+  /** A choice of an older version that was never matched to a display. The main one stands in. */
   EARLIER_MISSING: "earlierMissing",
 } as const;
 

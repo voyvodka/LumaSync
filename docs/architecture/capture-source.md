@@ -129,25 +129,35 @@ the monitor has moved (`heal`), unless another choice was made meanwhile. If tha
 follow the monitor all the same; the answer carries `saveFailed`, which raises the "settings can't be
 saved" notice, and every later look tries the write again.
 
-**A missing display is said, and the main one stands in.** `judge` (`displays.rs`) makes one answer of
+**A missing display is said, and waited for in the dark.** `judge` (`displays.rs`) makes one answer of
 the list and the choice: what the windows are told (`DisplaySnapshot.capture`) and what the capture is
 told to open (`CaptureTarget`), so no window makes up a fallback of its own. The preview, the twin and
 a test pattern's shape go by it too (`light_display`). The state says which display was matched, never
 that its capture opened; that is `RuntimeHealth`'s. A choice that was made and is gone is `waiting` for
 ten seconds (`MISSING_AFTER`), as long as the lights hold the last picture: a monitor that wakes, a dock
-or a changed input is back by then, and nothing jumps to another screen for it. Then it is `missing`,
-and the main display stands in (`WITHOUT_THE_CHOSEN`; staying dark instead is one constant away and
-tested). It is waited for from the moment it was last there, so an app that starts, or a mode that
-starts, while the choice already reads as missing uses the stand-in at once. While it is not there the
-displays are looked at again after 1, 2, 4, 8, 15 and 30 seconds, a minute in all, in case the system
-reports a late monitor in none of its messages; that goes on when the main display already stands in. A choice of an older version that was never matched is
-`earlierMissing`. The notices say each but `waiting`, and offer the one display that is connected or the
-way to LED Setup. LED Setup keeps the missing display as its title and lays the strip out at its last
-seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
+or a changed input is back by then. Then it is `missing`, and the lights go dark and stay so until it is
+back, however long that takes: somebody who chose the TV did not ask for the light of the monitor beside
+it. No other display is opened, neither while a mode runs nor by a start or a launch
+(`CaptureTarget::Waiting`). The mode stays on, Hue keeps its area with the lamps dark, and the return is
+one open and nothing else. While it is not there the displays are looked at again after 1, 2, 4, 8, 15
+and 30 seconds, a minute in all, in case the system reports a late monitor in none of its messages; from
+then on its return is found by a report, or by a window that asks.
+
+The main display stands in (`CaptureTarget::StandIn`) only where the chosen one is not known to be gone,
+since dark for want of telling would look like a broken app:
+
+- `earlierMissing`: a choice of an older version that was never matched to a monitor.
+- `unsure`: several monitors look like the chosen one, and none is where it was. With one of them left it
+  is `missing`.
+
+The notices say each state but `waiting`. For a `missing` display they name it and offer the main one in
+its place with one press, which is a new choice; where several are connected they lead to LED Setup too,
+as the other two states do. LED Setup keeps the missing display as its title and lays the strip out at
+its last seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
 connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open overlay and the preview's
 twin go along with their display (`follow_displays`): placed again when it changes, off the screen while
-it is gone, and the twin over the stand-in once there is one, where a test scene ends. The log says where the light comes from
-whenever that changes. Whoever finds an answer that differs from the
+it is gone, which ends a test scene. A preview opened meanwhile is on the main display, for want of the
+other. The log says where the light comes from whenever that changes. Whoever finds an answer that differs from the
 last one, a window that asks included, tells the main window (`displays://changed`), so a page that is
 open beside the one that asked hears of it.
 

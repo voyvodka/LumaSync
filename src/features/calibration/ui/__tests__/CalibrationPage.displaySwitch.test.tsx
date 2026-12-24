@@ -345,7 +345,7 @@ describe("CalibrationPage — while the chosen display is not there", () => {
     displays: DisplayInfo[] = [DISPLAYS[0]!],
     revision = 1,
   ): DisplaySnapshot {
-    const standIn = state === CAPTURE_DISPLAY_STATE.MISSING ? (displays[0]?.id ?? null) : null;
+    const standIn = state === CAPTURE_DISPLAY_STATE.UNSURE ? (displays[0]?.id ?? null) : null;
     return { revision, displays, capture: { state, displayId: standIn, name: "TV", width: 3440, height: 1440 }, saveFailed: false };
   }
 

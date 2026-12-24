@@ -126,18 +126,6 @@ pub struct SavedDisplay {
 /// desktop seconds after its user is back, and one whose cable dropped out for a moment returns too.
 const MISSING_AFTER: Duration = Duration::from_secs(10);
 
-/// What the lights do once the chosen display reads as missing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WithoutTheChosen {
-    /// The main display stands in, and a window says so.
-    MainStandsIn,
-    /// Nothing is captured until it is back.
-    #[cfg_attr(not(test), allow(dead_code))]
-    StayDark,
-}
-
-const WITHOUT_THE_CHOSEN: WithoutTheChosen = WithoutTheChosen::MainStandsIn;
-
 /// The last look at the displays and what was made of it.
 #[derive(Default)]
 pub struct DisplayState {
@@ -293,12 +281,7 @@ struct Verdict {
     healed: Option<SavedDisplay>,
 }
 
-fn judge(
-    displays: &[ConnectedDisplay],
-    saved: Option<&SavedChoice>,
-    by_name: bool,
-    without: WithoutTheChosen,
-) -> Verdict {
+fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bool) -> Verdict {
     let record = saved.and_then(|saved| saved.record.as_ref());
     let last_seen = |state, display: Option<&ConnectedDisplay>| CaptureDisplayStatus {
         state,
@@ -354,17 +337,19 @@ fn judge(
                 healed: None,
             }
         }
+        // Known, and known to be gone: another screen's light is not what was asked for.
+        Match::Missing if record.is_some() => {
+            return Verdict {
+                capture: last_seen(CaptureDisplayState::Missing, None),
+                target: CaptureTarget::Waiting,
+                healed: None,
+            }
+        }
+        // It may be there, unrecognised: dark for want of telling would look broken, so the main one
+        // stands in and a window asks.
         Match::Unsure => CaptureDisplayState::Unsure,
-        Match::Missing if record.is_some() => CaptureDisplayState::Missing,
         Match::Missing => CaptureDisplayState::EarlierMissing,
     };
-    if without == WithoutTheChosen::StayDark {
-        return Verdict {
-            capture: last_seen(state, None),
-            target: CaptureTarget::Waiting,
-            healed: None,
-        };
-    }
     Verdict {
         capture: last_seen(state, Some(main)),
         target: match &main.native {
@@ -441,12 +426,7 @@ fn settle_heard<R: Runtime>(
             }
             return None;
         };
-        let mut verdict = judge(
-            displays,
-            saved.as_ref(),
-            known.by_name(),
-            WITHOUT_THE_CHOSEN,
-        );
+        let mut verdict = judge(displays, saved.as_ref(), known.by_name());
         let shown = displays
             .iter()
             .map(|display| display.info.clone())
@@ -652,8 +632,23 @@ pub(crate) fn aim_capture<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The display the light comes from, or would: `None` with no display connected. Never on the main
-/// thread, as `settle`.
+/// Whether the capture opens nothing for want of the chosen display alone: others are connected.
+pub(crate) fn waits_for_the_chosen<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let connected = app.try_state::<DisplayState>().is_some_and(|state| {
+        state
+            .known()
+            .displays
+            .as_ref()
+            .is_some_and(|all| !all.is_empty())
+    });
+    connected
+        && app
+            .try_state::<LightingRuntimeState>()
+            .is_some_and(|lighting| lighting.capture_target.read().1 == CaptureTarget::Waiting)
+}
+
+/// The display the light comes from, and while it comes from none the main one, for what needs a
+/// screen to be shown on: `None` with no display connected. Never on the main thread, as `settle`.
 pub(crate) fn light_display<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<Option<DisplayInfoPayload>, String> {
@@ -868,6 +863,13 @@ mod tests {
             refresh(self.app.handle()).expect("a list").capture
         }
 
+        /// What the windows heard last, with no look at the displays.
+        fn told(&self) -> CaptureDisplayStatus {
+            let state = self.app.state::<DisplayState>();
+            let told = state.known().told.clone();
+            told.expect("an answer").capture
+        }
+
         fn target(&self) -> CaptureTarget {
             self.app
                 .state::<LightingRuntimeState>()
@@ -949,9 +951,10 @@ mod tests {
         desk.connect(vec![monitor("D1", "p1", "a", 1)]);
         let gone = desk.look();
         assert_eq!(gone.state, CaptureDisplayState::Missing);
-        assert_eq!(gone.display_id.as_deref(), Some("p1"));
+        assert_eq!(gone.display_id, None, "no other display stands in");
         assert_eq!(gone.name.as_deref(), Some("Monitor p2"), "as last seen");
-        assert_eq!(desk.target(), stand_in("p2", 1));
+        assert_eq!((gone.width, gone.height), (Some(2560), Some(1440)));
+        assert_eq!(desk.target(), CaptureTarget::Waiting);
 
         desk.connect(Vec::new());
         let none = desk.look();
@@ -989,11 +992,34 @@ mod tests {
 
         desk.connect(vec![monitor("D1", "p1", "b", 8)]);
         assert_eq!(desk.look().state, CaptureDisplayState::Missing);
-        assert_eq!(
-            desk.target(),
-            stand_in("p1", 8),
-            "never opened as the chosen one"
+        assert_eq!(desk.target(), CaptureTarget::Waiting, "never opened");
+    }
+
+    /// Two monitors that nothing tells apart, both on other ports now: the chosen one is not known to
+    /// be gone. With one of them left it is.
+    #[test]
+    fn a_monitor_that_cannot_be_told_from_another_is_not_a_missing_one() {
+        let desk = Desk::new(
+            json!({}),
+            vec![
+                monitor("D1", "p1", "same", 1),
+                monitor("D2", "p2", "same", 2),
+            ],
         );
+        desk.choose("p2");
+
+        desk.connect(vec![
+            monitor("D1", "p8", "same", 8),
+            monitor("D2", "p9", "same", 9),
+        ]);
+        let unsure = desk.look();
+        assert_eq!(unsure.state, CaptureDisplayState::Unsure);
+        assert_eq!(unsure.display_id.as_deref(), Some("p8"));
+        assert_eq!(desk.target(), stand_in("p2", 8));
+
+        desk.connect(vec![monitor("D1", "p1", "same", 1)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+        assert_eq!(desk.target(), CaptureTarget::Waiting);
     }
 
     const LONG: Duration = Duration::from_secs(3600);
@@ -1039,15 +1065,15 @@ mod tests {
         assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
         // Nothing asks again.
         let deadline = Instant::now() + Duration::from_secs(20);
-        while desk.target() != stand_in("p2", 1) {
-            assert!(Instant::now() < deadline, "it waits for ever");
+        while desk.told().state != CaptureDisplayState::Missing {
+            assert!(Instant::now() < deadline, "nobody is ever told");
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(desk.look().state, CaptureDisplayState::Missing);
+        assert_eq!(desk.target(), CaptureTarget::Waiting);
     }
 
-    /// A TV that is listed twenty seconds after the wake, with no second report. The main display
-    /// stands in by then.
+    /// A TV that is listed twenty seconds after the wake, with no second report. The windows say by then
+    /// that it is missing.
     #[tokio::test(start_paused = true)]
     async fn a_display_that_joins_unreported_after_it_was_given_up_is_still_found() {
         let main = || monitor("D1", "p1", "a", 1);
@@ -1061,7 +1087,7 @@ mod tests {
         });
         let joins = async {
             tokio::time::sleep(Duration::from_secs(20)).await;
-            assert_eq!(desk.target(), stand_in("p2", 1));
+            assert_eq!(desk.told().state, CaptureDisplayState::Missing);
             desk.connect(vec![main(), monitor("D2", "p2", "b", 2)]);
             tokio::time::sleep(Duration::from_secs(40)).await;
             drop(report);
@@ -1093,35 +1119,6 @@ mod tests {
 
         assert!(since() > went);
         assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
-    }
-
-    /// The other way to do without the chosen display, one constant away.
-    #[test]
-    fn without_the_chosen_display_the_lights_could_stay_dark_instead() {
-        let choice = SavedChoice {
-            old_id: "D9:0:0".into(),
-            record: Some(SavedDisplay {
-                key: Some("p9".into()),
-                name: Some("Luma 27".into()),
-                legacy_id: Some("D9:0:0".into()),
-                ..SavedDisplay::default()
-            }),
-        };
-        let displays = [monitor("D1", "p1", "a", 1)];
-        let dark = judge(&displays, Some(&choice), true, WithoutTheChosen::StayDark);
-        assert_eq!(dark.capture.state, CaptureDisplayState::Missing);
-        assert_eq!(dark.capture.display_id, None);
-        assert_eq!(dark.capture.name.as_deref(), Some("Luma 27"));
-        assert_eq!(dark.target, CaptureTarget::Waiting);
-
-        let stands_in = judge(
-            &displays,
-            Some(&choice),
-            true,
-            WithoutTheChosen::MainStandsIn,
-        );
-        assert_eq!(stands_in.capture.state, CaptureDisplayState::Missing);
-        assert_eq!(stands_in.target, stand_in("p9", 1));
     }
 
     #[test]
