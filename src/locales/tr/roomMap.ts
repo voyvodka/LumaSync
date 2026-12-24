@@ -471,6 +471,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     nudgeLarge: "Seçimi 1m kaydır",
     nudge: "Seçimi 0.1m kaydır",
     panKeyboard: "Haritayı kaydır (seçim yokken)",
+    turnKeyboard: "Odayı döndür (seçim yokken)",
     pan: "Haritayı kaydır",
     zoom: "Yakınlaştır",
     addToSelection: "Seçime ekle ya da çıkar",

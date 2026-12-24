@@ -468,6 +468,7 @@ export default {
     nudgeLarge: "Nudge selection 1m",
     nudge: "Nudge selection 0.1m",
     panKeyboard: "Pan canvas (no selection)",
+    turnKeyboard: "Turn the room (no selection)",
     pan: "Pan canvas",
     zoom: "Zoom",
     addToSelection: "Add to or take from the selection",

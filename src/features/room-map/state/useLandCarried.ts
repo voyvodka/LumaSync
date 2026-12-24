@@ -10,11 +10,12 @@ import type { RoomMapDocument } from "./useRoomMapDocument";
 /**
  * Where a piece carried across the 3D room is put down on the plan, inside the walls: the scene's
  * origin is the room's middle, the plan's its top-left corner. False when it is not put down, so
- * the view puts it back. `dropInto` takes over a landing Hue light by returning true.
+ * the view puts it back. `dropInto` takes over a landing Hue light: true where it joined a zone, false
+ * where the zone refused it, null where it was let go over none.
  */
 export function useLandCarried(
   doc: Pick<RoomMapDocument, "apply" | "config" | "hueAreaId" | "scopedConfig">,
-  dropInto?: (channel: HueChannelPlacement) => boolean,
+  dropInto?: (channel: HueChannelPlacement) => boolean | null,
 ) {
   const { apply, config, hueAreaId, scopedConfig } = doc;
   const { widthMeters, depthMeters } = scopedConfig.dimensions;
@@ -26,7 +27,8 @@ export function useLandCarried(
       if (!landed) return false;
       const ref = parseObjectId(objectId);
       const light = ref?.kind === "hue" && landed.hueChannels ? findScopedHueChannel(landed.hueChannels, hueAreaId, ref.channelIndex) : undefined;
-      if (light && dropInto?.(light)) return true;
+      const joined = light ? (dropInto?.(light) ?? null) : null;
+      if (joined !== null) return joined;
       apply((cfg) => landCarriedWith(cfg, objectId, cx, cy, turnDeg, riders, { hueAreaId }, raised) ?? {});
       return true;
     },

@@ -28,6 +28,7 @@ import {
   type Ray,
   Raycaster,
   Scene,
+  Spherical,
   SRGBColorSpace,
   Vector2,
   Vector3,
@@ -105,6 +106,8 @@ export interface RoomDropTarget {
   holdLight(channelIndex: number, channel: HueChannelPlacement | null): void;
   /** The same for any light, `rise` metres from where it stands. */
   raiseLight(objectId: string, rise: number | null): void;
+  /** How far round the room the camera stands (radians from the plan's foot), for keys meant as seen. */
+  azimuth(): number;
 }
 
 interface RoomView extends RoomDropTarget {
@@ -125,9 +128,9 @@ interface RoomView extends RoomDropTarget {
   close(): void;
 }
 
-/** A press on the view's corner controls; `seq` makes the same press twice two commands. */
+/** A press on the view's corner controls, or an arrow key that turns the room; `seq` makes the same press twice two commands. */
 export interface CameraCommand {
-  kind: "in" | "out" | "reset";
+  kind: "in" | "out" | "reset" | "left" | "right" | "up" | "down";
   seq: number;
 }
 
@@ -176,6 +179,7 @@ const POLAR = 0.8;
 const DAMPING = 0.05;
 /** A frame after a rest is not a long one. */
 const MAX_DAMPED_MS = 200;
+const TURN = Math.PI / 12;
 /** A zone's grip is a 10 px mark taken anywhere within a 32 px target, as the plan's. */
 const GRIP_HIT_PX = 16;
 
@@ -494,6 +498,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const raycaster = new Raycaster();
     const pointer = new Vector2();
     let press: { x: number; y: number; id: number } | null = null;
+    let asidePress: { x: number; y: number } | null = null;
     const canvas = renderer.domElement;
     const floor = new Plane(new Vector3(0, 1, 0), 0);
     const onFloor = new Vector3();
@@ -646,6 +651,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       "pointerdown",
       (event) => {
         press = event.button === 0 ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
+        asidePress = event.button === 2 ? { x: event.clientX, y: event.clientY } : null;
         handlers.hover(null, 0, 0);
         if (!press || !room) return;
         endMorph();
@@ -670,7 +676,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           canvas.setPointerCapture(event.pointerId);
           return;
         }
-        if (!handlers.carries()) return;
+        if (!handlers.carries() || handlers.locked()) return;
         const ray = rayAt(event.clientX, event.clientY);
         // The selected one is carried when the press lands on it, even behind something nearer:
         // the TV's backlight strip covers the TV and took every press on it.
@@ -748,7 +754,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           const mine = room.pickables.find((p) => p.id === selected);
           const over = mine !== undefined && pickObject(ray, [mine], lightPickHalf(pixelsPerMetre)) === mine.id;
           const zone = zoneMarks?.held ? zoneUnder(event.clientX, event.clientY) : null;
-          canvas.style.cursor = zone ? (zone.handle ? GRIP_CURSOR[zone.handle] : "grab") : over && pressStartsCarry(mine, selected) ? "grab" : "";
+          canvas.style.cursor = zone ? (zone.handle ? GRIP_CURSOR[zone.handle] : "grab") : over && !handlers.locked() && pressStartsCarry(mine, selected) ? "grab" : "";
           return;
         }
         if (zoneDrag && press) {
@@ -919,7 +925,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const lift = (c: NonNullable<typeof carry>) => {
       c.tried = true;
       if (!room) return;
-      c.lifted = room.lift(c.id);
+      // A locked screen is not put down with its desk, so it does not leave with it either.
+      c.lifted = room.lift(c.id, !builtConfig?.tvAnchor?.locked);
       // The mark stays where the piece was built; the frame marks it while it is carried.
       if (c.lifted) room.select(null);
     };
@@ -954,6 +961,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       (event) => {
         const start = press;
         press = null;
+        // Released where it was pressed: a right-drag moves the view.
+        if (event.button === 2 && asidePress && room && Math.hypot(event.clientX - asidePress.x, event.clientY - asidePress.y) <= CLICK_SLOP_PX) {
+          const hit = pickObject(rayAt(event.clientX, event.clientY), room.pickables, lightPickHalf(pixelsPerMetre));
+          if (hit) handlers.menu(hit, event.clientX, event.clientY);
+          return;
+        }
         if (dropZone(true) || drop(true)) return;
         if (!start || start.id !== event.pointerId || !room) return;
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_SLOP_PX) return;
@@ -1392,8 +1405,15 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           moveCamera({ zoom: 1, target: room.target.clone(), position: cornerAt(room, Math.PI / 4) });
           return;
         }
-        const factor = kind === "in" ? ZOOM_STEP : 1 / ZOOM_STEP;
-        moveCamera({ zoom: clamp(camera.zoom * factor, orbit.minZoom, orbit.maxZoom) });
+        const factor = kind === "in" ? ZOOM_STEP : kind === "out" ? 1 / ZOOM_STEP : 0;
+        if (factor > 0) {
+          moveCamera({ zoom: clamp(camera.zoom * factor, orbit.minZoom, orbit.maxZoom) });
+          return;
+        }
+        const from = new Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+        from.theta += kind === "right" ? TURN : kind === "left" ? -TURN : 0;
+        from.phi = clamp(from.phi + (kind === "down" ? TURN : kind === "up" ? -TURN : 0), orbit.minPolarAngle, orbit.maxPolarAngle);
+        moveCamera({ zoom: camera.zoom, position: new Vector3().setFromSpherical(from).add(orbit.target) });
       },
       setInsets(bottom, top) {
         if (bottom === bottomInset && top === topInset) return;
@@ -1420,6 +1440,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           handlers.fail(error);
         }
       },
+      azimuth: () => Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z),
       ready: () => ready && !lost,
       park() {
         away = true;
@@ -1485,6 +1506,7 @@ interface Handlers {
   pickZone: ZoneEdit["pick"];
   changeZone: ZoneEdit["change"];
   hover: (objectId: string | null, clientX: number, clientY: number) => void;
+  menu: (objectId: string, clientX: number, clientY: number) => void;
   drawn: () => void;
   /** Its picture is gone, for now or for good; `drawn` or `fail` follows. */
   lost: () => void;
@@ -1493,6 +1515,8 @@ interface Handlers {
   snapping: () => Snapping;
   /** Whether this face moves pieces. */
   carries: () => boolean;
+  /** The selection is locked: a press on it turns the room, as one on anything else does. */
+  locked: () => boolean;
   /** Told where the selection stands after each frame; undefined where nothing stands beside it. */
   spot: () => ((spot: StandingSpot | null) => void) | undefined;
 }
@@ -1503,11 +1527,13 @@ const IDLE: Handlers = {
   pickZone: () => {},
   changeZone: () => false,
   hover: () => {},
+  menu: () => {},
   drawn: () => {},
   lost: () => {},
   slow: () => {},
   snapping: () => NO_SNAPPING,
   carries: () => false,
+  locked: () => false,
   spot: () => undefined,
 };
 /** A new context, its shaders and the scene paused every face or stage switch; one is kept this long. */
@@ -1575,6 +1601,10 @@ export interface RoomView3DProps {
   mood?: RoomMood;
   /** A piece carried to a new place on the floor: its centre there, in the scene frame. */
   onMovePiece?: MovePiece;
+  /** The selection is locked, so a drag on it is not a carry. */
+  selectedLocked?: boolean;
+  /** A right-click on something in the room. */
+  onMenu?: (objectId: string, clientX: number, clientY: number) => void;
   /** A click in the room: the object it landed on, or null for empty ground. */
   onPick?: (objectId: string | null) => void;
   /** A drawn zone clicked where nothing else was. */
@@ -1614,6 +1644,8 @@ export default function RoomView3D({
   onFail,
   onDrawn,
   onLost,
+  selectedLocked = false,
+  onMenu,
   dropRef,
   onSpot,
   morphKey,
@@ -1622,7 +1654,7 @@ export default function RoomView3D({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   // What the open view reads when it asks, so a new callback or value opens nothing again.
-  const props = { config, lampFamilies, selectedId, zones, bottomInset, topInset, mood, onPick, onHover, onMovePiece, onPickZone, onChangeZone, onFail, onDrawn, onLost, dropRef, onSpot };
+  const props = { config, lampFamilies, selectedId, zones, bottomInset, topInset, mood, selectedLocked, onPick, onHover, onMovePiece, onPickZone, onChangeZone, onFail, onDrawn, onLost, onMenu, dropRef, onSpot };
   const latest = useRef(props);
   latest.current = props;
   const { t, i18n } = useTranslation();
@@ -1645,11 +1677,13 @@ export default function RoomView3D({
       pickZone: (zoneId) => latest.current.onPickZone?.(zoneId),
       changeZone: (...edit) => latest.current.onChangeZone?.(...edit) ?? false,
       hover: (...at) => latest.current.onHover?.(...at),
+      menu: (...at) => latest.current.onMenu?.(...at),
       drawn: () => latest.current.onDrawn?.(),
       lost: () => latest.current.onLost?.(),
       slow: () => relieve(),
       snapping: () => snappingRef.current,
       carries: () => latest.current.onMovePiece !== undefined,
+      locked: () => latest.current.selectedLocked,
       spot: () => latest.current.onSpot,
     };
     const dress = (view: RoomView) => {

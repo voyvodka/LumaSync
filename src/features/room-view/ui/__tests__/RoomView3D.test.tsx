@@ -11,7 +11,7 @@ import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
-import RoomView3D, { __closeParkedRoomViewForTests, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 
 const gl = vi.hoisted(() => ({
   throwOnCreate: false,
@@ -657,6 +657,23 @@ describe("RoomView3D", () => {
     });
   });
 
+  it("turns a step round the room for an arrow key, and says how far round it stands", async () => {
+    const dropRef: { current: RoomDropTarget | null } = { current: null };
+    const view = (cameraCommand?: CameraCommand) => <RoomView3D config={DEFAULT_ROOM_MAP} label="Room" cameraCommand={cameraCommand} dropRef={dropRef} onFail={() => {}} />;
+    const { rerender } = render(view());
+    const pass = () => act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    await pass();
+    rerender(view({ kind: "reset", seq: 1 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4);
+    rerender(view({ kind: "right", seq: 2 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4 + Math.PI / 12);
+    rerender(view({ kind: "left", seq: 3 }));
+    await pass();
+    expect(dropRef.current!.azimuth()).toBeCloseTo(Math.PI / 4);
+  });
+
   it("reports a missing WebGL context instead of throwing out of the effect", () => {
     gl.throwOnCreate = true;
     const onFail = vi.fn<(error: unknown) => void>();
@@ -1155,10 +1172,10 @@ describe("RoomView3D", () => {
     const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.5, depthMeters: 3.5, heightMeters: 2.5 }, furniture: [sofa], tvAnchor: undefined, hueChannels: [] };
 
-    const open = async () => {
+    const open = async (props: Partial<React.ComponentProps<typeof RoomView3D>> = {}) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
       const onMovePiece = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
-      render(<RoomView3D config={config} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} />);
+      render(<RoomView3D config={config} label="Room" selectedId="furniture-s" onPick={() => {}} onMovePiece={onMovePiece} onFail={() => {}} {...props} />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
@@ -1169,8 +1186,8 @@ describe("RoomView3D", () => {
         const p = new Vector3(x - 2.75, height, y - 1.75).project(camera);
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
-      const press = (type: string, p: { x: number; y: number }, altKey = false) =>
-        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey }));
+      const press = (type: string, p: { x: number; y: number }, altKey = false, button = 0) =>
+        canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey }));
       return { onMovePiece, at, press };
     };
 
@@ -1185,6 +1202,44 @@ describe("RoomView3D", () => {
       press("pointerup", at(4.97, 1.8, 0.2));
       // Its middle half a metre in from the wall: 5 on the plan, 2.25 in the scene.
       expect(onMovePiece.mock.calls[0]![1]).toBeCloseTo(2.25);
+    });
+
+    // It lifted and followed the pointer, then jumped back when the landing was refused.
+    it("stays where it is while locked: the press turns the room", async () => {
+      const { onMovePiece, at, press } = await open({ selectedLocked: true });
+      const scene = builds.scene!;
+      const before = scene.children.length;
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      expect(scene.children).toHaveLength(before);
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect(onMovePiece).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [false, ["tv"]],
+      [true, []],
+    ])("takes the screen along with its desk, unless the screen is locked: %s", async (locked, riders) => {
+      const desk = { ...sofa, type: "table" as const, variant: "desk" as const, width: 1.6, height: 0.7 };
+      const tv = { x: 2.45, y: 1.6, width: 0.7, height: 0.1, locked };
+      const { onMovePiece, at, press } = await open({ config: { ...config, furniture: [desk], tvAnchor: tv } });
+      press("pointerdown", at(2.3, 2.1, 0.7));
+      press("pointermove", at(3, 2.1, 0.7));
+      press("pointerup", at(3, 2.1, 0.7));
+      expect(onMovePiece).toHaveBeenCalledTimes(1);
+      expect((onMovePiece.mock.calls[0] as unknown[])[4]).toEqual(riders);
+    });
+
+    it("asks for its menu on a right-click, and not after a right-drag, which moves the view", async () => {
+      const onMenu = vi.fn<(id: string, x: number, y: number) => void>();
+      const { at, press } = await open({ onMenu });
+      const p = at(2.5, 1.8, 0.2);
+      press("pointerdown", p, false, 2);
+      press("pointerup", { x: p.x + 40, y: p.y }, false, 2);
+      expect(onMenu).not.toHaveBeenCalled();
+      press("pointerdown", p, false, 2);
+      press("pointerup", p, false, 2);
+      expect(onMenu).toHaveBeenCalledWith("furniture-s", p.x, p.y);
     });
 
     it("moves free while ⌥ is held", async () => {

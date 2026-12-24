@@ -46,10 +46,12 @@ import {
 } from "../model/objectId";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
+import { type Arrow, arrowOnPlan } from "../model/cameraArrows";
 import { carryHint } from "../model/carryHint";
 import { buildObjectList } from "../model/objectList";
 import { dropZones, zoneDrop } from "../model/zoneDrop";
 import { zoneMarks } from "../model/zoneMarks";
+import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } from "../model/zoneCube";
 import { zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -85,7 +87,7 @@ import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import { imageLayerGestureKey, useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
-import { useRoomMapObjects } from "../state/useRoomMapObjects";
+import { ARROW_DIRECTIONS, useRoomMapObjects } from "../state/useRoomMapObjects";
 import { ROOM_MAP_PX_PER_METER, ROOM_MAP_VIEWPORT_ATTR, useRoomMapViewport } from "../state/useRoomMapViewport";
 import { useSnapGuides } from "../state/useSnapGuides";
 import { useStandingSpot } from "../state/useStandingSpot";
@@ -293,9 +295,7 @@ export function RoomMapEditor({
   const dropIntoZone = useCallback(
     (channel: HueChannelPlacement) => {
       const into = zoneDrop(channel, dropZones(areaZones, activeHueZoneId, showHueZones));
-      if (!into) return false;
-      handleAssignChannelToZone(channel.channelIndex, into.zoneId, { channel, at: into.at });
-      return true;
+      return into && handleAssignChannelToZone(channel.channelIndex, into.zoneId, { channel, at: into.at });
     },
     [areaZones, showHueZones, activeHueZoneId, handleAssignChannelToZone],
   );
@@ -450,13 +450,9 @@ export function RoomMapEditor({
   // Carried or raised, only its middle is written: its size stays as stored, not re-read from a rectangle clamped to the room.
   const handleRoomZoneChange = useCallback(
     (zoneId: string, rect: ZoneRect, resized: boolean, centerZ: number) => {
-      if (resized) {
-        handleHueZoneResize(zoneId, { ...rectToZone(rect, widthMeters, depthMeters, heightMeters), centerZ });
-        return true;
-      }
+      if (resized) return handleHueZoneResize(zoneId, { ...rectToZone(rect, widthMeters, depthMeters, heightMeters), centerZ });
       const centre = planMetresToHue((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2, widthMeters, depthMeters);
-      handleHueZoneCenterChange(zoneId, centre.x, centre.y, false, centerZ);
-      return true;
+      return handleHueZoneCenterChange(zoneId, centre.x, centre.y, false, centerZ);
     },
     [handleHueZoneResize, handleHueZoneCenterChange, widthMeters, depthMeters, heightMeters],
   );
@@ -471,6 +467,8 @@ export function RoomMapEditor({
     },
     [apply],
   );
+  const selectedRef = selectedId === null ? null : parseObjectId(selectedId);
+  const selectedLocked = selectedRef !== null && roomObjectAdapter(selectedRef).isLocked(config, selectedRef, { hueAreaId });
   const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
     useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   const handleFurnitureSelect = useCallback(
@@ -505,7 +503,7 @@ export function RoomMapEditor({
   );
   const handleHueChannelChange = useCallback(
     (updated: HueChannelPlacement) => {
-      if (dropIntoZone(updated)) return;
+      if (dropIntoZone(updated) !== null) return;
       apply((cfg) => {
         const before = cfg.hueChannels.find(
           (ch) => ch.channelIndex === updated.channelIndex && (ch.entertainmentAreaId ?? "") === (updated.entertainmentAreaId ?? ""),
@@ -537,6 +535,27 @@ export function RoomMapEditor({
       );
     },
     [apply],
+  );
+
+  const roomDropRef = useRef<RoomDropTarget | null>(null);
+  // In 3D an arrow means what it means on screen, which turns with the camera.
+  const asSeen = useCallback((arrow: Arrow) => (inRoom && roomDropRef.current ? arrowOnPlan(arrow, roomDropRef.current.azimuth()) : arrow), [inRoom]);
+  // The 3D stage's own arrows; the plan's zone marker and viewport take theirs.
+  const handleRoomArrow = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const arrow = ARROW_DIRECTIONS[e.key];
+      if (!arrow) return;
+      e.preventDefault();
+      if (!activeHueZone) {
+        sendCamera(arrow.x > 0 ? "right" : arrow.x < 0 ? "left" : arrow.y < 0 ? "up" : "down");
+        return;
+      }
+      const { x, y } = asSeen(arrow);
+      const step = e.shiftKey ? ZONE_CENTER_KEY_STEP_LARGE : ZONE_CENTER_KEY_STEP;
+      const next = clampZoneCenter(activeHueZone, activeHueZone.centerX + x * step, activeHueZone.centerY - y * step, config.dimensions);
+      if (next.x !== activeHueZone.centerX || next.y !== activeHueZone.centerY) handleHueZoneCenterChange(activeHueZone.id, next.x, next.y, true);
+    },
+    [activeHueZone, asSeen, config.dimensions, handleHueZoneCenterChange, sendCamera],
   );
 
   const handleKeyDown = useCallback(
@@ -586,14 +605,16 @@ export function RoomMapEditor({
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
         handleRotate();
       } else if (selectedId) {
-        handleArrowNudge(e);
-      } else if (!inRoom) {
+        handleArrowNudge(e, asSeen);
+      } else if (inRoom) {
+        handleRoomArrow(e);
+      } else {
         // Arrows were a dead key with nothing selected, which left keyboard-only
         // users no way to move the viewport at all.
         handleArrowPan(e);
       }
     },
-    [handleDeleteSelection, handleRotate, handleArrowNudge, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   // An outer wall dragged: the opposite wall and everything in the room stay where they are on screen.
@@ -640,7 +661,6 @@ export function RoomMapEditor({
     () => resolveRoomFootprint({ dimensions: config.dimensions, footprint: config.footprint }),
     [config.dimensions, config.footprint],
   );
-  const roomDropRef = useRef<RoomDropTarget | null>(null);
   const planGhostRef = useRef<PlanDropGhostHandle | null>(null);
   const libraryDrop = useLibraryDrop({
     rootRef,
@@ -682,6 +702,15 @@ export function RoomMapEditor({
       setContextMenu({ x: e.clientX, y: e.clientY, targetId });
     },
     [selectedId],
+  );
+
+  // Selected first, as a press on the plan selects: the menu's R turns the selection.
+  const handleRoomMenu = useCallback(
+    (objectId: string, x: number, y: number) => {
+      handleRoomPick(objectId);
+      setContextMenu({ x, y, targetId: objectId });
+    },
+    [handleRoomPick],
   );
 
   // The menu as last opened: it settles out with its items after a pick or a press elsewhere.
@@ -895,6 +924,8 @@ export function RoomMapEditor({
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}
+            selectedLocked={selectedLocked}
+            onMenu={handleRoomMenu}
             onPickZone={handleRoomZonePick}
             onChangeZone={handleRoomZoneChange}
             onFail={(failure) => onRoomFail?.(failure)}
