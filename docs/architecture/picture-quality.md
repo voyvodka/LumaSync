@@ -94,7 +94,8 @@ lowest quarter of the frame, away from the sides, and what lies under them count
   that, and is grey, white or the yellow of subtitles. There is no level it must have: with a fixed one,
   code 170, a line that faded in lit the lamp by 21 L\* until it got there and then went dark, and grey
   subtitles were never found. What is still seen of a fade is 1.5 L\* for one line and 2.4 for two, and 3
-  on an LED with the line right beside it.
+  on an LED with the line right beside it; in the 480 by 270 a graphics card makes of a 1080p screen, 1.1,
+  2.0 and 3.6.
 - *Every pixel within two of ink belongs to the letter*, because most of a thin one is a half covered pixel.
 - *What is thick is picture, however white*: a lamp, a moon, a panel. So is a line longer than 48 pixels,
   the margin of a white band with a news line on it. A white light that fills a tenth of what a lamp in the

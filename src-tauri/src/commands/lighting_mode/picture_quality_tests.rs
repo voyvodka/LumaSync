@@ -195,6 +195,11 @@ const LETTERS: [[u8; 7]; 8] = [
 /// How much of the pixel a line of letters `rows` high covers from row `top` down, 40 of them where
 /// they are 13 high, soft at the edges as a player draws them.
 fn letters_cover(x: usize, y: usize, top: usize, rows: usize) -> f32 {
+    letters_cover_wide(x, y, top, rows, 1.0)
+}
+
+/// The same of a pixel that is `wide` of these each way, in a smaller picture.
+fn letters_cover_wide(x: usize, y: usize, top: usize, rows: usize, wide: f32) -> f32 {
     let cell = rows as f32 / 7.0;
     let letters = 40 * 13 / rows;
     let left = (W as f32 - letters as f32 * 6.0 * cell) / 2.0;
@@ -212,8 +217,8 @@ fn letters_cover(x: usize, y: usize, top: usize, rows: usize) -> f32 {
     let hits = (0..16)
         .filter(|i| {
             inside(
-                x as f32 + (i % 4) as f32 / 4.0 + 0.125,
-                y as f32 + (i / 4) as f32 / 4.0 + 0.125,
+                (x as f32 + (i % 4) as f32 / 4.0 + 0.125) * wide,
+                (y as f32 + (i / 4) as f32 / 4.0 + 0.125) * wide,
             )
         })
         .count();
@@ -1310,6 +1315,61 @@ fn a_subtitle_does_not_light_the_lamp_below_it() {
                 0.01,
             );
         }
+    }
+}
+
+/// The graphics card makes a 1080p or 4K screen 480 by 270, where the letters are a quarter thinner.
+#[test]
+fn a_subtitle_lights_nothing_in_the_cards_smaller_picture_either() {
+    const SMALL: (usize, usize) = (480, 270);
+    let wide = W as f32 / SMALL.0 as f32;
+    let shown = |under: [u8; 3], tops: &[usize], ink: [u8; 3], faded_in: f32| {
+        let (below, ink) = (light_of(under.map(f32::from)), light_of(ink.map(f32::from)));
+        let mut pixels = Vec::with_capacity(SMALL.0 * SMALL.1);
+        for (y, x) in (0..SMALL.1).flat_map(|y| (0..SMALL.0).map(move |x| (y, x))) {
+            let row = y as f32 * wide;
+            let cover = tops
+                .iter()
+                .filter(|&&top| (top as f32 - wide..top as f32 + 13.0).contains(&row))
+                .map(|&top| letters_cover_wide(x, y, top, 13, wide))
+                .sum::<f32>()
+                * faded_in;
+            let light: [f32; 3] = std::array::from_fn(|c| below[c] + cover * (ink[c] - below[c]));
+            pixels.push(light.map(|v| (v.powf(1.0 / 2.2) * 255.0).round() as u8));
+        }
+        let mut rig = Rig::new(Setup {
+            scene: false,
+            smoothing: false,
+            lamp: Some((0.0, -1.0)),
+            ..Setup::default()
+        });
+        let shown = rig.shows(&CapturedFrame::new(SMALL.0 as u32, SMALL.1 as u32, pixels));
+        let bottom = shown.light[82..132].iter().map(|&rgb| lightness(rgb));
+        (lightness(shown.lamp), bottom.fold(0.0, f32::max))
+    };
+    let lift = |under, tops, ink, faded_in| {
+        let (clean, written) = (
+            shown(under, &[], ink, 1.0),
+            shown(under, tops, ink, faded_in),
+        );
+        (written.0 - clean.0, written.1 - clean.1)
+    };
+    for under in [[12; 3], [40; 3], [60, 30, 15]] {
+        for tops in [&[310, 332][..], &[342]] {
+            let (lamp, led) = lift(under, tops, [235; 3], 1.0);
+            let what = format!("small picture, letters at {tops:?} over {under:?}, lift in L*");
+            at_most(&what, lamp.max(led), 0.01);
+        }
+    }
+    // Grey letters that fade in are found last.
+    for (tops, limits) in [(&[310, 332][..], [2.1, 0.8]), (&[342], [1.15, 3.65])] {
+        let fade = (1..=10).map(|n| lift([40; 3], tops, [150; 3], n as f32 / 10.0));
+        let most = fade.fold((0.0f32, 0.0f32), |most, (lamp, led)| {
+            (most.0.max(lamp), most.1.max(led))
+        });
+        let what = format!("small picture, letters at {tops:?} fading in, lift in L*");
+        at_most(&format!("{what}, lamp"), most.0, limits[0]);
+        at_most(&format!("{what}, strip"), most.1, limits[1]);
     }
 }
 
