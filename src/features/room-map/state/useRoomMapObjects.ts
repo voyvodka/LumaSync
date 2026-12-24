@@ -149,11 +149,13 @@ export function useRoomMapObjects({
 
   const handleAddUsb = useCallback(() => {
     const stripId = `usb-${crypto.randomUUID()}`;
+    // A metre off each wall, or a third of the way in where the room has no room for that.
+    const startX = Math.min(1, widthMeters / 3);
     const newStrip: UsbStripPlacement = {
       stripId,
-      startX: 1,
+      startX,
       startY: 1,
-      endX: widthMeters - 1,
+      endX: widthMeters - startX,
       endY: 1,
       ledCount: 60,
     };
