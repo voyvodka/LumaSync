@@ -163,11 +163,18 @@ impl Policy {
                     Next::Open(now + REFUSED_AGAIN)
                 }
             }
-            Cause::Passing if open_can_ask => WHERE_AN_OPEN_CAN_ASK
-                .get(self.could_ask)
-                .map_or(Next::Nothing, |&after| {
-                    Next::Open((since + after).max(now + LADDER[0]))
-                }),
+            Cause::Passing if open_can_ask => {
+                let pause = if self.keeps_stopping(now) {
+                    SLOWEST
+                } else {
+                    LADDER[0]
+                };
+                WHERE_AN_OPEN_CAN_ASK
+                    .get(self.could_ask)
+                    .map_or(Next::Nothing, |&after| {
+                        Next::Open((since + after).max(now + pause))
+                    })
+            }
             Cause::Passing if self.keeps_stopping(now) => Next::Open(now + SLOWEST),
             Cause::Passing => {
                 let pause = LADDER[self.rung.min(LADDER.len() - 1)];
@@ -289,6 +296,25 @@ mod tests {
         policy.press();
         assert!(!policy.keeps_stopping(fifth));
         assert_eq!(pauses(&mut policy, fifth, 1), [0.5]);
+    }
+
+    #[test]
+    fn five_short_captures_slow_it_where_an_open_can_ask_and_two_opens_stay_the_most() {
+        let mut now = Instant::now();
+        let mut policy = Policy::default();
+        for _ in 0..FLAPS {
+            policy.showed(now);
+            policy.stopped(now);
+        }
+        let since = now;
+        for pause in [60.0, 60.0] {
+            let next = policy.after(Cause::Passing, since, now, true);
+            assert_eq!(next, Next::Open(now + secs(pause)));
+            now += secs(pause);
+            policy.note_open_that_could_ask();
+        }
+        let next = policy.after(Cause::Passing, since, now, true);
+        assert_eq!(next, Next::Nothing);
     }
 
     /// Installing a graphics driver resets the device many times over.
