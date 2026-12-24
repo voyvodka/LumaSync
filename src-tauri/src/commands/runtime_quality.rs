@@ -109,6 +109,11 @@ impl RuntimeQualityController {
         self.beat.take(now, interval, closest)
     }
 
+    /// Sent before its turn, which is then an interval away.
+    pub fn sent_early(&mut self, now: Instant) {
+        self.beat.restart(now, self.current_send_interval());
+    }
+
     pub fn next_send_at(&self, now: Instant) -> Instant {
         self.beat.due(now)
     }

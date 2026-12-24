@@ -46,6 +46,10 @@ impl AmbilightWorkerQualityState {
     pub(super) fn next_send_at(&self, now: Instant) -> Instant {
         self.controller.next_send_at(now)
     }
+
+    fn sent_early(&mut self, now: Instant) {
+        self.controller.sent_early(now);
+    }
 }
 
 /// One strip's place in the schedule: when it is served, over which link, and how its sends went.
@@ -54,6 +58,12 @@ pub(super) struct StripPace {
     /// `None` for WLED, which rides no serial link.
     link: Option<SerialLink>,
     limits: OutputLimits,
+    /// A new picture has come that this strip was not sent anything of.
+    fresh: bool,
+    /// How soon after the last send a new picture may go, ahead of the beat. `None` where a packet
+    /// ahead of it would only wait for the wire.
+    fresh_gap: Option<Duration>,
+    sent_at: Option<Instant>,
     /// This output step's send time, for its gate's cost on a new frame.
     pub(super) send_ms: f32,
     pub(super) sent: u32,
@@ -75,6 +85,12 @@ impl StripPace {
                 refresh: interval,
                 delay: Duration::ZERO,
             },
+            fresh: false,
+            fresh_gap: budget.is_none().then(|| {
+                let shows_in = SHOWS_A_LED_IN * u32::from(total_leds);
+                shows_in.max(Duration::from_millis(config.closest_ms))
+            }),
+            sent_at: None,
             gate: AmbilightWorkerQualityState::new(config),
             link: budget.map(SerialSendBudget::link),
             send_ms: 0.0,
@@ -91,14 +107,31 @@ impl StripPace {
         self.link
     }
 
+    /// The screen has changed, and this strip shows none of it yet.
+    pub(super) fn note_new_picture(&mut self) {
+        self.fresh = true;
+    }
+
     /// When its next turn comes, `now` before the first.
     pub(super) fn due(&self, now: Instant) -> Instant {
-        self.gate.next_send_at(now)
+        let beat = self.gate.next_send_at(now);
+        match (self.fresh, self.fresh_gap, self.sent_at) {
+            (true, Some(gap), Some(sent_at)) => beat.min(sent_at + gap),
+            _ => beat,
+        }
     }
 
     /// `true` when its turn has come, which is then taken.
     pub(super) fn take_turn(&mut self, now: Instant) -> bool {
-        self.gate.should_send_now(now)
+        if now < self.due(now) {
+            return false;
+        }
+        if !self.gate.should_send_now(now) {
+            self.gate.sent_early(now);
+        }
+        self.fresh = false;
+        self.sent_at = Some(now);
+        true
     }
 
     pub(super) fn note_cost(&mut self, capture_ms: f32, send_ms: f32) {
@@ -109,6 +142,10 @@ impl StripPace {
         self.gate.observed_cost_ms()
     }
 }
+
+/// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
+/// one by one.
+const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
 
 /// Below this many frames per second the ambient effect visibly steps, so the
 /// serial budget is worth surfacing rather than silently absorbing.

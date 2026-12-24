@@ -412,6 +412,12 @@ impl WorkerLoop {
         }
         self.last_frame = Some(frame);
         self.unsent_frame = true;
+        // A frame the app draws is drawn for the strip that is due.
+        if !self.pacing.synthetic {
+            for output in &mut self.outputs {
+                output.pace.note_new_picture();
+            }
+        }
         Some(ms_between(capture_started, self.time.now()))
     }
 

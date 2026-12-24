@@ -55,6 +55,16 @@ wire is free, so a turn may come up to 3 ms closer after a late wake and wait th
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
 
+**A new picture goes to WLED ahead of the beat.** It waits only until the last send is 8 ms back, or
+until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
+(`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
+95th percentile, for 67 to 75 packets a second instead of 62 while the picture moves. What that buys is
+the quickest colours: with no smoothing a cut shows 2 ms after its frame instead of 8 (`cut_lag_report`).
+With the presets it is even, 72 ms against 71 to half a cut on Moderate, since the packet that leaves
+with a frame carries almost nothing of it. A strip whose LEDs take longer to show than the beat gets
+nothing ahead of it, and keeps the beat, because a controller may drive it over several outputs at once.
+A serial strip has no such turn: its packet would wait for the wire in the writer's slot.
+
 **When an output is served and what it gets are two files each.** The loop (`worker.rs`) asks
 `OutputSchedule` and each strip's `StripPace` whose turn it is and calls `StripOutput::send`,
 `feed_twin` or `push_hue`; those (`worker/strips.rs`, `twin.rs`) know the colours and no clock. The
