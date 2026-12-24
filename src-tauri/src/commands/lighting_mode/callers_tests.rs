@@ -1296,7 +1296,7 @@ fn choose_display(rig: &Rig, id: Option<&str>) {
         scale_factor: 1.0,
         is_primary,
     };
-    rig.handle().manage(TestDisplays(vec![
+    rig.handle().manage(TestDisplays::new(vec![
         display("DISPLAY1:0:0", true),
         display("DISPLAY2:1920:0", false),
     ]));

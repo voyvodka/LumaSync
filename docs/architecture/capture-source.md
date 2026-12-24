@@ -98,7 +98,9 @@ surface it rather than remove it.
 `get_displays` answers the list together with where the light comes from (`DisplaySnapshot.capture`),
 so no window makes up a fallback of its own: a saved id that matches nothing is `earlierMissing`, with
 the main display standing in. The state says which display was matched, never that its capture opened;
-that is `RuntimeHealth`'s. No window shows it yet. It compares the whole id, while Windows and Linux
+that is `RuntimeHealth`'s. No window shows it yet. Whoever finds an answer that differs from the last
+one, a window that asks included, tells the main window (`displays://changed`), so a page that is
+open beside the one that asked hears of it. It compares the whole id, while Windows and Linux
 capture by name alone, so after a display was moved it can name the main one while capture still
 follows the old.
 

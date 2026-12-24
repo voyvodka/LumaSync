@@ -24,7 +24,19 @@ pub(crate) mod watch;
 
 /// What `read_displays` answers in a test: `MockRuntime` panics on the monitor list.
 #[cfg(test)]
-pub(crate) struct TestDisplays(pub(crate) Vec<DisplayInfoPayload>);
+pub(crate) struct TestDisplays(Mutex<Vec<DisplayInfoPayload>>);
+
+#[cfg(test)]
+impl TestDisplays {
+    pub(crate) fn new(displays: Vec<DisplayInfoPayload>) -> Self {
+        Self(Mutex::new(displays))
+    }
+
+    /// The user plugs or unplugs one; nothing is told of it.
+    pub(crate) fn set(&self, displays: Vec<DisplayInfoPayload>) {
+        *self.0.lock().unwrap() = displays;
+    }
+}
 
 /// Metadata for one enumerated display, used to size and position the
 /// calibration and LED-twin overlay windows.
@@ -214,7 +226,7 @@ pub(crate) fn read_displays<R: Runtime>(
 ) -> Result<Vec<DisplayInfoPayload>, String> {
     #[cfg(test)]
     if let Some(displays) = app.try_state::<TestDisplays>() {
-        return Ok(displays.0.clone());
+        return Ok(displays.0.lock().unwrap().clone());
     }
     let monitors = app
         .available_monitors()
@@ -274,20 +286,27 @@ pub(crate) fn read_displays<R: Runtime>(
     Ok(displays)
 }
 
-fn refresh<R: Runtime>(
-    app: &AppHandle<R>,
-    displays: Vec<DisplayInfoPayload>,
-) -> (DisplaySnapshot, bool) {
-    app.state::<DisplayState>().note(displays, || {
+/// The answer for `displays`, told to the main window when it is another one than the last, whoever
+/// found that out: a change kept to the window that asked would never be told, as the next look
+/// finds nothing new.
+fn refresh<R: Runtime>(app: &AppHandle<R>, displays: Vec<DisplayInfoPayload>) -> DisplaySnapshot {
+    let (snapshot, changed) = app.state::<DisplayState>().note(displays, || {
         shell_state::persisted(app).and_then(|state| state.selected_display_id())
-    })
+    });
+    if changed {
+        if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, &snapshot)
+        {
+            warn!("[displays] could not announce the change: {error}");
+        }
+    }
+    snapshot
 }
 
 /// The connected displays and where the light comes from.
 #[tauri::command]
 pub fn get_displays<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySnapshot, String> {
     let displays = read_displays(&app)?;
-    Ok(refresh(&app, displays).0)
+    Ok(refresh(&app, displays))
 }
 
 /// Sole constructor for the choice's status, so the contract verifier can harvest its codes from
@@ -348,17 +367,8 @@ fn choose_now<R: Runtime>(
             display_id,
         )
     };
-    let (snapshot, changed) = refresh(app, displays);
-    if changed {
-        announce(app, &snapshot);
-    }
+    let snapshot = refresh(app, displays);
     Ok(ChooseCaptureDisplayResult { status, snapshot })
-}
-
-fn announce<R: Runtime>(app: &AppHandle<R>, snapshot: &DisplaySnapshot) {
-    if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, snapshot) {
-        warn!("[displays] could not announce the change: {error}");
-    }
 }
 
 #[cfg(test)]
@@ -427,7 +437,10 @@ mod tests {
     #[test]
     fn a_choice_that_cannot_be_written_is_refused_and_changes_nothing() {
         let app = tauri::test::mock_app();
-        app.manage(TestDisplays(vec![display("a", true), display("b", false)]));
+        app.manage(TestDisplays::new(vec![
+            display("a", true),
+            display("b", false),
+        ]));
         app.manage(DisplayState::default());
         // A file stands where the settings folder would have to be.
         let blocked = std::env::temp_dir().join(format!("lumasync-{}", uuid::Uuid::new_v4()));

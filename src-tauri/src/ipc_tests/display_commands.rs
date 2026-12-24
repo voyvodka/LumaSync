@@ -12,12 +12,8 @@ use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
 use crate::commands::shell_state::{persisted, PersistedShellState, ShellStateStore};
 use crate::events::DISPLAYS_CHANGED_EVENT;
 
-fn app() -> App<MockRuntime> {
-    let app = mock_app(tauri::generate_handler![
-        crate::commands::displays::get_displays,
-        crate::commands::displays::choose_capture_display,
-    ]);
-    let display = |id: &str, is_primary| DisplayInfoPayload {
+fn display(id: &str, is_primary: bool) -> DisplayInfoPayload {
+    DisplayInfoPayload {
         id: id.into(),
         label: format!("Monitor {id}"),
         built_in: false,
@@ -27,8 +23,18 @@ fn app() -> App<MockRuntime> {
         y: 0,
         scale_factor: 1.0,
         is_primary,
-    };
-    app.manage(TestDisplays(vec![display("a", true), display("b", false)]));
+    }
+}
+
+fn app() -> App<MockRuntime> {
+    let app = mock_app(tauri::generate_handler![
+        crate::commands::displays::get_displays,
+        crate::commands::displays::choose_capture_display,
+    ]);
+    app.manage(TestDisplays::new(vec![
+        display("a", true),
+        display("b", false),
+    ]));
     app
 }
 
@@ -82,6 +88,24 @@ fn the_list_comes_with_the_display_the_light_comes_from() {
     let gone = invoke(&main, "get_displays", json!({})).expect("the list resolves");
     assert_eq!(gone["capture"]["state"], json!("earlierMissing"));
     assert_eq!(gone["capture"]["displayId"], json!("a"));
+}
+
+/// The page that asked has its answer; another one that shows the display hears of it only this way.
+#[test]
+fn a_change_found_while_a_window_asks_is_told_too() {
+    let app = app();
+    let main = main_webview(&app);
+    invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    let told = heard(&main);
+
+    app.state::<TestDisplays>().set(vec![display("a", true)]);
+    let unplugged = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    assert_eq!(unplugged["displays"].as_array().unwrap().len(), 1);
+    assert_eq!(*told.lock().unwrap(), vec![unplugged.clone()]);
+
+    let again = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    assert_eq!(again, unplugged);
+    assert_eq!(told.lock().unwrap().len(), 1, "nothing changed");
 }
 
 #[test]

@@ -37,7 +37,7 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     let app = mock_app(tauri::generate_handler![
         crate::commands::overlay_window::open_display_overlay
     ]);
-    app.manage(TestDisplays(vec![DisplayInfoPayload {
+    app.manage(TestDisplays::new(vec![DisplayInfoPayload {
         id: "display-1".into(),
         label: "Display 1".into(),
         built_in: false,
@@ -70,7 +70,7 @@ fn an_overlay_that_fell_back_to_another_display_closes_by_the_id_asked_for() {
         crate::commands::overlay_window::open_display_overlay,
         crate::commands::overlay_window::close_display_overlay
     ]);
-    app.manage(TestDisplays(vec![DisplayInfoPayload {
+    app.manage(TestDisplays::new(vec![DisplayInfoPayload {
         id: "display-1".into(),
         label: "Display 1".into(),
         built_in: false,
