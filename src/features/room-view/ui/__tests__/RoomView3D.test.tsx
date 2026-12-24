@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
 import { type Camera, type Material, Mesh, type Object3D, Vector3 } from "three";
@@ -642,6 +646,35 @@ describe("RoomView3D", () => {
       move(60);
       await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
       expect(gl.renderers).toHaveLength(2);
+    });
+
+    // It lay below the first one, off the stage, and the old canvas had stopped answering: for a second a click picked
+    // nothing, and a turn was shown and then lost.
+    it("answers a click and a turn while the lighter room is still being made ready", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const css = readFileSync(resolve(process.cwd(), "src/features/room-view/ui/RoomView3D.module.css"), "utf8");
+      expect(css.match(/\n {2}\.host > canvas \{([^}]*)\}/)?.[1]).toMatch(/position: absolute;\s*inset: 0;/);
+
+      const sofa = { id: "sofa", type: "sofa" as const, x: 0.2, y: 2, width: 1.6, height: 0.8 };
+      const config = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 7, depthMeters: 5, heightMeters: 2.5 }, furniture: [sofa] };
+      const onPick = vi.fn<(id: string | null) => void>();
+      render(<RoomView3D config={config} label="Room" onPick={onPick} onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const light = gl.renderers[1]!;
+      expect(light.render).not.toHaveBeenCalled();
+
+      const seen = gl.orbits[0]!.object as unknown as Camera;
+      seen.updateMatrixWorld();
+      const p = new Vector3(1 - 3.5, 0.2, 2.4 - 2.5).project(seen);
+      const at = { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      light.domElement.dispatchEvent(new PointerEvent("pointerdown", at));
+      light.domElement.dispatchEvent(new PointerEvent("pointerup", at));
+      expect(onPick).toHaveBeenCalledWith("furniture-sofa");
     });
 
     it("keeps the lighter room for every view opened after it", async () => {

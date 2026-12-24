@@ -519,6 +519,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const rayAt = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
       pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      // Only a draw brings it up to date otherwise, and a view takes the pointer before its first.
+      camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
       return raycaster.ray;
     };
@@ -1170,6 +1172,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           camera.position.copy(kept.position);
           orbit.target.copy(kept.target);
           camera.zoom = kept.zoom;
+          camera.lookAt(orbit.target);
           camera.updateProjectionMatrix();
         } else {
           placeCamera(room, Math.PI / 4);
@@ -1213,6 +1216,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         return;
       }
       const begin = async (current: RoomScene) => {
+        // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
+        fit();
         await (bloom ? bloom.compile(current.scene, camera) : renderer.compileAsync(current.scene, camera));
         if (closed) return;
         ready = true;

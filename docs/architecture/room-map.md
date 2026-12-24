@@ -586,7 +586,8 @@ left the slowest computers on the full room for good. Then it is lean for as lon
 being lighter, and the two would swap for ever. Smoothed edges are fixed when a context is made, so the
 swap opens a new view over the old one, which stays up until the new one has drawn; it waits for the
 room to be at rest, nothing held, and the camera not lent to a light, and asks again when a hand lets
-go, since a turn that had already stopped draws nothing more. Nothing is stored, so each start
+go, since a turn that had already stopped draws nothing more. The new view lies over the old and takes
+the pointer from the start, sized and aimed before it can draw, so a click or a turn in that second counts. Nothing is stored, so each start
 finds out again. Measured on 2026-12-24 in headless Chrome on a Ryzen 5 5600 and an RTX 4060 Ti, dev build,
 1200 × 860, a 300 px turn, median / 95th percentile in ms; "no GPU" is `--disable-gpu`, which draws in
 software, and "slow CPU" is DevTools' 6× throttle on the GPU machine:
