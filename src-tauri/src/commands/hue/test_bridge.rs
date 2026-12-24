@@ -81,6 +81,36 @@ impl Reply {
     }
 }
 
+/// The machine's proxy settings pointing at a port nothing listens on, until
+/// dropped. A request that takes them never arrives.
+pub(crate) struct DeadProxy(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl DeadProxy {
+    pub(crate) fn set() -> Self {
+        let names = ["https_proxy", "http_proxy", "all_proxy", "no_proxy"];
+        let before = names.map(|name| (name, std::env::var_os(name))).to_vec();
+        for name in names {
+            if name == "no_proxy" {
+                std::env::remove_var(name);
+            } else {
+                std::env::set_var(name, "http://127.0.0.1:9");
+            }
+        }
+        Self(before)
+    }
+}
+
+impl Drop for DeadProxy {
+    fn drop(&mut self) {
+        for (name, value) in self.0.drain(..) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+}
+
 type Router = dyn Fn(&str, &str, &str) -> Reply + Send + Sync;
 
 pub(crate) struct TestBridge {

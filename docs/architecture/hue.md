@@ -141,6 +141,10 @@ client that can speak plain HTTP to a bridge is IP verification's fallback, whic
 key. `validate_bridge_addr` (`transport/address.rs`) is the one address guard: a bare IPv4 literal
 in RFC 1918, link-local, or RFC 6598 shared space — no hostname, port, loopback, public, multicast
 or broadcast address — so the webview cannot aim a request carrying the key at an arbitrary host.
+No bridge client uses a proxy (`no_proxy()`): reqwest takes the system's by default, and the updater's
+`system-proxy` feature adds the Windows and macOS settings to the environment variables. A proxy
+often has no route to the local network, and on macOS reqwest does not read the exception list, so
+excluding local addresses there would not help. The discovery cloud call and the updater keep it.
 
 **The pair belongs to a bridge id, not an address.** Pairing records the bridge id from the
 certificate of the pairing answer itself. Releases up to 1.5.5 recorded the bridge's IP address,
