@@ -1,15 +1,17 @@
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, stripPath, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { usbStripObjectId } from "../../model/objectId";
 import type { PlanBacklight } from "../../model/planBacklight";
 import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
+import { pointsAt } from "../../model/stripPath";
 import { BacklightBand } from "./BacklightBand";
 import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
 import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
+import styles from "./UsbStripObject.module.css";
 
 interface UsbStripObjectProps {
   placement: UsbStripPlacement;
@@ -36,8 +38,14 @@ interface UsbStripObjectProps {
   behind?: PlanBacklight | null;
   /** The running mode's colours along that tape. */
   stops?: readonly number[];
+  /** Its start's height over the floor, by which points on one spot of the plan are told apart. */
+  startHeight?: number;
+  /** The point whose height the card sets: 0 its start, the last its end. */
+  point?: number | null;
   onSelect: (id: string) => void;
   onChange: (updated: UsbStripPlacement) => void;
+  /** `of` is the strip's last point once the pick is made: one just added counts. */
+  onPickPoint?: (id: string, point: number, of: number) => void;
 }
 
 /** The whole strip, or one of its points: 0 its start, the last its end, the corners between. */
@@ -45,6 +53,8 @@ type HandleType = "line" | number;
 
 /** Snap threshold in metres — if difference is within this, snap to axis */
 const AXIS_SNAP_M = 0.15;
+/** A point brought this near the one beside it lands on its spot: the run between them goes straight up. */
+const SPOT_SNAP_M = 0.06;
 
 const NO_STOPS: readonly number[] = [];
 
@@ -63,8 +73,11 @@ export const UsbStripObject = memo(function UsbStripObject({
   bendable = true,
   behind = null,
   stops = NO_STOPS,
+  startHeight = 0,
+  point = null,
   onSelect,
   onChange,
+  onPickPoint,
 }: UsbStripObjectProps) {
   const { t } = useTranslation();
   const landing = useLanding(added);
@@ -86,8 +99,10 @@ export const UsbStripObject = memo(function UsbStripObject({
     return { ...strip, corners: next };
   };
 
-  /** A dragged point snaps level with, or plumb under, the point either side of it. */
+  /** A dragged point snaps onto, level with, or plumb under, the point either side of it. */
   const snapPoint = (p: RoomCorner, neighbours: readonly RoomCorner[]): { p: RoomCorner; snap: "h" | "v" | null } => {
+    const over = neighbours.find((n) => Math.hypot(p.x - n.x, p.y - n.y) < SPOT_SNAP_M);
+    if (over) return { p: { x: over.x, y: over.y }, snap: null };
     for (const n of neighbours) if (Math.abs(p.y - n.y) < AXIS_SNAP_M) return { p: { x: p.x, y: n.y }, snap: "h" };
     for (const n of neighbours) if (Math.abs(p.x - n.x) < AXIS_SNAP_M) return { p: { x: n.x, y: p.y }, snap: "v" };
     return { p, snap: null };
@@ -96,7 +111,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   const clampPoint = (x: number, y: number) =>
     room ? { x: clamp(x, 0, room.width), y: clamp(y, 0, room.depth) } : { x, y };
 
-  const drag = usePointerDrag<{ handle: HandleType; from: UsbStripPlacement }>({
+  const drag = usePointerDrag<{ handle: HandleType; from: UsbStripPlacement; next?: number }>({
     move: (travel, { handle, from }) => {
       const effectivePpm = pxPerMeter * zoom;
       const dx = travel.dx / effectivePpm;
@@ -136,9 +151,10 @@ export const UsbStripObject = memo(function UsbStripObject({
         });
       }
     },
-    cancel: () => {
+    cancel: ({ next }, carried) => {
       setAxisSnap(null);
       setHeld(null);
+      if (next !== undefined && !carried) onPickPoint?.(placement.stripId, next, last);
     },
   });
 
@@ -154,6 +170,22 @@ export const UsbStripObject = memo(function UsbStripObject({
     drag.start(e, { handle, from });
   };
 
+  /** Of several points on one spot a press takes the one picked, else the highest; let go where it was
+   *  pressed, the picked one gives way to the next. The first press on a strip picks the strip alone. */
+  const handlePointPointerDown = (e: React.PointerEvent<HTMLDivElement>, handle: number) => {
+    const here = pointsAt(placement, handle);
+    const held = point !== null && here.includes(point);
+    const taken = held ? point : (here[0] ?? handle);
+    if (panMode) return;
+    if (e.button === 0) e.stopPropagation();
+    onSelect(placement.stripId);
+    // ⇧ picks a group, and a locked strip has no height to give.
+    if (placement.locked) return;
+    if (selected && e.button === 0 && !e.shiftKey) onPickPoint?.(placement.stripId, taken, last);
+    const next = held && here.length > 1 ? here[(here.indexOf(taken) + 1) % here.length] : undefined;
+    drag.start(e, { handle: taken, from: local, ...(next !== undefined && { next }) });
+  };
+
   /** A double-click on the line bends it there; one on a corner straightens it out again. */
   const handleLineDoubleClick = (e: React.MouseEvent<SVGLineElement>, leg: number) => {
     e.stopPropagation();
@@ -162,11 +194,14 @@ export const UsbStripObject = memo(function UsbStripObject({
     const effectivePpm = pxPerMeter * zoom;
     const at = box ? { x: (e.clientX - box.left) / effectivePpm, y: (e.clientY - box.top) / effectivePpm } : undefined;
     const bent = addStripCorner(placement, leg, at);
-    if (bent) onChange(bent);
+    if (!bent) return;
+    onChange(bent);
+    onPickPoint?.(placement.stripId, leg + 1, last + 1);
   };
   const handleCornerDoubleClick = (e: React.MouseEvent, corner: number) => {
     e.stopPropagation();
-    if (placement.locked || panMode) return;
+    // Over another point the second press is a pick of that one, however quick.
+    if (placement.locked || panMode || pointsAt(placement, corner + 1).length > 1) return;
     onChange(removeStripCorner(placement, corner));
   };
 
@@ -177,8 +212,17 @@ export const UsbStripObject = memo(function UsbStripObject({
   const ey = px[last]!.y;
   const polyline = px.map((p) => `${p.x},${p.y}`).join(" ");
 
-  // The arrow points the way the last leg runs.
-  const angle = Math.atan2(ey - px[last - 1]!.y, ex - px[last - 1]!.x) * (180 / Math.PI);
+  // The arrow points the way the last leg runs, one straight up aside.
+  const from = [...px].reverse().find((p) => p.x !== ex || p.y !== ey) ?? px[last - 1]!;
+  const angle = Math.atan2(ey - from.y, ex - from.x) * (180 / Math.PI);
+
+  // Where the run goes up on the spot the plan shows one point: its height is written beside it.
+  const heights = stripPath(local).map((p) => startHeight + p.z);
+  const stacks = points.flatMap((_, i) => {
+    const here = pointsAt(local, i);
+    if (Math.min(...here) !== i || heights[here[0]!]! - heights[here[here.length - 1]!]! < 0.005) return [];
+    return [{ at: px[i]!, height: heights[point !== null && here.includes(point) ? point : here[0]!]! }];
+  });
 
   const canBend = bendable && !placement.locked && corners.length < MAX_STRIP_CORNERS;
 
@@ -317,22 +361,29 @@ export const UsbStripObject = memo(function UsbStripObject({
         </div>
       ) : null}
 
+      {stacks.map(({ at, height }) => (
+        <span key={`${at.x},${at.y}`} className={styles.height} style={{ left: at.x, top: at.y, "--scale": 1 / zoom } as React.CSSProperties} data-strip-height="" aria-hidden="true">
+          {`↕ ${height.toFixed(2)} m`}
+        </span>
+      ))}
+
       {/* Start handle */}
       <div
         className={`absolute rounded-full cursor-grab active:cursor-grabbing ${
           selected
             ? "bg-white ring-2 ring-white/50"
             : "bg-cyan-500 ring-2 ring-zinc-950"
-        }`}
+        } ${point === 0 ? styles.picked : ""}`}
+        data-strip-point={0}
         style={{
           width: 12,
           height: 12,
           left: sx - 6,
           top: sy - 6,
-          zIndex: 20,
+          zIndex: point === 0 ? 21 : 20,
           touchAction: "none",
         }}
-        onPointerDown={(e) => handlePointerDown(e, 0)}
+        onPointerDown={(e) => handlePointPointerDown(e, 0)}
         {...drag.bind}
       />
 
@@ -342,16 +393,17 @@ export const UsbStripObject = memo(function UsbStripObject({
           selected
             ? "bg-white ring-2 ring-white/50"
             : "bg-cyan-500 ring-2 ring-zinc-950"
-        }`}
+        } ${point === last ? styles.picked : ""}`}
+        data-strip-point={last}
         style={{
           width: 12,
           height: 12,
           left: ex - 6,
           top: ey - 6,
-          zIndex: 20,
+          zIndex: point === last ? 21 : 20,
           touchAction: "none",
         }}
-        onPointerDown={(e) => handlePointerDown(e, last)}
+        onPointerDown={(e) => handlePointPointerDown(e, last)}
         {...drag.bind}
       />
 
@@ -361,9 +413,10 @@ export const UsbStripObject = memo(function UsbStripObject({
           <div
             key={i}
             data-strip-corner={i}
-            className="absolute rounded-sm cursor-grab active:cursor-grabbing bg-white ring-2 ring-zinc-950"
-            style={{ width: 10, height: 10, left: p.x - 5, top: p.y - 5, zIndex: 20, touchAction: "none" }}
-            onPointerDown={(e) => handlePointerDown(e, i + 1)}
+            data-strip-point={i + 1}
+            className={`absolute rounded-sm cursor-grab active:cursor-grabbing bg-white ring-2 ring-zinc-950 ${point === i + 1 ? styles.picked : ""}`}
+            style={{ width: 10, height: 10, left: p.x - 5, top: p.y - 5, zIndex: point === i + 1 ? 21 : 20, touchAction: "none" }}
+            onPointerDown={(e) => handlePointPointerDown(e, i + 1)}
             {...drag.bind}
             onDoubleClick={(e) => handleCornerDoubleClick(e, i)}
           />

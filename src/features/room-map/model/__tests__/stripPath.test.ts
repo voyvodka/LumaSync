@@ -89,8 +89,8 @@ describe("corners on a run with heights", () => {
     expect("rises" in fitStrip({ ...bent, ledsPerMeter: 20 }, ROOM)).toBe(false);
   });
 
-  it("knows the points that lie on one spot of the plan", () => {
-    expect(pointsAt(door(), 0)).toEqual([0, 1]);
+  it("knows the points that lie on one spot of the plan, the highest first", () => {
+    expect(pointsAt(door(), 0)).toEqual([1, 0]);
     expect(pointsAt(door(), 3)).toEqual([2, 3]);
     expect(pointsAt(desk, 1)).toEqual([1]);
   });

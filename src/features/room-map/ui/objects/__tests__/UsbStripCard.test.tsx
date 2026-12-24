@@ -18,10 +18,10 @@ vi.mock("react-i18next", () => ({
 const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60 };
 const show = (
   over: Partial<UsbStripPlacement> = {},
-  { status = "unknown", port = null, config = {} }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig> } = {},
+  { status = "unknown", port = null, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripStatus: () => ({ status, port }) });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
@@ -196,5 +196,86 @@ describe("UsbStripCard", () => {
   it("offers no way to Devices where there is none", () => {
     renderCard({ kind: "usb", strip }, { config: { ...ROOM, usbStrips: [strip] }, actions: { ...cardActions(), onManageUsb: undefined } });
     expect(main("roomMap:inspector.usbConnect")).toBeNull();
+  });
+});
+
+describe("UsbStripCard — a height for each point", () => {
+  const door: Partial<UsbStripPlacement> = { startX: 2, startY: 0.01, corners: [{ x: 2, y: 0.01 }, { x: 3, y: 0.01 }], endX: 3, endY: 0.01, mountHeightMeters: 0, rises: [2.1, 2.1, 0], ledCount: 156, ledsPerMeter: 30 };
+
+  it("sets the picked corner's height and leaves the others where they were", () => {
+    const { actions, unmount } = show(door, { stripPoint: 1 });
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.heightLabel" })).toBeNull();
+    const height = field("roomMap:inspector.usbCornerHeightLabel");
+    expect(height.value).toBe("2.10");
+    type(height, "1.8");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { mountHeightMeters: 0, rises: [1.8, 2.1, 0] }, false);
+    unmount();
+    // The first bend writes the height it had been drawn at, the skirting here.
+    const level = show({}, { stripPoint: 1 });
+    const end = field("roomMap:inspector.usbEndHeightLabel");
+    expect(end.value).toBe("0.08");
+    type(end, "1.08");
+    expect(level.actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { mountHeightMeters: 0.08, rises: [1] }, false);
+  });
+
+  it("lifts the whole strip with no point picked, only as far as it stays in the room", () => {
+    const { actions } = show(door);
+    const height = field("roomMap:inspector.heightLabel");
+    expect(height.value).toBe("0.00");
+    type(height, "0.3");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { mountHeightMeters: 0.3 }, false);
+    const slider = screen.getByRole("slider") as HTMLInputElement;
+    expect([slider.min, slider.max]).toEqual(["0", "0.4"]);
+  });
+
+  it("takes the next corner from its button, and picks it; a picked corner can go", () => {
+    const { actions, unmount } = show(door, { status: "connected", port: "COM3" });
+    fireEvent.click(main("roomMap:inspector.usbAddCorner")!);
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }, { x: 2, y: 0.01 }, { x: 3, y: 0.01 }], rises: [1.05, 2.1, 2.1, 0] }, undefined);
+    expect(actions.onPickStripPoint).toHaveBeenLastCalledWith("s", 1, 4);
+    openMore();
+    expect(screen.getByText("roomMap:inspector.usbManage")).toBeInTheDocument();
+    expect(screen.queryByText("roomMap:inspector.usbRemoveCorner")).toBeNull();
+    unmount();
+    const picked = show(door, { stripPoint: 2 });
+    openMore();
+    fireEvent.click(screen.getByText("roomMap:inspector.usbRemoveCorner"));
+    expect(picked.actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }], rises: [2.1, 0] }, undefined);
+    picked.unmount();
+    show(door, { stripPoint: 3 });
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbRemoveCorner")).toBeNull();
+  });
+
+  it("says its length, and how much of the drawn run the tape misses or has over", () => {
+    const fits = show(door);
+    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":156,"metres":"5.20"}');
+    expect(screen.queryByText(/usbTape/)).toBeNull();
+    fits.unmount();
+    const short = show({ ...door, ledCount: 150 });
+    expect(screen.getByText('roomMap:inspector.usbTapeShort {"metres":"0.20"}')).toBeInTheDocument();
+    openMore();
+    expect(screen.getByText('roomMap:inspector.usbTapeShortNote {"run":"5.20","metres":"0.20"}')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('roomMap:inspector.usbFitLength {"metres":"5.00"}'));
+    expect(short.actions.onUpdateUsbStrip.mock.lastCall?.[1]).toMatchObject({ rises: [2.1, 2.1, 0.2] });
+    short.unmount();
+    // Down to the floor already: there is nowhere for the end to go.
+    show({ ...door, ledCount: 180 });
+    expect(screen.getByText('roomMap:inspector.usbTapeOver {"metres":"0.80"}')).toBeInTheDocument();
+    openMore();
+    expect(screen.queryByText(/usbFitLength/)).toBeNull();
+  });
+
+  it("says no metres while the density is not known", () => {
+    show({ ...door, ledsPerMeter: null, ledCount: 90 });
+    expect(screen.getByTestId("dock-card-name").textContent).toBe('roomMap:objectPanel.ledLabel {"count":"90"}');
+    expect(screen.queryByText(/usbTape/)).toBeNull();
+  });
+
+  it("offers a locked strip no height, corner or fit", () => {
+    show({ ...door, locked: true, ledCount: 150 }, { stripPoint: 1 });
+    expect(field("roomMap:inspector.usbCornerHeightLabel")).toBeDisabled();
+    openMore();
+    for (const key of ["usbAddCorner", "usbRemoveCorner", "usbStraighten", "usbFitLength"]) expect(screen.queryByText(new RegExp(key))).toBeNull();
   });
 });

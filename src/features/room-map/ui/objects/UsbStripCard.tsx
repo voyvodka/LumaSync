@@ -4,15 +4,16 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { placementStrip } from "@/features/strips/model/placementStrip";
-import { fitStripLength, MAX_STRIP_CORNERS, resolveStripCorners, resolveStripDensity, resolveStripMountHeight, type ScreenKind, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { MAX_STRIP_CORNERS, resolveStripCorners, resolveStripDensity, resolveStripMountHeight, resolveStripRises, type ScreenKind, stripPath, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { IconLed } from "@/shared/ui/icons";
 
 import { backlightOf, nearScreen } from "../../model/backlight";
 import { usbStripObjectId } from "../../model/objectId";
 import { backlightShape } from "../../model/planBacklight";
-import { addStripCorner } from "../../model/stripCorners";
-import { stripFitOffer } from "../../model/stripFit";
-import { defaultStripHeight, stickStripToWall } from "../../model/stripWall";
+import { addStripCorner, longestLeg, removeStripCorner } from "../../model/stripCorners";
+import { fitStrip, stripFitOffer } from "../../model/stripFit";
+import { straightened, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
+import { stickStripToWall } from "../../model/stripWall";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field, Main, Verb } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
@@ -25,11 +26,11 @@ const BEHIND = {
   monitor: "roomMap:inspector.usbBehind.monitor",
 } as const satisfies Record<ScreenKind, TranslationKey>;
 
-/** An LED strip: how high it runs, its LEDs, and what is left to do with it — onto its wall first,
- *  then its connection. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
+/** An LED strip: how high it runs, or the point of it picked on the plan, its LEDs, and what is left to
+ *  do with it — onto its wall first, then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
 export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, savedStrips, stripStatus, actions } = source;
+  const { config, savedStrips, stripStatus, actions, stripPoint = null } = source;
   const id = usbStripObjectId(strip.stripId);
   const locked = !!strip.locked;
   const { status, port } = stripStatus(strip);
@@ -48,13 +49,26 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const manage = actions.onManageUsb && { label: online ? t("roomMap:inspector.usbManage") : t("roomMap:inspector.usbConnect"), onPress: actions.onManageUsb };
   const { onOpenLedSetup } = actions;
   const setup = backlight && saved && onOpenLedSetup ? { label: t("roomMap:inspector.usbLedSetup"), accent: !shape, onPress: () => onOpenLedSetup(saved.id) } : undefined;
+  const shaped = resolveStripRises(strip) !== null;
+  const addCorner = () => {
+    const leg = longestLeg(strip);
+    const bent = addStripCorner(strip, leg);
+    if (!bent) return;
+    update(stripShapePatch(bent));
+    actions.onPickStripPoint?.(strip.stripId, leg + 1, bends + 2);
+  };
+  const corner =
+    locked || backlight || bends >= MAX_STRIP_CORNERS
+      ? undefined
+      : { label: t("roomMap:inspector.usbAddCorner"), title: t("roomMap:inspector.usbCornerHint"), onPress: addCorner };
+  // One being shaped takes its next corner; a straight one is asked onto its wall, then to connect.
+  const shaping = corner && (bends > 0 || shaped) ? corner : undefined;
   const main: Main | undefined =
     lock.main ??
     setup ??
     (stuck
       ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
-      : manage && { ...manage, accent: !online });
-  const height = resolveStripMountHeight(strip);
+      : (shaping ?? (manage && { ...manage, accent: !online })));
   const density = resolveStripDensity(strip);
   const densityField: Field = {
     key: "density",
@@ -75,6 +89,38 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   };
   // Which strip lights the screen is the screen's to say, so a locked one keeps its own.
   const light = (backlightStripId: string | null) => actions.onUpdateTvAnchor({ backlightStripId });
+  const heightField = (): Field => {
+    const shared = { kind: "height", span: 4, narrow: 3, wide: 5, rank: 1, disabled: locked } as const;
+    const point = stripPoint === null ? undefined : stripPath(strip)[stripPoint];
+    if (stripPoint !== null && point) {
+      return {
+        ...shared,
+        // Its own field: a number half typed for one point is not the next one's.
+        key: `height-${stripPoint}`,
+        label: t(stripPoint === 0 || stripPoint > bends ? "roomMap:inspector.usbEndHeightLabel" : "roomMap:inspector.usbCornerHeightLabel"),
+        hint: t("roomMap:inspector.usbPointHeightHint"),
+        value: Math.min(stripStartHeight(config, strip) + point.z, config.dimensions.heightMeters),
+        min: 0,
+        max: config.dimensions.heightMeters,
+        onChange: (height, { held }) => {
+          const { mountHeightMeters, rises } = withPointHeight(config, strip, stripPoint, height);
+          update({ mountHeightMeters, rises }, held);
+        },
+      };
+    }
+    const unset = resolveStripMountHeight(strip) === undefined;
+    return {
+      ...shared,
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: t("roomMap:inspector.usbHeightHint"),
+      value: stripStartHeight(config, strip),
+      ...stripStartRange(config, strip),
+      // With points of its own height the strip has no height to go back to: the default is where it lies.
+      ...(!shaped && { fallback: { inUse: unset, onRestore: (held) => update({ mountHeightMeters: null }, held) } }),
+      onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
+    };
+  };
   const lightVerbs: Verb[] =
     !tv || tv.locked || locked
       ? []
@@ -107,6 +153,19 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     });
   }
 
+  const gap = backlight ? undefined : stripTapeGap(config, strip);
+  const connection =
+    status === "unknown"
+      ? null
+      : online
+        ? { text: t("roomMap:inspector.usbConnectedFallback"), tone: "live" as const }
+        : { text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : t("roomMap:inspector.usbConnectionDisconnected"), tone: "idle" as const };
+  // The bar holds how much is missing or over; "More" says the whole of it.
+  const metres = gap && Math.abs(gap.missing).toFixed(2);
+  const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
+  const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: gap.run.toFixed(2), metres });
+  const measured = density !== undefined && !backlight;
+
   return children({
     id,
     mark: (
@@ -114,44 +173,21 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
         <IconLed />
       </IconMark>
     ),
-    name: t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
-    status:
-      status === "unknown"
-        ? null
-        : online
-          ? {
-              text: [t("roomMap:inspector.usbConnectedFallback"), port && shortPortName(port)].filter(Boolean).join(" · "),
-              short: t("roomMap:inspector.usbConnectedFallback"),
-              tone: "live",
-              title: port ?? undefined,
-            }
-          : {
-              text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : t("roomMap:inspector.usbConnectionDisconnected"),
-              tone: "idle",
-              title: port ?? undefined,
-            },
+    name: measured
+      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: (strip.ledCount / density).toFixed(2) })
+      : t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
+    ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count: strip.ledCount }) }),
+    status: fit
+      ? { text: fit, warn: gap.missing > 0, title: [note, connection?.text, port].filter(Boolean).join(" · ") }
+      : connection && {
+          ...connection,
+          ...(online && { text: [connection.text, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
+          title: port ?? undefined,
+        },
+    note,
     main,
     quick: [
-      ...(!backlight
-        ? ([
-            {
-              key: "height",
-              label: t("roomMap:inspector.heightLabel"),
-              hint: t("roomMap:inspector.usbHeightHint"),
-              kind: "height",
-              span: 4,
-              narrow: 3,
-              wide: 5,
-              rank: 1,
-              value: height ?? defaultStripHeight(config, strip),
-              min: 0,
-              max: config.dimensions.heightMeters,
-              fallback: { inUse: height === undefined, onRestore: (held) => update({ mountHeightMeters: null }, held) },
-              disabled: locked,
-              onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
-            },
-          ] satisfies Field[])
-        : []),
+      ...(backlight ? [] : [heightField()]),
       {
         key: "leds",
         label: t("roomMap:inspector.usbLedCountLabel"),
@@ -173,23 +209,14 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     more: positionFields(t, { x: strip.startX, y: strip.startY }, locked, (to, held) => actions.onMoveObject(id, to.x ?? strip.startX, to.y ?? strip.startY, held)),
     verbs: [duplicate, remove],
     moreVerbs: [
-      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: fitTo.toFixed(2) }), onPress: () => update(fitStripLength(strip)) }]),
-      ...(locked || backlight || bends >= MAX_STRIP_CORNERS
+      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: fitTo.toFixed(2) }), onPress: () => update(fitStrip(strip, config)) }]),
+      ...(corner && corner !== main ? [{ key: "corner", ...corner }] : []),
+      ...(locked || stripPoint === null || stripPoint === 0 || stripPoint > bends
         ? []
-        : [
-            {
-              key: "corner",
-              label: t("roomMap:inspector.usbAddCorner"),
-              title: t("roomMap:inspector.usbCornerHint"),
-              onPress: () => {
-                const bent = addStripCorner(strip);
-                if (bent) update({ corners: bent.corners });
-              },
-            },
-          ]),
-      ...(locked || bends === 0 ? [] : [{ key: "straighten", label: t("roomMap:inspector.usbStraighten"), onPress: () => update({ corners: null }) }]),
+        : [{ key: "removeCorner", label: t("roomMap:inspector.usbRemoveCorner"), onPress: () => update(stripShapePatch(removeStripCorner(strip, stripPoint - 1))) }]),
+      ...(locked || bends === 0 ? [] : [{ key: "straighten", label: t("roomMap:inspector.usbStraighten"), onPress: () => update(stripShapePatch(straightened(strip))) }]),
       ...lightVerbs,
-      ...((stuck || locked || setup) && manage ? [{ key: "manage", ...manage }] : []),
+      ...((stuck || locked || setup || corner === main) && manage ? [{ key: "manage", ...manage }] : []),
       ...lock.verbs,
     ],
   });

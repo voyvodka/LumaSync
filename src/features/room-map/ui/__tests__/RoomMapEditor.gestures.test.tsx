@@ -903,6 +903,63 @@ describe("RoomMapEditor — the room's floor and walls", () => {
   });
 });
 
+describe("RoomMapEditor — a strip's points", () => {
+  const DOOR = { stripId: "s1", startX: 1, startY: 0.5, corners: [{ x: 1, y: 0.5 }, { x: 2, y: 0.5 }], endX: 2, endY: 0.5, mountHeightMeters: 0, rises: [2, 2, 0], ledCount: 120 };
+  const point = (n: number) => document.querySelector(`[data-strip-point="${n}"]`) as Element;
+  const press = (el: Element) => {
+    fireEvent.pointerDown(el, { clientX: 200, clientY: 200, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(el, { clientX: 200, clientY: 200, pointerId: 1 });
+  };
+  const card = (label: string) => screen.queryByRole("spinbutton", { name: `roomMap:inspector.${label}` });
+  const saved = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    const saves = roomMapSaves();
+    return saves[saves.length - 1]?.usbStrips;
+  };
+
+  it("sets a picked corner's height, one undo step, and lets go of the corner before the strip", async () => {
+    stored({ usbStrips: [DOOR] });
+    const { root } = await renderEditor();
+    press(point(0));
+    await flush();
+    expect(card("heightLabel")).not.toBeNull();
+    press(point(0));
+    await flush();
+    fireEvent.focus(card("usbCornerHeightLabel")!);
+    fireEvent.change(card("usbCornerHeightLabel")!, { target: { value: "1.5" } });
+    fireEvent.keyDown(card("usbCornerHeightLabel")!, { key: "Enter" });
+    expect((await saved())![0]).toMatchObject({ rises: [1.5, 2, 0], mountHeightMeters: 0 });
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
+    expect((await saved())![0]).toMatchObject({ rises: [2, 2, 0] });
+    fireEvent.keyDown(root, { key: "Escape" });
+    expect(card("heightLabel")).not.toBeNull();
+    fireEvent.keyDown(root, { key: "Escape" });
+    expect(card("heightLabel")).toBeNull();
+  });
+
+  it("deletes the picked corner, not the strip, and nothing for an end", async () => {
+    stored({ usbStrips: [DOOR] });
+    const { root } = await renderEditor();
+    press(point(3));
+    await flush();
+    press(point(3));
+    press(point(3));
+    await flush();
+    expect(card("usbEndHeightLabel")).not.toBeNull();
+    fireEvent.keyDown(root, { key: "Delete" });
+    expect(document.querySelectorAll("[data-strip-corner]")).toHaveLength(2);
+    press(point(3));
+    await flush();
+    fireEvent.keyDown(root, { key: "Delete" });
+    expect((await saved())![0]).toMatchObject({ corners: [{ x: 1, y: 0.5 }], rises: [2, 0] });
+    // The corner gone, the key is the strip's again.
+    fireEvent.keyDown(root, { key: "Delete" });
+    expect(await saved()).toEqual([]);
+  });
+});
+
 describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () => {
   // Each step refit the strip from the last one: scrubbed under its corner and back, a bent strip came back straight.
   it("refits every step from the strip as the scrub found it, a pause included, as one undo step", async () => {

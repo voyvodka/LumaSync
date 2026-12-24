@@ -1,0 +1,31 @@
+/* Unlayered: over the handles' own white. */
+.picked {
+  background: var(--lm-amber);
+}
+
+@layer components {
+  /* One size on screen at any zoom, under the handle, which grows with it: the port's pill is over the start. */
+  .height {
+    position: absolute;
+    z-index: 22;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgb(14 14 20 / 86%);
+    color: var(--lm-ink-dim);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, calc(9px + 3px * var(--scale, 1))) scale(var(--scale, 1));
+    transform-origin: 50% 0;
+  }
+
+  @media (forced-colors: active) {
+    .height { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  }
+}
+
+@media (forced-colors: active) {
+  .picked { background: Highlight; }
+}

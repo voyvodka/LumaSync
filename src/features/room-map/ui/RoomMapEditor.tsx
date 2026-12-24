@@ -83,7 +83,9 @@ import {
 import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
 import { planBacklight } from "../model/planBacklight";
 import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
+import { lastPoint, stripStartHeight } from "../model/stripPath";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
@@ -443,11 +445,19 @@ export function RoomMapEditor({
     },
     [planFor, select, selectHueZone],
   );
-  // One step back: an object to the zone it was picked over, a zone to the palette.
+  const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, and this one again later, starts on the strip
+  useEffect(() => setPickedPoint(null), [selectedId]);
+  // On the plan alone, where it is marked. A strip whose corners changed since numbers its points anew.
+  const pointStrip = pickedPoint && !inRoom && selectedId === usbStripObjectId(pickedPoint.stripId) ? config.usbStrips.find((s) => s.stripId === pickedPoint.stripId) : undefined;
+  const stripPoint = pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
+  const pickStripPoint = useCallback((stripId: string, point: number, of: number) => setPickedPoint({ stripId, point, of }), []);
+  // One step back: a strip's point to the strip, an object to the zone it was picked over, a zone to the palette.
   const popSelection = useCallback(() => {
-    if (selectedId !== null) select(null);
+    if (stripPoint !== null) setPickedPoint(null);
+    else if (selectedId !== null) select(null);
     else if (activeHueZoneId !== null) selectHueZone(null);
-  }, [selectedId, activeHueZoneId, select, selectHueZone]);
+  }, [stripPoint, selectedId, activeHueZoneId, select, selectHueZone]);
 
   // Canvas objects are memoised, so every callback they receive has to be
   // stable: an inline closure would re-render all of them on a pan commit.
@@ -513,7 +523,19 @@ export function RoomMapEditor({
     [apply],
   );
   const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
-  const handleUsbStripSelect = useCallback((id: string) => pick(usbStripObjectId(id), shiftHeld.current), [pick, shiftHeld]);
+  const handleUsbStripSelect = useCallback(
+    (id: string) => {
+      setPickedPoint(null);
+      pick(usbStripObjectId(id), shiftHeld.current);
+    },
+    [pick, shiftHeld],
+  );
+  /** With a point picked the key is about it: a corner goes, an end stays. */
+  const deletePicked = useCallback(() => {
+    if (stripPoint === null || !pointStrip) return handleDeleteSelection();
+    if (pointStrip.locked || stripPoint === 0 || stripPoint === lastPoint(pointStrip)) return;
+    handleUsbStripChange(removeStripCorner(pointStrip, stripPoint - 1));
+  }, [stripPoint, pointStrip, handleDeleteSelection, handleUsbStripChange]);
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, shiftHeld.current), [pick, shiftHeld]);
   const handleDecorSelect = useCallback((objectId: string, additive: boolean) => pick(objectId, additive || shiftHeld.current), [pick, shiftHeld]);
   const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
@@ -620,7 +642,7 @@ export function RoomMapEditor({
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
-        handleDeleteSelection();
+        deletePicked();
       } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
         handleRotate();
       } else if (selectedId) {
@@ -633,7 +655,7 @@ export function RoomMapEditor({
         handleArrowPan(e);
       }
     },
-    [handleDeleteSelection, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [deletePicked, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
@@ -894,6 +916,7 @@ export function RoomMapEditor({
     // Deep-links to Devices: no window may call `disconnect_serial_port` until the Devices page
     // carries a strip's Disconnect.
     onManageUsb: onNavigateToDevices,
+    onPickStripPoint: pickStripPoint,
     onOpenLedSetup,
   };
 
@@ -1042,8 +1065,11 @@ export function RoomMapEditor({
                 bendable={strip.stripId !== backlightId}
                 behind={strip.stripId === behind?.stripId ? behind : null}
                 stops={stops}
+                startHeight={stripStartHeight(config, strip)}
+                point={strip === pointStrip ? stripPoint : null}
                 onSelect={handleUsbStripSelect}
                 onChange={handleUsbStripChange}
+                onPickPoint={strip.stripId === backlightId ? undefined : pickStripPoint}
               />
             ))}
 
@@ -1266,6 +1292,7 @@ export function RoomMapEditor({
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
           savedStrips={doc.savedStrips}
+          stripPoint={stripPoint}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
