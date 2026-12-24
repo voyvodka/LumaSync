@@ -745,11 +745,12 @@ export type KeybindAction = (typeof KEYBIND_ACTIONS)[keyof typeof KEYBIND_ACTION
 export type KeybindPlatform = "macos" | "default";
 
 /**
- * Per-action keybind definition. `code` matches `KeyboardEvent.code`, while
- * `badge` is the visible label inside the `<kbd>` cluster and `labelKey`
- * feeds the i18n aria-label.
+ * Per-action keybind definition: the modifier, the key, and `badge`, the visible
+ * label inside the `<kbd>` cluster. The key is named by its place (`code`, for the
+ * digits, whose `key` changes under Alt) or by what it prints (`key`, for a sign
+ * that sits elsewhere on another layout).
  */
-export interface KeybindDefinition {
+export type KeybindDefinition = {
   /**
    * Modifier requirement. `alt` = Option on macOS / Alt on Windows+Linux,
    * `meta` = Command on macOS / Win key on Windows (we don't use meta on
@@ -757,11 +758,9 @@ export interface KeybindDefinition {
    * variant).
    */
   modifier: "alt" | "meta" | "ctrl";
-  /** `KeyboardEvent.code` value — stable across keyboard layouts. */
-  code: string;
   /** Single-character chunks that render as `<kbd>` badges, in order. */
   badge: string[];
-}
+} & ({ code: string; key?: undefined } | { key: string; code?: undefined });
 
 /**
  * Platform-aware keybind map. macOS uses `⌥1/⌥2/⌥3` + `⌘,`; Windows/Linux
@@ -776,14 +775,14 @@ export const KEYBIND_REGISTRY: Readonly<
     [KEYBIND_ACTIONS.MODE_AMBILIGHT]: { modifier: "alt", code: "Digit2", badge: ["⌥", "2"] },
     [KEYBIND_ACTIONS.MODE_SOLID]: { modifier: "alt", code: "Digit3", badge: ["⌥", "3"] },
     [KEYBIND_ACTIONS.MODE_EFFECT]: { modifier: "alt", code: "Digit4", badge: ["⌥", "4"] },
-    [KEYBIND_ACTIONS.OPEN_SETTINGS]: { modifier: "meta", code: "Comma", badge: ["⌘", ","] },
+    [KEYBIND_ACTIONS.OPEN_SETTINGS]: { modifier: "meta", key: ",", badge: ["⌘", ","] },
   },
   default: {
     [KEYBIND_ACTIONS.MODE_OFF]: { modifier: "alt", code: "Digit1", badge: ["Alt", "1"] },
     [KEYBIND_ACTIONS.MODE_AMBILIGHT]: { modifier: "alt", code: "Digit2", badge: ["Alt", "2"] },
     [KEYBIND_ACTIONS.MODE_SOLID]: { modifier: "alt", code: "Digit3", badge: ["Alt", "3"] },
     [KEYBIND_ACTIONS.MODE_EFFECT]: { modifier: "alt", code: "Digit4", badge: ["Alt", "4"] },
-    [KEYBIND_ACTIONS.OPEN_SETTINGS]: { modifier: "ctrl", code: "Comma", badge: ["Ctrl", ","] },
+    [KEYBIND_ACTIONS.OPEN_SETTINGS]: { modifier: "ctrl", key: ",", badge: ["Ctrl", ","] },
   },
 } as const;
 

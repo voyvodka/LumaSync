@@ -733,7 +733,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
   `handleKeyDown` returns early for an input, textarea, select or contenteditable target
-  (`shared/lib/editableTarget.ts`, the same test the global keybinds use). Space-to-pan has one
+  (`isEditableTarget` in `shared/lib/editableTarget.ts`; the global keybinds use its narrower
+  `takesText`, since the arrows and Delete mean something to a slider and ⌥1 does not). Space-to-pan has one
   owner too — `useRoomMapViewport` — with the canvas reading its `panMode` rather than keeping a
   second window listener that swallowed a space typed into any field.
 - **The 3D room reads each piece's model from its size and its neighbours.** The stored types are

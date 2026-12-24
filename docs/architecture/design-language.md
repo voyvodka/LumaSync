@@ -285,9 +285,11 @@ module is what threw, so no bridge it uses may pull feature code in.
 **No false affordances.** A global shortcut is declared once in `KEYBIND_REGISTRY`
 (`shared/contracts/shell.ts`); `useGlobalKeybinds` handles it and `ModeStrip` and Settings → Help draw
 their badges from the same entry, so a badge cannot outlive its handler — before that hook the badges
-were decorative. Matching is on `event.code`, because on a Turkish layout `Alt+1` produces `¡` in
-`event.key`, and editable targets swallow the key so a rename field is not a mode switch. The
-room-map editor's shortcut list is its own.
+were decorative. The mode digits match on `event.code`, because on a Turkish layout `Alt+1` produces `¡`
+in `event.key`; the settings comma matches on `event.key`, because the key that prints a comma there is
+not the one `event.code` calls `Comma`. A field that takes text swallows the key, so a rename field is
+not a mode switch; a slider does not, since it keeps focus after a drag. The room-map editor's shortcut
+list is its own.
 
 **The error screen says what happened in a line and offers one thing to do.** Restart is its one
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut
