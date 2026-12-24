@@ -10,6 +10,7 @@ import { tagProblem } from "../check-tag.mjs";
 import { collectBundles } from "../collect-bundles.mjs";
 import { bundlesFor } from "../lib/bundles.mjs";
 import { buildFeed } from "../make-update-feed.mjs";
+import { compareVersions, releaseOrderProblems } from "../release-order.mjs";
 import { signBundles } from "../sign-bundles.mjs";
 import { environmentProblems } from "../signing-environment.mjs";
 
@@ -48,6 +49,33 @@ describe("the tag check", () => {
     for (const tag of ["2.0.0", "v2.0", "v2.0.0.1", "beta-channel", "v2.0.0-"]) {
       expect(tagProblem(tag, "2.0.0"), tag).toMatch(/not a release tag/);
     }
+  });
+});
+
+describe("the release order check", () => {
+  const order = (tag, tags, commit = "abc") => releaseOrderProblems({ tag, tags, commit, sha: "abc" });
+
+  it("orders versions as semver does", () => {
+    const sorted = ["1.5.4-rc.1", "1.5.4", "1.5.5-rc.2", "1.5.5-rc.10", "2.0.0-beta", "2.0.0-rc", "2.0.0-rc.1", "2.0.0"];
+    expect([...sorted].reverse().sort(compareVersions)).toEqual(sorted);
+    expect(compareVersions("2.0.0", "2.0.0")).toBe(0);
+  });
+
+  it("accepts a tag above every other release tag, whatever else is tagged", () => {
+    expect(order("v2.0.0", ["v2.0.0", "v2.0.0-rc.3", "v1.5.4", "v1.0", "beta-channel"])).toEqual([]);
+    expect(order("v2.0.0", ["v2.0.0"])).toEqual([]);
+  });
+
+  it("refuses a tag that a newer one has overtaken", () => {
+    expect(order("v2.0.0", ["v2.0.0", "v2.0.1", "v2.0.2", "v1.5.4"])).toEqual([
+      "v2.0.0 is not newer than the existing v2.0.2; refusing to publish a backwards release",
+    ]);
+    expect(order("v2.0.0-rc.4", ["v2.0.0-rc.4", "v2.0.0"])).toHaveLength(1);
+  });
+
+  it("refuses a tag that was deleted or moved to another commit", () => {
+    expect(order("v2.0.0", ["v1.5.4"], null)[0]).toMatch(/no longer exists/);
+    expect(order("v2.0.0", ["v2.0.0"], "def")[0]).toMatch(/points at def, but this run was built from abc/);
   });
 });
 
@@ -270,6 +298,12 @@ describe("the release workflow", () => {
     for (const name of ["codesign-windows", "sign", "publish"]) {
       expect(/^ {4}if:[\s\S]*?(?=^ {4}\w)/m.exec(jobs[name])[0], name).toContain("github.event_name == 'push' &&");
     }
+  });
+
+  it("checks the order again after the approval, before anything is published", () => {
+    const check = "node scripts/release/release-order.mjs --repo";
+    expect(jobsWith(check)).toEqual(["gates", "publish"]);
+    expect(jobs.publish.indexOf(check)).toBeLessThan(jobs.publish.indexOf("gh release"));
   });
 
   it("gives the Linux build its PipeWire headers before anything is compiled", () => {

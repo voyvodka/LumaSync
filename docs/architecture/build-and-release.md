@@ -127,8 +127,13 @@ replaced quietly. `sign` runs no build, installs with `--ignore-scripts` and use
   on the Mac, because an artifact upload drops the executable bits of an `.app`.
 - **`signing-environment.mjs` runs before the build, because GitHub creates a missing environment by
   itself.** The first job that names one gets it with no reviewer and no secret, and would run at once. The
-  script asks the API and refuses a missing environment, one without a reviewer, and one open to every
-  branch.
+  script asks the API and refuses a missing environment, one without a reviewer, and one that lets in anything
+  but the tag rule `v*.*.*`. The same pattern entered as a branch rule would let the whole build run before
+  GitHub turned the signing job away.
+- **The tag is checked again after the approval.** A run can wait for days. Meanwhile a newer version can go
+  out, and approving the old run by mistake would publish it last, as *Latest* and in both feeds; or the tag can
+  be deleted and set on another commit, and the old build would go out under it. `release-order.mjs` asks in
+  `gates` and again at the start of `publish` that the tag is the newest and names the commit of the run.
 - **The secret is `UPDATER_SIGNING_KEY`, not the Tauri CLI's own name.** An environment without the
   secret falls back to a repository secret of the same name, so an old copy would have signed and
   hidden the mistake. `gates` also refuses a repository secret of the new name.

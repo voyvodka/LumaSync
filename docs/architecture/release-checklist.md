@@ -68,8 +68,12 @@ chosen in Settings; later candidates do by default.
 **Before the last step nobody sees anything**: a draft is in no feed.
 
 - A runner or the network failed: re-run the failed jobs. The draft is filled again.
-- The code or a version is wrong: fix it by pull request and take the next number. A stable number can be
-  tagged again only while nothing was published: delete the draft and the tag first.
+- The code or a version is wrong: **first cancel the run, or reject it if it waits for approval.** A run left
+  waiting also holds back a new one for the same tag. Then fix it by pull request and take the next number. A
+  stable number can be tagged again only while nothing was published, the beta feed included: delete the draft
+  and the tag first.
+- *Verify the tag is still the newest and unmoved* failed: a newer version was tagged during the wait, or the
+  tag was deleted or set again. Nothing was published and that run cannot be used any more.
 - *Verify the signing environment* failed: the message names what is missing in the setup above.
 - *Write the updater feed* failed: the key is not the one the app ships, or a file changed after it was signed.
 
