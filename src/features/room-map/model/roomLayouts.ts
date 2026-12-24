@@ -5,13 +5,14 @@ import {
   type StoredRoomLayout,
   type StoredRoomLayouts,
 } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 import { placementLayout } from "@/features/strips/model/placementStrip";
 
 import { detachHueChannel } from "./hueChannelPosition";
 import { newStripPlace } from "./newStripPlace";
+import { isUntouched } from "./roomTemplate";
 import { cubeZones } from "./zoneCube";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -231,6 +232,58 @@ export function switchRoom(
   return { roomMap, roomLayouts: { activeId: targetId, rooms } };
 }
 
+/** Whether nothing was done to the room since it was made from `old`: laid out from a template and not
+ *  changed, or a copy of it. The bridge may have named lights meanwhile, which are not its own. */
+function asItWasMade(room: RoomMapConfig, name: string | undefined, old: RoomMapConfig, oldName: string | undefined): boolean {
+  if (name === undefined && isUntouched(room)) return true;
+  if (name !== oldName) return false;
+  const { laidOut: _a, hueChannels: lights, ...rest } = room;
+  const { laidOut: _b, hueChannels: before, ...oldRest } = old;
+  const stood = (list: readonly HueChannelPlacement[]) =>
+    new Map(list.map((light) => [`${light.entertainmentAreaId ?? ""}:${light.channelIndex}`, JSON.stringify([light.x, light.y, light.z, light.zoneId ?? null, light.zoneRelativePosition ?? null, light.label ?? null])]));
+  const now = stood(lights);
+  const same = [...stood(before)].every(([light, place]) => (now.get(light) ?? place) === place);
+  return same && JSON.stringify(rest) === JSON.stringify(oldRest);
+}
+
+/** Back from a room just made to the one it was made beside. The new one goes with it unless something
+ *  was done to it: then it stays in the list. */
+export function goBack(
+  layouts: StoredRoomLayouts,
+  current: RoomMapConfig,
+  toId: string,
+  saved: readonly LedStrip[],
+  newStripId: () => string,
+): RoomLayoutsWrite | null {
+  const write = switchRoom(layouts, current, toId, saved, newStripId);
+  const left = layouts.rooms.find((room) => room.id === layouts.activeId);
+  const old = layouts.rooms.find((room) => room.id === toId);
+  if (!write || !left || !old?.config) return write;
+  return asItWasMade(current, left.name, old.config, old.name) ? { ...write, roomLayouts: without(write.roomLayouts, left.id) } : write;
+}
+
+const without = (layouts: StoredRoomLayouts, id: string): StoredRoomLayouts => ({ ...layouts, rooms: layouts.rooms.filter((room) => room.id !== id) });
+
+/** The open room gone and the one before it in the list open, or else the one after. Never the last one. */
+export function deleteOpenRoom(
+  layouts: StoredRoomLayouts,
+  current: RoomMapConfig,
+  saved: readonly LedStrip[],
+  newStripId: () => string,
+): RoomLayoutsWrite | null {
+  const at = layouts.rooms.findIndex((room) => room.id === layouts.activeId);
+  const next = layouts.rooms[at - 1] ?? layouts.rooms[at + 1];
+  const write = next ? switchRoom(layouts, current, next.id, saved, newStripId) : null;
+  return write && { ...write, roomLayouts: without(write.roomLayouts, layouts.activeId) };
+}
+
+/** The open room twice, the copy open. It counts as worked on, or the next template would take its place. */
+export function copyRoom(layouts: StoredRoomLayouts, current: RoomMapConfig, id: string): RoomLayoutsWrite | null {
+  const name = layouts.rooms.find((room) => room.id === layouts.activeId)?.name;
+  const laidOut = resolveLaidOut(current);
+  return addRoom(layouts, current, { id, name, config: laidOut ? { ...current, laidOut: { ...laidOut, edited: true } } : current });
+}
+
 /** A new room after the others, made the active one. `config` is laid out over `current` by the caller. */
 export function addRoom(
   layouts: StoredRoomLayouts,
@@ -272,8 +325,8 @@ export function renameRoom(layouts: StoredRoomLayouts, id: string, name: string)
   };
 }
 
-/** Never the active room nor the last one: the lights always follow a room. */
+/** Never the open room, which `deleteOpenRoom` leaves for another in the same write, nor the last one. */
 export function deleteRoom(layouts: StoredRoomLayouts, id: string): StoredRoomLayouts | null {
   if (id === layouts.activeId || layouts.rooms.length <= 1 || !layouts.rooms.some((room) => room.id === id)) return null;
-  return { ...layouts, rooms: layouts.rooms.filter((room) => room.id !== id) };
+  return without(layouts, id);
 }

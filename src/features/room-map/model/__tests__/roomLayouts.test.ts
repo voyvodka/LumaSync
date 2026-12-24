@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { FIRST_ROOM_ID, ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { sameSnapshot, toSyncSnapshot } from "@/features/hue/model/hueSyncState";
 
 import { backlightOf } from "../backlight";
 import { buildFootprint, outsideOutline } from "../roomFootprint";
-import { addRoom, deleteRoom, normalizeRoomLayouts, reconcileRoomSwitch, renameRoom, switchRoom } from "../roomLayouts";
+import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, normalizeRoomLayouts, reconcileRoomSwitch, renameRoom, switchRoom } from "../roomLayouts";
 
 const room = (patch: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, ...patch });
 const light = (channelIndex: number, patch: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
@@ -296,6 +297,46 @@ describe("room operations", () => {
   it("renames, and a blank name goes back to the default", () => {
     expect(renameRoom(layouts, "a", "  Oturma odası ")!.rooms[0]).toEqual({ id: "a", name: "Oturma odası" });
     expect(renameRoom(layouts, "a", "   ").rooms[0]).toEqual({ id: "a" });
+  });
+
+  it("goes back to the room a new one was made beside, and drops the new one while nothing was done to it", () => {
+    const made = room({ furniture: [{ id: "x", type: "bed", x: 0, y: 0, width: 1, height: 2 }], laidOut: { template: "bedroom" } });
+    const beside = addRoom(layouts, current, { id: "c", config: made })!;
+    const back = goBack(beside.roomLayouts, beside.roomMap, "a", [], newStripId)!;
+    expect(back.roomMap).toEqual({ ...current, tvAnchor: current.tvAnchor });
+    expect(back.roomLayouts).toEqual({ activeId: "a", rooms: [{ id: "a", name: "Salon" }, layouts.rooms[1]] });
+
+    const worked = goBack(beside.roomLayouts, { ...made, laidOut: { template: "bedroom", edited: true } }, "a", [], newStripId)!;
+    expect(worked.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
+    const named = goBack(renameRoom(beside.roomLayouts, "c", "Ofis"), made, "a", [], newStripId)!;
+    expect(named.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("drops a copy on the way back unless something in it was moved, a light the bridge named since aside", () => {
+    const lit = room({ ...current, hueChannels: [light(0)] });
+    const copied = copyRoom(layouts, lit, "c")!;
+    expect(copied.roomLayouts.rooms[2]).toEqual({ id: "c", name: "Salon" });
+    const rooms = (now: RoomMapConfig) => goBack(copied.roomLayouts, now, "a", [], newStripId)!.roomLayouts.rooms.map((r) => r.id);
+    expect(rooms(copied.roomMap)).toEqual(["a", "b"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0), light(1)] })).toEqual(["a", "b"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { x: 0.4 })] })).toEqual(["a", "b", "c"]);
+    expect(rooms({ ...copied.roomMap, zones: [zone("z", [])] })).toEqual(["a", "b", "c"]);
+  });
+
+  it("deletes the open room for the one before it, else the one after, and never the last", () => {
+    const three: StoredRoomLayouts = { activeId: "b", rooms: [{ id: "a", config: room() }, { id: "b" }, { id: "c", config: room() }] };
+    expect(deleteOpenRoom(three, current, [], newStripId)!.roomLayouts).toEqual({ activeId: "a", rooms: [{ id: "a" }, { id: "c", config: room() }] });
+    expect(deleteOpenRoom({ activeId: "a", rooms: [{ id: "a" }, three.rooms[2]!] }, current, [], newStripId)!.roomLayouts).toEqual({ activeId: "c", rooms: [{ id: "c" }] });
+    expect(deleteOpenRoom({ activeId: "a", rooms: [{ id: "a" }] }, current, [], newStripId)).toBeNull();
+  });
+
+  it("puts lights saved to the bridge back where it has them, so the bridge is up to date again", () => {
+    const home = room({ hueChannels: [light(0, { x: 0.3 }), light(1, { x: -0.3 })] });
+    const onBridge = toSyncSnapshot(home.hueChannels);
+    const away = switchRoom({ activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room({ hueChannels: [light(0, { x: 0.9 })] }) }] }, home, "b", [], newStripId)!;
+    expect(sameSnapshot(toSyncSnapshot(away.roomMap.hueChannels), onBridge)).toBe(false);
+    const again = switchRoom(away.roomLayouts, away.roomMap, "a", [], newStripId)!;
+    expect(sameSnapshot(toSyncSnapshot(again.roomMap.hueChannels), onBridge)).toBe(true);
   });
 
   it("never deletes the active room or the last one", () => {
