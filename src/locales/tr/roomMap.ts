@@ -504,6 +504,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
   notice: {
     outside_one: "{{count}} parça odanın dışında kaldı",
     outside_other: "{{count}} parça odanın dışında kaldı",
+    overlap_one: "{{count}} parça üst üste geldi",
+    overlap_other: "{{count}} parça üst üste geldi",
     show: "Göster",
   },
   alignGuide: {

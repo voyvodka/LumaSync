@@ -1486,6 +1486,43 @@ describe("RoomMapEditor — the line over the dock", () => {
     expect(said()).toBe("");
   });
 
+  async function typeWidth(...texts: string[]) {
+    const field = screen.getByTestId("room-width");
+    fireEvent.focus(field);
+    for (const value of texts) fireEvent.change(field, { target: { value } });
+    await flush();
+    const typing = roomMapSaves().length;
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    fireEvent.blur(field);
+    return typing;
+  }
+
+  it("says how many pieces a smaller size put over each other, and Show picks the first", async () => {
+    const pieces = [{ ...SOFA, id: "a", label: "Shelf", x: 0, y: 0 }, { ...SOFA, id: "b", label: "Desk", x: 2, y: 0 }, { ...SOFA, id: "c", label: "Wardrobe", x: 4, y: 0 }];
+    stored({ furniture: pieces });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    await typeWidth("4");
+    expect(said()).toBe("");
+    await typeWidth("2");
+    expect(said()).toBe("roomMap:notice.overlap");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "roomMap:notice.show" })));
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Shelf");
+  });
+
+  // "4,5" passes through "4": the room follows the number once it is finished.
+  it("moves nothing while a size is typed digit by digit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [{ ...SOFA, x: 4 }] });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    expect(await typeWidth("2", "2,", "2,5")).toBe(0);
+    await pause(GESTURE_COALESCE_MS);
+    expect(await typeWidth("4", "4,", "4,5")).toBe(1);
+    await pause(GESTURE_COALESCE_MS);
+    expect(roomMapSaves().map((m) => [m.dimensions.widthMeters, m.furniture[0]!.x])).toEqual([[2.5, 1.5], [4.5, 3.5]]);
+  });
+
   it("goes at an undo, and a rectangle again says nothing", async () => {
     const { root } = await cutToL(outside);
     fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });

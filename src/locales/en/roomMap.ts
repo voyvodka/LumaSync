@@ -501,6 +501,8 @@ export default {
   notice: {
     outside_one: "{{count}} piece is outside the room",
     outside_other: "{{count}} pieces are outside the room",
+    overlap_one: "{{count}} piece overlaps another",
+    overlap_other: "{{count}} pieces overlap",
     show: "Show",
   },
   alignGuide: {

@@ -48,6 +48,7 @@ import {
   windowObjectId,
 } from "../model/objectId";
 import { outsidePieces } from "../model/outsidePieces";
+import { newlyOverlapping } from "../model/overlappingPieces";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
 import { type Arrow, arrowOnPlan } from "../model/cameraArrows";
@@ -93,7 +94,7 @@ import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
-import type { RoomMapPatch } from "../state/roomMapReducer";
+import { roomBeforeSizes, type RoomMapPatch } from "../state/roomMapReducer";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import type { ApplyOptions } from "../state/useRoomMapState";
 import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
@@ -702,6 +703,7 @@ export function RoomMapEditor({
     [apply, zoom, setPanOffset],
   );
 
+  const sizeTyped = useRef(false);
   // On the saved room, as the dock that calls these shows it: a preview's furniture is no one's yet.
   const handleDimensionsChange = useCallback(
     (d: RoomDimensions, held?: boolean) => {
@@ -710,6 +712,7 @@ export function RoomMapEditor({
       const half = (pxPerMeter * zoom) / 2;
       setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
+      sizeTyped.current = true;
       apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true, fromFirstSize: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
@@ -742,7 +745,7 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   // A shape cut under pieces leaves them where they stand, past the new walls: said, or a sofa in the
-  // dark outside went unseen.
+  // dark outside went unseen. So is what a smaller size had no room for.
   const shapeEdited = useRef(false);
   const applyShape = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {
@@ -755,12 +758,15 @@ export function RoomMapEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the changed room is the trigger.
   useLayoutEffect(() => {
     const edited = shapeEdited.current && shownFootprint.current !== docConfig.footprint;
+    const before = sizeTyped.current ? roomBeforeSizes(docConfig) : undefined;
     shapeEdited.current = false;
+    sizeTyped.current = false;
     shownFootprint.current = docConfig.footprint;
-    const [first, ...others] = edited ? outsidePieces(docConfig) : [];
+    const outside = edited || before ? outsidePieces(docConfig) : [];
+    const [first, ...others] = before && outside.length === 0 ? newlyOverlapping(before, docConfig) : outside;
     if (!first) return;
     notice.show({
-      text: t("roomMap:notice.outside", { count: others.length + 1 }),
+      text: t(outside.length > 0 ? "roomMap:notice.outside" : "roomMap:notice.overlap", { count: others.length + 1 }),
       action: { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) },
     });
   }, [docConfig]);
