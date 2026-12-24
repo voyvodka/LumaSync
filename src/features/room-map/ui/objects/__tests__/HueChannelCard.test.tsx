@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const CHANNEL: HueChannelPlacement = { channelIndex: 0, channelId: 0, x: 0, y: 0, z: 0 };
+const CHANNEL: HueChannelPlacement = { channelIndex: 0, channelId: 0, x: 0, y: 0, z: 0, zOrigin: "user" };
 const ZONE: HueZone = {
   id: "a",
   name: "Sofa",
@@ -70,6 +70,22 @@ describe("HueChannelCard — height", () => {
     cleanup();
     show({ z: 1 });
     expect(slider().getAttribute("aria-valuetext")).toContain("hueHeightCeiling");
+  });
+
+  // The room draws it, and the stream samples it, at the screen's height until its own is known.
+  it("is the screen's while its own is not known, and moving it across the floor makes up none", () => {
+    const tvAnchor = { x: 1.5, y: 0, width: 1.2, height: 0.1, mountHeightMeters: 0.8 };
+    const actions = held();
+    show({ zOrigin: null }, { config: { tvAnchor }, actions });
+    expect(slider().value).toBe("0.8");
+    openMore();
+    drag(field("roomMap:inspector.xLabel"), 40);
+    expect(actions.onPreviewHueChannel.mock.calls[0]![1]).toMatchObject({ z: 0, zOrigin: null });
+    expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: "1.25" } });
+    fireEvent.pointerUp(slider());
+    expect(actions.onHueChannelHeightChange).toHaveBeenCalledExactlyOnceWith(0, expect.closeTo(0, 6));
   });
 
   it("is saved in the cube, from the slider and from the typed number", () => {

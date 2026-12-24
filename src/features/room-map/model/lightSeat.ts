@@ -2,9 +2,10 @@
 // moved off it, back on the floor. The 3D room draws a lamp on the piece under it; this keeps the
 // stored height, which the stream and room-aware sampling read, in step with it.
 import { classifyFurniture, type FurnitureModel, placedSurfaceTop } from "@/features/room-view/model/furnitureModel";
+import { tvMountHeight } from "@/features/room-view/model/roomSpace";
 import { type FurniturePlacement, type HueChannelPlacement, type RoomMapConfig, resolveFurnitureTop } from "@/shared/contracts/roomMap";
 
-import { hueToPlanMetres, metresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
+import { hueToMetres, hueToPlanMetres, metresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
 
 /** How far above a top a light still counts as standing on it: a Play bar's middle, a Go's dome. */
 export const SITTING_METRES = 0.15;
@@ -39,9 +40,10 @@ export function pieceUnder(
   return best;
 }
 
-/** The light's height in metres above the floor. */
-export function lightHeightMetres(channel: HueChannelPlacement, config: RoomMapConfig): number {
-  return ((resolveHueChannelWorldZ(channel, config.zones) + 1) / 2) * config.dimensions.heightMeters;
+/** The light's height in metres above the floor; the screen's while its own is not known, as the 3D
+ *  room draws it and the stream samples it. */
+export function lightHeightMetres(channel: HueChannelPlacement, { zones, dimensions, tvAnchor }: Pick<RoomMapConfig, "zones" | "dimensions" | "tvAnchor">): number {
+  return channel.zOrigin ? hueToMetres(resolveHueChannelWorldZ(channel, zones), dimensions.heightMeters) : tvMountHeight(tvAnchor, dimensions);
 }
 
 /** `channel` at `metres` above the floor, written to whichever height field is live. */

@@ -14,12 +14,11 @@ import {
   moveHueChannelToWorld,
   planMetresToHue,
   resolveHueChannelWorld,
-  resolveHueChannelWorldZ,
   setHueChannelWorldZ,
 } from "../../model/hueChannelPosition";
 import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
-import { pieceUnder, SITTING_METRES } from "../../model/lightSeat";
+import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
 import { useHeldEdit } from "../../state/useHeldEdit";
@@ -46,7 +45,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const id = hueChannelObjectId(channelIndex);
   const locked = !!channel.locked;
   const world = resolveHueChannelWorld(channel, config.zones);
-  const worldZ = resolveHueChannelWorldZ(channel, config.zones);
+  const worldZ = metresToHue(lightHeightMetres(channel, config), heightMeters);
   const drag = useHeldEdit<{ x: number; y: number; z: number }>({
     stored: channel,
     preview: (next) => {

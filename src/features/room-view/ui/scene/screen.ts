@@ -17,7 +17,7 @@ import {
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { DESK_TOP, type FurnitureModel, placedSurfaceTop, screenBend } from "../../model/furnitureModel";
+import { type FurnitureModel, monitorOnDesk, placedSurfaceTop, screenBend } from "../../model/furnitureModel";
 import { roomToScene, type ScenePoint, tvMountHeight } from "../../model/roomSpace";
 import { paletteColour } from "../../model/roomMood";
 import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
@@ -29,8 +29,7 @@ import { bar, block, joined, type Part, rounded, strap } from "./parts";
 const WALL_REACH = 0.4;
 const TV_UNIT_HEIGHT = 0.46;
 const TV_UNIT_DEPTH = 0.42;
-/** A monitor's stand: the panel's foot this far over the desk, the panel this far in from its back. */
-const MONITOR_STAND = 0.1;
+/** A monitor's panel stands this far in from its desk's back. */
 const MONITOR_SETBACK = 0.14;
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
 const SCREEN_PICTURE = 0.85;
@@ -161,22 +160,17 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   const dims = config.dimensions;
   const width = tv.width;
   const height = width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect));
-  const desk = config.furniture.find((f) => {
-    const model = models.get(f.id);
-    return model?.kind === "desk" && model.screenX !== null;
-  });
-  const deskUnder = desk !== undefined;
+  const onDesk = monitorOnDesk(config, models);
   // The user's pick wins; absent, a desk under the screen makes it a monitor.
-  const kind = resolveScreenKind(tv.screenKind) ?? (deskUnder ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV);
+  const kind = resolveScreenKind(tv.screenKind) ?? (onDesk ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV);
   const monitor = kind === SCREEN_KINDS.MONITOR;
-  const deskTop = desk ? (resolveFurnitureTop(desk) ?? DESK_TOP) : DESK_TOP;
   let mount = tvMountHeight(tv, dims);
   let planY = tv.y + tv.height / 2;
-  if (monitor && desk) {
+  if (onDesk) {
+    const { desk, resting, lowest } = onDesk;
     // The room's 40% default sank a wide monitor into the desk and floated a small one on a pole:
     // with no height of its own it stands on the desk, and a set height never goes through the top.
-    const resting = deskTop + MONITOR_STAND + height / 2;
-    mount = tv.mountHeightMeters == null ? resting : Math.max(mount, deskTop + 0.02 + height / 2);
+    mount = tv.mountHeightMeters == null ? resting : Math.max(mount, lowest);
     // On the top, near its back, where a desk's monitor stands; a turned desk keeps the plan's spot.
     if ((desk.rotation ?? 0) % 180 === 0 && desk.height > MONITOR_SETBACK * 2) {
       planY = Math.min(Math.max(planY, desk.y + MONITOR_SETBACK), desk.y + desk.height - MONITOR_SETBACK);
@@ -197,7 +191,6 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
   };
 
   // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
-  const onDesk = monitor && deskUnder;
   const sx = tv.x + tv.width / 2;
   const sy = tv.y + tv.height / 2;
   const under = config.furniture.reduce((top, f) => {
@@ -205,7 +198,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     if (!model || sx < f.x || sx > f.x + f.width || sy < f.y - 0.3 || sy > f.y + f.height) return top;
     return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
   }, 0);
-  let support = onDesk ? deskTop : under;
+  let support = onDesk?.top ?? under;
   let supportDepth = 0.32;
   if (!monitor && under === 0 && bottom >= TV_UNIT_HEIGHT + 0.02) {
     const unitW = Math.min(Math.max(width * 1.15, 0.9), dims.widthMeters - 0.1);
@@ -392,7 +385,7 @@ export function buildScreen(config: RoomMapConfig, models: ReadonlyMap<string, F
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: onDesk && desk ? desk.id : null };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: onDesk?.desk.id ?? null };
 }
 
 /** A strip with no mode running keeps this white on the wall. */

@@ -139,6 +139,33 @@ describe("TvCard — mount height", () => {
 
 });
 
+describe("TvCard — a monitor on its desk", () => {
+  // Its top at 0.755 m, a 60 cm wide 16:9 panel 33.75 cm tall: on its stand its middle is at 1.02 m,
+  // and with its foot on the top at 0.94.
+  const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+  const monitor = { ...baseTv, x: 1.5, y: 0.2, width: 0.6 };
+  const open = (tv: TvAnchorPlacement) => {
+    unit.shown = "inch";
+    renderCard({ kind: "tv", tv }, { config: { ...ROOM, tvAnchor: tv, furniture: [desk] } });
+    return field("roomMap:inspector.heightLabel");
+  };
+
+  it("offers the height it stands at, not the wall's, while it has none of its own", () => {
+    const mount = open(monitor);
+    expect(mount.placeholder).toBe("1.02");
+    expect(mount).toHaveAccessibleDescription('roomMap:inspector.tvMountHeightDeskHint {"metres":"1.02"}');
+  });
+
+  it("goes no lower than the desk lets it be drawn", () => {
+    expect(open({ ...monitor, mountHeightMeters: 0.3 }).value).toBe("0.94");
+    expect(Number((screen.getByRole("slider") as HTMLInputElement).min)).toBeCloseTo(0.94375, 5);
+  });
+
+  it("is a TV like any other once it is picked as one", () => {
+    expect(open({ ...monitor, screenKind: "tv" }).placeholder).toBe("1.00");
+  });
+});
+
 describe("TvCard — screen size", () => {
   beforeEach(() => {
     cleanup();

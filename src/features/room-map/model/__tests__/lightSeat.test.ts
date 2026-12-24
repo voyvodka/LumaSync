@@ -14,6 +14,7 @@ const at = (x: number, y: number, metres: number): HueChannelPlacement => ({
   channelIndex: 0,
   ...planMetresToHue(x, y, W, D),
   z: (metres / H) * 2 - 1,
+  zOrigin: "user",
 });
 const moved = (from: HueChannelPlacement, x: number, y: number): HueChannelPlacement => ({ ...from, ...planMetresToHue(x, y, W, D) });
 

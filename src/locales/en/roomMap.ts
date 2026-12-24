@@ -391,6 +391,7 @@ export default {
     backlightNone: "None",
     backlightInfo: "Auto lights any strip within 1 m of the screen's centre. A strip you pick is kept behind the screen, and None lights no strip as its backlight.",
     tvMountHeightHint: "Screen centre above the floor. Leave empty to use 40% of the room height ({{metres}} m).",
+    tvMountHeightDeskHint: "Screen centre above the floor. Leave empty to stand it on the desk ({{metres}} m).",
     tvMountHeightAboveCeiling: "Above the ceiling. Room-aware sampling is off until this is at or below the room height.",
     usbHint: "The LED count reaches the strip the next time it connects.",
     usbLedCountLabel: "LEDs",

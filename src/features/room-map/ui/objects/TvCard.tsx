@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { shortPortName } from "@/features/device/model/deviceRail";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { setPreference, usePreference } from "@/features/persistence/preferences";
-import { autoScreenKind } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
 import {
   resolveRoomFootprint,
   resolveScreenAspect,
@@ -47,7 +47,10 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const sizeUnit = usePreference("roomMapScreenUnit");
   const locked = !!tv.locked;
   const ceiling = config.dimensions.heightMeters;
-  const defaultMount = defaultTvMountHeight(ceiling);
+  const onDesk = monitorOnDesk(config);
+  const defaultMount = onDesk?.resting ?? defaultTvMountHeight(ceiling);
+  // The room draws a monitor no lower than its desk lets it stand, whatever is stored.
+  const lowest = Math.min(onDesk?.lowest ?? MIN_MOUNT_HEIGHT_M, ceiling);
   // A room-height edit can leave an explicit mount above the new ceiling; the
   // worker then rejects the geometry and falls back to legacy sampling.
   const aboveCeiling = tv.mountHeightMeters !== undefined && tv.mountHeightMeters > ceiling;
@@ -94,14 +97,14 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       {
         key: "height",
         label: t("roomMap:inspector.heightLabel"),
-        hint: t("roomMap:inspector.tvMountHeightHint", { metres: defaultMount.toFixed(2) }),
+        hint: t(onDesk ? "roomMap:inspector.tvMountHeightDeskHint" : "roomMap:inspector.tvMountHeightHint", { metres: defaultMount.toFixed(2) }),
         kind: "height",
         span: 4,
         narrow: 3,
         wide: 5,
         rank: 1,
-        value: tv.mountHeightMeters ?? defaultMount,
-        min: MIN_MOUNT_HEIGHT_M,
+        value: Math.max(tv.mountHeightMeters ?? defaultMount, lowest),
+        min: lowest,
         max: ceiling,
         // Kept as "unset", never written: the default follows the room's height.
         fallback: { inUse: tv.mountHeightMeters === undefined, onRestore: (held) => update({ mountHeightMeters: undefined }, held) },
