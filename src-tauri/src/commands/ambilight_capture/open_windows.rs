@@ -93,13 +93,9 @@ fn start_session(
     // The rate the output plan asks for (20 or 30 Hz), same as macOS.
     //
     // `Default` leaves the WGC interval alone, which means `on_frame_arrived`
-    // fires at the compositor's rate — 60, 144, 240 Hz — and every one of
-    // those calls allocates a staging texture and does a full-resolution
-    // GPU-to-CPU `CopyResource`. The worker paces what we
-    // *consume*, not what Windows *produces*, so that cost never appeared in
-    // the frame budget while being by far the largest thing in it. On a
-    // 144 Hz display this is roughly a sevenfold reduction in readback for
-    // byte-identical output.
+    // fires at the compositor's rate — 60, 144, 240 Hz. Where the setting is
+    // missing, `FrameReducer` copies one frame in each gap by itself, but every
+    // call still wakes this thread.
     let device = Arc::new(OnceLock::new());
     let start = |settings: StartSettings| {
         let refused = Arc::new(AtomicI32::new(0));

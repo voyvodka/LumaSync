@@ -8,8 +8,7 @@ use super::wire::{
 pub struct StripWire {
     pub profile: FirmwareProfile,
     pub chip: LedChipType,
-    /// The speed to send at (`effective_serial_baud`), not the saved one. Every port is still opened
-    /// at `DEFAULT_SERIAL_BAUD`, and paced for it.
+    /// The speed to send at (`effective_serial_baud`), not the saved one.
     pub baud: u32,
     /// No encoder reads it yet.
     pub white_tone: LedWhiteTone,

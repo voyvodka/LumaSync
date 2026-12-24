@@ -1,4 +1,5 @@
-//! Which display a capture opens: what it is told to, and today's match by the saved id.
+//! Which display a capture opens: what it is told to, and the match by the saved id where the display
+//! list has no handle for it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,8 +22,6 @@ pub enum NativeDisplay {
 }
 
 /// What a capture is told to open.
-// The display list gives no handles yet, so everything is opened as `Saved`.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureTarget {
     /// The platform finds the display itself, by its saved id, and takes the main one when none
@@ -66,11 +65,7 @@ impl TargetCell {
             .unwrap_or_else(|err| err.into_inner())
             .clone()
     }
-}
 
-// No capture looks at its target again yet.
-#[allow(dead_code)]
-impl TargetCell {
     /// `false`, with the revision as it was, when `target` is the one that is there: nothing is
     /// opened again for it.
     pub fn set(&self, target: CaptureTarget) -> bool {

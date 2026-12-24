@@ -523,11 +523,9 @@ pub struct LightingModeConfig {
     pub effect: Option<EffectPayload>,
     #[serde(default)]
     pub targets: Option<Vec<String>>,
-    /// Capture display selected by the user.
-    /// Absent ⇒ the ambilight worker falls back to the OS primary
-    /// display. Matched against the stable `DisplayInfoPayload.id`
-    /// produced by `read_displays`; a missing or unplugged id reverts
-    /// to primary rather than failing the command.
+    /// The display the user chose, as `DisplayInfoPayload.id`; absent while none is. It says what the
+    /// mode was started for: what is captured is the capture's own target (`CaptureTarget`), which
+    /// follows the displays, so another value here restarts nothing.
     #[serde(default)]
     pub display_id: Option<String>,
     /// Per-LED calibration config (v1.4 USB per-LED sampling anchor).

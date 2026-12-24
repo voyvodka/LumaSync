@@ -168,7 +168,6 @@ impl LatestFrame {
     /// Shows `frame` in place of a capture that has nothing to show, with its failure still set.
     /// `false`, and nothing changes, once the current session has a picture of its own: a held one
     /// put over that would stay for as long as the screen is still.
-    #[allow(dead_code)]
     pub fn hold(&self, mut frame: CapturedFrame) -> bool {
         frame.restamp();
         frame.held = true;
@@ -184,7 +183,6 @@ impl LatestFrame {
     }
 
     /// The last frame put here, also when a failure keeps `latest` from handing it out.
-    #[allow(dead_code)]
     pub fn picture(&self) -> Option<Arc<CapturedFrame>> {
         self.lock().frame.clone()
     }

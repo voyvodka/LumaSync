@@ -53,20 +53,18 @@ use supervised::SupervisedSource;
 pub use supervised::{CapturePlan, OpenCapture};
 pub use target::{CaptureTarget, TargetCell};
 
-/// Reasons the frontend handles already (`AMBILIGHT_CAPTURE_REASON` in `capture.ts`) and no capture
-/// gives yet.
+/// Reasons the shared code or more than one file here knows a capture by (`AMBILIGHT_CAPTURE_REASON`
+/// in `capture.ts`).
 pub(crate) mod reasons {
-    /// The system refuses this app a capture; no other start setting changes that.
-    #[allow(dead_code)]
+    /// The system refuses this app a capture; no other start setting changes that. Windows.
     pub(crate) const ACCESS_REFUSED: &str = "AMBILIGHT_CAPTURE_ACCESS_REFUSED";
-    /// The graphics device went: a driver update or reset.
-    #[allow(dead_code)]
+    /// The graphics device went: a driver update or reset. Windows.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub(crate) const DEVICE_LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
     /// The system ended a running stream.
-    #[allow(dead_code)]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     pub(crate) const STREAM_STOPPED: &str = "AMBILIGHT_CAPTURE_STREAM_STOPPED";
-    /// The user pressed Stop in the system's own capture menu.
-    #[allow(dead_code)]
+    /// The user pressed Stop in the system's own capture menu. macOS.
     pub(crate) const STOPPED_BY_USER: &str = "AMBILIGHT_CAPTURE_STOPPED_BY_USER";
 }
 
@@ -129,8 +127,6 @@ impl AmbilightCaptureError {
 }
 
 /// How a source is doing, for who watches it: a failed read says only that there is no picture.
-// Only a capture that comes back by itself is ever anything but live.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceState {
     #[default]

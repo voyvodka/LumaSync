@@ -135,7 +135,6 @@ impl PersistedShellState {
     /// The chosen display's record, while it is about the choice `selectedDisplayId` holds. Every
     /// write of the record writes both, so where they differ an older build, which reads only the
     /// old key, has chosen since: the record is out of date and reads as absent.
-    #[allow(dead_code)] // Read once a listing can tell which display a record is about.
     pub fn capture_display(&self) -> Option<SavedDisplay> {
         self.read::<SavedDisplay>("captureDisplay")
             .filter(|record| {
