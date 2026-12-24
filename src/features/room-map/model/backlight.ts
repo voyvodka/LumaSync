@@ -42,9 +42,9 @@ export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
 
 /** Read from the strip as it lies, not from a mark a connect leaves: a room from before this rule has
  *  had its strip carried along with the screen since, and keeps its light. Any density, `null` too, is
- *  the user's word on it (`placedByHand`). */
+ *  the user's word on it (`placedByHand`), and so is a lock, which no connect sets. */
 function leftByConnect(strip: UsbStripPlacement, tv: TvAnchorPlacement, room: BacklightSource): boolean {
-  if (!strip.portName || strip.ledsPerMeter !== undefined || !nearScreen(strip, tv)) return false;
+  if (!strip.portName || strip.locked || strip.ledsPerMeter !== undefined || !nearScreen(strip, tv)) return false;
   const { x, y } = stripCentre(strip);
   const wall = nearestWall(room, x, y);
   return !wall || wall.distance > NEAR_WALL_M;
@@ -106,12 +106,15 @@ export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>
   return { tvAnchor, usbStrips: config.usbStrips };
 }
 
+const sameSize = (a: BacklightSource, b: BacklightSource) =>
+  a.dimensions.widthMeters === b.dimensions.widthMeters && a.dimensions.depthMeters === b.dimensions.depthMeters;
+
 /** Whether the screen, or the room round it, is another size or in another place. */
 function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
   const [a, b] = [from.tvAnchor, to.tvAnchor];
   if (!a || !b) return false;
   if ((["x", "y", "width", "height"] as const).some((key) => a[key] !== b[key])) return true;
-  return from.dimensions.widthMeters !== to.dimensions.widthMeters || from.dimensions.depthMeters !== to.dimensions.depthMeters;
+  return !sameSize(from, to);
 }
 
 /** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
@@ -120,10 +123,16 @@ function samePlace(a: UsbStripPlacement, b: UsbStripPlacement): boolean {
   return JSON.stringify(resolveStripCorners(a)) === JSON.stringify(resolveStripCorners(b));
 }
 
+/** The strip with the user's word on where it lies, a density of `null`: without it a strip on a port is
+ *  taken for one its connect left there, now or once a screen stands near, and drawn behind the screen. */
+export function heldInPlace(strip: UsbStripPlacement, tv: TvAnchorPlacement | undefined): UsbStripPlacement {
+  return strip.ledsPerMeter !== undefined || (tv && liesBehind(strip, tv)) ? strip : { ...strip, ledsPerMeter: null };
+}
+
 /**
- * The strips with the user's word on where they lie: one an edit since `from` put down where a connect
- * could have left it says so by a density of `null`, or it would be taken for one left there and drawn
- * back behind the screen. One that is back where the edit began is as it was then. Null when none changes.
+ * The strips with those on a port that an edit since `from` put down off the screen held in place, however
+ * far off that is and with no screen too. One that is back where the edit began is as it was then; a room
+ * of another size carried its strips along, which is nobody's word on them. Null when none changes.
  */
 export function placedByHand(config: BacklightSource, from: BacklightSource): UsbStripPlacement[] | null {
   const { tvAnchor: tv } = config;
@@ -138,9 +147,10 @@ export function placedByHand(config: BacklightSource, from: BacklightSource): Us
       changed = true;
       return { ...strip, startX, startY, endX, endY, ...(marked && { ledsPerMeter: undefined }) };
     }
-    if (!tv || liesBehind(strip, tv) || !leftByConnect(strip, tv, config)) return strip;
-    changed = true;
-    return { ...strip, ledsPerMeter: null };
+    if (!strip.portName || !sameSize(from, config)) return strip;
+    const held = heldInPlace(strip, tv);
+    changed ||= held !== strip;
+    return held;
   });
   return changed ? usbStrips : null;
 }

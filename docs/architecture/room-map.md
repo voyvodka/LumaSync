@@ -661,12 +661,14 @@ is put there when the screen or the room's size changed since the edit began, an
 down as the screen's choice, or it could no longer be dragged away. One a connect left loose is put there
 as the room is opened, and the next save stores it: drawn at the screen and stored a metre before it, it
 left the screen when its density was typed and jumped at the first arrow key. After that a strip's place
-alone decides: dragged off it stops being the light, put back it is again. One put down on its own where a
-connect could have left it is marked with `ledsPerMeter: null` (`placedByHand`), or it would be taken for
-one left there. All of it is read from the room the gesture began in, so a screen or a strip moved out and
+alone decides: dragged off it stops being the light, put back it is again. A strip on a port that is put
+down off the screen, however far and with or without a screen, is marked with `ledsPerMeter: null`
+(`placedByHand`), and so is a drawn one as a connect links it; else it would be taken for one left loose,
+now or once a screen stands near. All of it is read from the room the gesture began in, so a screen or a strip moved out and
 back leaves no undo step. On the plan a strip with a tape that is put down still behind the screen is not
 moved at all. A template or another room put in place brings strips of its own, and only one lying loose
-like that is moved. A lock exempts neither: the plan would draw it across the room while the 3D room still
+like that is moved. A locked one is never taken for loose, since no connect locks a strip. A strip that is
+the screen's follows it locked or not: the plan would draw it across the room while the 3D room still
 lit and picked it as the screen's. A strip connected now goes straight behind a screen that has no connected one. An id
 naming no strip reads as absent, and deleting the strip clears it. The strip's own card says the same from
 its side, under "More": "Not behind the screen" writes `null`, "Put behind the screen" names one near a

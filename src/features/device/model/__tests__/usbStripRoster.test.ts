@@ -90,13 +90,28 @@ describe("withStripForPort", () => {
     expect(result.roomMap).toBe(existing);
   });
 
+  // Linked, it read as one a connect had left loose, and went behind the screen at the next open.
+  it("keeps a strip drawn along the desk there once its controller is linked", () => {
+    const drawn = strip({ startX: 1.6, endX: 3, startY: 0.75, endY: 0.75 });
+    const room = { ...roomMap([drawn]), tvAnchor: { x: 2, y: 0.1, width: 1.2, height: 0.1 } };
+    const { roomMap: next } = withStripForPort(room, PORT, 90, () => "usb-new");
+    expect(backlightOf(next)).toBeNull();
+    // One already behind the screen is its light, and needs no word on that.
+    const behind = { ...room, usbStrips: [strip({ startX: 2, endX: 3.2, startY: 0.12, endY: 0.12 })] };
+    const lit = withStripForPort(behind, PORT, 90, () => "usb-new").roomMap;
+    expect(backlightOf(lit)?.strip.portName).toBe(PORT);
+    expect(lit.usbStrips[0]!.ledsPerMeter).toBeUndefined();
+    // A density of its own stays.
+    expect(withStripForPort({ ...room, usbStrips: [{ ...drawn, ledsPerMeter: 60 }] }, PORT, 90, () => "usb-new").roomMap.usbStrips[0]!.ledsPerMeter).toBe(60);
+  });
+
   // A map drawn before strips carried a port keeps its one strip, now linked,
   // with its geometry and LED count as the user left them.
   it("adopts an unlinked strip rather than adding a second one", () => {
     const drawn = strip();
     const { roomMap: next, changed } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new");
     expect(changed).toBe(true);
-    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT }]);
+    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT, ledsPerMeter: null }]);
   });
 
   // A legacy drawn strip came back on COM3 (nothing written); the user
@@ -110,7 +125,7 @@ describe("withStripForPort", () => {
   it("adopts it when the port connecting is the one that was driving it", () => {
     const drawn = strip();
     const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", PORT);
-    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT }]);
+    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT, ledsPerMeter: null }]);
   });
 
   it("adopts none when two unlinked strips could each be this one", () => {

@@ -266,6 +266,40 @@ describe("roomMapReducer — a backlight nobody named", () => {
     }
   });
 
+  const reopened = (s: RoomMapState) => loaded(JSON.parse(JSON.stringify(s.config)));
+  const screenTo = (y: number): RoomMapAction => ({ type: "apply", patch: (cfg) => tvEdited(cfg, { y }) });
+
+  // Dragged over a metre away it was not marked, and a screen moved near it took it back.
+  it("stays where it was put when the screen comes near it, however far off that was", () => {
+    const off = run(loaded({ tvAnchor: tv, usbStrips: [onPort] }), move(1.6));
+    const at = stripCentre(off.config.usbStrips[0]!);
+    const near = run(off, screenTo(0.9));
+    expect(stripCentre(near.config.usbStrips[0]!)).toEqual(at);
+    expect(stripCentre(reopened(near).config.usbStrips[0]!)).toEqual(at);
+  });
+
+  it("stays where it was put before there was a screen", () => {
+    const put = run(loaded({ tvAnchor: undefined, usbStrips: [ways["left loose by a connect"]] }), move(-0.25));
+    const at = stripCentre(put.config.usbStrips[0]!);
+    const withScreen = run(put, { type: "apply", patch: { tvAnchor: tv } });
+    expect(stripCentre(withScreen.config.usbStrips[0]!)).toEqual(at);
+    expect(stripCentre(reopened(withScreen).config.usbStrips[0]!)).toEqual(at);
+  });
+
+  // The room carried it along: that is nobody's word on the strip.
+  it("goes behind a screen added after the room was given another size", () => {
+    const start = loaded({ tvAnchor: undefined, usbStrips: [ways["left loose by a connect"]] });
+    const sized = run(start, { type: "apply", patch: (cfg) => resizeRoom(cfg, { ...cfg.dimensions, widthMeters: cfg.dimensions.widthMeters + 0.4 }, 80) });
+    expect(sized.config.usbStrips[0]!.ledsPerMeter).toBeUndefined();
+    expect(light(run(sized, { type: "apply", patch: { tvAnchor: tv } }))?.strip.stripId).toBe("own");
+  });
+
+  // A connect never locks one, so the lock is the user's word on the place.
+  it("leaves a locked strip where it lies as the room is opened", () => {
+    const locked = { ...ways["left loose by a connect"], locked: true };
+    expect(loaded({ tvAnchor: tv, usbStrips: [locked] }).config.usbStrips[0]).toEqual(locked);
+  });
+
   // Another room brings its own strips: one put along its desk was pulled behind its screen.
   it("moves no strip of another room put in its place", () => {
     const edge = { stripId: "own", startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60 };
