@@ -530,10 +530,17 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         ? selected
         : null);
       const fresh = dedupeBridges(response.bridges);
+      // The paired bridge may have moved while another one is on show; its key comes back at Cancel.
+      const pairedId = setAsideRef.current?.selectedBridgeId ?? null;
+      const paired = pairedId === null || (selected && sameBridgeId(selected.id, pairedId))
+        ? null
+        : current.bridges.find((bridge) => sameBridgeId(bridge.id, pairedId)) ?? null;
+      const pairedMoved = paired ? relocatedBridge(paired, response.bridges) : null;
 
       patchState((prev) => {
         // The selected bridge first: the scan may spell its id in the other case.
-        const merged = dedupeBridges([...(found ? [found] : []), ...fresh, ...prev.bridges]);
+        const kept = [found, pairedMoved].filter((bridge) => bridge !== null);
+        const merged = dedupeBridges([...kept, ...fresh, ...prev.bridges]);
         const selectedExists = prev.selectedBridgeId && merged.some((bridge) => bridge.id === prev.selectedBridgeId);
         // Selecting a bridge hides the list of found ones, so a scan only
         // picks one for the user when there is nothing to choose between.
@@ -551,6 +558,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         };
       });
 
+      if (pairedMoved) await shellStore.save({ lastHueBridge: pairedMoved });
       if (found) {
         await adoptBridgeAddress(found, moved !== null, current);
       }

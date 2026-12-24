@@ -271,6 +271,26 @@ describe("useHueOnboardingCore — the saved pairing comes back", () => {
     expect(validateCredentialsMock).not.toHaveBeenCalled();
   });
 
+  it("at the address a scan found it at while another bridge was on show", async () => {
+    const { result, key } = await pairedCore();
+    await typeAddress(result, OFFICE);
+    discoverBridgesMock.mockResolvedValue({
+      status: { code: "HUE_DISCOVERY_OK", message: "ok", details: null },
+      bridges: [{ id: LIVING.id.toUpperCase(), ip: "192.168.1.77", name: "Hue Bridge" }, OFFICE],
+    });
+
+    await act(async () => {
+      await result.current.discover();
+    });
+    expect(result.current.state).toMatchObject({ selectedBridgeId: OFFICE.id, credentials: null });
+    expect(shellSaveMock).toHaveBeenCalledWith({ lastHueBridge: { ...LIVING, ip: "192.168.1.77" } });
+
+    await cancel(result);
+    expect(result.current.state).toMatchObject({ selectedBridgeId: LIVING.id, credentials: key });
+    expect(result.current.selectedBridge).toEqual({ ...LIVING, ip: "192.168.1.77" });
+    expect(savedBridges()).toEqual([LIVING.id]);
+  });
+
   it("keeps the paired bridge selected when two scans spell its id differently", async () => {
     const { result, key } = await pairedCore();
     discoverBridgesMock.mockResolvedValue({
