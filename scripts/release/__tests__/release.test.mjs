@@ -1,0 +1,240 @@
+// @vitest-environment node
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { minisignKey } from "../../verify/__tests__/helpers/minisignKey.mjs";
+import { tagProblem } from "../check-tag.mjs";
+import { collectBundles } from "../collect-bundles.mjs";
+import { bundlesFor } from "../lib/bundles.mjs";
+import { buildFeed } from "../make-update-feed.mjs";
+import { signBundles } from "../sign-bundles.mjs";
+import { environmentProblems } from "../signing-environment.mjs";
+
+const VERSION = "2.0.0-rc.1";
+let root;
+let dir;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "lumasync-release-"));
+  dir = join(root, "work");
+  mkdirSync(dir);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+describe("the tag check", () => {
+  it("accepts the tag of the tree's own version", () => {
+    expect(tagProblem("v2.0.0", "2.0.0")).toBeNull();
+    expect(tagProblem("v2.0.0-rc.10", "2.0.0-rc.10")).toBeNull();
+  });
+
+  it("refuses a stable tag on a tree with a leftover pre-release suffix", () => {
+    expect(tagProblem("v2.0.0", "2.0.0-rc.3")).toMatch(/drop the pre-release suffix/);
+  });
+
+  it("refuses the other mismatches", () => {
+    expect(tagProblem("v2.0.0-rc.1", "2.0.0")).toMatch(/the tree reads 2\.0\.0$/);
+    expect(tagProblem("v2.0.0-rc.2", "2.0.0-rc.1")).not.toBeNull();
+    expect(tagProblem("v2.0.1", "2.0.0-rc.1")).not.toBeNull();
+  });
+
+  it("refuses a tag that is not a version", () => {
+    for (const tag of ["2.0.0", "v2.0", "v2.0.0.1", "beta-channel", "v2.0.0-"]) {
+      expect(tagProblem(tag, "2.0.0"), tag).toMatch(/not a release tag/);
+    }
+  });
+});
+
+describe("the signing environment check", () => {
+  const reviewers = [{ type: "User", reviewer: { login: "a" } }];
+  const ready = {
+    protection_rules: [
+      { type: "required_reviewers", prevent_self_review: false, reviewers },
+      { type: "branch_policy" },
+    ],
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+  };
+
+  it("accepts a reviewed environment that is limited to chosen refs", () => {
+    expect(environmentProblems("e", ready)).toEqual([]);
+  });
+
+  it("names a missing environment", () => {
+    expect(environmentProblems("e", null)).toEqual(['the environment "e" does not exist']);
+  });
+
+  it("refuses the empty environment GitHub creates by itself", () => {
+    const problems = environmentProblems("e", { protection_rules: [], deployment_branch_policy: null });
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(/no required reviewer/);
+    expect(problems[1]).toMatch(/not limited/);
+  });
+
+  it("refuses a sole reviewer who may not approve their own tag", () => {
+    const rule = { type: "required_reviewers", prevent_self_review: true, reviewers };
+    expect(environmentProblems("e", { ...ready, protection_rules: [rule] })[0]).toMatch(/could never approve/);
+  });
+});
+
+describe("collecting the bundles", () => {
+  const build = (os) => {
+    for (const { from } of bundlesFor(VERSION).filter((bundle) => bundle.os === os)) {
+      mkdirSync(dirname(join(dir, from)), { recursive: true });
+      writeFileSync(join(dir, from), from);
+    }
+  };
+  const collect = (os) => collectBundles({ os, version: VERSION, root: dir, out: join(dir, "out") });
+
+  it("gives the macOS archive its published name", () => {
+    build("macOS");
+    expect(collect("macOS").problems).toEqual([]);
+    expect(readdirSync(join(dir, "out")).sort()).toEqual([
+      "LumaSync_2.0.0-rc.1_universal.app.tar.gz",
+      "LumaSync_2.0.0-rc.1_universal.dmg",
+    ]);
+  });
+
+  it("copies nothing when one bundle is missing", () => {
+    build("Windows");
+    const [msi] = bundlesFor(VERSION).filter(({ os }) => os === "Windows");
+    unlinkSync(join(dir, msi.from));
+    expect(collect("Windows").problems).toEqual([`the build left no ${msi.from}`]);
+    expect(existsSync(join(dir, "out"))).toBe(false);
+  });
+
+  it("refuses a system it does not know", () => {
+    expect(collect("FreeBSD").problems).toHaveLength(1);
+  });
+});
+
+function writeBundles() {
+  for (const { file } of bundlesFor(VERSION)) writeFileSync(join(dir, file), `bytes of ${file}`);
+}
+
+describe("signing the bundles", () => {
+  it("signs every update payload and leaves the .dmg alone", () => {
+    writeBundles();
+    const signed = [];
+    const sign = (file, { version }) => {
+      signed.push([file, version]);
+      return null;
+    };
+    expect(signBundles({ dir, version: VERSION, key: "k", sign })).toEqual([]);
+    expect(signed).toHaveLength(6);
+    expect(signed.every(([file, version]) => !file.endsWith(".dmg") && version === VERSION)).toBe(true);
+  });
+
+  it("says where the key belongs when it is empty", () => {
+    expect(signBundles({ dir, version: VERSION, key: "" })[0]).toMatch(/environment/);
+  });
+
+  it("signs nothing when a payload is missing", () => {
+    const sign = vi.fn();
+    expect(signBundles({ dir, version: VERSION, key: "k", sign })).toHaveLength(6);
+    expect(sign).not.toHaveBeenCalled();
+  });
+});
+
+describe("the updater feed", () => {
+  const key = minisignKey();
+  const feedFrom = () =>
+    buildFeed({
+      dir,
+      tag: `v${VERSION}`,
+      repo: "o/r",
+      notes: "notes",
+      date: "2027-01-01T00:00:00.000Z",
+      policy: { pubkey: key.pubkey, requireSignedVersion: true },
+    });
+  const signAll = (options = { version: VERSION }) => {
+    for (const { file, keys } of bundlesFor(VERSION)) {
+      if (keys.length > 0) writeFileSync(join(dir, `${file}.sig`), key.sign(readFileSync(join(dir, file)), options));
+    }
+  };
+
+  it("holds the thirteen keys installed copies ask for", () => {
+    writeBundles();
+    signAll();
+    const { problems, feed } = feedFrom();
+    expect(problems).toEqual([]);
+    expect(feed.version).toBe(VERSION);
+    expect(Object.keys(feed.platforms).sort()).toEqual([
+      "darwin-aarch64",
+      "darwin-aarch64-app",
+      "darwin-universal",
+      "darwin-universal-app",
+      "darwin-x86_64",
+      "darwin-x86_64-app",
+      "linux-x86_64",
+      "linux-x86_64-appimage",
+      "linux-x86_64-deb",
+      "linux-x86_64-rpm",
+      "windows-x86_64",
+      "windows-x86_64-msi",
+      "windows-x86_64-nsis",
+    ]);
+    expect(feed.platforms["windows-x86_64"].url).toBe(
+      "https://github.com/o/r/releases/download/v2.0.0-rc.1/LumaSync_2.0.0-rc.1_x64_en-US.msi",
+    );
+  });
+
+  it("refuses signatures without a version", () => {
+    writeBundles();
+    signAll({});
+    expect(feedFrom().problems).toHaveLength(13);
+  });
+
+  it("refuses an installer changed after it was signed", () => {
+    writeBundles();
+    signAll();
+    writeFileSync(join(dir, "LumaSync_2.0.0-rc.1_x64_en-US.msi"), "code-signed later");
+    expect(feedFrom().problems).toEqual([
+      "windows-x86_64: signature does not match the file",
+      "windows-x86_64-msi: signature does not match the file",
+    ]);
+  });
+
+  it("refuses a missing file, a missing signature and a file it does not know", () => {
+    writeBundles();
+    signAll();
+    unlinkSync(join(dir, "LumaSync_2.0.0-rc.1_universal.dmg"));
+    unlinkSync(join(dir, "LumaSync_2.0.0-rc.1_amd64.deb.sig"));
+    writeFileSync(join(dir, "extra.txt"), "");
+    expect(feedFrom().problems).toEqual([
+      "missing LumaSync_2.0.0-rc.1_universal.dmg",
+      "missing LumaSync_2.0.0-rc.1_amd64.deb.sig",
+      "unexpected file extra.txt",
+    ]);
+  });
+});
+
+describe("the Tauri CLI's own signatures", () => {
+  it("carry the version and pass the check the app makes", () => {
+    const tauri = join("node_modules", "@tauri-apps", "cli", "tauri.js");
+    const keyFile = join(root, "test.key");
+    const made = spawnSync(process.execPath, [tauri, "signer", "generate", "--ci", "-w", keyFile, "-p", "pw"]);
+    expect(made.status).toBe(0);
+    const key = readFileSync(keyFile, "utf8");
+    const pubkey = readFileSync(`${keyFile}.pub`, "utf8");
+
+    writeBundles();
+    expect(signBundles({ dir, version: VERSION, key, password: "wrong" })[0]).toMatch(/could not sign/);
+    expect(signBundles({ dir, version: VERSION, key, password: "pw" })).toEqual([]);
+    const { problems } = buildFeed({
+      dir,
+      tag: `v${VERSION}`,
+      repo: "o/r",
+      notes: "",
+      date: "2027-01-01T00:00:00.000Z",
+      policy: { pubkey, requireSignedVersion: true },
+    });
+    expect(problems).toEqual([]);
+    // Eight starts of the CLI.
+  }, 30_000);
+});

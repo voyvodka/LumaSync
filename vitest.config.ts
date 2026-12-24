@@ -35,7 +35,7 @@ export default defineConfig({
     // real contract types and its frame generator sizes itself from live state
     // — both are things that break silently, which is exactly what a test is
     // for. `verify:mock-not-shipped` guards the shipping question separately.
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "mock/**/*.test.ts", "scripts/verify/**/*.test.mjs"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "mock/**/*.test.ts", "scripts/{release,verify}/**/*.test.mjs"],
 
     // Exclude node_modules and build artifacts
     exclude: ["node_modules/**", "dist/**", "src-tauri/**"],
