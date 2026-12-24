@@ -91,8 +91,9 @@ export function describeLibraries({ files, version, dpkg = system }) {
   const text = [
     `Libraries inside LumaSync_${version}_amd64.AppImage
 
-The AppImage of LumaSync ${version} carries these libraries of Ubuntu, unchanged but for the path they are
-looked up in. They are the work of others and stay under their own licences, the GNU GPL and LGPL among them.
+The AppImage of LumaSync ${version} carries these libraries as Ubuntu built them. The packing tool only removes
+debug symbols and sets the path they are looked up in. They are the work of others and stay under their own
+licences, the GNU GPL and LGPL among them.
 The address under each is the page of exactly that version, with its source code to download.
 
 The small program that unpacks and starts the AppImage is the AppImage runtime (MIT licence, with libfuse
