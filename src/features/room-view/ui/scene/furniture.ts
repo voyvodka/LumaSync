@@ -9,15 +9,17 @@ import { type FurniturePlacement, resolveFurnitureTop } from "@/shared/contracts
 import {
   armWidth,
   cornerFits,
+  cornerRun,
   DESK_TOP,
   FURNITURE_TONE_COLORS,
   type FurnitureModel,
   furnitureColours,
   modelTop,
+  wardrobeDoors,
 } from "../../model/furnitureModel";
 import { PALETTE } from "./palette";
 import type { FinishKind } from "./finishes";
-import { ball, block, crown, hashString, leaf, type Part, rod, seeded } from "./parts";
+import { ball, bar, block, crown, cushion, hashString, oldLeaf, type Part, type Path, ring, rod, rounded, seeded, strap, turned } from "./parts";
 
 /** The colours one piece is built from: its upholstery and its wood, each a base and two shades. */
 interface Finish {
@@ -26,6 +28,8 @@ interface Finish {
   cushion: number;
   wood: number;
   woodDark: number;
+  /** Legs and frames: the user's wood a shade down, else walnut under the default oak. */
+  leg: number;
   toned: boolean;
 }
 
@@ -39,7 +43,8 @@ function fabricOf(base: number): Pick<Finish, "fabric" | "fabricDeep" | "cushion
 
 function finishFor(item: FurniturePlacement, model: FurnitureModel): Finish {
   const { fabric, wood, woodToned } = furnitureColours(item, model);
-  return { ...fabricOf(fabric), wood, woodDark: woodToned ? shade(wood, 0.78) : PALETTE.oakDark, toned: woodToned };
+  const woodDark = woodToned ? shade(wood, 0.78) : PALETTE.oakDark;
+  return { ...fabricOf(fabric), wood, woodDark, leg: woodToned ? woodDark : PALETTE.walnut, toned: woodToned };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -64,7 +69,9 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel):
 }
 
 const METALS = new Set<number>([PALETTE.metal, PALETTE.metalSoft, PALETTE.handle]);
+
 const WOODS = new Set<number>([PALETTE.oak, PALETTE.oakDark, PALETTE.walnut]);
+
 const FABRICS = new Set<number>([PALETTE.pillowCamel, PALETTE.pillowCream, PALETTE.sage]);
 
 /** What each part is made of, read from the colour it was given: the piece's upholstery and its
@@ -73,13 +80,16 @@ function tagFinishes(parts: Part[], f: Finish) {
   const fabric = new Set([f.fabric, f.fabricDeep, f.cushion]);
   // White and black are paint, not timber: a lacquer with no grain.
   const painted = f.wood === FURNITURE_TONE_COLORS.white || f.wood === FURNITURE_TONE_COLORS.black;
-  const wood = new Set([f.wood, f.woodDark, shade(f.wood, 1.08)]);
+  const wood = new Set([f.woodDark, f.wood, ...WOOD_SHADES.map((k) => shade(f.wood, k))]);
+  const lacquerSide = shade(PALETTE.lacquer, CARCASS);
   for (const part of parts) {
     if (part.finish) continue;
     const c = part.color;
     const finish: FinishKind | undefined = fabric.has(c) || FABRICS.has(c)
       ? "fabric"
       : wood.has(c) && painted
+        ? "satin"
+        : c === PALETTE.lacquer || c === lacquerSide
         ? "satin"
         : wood.has(c) || WOODS.has(c)
         ? "wood"
@@ -95,7 +105,9 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
     case "upholstered":
       return model.corner !== null && cornerFits(w, d)
         ? cornerSofa(w, d, model.corner, f)
-        : upholstered(w, d, model.seats, model.arms, f);
+        : model.arms && model.seats === 1
+          ? armchair(w, d, f)
+          : sofa(w, d, model.seats, model.arms, f);
     case "diningChair":
       return diningChair(w, d, f);
     case "officeChair":
@@ -143,212 +155,237 @@ function build(w: number, d: number, model: FurnitureModel, f: Finish, rand: () 
   }
 }
 
+/** A built piece's sides beside its fronts, and its top beside both: one tone read as a block of clay. */
+const CARCASS = 0.84;
+
+const TOP = 1.06;
+
+/** Every shade a model draws its wood in, so each is finished as the wood it is. */
+const WOOD_SHADES = [CARCASS, TOP, 0.4, 0.5, 0.55, 0.7, 0.72, 0.9, 0.94];
+
+const SIDES = [-1, 1] as const;
+
+const CORNERS = SIDES.flatMap((sx) => SIDES.map((sz) => [sx, sz] as const));
+
+/** Four tapered legs, their feet `inset` from the corners and splayed out by `splay` on the way down. */
+function legs(w: number, d: number, h: number, thick: number, colour: number, splay = 0.03, inset = 0.02): Part[] {
+  const x = Math.max(w / 2 - inset - thick, 0);
+  const z = Math.max(d / 2 - inset - thick, 0);
+  const sx = Math.min(splay, x / 2);
+  const sz = Math.min(splay, z / 2);
+  // A leaning foot's edge dips under the floor by this much.
+  const lift = (thick * Math.hypot(sx, sz)) / h;
+  return CORNERS.map(([ax, az]) => bar([ax * x, lift, az * z], [ax * (x - sx), h, az * (z - sz)], thick * 0.62, thick, colour));
+}
+
+/** Tilts a cushion lying flat to stand facing −z, leaning back by `lean`. */
+function stood(part: Part, lean: number, x: number, y: number, z: number, turn = 0): Part {
+  part.geometry.rotateX(lean - Math.PI / 2);
+  part.geometry.rotateY(turn);
+  part.geometry.translate(x, y, z);
+  return part;
+}
+
+/** A strap bent in the plan instead of upright: its path runs in x and z, its depth stands up. */
+function upright(part: Part, y: number): Part {
+  part.geometry.rotateX(Math.PI / 2);
+  part.geometry.translate(0, y, 0);
+  return part;
+}
+
+const ARM_TOP = 0.6;
+
+const SEAT_TOP = 0.43;
+
+const THROW = 0.012;
+
 /** An arm's or a back's rounding: most of its thickness, so it reads as padded, not boxed. */
 function softEdge(thickness: number): number {
-  return Math.min(thickness * 0.46, 0.11);
+  return Math.min(thickness * 0.46, 0.08);
 }
 
-/** The give of a seat cushion: a low dome over its top, so a sofa reads as soft, not as slabs. */
-function seatCrown(w: number, d: number, x: number, top: number, z: number, color: number): Part {
-  return crown(w - 0.05, d - 0.05, Math.min(0.03, w * 0.05), x, top - 0.006, z, color);
+/** The seats and the cushions behind them along one straight run whose back is at +z. */
+function seating(from: number, to: number, seats: number, d: number, backD: number, backTop: number, f: Finish): Part[] {
+  const parts: Part[] = [];
+  const seatW = (to - from) / seats;
+  const seatD = Math.max(d - backD - 0.004, 0.02);
+  const lean = 0.13;
+  const h = backTop - SEAT_TOP;
+  for (let i = 0; i < seats; i++) {
+    const x = from + seatW * (i + 0.5);
+    parts.push(cushion(seatW - 0.012, 0.14, seatD, x, SEAT_TOP - 0.15, -d / 2 + 0.004 + seatD / 2, f.cushion, 0.045, 0.03));
+    if (d >= 0.45) parts.push(stood(cushion(seatW - 0.02, 0.07, h, 0, -0.035, 0, f.cushion, 0.035, 0.04, true), lean, x, SEAT_TOP + h / 2, d / 2 - backD - 0.075 + (h / 2) * Math.sin(lean)));
+  }
+  return parts;
 }
 
-const THROW_FALL = 0.016;
+/** Two scatter cushions, one at each end of a run. */
+function scatter(from: number, to: number, z: number): Part[] {
+  const size = Math.min((to - from) * 0.24, 0.4);
+  return SIDES.map((side) =>
+    stood(
+      cushion(size, 0.034, size, 0, -0.017, 0, side < 0 ? PALETTE.pillowCamel : PALETTE.pillowCream, 0.016, 0.06, true),
+      0.34,
+      side < 0 ? from + size * 0.62 : to - size * 0.62,
+      SEAT_TOP + size * 0.48,
+      z,
+      side * -0.3,
+    ),
+  );
+}
 
-/** Frame, back, arms, cushions, leaning back cushions and two throw pillows on wider sofas. */
-function upholstered(w: number, d: number, seats: number, arms: boolean, f: Finish): Part[] {
-  const legH = arms ? 0.06 : 0.12;
-  const baseTop = legH + 0.24;
-  const seatTop = baseTop + 0.13;
-  const backTop = seatTop + (d < 0.5 ? 0.26 : 0.4);
+/** A sofa: a frame on slim legs between full-height arms, a cushion per seat before and behind, two
+ *  scatter cushions and, over a wide one's arm, a throw. Without arms, a slipper chair. */
+function sofa(w: number, d: number, seats: number, arms: boolean, f: Finish): Part[] {
+  const legH = arms ? 0.09 : 0.15;
+  const backTop = d < 0.5 ? 0.7 : 0.82;
   const armW = arms ? armWidth(w) : 0;
-  const armTop = baseTop + 0.29;
-  const backD = clamp(d * 0.22, 0.06, 0.2);
-  const inset = Math.min(0.07, w / 4, d / 4);
-
-  const parts: Part[] = [];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) parts.push(rod(0.016, 0.022, legH, sx * (w / 2 - inset), 0, sz * (d / 2 - inset), PALETTE.walnut, 10));
-  }
-  // The base and right arm stop short of the throw's outer fall: coplanar faces z-fought (flicker).
-  const throwOver = arms && seats >= 3 && d >= 0.75;
-  const fall = throwOver ? THROW_FALL : 0;
-  parts.push(block(w - fall, baseTop - legH, d, -fall / 2, legH, 0, f.fabricDeep, 0.035));
-  parts.push(block(w, backTop - baseTop, backD, 0, baseTop, d / 2 - backD / 2, f.fabric, softEdge(backD)));
+  const backD = clamp(d * 0.2, 0.05, 0.17);
+  const inner = w / 2 - armW;
+  // The right arm stops short of the throw's outer fall: coplanar faces z-fought (flicker).
+  const covered = arms && seats >= 3 && d >= 0.75;
+  const fall = covered ? THROW + 0.006 : 0;
+  const armD = d - backD * 0.6;
+  const parts: Part[] = [
+    ...legs(w, d, legH, 0.018, PALETTE.walnut, 0.02, 0.04),
+    block(w - 2 * armW + (arms ? 0.01 : -0.01), SEAT_TOP - 0.14 - legH, d - 0.025 - backD * 0.3, 0, legH, 0.0125 - backD * 0.15, f.fabricDeep, 0.02),
+    ...seating(-inner, inner, seats, d, backD, backTop, f),
+  ];
+  // The back in panels on one frame, a panel behind each seat: a single board was all a sofa showed
+  // from behind.
+  parts.push(block(w - 0.05 - 2 * fall, backTop - legH - 0.05, backD * 0.6, 0, legH + 0.01, d / 2 - backD / 2, f.fabricDeep, 0.01));
+  const panel = (w - 0.014 - 2 * fall) / seats;
+  for (let i = 0; i < seats; i++) parts.push(block(panel - 0.004, backTop - legH, backD, panel * (i + 0.5 - seats / 2), legH, d / 2 - backD / 2, f.fabric, Math.min(softEdge(backD), 0.05)));
   if (arms) {
-    for (const sx of [-1, 1]) {
+    for (const sx of SIDES) {
       const cut = sx > 0 ? fall : 0;
-      parts.push(block(armW - cut, armTop - baseTop, d, sx * (w / 2 - armW / 2) - cut / 2, baseTop, 0, f.fabric, softEdge(armW)));
+      parts.push(block(armW - cut, ARM_TOP - legH, armD, sx * (w / 2 - armW / 2) - cut / 2, legH, -d / 2 + armD / 2, f.fabric, softEdge(armW)));
     }
   }
-
-  const inner = w - 2 * armW;
-  const seatW = inner / seats;
-  const seatD = Math.max(d - backD - 0.02, 0.02);
-  for (let i = 0; i < seats; i++) {
-    const x = -inner / 2 + seatW * (i + 0.5);
-    parts.push(block(seatW - 0.014, seatTop - baseTop + 0.012, seatD, x, baseTop - 0.006, -d / 2 + 0.01 + seatD / 2, f.cushion, 0.055));
-    parts.push(seatCrown(seatW - 0.014, seatD, x, seatTop, -d / 2 + 0.01 + seatD / 2, f.cushion));
-  }
-
-  if (d >= 0.45) {
-    // Back cushions lean into the frame from their bottom-back edge; the lean is held so their
-    // top never passes the back of the footprint.
-    const lean = 0.17;
-    const cushionD = clamp(d * 0.17, 0.06, 0.16);
-    const h = backTop - seatTop - 0.03;
-    const pivotZ = Math.min(d / 2 - backD + 0.025, d / 2 - 0.005 - h * Math.sin(lean));
-    for (let i = 0; i < seats; i++) {
-      const x = -inner / 2 + seatW * (i + 0.5);
-      const back = block(seatW - 0.03, h, cushionD, 0, 0, -cushionD / 2, f.cushion, 0.06);
-      back.geometry.rotateX(lean);
-      back.geometry.translate(x, seatTop - 0.01, pivotZ);
-      parts.push(back);
+  if (seats >= 2 && d >= 0.6) parts.push(...scatter(-inner, inner, d / 2 - backD - 0.24));
+  if (covered) {
+    // A throw folded over the right arm: down to the seat inside, further down outside.
+    const out = w / 2 - THROW / 2 - 0.003;
+    const path = rounded([[inner - THROW, SEAT_TOP - 0.02], [inner - THROW, ARM_TOP + THROW * 0.6], [out, ARM_TOP + THROW * 0.6], [out, 0.27]], 0.055);
+    for (const [z, width, colour] of [[0, 0.34, PALETTE.pillowCream], [-0.13, 0.03, PALETTE.pillowCamel], [0.13, 0.03, PALETTE.pillowCamel]] as const) {
+      parts.push(strap(path, colour === PALETTE.pillowCream ? THROW : THROW + 0.004, width, z - 0.04, colour, 0.005));
     }
-    if (seats >= 2 && d >= 0.6) {
-      const size = clamp(seatW * 0.55, 0.28, 0.42);
-      [PALETTE.pillowCamel, PALETTE.pillowCream].forEach((color, k) => {
-        const sx = k === 0 ? -1 : 1;
-        const pillow = block(size, size, 0.12, 0, 0, 0, color, 0.05);
-        pillow.geometry.rotateX(0.32);
-        pillow.geometry.rotateY(sx * 0.3);
-        pillow.geometry.translate(sx * (inner / 2 - size * 0.62), seatTop - 0.01, pivotZ - cushionD - 0.08);
-        parts.push(pillow);
-      });
-    }
-  }
-  if (throwOver) {
-    // A knitted throw folded over the right arm, falling to the seat inside and the floor outside.
-    const throwD = Math.min(0.5, d * 0.55);
-    const ply = 0.012;
-    const inside = w / 2 - armW;
-    const coverW = armW + 0.017;
-    const fallTop = armTop + 0.012;
-    parts.push({ ...block(coverW, 0.018, throwD, w / 2 - coverW / 2, armTop + 0.001, -0.02, PALETTE.pillowCream, 0.008), finish: "fabric" });
-    parts.push({ ...block(ply, fallTop - legH - 0.05, throwD, w / 2 - 0.0005 - ply / 2, legH + 0.05, -0.02, PALETTE.pillowCream, 0.006), finish: "fabric" });
-    parts.push({ ...block(ply, fallTop - seatTop + 0.02, throwD, inside - 0.0015 - ply / 2, seatTop - 0.02, -0.02, PALETTE.pillowCream, 0.006), finish: "fabric" });
   }
   return parts;
 }
 
-/** An L sectional inside the rectangle: a sofa along the back, a chaise running forward on the
- *  sitter's `side` (left is −x for someone sitting facing −z). */
+/** An L sectional inside the rectangle: a sofa along the back, and on the sitter's `side` (left is −x
+ *  for someone sitting facing −z) a chaise running forward to the footprint's front. */
 function cornerSofa(w: number, d: number, side: "left" | "right", f: Finish): Part[] {
-  const sofaD = Math.min(0.98, d * 0.55);
-  const chaiseW = clamp(w * 0.38, 0.8, 1.0);
+  const { runD, chaiseW } = cornerRun(w, d);
   const sx = side === "left" ? -1 : 1;
-  const legH = 0.06;
-  const baseTop = legH + 0.24;
-  const seatTop = baseTop + 0.13;
-  const armW = armWidth(w);
-  const backD = clamp(sofaD * 0.22, 0.06, 0.2);
-
-  // The back run: the whole width, the back along +z, an arm only on the far side of the chaise.
-  const backRun = upholsteredRun(w, sofaD, f, sx, armW, legH, baseTop, seatTop, backD);
-  for (const part of backRun) part.geometry.translate(0, 0, d / 2 - sofaD / 2);
-
-  // The chaise: from the front of the back run to the front of the footprint, on the corner side.
-  const chaiseD = d - sofaD;
-  const cx = sx * (w / 2 - chaiseW / 2);
-  const cz = -d / 2 + chaiseD / 2;
-  const chaise: Part[] = [
-    block(chaiseW, baseTop - legH, chaiseD, cx, legH, cz, f.fabricDeep, 0.035),
-    block(chaiseW - 0.04, seatTop - baseTop + 0.012, chaiseD - 0.02, cx, baseTop - 0.006, cz, f.cushion, 0.055),
-    seatCrown(chaiseW - 0.04, chaiseD - 0.02, cx, seatTop, cz, f.cushion),
-    block(armW, 0.29, chaiseD, sx * (w / 2 - armW / 2), baseTop, cz, f.fabric, softEdge(armW)),
+  const seats = clamp(Math.round((w - 2 * armWidth(w)) / 0.62), 1, 5);
+  const parts = sofa(w, runD, seats, true, f);
+  for (const part of parts) part.geometry.translate(0, 0, d / 2 - runD / 2);
+  const chaiseD = d - runD;
+  const x = sx * (w / 2 - chaiseW / 2);
+  const z = -d / 2 + chaiseD / 2;
+  return [
+    ...parts,
+    block(chaiseW, SEAT_TOP - 0.14 - 0.09, chaiseD, x, 0.09, z, f.fabricDeep, 0.02),
+    cushion(chaiseW, 0.14, chaiseD - 0.004, x, SEAT_TOP - 0.15, z, f.cushion, 0.045, 0.03),
+    ...SIDES.map((side) => bar([x + side * (chaiseW / 2 - 0.06), 0.002, -d / 2 + 0.06], [x + side * (chaiseW / 2 - 0.08), 0.09, -d / 2 + 0.08], 0.011, 0.018, PALETTE.walnut)),
   ];
-  for (const z of [-d / 2 + 0.07, d / 2 - sofaD - 0.02]) {
-    chaise.push(rod(0.016, 0.022, legH, cx - sx * (chaiseW / 2 - 0.07), 0, z, PALETTE.walnut, 10));
-  }
-  return [...backRun, ...chaise];
 }
 
-/** One straight run of an L: frame, back, an arm on the side away from the chaise, cushions. */
-function upholsteredRun(
-  w: number,
-  d: number,
-  f: Finish,
-  chaiseSide: number,
-  armW: number,
-  legH: number,
-  baseTop: number,
-  seatTop: number,
-  backD: number,
-): Part[] {
-  const backTop = seatTop + 0.4;
-  const parts: Part[] = [
-    block(w, baseTop - legH, d, 0, legH, 0, f.fabricDeep, 0.035),
-    block(w, backTop - baseTop, backD, 0, baseTop, d / 2 - backD / 2, f.fabric, softEdge(backD)),
-    block(armW, 0.29, d, -chaiseSide * (w / 2 - armW / 2), baseTop, 0, f.fabric, softEdge(armW)),
-  ];
-  for (const sx of [-1, 1]) parts.push(rod(0.016, 0.022, legH, sx * (w / 2 - 0.07), 0, d / 2 - 0.07, PALETTE.walnut, 10));
-  const inner = w - armW;
-  const seats = clamp(Math.round(inner / 0.62), 1, 5);
-  const seatW = inner / seats;
-  const seatD = Math.max(d - backD - 0.02, 0.02);
-  const start = chaiseSide < 0 ? -w / 2 : -w / 2 + armW;
-  for (let i = 0; i < seats; i++) {
-    parts.push(block(seatW - 0.014, seatTop - baseTop + 0.012, seatD, start + seatW * (i + 0.5), baseTop - 0.006, -d / 2 + 0.01 + seatD / 2, f.cushion, 0.055));
-    parts.push(seatCrown(seatW - 0.014, seatD, start + seatW * (i + 0.5), seatTop, -d / 2 + 0.01 + seatD / 2, f.cushion));
+/** A tub chair: one padded shell wrapped round the seat, higher behind than at the arms, on tall legs. */
+function armchair(w: number, d: number, f: Finish): Part[] {
+  const legH = 0.17;
+  const shell = Math.min(0.11, w * 0.14, d * 0.2);
+  const hx = w / 2 - shell / 2;
+  const hz = d / 2 - shell / 2;
+  const h = ARM_TOP - legH - 0.02;
+  const wrap = upright(strap(rounded([[-hx, -hz], [-hx, hz], [hx, hz], [hx, -hz]], Math.min(w, d) * 0.45, 16), shell, h, 0, f.fabric, softEdge(shell)), legH + h / 2);
+  const position = wrap.geometry.getAttribute("position");
+  for (let i = 0; i < position.count; i++) {
+    const back = clamp(position.getZ(i) / hz + 0.25, 0, 1);
+    if (position.getY(i) > legH + h / 2) position.setY(i, position.getY(i) + 0.24 * back * back * (3 - 2 * back));
   }
-  return parts;
+  const seatW = w - 2 * shell;
+  const seatD = d - shell;
+  return [
+    ...legs(w * 0.86, d * 0.86, legH + 0.02, 0.02, PALETTE.walnut, 0.05, 0),
+    wrap,
+    block(seatW + 0.02, 0.12, seatD - 0.02, 0, legH, -shell / 2 + 0.01, f.fabricDeep, 0.03),
+    cushion(seatW - 0.008, 0.14, seatD - 0.03, 0, SEAT_TOP - 0.15, -shell / 2 - 0.012, f.cushion, 0.05, 0.035),
+    ...(d >= 0.45 ? [stood(cushion(seatW * 0.86, 0.06, 0.34, 0, -0.03, 0, f.cushion, 0.03, 0.045, true), 0.2, 0, SEAT_TOP + 0.19, d / 2 - shell - 0.06)] : []),
+  ];
 }
 
+/** A shallow curve across the back, its ends reaching `bow` toward the sitter. */
+const bowed = (w: number, z: number, bow: number): Path => Array.from({ length: 7 }, (_, i) => [((i / 3 - 1) * w) / 2, z - bow * (i / 3 - 1) ** 2] as const);
+
+/** Turned legs whose back pair runs on up as posts, a padded seat, and two bowed rails. */
 function diningChair(w: number, d: number, f: Finish): Part[] {
-  const legT = clamp(Math.min(w, d) * 0.08, 0.025, 0.04);
-  const seatY = 0.43;
-  const lx = w / 2 - legT / 2 - 0.01;
-  const lz = d / 2 - legT / 2 - 0.01;
+  const seatY = 0.41;
+  const t = clamp(Math.min(w, d) * 0.04, 0.01, 0.018);
+  const x = w / 2 - t - 0.012;
+  const back = d / 2 - t - 0.014;
   const parts: Part[] = [];
-  for (const sx of [-1, 1]) {
-    parts.push(block(legT, seatY, legT, sx * lx, 0, -lz, PALETTE.walnut, 0.006));
-    // The back legs carry on up as the back's posts.
-    parts.push(block(legT, seatY + 0.46, legT, sx * lx, 0, lz, PALETTE.walnut, 0.006));
+  for (const sx of SIDES) {
+    parts.push(bar([sx * x, 0.002, -d / 2 + t + 0.01], [sx * (x - 0.02), seatY, -d / 2 + t + 0.03], t * 0.7, t, PALETTE.walnut));
+    parts.push(bar([sx * x, 0.002, back], [sx * (x - 0.01), seatY, back - 0.03], t * 0.7, t, PALETTE.walnut));
+    parts.push(bar([sx * (x - 0.01), seatY, back - 0.03], [sx * (x - 0.01), 0.86, back - 0.002], t, t * 0.75, PALETTE.walnut));
   }
-  parts.push(block(w - 0.01, 0.045, d - 0.01, 0, seatY, 0, f.wood, 0.014));
-  parts.push(block(Math.max(w - 0.07, 0.05), 0.03, Math.max(d - 0.09, 0.05), 0, seatY + 0.045, -0.015, f.fabric, 0.014));
-  parts.push(block(Math.max(w - 2 * legT - 0.02, 0.05), 0.2, 0.024, 0, seatY + 0.24, lz, f.wood, 0.01));
+  parts.push(block(w - 0.015, 0.035, d - 0.03, 0, seatY, -0.012, PALETTE.walnut, 0.015));
+  parts.push(cushion(w - 0.045, 0.03, d - 0.075, 0, seatY + 0.033, -0.018, f.fabric, 0.014, 0.022));
+  for (const [y, h] of [[0.8, 0.15], [0.62, 0.05]] as const) parts.push(upright(strap(bowed(2 * x - 0.01, d / 2 - 0.012, 0.022), 0.018, h, 0, PALETTE.walnut, 0.008), y));
   return parts;
 }
 
+/** A task chair: a star base on casters, a waisted column, a shaped seat and a wrapped back. */
 function officeChair(w: number, d: number, f: Finish): Part[] {
-  const caster = Math.min(0.03, Math.min(w, d) * 0.12);
-  const reach = Math.max(Math.min(w, d) / 2 - caster - 0.005, 0.01);
-  const hub = Math.min(0.06, reach);
-  const parts: Part[] = [rod(hub * 0.8, hub, 0.05, 0, 0.04, 0, PALETTE.metal, 16)];
+  const caster = Math.min(0.028, Math.min(w, d) * 0.1);
+  const reach = Math.max(Math.min(w, d) / 2 - caster - 0.004, 0.01);
+  const parts: Part[] = [];
   for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2;
-    const arm = block(reach, 0.03, Math.min(0.045, reach), reach / 2, 0.045, 0, PALETTE.metal, 0.01);
-    arm.geometry.rotateY(a);
-    parts.push(arm);
-    parts.push(ball(caster, Math.cos(a) * reach, caster, -Math.sin(a) * reach, PALETTE.metal, 8));
+    // One arm to the back and the turn a hair off the axes, as the plan draws it.
+    const a = (k / 5) * Math.PI * 2 + Math.PI / 2;
+    const [x, z] = [Math.cos(a) * reach, Math.sin(a) * reach];
+    parts.push(bar([0, 0.1, 0], [x, 0.062, z], 0.022, 0.013, PALETTE.metalSoft), ball(caster, x, caster, z, PALETTE.metal, 10));
   }
-  parts.push(rod(0.024, 0.024, 0.32, 0, 0.09, 0, PALETTE.metalSoft, 12));
-  parts.push(block(w - 0.04, 0.08, d - 0.06, 0, 0.41, -0.02, f.fabric, 0.035));
-  const back = block(w - 0.08, 0.44, 0.06, 0, 0, -0.03, f.fabric, 0.03);
+  parts.push(rod(0.028, 0.034, 0.17, 0, 0.08, 0, PALETTE.metal, 14), rod(0.016, 0.016, 0.16, 0, 0.25, 0, PALETTE.metalSoft, 10));
+  parts.push(block(Math.min(0.24, w * 0.5), 0.03, Math.min(0.26, d * 0.5), 0, 0.385, 0, PALETTE.metal, 0.012));
+  const seatW = w * 0.82;
+  parts.push(cushion(seatW, 0.06, d * 0.8, 0, 0.405, -d * 0.07, f.fabric, 0.03, 0.018));
+  const h = 0.5;
+  const back = upright(strap(bowed(seatW * 0.92, 0, d * 0.13), Math.min(0.04, d * 0.12), h, 0, f.fabric, 0.018), 0);
   back.geometry.rotateX(0.12);
-  back.geometry.translate(0, 0.55, d / 2 - 0.08);
+  back.geometry.translate(0, 0.735, d / 2 - 0.07);
   parts.push(back);
-  parts.push(block(0.05, 0.14, 0.04, 0, 0.45, d / 2 - 0.1, PALETTE.metal, 0.01));
+  // The spine runs out under the seat and up behind the back.
+  const spineZ = d / 2 - 0.032;
+  const spine = strap(rounded([[0, 0.4], [spineZ, 0.4], [spineZ, 0.72]], 0.08), 0.016, Math.min(0.055, w * 0.2), 0, PALETTE.metal, 0.006);
+  spine.geometry.rotateY(-Math.PI / 2);
+  parts.push(spine);
   if (w >= 0.5) {
-    for (const sx of [-1, 1]) {
-      parts.push(block(0.035, 0.16, 0.035, sx * (w / 2 - 0.045), 0.49, 0, PALETTE.metal, 0.01));
-      parts.push(block(0.06, 0.03, Math.min(0.26, d - 0.1), sx * (w / 2 - 0.045), 0.65, 0, PALETTE.metal, 0.012));
+    for (const sx of SIDES) {
+      const x = sx * (w / 2 - 0.035);
+      parts.push(bar([sx * seatW * 0.4, 0.41, 0], [x, 0.62, 0], 0.013, 0.013, PALETTE.metal), block(0.06, 0.028, Math.min(0.27, d * 0.5), x, 0.62, -0.02, PALETTE.metal, 0.013));
     }
   }
   return parts;
 }
 
+/** A hall bench: a wooden seat with a pad per sitter, on splayed trestles. */
 function bench(w: number, d: number, f: Finish): Part[] {
-  const parts: Part[] = [
-    block(w, 0.05, d, 0, 0.4, 0, f.wood, 0.015),
-    block(Math.max(w - 0.04, 0.05), 0.05, Math.max(d - 0.02, 0.02), 0, 0.45, 0, f.fabric, 0.02),
-  ];
-  const legs = Math.ceil(w / 1.4) + 1;
-  for (let i = 0; i < legs; i++) {
-    const x = -w / 2 + 0.1 + ((w - 0.2) * i) / (legs - 1);
-    parts.push(block(0.05, 0.4, Math.max(d - 0.04, 0.02), x, 0, 0, PALETTE.walnut, 0.008));
+  const parts: Part[] = [block(w, 0.035, d, 0, 0.395, 0, f.wood, 0.012)];
+  const pads = Math.max(1, Math.round(w / 0.62));
+  for (let i = 0; i < pads; i++) parts.push(cushion(w / pads - 0.02, 0.05, d - 0.03, -w / 2 + (w * (i + 0.5)) / pads, 0.428, 0, f.fabric, 0.022, 0.016));
+  const pairs = Math.ceil(w / 1.5) + 1;
+  const inset = Math.min(0.16, w / 4);
+  const foot = Math.max(d / 2 - 0.025, 0.01);
+  for (let i = 0; i < pairs; i++) {
+    const x = -w / 2 + inset + ((w - 2 * inset) * i) / (pairs - 1);
+    for (const sz of SIDES) parts.push(bar([x, 0.02 * (foot * 0.38) / 0.4 + 0.001, sz * foot], [x, 0.4, sz * foot * 0.62], 0.013, 0.02, PALETTE.walnut));
+    parts.push(block(0.03, 0.035, d * 0.62, x, 0.362, 0, PALETTE.walnut, 0.008));
   }
+  parts.push(block(w - 2 * inset, 0.022, 0.022, 0, 0.36, 0, PALETTE.walnut, 0.006));
   return parts;
 }
 
@@ -372,6 +409,21 @@ function desk(w: number, d: number, screenX: number | null, f: Finish): Part[] {
     parts.push(block(kw, 0.018, Math.min(0.14, d * 0.3), kx, DESK_TOP, kz, PALETTE.keyboard, 0.006));
     const mx = clamp(kx + kw / 2 + 0.1, -w / 2 + 0.05, w / 2 - 0.05);
     parts.push(block(0.06, 0.022, Math.min(0.1, d * 0.2), mx, DESK_TOP, kz, PALETTE.keyboard, 0.02));
+  }
+  return parts;
+}
+
+/** A closed book lying down: two boards and a spine, the pages set in on the three open sides. */
+function book(w: number, h: number, d: number, x: number, y: number, z: number, turn: number, colour: number): Part[] {
+  const board = h * 0.16;
+  const parts = [
+    ...[0, h - board].map((up) => block(w, board, d, 0, up, 0, colour, 0)),
+    block(0.006, h, d, 0.003 - w / 2, 0, 0, colour, 0),
+    block(w - 0.012, h - 2 * board, d - 0.012, 0, board, 0, PALETTE.paper, 0),
+  ];
+  for (const { geometry } of parts) {
+    geometry.rotateY(turn);
+    geometry.translate(x, y, z);
   }
   return parts;
 }
@@ -402,6 +454,9 @@ function coffeeTable(w: number, d: number, rand: () => number, f: Finish): Part[
   parts.push(rod(0.04, 0.036, 0.09, mx, 0.43, clamp(-bz, -d / 2 + 0.07, d / 2 - 0.07), PALETTE.mug, 14));
   return parts;
 }
+
+/** A disc with its edge eased, for a round top or a seat. */
+const disc = (r: number, h: number, ease: number): Path => [[0, 0], [r - ease, 0], [r, ease], [r, h - ease], [r - ease, h], [r - 2 * ease, h], [0, h]];
 
 function sideTable(w: number, d: number, round: boolean, f: Finish): Part[] {
   const topY = 0.52;
@@ -448,6 +503,49 @@ function doorsAndHandles(w: number, d: number, doors: number, bottom: number, he
   return parts;
 }
 
+/** What a run of fronts is hung with: a bar beside each pair's meeting edge, or a pull across each. */
+type Handle = "bar" | "pull";
+
+const FRONT = 0.018;
+
+const REACH = 0.016;
+
+/** Doors or drawers standing proud of a carcass, a shadow gap round each, their handles at the
+ *  footprint's front. The carcass behind them starts at `frontInset`. */
+function fronts(x0: number, w: number, d: number, y0: number, h: number, cols: number, rows: number, colour: number, handle: Handle): Part[] {
+  const parts: Part[] = [];
+  const [cw, ch] = [w / cols, h / rows];
+  const face = -d / 2 + REACH;
+  for (let i = 0; i < cols; i++) {
+    for (let k = 0; k < rows; k++) {
+      const x = x0 + cw * (i + 0.5);
+      const y = y0 + ch * k;
+      parts.push(block(cw - 0.006, ch - 0.006, FRONT, x, y + 0.003, face + FRONT / 2, colour, 0.004));
+      // Pairs meet at their handles; an odd last door keeps its handle on its inner edge.
+      if (handle === "bar") parts.push(block(0.012, Math.min(0.34, ch * 0.3), REACH + 0.002, x + (i % 2 === 0 ? 1 : -1) * Math.max(cw / 2 - 0.04, 0), y + ch * (ch > 1 ? 0.42 : 0.55), -d / 2 + REACH / 2 + 0.001, PALETTE.handle, 0.005));
+      else parts.push(block(Math.min(0.14, cw * 0.4), 0.012, REACH + 0.002, x, y + ch * 0.72, -d / 2 + REACH / 2 + 0.001, PALETTE.handle, 0.005));
+    }
+  }
+  return parts;
+}
+
+const frontInset = REACH + FRONT - 0.004;
+
+/** The closed box behind a run of fronts. */
+function carcass(w: number, d: number, y: number, h: number, colour: number): Part {
+  const depth = Math.max(d - frontInset, 0.02);
+  return block(w, h, depth, 0, y, d / 2 - depth / 2, colour, 0.006);
+}
+
+/** An open box facing −z: two sides, a floor, a head and a back. */
+function shell(x: number, w: number, d: number, y: number, h: number, t: number, colour: number, inside: number): Part[] {
+  return [
+    ...SIDES.map((side) => block(t, h, d, x + side * (w / 2 - t / 2), y, 0, colour, 0.004)),
+    ...[y, y + h - t].map((at) => block(w - 0.004, t, d - 0.002, x, at, 0.001, colour, 0.004)),
+    block(w - t, h - t, 0.014, x, y + t / 2, d / 2 - 0.009, inside, 0),
+  ];
+}
+
 function cabinet(w: number, d: number, doors: number, f: Finish): Part[] {
   const legH = 0.08;
   const bodyH = 0.7;
@@ -476,37 +574,52 @@ function nightstand(w: number, d: number, f: Finish): Part[] {
 
 const BOOK_COLOURS = [0xb4513e, 0x3f679a, 0xd8c9a8, 0x5d7d52, 0xc49a3c, 0x7b4f6e, 0x2f3b4d];
 
-/** Open shelving with rows of books, each row drawn from the piece's own seed. */
+/** Open shelving: runs of books, some lying in a pile, and the odd vase, drawn from the piece's seed. */
 function bookshelf(w: number, d: number, height: number, rand: () => number, f: Finish): Part[] {
-  const t = 0.025;
+  const t = 0.022;
   const h = clamp(height, 0.5, 3);
-  const parts: Part[] = [
-    block(t, h, d, -w / 2 + t / 2, 0, 0, f.wood, 0.006),
-    block(t, h, d, w / 2 - t / 2, 0, 0, f.wood, 0.006),
-    block(w, t, d, 0, h - t, 0, f.wood, 0.006),
-    block(w - 2 * t, 0.06, d, 0, 0, 0, f.woodDark, 0.004),
-    block(w - 2 * t, h - t - 0.06, 0.012, 0, 0.06, d / 2 - 0.006, f.woodDark, 0),
-  ];
-  const shelves = Math.max(2, Math.round((h - 0.06) / 0.36));
-  const gap = (h - t - 0.06) / shelves;
-  const inner = w - 2 * t - 0.02;
+  const inside = shade(f.wood, 0.55);
+  const parts: Part[] = [block(w - 0.03, 0.05, d - 0.03, 0, 0, 0.01, f.woodDark, 0.004), ...shell(0, w, d, 0.045, h - 0.045, t, f.wood, inside)];
+  const shelves = Math.max(2, Math.round((h - 0.06) / 0.35));
+  const gap = (h - t - 0.045) / shelves;
+  const end = w / 2 - t - 0.012;
+  const front = -d / 2 + Math.min(0.03, d * 0.12);
+  const deep = Math.max(d - 0.06, 0.03);
+  const pick = () => BOOK_COLOURS[Math.floor(rand() * BOOK_COLOURS.length)]!;
   for (let s = 0; s < shelves; s++) {
-    const y = 0.06 + s * gap;
-    if (s > 0) parts.push(block(w - 2 * t, 0.018, d - 0.012, 0, y, -0.006, f.wood, 0.004));
-    // Books stand on the shelf in runs, with the odd gap, leaning only within their own slot.
-    let x = -inner / 2;
-    while (x < inner / 2 - 0.03) {
-      const bookW = 0.02 + rand() * 0.025;
-      if (rand() < 0.12) {
-        x += bookW * 3;
-        continue;
+    const y = 0.045 + s * gap;
+    if (s > 0) parts.push(block(w - 2 * t + 0.004, 0.018, d - 0.016, 0, y, 0, f.wood, 0.004));
+    const on = y + (s > 0 ? 0.018 : t);
+    let x = -end;
+    while (x < end - 0.03) {
+      const chance = rand();
+      if (chance < 0.05) {
+        x += 0.05 + rand() * 0.09;
+      } else if (chance < 0.1 && x + 0.2 < end && deep > 0.12) {
+        let top = on;
+        for (let k = 0; k < 3; k++) {
+          const thick = 0.022 + rand() * 0.014;
+          parts.push(...book(0.19 - k * 0.012, thick, Math.min(deep, 0.15), x + 0.1, top, front + Math.min(deep, 0.15) / 2, (rand() - 0.5) * 0.12, pick()));
+          top += thick;
+        }
+        x += 0.215;
+      } else if (chance < 0.125 && x + 0.13 < end && deep > 0.13) {
+        const v = Math.min((gap - 0.05) / 0.25, 1);
+        parts.push(turned([[0, 0], [0.03, 0], [0.052, 0.05], [0.05, 0.11], [0.02, 0.17], [0.024, 0.2], [0.018, 0.2], [0, 0.16]].map(([r, up]) => [r! * v, up! * v] as const), x + 0.07, on, front + 0.075, rand() < 0.5 ? PALETTE.mug : FURNITURE_TONE_COLORS.sage, 16));
+        x += 0.14;
+      } else {
+        // A set of a few volumes in one binding, then the next: single books in seven colours read as confetti.
+        const colour = pick();
+        const tall = Math.min(gap - 0.045, 0.19 + rand() * 0.09);
+        const bookD = Math.min(deep, 0.15 + rand() * 0.05);
+        for (let k = 1 + Math.floor(rand() * 5); k > 0; k--) {
+          const bookW = 0.02 + rand() * 0.02;
+          if (x + bookW > end) break;
+          parts.push(block(bookW, tall - rand() * 0.012, bookD, x + bookW / 2, on, front + bookD / 2, shade(colour, 0.9 + rand() * 0.2), 0));
+          x += bookW + 0.0015;
+        }
+        if (x + 0.042 > end) break;
       }
-      const bookH = Math.min(gap - 0.04, 0.18 + rand() * 0.1);
-      const colour = BOOK_COLOURS[Math.floor(rand() * BOOK_COLOURS.length)] ?? BOOK_COLOURS[0] ?? 0xb4513e;
-      const bookD = Math.min(d - 0.05, 0.16 + rand() * 0.05);
-      if (x + bookW > inner / 2) break;
-      parts.push(block(bookW, bookH, bookD, x + bookW / 2, y + 0.018, -d / 2 + 0.02 + bookD / 2, colour, 0.003));
-      x += bookW + 0.002;
     }
   }
   return parts;
@@ -514,40 +627,28 @@ function bookshelf(w: number, d: number, height: number, rand: () => number, f: 
 
 /**
  * A run of wardrobes: a carcass in the tone, a cornice over it, a plinth set back under it, and a
- * door every half metre or so that stands proud of the front with a shadow gap around it and a
- * long bar handle where each pair meets. One flat box with seams drawn on read as a crate.
+ * framed door every half metre or so with a long bar handle where each pair meets. One flat box
+ * with seams drawn on read as a crate.
  */
 function wardrobe(w: number, d: number, height: number, f: Finish): Part[] {
   const plinth = 0.08;
-  const cornice = 0.035;
   const h = clamp(height, 1.2, 2.8);
-  const doors = clamp(Math.round(w / 0.5), 2, 12);
-  const doorW = w / doors;
-  const gap = 0.006;
-  const proud = 0.018;
-  const handleDepth = 0.02;
-  // Everything inside the footprint: the handles at its front edge, the doors behind them, the
-  // carcass behind the doors, so a wardrobe against a wall stands exactly where it is drawn.
-  const doorFront = -d / 2 + handleDepth;
-  const carcassFront = doorFront + proud;
-  const carcassDepth = Math.max(d / 2 - carcassFront, 0.05);
-  const doorBottom = plinth + 0.01;
-  const doorH = h - cornice - doorBottom - 0.01;
+  const doors = wardrobeDoors(w);
+  const doorH = h - 0.035 - plinth;
   const parts: Part[] = [
-    // Plinth, set back and dark so the wardrobe seems to stand off the floor.
-    block(Math.max(w - 0.04, 0.05), plinth, Math.max(carcassDepth - 0.04, 0.05), 0, 0, carcassFront + carcassDepth / 2 + 0.02, PALETTE.walnut, 0.004),
-    // Carcass: sides, back and the reveal the shadow gaps show.
-    block(w, h - cornice - plinth, carcassDepth, 0, plinth, carcassFront + carcassDepth / 2, shade(f.wood, 0.82), 0.006),
-    // Cornice over the carcass and the doors.
-    block(w, cornice, d - handleDepth, 0, h - cornice, handleDepth / 2, shade(f.wood, 0.94), 0.008),
+    block(Math.max(w - 0.05, 0.05), plinth + 0.01, Math.max(d - 0.09, 0.03), 0, 0, 0.02, PALETTE.floorGap, 0),
+    carcass(w - 0.004, d, plinth, h - plinth - 0.03, shade(f.wood, 0.72)),
+    block(w, 0.035, d - 0.006, 0, h - 0.035, 0.003, shade(f.wood, 0.94), 0.008),
+    ...fronts(-w / 2, w, d, plinth, doorH, doors, 1, shade(f.wood, 0.9), "bar"),
   ];
+  // The frame round each door's panel, a few millimetres proud of it.
+  const cw = w / doors;
+  const face = -d / 2 + REACH - 0.003;
+  const rail = Math.min(0.055, cw * 0.18);
   for (let i = 0; i < doors; i++) {
-    const x = -w / 2 + doorW * (i + 0.5);
-    parts.push(block(doorW - gap, doorH, proud, x, doorBottom, doorFront + proud / 2, f.wood, 0.004));
-    // Pairs meet at their handles; an odd last door keeps its handle on its inner edge.
-    const toward = i % 2 === 0 ? 1 : -1;
-    const hx = x + toward * (doorW / 2 - 0.045);
-    parts.push(block(0.014, 0.36, handleDepth, hx, doorBottom + doorH * 0.42, -d / 2 + handleDepth / 2, PALETTE.handle, 0.006));
+    const x = -w / 2 + cw * (i + 0.5);
+    for (const side of SIDES) parts.push(block(rail, doorH - 0.02, 0.01, x + side * (cw / 2 - rail / 2 - 0.006), plinth + 0.01, face, f.wood, 0));
+    for (const y of [plinth + 0.01, plinth + doorH - rail - 0.01]) parts.push(block(cw - 2 * rail - 0.01, rail, 0.01, x, y, face, f.wood, 0));
   }
   return parts;
 }
@@ -635,7 +736,9 @@ function fitAcross(parts: readonly Part[], hx: number, hz: number) {
 }
 
 const LEAF = 0x3f7a4a;
+
 const LEAF_DARK = 0x2f5e39;
+
 const LEAF_LIGHT = 0x5a9a5f;
 
 /** A pot with soil and foliage in one of three habits: clipped topiary balls, a leafy bush, or a
@@ -670,7 +773,7 @@ function plant(w: number, d: number, style: "topiary" | "leafy" | "palm", rand: 
         const az = i * 2.39996 + rand() * 0.5;
         const dir = { x: Math.sin(polar) * Math.cos(az), y: Math.cos(polar), z: Math.sin(polar) * Math.sin(az) };
         const at = { x: dir.x * radius * 0.78, y: y + dir.y * radius * 0.78, z: dir.z * radius * 0.78 };
-        parts.push(leaf(radius * (0.42 + rand() * 0.18), at, dir, 0.2 + rand() * 0.3, green()));
+        parts.push(oldLeaf(radius * (0.42 + rand() * 0.18), at, dir, 0.2 + rand() * 0.3, green()));
       }
       y += radius * 0.82;
     }
@@ -688,7 +791,7 @@ function plant(w: number, d: number, style: "topiary" | "leafy" | "palm", rand: 
         const at = { x: Math.cos(a) * out * t * 0.7, y: potH + rise * (0.3 + t * 0.7), z: Math.sin(a) * out * t * 0.7 };
         const side = k % 2 === 0 ? 0.6 : -0.6;
         const dir = { x: Math.cos(a + side), y: 0.35 + rand() * 0.3, z: Math.sin(a + side) };
-        parts.push(leaf(Math.min(0.12 + rand() * 0.08, out * 0.9), at, dir, 0.25 + t * 0.35, green()));
+        parts.push(oldLeaf(Math.min(0.12 + rand() * 0.08, out * 0.9), at, dir, 0.25 + t * 0.35, green()));
       }
     }
     parts.push({ ...ball(Math.min(0.09, r * 0.4), 0, potH + 0.05, 0, LEAF_DARK, 8), finish: "leaf" });
@@ -701,7 +804,7 @@ function plant(w: number, d: number, style: "topiary" | "leafy" | "palm", rand: 
     for (let i = 0; i < fronds; i++) {
       const a = (i / fronds) * Math.PI * 2 + rand() * 0.3;
       const dir = { x: Math.cos(a), y: 0.5, z: Math.sin(a) };
-      parts.push(leaf(frondL, crownAt, dir, 0.6 + rand() * 0.25, i % 2 === 0 ? LEAF : LEAF_LIGHT));
+      parts.push(oldLeaf(frondL, crownAt, dir, 0.6 + rand() * 0.25, i % 2 === 0 ? LEAF : LEAF_LIGHT));
     }
   }
   // Leaves reach where they like; the plant as a whole is drawn back inside its footprint.
@@ -709,87 +812,89 @@ function plant(w: number, d: number, style: "topiary" | "leafy" | "palm", rand: 
   return parts;
 }
 
-/** A flat rug with a border: an outer band and a slightly raised field. */
 /** A bordered field with a woven pattern: rings on a round rug; on a long one a second border line,
  *  a centre medallion where it is wide enough and fringe at its short ends. Each layer lies a
  *  millimetre over the last, so none z-fights. */
 function rug(w: number, d: number, round: boolean, f: Finish): Part[] {
-  const border = Math.min(0.08, Math.min(w, d) * 0.08);
-  const field = shade(f.fabric, 1.18);
+  const line = new Color(f.fabric).lerp(new Color(PALETTE.paper), 0.55).getHex();
+  const field = f.cushion;
+  const woven = (parts: Part[]) => parts.map((part): Part => ({ ...part, finish: "fabric" }));
   if (round) {
     const r = Math.min(w, d) / 2;
-    const parts = [rod(r, r, 0.01, 0, 0, 0, f.fabricDeep, 40), rod(r - border, r - border, 0.012, 0, 0, 0, field, 40)];
-    if (r > 0.3) {
-      parts.push(rod(r * 0.62, r * 0.62, 0.013, 0, 0, 0, f.fabricDeep, 40), rod(r * 0.56, r * 0.56, 0.014, 0, 0, 0, field, 40));
-      parts.push(rod(r * 0.18, r * 0.18, 0.015, 0, 0, 0, f.fabric, 24));
-    }
-    return parts;
+    const rings = r > 0.3 ? [1, 0.93, 0.88, 0.62, 0.58, 0.34, 0.3] : [1, 0.86];
+    return woven(rings.map((share, i) => rod(r * share, r * share, 0.01 + i * 0.001, 0, 0, 0, i % 4 === 0 ? f.fabricDeep : i % 2 ? line : field, 48)));
   }
-  const fringe = Math.min(0.035, Math.max(w, d) * 0.02);
+  const border = Math.min(0.09, Math.min(w, d) * 0.08);
+  const fringe = Math.min(0.045, Math.max(w, d) * 0.02);
   const long = w >= d;
   const bw = long ? w - 2 * fringe : w;
   const bd = long ? d : d - 2 * fringe;
-  const parts: Part[] = [block(bw, 0.01, bd, 0, 0, 0, f.fabricDeep, 0), block(bw - 2 * border, 0.012, bd - 2 * border, 0, 0, 0, field, 0)];
-  const line = border * 0.35;
-  const iw = bw - 4 * border;
-  const id = bd - 4 * border;
-  if (iw > 0.2 && id > 0.2) {
-    parts.push(block(iw, 0.013, id, 0, 0, 0, f.fabricDeep, 0), block(iw - 2 * line, 0.014, id - 2 * line, 0, 0, 0, field, 0));
-    const m = Math.min(iw, id) * 0.32;
-    if (m > 0.15) {
-      const medallion = block(m, 0.015, m, 0, 0, 0, f.fabric, 0);
+  const parts: Part[] = [];
+  const layer = (inset: number, colour: number) => parts.push(block(bw - 2 * inset, 0.01 + parts.length * 0.001, bd - 2 * inset, 0, 0, 0, colour, 0));
+  layer(0, f.fabricDeep);
+  if (Math.min(bw, bd) > 0.3) {
+    layer(border * 0.8, line);
+    layer(border * 0.95, field);
+    layer(border * 2, line);
+    layer(border * 2.12, f.fabric);
+  }
+  const m = (Math.min(bw, bd) - 4.24 * border) * 0.5;
+  if (m > 0.15) {
+    for (const [share, colour] of [[1, line], [0.93, f.fabricDeep], [0.55, line], [0.48, field]] as const) {
+      const medallion = block(m * share, 0.01 + parts.length * 0.001, m * share, 0, 0, 0, colour, 0);
       medallion.geometry.rotateY(Math.PI / 4);
-      medallion.geometry.scale(long ? Math.min(1.6, iw / id) : 1, 1, long ? 1 : Math.min(1.6, id / iw));
+      medallion.geometry.scale(long ? Math.min(1.6, bw / bd) : 1, 1, long ? 1 : Math.min(1.6, bd / bw));
       parts.push(medallion);
     }
   }
   // Fringe: short threads off both ends of the long side's run.
   const ends = long ? bd : bw;
-  const threads = Math.max(2, Math.floor(ends / 0.05));
-  for (const side of [-1, 1]) {
+  const threads = Math.max(2, Math.floor(ends / 0.035));
+  for (const side of SIDES) {
     for (let i = 0; i < threads; i++) {
       const at = -ends / 2 + (ends * (i + 0.5)) / threads;
       const reach = side * ((long ? bw : bd) / 2 + fringe / 2);
-      parts.push(long ? block(fringe, 0.004, 0.008, reach, 0, at, PALETTE.paper, 0) : block(0.008, 0.004, fringe, at, 0, reach, PALETTE.paper, 0));
+      parts.push(long ? block(fringe, 0.005, 0.014, reach, 0, at, PALETTE.pillowCream, 0) : block(0.014, 0.005, fringe, at, 0, reach, PALETTE.pillowCream, 0));
     }
   }
-  return parts;
+  return woven(parts);
 }
 
-/** A bar stool: a round seat on four slim legs, ringed by a footrest. */
+/** A bar stool: a domed pad on four splayed legs held by a foot ring. */
 function stool(w: number, d: number, f: Finish): Part[] {
-  const r = Math.min(w, d) / 2 - 0.01;
-  const seatY = 0.7;
-  const parts: Part[] = [rod(r * 0.98, r * 0.92, 0.05, 0, seatY, 0, f.fabric, 24), rod(r, r, 0.012, 0, seatY - 0.012, 0, f.wood, 24)];
-  const at = r * 0.66;
-  for (const [sx, sz] of [
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ] as const) {
-    parts.push(rod(0.012, 0.014, seatY - 0.012, (sx * at) / Math.SQRT2, 0, (sz * at) / Math.SQRT2, PALETTE.metal, 8));
-  }
-  for (const turn of [0, Math.PI / 2]) {
-    const bar = block(at * Math.SQRT2, 0.014, 0.014, 0, 0.26, 0, PALETTE.metal, 0.005);
-    bar.geometry.rotateY(turn + Math.PI / 4);
-    parts.push(bar);
-  }
+  const r = Math.min(w, d) / 2 - 0.004;
+  const foot = r * 0.94;
+  const top = r * 0.6;
+  const parts: Part[] = [
+    turned([[0, 0], [r * 0.9, 0], [r, 0.016], [r * 0.98, 0.034], [r * 0.8, 0.052], [0, 0.06]], 0, 0.69, 0, f.fabric, 32),
+    turned(disc(r * 0.92, 0.018, 0.005), 0, 0.674, 0, PALETTE.walnut, 28),
+  ];
+  for (const [sx, sz] of CORNERS) parts.push(bar([(sx * foot) / Math.SQRT2, 0.004, (sz * foot) / Math.SQRT2], [(sx * top) / Math.SQRT2, 0.676, (sz * top) / Math.SQRT2], 0.01, 0.013, PALETTE.metal));
+  const at = foot + (top - foot) * 0.36;
+  parts.push(ring(at - 0.008, at + 0.004, 0.012, 0, 0.24, 0, PALETTE.metalSoft, 32));
   return parts;
 }
 
-/** A beanbag: a slumped pouch with its back risen where someone last sat. */
+/** A beanbag: a slumped pear of cloth in six gores, its peak behind and a hollow where one sits. */
 function beanbag(w: number, d: number, f: Finish): Part[] {
-  const body = ball(0.5, 0, 0, 0, f.fabric, 18);
-  body.geometry.scale(w * 0.96, 0.5, d * 0.96);
-  body.geometry.translate(0, 0.25, 0);
-  const back = ball(0.5, 0, 0, 0, f.fabricDeep, 16);
-  back.geometry.scale(w * 0.78, 0.5, d * 0.42);
-  back.geometry.translate(0, 0.37, d * 0.24);
-  const dent = ball(0.5, 0, 0, 0, f.cushion, 14);
-  dent.geometry.scale(w * 0.55, 0.12, d * 0.45);
-  dent.geometry.translate(0, 0.45, -d * 0.06);
-  return [body, back, dent];
+  const body = ball(1, 0, 0, 0, f.fabric, 48);
+  const position = body.geometry.getAttribute("position");
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    const t = (y + 1) / 2;
+    const gore = 1 - 0.05 * Math.abs(Math.cos(Math.atan2(z, x) * 3)) ** 16;
+    // Heavy at the foot, narrowing to the peak that leans over the back.
+    const wide = gore * (1 - 0.42 * t * t);
+    const hollow = Math.exp(-((x / 0.5) ** 2) - ((z + 0.52) / 0.42) ** 2) * t;
+    position.setXYZ(i, (x * wide * w) / 2, 0.64 * t ** 0.9 * (1 - 0.4 * hollow), ((z * wide * 0.88 + 0.3 * t * t - 0.02) * d) / 2);
+  }
+  body.geometry.computeVertexNormals();
+  // Filled out to its footprint, which a pear's waist would leave short.
+  body.geometry.computeBoundingBox();
+  const { min, max } = body.geometry.boundingBox!;
+  body.geometry.translate(-(min.x + max.x) / 2, 0, -(min.z + max.z) / 2);
+  body.geometry.scale(w / (max.x - min.x), 1, d / (max.z - min.z));
+  return [body, ball(0.02, 0, 0.59, d * 0.15, f.fabricDeep, 8)];
 }
 
 /** A chest of drawers: three rows of fronts, each with a pair of pulls, on short legs. */

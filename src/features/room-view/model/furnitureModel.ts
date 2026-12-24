@@ -108,6 +108,12 @@ export const armWidth = (width: number) => clamp(width * 0.085, 0.1, 0.2);
  *  3D room and on the plan alike. */
 export const cornerFits = (width: number, depth: number) => depth >= 1.3 && width >= 1.6;
 
+/** An L's back run's depth and its chaise's width. */
+export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.98, depth * 0.55), chaiseW: clamp(width * 0.38, 0.8, 1.0) });
+
+/** A door every half metre or so, on the plan and in the room. */
+export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
+
 function seating(width: number, corner: "left" | "right" | null = null): FurnitureModel {
   const arms = width >= ARMCHAIR_MIN_WIDTH;
   const inner = width - 2 * (arms ? armWidth(width) : 0);

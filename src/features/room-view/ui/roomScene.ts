@@ -27,7 +27,6 @@ import {
   Scene,
   Vector3,
 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { isBacklightStrip } from "@/features/room-map/model/backlight";
@@ -59,7 +58,7 @@ import { furnitureParts } from "./scene/furniture";
 import { buildGlow, type Lamp, poolTexture, rimTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
-import { mergeParts, type Part, transformParts } from "./scene/parts";
+import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { lampFixture } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
@@ -431,11 +430,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   // One mesh per material: a room is still a handful of draws.
   const defines = options.coldKey !== undefined ? { SPIKE_COLD_KEY: options.coldKey } : undefined;
-  // Counted before merging: a part goes in unindexed, a shadow as it is.
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
   for (const { kind, castShadow, parts, owners } of byFinish.values()) {
-    const counts = parts.map(({ geometry }) => geometry.index?.count ?? geometry.getAttribute("position").count);
+    const counts = parts.map(({ geometry }) => geometry.getAttribute("position").count);
     let material = materials.get(kind);
     if (!material) {
       material = finishMaterial(kind, { lambert: options.lambert, defines });
@@ -449,23 +447,19 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
   {
     const counts = shadows.map((g) => g.getAttribute("position").count);
-    const merged = mergeGeometries(shadows);
-    for (const g of shadows) g.dispose();
-    if (merged) {
-      const mesh = new Mesh(
-        merged,
-        new MeshBasicMaterial({
-          vertexColors: true,
-          transparent: true,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          side: DoubleSide,
-        }),
-      );
-      scene.add(mesh);
-      spansOf(mesh, counts, shadowOwners, into);
-    }
+    const mesh = new Mesh(
+      joined(shadows),
+      new MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        side: DoubleSide,
+      }),
+    );
+    scene.add(mesh);
+    spansOf(mesh, counts, shadowOwners, into);
   }
 
   // Walls: one mesh per edge of the outline, so a cut is a scale change rather than a rebuild.
