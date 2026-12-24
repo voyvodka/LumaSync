@@ -77,6 +77,9 @@ const LEAN: typeof FULL = { bloom: false, shadows: false, lambert: true, sharpes
 // again on the lighter drawing, the two would swap back and forth.
 let lean = false;
 
+/** How long a lost context may take to come back, as it does after a sleep, before the view gives up. */
+const LOST_WAIT_MS = 1500;
+
 /** A run of edits builds the room once it rests this long: a build is ~90 ms in a furnished room,
  *  and the inspector's X dragged stepped it a few times a frame. */
 const SETTLE_MS = 250;
@@ -114,7 +117,7 @@ interface RoomView extends RoomDropTarget {
   /** The camera's own controls, beside the drag and the wheel. */
   camera(command: CameraCommand["kind"]): void;
   setMood(mood: RoomMood): void;
-  /** Whether its programs are compiled; one that is not yet is closed rather than parked. */
+  /** Whether it can draw: its programs are compiled and it has its context. One that cannot is closed rather than parked. */
   ready(): boolean;
   /** Takes the canvas off the page and stops drawing, keeping the context and the scene. */
   park(): void;
@@ -279,6 +282,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
 
     let ready = false;
     let shown = false;
+    let lost = false;
     const watch = lean ? null : createFrameWatch();
     let slow = false;
     let drewAt = 0;
@@ -295,7 +299,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       });
     const draw = (now: number) => {
       frame = 0;
-      if (!room) return;
+      if (!room || lost) return;
       // By the time gone, since three damps by the frame: at ten a second a turn let go drifted on for ten seconds.
       orbit.dampingFactor = 1 - (1 - DAMPING) ** Math.max(1, Math.min(now - drewAt, MAX_DAMPED_MS) / (1000 / 60));
       drewAt = now;
@@ -379,11 +383,29 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         sessionCamera = { position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom, room: shownRoom };
       }
     });
-    // A lost context (the GPU reset, the machine slept) comes back empty. three uploads the scene
-    // again on the next draw, but a view that draws only on a change has to be asked for one.
+    // A lost context (the GPU reset, the machine slept) leaves the canvas empty until the browser
+    // hands it back, if it does. three uploads the scene again on the next draw, but a view that draws
+    // only on a change has to be asked for one.
+    let lostTimer: ReturnType<typeof setTimeout> | undefined;
+    closeHooks.push(() => clearTimeout(lostTimer));
+    renderer.domElement.addEventListener(
+      "webglcontextlost",
+      () => {
+        lost = true;
+        shown = false;
+        host.removeAttribute("data-ready");
+        handlers.lost();
+        lostTimer = setTimeout(() => handlers.fail(new Error("WebGL context lost")), LOST_WAIT_MS);
+      },
+      { signal: listening.signal },
+    );
     renderer.domElement.addEventListener(
       "webglcontextrestored",
-      redraw,
+      () => {
+        clearTimeout(lostTimer);
+        lost = false;
+        redraw();
+      },
       { signal: listening.signal },
     );
 
@@ -1398,7 +1420,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           handlers.fail(error);
         }
       },
-      ready: () => ready,
+      ready: () => ready && !lost,
       park() {
         away = true;
         stopThrowEase();
@@ -1464,6 +1486,8 @@ interface Handlers {
   changeZone: ZoneEdit["change"];
   hover: (objectId: string | null, clientX: number, clientY: number) => void;
   drawn: () => void;
+  /** Its picture is gone, for now or for good; `drawn` or `fail` follows. */
+  lost: () => void;
   /** The room at rest, found too slow to draw in full. */
   slow: () => void;
   snapping: () => Snapping;
@@ -1480,6 +1504,7 @@ const IDLE: Handlers = {
   changeZone: () => false,
   hover: () => {},
   drawn: () => {},
+  lost: () => {},
   slow: () => {},
   snapping: () => NO_SNAPPING,
   carries: () => false,
@@ -1525,6 +1550,10 @@ function unpark(host: HTMLElement, handlers: Handlers): { view: RoomView; handle
   if (!kept) return null;
   parked = null;
   clearTimeout(kept.timer);
+  if (!kept.view.ready()) {
+    kept.view.close();
+    return null;
+  }
   Object.assign(kept.handlers, handlers);
   kept.view.adopt(host);
   return kept;
@@ -1555,8 +1584,10 @@ export interface RoomView3DProps {
   onHover?: (objectId: string | null, clientX: number, clientY: number) => void;
   /** No view could be drawn — no WebGL context, or the scene failed to build. */
   onFail: (error: unknown) => void;
-  /** The room's first frame is on the canvas. */
+  /** The room's first frame is on the canvas, or its first after a lost context. */
   onDrawn?: () => void;
+  /** The picture went with a lost WebGL context, which may yet come back. */
+  onLost?: () => void;
   /** Filled while the view is open, for a library card dragged in from the dock and the zone fields. */
   dropRef?: MutableRefObject<RoomDropTarget | null>;
   /** After each frame drawn: where the selected light or screen stands, null for any other selection. */
@@ -1582,6 +1613,7 @@ export default function RoomView3D({
   onChangeZone,
   onFail,
   onDrawn,
+  onLost,
   dropRef,
   onSpot,
   morphKey,
@@ -1590,7 +1622,7 @@ export default function RoomView3D({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<RoomView | null>(null);
   // What the open view reads when it asks, so a new callback or value opens nothing again.
-  const props = { config, lampFamilies, selectedId, zones, bottomInset, topInset, mood, onPick, onHover, onMovePiece, onPickZone, onChangeZone, onFail, onDrawn, dropRef, onSpot };
+  const props = { config, lampFamilies, selectedId, zones, bottomInset, topInset, mood, onPick, onHover, onMovePiece, onPickZone, onChangeZone, onFail, onDrawn, onLost, dropRef, onSpot };
   const latest = useRef(props);
   latest.current = props;
   const { t, i18n } = useTranslation();
@@ -1614,6 +1646,7 @@ export default function RoomView3D({
       changeZone: (...edit) => latest.current.onChangeZone?.(...edit) ?? false,
       hover: (...at) => latest.current.onHover?.(...at),
       drawn: () => latest.current.onDrawn?.(),
+      lost: () => latest.current.onLost?.(),
       slow: () => relieve(),
       snapping: () => snappingRef.current,
       carries: () => latest.current.onMovePiece !== undefined,

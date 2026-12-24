@@ -12,6 +12,7 @@ const windowState = vi.hoisted(() => ({
   mounts: 0,
   parkedReady: false,
   drawn: null as (() => void) | null,
+  lost: null as (() => void) | null,
 }));
 
 vi.mock("@/features/shell/windowVisibility", () => ({
@@ -21,11 +22,12 @@ vi.mock("@/features/shell/windowVisibility", () => ({
 vi.mock("../RoomView3D", async () => {
   const { useEffect } = await import("react");
   return {
-    default: function Canvas({ onDrawn }: { onDrawn?: () => void }) {
+    default: function Canvas({ onDrawn, onLost }: { onDrawn?: () => void; onLost?: () => void }) {
       useEffect(() => {
         windowState.mounts += 1;
         windowState.drawn = onDrawn ?? null;
-      }, [onDrawn]);
+        windowState.lost = onLost ?? null;
+      }, [onDrawn, onLost]);
       return <div data-testid="room-view-3d-canvas" />;
     },
     parkedViewReady: () => windowState.parkedReady,
@@ -61,6 +63,15 @@ describe("RoomView3DHost", () => {
     await mounted();
     expect(waitLine()).toHaveAttribute("data-shown");
 
+    act(() => windowState.drawn!());
+    expect(waitLine()).not.toHaveAttribute("data-shown");
+  });
+
+  it("says it waits again while a lost picture may still come back", async () => {
+    await mounted();
+    act(() => windowState.drawn!());
+    act(() => windowState.lost!());
+    await waitFor(() => expect(waitLine()).toHaveAttribute("data-shown"));
     act(() => windowState.drawn!());
     expect(waitLine()).not.toHaveAttribute("data-shown");
   });

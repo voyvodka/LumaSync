@@ -505,6 +505,47 @@ describe("RoomView3D", () => {
     expect(renderer?.render.mock.calls.length).toBe(before + 1);
   });
 
+  // The stage stayed empty with nothing said: only a context handed back was ever answered.
+  it("gives up on a lost context that does not come back, and not on one that does", async () => {
+    sized();
+    const onFail = vi.fn<(error: unknown) => void>();
+    const onLost = vi.fn<() => void>();
+    const onDrawn = vi.fn<() => void>();
+    const { container, unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} onLost={onLost} onDrawn={onDrawn} />);
+    const host = container.firstElementChild!;
+    const canvas = gl.renderers[0]!.domElement;
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(100);
+    expect(host).toHaveAttribute("data-ready");
+
+    act(() => void canvas.dispatchEvent(new Event("webglcontextlost")));
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(host).not.toHaveAttribute("data-ready");
+    await pass(1000);
+    act(() => void canvas.dispatchEvent(new Event("webglcontextrestored")));
+    await pass(3000);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(host).toHaveAttribute("data-ready");
+    expect(onDrawn).toHaveBeenCalledTimes(2);
+
+    act(() => void canvas.dispatchEvent(new Event("webglcontextlost")));
+    await pass(1600);
+    expect(onFail).toHaveBeenCalledWith(expect.objectContaining({ message: "WebGL context lost" }));
+    unmount();
+  });
+
+  it("opens a new view rather than adopting a parked one whose context went meanwhile", async () => {
+    const first = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    first.unmount();
+    expect(parkedViewReady()).toBe(true);
+    gl.renderers[0]!.domElement.dispatchEvent(new Event("webglcontextlost"));
+    expect(parkedViewReady()).toBe(false);
+    render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);
+    expect(gl.renderers).toHaveLength(2);
+    expect(gl.renderers[0]!.forceContextLoss).toHaveBeenCalled();
+  });
+
   it("draws nothing while the room is still", async () => {
     sized();
     render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={() => {}} />);

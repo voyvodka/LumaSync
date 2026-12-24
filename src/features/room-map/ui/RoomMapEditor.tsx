@@ -28,6 +28,8 @@ import {
 import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
+import { IconClose } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
@@ -129,6 +131,13 @@ export interface RoomMapEditorProps {
   /** Whether the room can be edited in 3D; a WebGL failure reports through `onRoomFail`. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
+  /** Said over the plan while the 3D room could not be drawn; null once dismissed or before any failure. */
+  roomFailure?: RoomFailure | null;
+}
+
+export interface RoomFailure {
+  onRetry: () => void;
+  onDismiss: () => void;
 }
 
 // What the editor drew the room as last, for the session: Edit opens on it again. Not stored —
@@ -167,6 +176,7 @@ export function RoomMapEditor({
   onApplyTemplate,
   room3d = false,
   onRoomFail,
+  roomFailure = null,
 }: RoomMapEditorProps) {
   const { t } = useTranslation();
   const {
@@ -1118,9 +1128,33 @@ export function RoomMapEditor({
           }}
         />
 
-        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure)} className={styles.alerts}>
-          {error || imageError || hueZoneRejection || blinkFailure ? (
+        <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={styles.alerts}>
+          {error || imageError || hueZoneRejection || blinkFailure || roomFailure ? (
             <div className={styles.alertList}>
+              {roomFailure && (
+                <div className={styles.dismissable}>
+                  <Callout
+                    tone="warning"
+                    action={{
+                      label: t("roomMap:persistRetry"),
+                      onClick: () => {
+                        focusEditor();
+                        roomFailure.onRetry();
+                      },
+                    }}
+                  >
+                    {t("roomMap:face.viewFailed")}
+                  </Callout>
+                  <IconButton
+                    label={t("roomMap:hueZones.rejected.dismiss")}
+                    icon={<IconClose />}
+                    onClick={() => {
+                      focusEditor();
+                      roomFailure.onDismiss();
+                    }}
+                  />
+                </div>
+              )}
               {error && (
                 <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
                   {t("roomMap:persistError")}

@@ -1,4 +1,4 @@
-import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { type ComponentType, type CSSProperties, lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useWindowPresence, type WindowPresence } from "@/features/shell/windowVisibility";
@@ -13,11 +13,20 @@ import styles from "./RoomView3DHost.module.css";
 const BUILT = import.meta.env.DEV || import.meta.env.VITE_ROOM_VIEW_SPIKE === "1";
 let loaded: typeof import("./RoomView3D") | null = null;
 const load = () =>
-  import("./RoomView3D").then((module) => {
-    loaded = module;
-    return module;
-  });
-const RoomView3D = BUILT ? lazy(load) : null;
+  import("./RoomView3D").then(
+    (module) => {
+      loaded = module;
+      return module;
+    },
+    // Told to the map like any other room that cannot be drawn, instead of to the window's error boundary.
+    (error: unknown) => ({
+      default: function Unloaded({ onFail }: RoomView3DProps) {
+        useEffect(() => onFail(error), [onFail]);
+        return null;
+      },
+    }),
+  );
+const RoomView3D = BUILT ? lazy<ComponentType<RoomView3DProps>>(load) : null;
 
 export const ROOM_VIEW_3D_AVAILABLE = RoomView3D !== null;
 
@@ -53,7 +62,7 @@ function skyStyle(mood: RoomMood): CSSProperties {
 
 /** The 3D room, filling its slot. It holds a WebGL context only while the window is on screen:
  *  put away, it unmounts and hands everything back at once; covered, after `COVERED_KEEP_MS`. */
-export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn">) {
+export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn" | "onLost">) {
   const { t } = useTranslation();
   const kept = useKeptOnScreen(useWindowPresence());
   // A parked view is adopted already drawn: switching faces must not flash the wait.
@@ -63,6 +72,7 @@ export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn">) {
     drawnOnce = true;
     setDrawn(true);
   }, []);
+  const handleLost = useCallback(() => setDrawn(false), []);
   // The first open carries on from the map's own loading line, so a delay would blink it.
   const [firstOpen] = useState(() => !drawnOnce);
   // Not held for a minimum: the room drawn under it is the answer, so the line goes as it comes in.
@@ -72,7 +82,7 @@ export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn">) {
   return (
     <div className={styles.stage} data-testid="room-view-3d" style={skyStyle(props.mood ?? roomMood(null))}>
       <Suspense fallback={null}>
-        <RoomView3D {...props} onDrawn={handleDrawn} />
+        <RoomView3D {...props} onDrawn={handleDrawn} onLost={handleLost} />
       </Suspense>
       <span className={styles.waiting} data-shown={waiting || undefined} role="status" aria-hidden={!waiting}>
         {t("roomMap:loading")}

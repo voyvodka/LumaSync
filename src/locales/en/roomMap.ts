@@ -45,7 +45,8 @@ export default {
     edit: "Edit",
     viewLabel: "The room in 3D. Drag to turn it, scroll to zoom. Every light is in the toolbar below.",
     editLabel: "The room in 3D. Pick anything to edit it; add pieces from the toolbar below.",
-    viewUnavailable: "View — the 3D room could not open on this computer",
+    viewFailed: "The 3D room could not be drawn, so this is the plan.",
+    viewUnavailable: "View — the 3D room could not be drawn. Press to try again.",
   },
   stage: {
     label: "Edit the room as",

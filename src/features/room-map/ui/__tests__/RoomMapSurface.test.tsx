@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
+import type { RoomFailure } from "../RoomMapEditor";
 import { __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({
@@ -33,8 +34,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
 // The plan stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
-  RoomMapEditor: ({ doc, onApplyTemplate }: { doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void }) => (
-    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length}>
+  RoomMapEditor: ({ doc, onApplyTemplate, roomFailure }: { doc: RoomMapDocument; onApplyTemplate?: (template: RoomMapConfig) => void; roomFailure?: RoomFailure | null }) => (
+    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-room-failed={roomFailure ? "true" : undefined}>
+      <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
       <button
         type="button"
         data-testid="plan-edit"
@@ -226,20 +228,32 @@ describe("RoomMapSurface — faces", () => {
 });
 
 describe("RoomMapSurface — a room that cannot open", () => {
-  it("falls back to the plan, logs, and offers the room no more this session", async () => {
+  it("falls back to the plan and logs, stays there on the next visit, and View tries again", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const first = await renderSurface();
 
     act(() => viewer.fail?.(new Error("no WebGL")));
 
     expect(error).toHaveBeenCalled();
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "roomMap:face.viewUnavailable" })).toBeDisabled();
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-room-failed", "true");
 
     first.unmount();
     await renderSurface();
     expect(screen.getByTestId("plan")).toBeInTheDocument();
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
-    expect(screen.getByRole("radio", { name: "roomMap:face.viewUnavailable" })).toBeDisabled();
+
+    act(() => radio("roomMap:face.viewUnavailable").click());
+    expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
+    expect(radio("roomMap:face.view")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("goes back to View when the line's Try again is pressed after View failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderSurface();
+    act(() => viewer.fail?.(new Error("WebGL context lost")));
+    act(() => screen.getByTestId("plan-retry").click());
+    expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
+    // The line it was pressed in is gone: the keys stay on the switch.
+    expect(document.activeElement).toBe(radio("roomMap:face.view"));
   });
 });
