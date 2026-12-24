@@ -38,10 +38,10 @@ export default {
       ledCount: "LEDs",
     },
     hint: {
-      firmware: "The protocol your controller's firmware speaks. LumaSync v1 answers a handshake and reports its version; Adalight is the one Prismatik, Hyperion and most DIY sketches use.",
+      firmware: "The protocol your controller's firmware speaks. Adalight is what most ready-made controllers and Arduino sketches run. LumaSync v1 is for firmware written for LumaSync, which says so when it connects.",
       chip: "Pick SK6812 RGBW only for a strip with a separate white LED. WS2812B, WS2811 and other three-colour strips use WS2812B.",
       colorOrder: "Fixes a strip whose colours come out swapped, such as red showing as green. Find order works it out for you.",
-      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Only LumaSync v1 answers, so with Adalight the last step fails.",
+      health: "Checks that the port is there, is supported and opens, then that the firmware answers. Adalight never answers, so with it the check ends at the port.",
       wledHealth: "Checks that the device's LED count matches, sends one test frame and asks the device whether it is showing it.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} edges",
@@ -81,6 +81,7 @@ export default {
       },
     },
     firmware: {
+      assumed: "The controller didn't say what it runs, so the strip starts on {{profile}}, the most common one.",
       mismatch: "The controller says it runs {{advertised}}; with {{chosen}} the strip stays dark.",
       confirm: "The controller says it runs {{advertised}}. Use {{chosen}} anyway? The strip will stay dark unless its firmware speaks it.",
       confirmYes: "Use {{chosen}}",
@@ -92,6 +93,7 @@ export default {
     },
     health: {
       passed: "All steps passed · {{time}}",
+      portWorks: "The port works · {{time}}",
       never: "Not run yet",
       problem: "Found a problem",
       inUse: "The lights are using this strip. Turn them off, then check again.",

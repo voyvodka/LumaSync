@@ -59,6 +59,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
+import { markFirmwareAssumed } from "../../state/assumedFirmware";
 import { markStripLit } from "../../state/stripFlash";
 import { StripPage } from "../StripPage";
 
@@ -433,6 +434,49 @@ describe("StripPage — hardware", () => {
   });
 });
 
+describe("StripPage — a firmware the controller did not name", () => {
+  const adalight = strip({ hardware: { firmwareProfile: "adalight" } });
+  const mark = (assumed: boolean) => act(() => markFirmwareAssumed(PORT, assumed));
+  afterEach(() => mark(false));
+
+  it("says in one line that the strip starts on Adalight, until the strip lights", async () => {
+    registry("connected");
+    mark(true);
+    await renderPage({ strip: adalight });
+    expect(screen.getByTestId("strip-firmware-assumed")).toHaveTextContent("device:strip.firmware.assumed");
+
+    fireEvent.click(screen.getByTestId("strip-flash"));
+    await screen.findByTestId("strip-flash-question");
+    fireEvent.click(screen.getByTestId("strip-flash-no"));
+    expect(screen.getByTestId("strip-firmware-assumed")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "device:strip.action.retry" }));
+    await screen.findByTestId("strip-flash-question");
+    fireEvent.click(screen.getByTestId("strip-flash-yes"));
+    await waitFor(() => expect(screen.queryByTestId("strip-firmware-assumed")).toBeNull());
+  });
+
+  it("lets the user change it, and drops the line once they do", async () => {
+    registry("connected");
+    mark(true);
+    await renderPage({ strip: adalight });
+
+    fireEvent.click(screen.getByTestId("strip-firmware-lumasync-v1"));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    const edit = update.mock.calls[0]![0] as (state: ShellState) => Partial<ShellState> | null;
+    expect(edit({ ledStrips: [adalight] } as unknown as ShellState)?.ledStrips?.[0]?.hardware).toEqual({
+      firmwareProfile: "lumasync-v1",
+    });
+    await waitFor(() => expect(screen.queryByTestId("strip-firmware-assumed")).toBeNull());
+  });
+
+  it("says nothing about a strip the user set up", async () => {
+    registry("connected");
+    await renderPage({ strip: adalight });
+    expect(screen.queryByTestId("strip-firmware-assumed")).toBeNull();
+  });
+});
+
 describe("StripPage — health", () => {
   const failed: HealthCheckView = {
     pass: false,
@@ -466,6 +510,28 @@ describe("StripPage — health", () => {
       "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
     )).toBeInTheDocument();
   });
+
+  // Adalight never answers, so its silence is no fault, and "pick Adalight" is no advice for it.
+  it.each(["SERIAL_HEALTH_HANDSHAKE_TIMEOUT", "SERIAL_HEALTH_PROTOCOL_ERROR"])(
+    "an Adalight strip whose port opens passes on %s",
+    async (code) => {
+      registry("connected");
+      const silent = {
+        ...failed,
+        steps: [
+          { step: "PORT_VISIBLE", pass: true, code: "PORT_VISIBLE", message: "", details: null },
+          { step: "HANDSHAKE", pass: false, code, message: "", details: null },
+        ],
+      } as unknown as HealthCheckView;
+      await renderPage({
+        strip: strip({ hardware: { firmwareProfile: "adalight" } }),
+        device: device({ healthChecks: { [PORT]: silent } }),
+      });
+
+      expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.portWorks");
+      expect(screen.queryByTestId("strip-health-failed")).toBeNull();
+    },
+  );
 
   it("a port lost mid-handshake says the connection was lost, with the port's own error", async () => {
     registry("connected");

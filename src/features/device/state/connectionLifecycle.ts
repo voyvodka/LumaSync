@@ -81,6 +81,7 @@ export function createConnectionLifecycle(
       store.finishOperation(token);
       const held = await applySuccessfulConnection(store, deps, connectionEventsBus, sync, {
         connectedPortName,
+        firmware: connection.firmware,
         statusCard: toConnectionCard(connection),
       });
       if (held && deps.releaseOtherOutputs) {

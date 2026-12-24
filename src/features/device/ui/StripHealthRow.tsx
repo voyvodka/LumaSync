@@ -5,8 +5,9 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
-/** The last check: passed at a time, or what was wrong in the value with why under the row. */
-export type HealthResult = { passedAt: number } | { problem: string; note: ReactNode };
+/** The last check: passed at a time, with the port alone when the firmware cannot answer, or what was
+ *  wrong in the value with why under the row. */
+export type HealthResult = { passedAt: number; portOnly?: boolean } | { problem: string; note: ReactNode };
 
 interface StripHealthRowProps {
   hint: string;
@@ -38,7 +39,7 @@ export function StripHealthRow({
       ? t("device:strip.health.never")
       : "problem" in result
         ? result.problem
-        : t("device:strip.health.passed", {
+        : t(result.portOnly ? "device:strip.health.portWorks" : "device:strip.health.passed", {
             time: new Date(result.passedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           });
 

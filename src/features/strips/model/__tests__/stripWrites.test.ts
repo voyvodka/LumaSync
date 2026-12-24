@@ -69,6 +69,34 @@ describe("colour correction", () => {
   });
 });
 
+describe("the firmware a new serial controller starts on", () => {
+  const serial = { kind: "serial", portName: "COM3" } as const;
+
+  it("is saved with the first strip, and with one that never had a serial controller", () => {
+    expect(withSerialTransport(state(), "COM3", "adalight").ledStrips?.[0]).toMatchObject({
+      transport: serial,
+      hardware: { firmwareProfile: "adalight" },
+    });
+    for (const before of [strip("a", { layout: LAYOUT }), strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT })]) {
+      expect(withSerialTransport(state({ ledStrips: [before] }), "COM3", "adalight").ledStrips).toEqual([
+        strip("a", { layout: LAYOUT, transport: serial, hardware: { firmwareProfile: "adalight" } }),
+      ]);
+    }
+  });
+
+  // An absent profile on a strip that has a port is LumaSync v1, and may be what lights it today.
+  it("never touches a strip that was on a port, or one whose firmware was chosen", () => {
+    const onPort = strip("a", { transport: { kind: "serial", portName: "COM9" } });
+    expect(withSerialTransport(state({ ledStrips: [onPort] }), "COM3", "adalight").ledStrips).toEqual([
+      strip("a", { transport: serial }),
+    ]);
+    const chosen = strip("a", { hardware: { firmwareProfile: "lumasync-v1" } });
+    expect(withSerialTransport(state({ ledStrips: [chosen] }), "COM3", "adalight").ledStrips?.[0]?.hardware).toEqual({
+      firmwareProfile: "lumasync-v1",
+    });
+  });
+});
+
 describe("transports", () => {
   it("moves the target strip to WLED, keeping its layout, and drops a strip left on serial", () => {
     const current = state({

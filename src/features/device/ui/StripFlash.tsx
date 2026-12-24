@@ -19,6 +19,8 @@ interface StripFlashProps {
   disabled?: boolean;
   /** A flash that could not reach the strip; `null` clears it. */
   onProblem: (outcome: Exclude<FlashOutcome, "lit"> | null) => void;
+  /** The user said whether it lit. */
+  onAnswer?: (lit: boolean) => void;
   /** Flash once as soon as the button is usable: the strip was just added, and this is its first question. */
   auto?: boolean;
   /** The automatic flash has run; the caller stops asking for it. */
@@ -37,6 +39,7 @@ export function StripFlash({
   primary = false,
   disabled = false,
   onProblem,
+  onAnswer,
   auto = false,
   onAutoDone,
   deps,
@@ -82,6 +85,7 @@ export function StripFlash({
   const answer = (lit: boolean) => {
     setAsking(false);
     markStripLit(stripId, lit);
+    onAnswer?.(lit);
     ref.current?.focus();
   };
 

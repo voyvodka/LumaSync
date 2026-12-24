@@ -40,10 +40,10 @@ const device: Catalogue<typeof enDevice> = {
       ledCount: "LED sayısı",
     },
     hint: {
-      firmware: "Denetleyicinin belleniminin konuştuğu protokol. LumaSync v1 el sıkışmaya yanıt verir ve sürümünü bildirir; Adalight ise Prismatik, Hyperion ve çoğu hazır Arduino çiziminin kullandığı protokoldür.",
+      firmware: "Denetleyicinin belleniminin konuştuğu protokol. Hazır denetleyicilerin ve Arduino yazılımlarının çoğu Adalight çalıştırır. LumaSync v1, LumaSync için yazılmış bellenim içindir; bağlanınca kendini tanıtır.",
       chip: "SK6812 RGBW'yi yalnızca ayrı bir beyaz LED'i olan şerit için seç. WS2812B, WS2811 ve diğer üç renkli şeritler WS2812B kullanır.",
       colorOrder: "Renkleri yer değiştiren bir şeridi düzeltir; örneğin kırmızı yeşil görünüyorsa. Sırayı bul, doğrusunu senin için bulur.",
-      health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Yalnızca LumaSync v1 yanıt verir; Adalight'ta son adım başarısız olur.",
+      health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Adalight hiç yanıt vermez; onunla kontrol portta biter.",
       wledHealth: "Cihazın LED sayısının uyduğunu kontrol eder, tek bir test karesi gönderir ve cihaza onu gösterip göstermediğini sorar.",
     },
     layoutValue: "{{count}} LED · {{edges}} kenar",
@@ -83,6 +83,7 @@ const device: Catalogue<typeof enDevice> = {
       },
     },
     firmware: {
+      assumed: "Denetleyici ne çalıştırdığını söylemedi; şerit en yaygın olan {{profile}} ile başladı.",
       mismatch: "Denetleyici {{advertised}} çalıştırdığını söylüyor; {{chosen}} ile şerit karanlık kalır.",
       confirm: "Denetleyici {{advertised}} çalıştırdığını söylüyor. Yine de {{chosen}} kullanılsın mı? Bellenimi bunu konuşmuyorsa şerit karanlık kalır.",
       confirmYes: "{{chosen}} kullan",
@@ -94,6 +95,7 @@ const device: Catalogue<typeof enDevice> = {
     },
     health: {
       passed: "Tüm adımlar geçti · {{time}}",
+      portWorks: "Port çalışıyor · {{time}}",
       never: "Henüz çalıştırılmadı",
       problem: "Sorun bulundu",
       inUse: "Işıklar şu an bu şeridi kullanıyor. Işıkları kapat, sonra tekrar kontrol et.",

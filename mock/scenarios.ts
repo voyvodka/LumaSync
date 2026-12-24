@@ -382,10 +382,14 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "usb-first-connect": {
     id: "usb-first-connect",
     label: "USB strip, never connected",
-    summary: "A supported controller is plugged in and nothing is saved. The Connect path and the LED Setup prompt.",
+    summary: "A supported controller is plugged in and nothing is saved. It answers no handshake, as most do.",
     build: () => {
       const w = base();
-      w.serial = { ports: PORTS, connectedPort: null, healthFailsAt: null };
+      w.serial = {
+        ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
+        connectedPort: null,
+        healthFailsAt: null,
+      };
       return { ...w, scenario: "usb-first-connect" };
     },
   },
