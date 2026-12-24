@@ -571,7 +571,8 @@ pub(crate) fn aim_capture<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The display the light comes from, or would: `None` with no display connected.
+/// The display the light comes from, or would: `None` with no display connected. Never on the main
+/// thread, as `settle`.
 pub(crate) fn light_display<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<Option<DisplayInfoPayload>, String> {
@@ -584,6 +585,13 @@ pub(crate) fn light_display<R: Runtime>(
         .or_else(|| displays.iter().find(|display| display.is_primary))
         .or_else(|| displays.first());
     Ok(shown.cloned())
+}
+
+pub(crate) async fn light_display_off_main<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Option<DisplayInfoPayload>, String> {
+    let app = app.clone();
+    off_main("DISPLAY_LIST_FAILED", move || light_display(&app)).await
 }
 
 /// `work` off the main thread: it can wait for that one, and writes files.

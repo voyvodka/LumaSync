@@ -22,7 +22,7 @@ use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
-use crate::commands::displays::{light_display, DisplayInfoPayload, DisplaySnapshot};
+use crate::commands::displays::{light_display_off_main, DisplayInfoPayload, DisplaySnapshot};
 use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
 use crate::commands::overlay_window::place_on_display;
@@ -776,8 +776,9 @@ fn undo_open<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>, main_hidden
 /// a twin built from a sync command never finishes on Windows.
 #[tauri::command]
 pub async fn open_preview<R: Runtime>(app: AppHandle<R>) -> Result<PreviewSessionResult, String> {
-    match on_main(&app, |app| {
-        open_preview_now(app.clone(), app.state::<PreviewSessionState>())
+    let display = light_display_off_main(&app).await;
+    match on_main(&app, move |app| {
+        open_preview_now(app.clone(), app.state::<PreviewSessionState>(), display)
     })
     .await
     {
@@ -790,9 +791,11 @@ pub async fn open_preview<R: Runtime>(app: AppHandle<R>) -> Result<PreviewSessio
     }
 }
 
+/// `display` is read before: that can write the settings, which the main thread must not wait for.
 fn open_preview_now<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, PreviewSessionState>,
+    display: Result<Option<DisplayInfoPayload>, String>,
 ) -> Result<PreviewSessionResult, String> {
     {
         let mut inner = state.lock()?;
@@ -819,7 +822,7 @@ fn open_preview_now<R: Runtime>(
     }
     let _opening = OpeningGuard(state.inner());
 
-    let display = match light_display(&app) {
+    let display = match display {
         Ok(display) => display,
         Err(reason) => {
             return Ok(failure(
@@ -1316,13 +1319,27 @@ mod tests {
         let state = app.state::<PreviewSessionState>();
         state.lock().unwrap().opening = true;
 
-        let second = open_preview_now(app.handle().clone(), state).unwrap();
+        let second = open_preview_now(app.handle().clone(), state, Ok(None)).unwrap();
 
         assert_eq!(second.status.code, PREVIEW_ALREADY_OPEN);
         assert!(app
             .webview_windows()
             .keys()
             .all(|label| !is_preview_window(label)));
+    }
+
+    /// No display list and no settings are there to ask: the step on the main thread needs neither.
+    #[test]
+    fn an_open_goes_by_the_display_it_is_handed() {
+        let app = tauri::test::mock_app();
+        app.manage(PreviewSessionState::default());
+        let open = |display| {
+            let state = app.state::<PreviewSessionState>();
+            let opened = open_preview_now(app.handle().clone(), state, display).unwrap();
+            opened.status.code
+        };
+        assert_eq!(open(Ok(None)), PREVIEW_DISPLAY_NOT_FOUND);
+        assert_eq!(open(Err("busy".into())), PREVIEW_OPEN_FAILED);
     }
 
     /// The Windows build pump can run the tray's Close Overlays mid-build; a
