@@ -1,16 +1,18 @@
 //! What the worker does about its source besides reading it: the look at it
-//! once a second, and what a read that fails sets off.
+//! once a second, how long its picture has been black, and what a read that
+//! fails sets off.
 
 use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
 use super::{is_logged_failure, WorkerLoop};
+use crate::commands::ambilight_capture::picture_black::PictureBlack;
 use crate::commands::ambilight_capture::{CapturedFrame, SourceState};
 
-/// How often a push source that failed is read again. It never recovers, but
-/// its error counts as ongoing only while the last one recorded is recent
-/// (`CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`).
+/// How often a push source that failed is read again. Where nothing watches
+/// over it, its error counts as ongoing only while the last one recorded is
+/// recent (`CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS`).
 pub(super) const FAILED_CAPTURE_INTERVAL: Duration = Duration::from_millis(500);
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -20,6 +22,7 @@ pub(super) struct SourceWatch {
     failed_at: Option<Instant>,
     looked_at: Instant,
     state: SourceState,
+    picture: PictureBlack,
 }
 
 impl SourceWatch {
@@ -29,11 +32,14 @@ impl SourceWatch {
             failed_at: None,
             looked_at: now,
             state: SourceState::default(),
+            picture: PictureBlack::default(),
         }
     }
 
     /// Every new frame, right after it is read.
-    pub(super) fn saw(&mut self, _frame: &CapturedFrame) {}
+    pub(super) fn saw(&mut self, frame: &CapturedFrame) {
+        self.picture.saw(frame);
+    }
 }
 
 impl WorkerLoop {
@@ -53,6 +59,10 @@ impl WorkerLoop {
             info!("[ambilight-worker] capture {:?} -> {state:?}", watch.state);
             watch.state = state;
         }
+        let captures =
+            state == SourceState::Live && !self.pacing.synthetic && !self.pacing.preview_scene;
+        self.telemetry_window
+            .set_picture_black(watch.picture.look(captures, now));
     }
 
     /// A held frame is read like any other, so nothing but the slot still says that the capture it

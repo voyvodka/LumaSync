@@ -435,6 +435,7 @@ pub struct RuntimeTelemetryWindow {
     /// Last failed send, sticky like the capture failure.
     last_output_error: Option<(String, Instant)>,
     capture_target_fps: f32,
+    picture_black: bool,
     /// Off for a synthetic test pattern: it captures nothing, so its rate
     /// would read as capture in the history.
     records_history: bool,
@@ -465,6 +466,7 @@ impl RuntimeTelemetryWindow {
             last_capture_error: None,
             last_output_error: None,
             capture_target_fps: 0.0,
+            picture_black: false,
             records_history: true,
             health_sink,
             published_health: None,
@@ -493,6 +495,11 @@ impl RuntimeTelemetryWindow {
     /// The snapshot a panic is written to; the flushes still name theirs.
     pub fn attach(&mut self, snapshot: SharedRuntimeTelemetry) {
         self.snapshot = Some(snapshot);
+    }
+
+    /// Told with the next flush.
+    pub fn set_picture_black(&mut self, black: bool) {
+        self.picture_black = black;
     }
 
     pub fn skip_history(&mut self) {
@@ -621,7 +628,7 @@ impl RuntimeTelemetryWindow {
                 output_failure_code,
                 worker_stopped: false,
                 capture_recovery,
-                picture_black: false,
+                picture_black: self.picture_black,
                 link_baud: self.link_baud,
             },
             snapshot,
