@@ -2,6 +2,9 @@
   /* The room fades in over the backdrop once its first frame is drawn, rather than appearing whole
      after the shaders compile. */
   .host > canvas {
+    /* One over the other: a lighter room opens on top of the full one and takes the pointer. */
+    position: absolute;
+    inset: 0;
     opacity: 0;
     transition: opacity var(--lm-dur-slow) var(--lm-ease-out);
   }

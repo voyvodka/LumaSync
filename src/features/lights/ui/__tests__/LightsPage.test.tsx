@@ -516,6 +516,40 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect(onOutputTargetsChange).toHaveBeenCalledWith(["usb"]);
   });
 
+  // Adalight frames carry no brightness byte, so Rust scales the pixels: the slider works there too.
+  it.each(["ambilight", "solid"] as const)("leaves %s's brightness free on an Adalight strip", async (kind) => {
+    shellStateRef.current = {
+      ledStrips: [
+        {
+          id: "strip-1",
+          enabled: true,
+          transport: { kind: "serial", portName: "COM3" },
+          hardware: { firmwareProfile: "adalight" },
+        },
+      ],
+    };
+    try {
+      await act(async () => {
+        render(
+          <LightsPage
+            mode={{ kind }}
+            outputTargets={["usb"]}
+            localOutputConnected
+            localSink={{ transport: "serial", id: "COM3" }}
+            hueConfigured={false}
+            hueStreaming={false}
+            modeLockReason={null}
+            onModeChange={() => {}}
+            onOutputTargetsChange={() => {}}
+          />,
+        );
+      });
+      expect(screen.getByTestId(`${kind}-brightness`)).toBeEnabled();
+    } finally {
+      shellStateRef.current = {};
+    }
+  });
+
   it("no longer carries the firmware profile, which moved to Devices → USB", async () => {
     const { view } = renderWithSink(null);
     await act(async () => {});

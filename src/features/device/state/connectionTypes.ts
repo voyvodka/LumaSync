@@ -4,6 +4,7 @@ import type {
   DrivenOutputRef,
   HealthCheckView,
   SerialBaud,
+  SerialFirmwareInfo,
   SerialPortsChangedEvent,
 } from "@/shared/contracts/device";
 import type {
@@ -54,7 +55,8 @@ export interface DeviceConnectionControllerDeps {
    */
   releaseOtherOutputs?: (kept: DrivenOutputRef) => Promise<void>;
   runSerialHealthCheck?: (portName: string, baudRate?: SerialBaud) => Promise<HealthCheckResult>;
-  persistLastSuccessfulPort: (portName: string) => Promise<void>;
+  /** `firmware` is the controller's answer to the connect, `undefined` when it gave none. */
+  persistLastSuccessfulPort: (portName: string, firmware: SerialFirmwareInfo | undefined) => Promise<void>;
   initialLastSuccessfulPort?: string;
   now?: () => number;
   /**

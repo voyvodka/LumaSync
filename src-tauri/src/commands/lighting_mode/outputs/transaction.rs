@@ -756,10 +756,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             // USB drops from this session's selection until a strip connects.
             if result.status.code == "DEVICE_NOT_CONNECTED" && run_on.len() > 1 {
                 run_on.retain(|t| *t != OutputTarget::Usb);
-                self.drop_target(OutputTarget::Usb);
-                if run_on == running_before && running.kind == intent.kind {
-                    gate_absorbed = true;
+                gate_absorbed = run_on == running_before && running.kind == intent.kind;
+                if gate_absorbed || blocking(self.app, |app| Ok(strip_ever_added(app))).await? {
+                    self.drop_target(OutputTarget::Usb);
                 } else {
+                    // `usb` is only a fresh install's default then: no strip is missing.
+                    self.state.outputs.update_intent(LightingIntent::miss_usb);
+                }
+                if !gate_absorbed {
                     if self.superseded() {
                         return Ok(Ending::Superseded);
                     }

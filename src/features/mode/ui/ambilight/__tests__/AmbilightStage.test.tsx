@@ -73,11 +73,8 @@ describe("AmbilightStage", () => {
     expect(screen.queryByTestId("ambilight-black-border")).toBeNull();
   });
 
-  it("locks brightness with its reason where the firmware carries none, and says what holds the link back", () => {
-    renderStage({ brightnessLocked: true, brightnessTitle: "Adalight has no brightness", linkNote: "30 fps at most" });
-    expect(screen.getByTestId("ambilight-brightness")).toBeDisabled();
-    expect(screen.getByTestId("ambilight-brightness")).toHaveAttribute("title", "Adalight has no brightness");
-    expect(screen.getByTestId("ambilight-saturation")).toBeEnabled();
+  it("says what holds the link back", () => {
+    renderStage({ linkNote: "30 fps at most" });
     expect(screen.getByText("30 fps at most")).toBeInTheDocument();
   });
 });

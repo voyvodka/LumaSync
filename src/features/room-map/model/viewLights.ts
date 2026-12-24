@@ -11,6 +11,7 @@ import { decorLightNames, listDecorLights } from "./decorLight";
 import { hueChannelName } from "./hueChannelLabel";
 import { decorLightObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
+import { screenName } from "./screenName";
 import { getZoneColor } from "./zoneColor";
 
 export type ViewLightKind = "hue" | "decor" | "usb" | "tv";
@@ -30,6 +31,8 @@ export interface ViewLight {
   lightIds: readonly string[];
   /** The bridge no longer reports this channel in the area. */
   ghost: boolean;
+  /** Matched to a bridge channel, whose list has not been read yet. */
+  unread: boolean;
   /** Never matched to a bridge channel. */
   unmatched: boolean;
   /** USB only: the strip's own id. */
@@ -61,6 +64,7 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TF
     lightCount: info ? info.lightCount : null,
     lightIds: info?.lightIds ?? [],
     ghost: liveChannelIds !== null && channel.channelId != null && !liveChannelIds.has(channel.channelId),
+    unread: liveChannelIds === null && channel.channelId != null,
     unmatched: channel.channelId == null,
     stripId: null,
     glow: lampColourCss(config.hueChannels.indexOf(channel)),
@@ -81,6 +85,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     lightCount: null,
     lightIds: [],
     ghost: false,
+    unread: false,
     unmatched: false,
     stripId: null,
     glow: null,
@@ -94,6 +99,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     lightCount: null,
     lightIds: [],
     ghost: false,
+    unread: false,
     unmatched: false,
     stripId: strip.stripId,
     glow: null,
@@ -103,12 +109,13 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
         {
           id: TV_ANCHOR_OBJECT_ID,
           kind: "tv",
-          name: t("roomMap:objectPanel.tvLabel"),
+          name: screenName(config, t),
           zone: null,
           family: null,
           lightCount: null,
           lightIds: [],
           ghost: false,
+          unread: false,
           unmatched: false,
           stripId: null,
           glow: null,

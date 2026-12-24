@@ -29,7 +29,7 @@ export default {
   pairing: {
     errors: {
       LINK_BUTTON_NOT_PRESSED: {
-        description: "Press the bridge link button and retry within 30 seconds.",
+        description: "Press the button on top of the bridge, then try again within a minute.",
       },
       DEVICETYPE_INVALID: {
         description: "The bridge rejected the format of the pairing request. Try again; if it keeps happening, please report it.",
@@ -52,7 +52,7 @@ export default {
   areas: {
     selectLabel: "Select entertainment area",
     hint: "An entertainment area is a group of Hue lights made in the Hue app, under Settings → Entertainment areas. LumaSync lights the one chosen here.",
-    empty: "No entertainment areas found. Create one in the Hue app first.",
+    empty: "No entertainment areas found. Make one in the Hue app, under Settings → Entertainment areas.",
     channels: "{{count}} channels",
     activeStreamer: "Active",
   },
@@ -68,7 +68,7 @@ export default {
     identify: "Blink",
     identifying: "Blinking…",
     identifyAriaLabel: "Blink channel {{index}}'s light for a few seconds",
-    identifyBlocked: "Stop Hue first. A light cannot blink while Hue streams to it.",
+    identifyBlocked: "Hue can't blink this light right now. Try again in a few seconds; if it still doesn't blink, turn Hue off in Lights first.",
     identifyPartial: "Some of the lights did not blink.",
     identifyFailed: "The light did not blink. Check that the bridge is reachable and try again.",
     saveError: "Placement not saved — store error. Try it again.",
@@ -76,7 +76,7 @@ export default {
     saveToBridgeMenu: "Save to bridge (beta)",
     pulling: "Taking…",
     more: "More for the lights",
-    streamingNote: "Turn Hue off in Lights to save or take positions, or to blink a light. The bridge does not change positions while it streams.",
+    streamingNote: "Turn Hue off in Lights to save or take positions. The bridge does not change positions while it streams.",
     saving: "Saving...",
     savedToBridge: "Positions saved to bridge.",
     saveToBridgeError: "Failed to write positions: {{reason}}",

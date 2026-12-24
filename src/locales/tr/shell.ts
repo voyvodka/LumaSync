@@ -79,7 +79,7 @@ const shell: Catalogue<typeof enShell> = {
       },
       outputFailing: "Işık {{output}} şeridine ulaşmıyor — gönderim başarısız oluyor",
       workerStopped: "Işıklar güncellenmeyi bıraktı — yeniden başlatmak için bir mod seç",
-      wledLengthMismatch: "WLED cihazında {{panel}} LED var ama yerleşimde {{frame}} — şeridin bir kısmı ışığı takip etmeyecek",
+      wledLengthMismatch: "WLED cihazında {{panel}} LED var ama düzende {{frame}} — şeridin bir kısmı ışığı takip etmeyecek",
       startFailed: {
         display: "Aydınlatma başlamadı — seçili ekran artık yok",
         transient: "Aydınlatma başlamadı — tekrar denemek için modu kapatıp aç",

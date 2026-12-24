@@ -24,7 +24,8 @@ in an area needs both.
 | Changing when an output is sent to, the capture rate, or the measured delay | [`output-timing.md`](output-timing.md) |
 | Changing how a mode choice reaches the outputs — order, Hue start/stop, retunes, the runtime snapshot | [`lighting-transaction.md`](lighting-transaction.md) |
 | Adding or changing a Tauri command, a status code, persisted state, or an i18n key | [`contracts-and-state.md`](contracts-and-state.md) |
-| Building for the first time, changing CI, or cutting a release | [`build-and-release.md`](build-and-release.md) |
+| Building for the first time, or changing CI or the release workflow | [`build-and-release.md`](build-and-release.md) |
+| Cutting a release, or trying its installers before a tag exists | [`release-checklist.md`](release-checklist.md) |
 | Writing a test, or trusting one — especially anything that drives the real window | [`testing-and-verification.md`](testing-and-verification.md) |
 | Reproducing a state without the hardware for it, or checking hover in a real browser | [`testing-and-verification.md`](testing-and-verification.md) — the dev mock |
 | Working on the window, the tray, or compact mode | [`ui-and-shell.md`](ui-and-shell.md) |

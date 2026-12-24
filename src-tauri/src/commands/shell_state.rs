@@ -483,6 +483,9 @@ struct Loaded {
     /// Whether the file now on disk may be rotated into `.bak`. A file that
     /// failed to load must never be, or it would overwrite the last good copy.
     disk_is_good: bool,
+    /// Whether an earlier run stored this state. A new install's first writes carry
+    /// no version, so its first load raises one without anything being upgraded.
+    from_earlier_run: bool,
 }
 
 pub struct ShellStateStore {
@@ -658,6 +661,9 @@ impl ShellStateStore {
     /// the write replaced.
     fn commit(&self, loaded: &mut Loaded, root: StateMap) -> Result<StateMap, String> {
         if let Some(path) = &self.path {
+            if loaded.from_earlier_run && schema_version(&root) > schema_version(&loaded.root) {
+                keep_pre_upgrade_copy(path, &loaded.root);
+            }
             write_state_file(path, &root, loaded.disk_is_good).map_err(|error| {
                 error!("[shell-state] could not write {}: {error}", path.display());
                 format!("{SHELL_STATE_WRITE_FAILED}: {error}")
@@ -708,6 +714,14 @@ fn state_of(root: &StateMap) -> Option<&StateMap> {
     root.get(SHELL_STORE_KEY).and_then(Value::as_object)
 }
 
+/// Absent, or not a number, reads as 1, as `loadShellState` reads it.
+fn schema_version(root: &StateMap) -> u64 {
+    state_of(root)
+        .and_then(|state| state.get("schemaVersion"))
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+}
+
 fn state_entry(root: &mut StateMap) -> &mut StateMap {
     if !matches!(root.get(SHELL_STORE_KEY), Some(Value::Object(_))) {
         root.insert(SHELL_STORE_KEY.to_string(), Value::Object(Map::new()));
@@ -734,6 +748,11 @@ pub fn backup_path(path: &Path) -> PathBuf {
     sibling(path, ".bak")
 }
 
+/// `shell-state.before-upgrade.json`, beside the settings file.
+pub fn pre_upgrade_path(path: &Path) -> PathBuf {
+    path.with_extension("before-upgrade.json")
+}
+
 pub fn corrupt_path(path: &Path) -> PathBuf {
     sibling(path, ".corrupt")
 }
@@ -753,6 +772,7 @@ fn parse_root(bytes: &[u8]) -> Result<StateMap, String> {
 
 fn load(path: Option<&Path>) -> Loaded {
     let fresh = |root: StateMap, disk_is_good: bool| Loaded {
+        from_earlier_run: state_of(&root).is_some(),
         root,
         revision: 0,
         disk_is_good,
@@ -813,6 +833,44 @@ fn load_backup(path: &Path) -> StateMap {
             );
             Map::new()
         }
+    }
+}
+
+/// The settings as they were before the first upgrade, for going back to the build that wrote
+/// them: an older build opens a newer file but cannot read all of it. Written once, whole and before
+/// the upgrade itself, so a crash leaves the old file or both. The Hue keys stay out of it, since
+/// this copy is never cleaned up. A failure costs the way back, not the upgrade.
+fn keep_pre_upgrade_copy(path: &Path, root: &StateMap) {
+    let copy = pre_upgrade_path(path);
+    match copy.try_exists() {
+        Ok(false) => {}
+        Ok(true) => return,
+        Err(error) => {
+            warn!(
+                "[shell-state] could not look for {} ({error}); no copy kept from before the upgrade",
+                copy.display()
+            );
+            return;
+        }
+    }
+    let mut root = root.clone();
+    let state = state_entry(&mut root);
+    for key in ["hueAppKey", "hueClientKey"] {
+        state.remove(key);
+    }
+    let kept = serde_json::to_vec_pretty(&root)
+        .map_err(std::io::Error::other)
+        .and_then(|body| replace_file(&copy, &body));
+    match kept {
+        Ok(()) => info!(
+            "[shell-state] kept the settings from before the upgrade (schema {}) in {}",
+            schema_version(&root),
+            copy.display()
+        ),
+        Err(error) => warn!(
+            "[shell-state] could not keep {} ({error}); upgrading without a copy",
+            copy.display()
+        ),
     }
 }
 
@@ -1343,6 +1401,120 @@ mod tests {
             assert_eq!(snapshot.state, None, "main={main:?} backup={backup:?}");
             assert_eq!(snapshot.revision, 0);
         }
+    }
+
+    const FROM_1_5_4: &str =
+        include_str!("../../../src/features/persistence/__tests__/fixtures/v1.5.4/full-room.json");
+
+    /// The window's migration write-back, as `loadShellState` sends it.
+    fn upgrade(store: &ShellStateStore, to: u64) {
+        let snapshot = store.snapshot();
+        let mut next = snapshot.state.expect("something is stored");
+        next.insert("schemaVersion".into(), json!(to));
+        next.remove("startupEnabled");
+        assert!(
+            store
+                .replace(next, snapshot.revision, None, |_, _| {})
+                .unwrap()
+                .applied
+        );
+    }
+
+    #[test]
+    fn the_first_upgrade_keeps_the_file_as_it_was_without_the_hue_keys() {
+        let dir = TempDir::new();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+
+        upgrade(&dir.store(), 12);
+
+        let mut expected: Value = serde_json::from_str(FROM_1_5_4).unwrap();
+        for key in ["hueAppKey", "hueClientKey"] {
+            let state = expected[SHELL_STORE_KEY].as_object_mut().unwrap();
+            assert!(state.remove(key).is_some(), "the fixture lost its {key}");
+        }
+        assert_eq!(dir.disk(&pre_upgrade_path(&dir.file())), expected);
+        assert_eq!(dir.disk(&dir.file())[SHELL_STORE_KEY]["schemaVersion"], 12);
+    }
+
+    /// Up to 1.4 the file carried no version.
+    #[test]
+    fn a_file_with_no_version_is_kept_too() {
+        let dir = TempDir::new();
+        let old = r#"{ "shell-state": { "windowWidth": 900, "language": "tr" } }"#;
+        dir.write_raw(&dir.file(), old);
+        upgrade(&dir.store(), 12);
+        assert_eq!(
+            dir.disk(&pre_upgrade_path(&dir.file())),
+            serde_json::from_str::<Value>(old).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_later_upgrade_leaves_the_first_copy_alone() {
+        let dir = TempDir::new();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+        upgrade(&dir.store(), 12);
+        let first = fs::read(pre_upgrade_path(&dir.file())).unwrap();
+
+        upgrade(&dir.store(), 13);
+
+        assert_eq!(fs::read(pre_upgrade_path(&dir.file())).unwrap(), first);
+    }
+
+    #[test]
+    fn a_write_that_does_not_raise_the_version_keeps_no_copy() {
+        let dir = TempDir::new();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+        let store = dir.store();
+        patch(&store, json!({ "language": "en" }));
+        patch(&store, json!({ "schemaVersion": 2 }));
+        assert!(!pre_upgrade_path(&dir.file()).exists());
+    }
+
+    /// A new install's first writes carry no version, so its first load migrates them. The one
+    /// place for a copy is not spent on that.
+    #[test]
+    fn a_file_this_run_created_is_not_an_upgrade() {
+        let dir = TempDir::new();
+        let store = dir.store();
+        patch(&store, json!({ "windowCenterX": 960 }));
+        upgrade(&store, 12);
+        assert!(!pre_upgrade_path(&dir.file()).exists());
+    }
+
+    /// The order a crash can stop at: the copy whole, the settings file still the old one.
+    #[test]
+    fn the_copy_is_on_disk_before_the_upgrade_is() {
+        let dir = TempDir::new();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+        let store = dir.store();
+        // The settings file cannot be renamed over a folder, so the upgrade's own write fails.
+        store.snapshot();
+        fs::remove_file(dir.file()).unwrap();
+        fs::create_dir(dir.file()).unwrap();
+
+        let next = map(json!({ "schemaVersion": 12 }));
+        assert!(store.replace(next, 0, None, |_, _| {}).is_err());
+
+        let copy = dir.disk(&pre_upgrade_path(&dir.file()));
+        assert_eq!(copy[SHELL_STORE_KEY]["schemaVersion"], 3);
+        assert_eq!(store.snapshot().state.unwrap()["schemaVersion"], 3);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_does_not_stop_the_upgrade() {
+        let dir = TempDir::new();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+        let temp = sibling(
+            &pre_upgrade_path(&dir.file()),
+            &format!(".{}.tmp", std::process::id()),
+        );
+        fs::create_dir(&temp).unwrap();
+
+        upgrade(&dir.store(), 12);
+
+        assert!(!pre_upgrade_path(&dir.file()).exists());
+        assert_eq!(dir.disk(&dir.file())[SHELL_STORE_KEY]["schemaVersion"], 12);
     }
 
     #[test]

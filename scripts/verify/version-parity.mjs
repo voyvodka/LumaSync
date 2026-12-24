@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Version parity across the four in-tree locations, so a drift fails on the PR
-// rather than at tag time. Extraction mirrors `release.yml`'s `sed`/`jq` on
-// purpose — reading the files differently could pass where the gate fails.
+// rather than at tag time. `release.yml` runs this same script before it compares
+// the tag with the tree (`scripts/release/check-tag.mjs`).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";

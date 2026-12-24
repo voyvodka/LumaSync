@@ -2,8 +2,7 @@
 // doorway, so it reads in a cut wall's stub too; a window or a niche is drawn on the wall's face —
 // a hole would notch a wall that stands lower than the window's top. Columns and beams stand at the
 // walls' height with the walls' cap: at the ceiling, over 70% walls, they read as stray planks.
-import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4, PlaneGeometry } from "three";
 
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { anchorWallItem } from "@/features/room-map/model/roomStructures";
@@ -26,12 +25,12 @@ import type { OutlineEdge } from "../../model/roomOutline";
 import { WALL_PALETTE } from "../../model/surfaceColours";
 import { openRuns, WALL_THICKNESS, type WallGap } from "./environment";
 import { PALETTE } from "./palette";
-import { block, type Part, transformParts } from "./parts";
+import { block, joined, type Part, ring, transformParts } from "./parts";
 
 const FRAME = 0xeceae4;
-/** Dusk sky in the pane's upper part, darker below: one flat tone read as a switched-off screen. */
-const PANE = 0x26304a;
-const PANE_SKY = 0x3d4f75;
+/** The sky through a pane, from its head down to the horizon, over which the scene lays the hour's
+ *  colour: one flat tone read as a switched-off screen. */
+const PANE = [1, 1.04, 1.12, 1.24, 1.42, 1.2, 0.72, 0.5];
 /** Under 30° the leaf read as a shut door, and in slate it matched the pane and the niche's back. */
 const DOOR_AJAR = (30 * Math.PI) / 180;
 const CASING = 0.05;
@@ -79,9 +78,27 @@ function place(item: WindowStructure | DoorStructure | NicheStructure, config: R
 }
 
 /** A box `w` along the wall, `h` tall from `y`, `t` thick from `across` into the room. */
-function slab(p: Placed, along: number, w: number, y: number, h: number, across: number, t: number, colour: number): Part {
+function slab(p: Placed, along: number, w: number, y: number, h: number, across: number, t: number, colour: number, radius = 0.004): Part {
   const mid = p.face + p.inward * (across + t / 2);
-  return p.alongX ? block(w, h, t, along, y, mid, colour, 0.004) : block(t, h, w, mid, y, along, colour, 0.004);
+  return p.alongX ? block(w, h, t, along, y, mid, colour, radius) : block(t, h, w, mid, y, along, colour, radius);
+}
+
+/** Where a window's uprights stand, from its middle: a light about every 80 cm. */
+function mullions(w: number): number[] {
+  const lights = Math.max(2, Math.round(w / 0.85));
+  return Array.from({ length: lights - 1 }, (_, i) => -w / 2 + (w * (i + 1)) / lights);
+}
+
+/** The sky from head to sill as one sheet, its tones blended down it. */
+function pane(p: Placed, w: number, sill: number, h: number): Part {
+  const geometry = new PlaneGeometry(w, h, 1, PANE.length - 1);
+  const tones = new Float32Array(geometry.getAttribute("position").count * 3);
+  PANE.forEach((k, row) => tones.fill(Math.min(k * 0.7, 1), row * 6, row * 6 + 6));
+  geometry.setAttribute("color", new BufferAttribute(tones, 3));
+  const face = p.face + p.inward * 0.012;
+  geometry.rotateY(p.alongX ? (p.inward > 0 ? 0 : Math.PI) : (p.inward * Math.PI) / 2);
+  geometry.translate(p.alongX ? p.along : face, sill + h / 2, p.alongX ? face : p.along);
+  return { geometry, color: 0xffffff, finish: "pane", castShadow: false };
 }
 
 function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
@@ -94,13 +111,15 @@ function windowParts(p: Placed, item: WindowStructure, top: number): Part[] {
   const right = p.along + w / 2 - FRAME_BAR / 2;
   return [
     // The pane sits behind the frame's face, so the frame reads as a reveal.
-    slab(p, p.along, w - FRAME_BAR, sill, h * 0.55, 0, 0.012, PANE),
-    slab(p, p.along, w - FRAME_BAR, sill + h * 0.55, h * 0.45, 0, 0.012, PANE_SKY),
+    pane(p, w - FRAME_BAR, sill, h),
     slab(p, left, FRAME_BAR, sill, h, 0, FRAME_PROUD, FRAME),
     slab(p, right, FRAME_BAR, sill, h, 0, FRAME_PROUD, FRAME),
     slab(p, p.along, w, head - FRAME_BAR, FRAME_BAR, 0, FRAME_PROUD, FRAME),
-    slab(p, p.along, FRAME_BAR * 0.6, sill, h, 0, FRAME_PROUD * 0.8, FRAME),
-    slab(p, p.along, w + 0.08, sill - 0.03, 0.03, 0, 0.06, FRAME),
+    slab(p, p.along, w, sill, FRAME_BAR, 0, FRAME_PROUD, FRAME),
+    ...mullions(w).map((x) => slab(p, p.along + x, FRAME_BAR * 0.7, sill, h, 0, FRAME_PROUD * 0.8, FRAME)),
+    slab(p, p.along, w + 0.1, sill - 0.03, 0.03, 0, 0.09, FRAME),
+    // The handle on the opening light.
+    slab(p, p.along + (mullions(w)[0] ?? 0) + 0.035, 0.018, sill + h * 0.42, 0.1, 0.02, 0.025, PALETTE.metalSoft),
   ];
 }
 
@@ -113,12 +132,15 @@ function nicheParts(p: Placed, item: NicheStructure, top: number, paint: WallCol
   const head = Math.min(bottom + item.heightMeters, top);
   if (head - bottom < 0.2) return [];
   const h = head - bottom;
-  const band = 0.08;
+  // Its back in even shade under a head that darkens in steps, and the jamb the light comes past.
+  const steps = [0.55, 0.63, 0.7, 0.76, 0.81, 0.85];
+  const band = 0.02;
+  const under = h - steps.length * band;
   return [
-    slab(p, p.along, w, bottom, h - 2 * band, 0, 0.008, tone(0.88)),
-    slab(p, p.along, w, head - 2 * band, band, 0, 0.008, tone(0.7)),
-    slab(p, p.along, w, head - band, band, 0, 0.008, tone(0.5)),
-    slab(p, p.along, w, bottom - 0.025, 0.025, 0, Math.min(item.depth, 0.07), look.cap),
+    slab(p, p.along, w, bottom, under, 0, 0.008, tone(0.87), 0),
+    ...steps.map((k, i) => slab(p, p.along, w, head - (i + 1) * band, band, 0, 0.008, tone(k), 0)),
+    ...[-1, 1].map((side) => slab(p, p.along + side * (w / 2 - 0.015), 0.03, bottom, under, 0.001, 0.008, tone(side < 0 ? 0.68 : 0.8), 0)),
+    slab(p, p.along, w + 0.03, bottom - 0.03, 0.03, 0, Math.min(item.depth, 0.08), look.cap),
   ];
 }
 
@@ -142,7 +164,13 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
   };
   const leaf: Part = { ...block(p.width - 0.02, height - 0.01, 0.04, 0, 0, 0, PALETTE.oakDark, 0.006), finish: "wood" };
   const handle = block(0.1, 0.02, 0.08, (p.width - 0.02) / 2 - 0.08, 1.0, 0, FRAME, 0.006);
-  const swung = [leaf, handle];
+  const lw = p.width - 0.02;
+  // Two panels let into each face, a lever on both, and the hinges' knuckles.
+  const swung = [leaf, handle, block(0.045, 0.17, 0.052, lw / 2 - 0.05, 0.94, 0, FRAME, 0.004)];
+  for (const [y, h] of [[0.14, 0.72], [1.12, height - 1.3]] as const) {
+    if (h < 0.15 || y + h > height - 0.08) continue;
+    swung.push({ ...block(lw - 0.24, h, 0.044, 0, y, 0, PALETTE.walnut, 0.002), finish: "wood" }, { ...block(lw - 0.3, h - 0.06, 0.05, 0, y + 0.03, 0, PALETTE.oakDark, 0.008), finish: "wood" });
+  }
   const centre = { x: hinge.x + (dir.x * p.width) / 2, z: hinge.z + (dir.z * p.width) / 2 };
   transformParts(swung, new Matrix4().makeTranslation(centre.x, 0, centre.z).multiply(new Matrix4().makeRotationY(Math.atan2(-dir.z, dir.x))));
   const look = WALL_PALETTE[paint] ?? WALL_PALETTE.warmWhite;
@@ -269,13 +297,9 @@ export function gappedWallGeometry(alongX: boolean, span: number, centre: number
     const box = new BoxGeometry(alongX ? length : thickness, 1, alongX ? thickness : length);
     const offset = (from + to) / 2 - centre;
     box.translate(alongX ? offset : 0, 0.5, alongX ? 0 : offset);
-    pieces.push(box.toNonIndexed());
-    box.dispose();
+    pieces.push(box);
   }
-  if (pieces.length === 0) return null;
-  const merged = mergeGeometries(pieces);
-  for (const piece of pieces) piece.dispose();
-  return merged ? paintAsWall(merged, paint) : null;
+  return pieces.length > 0 ? paintAsWall(joined(pieces), paint) : null;
 }
 
 /** A column, unit tall: a square or round shaft its footprint's size. */
@@ -287,6 +311,15 @@ export function columnGeometry(column: ColumnStructure, paint: WallColor): Buffe
   if (column.shape === "round") geometry.scale(1, 1, column.depth / column.width);
   geometry.translate(0, 0.5, 0);
   return paintAsWall(geometry, paint);
+}
+
+/** The skirting round a column's foot; it stays when the column is cut. */
+export function columnFoot(column: ColumnStructure): Part {
+  const proud = 0.024;
+  if (column.shape !== "round") return block(column.width + proud, 0.07, column.depth + proud, 0, 0, 0, PALETTE.skirting, 0.004);
+  const foot = ring(column.width / 2 - 0.01, (column.width + proud) / 2, 0.07, 0, 0, 0, PALETTE.skirting, 32);
+  foot.geometry.scale(1, 1, column.depth / column.width);
+  return foot;
 }
 
 /** A beam from end to end, `dropMeters` deep, its top at `top`. */

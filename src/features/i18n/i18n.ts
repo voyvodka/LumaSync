@@ -29,7 +29,7 @@ export const I18N_LANGUAGE_NAMES: Record<I18nLanguage, string> = {
   tr: "Türkçe",
 };
 
-/** Default and fallback language: English, on first launch too (see `languagePolicy`). */
+/** The fallback language, and the first one where the system speaks neither (see `languagePolicy`). */
 export const I18N_DEFAULT_LANGUAGE: I18nLanguage = "en";
 
 // One chunk per language. A TR window does not fetch the EN fallback too:

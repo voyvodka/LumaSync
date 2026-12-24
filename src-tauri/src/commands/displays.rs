@@ -3,7 +3,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use log::warn;
+use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -20,6 +20,7 @@ mod list_linux;
 mod list_macos;
 #[cfg(target_os = "windows")]
 mod list_windows;
+mod moved_id;
 pub(crate) mod watch;
 
 /// What `read_displays` answers in a test: `MockRuntime` panics on the monitor list.
@@ -173,6 +174,8 @@ pub(crate) fn resolve_display(
 
 fn capture_status(displays: &[DisplayInfoPayload], saved: Option<&str>) -> CaptureDisplayStatus {
     let saved = saved.filter(|id| !id.trim().is_empty());
+    let moved = saved.and_then(|id| moved_id::current(id, displays));
+    let saved = moved.as_deref().or(saved);
     let resolved = resolve_display(displays, saved);
     let chosen = resolved
         .as_ref()
@@ -286,10 +289,36 @@ pub(crate) fn read_displays<R: Runtime>(
     Ok(displays)
 }
 
+/// Saves the id the chosen display has now, so that the capture and every later look find it by that.
+fn keep_moved_choice<R: Runtime>(app: &AppHandle<R>, displays: &[DisplayInfoPayload]) {
+    let Some(before) = shell_state::persisted(app).and_then(|state| state.selected_display_id())
+    else {
+        return;
+    };
+    let Some(now) = moved_id::current(&before, displays) else {
+        return;
+    };
+    info!("[displays] the saved display has a new id; keeping it chosen");
+    let written = shell_state::update_from_rust(app, |state| {
+        // Unless another one was chosen since it was read.
+        let same = state.get("selectedDisplayId").and_then(Value::as_str) == Some(before.as_str());
+        if same {
+            state.insert("selectedDisplayId".into(), Value::from(now));
+        }
+        same
+    });
+    match written {
+        Ok(Some(_)) => note_settings_saved(app, ["selectedDisplayId"]),
+        Ok(None) => {}
+        Err(error) => warn!("[displays] could not save the display's new id: {error}"),
+    }
+}
+
 /// The answer for `displays`, told to the main window when it is another one than the last, whoever
 /// found that out: a change kept to the window that asked would never be told, as the next look
 /// finds nothing new.
 fn refresh<R: Runtime>(app: &AppHandle<R>, displays: Vec<DisplayInfoPayload>) -> DisplaySnapshot {
+    keep_moved_choice(app, &displays);
     let (snapshot, changed) = app.state::<DisplayState>().note(displays, || {
         shell_state::persisted(app).and_then(|state| state.selected_display_id())
     });
@@ -304,9 +333,14 @@ fn refresh<R: Runtime>(app: &AppHandle<R>, displays: Vec<DisplayInfoPayload>) ->
 
 /// The connected displays and where the light comes from.
 #[tauri::command]
-pub fn get_displays<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySnapshot, String> {
-    let displays = read_displays(&app)?;
-    Ok(refresh(&app, displays))
+pub async fn get_displays<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySnapshot, String> {
+    // It may save the choice under its new id.
+    tauri::async_runtime::spawn_blocking(move || {
+        let displays = read_displays(&app)?;
+        Ok(refresh(&app, displays))
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("DISPLAY_LIST_FAILED: the look died: {error}")))
 }
 
 /// Sole constructor for the choice's status, so the contract verifier can harvest its codes from
@@ -378,6 +412,7 @@ mod tests {
         DisplayInfoPayload, DisplayState, TestDisplays,
     };
     use crate::commands::shell_state::ShellStateStore;
+    use tauri::async_runtime::block_on;
     use tauri::Manager;
 
     fn display(id: &str, is_primary: bool) -> DisplayInfoPayload {
@@ -454,7 +489,7 @@ mod tests {
             refused.starts_with("SHELL_STATE_WRITE_FAILED: "),
             "{refused}"
         );
-        let shown = super::get_displays(app.handle().clone()).unwrap();
+        let shown = block_on(super::get_displays(app.handle().clone())).unwrap();
         assert_eq!(shown.capture.state, CaptureDisplayState::Main);
     }
 

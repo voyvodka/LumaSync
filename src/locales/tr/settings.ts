@@ -18,6 +18,11 @@ const settings: Catalogue<typeof enSettings> = {
       shown: "Rehber pencerenin üstünde yeniden açıldı",
       alreadyDone: "Tüm adımlar zaten tamam — gösterilecek bir şey kalmadı",
     },
+    guides: {
+      label: "Rehberler",
+      description: "LumaSync'i yükleme, her ışık türünü kurma ve sık görülen sorunları çözme; GitHub'da, İngilizce.",
+      action: "Oku",
+    },
     logs: {
       label: "Kayıt klasörü",
       description: "Hata bildirimi için LumaSync'in kayıt dosyaları. Sen paylaşmadıkça bu bilgisayarda kalırlar.",

@@ -1,4 +1,4 @@
-import { DEVICE_STATUS } from "@/shared/contracts/device";
+import { DEVICE_STATUS, type SerialFirmwareInfo } from "@/shared/contracts/device";
 import type { ConnectionEventBus } from "../connectionEvents";
 import type { ConnectionStore } from "./connectionStore";
 import { nextStatusForReadyState } from "./connectionStateHelpers";
@@ -8,9 +8,10 @@ import type { DeviceConnectionControllerDeps, DeviceStatusCard } from "./connect
 export async function persistSuccessfulPort(
   deps: DeviceConnectionControllerDeps,
   portName: string,
+  firmware: SerialFirmwareInfo | undefined,
 ): Promise<void> {
   try {
-    await deps.persistLastSuccessfulPort(portName);
+    await deps.persistLastSuccessfulPort(portName, firmware);
   } catch (err) {
     // A failed save must not break a live connection; it is still logged
     // (docs/architecture/contracts-and-state.md, "Failures are never swallowed").
@@ -22,17 +23,18 @@ export async function persistSuccessfulPort(
 // `sync` reads it, and a port Rust does not hold connected by then (let go of
 // meanwhile) is not a success. Another strip still connected beside it is: the
 // user's switch lets that one go next.
+// A disposed store does not stop it: the user can leave the page before the port answers, and only
+// this saves the strip and its firmware. Nobody listens to the state it sets then.
 export async function applySuccessfulConnection(
   store: ConnectionStore,
   deps: DeviceConnectionControllerDeps,
   connectionEventsBus: ConnectionEventBus | null,
   sync: () => Promise<void>,
-  params: { connectedPortName: string; statusCard: DeviceStatusCard },
+  params: { connectedPortName: string; firmware: SerialFirmwareInfo | undefined; statusCard: DeviceStatusCard },
 ): Promise<boolean> {
-  const { connectedPortName, statusCard } = params;
+  const { connectedPortName, firmware, statusCard } = params;
 
   await sync();
-  if (store.isDisposed()) return false;
   if (!serialEntry(deps.localOutputs.store.get().snapshot, connectedPortName)?.connected) {
     // The operation's status would otherwise stay "connecting": the registry already set the rest.
     store.setState((prev) => ({
@@ -50,7 +52,7 @@ export async function applySuccessfulConnection(
     statusCard,
   }));
 
-  await persistSuccessfulPort(deps, connectedPortName);
+  await persistSuccessfulPort(deps, connectedPortName, firmware);
 
   if (connectionEventsBus) {
     connectionEventsBus.emit({ portName: connectedPortName });

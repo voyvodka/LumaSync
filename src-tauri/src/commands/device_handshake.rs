@@ -49,8 +49,8 @@
 //! opcode fixes the frame length, and the round-trip returns the moment a
 //! complete valid PONG is buffered rather than waiting out the timeout.
 //!
-//! The host PINGs on connect (with `CONNECT_HANDSHAKE_TIMEOUT`) and in the
-//! health check. No LumaSync firmware ships yet, so the tests drive the PONG
+//! The host PINGs on connect (with `CONNECT_HANDSHAKE_TIMEOUT`, again and again
+//! for a new strip) and in the health check. No LumaSync firmware ships yet, so the tests drive the PONG
 //! path through mock ports; see docs/architecture/serial-protocol.md §1.5.
 
 use std::io::{Read, Write};
@@ -512,6 +512,23 @@ pub fn probe_firmware<T: SerialRoundTrip + ?Sized>(
         Err(HandshakeError::TooShort) => FirmwareProbe::Silent,
         Err(HandshakeError::Io(reason)) => FirmwareProbe::PortFailed(reason),
         Err(error) => FirmwareProbe::Garbled(error),
+    }
+}
+
+/// PINGs again every `each` until one is answered or `window` is over: a PING that lands while the
+/// board boots is lost, so one alone cannot tell a slow board from a silent one.
+pub fn probe_until_answered<T: SerialRoundTrip + ?Sized>(
+    port: &mut T,
+    each: Duration,
+    window: Duration,
+) -> FirmwareProbe {
+    let deadline = Instant::now() + window;
+    loop {
+        let probe = probe_firmware(port, each);
+        let unanswered = matches!(probe, FirmwareProbe::Silent | FirmwareProbe::Garbled(_));
+        if !unanswered || Instant::now() >= deadline {
+            return probe;
+        }
     }
 }
 

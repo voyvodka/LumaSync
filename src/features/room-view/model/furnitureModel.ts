@@ -7,12 +7,14 @@ import {
   type FurnitureVariant,
   type RoomMapConfig,
   resolveFurnitureTone,
+  resolveFurnitureTop,
   resolveFurnitureType,
   resolveFurnitureVariant,
   resolveScreenAspect,
   resolveScreenKind,
   screenHeightPerWidth,
   SCREEN_KINDS,
+  type ScreenAspect,
   type ScreenKind,
 } from "@/shared/contracts/roomMap";
 
@@ -107,6 +109,20 @@ export const armWidth = (width: number) => clamp(width * 0.085, 0.1, 0.2);
 /** An L needs room for its chaise beside the back run; a smaller piece is built straight, in the
  *  3D room and on the plan alike. */
 export const cornerFits = (width: number, depth: number) => depth >= 1.3 && width >= 1.6;
+
+/** An L's back run's depth and its chaise's width. */
+export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.98, depth * 0.55), chaiseW: clamp(width * 0.38, 0.8, 1.0) });
+
+/** How much of a TV unit is the open bay between its two wings; a short one is all doors. */
+export const tvUnitBay = (width: number) => (width >= 1.1 ? width * 0.36 : 0);
+
+/** The radius a screen is bent to, or null for a flat one. Only a monitor made much wider than 16:9 is
+ *  bent, and a very wide one more gently: its half width has to fit inside the radius. */
+export const screenBend = (kind: ScreenKind, aspect: ScreenAspect, width: number): number | null =>
+  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? Math.max(1.8, width) : null;
+
+/** A door every half metre or so, on the plan and in the room. */
+export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
 
 function seating(width: number, corner: "left" | "right" | null = null): FurnitureModel {
   const arms = width >= ARMCHAIR_MIN_WIDTH;
@@ -317,6 +333,32 @@ export function autoScreenKind(config: RoomMapConfig): ScreenKind {
   const unpicked = { ...config, tvAnchor: { ...config.tvAnchor, screenKind: undefined } };
   const deskUnder = [...classifyFurniture(unpicked).values()].some((m) => m.kind === "desk" && m.screenX !== null);
   return deskUnder ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV;
+}
+
+/** What the screen is drawn and named as: the user's pick, else how it reads. */
+export const screenKindOf = (config: RoomMapConfig): ScreenKind => resolveScreenKind(config.tvAnchor?.screenKind) ?? autoScreenKind(config);
+
+/** A monitor's stand: the panel's foot this far over the desk. */
+const MONITOR_STAND = 0.1;
+/** The foot of a monitor set lower still, just clear of the top. */
+const MONITOR_LOWEST = 0.02;
+
+/** A monitor over a desk, as heights of its middle: `resting` on its stand while it has none of its
+ *  own, and never under `lowest`. Null for any other screen. */
+export function monitorOnDesk(
+  config: RoomMapConfig,
+  models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config),
+): { desk: FurniturePlacement; top: number; resting: number; lowest: number } | null {
+  const tv = config.tvAnchor;
+  if (!tv || (resolveScreenKind(tv.screenKind) ?? SCREEN_KINDS.MONITOR) !== SCREEN_KINDS.MONITOR) return null;
+  const desk = config.furniture.find((f) => {
+    const model = models.get(f.id);
+    return model?.kind === "desk" && model.screenX !== null;
+  });
+  if (!desk) return null;
+  const top = resolveFurnitureTop(desk) ?? DESK_TOP;
+  const half = (tv.width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect))) / 2;
+  return { desk, top, resting: top + MONITOR_STAND + half, lowest: top + MONITOR_LOWEST + half };
 }
 
 /** The variant a model reads as, for the inspector's "Auto · …" — null when it has no name of its

@@ -723,12 +723,12 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     />
                     <div style={{ height: 3 }} />
                     <Pick
-                      value={port.firmwareProfile}
-                      options={["lumasync-v1", "adalight"] as const}
+                      value={port.firmwareProfile ?? "silent"}
+                      options={["lumasync-v1", "adalight", "silent"] as const}
                       onChange={(v) =>
                         mutate((w) => {
                           const p = w.serial.ports.find((x) => x.name === port.name);
-                          if (p !== undefined) p.firmwareProfile = v;
+                          if (p !== undefined) p.firmwareProfile = v === "silent" ? null : v;
                         })
                       }
                     />

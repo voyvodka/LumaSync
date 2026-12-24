@@ -16,8 +16,6 @@ interface EffectControlsProps {
   /** Full: the gallery and every setting. Compact: a picker, the palettes, speed and brightness. */
   variant: "full" | "compact";
   disabled?: boolean;
-  brightnessDisabled?: boolean;
-  brightnessTitle?: string;
   /** Every change, drags included: the running effect retunes in place. */
   onChange: (next: EffectPayload) => void;
   /** The gallery as one sideways row, so the settings sit near the top. Full variant only. */
@@ -29,8 +27,6 @@ export function EffectControls({
   effect,
   variant,
   disabled = false,
-  brightnessDisabled = false,
-  brightnessTitle,
   onChange,
   galleryRow = false,
 }: EffectControlsProps) {
@@ -88,8 +84,6 @@ export function EffectControls({
           effect={draft}
           compact={compact}
           disabled={disabled}
-          brightnessDisabled={brightnessDisabled}
-          brightnessTitle={brightnessTitle}
           onChange={commit}
           onDragStart={() => {
             dragging.current = true;

@@ -36,6 +36,7 @@ import { getWorld, mutate } from "../state";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
+import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -353,6 +354,16 @@ export const lightingRuntimeHandlers = {
         selection = run;
         applied = applyLightingMode(payload(run));
       }
+      // As Rust's device gate: the mode runs on Hue, and only a strip that was ever added is missing.
+      if (applied.status.code === "DEVICE_NOT_CONNECTED" && run.includes("hue") && run.length > 1) {
+        run = ["hue"];
+        selection = run;
+        usbMissing = true;
+        if (stripsOf(getWorld().shellState as ShellState).some((strip) => strip.transport !== null)) {
+          outcome.droppedTargets = ["usb"];
+        }
+        applied = applyLightingMode(payload(run));
+      }
       outcome.applyStatus = applied.status;
       if (applied.status.code === "HUE_NOT_READY" && choice && run.length === 1 && run[0] === "hue") {
         outcome.hueNotStarted = HUE_LEFT_OUT_REASON.UNREACHABLE;
@@ -380,7 +391,7 @@ export const lightingRuntimeHandlers = {
       if (kind !== "off") patchShellStateAsRust({ lastLitKind: kind });
     }
     return reply(
-      outcome.hueLeftOut ? "OUTPUTS_APPLIED_PARTIAL" : "OUTPUTS_APPLIED",
+      outcome.hueLeftOut || outcome.droppedTargets.length > 0 ? "OUTPUTS_APPLIED_PARTIAL" : "OUTPUTS_APPLIED",
       outcome,
       null,
       choiceOrigin,

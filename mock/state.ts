@@ -36,9 +36,9 @@ export interface MockSerialPort {
   /** What `connect_serial_port` does when this port is opened. A port that
    *  enumerates but refuses to open is a distinct, previously unreachable path. */
   connectOutcome: keyof typeof import("../src/shared/contracts/device").SERIAL_CONNECT_STATUS;
-  /** What the firmware advertises at handshake. Disagreeing with the profile
-   *  chosen in Settings is a shipped bug that had no way to be reproduced. */
-  firmwareProfile: FirmwareProfile;
+  /** What the firmware advertises at handshake; `null` answers nothing, as an Adalight sketch does.
+   *  Disagreeing with the profile chosen is a shipped bug that had no way to be reproduced. */
+  firmwareProfile: FirmwareProfile | null;
   chipType: LedChipType;
 }
 

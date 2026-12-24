@@ -1,0 +1,39 @@
+{
+  "shell-state": {
+    "schemaVersion": 3,
+    "windowCenterX": 960,
+    "windowCenterY": 540,
+    "lastSection": "lights",
+    "trayHintShown": true,
+    "startupEnabled": false,
+    "lastHueBridge": {
+      "id": "manual",
+      "ip": "192.168.1.40",
+      "name": "Hue Bridge"
+    },
+    "hueOnboardingStep": "pair",
+    "roomMap": {
+      "dimensions": {
+        "widthMeters": 5,
+        "depthMeters": 4,
+        "heightMeters": 2.5
+      },
+      "hueChannels": [
+        {
+          "channelIndex": 0,
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      ],
+      "usbStrips": [],
+      "furniture": [],
+      "zones": [],
+      "imageLayers": []
+    },
+    "roomMapVersion": 1,
+    "lastOutputTargets": [
+      "usb"
+    ]
+  }
+}

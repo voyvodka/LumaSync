@@ -1,24 +1,11 @@
 # Support
 
-## Getting Help
+- **Guides and troubleshooting:** [`docs/guide/`](docs/guide/README.md), also under **Settings → Help → Guides** in the app
+- **A question or an idea:** [Discussions](https://github.com/voyvodka/LumaSync/discussions)
+- **Something is broken:** in the app, **Settings → Help → Report an issue**. It fills in the version and the system. Without
+  the app, use the [bug form](https://github.com/voyvodka/LumaSync/issues/new?template=bug_report.md)
+- **A controller or light that is not recognised:** the
+  [hardware form](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md)
+- **A security problem:** privately, as [`SECURITY.md`](SECURITY.md) says. Please do not open an issue
 
-If you need help using or developing LumaSync:
-
-1. Read `README.md` for setup and scripts.
-2. Check `docs/debugging.md` for troubleshooting flow.
-3. Search existing issues before opening a new one.
-
-## When Opening a Support Issue
-
-Include the following to speed up triage:
-
-- What you are trying to do
-- What you expected
-- What happened instead
-- OS and environment details
-- Relevant logs and screenshots
-
-## Security Issues
-
-For suspected vulnerabilities, do not open a public issue.
-Use the private reporting path described in `SECURITY.md`.
+Working on the code? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/debugging.md`](docs/debugging.md).

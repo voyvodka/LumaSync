@@ -30,7 +30,7 @@ import { LightsCompact } from "@/features/lights/ui/LightsCompact";
 import { SECTION_PANEL_ID } from "../shell/TitleBar";
 import { CalibrationPanel, preloadCalibrationPanel } from "../calibration/ui/CalibrationPanel";
 import type { LedSetupTarget } from "@/features/device/ui/DevicesPage";
-import { useCapturedDisplayName } from "../calibration/ui/useCapturedDisplayName";
+import { useCapturedDisplayName } from "../calibration/state/useCapturedDisplays";
 import type { RoomMapSurfaceProps } from "@/features/room-map/ui/RoomMapSurface";
 
 // The full-only sections that each outweigh the rest of the shell are split out,
@@ -221,7 +221,6 @@ const selectRoomMapHue = (status: HueShellStatus) => ({
   reachable: status.reachable,
   configured: status.configured,
   probeVerdict: status.probeVerdict,
-  streaming: status.streaming,
 });
 
 const RoomMapPanel = memo(function RoomMapPanel() {
@@ -237,7 +236,6 @@ const RoomMapPanel = memo(function RoomMapPanel() {
         outputTargets={outputTargets}
         hueConfigured={hue.configured}
         hueProbeVerdict={hue.probeVerdict}
-        hueStreaming={hue.streaming}
       />
     </div>
   );

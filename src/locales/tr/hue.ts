@@ -32,7 +32,7 @@ const hue: Catalogue<typeof enHue> = {
   pairing: {
     errors: {
       LINK_BUTTON_NOT_PRESSED: {
-        description: "Hue Bridge'in üstündeki düğmeye bas ve 30 saniye içinde tekrar dene.",
+        description: "Hue Bridge'in üstündeki düğmeye bas, sonra bir dakika içinde tekrar dene.",
       },
       DEVICETYPE_INVALID: {
         description: "Hue Bridge eşleştirme isteğinin biçimini reddetti. Tekrar dene; sürerse bize bildir.",
@@ -55,7 +55,7 @@ const hue: Catalogue<typeof enHue> = {
   areas: {
     selectLabel: "Eğlence alanı seç",
     hint: "Eğlence alanı, Hue uygulamasında Ayarlar → Eğlence alanları altında oluşturulan bir Hue ışık grubudur. LumaSync burada seçileni yakar.",
-    empty: "Eğlence alanı bulunamadı. Önce Hue uygulamasından bir tane oluştur.",
+    empty: "Eğlence alanı bulunamadı. Hue uygulamasında Ayarlar → Eğlence alanları bölümünden bir tane oluştur.",
     channels: "{{count}} kanal",
     activeStreamer: "Aktif",
   },
@@ -71,7 +71,7 @@ const hue: Catalogue<typeof enHue> = {
     identify: "Yanıp söndür",
     identifying: "Yanıp sönüyor…",
     identifyAriaLabel: "{{index}} kanalının ışığını birkaç saniye yanıp söndür",
-    identifyBlocked: "Önce Hue'yu durdur. Hue yayın yaparken ışık yanıp sönemez.",
+    identifyBlocked: "Hue bu ışığı şu an yanıp söndüremiyor. Birkaç saniye sonra tekrar dene; yine olmazsa önce Işıklar'da Hue'yu kapat.",
     identifyPartial: "Işıkların bazısı yanıp sönmedi.",
     identifyFailed: "Işık yanıp sönmedi. Hue Bridge'e ulaşılabildiğini kontrol edip tekrar dene.",
     saveError: "Yerleşim kaydedilemedi — depolama hatası. Tekrar dene.",
@@ -79,7 +79,7 @@ const hue: Catalogue<typeof enHue> = {
     saveToBridgeMenu: "Hue Bridge'e kaydet (beta)",
     pulling: "Alınıyor…",
     more: "Işıklar için daha fazla",
-    streamingNote: "Konumları kaydetmek ya da almak, ya da bir ışığı yanıp söndürmek için Işıklar'da Hue'yu kapat. Hue Bridge yayın sürerken konumları değiştirmez.",
+    streamingNote: "Konumları kaydetmek ya da almak için Işıklar'da Hue'yu kapat. Hue Bridge yayın sürerken konumları değiştirmez.",
     saving: "Kaydediliyor...",
     savedToBridge: "Konumlar Hue Bridge'e kaydedildi.",
     saveToBridgeError: "Konumlar yazılamadı: {{reason}}",
@@ -260,7 +260,7 @@ const hue: Catalogue<typeof enHue> = {
     searching: "Aranıyor…",
   },
   row: {
-    bridge: "Hue Bridge",
+    bridge: "Bridge",
     area: "Alan",
     channels: "Kanallar",
     address: "Adres",

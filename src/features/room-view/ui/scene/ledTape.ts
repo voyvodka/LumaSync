@@ -2,7 +2,7 @@
 // on screen, the dark tape with each LED a chip of its own — 60 LEDs saved, 60 drawn.
 import { BoxGeometry, Group, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial } from "three";
 
-import { BLOOM_LAYER } from "./bloom";
+import { BLOOM_LAYER, glowPass } from "./bloom";
 
 /** The tape is about a centimetre wide and a few millimetres deep. */
 export const TAPE_WIDTH = 0.012;
@@ -15,6 +15,9 @@ const TAPE_COLOUR = 0x1c1c20;
 /** From afar the line keeps this width on screen: at its true centimetre it fell under a pixel and
  *  broke into dashes. */
 const LINE_MIN_PX = 2;
+/** How much wider the glow pass draws the line: at half size its two pixels were one, and its halo came
+ *  out thin and beaded. */
+const GLOW_WIDTH = 2.4;
 
 export interface LedTape {
   group: Group;
@@ -32,6 +35,17 @@ export function ledTape(length: number, ledCount: number, lying: boolean, lit: M
 
   const line = new Mesh(size(length, TAPE_WIDTH, TAPE_DEPTH), lit);
   line.layers.enable(BLOOM_LAYER);
+  const across = lying ? "z" : "y";
+  line.onBeforeRender = () => {
+    if (!glowPass.on) return;
+    line.scale[across] *= GLOW_WIDTH;
+    line.updateWorldMatrix(false, false);
+  };
+  line.onAfterRender = () => {
+    if (!glowPass.on) return;
+    line.scale[across] /= GLOW_WIDTH;
+    line.updateWorldMatrix(false, false);
+  };
 
   const tape = new Mesh(size(length, TAPE_WIDTH, TAPE_DEPTH * 0.6), new MeshBasicMaterial({ color: TAPE_COLOUR }));
   const count = Math.max(1, Math.round(ledCount));
@@ -46,8 +60,7 @@ export function ledTape(length: number, ledCount: number, lying: boolean, lit: M
   let detailed: boolean | null = null;
   const setPixelsPerMetre = (ppm: number) => {
     const thicken = ppm > 0 ? Math.max(1, LINE_MIN_PX / ppm / TAPE_WIDTH) : 1;
-    if (lying) line.scale.set(1, 1, thicken);
-    else line.scale.set(1, thicken, 1);
+    line.scale[across] = thicken;
     const next = pitch * ppm >= CHIP_DETAIL_PX;
     if (next === detailed) return false;
     detailed = next;

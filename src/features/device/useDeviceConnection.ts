@@ -91,8 +91,8 @@ export function useDeviceConnection(): UseDeviceConnectionResult {
       },
       localOutputs,
       runSerialHealthCheck,
-      persistLastSuccessfulPort: async (portName: string) => {
-        await persistSerialPort((update) => shellStore.update(update), portName);
+      persistLastSuccessfulPort: async (portName, firmware) => {
+        await persistSerialPort((update) => shellStore.update(update), portName, firmware);
       },
       initialLastSuccessfulPort,
       connectionEvents: defaultConnectionEvents,

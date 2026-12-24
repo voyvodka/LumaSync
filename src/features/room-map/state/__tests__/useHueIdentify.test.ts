@@ -36,6 +36,19 @@ describe("useHueIdentify", () => {
     expect(result.current.failure).toBeNull();
   });
 
+  // A press on another light waits out the pulse that runs, so the answer can be a second late.
+  it.each([HUE_IDENTIFY_STATUS.OK, HUE_IDENTIFY_STATUS.PARTIAL])("counts the blink from a late %s, not from the press", async (code) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockIdentify.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(status(code)), 1300)));
+    const { result } = renderHook(() => useHueIdentify("192.168.1.2"));
+    act(() => result.current.identify("hue-0", ["l-a"]));
+    await act(async () => vi.advanceTimersByTimeAsync(1300 + HUE_IDENTIFY_SIGNAL_MS - 50));
+    expect(result.current.busyId).toBe("hue-0");
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(result.current.busyId).toBeNull();
+    warn.mockRestore();
+  });
+
   it("takes one light at a time", async () => {
     mockIdentify.mockResolvedValue(status(HUE_IDENTIFY_STATUS.OK));
     const { result } = renderHook(() => useHueIdentify("192.168.1.2"));

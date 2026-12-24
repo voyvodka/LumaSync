@@ -9,6 +9,7 @@ import {
   DEVICE_ERROR_CODES,
   SERIAL_CONNECT_STATUS,
   SERIAL_DISCONNECT_STATUS,
+  SERIAL_HEALTH_CODES,
   SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
   type SerialBaud,
@@ -31,12 +32,13 @@ import { shortPortName } from "../model/deviceRail";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
 import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
+import { markFirmwareAssumed, useFirmwareAssumed } from "../state/assumedFirmware";
 import { useLocalOutputs } from "../state/localOutputsStore";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useAdvertisedFirmware } from "../useAdvertisedFirmware";
 import type { UseDeviceConnectionResult } from "../useDeviceConnection";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
-import { StripColorRow } from "./StripColorRow";
+import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripFlash } from "./StripFlash";
 import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
@@ -92,6 +94,7 @@ export function StripPage({
   const unlit = useStripUnlit(strip.id);
   const { profile: advertised, pixelLayout: advertisedLayout } = useAdvertisedFirmware(port);
   const profile = strip.hardware.firmwareProfile ?? FIRMWARE_PROFILE.LUMASYNC_V1;
+  const assumed = useFirmwareAssumed(port) && advertised === undefined && profile === FIRMWARE_PROFILE.ADALIGHT;
   const chip = strip.hardware.chipType ?? LED_CHIP_TYPE.WS2812B_GRB;
   const order: LedColorOrder = normalizeColorOrder(strip.hardware.colorOrder) ?? DEFAULT_LED_COLOR_ORDER;
 
@@ -184,6 +187,7 @@ export function StripPage({
         label={state === "unlit" ? "retry" : "flash"}
         primary={state === "unlit"}
         onProblem={setFlashProblem}
+        onAnswer={(lit) => lit && markFirmwareAssumed(port, false)}
         auto={autoFlash}
         onAutoDone={onAutoFlashDone}
       />
@@ -230,6 +234,11 @@ export function StripPage({
   };
   const baud = serialBaudOf(strip.hardware);
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
+  // Adalight has no answer to give: its silence, or the greeting some sketches repeat, is no fault.
+  const portOnly =
+    profile === FIRMWARE_PROFILE.ADALIGHT &&
+    failedStep !== undefined &&
+    (failedStep.code === SERIAL_HEALTH_CODES.HANDSHAKE_TIMEOUT || failedStep.code === SERIAL_HEALTH_CODES.PROTOCOL_ERROR);
   const healthResult: HealthResult | null =
     health === null
       ? null
@@ -242,8 +251,8 @@ export function StripPage({
               </RowNote>
             ),
           }
-        : health.pass
-          ? { passedAt: health.checkedAtUnixMs }
+        : health.pass || portOnly
+          ? { passedAt: health.checkedAtUnixMs, portOnly }
           : {
               problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
               note: (
@@ -342,8 +351,12 @@ export function StripPage({
             <FirmwareRow
               profile={profile}
               advertised={advertised}
+              assumed={assumed}
               dontAsk={dontAsk}
-              onChange={(next) => saveOrSay({ firmwareProfile: next })}
+              onChange={(next) => {
+                markFirmwareAssumed(port, false);
+                saveOrSay({ firmwareProfile: next });
+              }}
             />
           </div>
         </Reveal>
@@ -375,7 +388,7 @@ export function StripPage({
           <ColorOrderRow stripId={strip.id} order={order} canIdentify={connected} />
         </Reveal>
         <Reveal open>
-          <StripColorRow />
+          <ColorCorrectionRow />
         </Reveal>
 
         <Reveal open>

@@ -11,7 +11,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { ShortcutList } from "@/shared/ui/ShortcutList/ShortcutList";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { getKeybindDefinition, KEYBIND_ACTIONS, resolveKeybindPlatform } from "@/shared/contracts/shell";
-import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL } from "../helpLinks";
+import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL, GUIDES_URL } from "../helpLinks";
 import { RowButton, RowLink, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import type { SettingsEnv } from "../settingsEnv";
 import styles from "./HelpRows.module.css";
@@ -34,6 +34,17 @@ export function SetupGuideRow({ onRestartSetupGuide }: SettingsEnv) {
         {result === "shown" ? t("settings:help.guide.shown") : result === "alreadyDone" ? t("settings:help.guide.alreadyDone") : ""}
       </RowNote>
     </SettingRow>
+  );
+}
+
+export function GuidesRow() {
+  const { t } = useTranslation();
+  return (
+    <SettingRow
+      label={t("settings:help.guides.label")}
+      hint={t("settings:help.guides.description")}
+      control={<RowLink href={GUIDES_URL} label={t("settings:help.guides.action")} testId="guides-link" />}
+    />
   );
 }
 

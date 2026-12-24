@@ -1035,6 +1035,12 @@ fn hue_is_paired(persisted: &PersistedShellState) -> bool {
     hue_start_request(persisted, HueRuntimeTriggerSource::ModeControl).is_some()
 }
 
+/// A strip or a WLED device is saved: one that is not there is missing, rather than never there.
+fn strip_ever_added<R: Runtime>(app: &AppHandle<R>) -> bool {
+    shell_state::persisted(app)
+        .is_some_and(|state| state.strips().iter().any(|strip| strip.transport.is_some()))
+}
+
 fn usb_available<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.state::<LocalOutputRegistry>().driven().is_some()
 }

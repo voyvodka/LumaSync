@@ -1,0 +1,90 @@
+{
+  "shell-state": {
+    "schemaVersion": 3,
+    "windowCenterX": 1280,
+    "windowCenterY": 720,
+    "lastSection": "led-setup",
+    "trayHintShown": true,
+    "startupEnabled": false,
+    "language": "tr",
+    "uiMode": "full",
+    "lastFullSize": {
+      "width": 1100,
+      "height": 700
+    },
+    "hasCompletedOnboarding": true,
+    "lastSuccessfulPort": "COM5",
+    "firmwareProfile": "adalight",
+    "selectedChipType": "sk6812-rgbw",
+    "dontWarnFirmwareProfileMismatch": true,
+    "ledCalibration": {
+      "templateId": "monitor-27-16-9",
+      "counts": {
+        "top": 36,
+        "right": 22,
+        "bottom": 34,
+        "left": 22
+      },
+      "bottomMissing": 6,
+      "cornerOwnership": "horizontal",
+      "visualPreset": "vivid",
+      "startAnchor": "bottom-gap-left",
+      "direction": "ccw",
+      "totalLeds": 114
+    },
+    "colorCorrection": {
+      "gammaR": 2.2,
+      "gammaG": 2.2,
+      "gammaB": 2.6,
+      "kelvin": 5200,
+      "saturation": 1.2
+    },
+    "lightingIntensityPreset": "intense",
+    "selectedDisplayId": "\\\\.\\DISPLAY2:2560:0",
+    "lastOutputTargets": [
+      "usb"
+    ],
+    "lightingMode": {
+      "kind": "ambilight",
+      "ambilight": {
+        "brightness": 0.7,
+        "blackBorderDetection": true,
+        "smoothingAlpha": 0.35,
+        "saturation": 1.3,
+        "lightingSmoothingPreset": "intense"
+      },
+      "solid": {
+        "r": 255,
+        "g": 120,
+        "b": 20,
+        "brightness": 0.4
+      },
+      "targets": [
+        "usb"
+      ]
+    },
+    "roomMap": {
+      "dimensions": {
+        "widthMeters": 5,
+        "depthMeters": 4,
+        "heightMeters": 2.5
+      },
+      "hueChannels": [],
+      "usbStrips": [
+        {
+          "stripId": "usb-00000000-0000-4000-8000-000000000003",
+          "startX": 1,
+          "startY": 1,
+          "endX": 4,
+          "endY": 1,
+          "ledCount": 114,
+          "portName": "COM5"
+        }
+      ],
+      "furniture": [],
+      "zones": [],
+      "imageLayers": []
+    },
+    "roomMapVersion": 1
+  }
+}

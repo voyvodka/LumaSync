@@ -18,6 +18,8 @@ use super::super::easing::HueEasing;
 use super::super::frame::{
     clip_channels_to_gamut, encode_huestream_frame, HueAreaChannel, HueColorSender, HueFrameRx,
 };
+use super::super::lights::HUE_IDENTIFY_SIGNAL_MS;
+use super::super::pulse::HuePulse;
 use super::channels::HueLightMetadata;
 use super::entertainment::{
     activate_entertainment_config, deactivate_with_token, new_shutdown_signal,
@@ -82,22 +84,32 @@ pub(crate) struct DtlsSendLoop<'a> {
     pub(crate) deactivate_token: &'a DeactivateToken,
     pub(crate) min_interval: Duration,
     pub(crate) keepalive: Duration,
+    /// How long a blink asked for through the mailbox lasts.
+    pub(crate) pulse_length: Duration,
 }
 
 impl DtlsSendLoop<'_> {
     /// Returns once every sender handle is gone or a write fails, saying which.
     pub(crate) fn run<W: std::io::Write>(&self, stream: &mut W, rx: &HueFrameRx) -> DtlsLoopExit {
+        let exit = self.send_until_over(stream, rx);
+        rx.stop_reading();
+        exit
+    }
+
+    fn send_until_over<W: std::io::Write>(&self, stream: &mut W, rx: &HueFrameRx) -> DtlsLoopExit {
         let mut last_sent_at = Instant::now()
             .checked_sub(self.min_interval)
             .unwrap_or_else(Instant::now);
         // The easing time constant is one tick, so a step never lags the
         // newest target by much more than one packet.
         let mut easing = HueEasing::new(self.channels.len(), self.min_interval);
+        let mut pulse = HuePulse::new(self.pulse_length);
         let mut frame = Vec::new();
 
         loop {
-            // Still gliding: the next tick is due whether or not a frame comes.
-            let wait = if easing.settled() {
+            // Gliding or blinking: the next tick is due whether or not a frame
+            // comes.
+            let wait = if easing.settled() && !pulse.is_due() {
                 self.keepalive
             } else {
                 (last_sent_at + self.min_interval).saturating_duration_since(Instant::now())
@@ -127,7 +139,17 @@ impl DtlsSendLoop<'_> {
                 easing.retarget(&update.channel_colors, update.brightness, update.motion);
             }
 
-            let (colors, brightness) = easing.step(Instant::now());
+            if let Some(request) = rx.take_pulse() {
+                pulse.ask(request);
+            }
+
+            let now = Instant::now();
+            let (colors, brightness) = easing.step(now);
+            let (colors, brightness) =
+                match pulse.over(self.channels.len(), colors, brightness, now) {
+                    Some(shown) => (shown, 1.0),
+                    None => (colors, brightness),
+                };
             encode_huestream_frame(self.area_id, self.channels, colors, brightness, &mut frame);
             if stream.write_all(&frame).is_err() {
                 // A stop's deactivate PUT ends the bridge session under a
@@ -138,6 +160,8 @@ impl DtlsSendLoop<'_> {
                     DtlsLoopExit::WriteFailed
                 };
             }
+
+            pulse.sent();
 
             // Increment packet counter for telemetry.
             self.packet_counter.fetch_add(1, AtomicOrdering::Relaxed);
@@ -248,6 +272,7 @@ pub(super) fn spawn_hue_dtls_sender(
             deactivate_token: &target.deactivate_token,
             min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
             keepalive: HUE_DTLS_KEEPALIVE,
+            pulse_length: Duration::from_millis(HUE_IDENTIFY_SIGNAL_MS),
         }
         .run(&mut dtls_stream, &rx)
         .log();

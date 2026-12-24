@@ -15,6 +15,11 @@ export default {
       shown: "The guide is back at the top of the window",
       alreadyDone: "Every step is already done — there's nothing left to show",
     },
+    guides: {
+      label: "Guides",
+      description: "How to install LumaSync, set up each kind of light and fix common problems, on GitHub.",
+      action: "Read",
+    },
     logs: {
       label: "Log folder",
       description: "LumaSync's log files, for a bug report. They stay on this computer unless you share them.",

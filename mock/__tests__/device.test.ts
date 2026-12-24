@@ -257,6 +257,31 @@ describe("a [usb, hue] choice with the bridge unreachable falls back to USB", ()
   });
 });
 
+describe("a [usb, hue] choice with no strip connected runs on Hue", () => {
+  async function chooseWithout(ledStrips: "saved" | "none") {
+    const world = SCENARIOS["hue-only"].build();
+    world.lighting.mode = { kind: "off" };
+    if (ledStrips === "saved") world.shellState = { ...world.shellState, ledStrips: SCENARIOS["usb-only"].build().shellState.ledStrips };
+    setWorld(world);
+    __resetMockLightingRuntime();
+    return (await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
+      request: { mode: { kind: "solid" }, targets: ["usb", "hue"], origin: "user" },
+    })) as ApplyOutputsResult;
+  }
+
+  it("names a saved strip as left out, and nothing where none was ever added", async () => {
+    const missing = await chooseWithout("saved");
+    expect(missing.snapshot.activeTargets).toEqual(["hue"]);
+    expect(missing.outcome.droppedTargets).toEqual(["usb"]);
+    expect(missing.status.code).toBe("OUTPUTS_APPLIED_PARTIAL");
+
+    const never = await chooseWithout("none");
+    expect(never.snapshot.activeTargets).toEqual(["hue"]);
+    expect(never.outcome.droppedTargets).toEqual([]);
+    expect(never.status.code).toBe("OUTPUTS_APPLIED");
+  });
+});
+
 describe("the mock's apply_outputs keeps the rules a caller can see", () => {
   beforeEach(() => {
     setWorld(SCENARIOS.furnished.build());

@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
+import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 
 import { cx } from "@/shared/lib/cx";
 import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
@@ -18,6 +18,8 @@ export function DockFrame({
   rail,
   extra,
   onKeyDown,
+  onPageFocus,
+  onPageClick,
   testId,
   glass = false,
   children,
@@ -31,6 +33,9 @@ export function DockFrame({
   /** Rendered beside the pages, not inside them: announcers and popovers that outlive a swap. */
   extra?: ReactNode;
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  /** In the page and in whatever it opened: a portal's events come through the React tree. */
+  onPageFocus?: (event: FocusEvent<HTMLElement>) => void;
+  onPageClick?: (event: MouseEvent<HTMLElement>) => void;
   testId?: string;
   glass?: boolean;
   children: ReactNode;
@@ -38,7 +43,7 @@ export function DockFrame({
   return (
     <section
       ref={dockRef}
-      className={cx(styles.dock, !rail && styles.single, glass && styles.glass)}
+      className={cx(styles.dock, glass && styles.glass)}
       style={GEOMETRY}
       aria-label={label}
       data-room-dock=""
@@ -47,7 +52,7 @@ export function DockFrame({
     >
       {rail}
       {rail && <span className={styles.separator} aria-hidden="true" />}
-      <div ref={contentRef} className={styles.content}>
+      <div ref={contentRef} className={styles.content} onFocus={onPageFocus} onClick={onPageClick}>
         <PageSwap id={page} way="fade" className={styles.swap}>
           {children}
         </PageSwap>

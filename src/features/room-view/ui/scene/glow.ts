@@ -1,15 +1,19 @@
 import {
   AdditiveBlending,
   BoxGeometry,
+  BufferAttribute,
   type BufferGeometry,
   CanvasTexture,
   Color,
+  CustomBlending,
   DoubleSide,
   CylinderGeometry,
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
   Object3D,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Quaternion,
   SphereGeometry,
@@ -20,7 +24,8 @@ import {
 import { paletteColour } from "../../model/roomMood";
 import type { ScenePoint } from "../../model/roomSpace";
 import { BLOOM_LAYER } from "./bloom";
-import type { LampShape } from "./lamps";
+import type { LampGlow, LampShape } from "./lamps";
+import type { Part } from "./parts";
 
 export interface Lamp {
   /** Off the room's outline (in an L's or U's cut): it throws no pool on a floor that is not there. */
@@ -33,6 +38,7 @@ export interface Lamp {
   shape?: LampShape;
   /** The lit part's turn; absent ⇒ upright. */
   rotation?: Quaternion;
+  castFrom?: number;
   /** A one-sided fixture's cone. */
   beam?: { aim: Vector3; spread: number };
   back?: { aim: Vector3; spread: number };
@@ -68,7 +74,7 @@ const LINE_ACROSS = 0.45;
 const LINE_SPREAD = 1.6;
 const LINE_MIN_M = 0.35;
 /** A line source under a real light keeps its stripe this bright: the light alone leaves a round spot. */
-const LIT_WASH_SHARE = 0.6;
+const LIT_WASH_SHARE = 1.35;
 
 export function extent(lamp: Lamp, axis: Vector3): number {
   const turn = lamp.rotation ?? new Quaternion();
@@ -95,18 +101,6 @@ function alphaTexture(size: number, alphaAt: (u: number, v: number) => number): 
   return new CanvasTexture(canvas);
 }
 
-/** Light thrown on the wall by a strip behind a screen: brightest at the screen's edge and falling
- *  off from it, a rim rather than a round pool. `inner` is the screen's share of the texture. */
-export function rimTexture(size: number, innerWidth: number, innerHeight: number): CanvasTexture {
-  const hw = innerWidth / 2;
-  const hh = innerHeight / 2;
-  const reach = Math.min(0.5 - hw, 0.5 - hh);
-  return alphaTexture(size, (u, v) => {
-    const t = Math.min(Math.hypot(Math.max(Math.abs(u - 0.5) - hw, 0), Math.max(Math.abs(v - 0.5) - hh, 0)) / reach, 1);
-    return (1 - t) ** 1.5;
-  });
-}
-
 function additive(texture: Texture, opacity: number): MeshBasicMaterial {
   return new MeshBasicMaterial({
     map: texture,
@@ -122,19 +116,64 @@ function additive(texture: Texture, opacity: number): MeshBasicMaterial {
 }
 
 const WHITE = new Color(0xffffff);
-const UNLIT_BULB = new Color(0x16171c);
+const FROST = 0xded8cc;
 /** Past 1 on purpose: the bulb burns out to white and feeds the glow pass. */
-const BULB_BRIGHTNESS = 1.7;
-const SHADE_BRIGHTNESS = 1.9;
+const BULB_BRIGHTNESS = 1.6;
+/** A shade is cloth or glass round its bulb: brighter than this it lost its shape to a white patch. */
+const SHADE_BRIGHTNESS = 1.12;
 const LIT_POOL_SHARE = 0.85;
+/** A light thrown at a wall leaves little on the floor: a full pool there lay loose of its lamp. */
+const SIDEWAYS_POOL_SHARE = 0.3;
+const LIT_FROM = 0.004;
+
+const COVERS_FROM = 0.75;
+/** How much of the frosted shade a lit shape hides, by its brightest channel. */
+export const shadeCover = (brightest: number) => Math.min(1, (brightest / COVERS_FROM) ** 2);
+/** `shadeCover`, per pixel. */
+const COVER_FRAGMENT = `float brightest = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) / ${COVERS_FROM.toFixed(2)};
+diffuseColor.a = min(1.0, brightest * brightest);
+#include <opaque_fragment>`;
+
+/** Each shape is shaded across itself, brightest where the bulb sits behind it: lit in one flat tone,
+ *  a drum shade and a dish were the same white blob. `t` runs from its foot to its head. */
+function shaded(geometry: BufferGeometry, shape: LampShape): BufferGeometry {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const colours = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const t = (position.getY(i) + 1) / 2;
+    const radius = Math.hypot(position.getX(i), position.getZ(i));
+    const cap = Math.abs(normal.getY(i)) > 0.9 && shape !== "globe" && shape !== "bar";
+    let k = 1;
+    if (shape === "drum") k = cap ? 1.35 - 0.5 * radius : 1.12 - 1.7 * (t - 0.45) ** 2;
+    else if (shape === "flare") k = cap ? 1.25 - 0.35 * radius : 1.15 - 0.6 * t;
+    else if (shape === "globe") k = 1.04 - 0.3 * (t - 0.4) ** 2;
+    // A drum draws in a little toward its top; a dish's side bows out from its neck.
+    const swell = shape === "drum" ? 1 - 0.12 * t : shape === "flare" && !cap ? 1 + 0.3 * Math.sin(Math.PI * t) : 1;
+    position.setX(i, position.getX(i) * swell);
+    position.setZ(i, position.getZ(i) * swell);
+    colours.fill(k, i * 3, i * 3 + 3);
+  }
+  geometry.computeVertexNormals();
+  return geometry.setAttribute("color", new BufferAttribute(colours, 3));
+}
 
 /** Unit size 2, so a lamp's half-extents are its scale. */
-const SHAPES: ReadonlyArray<{ shape: LampShape; geometry: () => BufferGeometry }> = [
-  { shape: "globe", geometry: () => new SphereGeometry(1, 16, 12) },
-  { shape: "drum", geometry: () => new CylinderGeometry(1, 1, 2, 48) },
-  { shape: "flare", geometry: () => new CylinderGeometry(0.4, 1, 2, 48) },
-  { shape: "bar", geometry: () => new BoxGeometry(2, 2, 2) },
-];
+const SHAPES: Readonly<Record<LampShape, () => BufferGeometry>> = {
+  globe: () => new SphereGeometry(1, 28, 18),
+  drum: () => new CylinderGeometry(1, 1, 2, 40, 6),
+  flare: () => new CylinderGeometry(0.4, 1, 2, 40, 8),
+  bar: () => new BoxGeometry(2, 2, 2),
+};
+
+/** The lit part as it stands with its light off: frosted, lit by the room, and a hair inside the lit
+ *  one, which covers it whole. It casts nothing, or a lamp's own light would be shut in by it. */
+export function frostedShade({ at, radii: [rx, ry, rz], shape, rotation }: LampGlow): Part {
+  const geometry = shaded(SHAPES[shape](), shape);
+  geometry.deleteAttribute("color");
+  geometry.applyMatrix4(new Matrix4().compose(new Vector3(at.x, at.y, at.z), rotation ?? new Quaternion(), new Vector3(rx * 0.98, ry * 0.98, rz * 0.98)));
+  return { geometry, color: FROST, finish: "matte", castShadow: false };
+}
 const FLAT = new Quaternion().setFromEuler(new Object3D().rotateX(-Math.PI / 2).rotation);
 
 export interface Glow {
@@ -179,19 +218,40 @@ export function buildGlow(
   const colour = new Color();
 
   // Every shape's mesh holds every lamp, the others scaled to nothing: four draws whatever the lamps.
-  const material = new MeshBasicMaterial({ toneMapped: false });
-  const shapes = SHAPES.map(({ shape, geometry }) => {
-    const mesh = new InstancedMesh(geometry(), material, lamps.length);
+  // Added to the frosted shade behind each while dim, which the room lights: a dim lamp is then its shade
+  // and a little more, never a darker thing than the same lamp off. Bright, it covers the shade instead:
+  // added on, it clipped to white where no glow pass tones it, whatever its colour.
+  const material = new MeshBasicMaterial({
+    toneMapped: false,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", COVER_FRAGMENT);
+  };
+  const shapes = (Object.keys(SHAPES) as LampShape[]).map((shape) => {
+    const mesh = new InstancedMesh(shaded(SHAPES[shape](), shape), material, lamps.length);
     mesh.layers.enable(BLOOM_LAYER);
     return { shape, mesh };
   });
   const unturned = new Quaternion();
   const none = new Matrix4().makeScale(0, 0, 0);
-  lamps.forEach((lamp, i) => {
+  const lit: (boolean | undefined)[] = [];
+  /** Off, the lit shape goes and the frosted one under it, lit by the room, is what is seen. */
+  const light = (lamp: Lamp, i: number, on: boolean) => {
+    if (lit[i] === on) return;
+    lit[i] = on;
     const [rx, ry, rz] = lamp.radii;
     const place = m.compose(new Vector3(lamp.at.x, Math.max(lamp.at.y, ry + 0.02), lamp.at.z), lamp.rotation ?? unturned, new Vector3(rx, ry, rz));
-    for (const { shape, mesh } of shapes) mesh.setMatrixAt(i, shape === (lamp.shape ?? "globe") ? place : none);
-  });
+    for (const { shape, mesh } of shapes) {
+      mesh.setMatrixAt(i, on && shape === (lamp.shape ?? "globe") ? place : none);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
 
   // An evening room: each lamp throws a wide pool, so the lights read as what lights the room.
   const pools = new InstancedMesh(new PlaneGeometry(1, 1), additive(surface, 0.62), lamps.length);
@@ -219,7 +279,9 @@ export function buildGlow(
   const p = new Vector3();
   const vertical = new Vector3(0, 1, 0);
   lamps.forEach((lamp, lampIndex) => {
-    const line = Math.max(...lamp.radii) * 2 >= LINE_SOURCE_M;
+    // Long one way only: a drum shade is as wide as a short bar is long, and drew a bar's stripe.
+    const [thick = 0, long = 0] = [...lamp.radii].sort((a, b) => a - b).slice(1);
+    const line = long * 2 >= LINE_SOURCE_M && long >= thick * 2;
     // A light thrown straight down lights the floor, not the wall beside it: washed, a downlight read as a sconce.
     if (lamp.outside || (lamp.litByLight && !line) || (lamp.beam && lamp.beam.aim.y < -0.9)) return;
     p.set(lamp.at.x, lamp.at.y, lamp.at.z);
@@ -261,12 +323,13 @@ export function buildGlow(
     const levelOf = (lamp: Lamp | undefined) => (lamp?.own ? OWN_LEVEL : level);
     lamps.forEach((lamp, i) => {
       const at = levelOf(lamp);
+      light(lamp, i, at > LIT_FROM);
       const gain = lamp.shape === "drum" || lamp.shape === "flare" ? SHADE_BRIGHTNESS : BULB_BRIGHTNESS;
       // Steeper than the level: a dimmed bulb still blew out at a third and bloomed like a full one.
-      const lit = colour.set(hue(lamp, i)).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
-      lit.lerp(UNLIT_BULB, 1 - at);
-      for (const { mesh } of shapes) mesh.setColorAt(i, lit);
-      pools.setColorAt(i, colour.set(hue(lamp, i)).multiplyScalar(at * (lamp.litByLight ? LIT_POOL_SHARE : 1)));
+      const burning = colour.set(hue(lamp, i)).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
+      for (const { mesh } of shapes) mesh.setColorAt(i, burning);
+      const sideways = lamp.beam !== undefined && lamp.beam.aim.y > -0.9;
+      pools.setColorAt(i, colour.set(hue(lamp, i)).multiplyScalar(at * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
     });
     washLamps.forEach(({ lamp, fade }, i) => {
       washMesh?.setColorAt(i, colour.set(hue(lamps[lamp], lamp)).multiplyScalar(fade * levelOf(lamps[lamp])));

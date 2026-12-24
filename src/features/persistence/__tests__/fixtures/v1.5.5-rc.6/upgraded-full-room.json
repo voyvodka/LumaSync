@@ -1,0 +1,200 @@
+{
+  "shell-state": {
+    "schemaVersion": 6,
+    "windowCenterX": 1280,
+    "windowCenterY": 720,
+    "lastSection": "room-map",
+    "trayHintShown": true,
+    "startupEnabled": false,
+    "language": "tr",
+    "hasCompletedOnboarding": true,
+    "lastHueBridge": {
+      "id": "ecb5fafffe123456",
+      "ip": "192.168.1.40",
+      "name": "Hue Bridge",
+      "modelId": "BSB002",
+      "softwareVersion": "1967054020"
+    },
+    "hueAppKey": "APPKEY-PLAINTEXT",
+    "hueClientKey": "CLIENTKEY-PLAINTEXT",
+    "hueCredentialStatus": "valid",
+    "hueOnboardingStep": "ready",
+    "lastHueAreaId": "1a2b3c4d-area-living",
+    "lastSuccessfulPort": "COM5",
+    "ledCalibration": {
+      "templateId": "monitor-34-ultrawide",
+      "counts": {
+        "top": 48,
+        "right": 20,
+        "bottom": 48,
+        "left": 20
+      },
+      "bottomMissing": 0,
+      "cornerOwnership": "horizontal",
+      "visualPreset": "vivid",
+      "startAnchor": "top-start",
+      "direction": "cw",
+      "totalLeds": 136
+    },
+    "lastOutputTargets": [
+      "usb",
+      "hue"
+    ],
+    "lightingMode": {
+      "kind": "ambilight",
+      "ambilight": {
+        "brightness": 1,
+        "blackBorderDetection": false,
+        "smoothingAlpha": 0.35,
+        "saturation": 1
+      },
+      "targets": [
+        "usb",
+        "hue"
+      ]
+    },
+    "roomMap": {
+      "dimensions": {
+        "widthMeters": 8,
+        "depthMeters": 6,
+        "heightMeters": 2.5
+      },
+      "hueChannels": [
+        {
+          "channelIndex": 0,
+          "x": 0.7,
+          "y": 1.6,
+          "z": 0,
+          "entertainmentAreaId": "1a2b3c4d-area-living"
+        },
+        {
+          "channelIndex": 1,
+          "x": 2.3,
+          "y": 1.6,
+          "z": 0.35,
+          "entertainmentAreaId": "1a2b3c4d-area-living"
+        },
+        {
+          "channelIndex": 2,
+          "x": 1.7,
+          "y": 0.7,
+          "z": 0,
+          "zoneId": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "zoneRelativePosition": {
+            "x": 0.4,
+            "y": -0.6,
+            "z": 0
+          },
+          "entertainmentAreaId": "1a2b3c4d-area-living"
+        },
+        {
+          "channelIndex": 3,
+          "x": 1.5,
+          "y": 1,
+          "z": 0,
+          "zoneId": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "zoneRelativePosition": {
+            "x": 1,
+            "y": 1,
+            "z": 0
+          },
+          "label": "Lamp",
+          "entertainmentAreaId": "1a2b3c4d-area-living"
+        }
+      ],
+      "usbStrips": [
+        {
+          "stripId": "usb-tv",
+          "startX": 3.35,
+          "startY": 1.15,
+          "endX": 4.65,
+          "endY": 1.15,
+          "ledCount": 90
+        },
+        {
+          "stripId": "usb-00000000-0000-4000-8000-000000000009",
+          "startX": 2.5,
+          "startY": 2,
+          "endX": 5.5,
+          "endY": 2,
+          "ledCount": 60,
+          "portName": "COM5"
+        }
+      ],
+      "furniture": [
+        {
+          "id": "sofa-1",
+          "type": "sofa",
+          "x": 3,
+          "y": 3.5,
+          "width": 2,
+          "height": 0.9,
+          "label": "Sofa",
+          "rotation": 180
+        },
+        {
+          "id": "table-1",
+          "type": "table",
+          "x": 3.5,
+          "y": 2.6,
+          "width": 1,
+          "height": 0.6,
+          "label": "Coffee table"
+        },
+        {
+          "id": "furniture-00000000-0000-4000-8000-000000000008",
+          "type": "other",
+          "x": 1.8,
+          "y": 3.5,
+          "width": 0.6,
+          "height": 0.6,
+          "label": "Other",
+          "locked": true
+        }
+      ],
+      "zones": [
+        {
+          "id": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "name": "Hue zone 1",
+          "entertainmentAreaId": "1a2b3c4d-area-living",
+          "centerX": 0.1,
+          "centerY": 0,
+          "centerZ": 0,
+          "scaleX": 0.5,
+          "scaleY": 0.625,
+          "scaleZ": 0.5,
+          "channelIndices": [
+            2,
+            3
+          ],
+          "borderColor": "var(--lm-zone-1)"
+        }
+      ],
+      "imageLayers": [
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "path": "C:\\Users\\user\\AppData\\Roaming\\com.lumasync.app\\room-map-backgrounds\\a.png",
+          "label": "plan",
+          "offsetX": 120,
+          "offsetY": 80,
+          "scale": 1,
+          "scaleX": 1.2,
+          "scaleY": 0.9,
+          "opacity": 60,
+          "locked": true,
+          "aspectLocked": false
+        }
+      ],
+      "tvAnchor": {
+        "x": 3.25,
+        "y": 1.2,
+        "width": 1.5,
+        "height": 0.08,
+        "locked": true
+      },
+      "originX": 2,
+      "originY": 1
+    },
+    "roomMapVersion": 88
+  }
+}

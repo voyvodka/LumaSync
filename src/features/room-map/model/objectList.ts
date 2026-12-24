@@ -13,6 +13,7 @@ import {
   type RoomObjectKind,
 } from "./objectId";
 import { hueChannelName } from "./hueChannelLabel";
+import { screenName } from "./screenName";
 
 export interface ObjectRowEntry {
   id: string;
@@ -39,7 +40,7 @@ export function buildObjectList(
     rows.push({
       id: TV_ANCHOR_OBJECT_ID,
       type: "tv",
-      label: t("roomMap:objectPanel.tvLabel"),
+      label: screenName(config, t),
       locked: config.tvAnchor.locked,
     });
   }

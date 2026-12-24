@@ -126,10 +126,10 @@ export function ControlPopupApp() {
   }, []);
 
   const kind = mode?.kind ?? LIGHTING_MODE_KIND.OFF;
-  const stage = usePopupStage(snapshot);
+  const stageMode = usePopupStage(snapshot);
   useEffect(() => {
-    retunes.observe(tuningOf(stage.mode));
-  }, [retunes, stage.mode]);
+    retunes.observe(tuningOf(stageMode));
+  }, [retunes, stageMode]);
   const lastLit = usePreference("lastLitKind");
 
   // ── Mode strip ───────────────────────────────────────────────────────────
@@ -293,10 +293,8 @@ export function ControlPopupApp() {
               <div data-lights className={styles.stage}>
                 <ModeStage
                   dense
-                  mode={stage.mode}
+                  mode={stageMode}
                   disabled={false}
-                  brightnessLocked={stage.brightnessLocked}
-                  brightnessTitle={stage.brightnessTitle}
                   onModeChange={handleStageChange}
                   lastLit={lastLit}
                   onTurnOn={() => handleModeClick(lastLit)}

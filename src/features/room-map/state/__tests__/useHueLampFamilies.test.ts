@@ -37,21 +37,14 @@ describe("useHueLampFamilies", () => {
     api.names.mockResolvedValue(answered);
   });
 
-  it("asks the bridge nothing while the 3D room is closed", async () => {
-    const { result } = renderHook(() => useHueLampFamilies(channels, false));
-    await Promise.resolve();
-    expect(api.names).not.toHaveBeenCalled();
-    expect(result.current.size).toBe(0);
-  });
-
   it("reads the shapes once when the room opens, and serves a second mount from the cache", async () => {
-    const first = renderHook(() => useHueLampFamilies(channels, true));
+    const first = renderHook(() => useHueLampFamilies(channels));
     await waitFor(() => expect(first.result.current.get(0)).toBe("playBar"));
     expect(first.result.current.get(1)).toBe("bulb");
     expect(api.names).toHaveBeenCalledTimes(1);
     expect(api.names).toHaveBeenCalledWith("192.168.1.20", "", ["bulb", "play"]);
 
-    const second = renderHook(() => useHueLampFamilies(channels, true));
+    const second = renderHook(() => useHueLampFamilies(channels));
     await waitFor(() => expect(second.result.current.get(0)).toBe("playBar"));
     expect(api.names).toHaveBeenCalledTimes(1);
   });

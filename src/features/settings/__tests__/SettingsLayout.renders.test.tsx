@@ -79,7 +79,11 @@ vi.mock("@/features/room-map/ui/RoomMapSurface", () => ({
 }));
 
 // It reads the displays through IPC; the render counts here are about the shell's stores.
-vi.mock("@/features/calibration/ui/useCapturedDisplayName", () => ({ useCapturedDisplayName: () => null }));
+vi.mock("@/features/calibration/state/useCapturedDisplays", () => ({
+  useCapturedDisplayName: () => null,
+  useCapturedDisplays: () => null,
+  useChooseCapturedDisplay: () => () => {},
+}));
 
 vi.mock("@/features/calibration/ui/CalibrationPage", () => ({
   CalibrationPage: () => {
@@ -247,7 +251,8 @@ describe("SettingsLayout render boundaries", () => {
   // one), so a stream going from live to retrying is nothing it shows.
   it.each([
     [SECTION_IDS.SYSTEM, { streaming: true }, { streaming: false, reconnecting: true }],
-    // The room map reads whether Hue streams (its Blink waits then), not whether it is retrying.
+    // The room map blinks a light in a running stream too, so it reads nothing of one.
+    [SECTION_IDS.ROOM_MAP, {}, { streaming: true }],
     [SECTION_IDS.ROOM_MAP, {}, { reconnecting: true }],
   ] as const)(
     "does not re-render %s for a Hue status change it does not show",

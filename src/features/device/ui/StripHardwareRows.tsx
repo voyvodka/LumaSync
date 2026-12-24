@@ -87,13 +87,15 @@ interface FirmwareRowProps {
   profile: FirmwareProfile;
   /** What the controller answered with at its last connect or check; `undefined` when unknown. */
   advertised: FirmwareProfile | undefined;
+  /** The strip was just added and its controller named no firmware: the profile is the app's pick. */
+  assumed?: boolean;
   /** The saved "do not ask" choice for picking against what the controller reports. */
   dontAsk: boolean;
   onChange: (next: FirmwareProfile) => void;
 }
 
 /** The protocol the controller's firmware speaks. Picking against what it reported asks first. */
-export function FirmwareRow({ profile, advertised, dontAsk, onChange }: FirmwareRowProps) {
+export function FirmwareRow({ profile, advertised, assumed = false, dontAsk, onChange }: FirmwareRowProps) {
   const { t } = useTranslation();
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState<FirmwareProfile | null>(null);
@@ -132,6 +134,13 @@ export function FirmwareRow({ profile, advertised, dontAsk, onChange }: Firmware
         {mismatch && advertised !== undefined ? (
           <RowNote tone="error" testId="strip-firmware-note">
             {t("device:strip.firmware.mismatch", { advertised: name(advertised), chosen: name(profile) })}
+          </RowNote>
+        ) : null}
+      </Reveal>
+      <Reveal open={assumed}>
+        {assumed ? (
+          <RowNote tone="status" testId="strip-firmware-assumed">
+            {t("device:strip.firmware.assumed", { profile: name(profile) })}
           </RowNote>
         ) : null}
       </Reveal>

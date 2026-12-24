@@ -1,0 +1,78 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
+
+import type { Blink } from "../../view/hueBlink";
+import { CardBar } from "../CardBar";
+import { type CardActions, type CardSource, type CardTarget, DockCard } from "../DockCard";
+
+/** A 5 × 4 × 2.5 m room with nothing in it. */
+export const ROOM: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 } };
+
+export const cardActions = () => ({
+  onUpdateTvAnchor: vi.fn<CardActions["onUpdateTvAnchor"]>(),
+  onUpdateFurniture: vi.fn<CardActions["onUpdateFurniture"]>(),
+  onUpdateUsbStrip: vi.fn<CardActions["onUpdateUsbStrip"]>(),
+  onUpdateImageLayer: vi.fn<CardActions["onUpdateImageLayer"]>(),
+  onMoveObject: vi.fn<CardActions["onMoveObject"]>(),
+  onHueChannelHeightChange: vi.fn<CardActions["onHueChannelHeightChange"]>(),
+  onUpdateHueChannel: vi.fn<CardActions["onUpdateHueChannel"]>(),
+  onUpdateDecorLight: vi.fn<CardActions["onUpdateDecorLight"]>(),
+  onDecorLightHeightChange: vi.fn<CardActions["onDecorLightHeightChange"]>(),
+  onDriveDecorWithHue: vi.fn<CardActions["onDriveDecorWithHue"]>(),
+  onRename: vi.fn<CardActions["onRename"]>(),
+  onToggleLock: vi.fn<CardActions["onToggleLock"]>(),
+  onDuplicate: vi.fn<CardActions["onDuplicate"]>(),
+  onDelete: vi.fn<CardActions["onDelete"]>(),
+  onRotate: vi.fn<CardActions["onRotate"]>(),
+  onUpdateHueZone: vi.fn<CardActions["onUpdateHueZone"]>(),
+  onPreviewHueZone: vi.fn<CardActions["onPreviewHueZone"]>(() => false),
+  onPreviewHueChannel: vi.fn<CardActions["onPreviewHueChannel"]>(() => false),
+  onPreviewLightRise: vi.fn<CardActions["onPreviewLightRise"]>(() => false),
+  onRenameHueZone: vi.fn<CardActions["onRenameHueZone"]>(),
+  onDeleteHueZone: vi.fn<CardActions["onDeleteHueZone"]>(),
+  onAssignChannelToZone: vi.fn<CardActions["onAssignChannelToZone"]>(),
+  onManageUsb: vi.fn<NonNullable<CardActions["onManageUsb"]>>(),
+});
+
+export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
+  config: ROOM,
+  zones: [],
+  channels: [],
+  areaChannels: [],
+  liveChannelIds: null,
+  stripStatus: () => ({ status: "unknown", port: null }),
+  hueBridgeStatus: "unknown",
+  lampFamilies: new Map(),
+  blinkOf: (): Blink => ({ busy: false, blocked: null, failure: null, onPress: () => {} }),
+  actions: cardActions(),
+  ...over,
+});
+
+/** The card for `target` in the bar, over mocked actions. Nothing is laid out here, so every field the
+ *  bar would have room for is in it. */
+export function renderCard(target: CardTarget, over: Partial<CardSource> = {}) {
+  const actions = { ...cardActions(), ...over.actions } as ReturnType<typeof cardActions>;
+  const onClose = vi.fn<() => void>();
+  const card = (shown: CardTarget) => (
+    <DockCard target={shown} group={null} source={cardSource({ ...over, actions })}>
+      {(parts) => <CardBar card={parts} onClose={onClose} />}
+    </DockCard>
+  );
+  const view = render(card(target));
+  /** The map answering an edit with a new record. */
+  const store = (next: CardTarget) => view.rerender(card(next));
+  return { ...view, actions, onClose, store };
+}
+
+/** Opens what the bar has no place for. */
+export const openMore = () => fireEvent.click(screen.getByTestId("dock-more"));
+
+export const field = (name: string) => screen.getByRole("spinbutton", { name }) as HTMLInputElement;
+
+export function type(input: HTMLInputElement, value: string) {
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: "Enter" });
+}

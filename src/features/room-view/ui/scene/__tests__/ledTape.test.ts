@@ -1,6 +1,7 @@
 import { InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
+import { glowPass } from "../bloom";
 import { CHIP_DETAIL_PX, ledTape } from "../ledTape";
 
 const parts = (length: number, leds: number) => {
@@ -22,6 +23,26 @@ describe("ledTape", () => {
     };
     expect(at(0).x).toBeCloseTo(-0.5 + 1 / 120);
     expect(at(59).x).toBeCloseTo(0.5 - 1 / 120);
+  });
+
+  // At half size the glow pass drew a two-pixel line one pixel wide, and its halo came out beaded.
+  it("is drawn wider in the glow pass alone", () => {
+    const { tape, line } = parts(1, 60);
+    tape.setPixelsPerMetre(100);
+    const wide = () => new Vector3().setFromMatrixScale(line.matrixWorld).y;
+    const draw = (glow: boolean) => {
+      glowPass.on = glow;
+      line.onBeforeRender(...([] as unknown as Parameters<Mesh["onBeforeRender"]>));
+      const drawn = wide();
+      line.onAfterRender(...([] as unknown as Parameters<Mesh["onAfterRender"]>));
+      glowPass.on = false;
+      return drawn;
+    };
+    line.updateWorldMatrix(false, false);
+    const plain = wide();
+    expect(draw(false)).toBeCloseTo(plain);
+    expect(draw(true)).toBeGreaterThan(plain * 1.3);
+    expect(wide()).toBeCloseTo(plain);
   });
 
   it("shows the line from afar and the LEDs once their pitch spans a few pixels", () => {

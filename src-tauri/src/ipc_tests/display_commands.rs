@@ -90,6 +90,38 @@ fn the_list_comes_with_the_display_the_light_comes_from() {
     assert_eq!(gone["capture"]["displayId"], json!("a"));
 }
 
+/// `displays/moved_id.rs` holds the cases. This one is found on every system: the name is the same,
+/// and 1.5.4 saved the physical position where the id now has the logical one.
+#[test]
+fn a_saved_display_with_a_new_id_stays_the_chosen_one_and_is_saved_under_it() {
+    let app = app();
+    let main = main_webview(&app);
+    let moved = DisplayInfoPayload {
+        label: "Monitor c".into(),
+        x: 3024,
+        width: 3840,
+        height: 2160,
+        scale_factor: 2.0,
+        ..display("Monitor c:1512:0", false)
+    };
+    app.state::<TestDisplays>()
+        .set(vec![display("a", true), moved]);
+    seed(&app, json!({ "selectedDisplayId": "Monitor c:3024:0" }));
+    let told = heard(&main);
+
+    let shown = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+
+    assert_eq!(shown["capture"]["state"], json!("chosen"));
+    assert_eq!(shown["capture"]["displayId"], json!("Monitor c:1512:0"));
+    assert_eq!(
+        saved(&app).selected_display_id().as_deref(),
+        Some("Monitor c:1512:0")
+    );
+    let again = invoke(&main, "get_displays", json!({})).expect("the list resolves");
+    assert_eq!(again, shown);
+    assert_eq!(*told.lock().unwrap(), vec![shown]);
+}
+
 /// The page that asked has its answer; another one that shows the display hears of it only this way.
 #[test]
 fn a_change_found_while_a_window_asks_is_told_too() {

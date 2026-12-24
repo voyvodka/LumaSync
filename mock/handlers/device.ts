@@ -17,35 +17,25 @@ import {
   DEVICE_COMMANDS,
   SERIAL_CONNECT_STATUS,
   SERIAL_DISCONNECT_STATUS,
+  SERIAL_HEALTH_CODES,
   SERIAL_OUTPUT_STATUS,
   SERIAL_PORT_LIST_STATUS,
   SERIAL_SPEED_STATUS,
-  pixelLayoutForChipType,
   type SerialCommandStatusCode,
-  type SerialFirmwareInfo,
 } from "../../src/shared/contracts/device";
 import { HUE_RUNTIME_STATES } from "../../src/shared/contracts/hue";
 import type { LightingModeCommandResult, LightingModeConfig } from "../../src/shared/contracts/mode";
 import { LINK_MAX_FPS_ABSENT } from "../../src/shared/contracts/telemetry";
 import type { HealthStepResult } from "../../src/shared/contracts/device";
+import { mockFirmware } from "../firmware";
 import { localOutputsSnapshot } from "../localOutputs";
 import { runtimeHealth } from "../runtimeHealth";
-import { getWorld, mutate, type MockSerialPort } from "../state";
+import { getWorld, mutate } from "../state";
 import { hueRuntimeFault } from "./hue";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
 
 const now = () => Date.now();
-
-// Obviously synthetic on purpose: nobody should mistake a fixture's advertised
-// firmware for a real handshake response. The layout follows the strip the
-// port drives, so switching the Settings chip type shows the mismatch marker.
-const mockFirmware = (port: MockSerialPort): SerialFirmwareInfo => ({
-  version: "9.9",
-  versionRaw: 0x0909,
-  profile: port.firmwareProfile,
-  pixelLayout: pixelLayoutForChipType(port.chipType),
-});
 
 export const deviceHandlers = {
   [DEVICE_COMMANDS.LIST_PORTS]: () => {
@@ -135,7 +125,8 @@ export const deviceHandlers = {
   [DEVICE_COMMANDS.RUN_HEALTH_CHECK]: ({ baudRate }) => {
     const { serial } = getWorld();
     const port = serial.ports.find((p) => p.name === serial.connectedPort);
-    const failAt = getWorld().serial.healthFailsAt;
+    const silent = port !== undefined && port.firmwareProfile === null;
+    const failAt = getWorld().serial.healthFailsAt ?? (silent ? DEVICE_HEALTH_STEPS.HANDSHAKE : null);
     const ORDER = [
       DEVICE_HEALTH_STEPS.PORT_VISIBLE,
       DEVICE_HEALTH_STEPS.PORT_SUPPORTED,
@@ -153,7 +144,9 @@ export const deviceHandlers = {
         pass: !fails,
         // A passing step reports its own name as its code — see the contract.
         code: fails
-          ? SERIAL_CONNECT_STATUS.FAILED
+          ? silent && step === DEVICE_HEALTH_STEPS.HANDSHAKE
+            ? SERIAL_HEALTH_CODES.HANDSHAKE_TIMEOUT
+            : SERIAL_CONNECT_STATUS.FAILED
           : step === DEVICE_HEALTH_STEPS.SPEED
             ? serial.answersSpeed === true
               ? SERIAL_SPEED_STATUS.CONFIRMED
@@ -172,7 +165,7 @@ export const deviceHandlers = {
       steps,
       checkedAtUnixMs: now(),
       roundTripMs: answered ? 12 : null,
-      firmwareVersion: answered ? mockFirmware(answered).version : null,
+      firmwareVersion: answered ? (mockFirmware(answered)?.version ?? null) : null,
       advertisedFirmwareProfile: answered?.firmwareProfile ?? null,
       firmware: answered ? mockFirmware(answered) : undefined,
     };

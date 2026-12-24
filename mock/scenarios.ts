@@ -15,6 +15,7 @@ import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
+  "first-launch",
   "empty",
   "furnished",
   "usb-only",
@@ -243,6 +244,21 @@ function furnished(): MockWorld {
 }
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
+  "first-launch": {
+    id: "first-launch",
+    label: "Very first launch",
+    summary: "No settings file yet: the compact window, in the browser's language, with a silent controller plugged in.",
+    build: () => ({
+      ...base(),
+      serial: {
+        ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
+        connectedPort: null,
+        healthFailsAt: null,
+      },
+      shellState: {},
+      scenario: "first-launch",
+    }),
+  },
   empty: {
     id: "empty",
     label: "Nothing configured",
@@ -282,6 +298,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = furnished();
       w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
       w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+      // As 1.5 left it: `usb` still selected from the fresh install, and a correction with no strip to show it.
+      w.shellState = {
+        ...w.shellState,
+        ledStrips: [],
+        colorCorrection: { gammaR: 2.2, gammaG: 2.2, gammaB: 2.2, kelvin: 4600, saturation: 1 },
+      };
       return { ...w, scenario: "hue-only" };
     },
   },
@@ -336,6 +358,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       w.hue.bridges = [BRIDGE];
       w.hue.selectedBridgeId = BRIDGE.id;
       w.hue.linkButtonPressesRemaining = 3;
+      w.hue.areas = AREAS;
+      w.hue.channels = CHANNELS;
       return { ...w, scenario: "hue-link-button" };
     },
   },
@@ -382,10 +406,14 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "usb-first-connect": {
     id: "usb-first-connect",
     label: "USB strip, never connected",
-    summary: "A supported controller is plugged in and nothing is saved. The Connect path and the LED Setup prompt.",
+    summary: "A supported controller is plugged in and nothing is saved. It answers no handshake, as most do.",
     build: () => {
       const w = base();
-      w.serial = { ports: PORTS, connectedPort: null, healthFailsAt: null };
+      w.serial = {
+        ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
+        connectedPort: null,
+        healthFailsAt: null,
+      };
       return { ...w, scenario: "usb-first-connect" };
     },
   },

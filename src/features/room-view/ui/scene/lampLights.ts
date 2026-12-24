@@ -3,7 +3,7 @@
 import { Color, type Light, type Object3D, PointLight, SpotLight } from "three";
 
 import { paletteColour } from "../../model/roomMood";
-import type { Lamp } from "./glow";
+import type { Lamp, WallPlane } from "./glow";
 
 export const LAMP_LIGHTS = 6;
 /** One-sided fixtures (a Play bar, an Iris) throw a cone; past these they fall back to a point. */
@@ -13,12 +13,19 @@ const SHADOW_LAMPS = 3;
 const SHADOW_MAP = 256;
 /** A cone thrown down shadows with one 2D map, cheaper than a point's cube. */
 const SPOT_SHADOW_MAP = 512;
-const INTENSITY = 7;
-// A cone puts all of a lamp's light on one side: the same intensity read twice as bright there.
+const INTENSITY = 4.6;
+// Gentler than the square: a table lamp burnt its table white and left the far wall dark.
+const POINT_DECAY = 1.25;
 const SPOT_INTENSITY = 9;
+/** The most a cone may put on the wall it faces: a bar a hand from it burnt a hard white disc there. */
+const SPOT_ON_WALL = 4.5;
+/** A long source's cone leaves a round spot from its middle, so its painted stripe does most of the work. */
+const LINE_SHARE = 0.4;
+/** A point light by a wall is drawn from this far into the room, for the same reason. */
+const POINT_CLEAR = 0.55;
 const MIN_LIGHT_Y = 0.3;
 /** How far behind its lit part a cone starts, so the fixture's own body does not catch it. */
-const SPOT_SETBACK = 0.04;
+const SPOT_SETBACK = 0.03;
 
 export interface LampLights {
   /** The lights and the spots' targets, to add to the scene. */
@@ -28,7 +35,14 @@ export interface LampLights {
   paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
 }
 
-export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean): LampLights {
+/** How far a point stands in front of a wall, or null where the wall does not reach. */
+function wallAway(wall: WallPlane, at: { x: number; y: number; z: number }): number | null {
+  if (Math.abs((wall.normal.z !== 0 ? at.x : at.z) - wall.centre) > wall.halfLength) return null;
+  const away = wall.offset + at.x * wall.normal.x + at.z * wall.normal.z;
+  return away > -0.05 ? away : null;
+}
+
+export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean, walls: readonly WallPlane[] = []): LampLights {
   const inside = lamps.filter((lamp) => !lamp.outside);
   // A light thrown down reads nearly as well from a point; one thrown sideways does not, so it goes first.
   const down = (lamp: Lamp) => (lamp.beam?.aim.y ?? 0) < -0.9;
@@ -38,12 +52,23 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean): 
     .slice(0, LAMP_SPOTS);
   const round = inside.filter((lamp) => !coned.includes(lamp)).slice(0, LAMP_LIGHTS);
   for (const lamp of [...coned, ...round]) lamp.litByLight = true;
+  /** How strong a cone burns: held down by how near the wall it lands on is. */
+  const thrown = (lamp: Lamp) => {
+    const { aim } = lamp.beam!;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const wall of walls) {
+      const away = wallAway(wall, lamp.at);
+      const toward = -aim.dot(wall.normal);
+      if (away !== null && toward > 0.05) nearest = Math.min(nearest, Math.max(away, 0.05) / toward);
+    }
+    return Math.min(SPOT_INTENSITY, SPOT_ON_WALL * nearest * nearest) * (lamp.radii[1] >= 0.1 ? LINE_SHARE : 1);
+  };
   const colour = new Color();
   const order = new Map(lamps.map((lamp, i) => [lamp, i]));
 
   const points = Array.from({ length: LAMP_LIGHTS }, (_, i) => {
     const lamp = round[i];
-    const light = new PointLight(0xffffff, 0, roomReach, 2);
+    const light = new PointLight(0xffffff, 0, roomReach, POINT_DECAY);
     light.castShadow = shadows && i < SHADOW_LAMPS && lamp !== undefined;
     if (light.castShadow) {
       light.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
@@ -56,7 +81,11 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean): 
     if (lamp) {
       // Just under the lit part, so a ceiling light's own canopy does not shadow the whole room; never
       // at the floor, where it grazed the planks into bright seams.
-      light.position.set(lamp.at.x, Math.max(lamp.at.y - Math.max(lamp.radii[1], 0.02) - 0.03, MIN_LIGHT_Y), lamp.at.z);
+      light.position.set(lamp.at.x, Math.max(lamp.castFrom ?? lamp.at.y - Math.max(lamp.radii[1], 0.02) - 0.03, MIN_LIGHT_Y), lamp.at.z);
+      for (const wall of walls) {
+        const away = wallAway(wall, light.position);
+        if (away !== null && away < POINT_CLEAR) light.position.addScaledVector(wall.normal, POINT_CLEAR - away);
+      }
     } else {
       light.position.set(0, -10, 0);
     }
@@ -93,7 +122,7 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean): 
       target.intensity = intensity * level;
     };
     round.forEach((lamp, i) => points[i] && light(points[i], lamp, INTENSITY));
-    coned.forEach((lamp, i) => spots[i] && light(spots[i], lamp, SPOT_INTENSITY));
+    coned.forEach((lamp, i) => spots[i] && light(spots[i], lamp, thrown(lamp)));
   };
   paint(null, 1);
   return { objects: [...points, ...spots, ...spots.map((spot) => spot.target)], paint };

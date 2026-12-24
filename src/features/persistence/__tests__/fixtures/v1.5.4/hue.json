@@ -1,0 +1,141 @@
+{
+  "shell-state": {
+    "schemaVersion": 3,
+    "windowCenterX": 1280,
+    "windowCenterY": 720,
+    "lastSection": "devices",
+    "trayHintShown": true,
+    "startupEnabled": false,
+    "language": "en",
+    "hasCompletedOnboarding": true,
+    "lastHueBridge": {
+      "id": "ecb5fafffe123456",
+      "ip": "192.168.1.40",
+      "name": "Hue Bridge",
+      "modelId": "BSB002",
+      "softwareVersion": "1967054020"
+    },
+    "hueAppKey": "APPKEY-PLAINTEXT",
+    "hueClientKey": "CLIENTKEY-PLAINTEXT",
+    "hueCredentialStatus": "valid",
+    "hueOnboardingStep": "ready",
+    "lastHueAreaId": "1a2b3c4d-area-living",
+    "lastOutputTargets": [
+      "hue"
+    ],
+    "lightingMode": {
+      "kind": "off",
+      "solid": {
+        "r": 10,
+        "g": 20,
+        "b": 30,
+        "brightness": 0.2
+      },
+      "ambilight": {
+        "brightness": 0.8,
+        "blackBorderDetection": false,
+        "smoothingAlpha": 0.35,
+        "saturation": 1
+      },
+      "targets": [
+        "hue"
+      ]
+    },
+    "hueChannelRegionOverrides": {
+      "1a2b3c4d-area-living": {
+        "0": "left",
+        "2": "top"
+      },
+      "9f8e7d6c-area-desk": {
+        "0": "right"
+      }
+    },
+    "roomMap": {
+      "dimensions": {
+        "widthMeters": 5,
+        "depthMeters": 4,
+        "heightMeters": 2.5
+      },
+      "hueChannels": [
+        {
+          "channelIndex": 0,
+          "x": -0.8,
+          "y": 0.6,
+          "z": 0
+        },
+        {
+          "channelIndex": 1,
+          "x": 0.8,
+          "y": 0.6,
+          "z": 0.35
+        },
+        {
+          "channelIndex": 2,
+          "x": 0.2,
+          "y": -0.3,
+          "z": 0,
+          "zoneId": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "zoneRelativePosition": {
+            "x": 0.4,
+            "y": -0.6,
+            "z": 0
+          }
+        },
+        {
+          "channelIndex": 3,
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "zoneId": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "zoneRelativePosition": {
+            "x": 1,
+            "y": 1,
+            "z": 0
+          },
+          "label": "Lamp"
+        }
+      ],
+      "usbStrips": [],
+      "furniture": [],
+      "zones": [
+        {
+          "id": "hue-zone-00000000-0000-4000-8000-000000000001",
+          "name": "Hue zone 1",
+          "entertainmentAreaId": "1a2b3c4d-area-living",
+          "centerX": 0.1,
+          "centerY": 0,
+          "centerZ": 0,
+          "scaleX": 0.5,
+          "scaleY": 0.625,
+          "scaleZ": 0.5,
+          "channelIndices": [
+            2,
+            3
+          ],
+          "borderColor": "var(--lm-zone-1)"
+        }
+      ],
+      "imageLayers": [],
+      "hueZones": [
+        {
+          "id": "hue-zone-00000000-0000-4000-8000-000000000002",
+          "name": "Hue zone 2",
+          "entertainmentAreaId": "1a2b3c4d-area-living",
+          "centerX": 0,
+          "centerY": 0,
+          "centerZ": 0,
+          "scaleX": 0.5,
+          "scaleY": 0.5,
+          "scaleZ": 0.5,
+          "channelIndices": [],
+          "borderColor": "var(--lm-zone-2)",
+          "centerColor": "var(--lm-zone-2)"
+        }
+      ]
+    },
+    "roomMapVersion": 14,
+    "roomMapShowGrid": false,
+    "roomMapGridStrokeWidth": 1,
+    "roomMapShowHueZones": true
+  }
+}

@@ -1,11 +1,14 @@
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TvAnchorPlacement } from "@/shared/contracts/roomMap";
+import { resolveScreenAspect, resolveScreenKind, SCREEN_KINDS, type ScreenKind, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { type FrameHandle, handleSigns, SelectionFrame } from "./SelectionFrame";
 import { dragTargetOf, type PieceBox, resizeFromHandle, type RoomBox } from "../../model/pieceGeometry";
 import { useLanding } from "./useLanding";
+import { ScreenGlyph } from "./ScreenGlyph";
+import screenStyles from "./ScreenGlyph.module.css";
 import { type DragTravel, usePointerDrag } from "./usePointerDrag";
+import { screenKindName } from "../../model/screenName";
 import { SNAP_ENGAGE_PX } from "../../model/snapGeometry";
 import type { SnapDragExtra, SnapResult } from "../../state/useSnapGuides";
 
@@ -13,6 +16,8 @@ const MIN_SIZE_PX = 24;
 
 interface TvAnchorObjectProps {
   placement: TvAnchorPlacement;
+  /** What it reads as with no pick of its own: a monitor over a desk. */
+  autoKind?: ScreenKind;
   pxPerMeter: number;
   selected: boolean;
   /** Just added by a press: its drawing comes in with a small scale. */
@@ -35,6 +40,7 @@ interface TvAnchorObjectProps {
 
 export const TvAnchorObject = memo(function TvAnchorObject({
   placement,
+  autoKind = SCREEN_KINDS.TV,
   pxPerMeter,
   selected,
   added = false,
@@ -52,6 +58,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
   onGroupDragEnd,
 }: TvAnchorObjectProps) {
   const { t } = useTranslation();
+  const kind = resolveScreenKind(placement.screenKind) ?? autoKind;
   const landing = useLanding(added);
   // Held only during a gesture, as `FurnitureObject` does: let go, the TV is drawn as stored.
   const [held, setHeld] = useState<PieceBox | null>(null);
@@ -142,14 +149,19 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         <div
           {...landing}
           className={cx(
-            "pointer-events-none absolute inset-0 border-2 bg-violet-500/40",
-            selected ? (placement.locked ? "border-white/40" : "border-white") : "border-violet-500",
+            "pointer-events-none absolute inset-0 border-2",
+            selected ? (placement.locked ? "border-white/40" : "border-white") : "border-transparent",
             landing.className,
           )}
-        />
+        >
+          {/* Past the border's own box: the drawing is the whole footprint, to the scale of the room. */}
+          <div className="absolute -inset-0.5">
+            <ScreenGlyph width={local.w} depth={local.h} kind={kind} aspect={resolveScreenAspect(placement.screenAspect)} />
+          </div>
+        </div>
         {selected ? null : (
-          <span className="relative pointer-events-none select-none text-[11px] font-semibold text-violet-300">
-            {t("roomMap:objectPanel.tvLabel")}
+          <span className={screenStyles.name}>
+            {screenKindName(kind, t)}
           </span>
         )}
       </div>
@@ -157,7 +169,7 @@ export const TvAnchorObject = memo(function TvAnchorObject({
         <SelectionFrame
           {...px}
           rotation={0}
-          label={t("roomMap:objectPanel.tvLabel")}
+          label={screenKindName(kind, t)}
           editable={!placement.locked}
           zoom={zoom}
           onResizeStart={handleResizeStart}

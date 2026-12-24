@@ -47,6 +47,24 @@ describe("useHeldEdit", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
+  it("drops what is held when it is given up, and says whether anything was", () => {
+    const { result, preview, commit } = renderHeld();
+    const cancel = () => {
+      let dropped = false;
+      act(() => {
+        dropped = result.current.cancel();
+      });
+      return dropped;
+    };
+    expect(cancel()).toBe(false);
+    act(() => void result.current.hold({ n: 1 }));
+    expect(cancel()).toBe(true);
+    expect(result.current.held).toBeNull();
+    expect(preview).toHaveBeenLastCalledWith(null);
+    act(() => result.current.release());
+    expect(commit).not.toHaveBeenCalled();
+  });
+
   it("holds nothing where the value cannot be shown", () => {
     const { result, commit } = renderHeld(false);
     let held = true;
@@ -54,6 +72,18 @@ describe("useHeldEdit", () => {
       held = result.current.hold({ n: 1 });
     });
     expect(held).toBe(false);
+    act(() => result.current.release());
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  // The 3D room gave way to the plan mid-drag: the steps after it are saved as they come, and the one
+  // held before them, saved last, put an older height over them.
+  it("forgets what it held once a later step cannot be shown", () => {
+    const { result, preview, commit } = renderHeld();
+    act(() => void result.current.hold({ n: 1 }));
+    preview.mockReturnValue(false);
+    act(() => void result.current.hold({ n: 2 }));
+    expect(result.current.held).toBeNull();
     act(() => result.current.release());
     expect(commit).not.toHaveBeenCalled();
   });

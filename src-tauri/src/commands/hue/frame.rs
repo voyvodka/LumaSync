@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::pulse::PulseRequest;
 use super::sender::HueLightMetadata;
 use crate::commands::led_output::{apply_color_correction_rgb, ColorCorrectionConfig};
 
@@ -152,7 +153,11 @@ pub(crate) struct HueFrameMailbox {
 #[derive(Debug)]
 struct HueFrameMailboxState {
     latest: Option<HueColorUpdate>,
+    pulse: Option<PulseRequest>,
     closed: bool,
+    /// The sender has stopped reading, which is up to a deactivate PUT before
+    /// its shutdown signal says so.
+    reader_gone: bool,
 }
 
 impl HueFrameMailbox {
@@ -166,9 +171,28 @@ impl HueFrameMailbox {
         drop(replaced);
     }
 
+    /// `false` when nobody is left to show it. The newest request wins; one
+    /// that is dropped unread tells its asker so.
+    fn put_pulse(&self, request: PulseRequest) -> bool {
+        let mut state = self.lock();
+        if state.closed || state.reader_gone {
+            return false;
+        }
+        let replaced = state.pulse.replace(request);
+        drop(state);
+        self.ready.notify_one();
+        drop(replaced);
+        true
+    }
+
     fn close(&self) {
-        self.lock().closed = true;
+        let unread = {
+            let mut state = self.lock();
+            state.closed = true;
+            state.pulse.take()
+        };
         self.ready.notify_all();
+        drop(unread);
     }
 }
 
@@ -215,6 +239,9 @@ pub(crate) struct HueFrameRx {
 }
 
 impl HueFrameRx {
+    /// A waiting pulse only cuts the wait short, as `Timeout`: whoever draws
+    /// pulses calls `take_pulse` on every pass, or frames arriving faster than
+    /// it sends would keep one waiting for good.
     pub(crate) fn recv_timeout(
         &self,
         timeout: Duration,
@@ -229,7 +256,7 @@ impl HueFrameRx {
                 return Err(RecvTimeoutError::Disconnected);
             }
             let now = Instant::now();
-            if now >= deadline {
+            if now >= deadline || state.pulse.is_some() {
                 return Err(RecvTimeoutError::Timeout);
             }
             state = self
@@ -267,9 +294,30 @@ impl HueFrameRx {
         }
     }
 
+    pub(crate) fn take_pulse(&self) -> Option<PulseRequest> {
+        self.mailbox.lock().pulse.take()
+    }
+
+    /// Nothing put here is read any more: a pulse asked for from now on is
+    /// refused rather than waited for.
+    pub(crate) fn stop_reading(&self) {
+        let unread = {
+            let mut state = self.mailbox.lock();
+            state.reader_gone = true;
+            state.pulse.take()
+        };
+        drop(unread);
+    }
+
     /// Every producer handle is gone. Leaves a pending frame where it is.
     pub(crate) fn is_closed(&self) -> bool {
         self.mailbox.lock().closed
+    }
+}
+
+impl Drop for HueFrameRx {
+    fn drop(&mut self) {
+        self.stop_reading();
     }
 }
 
@@ -320,7 +368,9 @@ impl HueColorSender {
         let mailbox = Arc::new(HueFrameMailbox {
             state: Mutex::new(HueFrameMailboxState {
                 latest: None,
+                pulse: None,
                 closed: false,
+                reader_gone: false,
             }),
             ready: Condvar::new(),
         });
@@ -377,6 +427,16 @@ impl HueColorSender {
             brightness,
             motion,
         });
+    }
+
+    /// Ask the sender to blink over what it streams. `false` when it has
+    /// stopped or never ran.
+    pub(crate) fn put_pulse(&self, request: PulseRequest) -> bool {
+        match &*self.tx {
+            HueFrameTx::Mailbox(mailbox) => mailbox.put_pulse(request),
+            #[cfg(test)]
+            HueFrameTx::Recording(_) => false,
+        }
     }
 }
 

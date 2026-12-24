@@ -9,7 +9,7 @@ use serde::Serialize;
 use serialport::{available_ports, SerialPortInfo, SerialPortType};
 
 use super::device_handshake::{
-    perform_handshake, probe_firmware, FirmwareProbe, HandshakeError, HandshakePongResponse,
+    perform_handshake, probe_until_answered, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
 use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
@@ -39,6 +39,30 @@ const HANDSHAKE_ROUND_TRIP_TIMEOUT: Duration = Duration::from_millis(2_000);
 /// about 12 ms once the settle is over.
 const CONNECT_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// The window for a port no strip is on yet, asked again every `CONNECT_HANDSHAKE_TIMEOUT`: what the
+/// controller answers here picks the strip's firmware, and a board still booting must not pass for a
+/// silent one. Paid once, when a strip is added.
+const NEW_STRIP_HANDSHAKE_WINDOW: Duration = Duration::from_millis(2_000);
+
+/// Whose controller a connect asks for its firmware.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asking {
+    /// Set up already: one PING, and the connect stands whatever comes of it.
+    SavedStrip,
+    /// Asked for this long. A port that fails meanwhile is a failed connect: taken for a silent
+    /// board, it would start the strip on a firmware nobody asked it about.
+    NewStrip(Duration),
+}
+
+impl Asking {
+    fn window(self) -> Duration {
+        match self {
+            Asking::SavedStrip => CONNECT_HANDSHAKE_TIMEOUT,
+            Asking::NewStrip(window) => window,
+        }
+    }
+}
+
 /// Post-open settle delay before sending any bytes to the device — a PING
 /// sent before the bootloader window closes is a guaranteed
 /// `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`. Must run inside `tokio::task::spawn_blocking`,
@@ -58,7 +82,7 @@ const SUPPORTED_USB_DEVICE_ALLOWLIST: &[(u16, u16)] = &[
     // --- added after the first five ---
     (0x067B, 0x2303), // PL2303 (Prolific Technology)
     (0x1A86, 0x5523), // CH341 (WinChipHead)
-    (0x10C4, 0xEA70), // CP2104 (Silicon Labs)
+    (0x10C4, 0xEA70), // CP2105 (Silicon Labs)
     (0x0403, 0x6014), // FT232H (FTDI Hi-Speed Single-Channel)
 ];
 
@@ -91,8 +115,8 @@ pub struct SerialPortListResponse {
     pub ports: Vec<SerialPortDescriptor>,
 }
 
-/// A PONG the host accepted, as the frontend sees it. Advisory: nothing on the
-/// host switches profile or chip type from it.
+/// A PONG the host accepted, as the frontend sees it. Advisory: nothing in Rust
+/// switches profile or chip type from it; the window picks a new strip's profile by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialFirmwareInfo {
@@ -404,6 +428,7 @@ impl SerialPortIo for SystemSerialPortIo {
 pub struct SerialPortAccess {
     io: Arc<dyn SerialPortIo>,
     gates: Arc<PortGates>,
+    new_strip_window: Duration,
 }
 
 impl Default for SerialPortAccess {
@@ -411,17 +436,26 @@ impl Default for SerialPortAccess {
         Self {
             io: Arc::new(SystemSerialPortIo),
             gates: Arc::default(),
+            new_strip_window: NEW_STRIP_HANDSHAKE_WINDOW,
         }
     }
 }
 
 impl SerialPortAccess {
+    /// Asks a new strip's board once: a fake that answers nothing would cost every test the window.
     #[cfg(test)]
     pub fn from_io(io: Arc<dyn SerialPortIo>) -> Self {
         Self {
             io,
             gates: Arc::default(),
+            new_strip_window: CONNECT_HANDSHAKE_TIMEOUT,
         }
+    }
+
+    #[cfg(test)]
+    pub fn asking_new_strips_for(mut self, window: Duration) -> Self {
+        self.new_strip_window = window;
+        self
     }
 
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
@@ -491,7 +525,7 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, port_access.io(), by).await
+            attempt_connect(app, port_name, &port_access, by).await
         })
         .await;
     if opened && status.connected {
@@ -507,14 +541,20 @@ pub(super) async fn connect_port<R: tauri::Runtime>(
 async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
-    io: Arc<dyn SerialPortIo>,
+    port_access: &SerialPortAccess,
     by: ConnectedBy,
 ) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
+    let io = port_access.io();
+    let asking = if local_reconnect::is_saved(app, port_name) {
+        Asking::SavedStrip
+    } else {
+        Asking::NewStrip(port_access.new_strip_window)
+    };
     let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
-        connect_serial_port_blocking(io.as_ref(), port_name_for_blocking)
+        connect_serial_port_blocking(io.as_ref(), port_name_for_blocking, asking)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
@@ -559,7 +599,11 @@ async fn attempt_connect<R: tauri::Runtime>(
 ///   - `serialport::new(...).open()` (driver call; can stall on permission).
 ///   - `BOOTLOADER_SETTLE_DELAY_MS` (~2 s std::thread::sleep).
 ///   - the PING/PONG firmware probe.
-fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> ConnectOutcome {
+fn connect_serial_port_blocking(
+    io: &dyn SerialPortIo,
+    port_name: String,
+    asking: Asking,
+) -> ConnectOutcome {
     let known_ports = match io.available_ports() {
         Ok(ports) => ports,
         Err(error) => {
@@ -596,11 +640,28 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 
     match io.open_and_settle(&port_name) {
         Ok(mut handle) => {
-            let probe = probe_firmware(handle.as_mut(), CONNECT_HANDSHAKE_TIMEOUT);
+            let probe =
+                probe_until_answered(handle.as_mut(), CONNECT_HANDSHAKE_TIMEOUT, asking.window());
             // Released before connect returns; the output path opens its own
             // handle and settles again. See docs/architecture/device-output.md.
             drop(handle);
-            let (firmware, details) = connect_firmware_outcome(&port_name, &probe);
+            if let (Asking::NewStrip(_), FirmwareProbe::PortFailed(reason)) = (asking, &probe) {
+                log::warn!(
+                    "[connect_serial_port] {port_name} failed while a new strip's firmware was \
+                     asked for: {reason}"
+                );
+                let gone = serialport::Error::new(serialport::ErrorKind::NoDevice, reason.as_str());
+                return ConnectOutcome::Failed {
+                    status: failed_connect_status(
+                        &port_name,
+                        connect_error_code(io, &port_name, &gone),
+                        "Serial port was lost while its controller was asked for its firmware.",
+                        Some(reason.clone()),
+                    ),
+                    admitted: true,
+                };
+            }
+            let (firmware, details) = connect_firmware_outcome(&port_name, &probe, asking.window());
 
             ConnectOutcome::Connected {
                 status: SerialConnectionStatus {
@@ -629,11 +690,13 @@ fn connect_serial_port_blocking(io: &dyn SerialPortIo, port_name: String) -> Con
 }
 
 /// What connect reports about its probe. A silent or garbled device connects
-/// exactly as it did before the probe existed: no firmware, no details. A port
-/// that failed under the probe connects too — it did open — with the reason.
+/// exactly as it did before the probe existed: no firmware, no details. A saved
+/// strip's port that failed under the probe connects too — it did open — with
+/// the reason.
 fn connect_firmware_outcome(
     port_name: &str,
     probe: &FirmwareProbe,
+    window: Duration,
 ) -> (Option<SerialFirmwareInfo>, Option<String>) {
     match probe {
         FirmwareProbe::Answered(pong) => {
@@ -653,7 +716,7 @@ fn connect_firmware_outcome(
             log::info!(
                 "[connect_serial_port] no PONG from {port_name} within {}ms — unknown firmware \
                  (Adalight or a pre-handshake sketch); connected without firmware info",
-                CONNECT_HANDSHAKE_TIMEOUT.as_millis()
+                window.as_millis()
             );
             (None, None)
         }
@@ -1669,7 +1732,7 @@ mod tests {
     fn cp2104_is_supported() {
         assert!(
             is_supported_usb(0x10C4, 0xEA70),
-            "CP2104 (Silicon Labs) must be in v1.5 G5 allowlist"
+            "CP2105 (Silicon Labs) must be in v1.5 G5 allowlist"
         );
     }
 
@@ -1983,8 +2046,11 @@ mod tests {
     #[test]
     fn a_port_another_program_holds_is_not_called_missing() {
         for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
-            let outcome =
-                super::connect_serial_port_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let outcome = super::connect_serial_port_blocking(
+                &RefusedPort::new(vanishes),
+                PORT.to_string(),
+                super::Asking::SavedStrip,
+            );
             let super::ConnectOutcome::Failed { status, admitted } = outcome else {
                 panic!("the open was refused");
             };
@@ -2017,8 +2083,29 @@ mod tests {
     }
 
     #[test]
-    fn a_port_lost_during_the_connect_probe_still_connects_and_carries_the_reason() {
-        let outcome = super::connect_serial_port_blocking(&UnpluggedPort, PORT.to_string());
+    fn a_new_strips_port_lost_during_the_probe_does_not_connect() {
+        let outcome = super::connect_serial_port_blocking(
+            &UnpluggedPort,
+            PORT.to_string(),
+            super::Asking::NewStrip(super::NEW_STRIP_HANDSHAKE_WINDOW),
+        );
+        let super::ConnectOutcome::Failed { status, admitted } = outcome else {
+            panic!("nothing is known about the firmware, so no strip may be made of it");
+        };
+
+        assert!(admitted);
+        assert_eq!(status.status.code, "CONNECT_IO_ERROR");
+        let details = status.status.details.expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
+    }
+
+    #[test]
+    fn a_saved_strips_port_lost_during_the_probe_still_connects_and_carries_the_reason() {
+        let outcome = super::connect_serial_port_blocking(
+            &UnpluggedPort,
+            PORT.to_string(),
+            super::Asking::SavedStrip,
+        );
         let super::ConnectOutcome::Connected { status } = outcome else {
             panic!("the port opened, so the connect stands");
         };
@@ -2027,6 +2114,86 @@ mod tests {
         assert_eq!(status.firmware, None);
         let details = status.status.details.expect("the reason is carried");
         assert!(details.contains("device not configured"), "got {details}");
+    }
+
+    /// A board still in its bootloader, or greeting on its serial line, when the first PINGs arrive.
+    struct LateBoard {
+        ignores: usize,
+        greeting: Vec<u8>,
+        pings: usize,
+    }
+
+    impl SerialRoundTrip for LateBoard {
+        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            self.pings += 1;
+            Ok(())
+        }
+
+        fn read_with_timeout(&mut self, buf: &mut [u8], _: Duration) -> std::io::Result<usize> {
+            let reply = if self.pings > self.ignores {
+                build_pong(0x0104, 0x01)
+            } else {
+                std::mem::take(&mut self.greeting)
+            };
+            buf[..reply.len()].copy_from_slice(&reply);
+            Ok(reply.len())
+        }
+    }
+
+    impl SerialPortIo for LateBoard {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            Ok(Box::new(LateBoard {
+                ignores: self.ignores,
+                greeting: self.greeting.clone(),
+                pings: 0,
+            }))
+        }
+    }
+
+    fn firmware_after_connect(io: &dyn SerialPortIo, asking: super::Asking) -> Option<String> {
+        let outcome = super::connect_serial_port_blocking(io, PORT.to_string(), asking);
+        let super::ConnectOutcome::Connected { status } = outcome else {
+            panic!("the port opened, so the connect stands");
+        };
+        status.firmware.map(|firmware| firmware.version)
+    }
+
+    #[test]
+    fn a_new_strips_board_that_answers_late_is_asked_again() {
+        for greeting in [Vec::new(), b"Ada\n".to_vec()] {
+            let board = LateBoard {
+                ignores: 2,
+                greeting,
+                pings: 0,
+            };
+            assert_eq!(
+                firmware_after_connect(
+                    &board,
+                    super::Asking::NewStrip(super::NEW_STRIP_HANDSHAKE_WINDOW)
+                )
+                .as_deref(),
+                Some("1.4")
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_strips_silent_board_costs_one_ping() {
+        let board = LateBoard {
+            ignores: 1,
+            greeting: Vec::new(),
+            pings: 0,
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(
+            firmware_after_connect(&board, super::Asking::SavedStrip),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

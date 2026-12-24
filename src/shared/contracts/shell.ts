@@ -240,8 +240,8 @@ export interface ShellState {
   /** Whether the user has already seen the "minimized to tray" one-time hint */
   trayHintShown: boolean;
   /**
-   * User-selected language code (e.g. "en", "tr").
-   * Absent on first launch → languagePolicy defaults to "en" per I18N-02.
+   * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
+   * Absent in an older install that never chose one, which stays in English (`languagePolicy.ts`).
    */
   language?: string;
   /**

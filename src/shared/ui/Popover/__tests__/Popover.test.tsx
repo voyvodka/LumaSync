@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, useRef, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Popover } from "../Popover";
 
@@ -17,6 +17,8 @@ function setup(open: boolean, onClose = vi.fn<() => void>()) {
   return { anchor, onClose, view };
 }
 
+afterEach(() => document.documentElement.removeAttribute("data-reduced-motion"));
+
 describe("Popover", () => {
   it("closes on Esc and on a press outside, not on a press inside", () => {
     const { onClose } = setup(true);
@@ -25,6 +27,31 @@ describe("Popover", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.pointerDown(document.body);
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  // A field that saves on leaving never leaves when it is unmounted: React reports no blur for it.
+  it("lets a field in it save before a press outside closes it, with no exit to wait through", () => {
+    document.documentElement.setAttribute("data-reduced-motion", "");
+    const onSave = vi.fn<(value: string) => void>();
+    function Host() {
+      const anchor = useRef<HTMLButtonElement | null>(null);
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button ref={anchor} type="button">anchor</button>
+          <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} role="dialog" label="sheet">
+            <input defaultValue="1" onBlur={(event) => onSave(event.currentTarget.value)} />
+          </Popover>
+        </>
+      );
+    }
+    render(<Host />);
+    const input = screen.getByRole("textbox");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "2.5" } });
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("2.5");
   });
 
   it("stays for its exit after closing, then goes (animationend or the fallback)", () => {

@@ -12,6 +12,7 @@ import {
   type LocalOutputsSnapshot,
 } from "../src/shared/contracts/device";
 import { emitMockEvent } from "./events";
+import { mockFirmware } from "./firmware";
 import { status } from "./handlers/status";
 import { getWorld, subscribe } from "./state";
 
@@ -49,7 +50,7 @@ export function localOutputsSnapshot(): LocalOutputsSnapshot {
       portName: port.name,
       connected: true,
       status: status(SERIAL_CONNECT_STATUS.OK, "Connected"),
-      firmware: null,
+      firmware: mockFirmware(port) ?? null,
       updatedAtUnixMs: Date.now(),
     });
   }

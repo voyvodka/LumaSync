@@ -64,6 +64,8 @@ export interface HuePageProps {
   lightingOff: boolean;
   /** Why the running mode goes on without Hue, if it does. */
   leftOutReason: HueLeftOutReason | null;
+  /** The colour correction, which drives Hue as it drives the strips. */
+  colorRow?: ReactNode;
   /** What Off does to the Hue lights; `null` until the saved value is read. */
   offBehavior?: HueOffBehavior | null;
   /** Saves the choice. Absent ⇒ the choice is not shown. */
@@ -86,6 +88,7 @@ export function HuePage({
   onRestartHue,
   lightingOff,
   leftOutReason,
+  colorRow,
   offBehavior = null,
   onOffBehaviorChange,
 }: HuePageProps) {
@@ -277,6 +280,7 @@ export function HuePage({
           <Reveal open={state === "offline"}>
             {state === "offline" ? <HueAddressRow hue={hue} hint={t("hue:manualIp.movedDescription")} /> : null}
           </Reveal>
+          {colorRow ? <Reveal open>{colorRow}</Reveal> : null}
           {onOffBehaviorChange ? (
             <Reveal open>
               <HueOffBehaviorRow value={offBehavior} onChange={onOffBehaviorChange} />

@@ -1,6 +1,6 @@
 import { memo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import type { HueChannelPlacement, HueZone, RoomDimensions } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { findHueChannel } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 import { hueChannelObjectId } from "../model/objectId";
@@ -13,7 +13,7 @@ import { hueChannelDotText, hueChannelName } from "../model/hueChannelLabel";
 import { fanOutStacked } from "../model/stackFan";
 import { markDragging } from "./objects/dragIntent";
 import { usePointerDrag } from "./objects/usePointerDrag";
-import { withCubeEdge, zoneEdge } from "../model/zoneCube";
+import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } from "../model/zoneCube";
 import { ZoneResizeHandles } from "./ZoneResizeHandles";
 import { cx } from "@/shared/lib/cx";
 
@@ -153,9 +153,6 @@ export function pinnedZoneEdges(
  * Positions are computed in pixels (pxPerMeter * room metres) so they stay
  * aligned with all other room objects regardless of panel open/close resizing.
  */
-/** Cube units an arrow key moves a zone centre; with Shift, the larger step. */
-const ZONE_CENTER_KEY_STEP = 0.05;
-const ZONE_CENTER_KEY_STEP_LARGE = 0.2;
 /** Hue +y is the TV wall, the top of the canvas. */
 const ARROW_DELTAS: Record<string, { x: number; y: number }> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -163,12 +160,6 @@ const ARROW_DELTAS: Record<string, { x: number; y: number }> = {
   ArrowUp: { x: 0, y: 1 },
   ArrowDown: { x: 0, y: -1 },
 };
-
-/** The centre as the zone's cube allows it, the same rule the write applies. */
-function clampZoneCenter(zone: HueZone, x: number, y: number, room: RoomDimensions) {
-  const cube = withCubeEdge(zone, zoneEdge(zone, room), room, { x, y, z: zone.centerZ });
-  return { x: cube.centerX, y: cube.centerY };
-}
 
 export const HueChannelOverlay = memo(function HueChannelOverlay({
   channels,

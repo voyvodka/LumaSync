@@ -22,7 +22,9 @@ use super::test_support::{PushSource, Rig, RigSetup, ServesOnce, PORT};
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
-use crate::commands::displays::{choose_capture_display, DisplayInfoPayload, TestDisplays};
+use crate::commands::displays::{
+    choose_capture_display, get_displays, DisplayInfoPayload, TestDisplays,
+};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -1281,6 +1283,35 @@ fn choosing_another_display_moves_a_running_capture() {
         captured(&rig).is_none()
     });
     assert_eq!(opened.lock().unwrap().len(), 3);
+}
+
+/// On macOS the old id matched nothing, so the main screen was captured until now.
+#[test]
+fn a_saved_display_found_under_its_new_id_moves_a_running_capture() {
+    let (rig, opened) = running_on_pushed_capture();
+    rig.seed(json!({ "selectedDisplayId": "TV:3024:0" }));
+    let display = |id: &str, label: &str, x, is_primary| DisplayInfoPayload {
+        id: id.into(),
+        label: label.into(),
+        built_in: false,
+        width: 3840,
+        height: 2160,
+        x,
+        y: 0,
+        scale_factor: 2.0,
+        is_primary,
+    };
+    rig.handle().manage(TestDisplays::new(vec![
+        display("Desk:0:0", "Desk", 0, true),
+        display("TV:1512:0", "TV", 3024, false),
+    ]));
+
+    block_on(get_displays(rig.handle())).expect("the list resolves");
+
+    wait_until("the capture did not move", || {
+        rig.state().snapshot.read().mode.display_id.as_deref() == Some("TV:1512:0")
+    });
+    assert_eq!(opened.lock().unwrap().len(), 2);
 }
 
 /// LED Setup's pick, with two displays connected.
