@@ -504,6 +504,21 @@ describe("furnitureEdited — a desk raised", () => {
     expect(furnitureEdited(config, "gone", { width: 1.6 })).toEqual({});
   });
 
+  it("gives the monitor its height back after a height the room has no place for", () => {
+    const config = at(1.1);
+    const up = { ...config, ...furnitureEdited(config, "d", { topMeters: 2.5 }) };
+    expect(up.tvAnchor!.mountHeightMeters).toBeLessThanOrEqual(2.6);
+    expect({ ...up, ...furnitureEdited(up, "d", { topMeters: undefined }) }.tvAnchor!.mountHeightMeters).toBe(1.1);
+    // One that stays over the top is stopped at the ceiling.
+    const high = at(2.5);
+    expect(furnitureEdited(high, "d", { topMeters: 0.955 }).tvAnchor!.mountHeightMeters).toBe(2.6);
+  });
+
+  it("leaves a stored height finer than a millimetre as it is, with no rise", () => {
+    const config = { ...at(1.10004), furniture: [desk({ topMeters: 0.8 })] };
+    expect(furnitureEdited(config, "d", { topMeters: 0.8 }).tvAnchor!.mountHeightMeters).toBe(1.10004);
+  });
+
   // Each step is made from where the drag began, so a step with no rise left the monitor at the one before's.
   it("puts the monitor back when a drag of the height comes back to where it began", () => {
     const config = { ...at(1.1), furniture: [desk({ topMeters: 0.8 })] };

@@ -341,8 +341,11 @@ export function furnitureEdited(config: RoomMapConfig, id: string, patch: Partia
   if (!held || held.desk.id !== id) return { furniture };
   // Named with no rise too, for a drag that comes back to where it began.
   const rise = topOf(after) - topOf(before);
-  const mount = tv!.mountHeightMeters!;
-  const mountHeightMeters = Math.abs(rise) < 1e-6 ? mount : mm(clamp(Math.max(mount, held.lowest) + rise, 0, config.dimensions.heightMeters));
+  const [mount, ceiling] = [tv!.mountHeightMeters!, config.dimensions.heightMeters];
+  // A height under the lowest a top leaves is not drawn, and is kept for when the top is down again; one that would
+  // be past the ceiling is left there too rather than cut to it.
+  const drawnLowest = mount < held.lowest || (mount + rise > ceiling && mount < held.lowest + rise);
+  const mountHeightMeters = drawnLowest ? mount : Math.min(roundTo(mount + rise, 6), ceiling);
   return { furniture, ...tvEdited(config, { mountHeightMeters }) };
 }
 

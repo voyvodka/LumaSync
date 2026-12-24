@@ -865,7 +865,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **A desk too small for its legs stands on the steel frame too, and the card says so** (`LEGS_LEAST`): a chest and two
   columns want 0.75 × 0.38 m, wooden legs 0.40 × 0.30.
 - **A desk raised takes the monitor on it along** (`furnitureEdited`): the mount height is stored from the floor and
-  stayed there until the top reached it. A locked monitor stays, as it does when its desk is carried, but is never drawn
+  stayed there until the top reached it. A height the ceiling has no place for is not cut to it but kept while the
+  monitor is drawn just over the top, so the desk lowered again has its monitor where it was. A locked monitor stays, as it does when its desk is carried, but is never drawn
   under the top. Legs that do not lift put a raised desk back to the height it had before it had those that do, or its
   model's own: a chest of drawers 1.30 m tall was left, with its Height gone from the bar. A desk with a picked look keeps its top 3 cm thick at any height; the plain
   one is stretched with its height, as every piece is, so rooms that stored one are drawn as they were.
