@@ -79,7 +79,7 @@ export function DockPicker<T extends string>({
         renderItem={(option) => (
           <>
             {option.mark && <span className={styles.mark}>{option.mark}</span>}
-            <span>{option.label}</span>
+            <span className={styles.option}>{option.label}</span>
           </>
         )}
         onPick={(index) => {
