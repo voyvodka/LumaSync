@@ -144,8 +144,16 @@ library's own way makes a new texture of the screen's size every frame, and pack
 another buffer first. Padding is not rare: an NVIDIA card pads the 13,760 bytes of a 3440-pixel row to
 13,824. On an RTX 4060 Ti, in release and taken in turn with the way before, a 3440×1440 frame went from
 8.5 to 3.4 ms, 1080p from 1.7 to 1.6 and 4K from 5.7 to 5.5; the copy itself is what is left. What one
-frame costs in bytes is a test, `a_frame_is_copied_once_and_every_kept_pixel_is_where_it_was`, on
+frame costs in bytes is a test, `a_frame_is_copied_once_and_comes_out_as_it_lies_in_the_card`, on
 Windows' software device, so it needs neither a card nor a screen.
+
+**A small pixel is the light of four, not one of its cell.** `Reducer` takes one pixel for every
+`stride` × `stride` of the screen, and a single one of them flickered wherever fine detail moved under
+it: a scrolling page of text changed the lights with every line. Four are read, two by two and about
+half a cell apart, decoded to light by a table, averaged and encoded again by another. Averaging the
+codes instead would read a black and white checkerboard as 128, where half the light of white is 188.
+The distance between two of them is odd, or a pattern that alternates by the pixel would be met on one
+colour only. A flat area keeps its exact code, and a screen that is not shrunk keeps every pixel.
 
 **The latency scene measures pipeline delay, and says only that.** The scene flips the whole screen
 between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far

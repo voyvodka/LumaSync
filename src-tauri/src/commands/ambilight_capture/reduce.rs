@@ -16,12 +16,12 @@ use super::CapturedFrame;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 pub(super) const MAX_CAPTURE_DIM: u32 = 640;
 
-/// Nearest-neighbour subsample step that brings the longest edge under
+/// The edge of the cells that become one pixel each, which brings the longest edge under
 /// [`MAX_CAPTURE_DIM`]. Clamps to 1, so a display already under the cap is
 /// copied through unchanged.
 ///
-/// Windows and Linux both receive a whole native frame and must reduce it
-/// CPU-side; macOS asks ScreenCaptureKit for the smaller frame instead and
+/// Windows and Linux both receive a whole native frame. Linux reduces it here, and Windows does
+/// where the graphics card cannot; macOS asks ScreenCaptureKit for the smaller frame instead and
 /// never calls this.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn downscale_stride(width: u32, height: u32) -> usize {
@@ -66,7 +66,7 @@ pub(super) struct NativePicture<'a> {
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 impl NativePicture<'_> {
-    /// Whether every row is there, which is what makes `subsample_rgb` total.
+    /// Whether every row is there, which is what makes `shrink_rgb` total.
     fn is_whole(&self) -> bool {
         let row = (self.width as usize).saturating_mul(4);
         let rows = self.height as usize;
@@ -77,19 +77,82 @@ impl NativePicture<'_> {
     }
 }
 
-/// Keeps every `stride`-th pixel on both axes, without its fourth byte.
+/// The pixels read of a cell of `stride` by `stride`, on each axis: two, about half a cell apart. Their
+/// distance is odd, or a pattern that alternates by the pixel would be met on one colour only.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn subsample_rgb(picture: &NativePicture, stride: usize, pixels_rgb: &mut Vec<[u8; 3]>) {
+fn taps(stride: usize) -> (usize, usize) {
+    let apart = (stride / 2) | 1;
+    let first = (stride - 1).saturating_sub(apart) / 2;
+    (first, first + apart)
+}
+
+/// Codes to light and back. Light is counted so that four pixels add up to at most `LIGHT_SUM`.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+struct LightTables {
+    of_code: [u16; 256],
+    code_of: [u8; LIGHT_LEVELS + 1],
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+const LIGHT_LEVELS: usize = 4096;
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+const LIGHT_SUM: usize = LIGHT_LEVELS * 8;
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+static LIGHT: std::sync::LazyLock<LightTables> = std::sync::LazyLock::new(|| LightTables {
+    of_code: std::array::from_fn(|code| {
+        let code = code as f32 / 255.0;
+        let light = if code <= 0.04045 {
+            code / 12.92
+        } else {
+            ((code + 0.055) / 1.055).powf(2.4)
+        };
+        (light * (LIGHT_SUM / 4) as f32).round() as u16
+    }),
+    code_of: std::array::from_fn(|level| {
+        let light = level as f32 / LIGHT_LEVELS as f32;
+        let code = if light <= 0.003_130_8 {
+            light * 12.92
+        } else {
+            1.055 * light.powf(1.0 / 2.4) - 0.055
+        };
+        (code * 255.0).round() as u8
+    }),
+});
+
+/// One pixel for each cell of `stride` by `stride`: the light of four of its pixels, averaged. A
+/// single pixel would flicker wherever fine detail moves under it.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn shrink_rgb(picture: &NativePicture, stride: usize, pixels_rgb: &mut Vec<[u8; 3]>) {
     let row_bytes = picture.width as usize * 4;
+    let rows = picture.height as usize;
+    let row = |at: usize| {
+        let start = at.min(rows - 1) * picture.pitch;
+        picture.bytes[start..start + row_bytes].as_chunks::<4>().0
+    };
     pixels_rgb.clear();
-    for row in picture
-        .bytes
-        .chunks(picture.pitch)
-        .take(picture.height as usize)
-        .step_by(stride)
-    {
-        let pixels = row[..row_bytes].as_chunks::<4>().0;
-        pixels_rgb.extend(pixels.iter().step_by(stride).map(|&[r, g, b, _]| [r, g, b]));
+    if stride == 1 {
+        for at in 0..rows {
+            pixels_rgb.extend(row(at).iter().map(|&[r, g, b, _]| [r, g, b]));
+        }
+        return;
+    }
+    let LightTables { of_code, code_of } = &*LIGHT;
+    let (first, second) = taps(stride);
+    let last = picture.width as usize - 1;
+    for top in (0..rows).step_by(stride) {
+        let (upper, lower) = (row(top + first), row(top + second));
+        pixels_rgb.extend((0..=last).step_by(stride).map(|left| {
+            let (near, far) = ((left + first).min(last), (left + second).min(last));
+            let four = [upper[near], upper[far], lower[near], lower[far]];
+            std::array::from_fn(|channel| {
+                let light: usize = four
+                    .iter()
+                    .map(|pixel| usize::from(of_code[usize::from(pixel[channel])]))
+                    .sum();
+                code_of[(light + LIGHT_SUM / LIGHT_LEVELS / 2) * LIGHT_LEVELS / LIGHT_SUM]
+            })
+        }));
     }
 }
 
@@ -133,7 +196,7 @@ impl Reducer {
         for block in &mut self.blocks {
             if let Some(frame) = Arc::get_mut(block) {
                 (frame.width, frame.height) = (out_w, out_h);
-                subsample_rgb(picture, stride, &mut frame.pixels_rgb);
+                shrink_rgb(picture, stride, &mut frame.pixels_rgb);
                 frame.held = false;
                 frame.restamp();
                 frame.captured_at = captured_at;
@@ -141,7 +204,7 @@ impl Reducer {
             }
         }
         let mut pixels_rgb = Vec::with_capacity(out_w as usize * out_h as usize);
-        subsample_rgb(picture, stride, &mut pixels_rgb);
+        shrink_rgb(picture, stride, &mut pixels_rgb);
         let mut frame = CapturedFrame::new(out_w, out_h, pixels_rgb);
         frame.captured_at = captured_at;
         let frame = Arc::new(frame);
@@ -182,10 +245,21 @@ mod tests {
         }
     }
 
-    fn subsampled(picture: &NativePicture, stride: usize) -> Vec<[u8; 3]> {
+    fn shrunk(picture: &NativePicture, stride: usize) -> Vec<[u8; 3]> {
         let mut pixels = vec![[9; 3]; 2];
-        subsample_rgb(picture, stride, &mut pixels);
+        shrink_rgb(picture, stride, &mut pixels);
         pixels
+    }
+
+    /// Every pixel of a `cell`-sized square alike, and saying which square it is.
+    fn cell_buffer(width: usize, height: usize, cell: usize) -> Vec<u8> {
+        let mut buffer = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                buffer.extend_from_slice(&[(x / cell) as u8, (y / cell) as u8, 200, 255]);
+            }
+        }
+        buffer
     }
 
     #[test]
@@ -228,60 +302,64 @@ mod tests {
     }
 
     #[test]
-    fn subsample_at_stride_one_only_drops_the_alpha_byte() {
+    fn a_picture_that_is_not_shrunk_only_loses_its_fourth_byte() {
         let width = 5;
         let height = 3;
         let buffer = coordinate_buffer(width, height);
 
-        let pixels = subsampled(&packed(&buffer, width, height), 1);
+        let pixels = shrunk(&packed(&buffer, width, height), 1);
 
         assert_eq!(pixels.len(), width * height);
         assert_eq!(pixels[0], [0, 0, 200]);
         assert_eq!(pixels[width * height - 1], [4, 2, 200]);
     }
 
+    /// Sizes that do not divide are in it: a truncated edge would leave the frame narrower than the
+    /// pixels it carries, and every row after the first would slip.
     #[test]
-    fn subsample_keeps_every_stride_th_pixel_on_both_axes() {
-        let width = 8;
-        let height = 4;
-        let buffer = coordinate_buffer(width, height);
-
-        let pixels = subsampled(&packed(&buffer, width, height), 2);
-
-        let (dst_w, dst_h) = downscaled_dimensions(width as u32, height as u32, 2);
-        assert_eq!((dst_w, dst_h), (4, 2));
-        assert_eq!(pixels.len(), (dst_w * dst_h) as usize);
-        let sampled: Vec<[u8; 2]> = pixels.iter().map(|p| [p[0], p[1]]).collect();
-        assert_eq!(
-            sampled,
-            vec![
-                [0, 0],
-                [2, 0],
-                [4, 0],
-                [6, 0],
-                [0, 2],
-                [2, 2],
-                [4, 2],
-                [6, 2],
-            ]
-        );
+    fn a_small_pixel_is_read_from_its_own_cell_at_every_stride_and_edge() {
+        for stride in 2..=12 {
+            for (width, height) in [(stride * 5, stride * 3), (stride * 5 + 1, stride * 3 - 1)] {
+                let buffer = cell_buffer(width, height, stride);
+                let pixels = shrunk(&packed(&buffer, width, height), stride);
+                let (out_w, out_h) = downscaled_dimensions(width as u32, height as u32, stride);
+                let expected: Vec<[u8; 3]> = (0..out_h)
+                    .flat_map(|y| (0..out_w).map(move |x| [x as u8, y as u8, 200]))
+                    .collect();
+                assert_eq!(pixels, expected, "{width}x{height} by {stride}");
+            }
+        }
     }
 
     #[test]
-    fn subsample_pixel_count_matches_the_reported_dimensions_when_rounding_up() {
-        // 7 and 5 are both indivisible by 3, so a truncating dst_w/dst_h
-        // would leave the frame narrower than the pixels it carries and
-        // every downstream row index would slip.
-        let width = 7;
-        let height = 5;
-        let stride = 3;
-        let buffer = coordinate_buffer(width, height);
+    fn a_flat_picture_keeps_its_code_through_light_and_back() {
+        for code in 0..=255 {
+            let buffer = [code, 255 - code, code, 255].repeat(6 * 6);
+            assert_eq!(
+                shrunk(&packed(&buffer, 6, 6), 3),
+                vec![[code, 255 - code, code]; 4]
+            );
+        }
+    }
 
-        let pixels = subsampled(&packed(&buffer, width, height), stride);
-        let (dst_w, dst_h) = downscaled_dimensions(width as u32, height as u32, stride);
-
-        assert_eq!((dst_w, dst_h), (3, 2));
-        assert_eq!(pixels.len(), (dst_w * dst_h) as usize);
+    /// Half of the light of white is code 188. An average of the codes gives 128, and one pixel of
+    /// each cell gives black or white.
+    #[test]
+    fn a_checkerboard_reads_as_half_its_light_at_every_stride() {
+        for stride in 2..=12 {
+            let (width, height) = (stride * 8, stride * 4);
+            for odd in 0..2 {
+                let buffer: Vec<u8> = (0..width * height)
+                    .flat_map(|at| [((at / width + at % width + odd) % 2) as u8 * 255; 4])
+                    .collect();
+                for [r, g, b] in shrunk(&packed(&buffer, width, height), stride) {
+                    assert!(
+                        (186..=188).contains(&r) && r == g && g == b,
+                        "stride {stride}: {r}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

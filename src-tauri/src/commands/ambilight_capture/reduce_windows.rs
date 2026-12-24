@@ -263,14 +263,9 @@ mod tests {
             }
         }
 
-        /// A frame as the capture hands one over, each pixel saying where it is.
+        /// A frame as the capture hands one over.
         fn frame(&self, width: u32, height: u32, blue: u8) -> Texture {
-            let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-            for y in 0..height {
-                for x in 0..width {
-                    pixels.extend_from_slice(&[x as u8, y as u8, blue, 255]);
-                }
-            }
+            let pixels = pixels(width, height, blue);
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: width,
                 Height: height,
@@ -323,6 +318,17 @@ mod tests {
         }
     }
 
+    /// Each pixel says where it is.
+    fn pixels(width: u32, height: u32, blue: u8) -> Vec<u8> {
+        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height {
+            for x in 0..width {
+                pixels.extend_from_slice(&[x as u8, y as u8, blue, 255]);
+            }
+        }
+        pixels
+    }
+
     struct Texture {
         texture: ID3D11Texture2D,
         desc: D3D11_TEXTURE2D_DESC,
@@ -338,7 +344,7 @@ mod tests {
     ];
 
     #[test]
-    fn a_frame_is_copied_once_and_every_kept_pixel_is_where_it_was() {
+    fn a_frame_is_copied_once_and_comes_out_as_it_lies_in_the_card() {
         let card = SoftwareCard::new();
         for ((width, height), budget) in COPIED {
             let (mut readback, mut reducer) = (Readback::default(), Reducer::default());
@@ -348,14 +354,16 @@ mod tests {
                 "{width}x{height}: {} bytes",
                 readback.copied
             );
-            let stride = width.div_ceil(small.width);
-            for (index, pixel) in small.pixels_rgb.iter().enumerate() {
-                let (x, y) = (
-                    index as u32 % small.width * stride,
-                    index as u32 / small.width * stride,
-                );
-                assert_eq!(*pixel, [x as u8, y as u8, 7], "{width}x{height} at {x},{y}");
-            }
+            let in_memory = NativePicture {
+                bytes: &pixels(width, height, 7),
+                width,
+                height,
+                pitch: width as usize * 4,
+            };
+            let expected = Reducer::default()
+                .reduce(&in_memory, Instant::now())
+                .expect("whole");
+            assert!(small.pixels_rgb == expected.pixels_rgb, "{width}x{height}");
         }
     }
 
