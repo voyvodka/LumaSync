@@ -105,6 +105,12 @@ it("sets up the L desk as one corner desk, not two pushed together", () => {
   expect(furniture.filter((f) => f.variant === "desk")).toEqual([expect.objectContaining({ id: "desk-main", deskShape: "cornerLeft", width: 2, height: 1.4 })]);
 });
 
+it("shows desks of other shapes, on other legs, in the Showroom, each piece under an id of its own", () => {
+  const { furniture } = ROOM_TEMPLATES.find((t) => t.id === "showroom")!.config();
+  expect(furniture.filter((f) => f.variant === "desk").map((f) => [f.deskShape, f.deskLegs])).toEqual([[undefined, undefined], ["curved", "lift"], ["cornerRight", "drawers"]]);
+  expect(new Set(furniture.map((f) => f.id)).size).toBe(furniture.length);
+});
+
 describe("templateFacts", () => {
   const tt = ((key: string, values: Record<string, unknown>) => `${key} ${JSON.stringify(values)}`) as unknown as TFunction;
 

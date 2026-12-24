@@ -102,6 +102,8 @@ function showroom(): RoomMapConfig {
       s("chair", "stool", 4.7, 3.3, 0.4, 0.4),
       s("chair", "beanbag", 5.4, 3.3, 0.9, 0.9),
       s("table", "desk", 6.6, 3.3, 1.4, 0.7),
+      { ...s("table", "desk", 9.8, 3.3, 1.4, 0.75), id: "show-table-desk-curved", tone: "grey", deskShape: "curved", deskLegs: "lift", deskLegTone: "white", topMeters: 1.05 },
+      { ...s("table", "desk", 8.9, 1.2, 1.8, 1.4), id: "show-table-desk-corner", tone: "birch", deskShape: "cornerRight", deskLegs: "drawers" },
       s("table", "coffee", 8.3, 3.3, 1.1, 0.6),
       s("table", "dining", 0.3, 4.6, 1.6, 0.9),
       s("table", "side", 2.2, 4.6, 0.5, 0.5),
