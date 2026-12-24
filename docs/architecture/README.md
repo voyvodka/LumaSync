@@ -44,8 +44,8 @@ Nothing about the user or their screen ever leaves the machine.
 Three outbound calls exist, and they are the whole list. Hue's cloud discovery endpoint, which
 has a manual-IP fallback precisely so it can be avoided. WLED discovery, LAN-only
 (`commands/wled_discovery.rs`). And the update check, which polls the selected channel's GitHub
-Releases feed (`STABLE_ENDPOINT` / `BETA_ENDPOINT` in `commands/updater.rs`) on startup —
-unconditional today, with no manual fallback. Adding a
+Releases feed (`STABLE_ENDPOINT` / `BETA_ENDPOINT` in `commands/updater.rs`) on startup
+and then daily — unconditional today, with no manual fallback. Adding a
 fourth is a decision, not an implementation detail.
 
 **The capture-to-output path has a per-frame budget.** A regression in it is a defect, not a

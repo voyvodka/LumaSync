@@ -13,8 +13,8 @@ import {
 } from "../support/shell";
 
 /**
- * Diagnostic, not part of the suite — the spec glob only picks up `*.e2e.ts`,
- * so CI never runs this. It asserts almost nothing on purpose: it drives the
+ * Diagnostic, not part of the suite — the spec glob only picks up `*.e2e.ts`;
+ * CI's `e2e-macos` job runs it by name after the suite. It asserts almost nothing on purpose: it drives the
  * real window, writes a PNG per screen and a structural report, and leaves the
  * judgement to whoever reads them.
  *
