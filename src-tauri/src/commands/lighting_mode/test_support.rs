@@ -21,6 +21,7 @@ use super::{
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
+use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
@@ -287,6 +288,8 @@ pub(crate) struct FakeHue {
     receivers: Mutex<Vec<HueFrameRx>>,
     /// What each stop was told to do to the lights, in order.
     stop_lights: Mutex<Vec<HueLightsAfterStop>>,
+    /// What the newest start was told to ask between its steps.
+    unwanted: Mutex<Option<GiveUp>>,
 }
 
 impl FakeHue {
@@ -308,7 +311,17 @@ impl FakeHue {
             probed: AtomicUsize::new(0),
             receivers: Mutex::default(),
             stop_lights: Mutex::default(),
+            unwanted: Mutex::default(),
         })
+    }
+
+    /// The newest start is told to stop short.
+    pub(crate) fn start_unwanted(&self) -> bool {
+        self.unwanted
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|unwanted| unwanted())
     }
 
     /// What each stop so far was told to do to the lights.
@@ -474,7 +487,12 @@ impl FakeHue {
 }
 
 impl HueDriver for FakeHue {
-    fn start(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+    fn start(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
+        self.unwanted.lock().unwrap().replace(unwanted);
         Box::pin(async move {
             self.log.record("hue:start");
             self.bring_up(request).await
@@ -483,7 +501,12 @@ impl HueDriver for FakeHue {
 
     /// The old stream is down before the bridge is asked, and its lights stay
     /// owed a restore when the new one does not come up.
-    fn restart(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueRuntimeCommandResult> {
+    fn restart(
+        &self,
+        request: StartHueStreamRequest,
+        unwanted: GiveUp,
+    ) -> HueFuture<'_, HueRuntimeCommandResult> {
+        self.unwanted.lock().unwrap().replace(unwanted);
         Box::pin(async move {
             self.log.record("hue:restart");
             let lights_owed = self.runtime_active();

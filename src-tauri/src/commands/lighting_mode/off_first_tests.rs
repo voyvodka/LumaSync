@@ -1,0 +1,546 @@
+//! An Off, a lock and a sleep win over whatever is still running, whoever ends up running them and
+//! however long the bridge takes.
+
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tauri::async_runtime::{block_on, spawn, JoinHandle};
+
+use super::hue_driver::HueAreaVerdict;
+use super::outputs::{
+    apply_outputs_with, drop_local_output, note_hue_reachable, output_connected, prepare_away,
+    release_hue_with, restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge,
+    ConnectedBy, Gone, LightingOrigin,
+};
+use super::runtime::LightingRuntimeOwner;
+use super::snapshot::{
+    LightingPhase,
+    OutputTarget::{self, Hue, Usb},
+};
+use super::test_support::{Rig, RigSetup};
+use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
+use crate::commands::hue::light_restore::HueLightsAfterStop;
+use crate::commands::hue::state_store::HueRuntimeTriggerSource;
+use crate::commands::led_output::{
+    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
+};
+use crate::commands::local_outputs::UsbOutputPlan;
+
+type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
+
+fn ambilight() -> LightingModeConfig {
+    LightingModeConfig {
+        kind: LightingModeKind::Ambilight,
+        ambilight: Some(AmbilightPayload {
+            brightness: 1.0,
+            ..AmbilightPayload::default()
+        }),
+        ..LightingModeConfig::default()
+    }
+}
+
+fn solid(r: u8) -> LightingModeConfig {
+    LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        solid: Some(SolidColorPayload {
+            r,
+            g: 20,
+            b: 30,
+            brightness: 1.0,
+            kelvin: None,
+        }),
+        ..LightingModeConfig::default()
+    }
+}
+
+fn off() -> LightingModeConfig {
+    LightingModeConfig::default()
+}
+
+fn user(mode: Option<LightingModeConfig>, targets: Option<&[OutputTarget]>) -> ApplyOutputsRequest {
+    ApplyOutputsRequest {
+        mode,
+        targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        origin: LightingOrigin::User,
+    }
+}
+
+fn send(rig: &Rig, request: ApplyOutputsRequest) -> Answer {
+    let handle = rig.handle();
+    spawn(async move { apply_outputs_with(&handle, request).await })
+}
+
+fn answer(answer: Answer) -> ApplyOutputsResult {
+    block_on(answer).unwrap().expect("the request resolves")
+}
+
+fn code(result: Answer) -> String {
+    answer(result).status.code
+}
+
+fn running(mode: LightingModeConfig, targets: &[OutputTarget]) -> Rig {
+    let rig = Rig::new(RigSetup::default());
+    let started = answer(send(&rig, user(Some(mode), Some(targets))));
+    assert_eq!(started.status.code, "OUTPUTS_APPLIED", "setup: {started:?}");
+    rig.log.clear();
+    rig
+}
+
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The user's Off is recorded and waits its turn.
+fn send_off(rig: &Rig) -> Answer {
+    let sent = send(rig, user(Some(off()), None));
+    wait_until("the Off was recorded", || {
+        rig.state().outputs.intent().kind == LightingModeKind::Off
+    });
+    sent
+}
+
+/// The last packet the strip got lights nothing.
+fn strip_is_black(rig: &Rig) -> bool {
+    let packets: Vec<Vec<u8>> = rig.log.packets().into_iter().map(|(_, p)| p).collect();
+    packets.last().is_some_and(|last| last == &black_frame())
+}
+
+/// What the rig's strip is sent on Off: 59 LEDs, the rig's saved layout.
+fn black_frame() -> Vec<u8> {
+    encode_packet_for_output(
+        FirmwareProfile::default(),
+        LedChipType::default(),
+        1.0,
+        &[[0, 0, 0]; 59],
+        &EncoderPlan::new(&ColorCorrectionConfig::default()),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// An Off whose turn something else takes
+// ---------------------------------------------------------------------------
+
+/// The strip's cable pulled while the Off waited: the Off's own turn never ran, and the Hue lights
+/// were put back on.
+#[test]
+fn an_off_an_unplug_overtook_still_switches_the_hue_lights_off() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let state = rig.state();
+    let turn = block_on(state.transitions.lock());
+    let stop = send_off(&rig);
+    rig.set_serial_connected(false);
+    let handle = rig.handle();
+    let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
+    wait_until("the unplug was recorded", || {
+        !state.outputs.intent().targets.contains(&Usb)
+    });
+    drop(turn);
+
+    assert_eq!(code(stop), "OUTPUTS_SUPERSEDED");
+    block_on(unplug).unwrap().unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(rig.hue.stop_lights(), vec![HueLightsAfterStop::TurnOff]);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// Stop Hue, or Forget, pressed while the Off waited: the strip kept its last frame under an app
+/// that said Off.
+#[test]
+fn an_off_a_hue_release_overtook_still_darkens_everything() {
+    let rig = running(solid(200), &[Usb, Hue]);
+    let state = rig.state();
+    let turn = block_on(state.transitions.lock());
+    let stop = send_off(&rig);
+    let handle = rig.handle();
+    let release =
+        spawn(
+            async move { release_hue_with(&handle, HueRuntimeTriggerSource::DeviceSurface).await },
+        );
+    wait_until("the release was recorded", || {
+        !state.outputs.intent().targets.contains(&Hue)
+    });
+    drop(turn);
+
+    assert_eq!(code(stop), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(release), "OUTPUTS_APPLIED");
+
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(strip_is_black(&rig), "{:?}", rig.log.packets());
+    assert_eq!(rig.hue.stop_lights(), vec![HueLightsAfterStop::TurnOff]);
+    assert!(
+        rig.log.seq_of("hue:stop:device_surface").is_some(),
+        "{:?}",
+        rig.log.events()
+    );
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+// ---------------------------------------------------------------------------
+// The turn held by a call to the bridge
+// ---------------------------------------------------------------------------
+
+/// Nothing writes the strip any more, and it shows black. Asserted while the bridge still holds the
+/// call the turn waits on.
+fn assert_dark_now(rig: &Rig) {
+    wait_until("the strip went dark while the bridge kept the turn", || {
+        !rig.worker_running() && strip_is_black(rig)
+    });
+}
+
+fn spawn_restart(rig: &Rig) -> Answer {
+    let handle = rig.handle();
+    let entered = rig.hue.starts_entered();
+    let restart = spawn(async move { restart_hue_with(&handle).await });
+    wait_until("the restart reached the bridge", || {
+        rig.hue.starts_entered() > entered
+    });
+    restart
+}
+
+fn assert_off_ran(rig: &Rig) {
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(!rig.hue.streaming());
+    assert!(strip_is_black(rig));
+    assert_eq!(
+        rig.hue.stop_lights().last(),
+        Some(&HueLightsAfterStop::TurnOff)
+    );
+}
+
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_restart_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart(&rig);
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    assert_eq!(
+        rig.state().snapshot.read().mode.kind,
+        LightingModeKind::Off,
+        "every window says so at once"
+    );
+    gate.add_permits(1);
+
+    assert_eq!(code(restart), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+#[test]
+fn a_lock_darkens_the_strip_while_a_hue_restart_waits_on_the_bridge() {
+    let rig = running(solid(200), &[Usb, Hue]);
+    let gate = rig.hue.hold_starts();
+    let restart = spawn_restart(&rig);
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the lights were on");
+    let handle = rig.handle();
+    let leave = spawn(async move { leave.run(&handle).await });
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    assert_eq!(code(restart), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(leave), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+}
+
+/// Hue added to a mode on the strip: the start holds the turn, and the strip plays on meanwhile.
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_start_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let adding = send(&rig, user(None, Some(&[Usb, Hue])));
+    wait_until("the start reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert!(rig.worker_running(), "a start alone darkens nothing");
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    assert_eq!(code(adding), "OUTPUTS_SUPERSEDED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_off_ran(&rig);
+}
+
+/// Hue taken out of the mode: the old stream's stop holds the turn. The transaction then goes on to
+/// save what it ran, which must not count as the Off's own save.
+#[test]
+fn an_off_darkens_the_strip_while_a_hue_stop_waits_on_the_bridge() {
+    let rig = running(ambilight(), &[Usb, Hue]);
+    let gate = rig.hue.hold_stops();
+    let removing = send(&rig, user(Some(solid(90)), Some(&[Usb])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(8);
+
+    answer(removing);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// A test pattern borrowing Hue waits on the bridge in the same turn.
+#[test]
+fn an_off_darkens_the_strip_while_a_test_waits_for_hue() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let mut borrowing = user(None, Some(&[Hue]));
+    borrowing.origin = LightingOrigin::LeaseHue;
+    let lease = send(&rig, borrowing);
+    wait_until("the lease reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    assert_dark_now(&rig);
+    gate.add_permits(1);
+
+    answer(lease);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// A choice the backend refuses settles on what still runs. Done after an Off had arrived, it wrote
+/// the running mode over it, and the Off then found nothing to do.
+#[test]
+fn an_off_is_not_overwritten_by_a_refused_choice_that_ends_after_it() {
+    let rig = running(ambilight(), &[Usb]);
+    let mut layout = super::test_support::calibration();
+    layout["totalLeds"] = json!(7);
+    rig.seed(json!({ "ledCalibration": layout }));
+    let gate = rig.hue.hold_stops();
+    // Hue comes up, the layout is refused, and the stream nothing feeds is given back.
+    let refused = send(&rig, user(Some(solid(90)), Some(&[Usb, Hue])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+
+    let stop = send_off(&rig);
+    gate.add_permits(8);
+
+    assert_eq!(code(refused), "OUTPUTS_REFUSED");
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(strip_is_black(&rig));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
+}
+
+/// The bridge work itself is told, so it can stop short: by an Off, and by a mode without Hue, but
+/// not by one that still wants the stream it is opening.
+#[test]
+fn a_hue_start_learns_that_nobody_wants_it_any_more() {
+    let rig = running(ambilight(), &[Usb]);
+    let gate = rig.hue.hold_starts();
+    let adding = send(&rig, user(None, Some(&[Usb, Hue])));
+    wait_until("the start reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert!(!rig.hue.start_unwanted());
+
+    let still_wanting = send(&rig, user(Some(solid(9)), None));
+    wait_until("the choice was recorded", || {
+        rig.state().outputs.intent().kind == LightingModeKind::Solid
+    });
+    assert!(!rig.hue.start_unwanted());
+
+    let stop = send_off(&rig);
+    assert!(rig.hue.start_unwanted());
+
+    gate.add_permits(8);
+    answer(adding);
+    answer(still_wanting);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+}
+
+// ---------------------------------------------------------------------------
+// The launch restore
+// ---------------------------------------------------------------------------
+
+/// A launch whose strip has not connected yet, caught while it applies the saved mode on Hue alone.
+/// Hands back what holds it there.
+fn launching_on_hue(rig: &Rig) -> (Answer, std::sync::MutexGuard<'_, LightingRuntimeOwner>) {
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    let gate = rig.hue.hold_starts();
+    let launch = send(rig, launch);
+    wait_until("the launch reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    // Read inside the turn before the start, so the apply is what meets the lock.
+    let held = rig.state().inner().hold_runtime_for_tests();
+    gate.add_permits(8);
+    wait_until("the launch applies", || {
+        rig.hue.streaming() && rig.state().snapshot.read().phase == LightingPhase::Applying
+    });
+    (launch, held)
+}
+
+fn launch_rig(targets: serde_json::Value) -> Rig {
+    Rig::new(RigSetup {
+        serial_connected: false,
+        state: json!({
+            "lightingMode": { "kind": "solid", "solid": { "r": 5, "g": 6, "b": 7, "brightness": 1 } },
+            "lastOutputTargets": targets
+        }),
+        ..RigSetup::default()
+    })
+}
+
+/// The launch set its wait for the strip after the Off had taken it back, and the strip's connect a
+/// second later lit the room again.
+#[test]
+fn an_off_during_the_launch_restore_is_not_undone_by_the_strip() {
+    let rig = launch_rig(json!(["usb", "hue"]));
+    let (launch, held) = launching_on_hue(&rig);
+    let stop = send_off(&rig);
+    drop(held);
+    answer(launch);
+    assert_eq!(code(stop), "OUTPUTS_APPLIED");
+
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(
+        !rig.state().outputs.waits_for_a_strip(),
+        "the next strip to connect would light the mode again"
+    );
+}
+
+#[test]
+fn a_lock_during_the_launch_restore_is_not_undone_by_the_strip() {
+    let rig = launch_rig(json!(["usb", "hue"]));
+    let (launch, held) = launching_on_hue(&rig);
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("a mode is coming up");
+    drop(held);
+    answer(launch);
+    block_on(leave.run(&rig.handle())).unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(!rig.state().outputs.waits_for_a_strip());
+}
+
+/// The strip connected while the restore ran: the wait was answered the moment it was set, ahead of
+/// the Off already in the queue.
+#[test]
+fn an_off_behind_the_launch_restore_wins_over_a_strip_that_came_meanwhile() {
+    let rig = launch_rig(json!(["usb", "hue"]));
+    let (launch, held) = launching_on_hue(&rig);
+    rig.set_serial_connected(true);
+    let stop = send_off(&rig);
+    drop(held);
+    answer(launch);
+
+    assert_eq!(code(stop), "OUTPUTS_APPLIED", "nothing overtook the Off");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// Autostart before Wi-Fi is up, and the computer locked while the restore waits for the bridge: the
+/// bridge's first answer lit the locked room.
+#[test]
+fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_bridge() {
+    let rig = launch_rig(json!(["hue"]));
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "Missing prerequisites: readiness; readiness: HUE_STREAM_READINESS_FAILED",
+    );
+    rig.hue.script_probes(&[HueAreaVerdict::Unreachable]);
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    wait_until("the restore parked", || {
+        rig.state().outputs.waits_for_the_bridge()
+    });
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the restore is taken over");
+    block_on(leave.run(&rig.handle())).unwrap();
+    assert!(!rig.state().outputs.waits_for_the_bridge());
+    note_hue_reachable(&rig.handle(), true);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the restore comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    assert!(rig.hue.streaming());
+}
+
+/// The same with the strip as what the restore waits for.
+#[test]
+fn a_lock_takes_over_a_launch_restore_still_waiting_for_the_strip() {
+    let rig = launch_rig(json!(["usb"]));
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    assert!(rig.state().outputs.waits_for_a_strip());
+
+    let leave = prepare_away(&rig.handle(), AwayEdge::Leave).expect("the restore is taken over");
+    block_on(leave.run(&rig.handle())).unwrap();
+    assert!(!rig.state().outputs.waits_for_a_strip());
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("the restore comes back");
+    block_on(back.run(&rig.handle())).unwrap();
+    assert!(
+        rig.state().outputs.waits_for_a_strip(),
+        "the strip may still be settling after the wake"
+    );
+    rig.set_serial_connected(true);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(super::TEST_PORT.to_string()),
+        ConnectedBy::Itself,
+    );
+    wait_until("the restore resumed on the strip", || {
+        rig.running().kind == LightingModeKind::Solid
+    });
+}
+
+/// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
+#[test]
+fn a_lock_after_off_brings_nothing_back() {
+    let rig = launch_rig(json!(["usb"]));
+    let mut launch = user(None, None);
+    launch.origin = LightingOrigin::Boot;
+    answer(send(&rig, launch));
+    answer(send_off(&rig));
+
+    assert!(prepare_away(&rig.handle(), AwayEdge::Leave).is_none());
+    assert!(prepare_away(&rig.handle(), AwayEdge::Return).is_none());
+}
+
+// ---------------------------------------------------------------------------
+// A choice while the Hue stream reconnects
+// ---------------------------------------------------------------------------
+
+/// The start answers "already active" while the monitor brings the stream back. The choice then found
+/// no stream to run on, left Hue out as unreachable and stopped the reconnect.
+#[test]
+fn a_choice_during_a_hue_reconnect_keeps_hue() {
+    for outputs in [&[Usb, Hue][..], &[Hue]] {
+        let rig = running(ambilight(), outputs);
+        rig.hue.stream_drops();
+        rig.hue.script_starts(&["HUE_START_NOOP_ALREADY_ACTIVE"]);
+
+        let chosen = answer(send(&rig, user(Some(solid(90)), None)));
+
+        assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
+        assert_eq!(chosen.outcome.hue_left_out, None);
+        assert!(rig.hue.stop_lights().is_empty(), "{:?}", rig.log.events());
+        assert_eq!(rig.running().kind, LightingModeKind::Solid);
+        assert_eq!(chosen.snapshot.selected_targets, outputs);
+
+        rig.hue.stream_up();
+        assert!(
+            rig.hue.received_frame(Duration::from_secs(2)),
+            "the stream that comes back is handed the colour"
+        );
+    }
+}

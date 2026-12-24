@@ -83,14 +83,16 @@ pub(super) enum Ending {
 
 /// Every Hue stop this module makes, so its owner and whether the bridge
 /// confirmed it are recorded alike. `true` when the stop confirmed.
-pub(super) async fn stop_hue_stream(
-    state: &LightingRuntimeState,
+pub(super) async fn stop_hue_stream<R: Runtime>(
+    app: &AppHandle<R>,
+    ticket: u64,
     driver: &dyn HueDriver,
     trigger: HueRuntimeTriggerSource,
     lights: HueLightsAfterStop,
     outcome: &mut ApplyOutputsOutcome,
 ) -> bool {
-    let result = driver.stop(trigger, lights).await;
+    let state = app.state::<LightingRuntimeState>();
+    let result = wait_on_bridge(app, ticket, driver.stop(trigger, lights)).await;
     state.outputs.set_owner(HueOwner::Nobody);
     let confirmed = result.status.code == "HUE_STREAM_STOPPED";
     state
@@ -101,6 +103,18 @@ pub(super) async fn stop_hue_stream(
         outcome.stop_failed.push(OutputTarget::Hue);
     }
     confirmed
+}
+
+/// A start that gave up for the request behind `ticket` holds the lights it read, or switched on,
+/// for the stop that follows. That stop asks whose they are.
+pub(super) fn owe_what_a_cut_short_start_left(
+    state: &LightingRuntimeState,
+    ticket: u64,
+    driver: &dyn HueDriver,
+) {
+    if state.outputs.is_superseded(ticket) && driver.runtime_active() {
+        state.outputs.set_owner(HueOwner::Transaction);
+    }
 }
 
 /// What an apply is asked for, and what its refusal has to know.
@@ -238,7 +252,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             self.ticket
         );
         stop_hue_stream(
-            &self.state,
+            self.app,
+            self.ticket,
             self.driver.as_ref(),
             trigger,
             lights,
@@ -259,11 +274,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             if restart { "restart" } else { "start" },
             request.area_id
         );
-        let started = if restart {
-            self.driver.restart(request).await
+        let give_up = hue_unwanted(self.app, self.ticket);
+        let start = if restart {
+            self.driver.restart(request, give_up)
         } else {
-            self.driver.start(request).await
+            self.driver.start(request, give_up)
         };
+        let started = wait_on_bridge(self.app, self.ticket, start).await;
         let code = started.status.code;
         self.outcome.hue_start_code = Some(code.clone());
         self.hue_start_details = started.status.details;
@@ -271,10 +288,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if ok && code != "HUE_START_NOOP_ALREADY_ACTIVE" {
             self.state.outputs.set_owner(HueOwner::Transaction);
         }
+        if !ok {
+            owe_what_a_cut_short_start_left(&self.state, self.ticket, self.driver.as_ref());
+        }
         if code == "TRANSIENT_RETRY_SCHEDULED" {
             self.stop_hue(HueRuntimeTriggerSource::System).await;
         }
         ok
+    }
+
+    fn hue_was_already_active(&self) -> bool {
+        self.outcome.hue_start_code.as_deref() == Some("HUE_START_NOOP_ALREADY_ACTIVE")
     }
 
     /// The saved area, when the live stream holds another one. A stream
@@ -294,7 +318,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             self.ticket, request.area_id
         );
         self.publish_phase(LightingPhase::StartingHue);
-        if !self.stop_hue(HueRuntimeTriggerSource::System).await {
+        if !self.stop_hue(HueRuntimeTriggerSource::System).await || self.superseded() {
             return false;
         }
         self.start_hue(request).await
@@ -321,6 +345,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if matches!(self.kind, TxKind::Refresh | TxKind::StripJoin) {
             if self.state.is_closing() {
                 return Ok(Ending::ShuttingDown);
+            }
+            // An Off that shares this ticket has its own turn, with nothing to refresh before it.
+            if intent.owes_off() {
+                return Ok(Ending::Applied);
             }
             // A choice still to run shares the ticket, and plans with this strip in its own turn.
             if self.kind == TxKind::StripJoin
@@ -361,7 +389,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let running = blocking(self.app, read_running).await?;
         if let Some(trigger) = self.kind.release_trigger() {
-            if running.kind == LightingModeKind::Off {
+            // An Off it overtook is this turn's to run, and to save.
+            if running.kind == LightingModeKind::Off && !intent.owes_off() {
                 self.state.tuning.close(None).await;
                 self.stop_hue(trigger).await;
                 self.commit().await;
@@ -373,7 +402,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let ending = self.reconcile_on(&intent, &running).await?;
         if self.boot_sink_missing && !matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
-            wait_for_local_sink(self.app, intent.kind);
+            wait_for_local_sink(self.app, self.ticket, intent.kind);
         }
         Ok(ending)
     }
@@ -386,30 +415,28 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let hue_up = self.hue_live() || self.driver.runtime_active();
         // Pressing Off — in a window, the popup or the tray — turns the lights
         // off. Every other way lighting ends lets them go back as they were.
+        // Read off the intent: an unplug or a Hue release can take the Off's turn.
         // docs/architecture/lighting-transaction.md ("Off turns the lights off").
-        let user_off = (matches!(self.kind, TxKind::Choice(_)) && intent.persist_mode)
-            || matches!(self.kind, TxKind::Away { resume: false });
-        let stop_hue = match self.kind {
-            // The user chose Off. As the frontend's Off did, a configured bridge
-            // gets its stop even when no stream is known here, which also
-            // cancels a retry. A target change while Off stops nothing.
-            TxKind::Choice(_) if intent.persist_mode => hue_up || self.hue_request().is_some(),
-            _ => hue_up && self.state.outputs.owner() == HueOwner::Transaction,
-        };
+        let user_off = intent.owes_off();
+        let releasing = self.kind.release_trigger();
+        let stop_hue = releasing.is_some()
+            || if user_off && intent.persist_mode {
+                // The user chose Off. As the frontend's Off did, a configured bridge
+                // gets its stop even when no stream is known here, which also
+                // cancels a retry. A target change while Off stops nothing.
+                hue_up || self.hue_request().is_some()
+            } else {
+                hue_up && self.state.outputs.owner() == HueOwner::Transaction
+            };
         self.state.tuning.close(None).await;
         // The worker holds a handle on the Hue sender, which exits only once
         // every handle is gone, so the worker stops first — whatever its
         // targets. See docs/architecture/hue.md.
-        let mut usb_off = None;
+        let mut wled = None;
         if running.kind != LightingModeKind::Off {
-            match self.stop_lighting().await {
-                Ok(_) if user_off => {
-                    let ended = running.clone();
-                    usb_off = blocking(self.app, move |app| Ok(blank_usb_after_off(app, &ended)))
-                        .await
-                        .unwrap_or_default();
-                }
-                Ok(_) => {}
+            info!("[outputs] #{} stop lighting", self.ticket);
+            match end_run(self.app, running, user_off).await {
+                Ok(left) => wled = left,
                 Err(error) => {
                     warn!("[outputs] stop_lighting before the Hue stop failed: {error}");
                     self.outcome.stop_failed.push(OutputTarget::Usb);
@@ -425,13 +452,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         } else {
             HueLightsAfterStop::Restore
         };
-        let wled = usb_off.and_then(|off| off.wled);
         let app = self.app;
         let wled_off = async move {
-            if let Some(cfg) = wled {
-                let power_off = wled_power_off_for(app);
-                let result = blocking(app, move |_| Ok(power_off(cfg.ip))).await;
-                log_wled_power_off(cfg.ip, result);
+            if let Some(wled) = wled {
+                power_off_left_wled(app, wled.ip).await;
             }
         };
         if stop_hue {
@@ -441,7 +465,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
             self.publish_phase(LightingPhase::Stopping);
             let _ = tokio::join!(
-                self.stop_hue_then(HueRuntimeTriggerSource::ModeControl, hue_lights),
+                self.stop_hue_then(
+                    releasing.unwrap_or(HueRuntimeTriggerSource::ModeControl),
+                    hue_lights
+                ),
                 wled_off
             );
         } else {
@@ -457,10 +484,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.held_out = Some(None);
         if intent.persist_mode {
             persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
-            self.state
-                .outputs
-                .update_intent(|intent| intent.persist_mode = false);
         }
+        self.settle(|intent| {
+            intent.persist_mode = false;
+            intent.switch_off = false;
+        });
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
@@ -507,7 +535,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let hue_ran_before = running_before.contains(&OutputTarget::Hue);
         // A join keeps a reconnecting Hue as the settings refresh does: a start
         // answers "already active", and the gate would then stop the stream.
-        let waive_hue_gate = self.kind == TxKind::SinkJoin && hue_ran_before;
+        let mut waive_hue_gate = self.kind == TxKind::SinkJoin && hue_ran_before;
 
         self.state.tuning.close(Some(intent.kind)).await;
 
@@ -538,6 +566,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     if self.state.is_closing() {
                         return Ok(Ending::ShuttingDown);
                     }
+                    // Between sessions the runtime is active with no stream to show for it. The
+                    // gate would refuse the mode, and leaving Hue out would stop the reconnect.
+                    waive_hue_gate |= hue_ok && self.hue_was_already_active();
                 }
             }
             if self.superseded() {
@@ -592,6 +623,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             return self.end_mode(running, hue_ran_before).await;
         }
 
+        // Read before the checks: a retune that lands during them is still to be replayed.
+        let generation = self.state.tuning.stored().generation;
         let unchanged = intent.kind == running.kind
             && run_on == running_before
             && !hue_moved
@@ -603,7 +636,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut gate_absorbed = false;
         let mut apply_code = None;
         if unchanged {
-            self.applied_generation = self.state.tuning.stored().generation;
+            self.applied_generation = generation;
         } else {
             self.publish_phase(LightingPhase::Applying);
             let mut result = match self
@@ -712,9 +745,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.commit().await;
         if intent.persist_mode {
             persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
-            self.state
-                .outputs
-                .update_intent(|intent| intent.persist_mode = false);
+            self.settle(|intent| intent.persist_mode = false);
         }
         Ok(Ending::Applied)
     }
@@ -895,13 +926,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.hue_down(&LightingModeConfig::default(), hue_ran_before)
             .await;
         let keep = self.kind.selection_to_keep();
-        self.state.outputs.update_intent(|intent| {
-            intent.kind = LightingModeKind::Off;
+        self.settle(|intent| {
+            intent.run(LightingModeKind::Off);
             intent.persist_mode = false;
-            if let Some(targets) = keep {
-                intent.keep_selection(targets);
-            }
         });
+        if let Some(targets) = keep {
+            self.state
+                .outputs
+                .update_intent(|intent| intent.keep_selection(targets));
+        }
         self.held_out = Some(None);
         self.commit().await;
         Ok(Ending::Applied)
@@ -941,12 +974,16 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             .await;
     }
 
+    fn settle(&self, change: impl FnOnce(&mut LightingIntent)) {
+        self.state.outputs.settle_mode(self.ticket, change);
+    }
+
     /// What was asked for did not run: the intent follows what does, so a
     /// later reconcile does not retry a choice that was already answered.
     fn settle_kind(&self, kind: LightingModeKind) {
-        self.state.outputs.update_intent(|intent| {
+        self.settle(|intent| {
             if intent.kind != kind {
-                intent.kind = kind;
+                intent.run(kind);
                 intent.persist_mode = false;
             }
         });
@@ -962,23 +999,28 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if self.kind != TxKind::Boot || !had_config || running.kind != LightingModeKind::Off {
             return;
         }
-        let plan = BootRetryPlan::Resume { kind: intent.kind };
-        if self.outcome.hue_start_code.as_deref() != Some("CONFIG_NOT_READY_GATE_BLOCKED") {
-            self.maybe_park(plan, had_config);
-            return;
-        }
-        if let Some(request) = self.hue_request() {
-            schedule_boot_retry(self.app, plan, request);
-        }
+        let plan = BootRetryPlan::Resume {
+            kind: intent.kind,
+            since: self.ticket,
+        };
+        self.wait_for_hue(plan, had_config);
     }
 
-    /// The same wait for a restore running on USB with Hue left out. Its
-    /// first probe decides the notice, so nothing is raised yet.
-    fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
-        if self.kind != TxKind::Boot || !had_config {
+    /// Sets the wait the start's refusal calls for, unless a request that has arrived since is the
+    /// answer to it. Asked again once it is set, as `wait_for_local_sink` does. `true` when the area
+    /// is waited for.
+    fn wait_for_hue(&self, plan: BootRetryPlan, had_config: bool) -> bool {
+        if self.state.outputs.has_answered(plan) {
             return false;
         }
-        let plan = BootRetryPlan::Rejoin { left_out };
+        let scheduled = self.schedule_hue_wait(plan, had_config);
+        if self.state.outputs.has_answered(plan) {
+            cancel_boot_retry(self.app, "a newer request came first");
+        }
+        scheduled
+    }
+
+    fn schedule_hue_wait(&self, plan: BootRetryPlan, had_config: bool) -> bool {
         if self.outcome.hue_start_code.as_deref() != Some("CONFIG_NOT_READY_GATE_BLOCKED") {
             self.maybe_park(plan, had_config);
             return false;
@@ -988,6 +1030,19 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         };
         schedule_boot_retry(self.app, plan, request);
         true
+    }
+
+    /// The same wait for a restore running on USB with Hue left out. Its
+    /// first probe decides the notice, so nothing is raised yet.
+    fn maybe_schedule_rejoin(&self, left_out: HueLeftOutReason, had_config: bool) -> bool {
+        if self.kind != TxKind::Boot || !had_config {
+            return false;
+        }
+        let plan = BootRetryPlan::Rejoin {
+            left_out,
+            since: self.ticket,
+        };
+        self.wait_for_hue(plan, had_config)
     }
 
     /// A launch whose Hue start failed for a bridge that did not answer —
@@ -1206,18 +1261,18 @@ async fn apply_outputs_saving<R: Runtime>(
         locked(&state.outputs.away).take();
     }
 
-    answer_boot_waits(
-        app,
-        request.mode.is_some() || request.origin == LightingOrigin::Boot,
-        request.targets.as_ref(),
-    );
-
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
     let (ticket, targets_to_save) =
         state
             .outputs
             .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
+    answer_boot_waits(
+        app,
+        request.mode.is_some() || request.origin == LightingOrigin::Boot,
+        request.targets.as_ref(),
+    );
     match (&request.mode, request.origin) {
         (Some(mode), _) => {
             // Stamped here, not only when applied, so what is saved carries it.

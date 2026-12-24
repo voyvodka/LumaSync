@@ -13,6 +13,8 @@ pub(super) async fn lease_hue<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let _turn = state.transitions.lock().await;
     let id = state.outputs.lease_id();
+    // The lease is no newest ticket of its own; a request after this one arrived behind it.
+    let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let driver = hue_driver_for(app);
     let mut outcome = ApplyOutputsOutcome::default();
     let acquire = request
@@ -21,9 +23,9 @@ pub(super) async fn lease_hue<R: Runtime>(
         .is_some_and(|targets| targets.contains(&OutputTarget::Hue));
 
     let refused = if acquire {
-        lease_acquire(app, state.inner(), driver.as_ref(), &mut outcome).await
+        lease_acquire(app, ticket, driver.as_ref(), &mut outcome).await
     } else {
-        lease_release(app, state.inner(), driver.as_ref(), &mut outcome).await?;
+        lease_release(app, ticket, driver.as_ref(), &mut outcome).await?;
         false
     };
     let status = if refused {
@@ -52,10 +54,11 @@ pub(super) async fn lease_hue<R: Runtime>(
 /// `true` when the lease could not bring Hue up.
 pub(super) async fn lease_acquire<R: Runtime>(
     app: &AppHandle<R>,
-    state: &LightingRuntimeState,
+    ticket: u64,
     driver: &dyn HueDriver,
     outcome: &mut ApplyOutputsOutcome,
 ) -> bool {
+    let state = app.state::<LightingRuntimeState>();
     if state.outputs.lease() != LeaseState::Idle {
         return false;
     }
@@ -78,7 +81,8 @@ pub(super) async fn lease_acquire<R: Runtime>(
         warn!("[outputs] the bridge is known unreachable; the test runs without Hue");
         return true;
     }
-    let code = driver.start(request).await.status.code;
+    let start = driver.start(request, hue_unwanted(app, ticket));
+    let code = wait_on_bridge(app, ticket, start).await.status.code;
     outcome.hue_start_code = Some(code.clone());
     let opened = is_hue_start_ok(&code) && code != "HUE_START_NOOP_ALREADY_ACTIVE";
     if opened {
@@ -86,6 +90,7 @@ pub(super) async fn lease_acquire<R: Runtime>(
         state.outputs.set_lease(LeaseState::Held);
     } else {
         state.outputs.set_lease(LeaseState::NotOurs);
+        owe_what_a_cut_short_start_left(&state, ticket, driver);
     }
     if !is_hue_start_ok(&code) {
         warn!("[outputs] Hue lease start refused ({code}); the test runs without Hue");
@@ -106,10 +111,11 @@ pub(super) fn hue_known_unreachable<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 pub(super) async fn lease_release<R: Runtime>(
     app: &AppHandle<R>,
-    state: &LightingRuntimeState,
+    ticket: u64,
     driver: &dyn HueDriver,
     outcome: &mut ApplyOutputsOutcome,
 ) -> Result<(), String> {
+    let state = app.state::<LightingRuntimeState>();
     let held = state.outputs.lease() == LeaseState::Held;
     state.outputs.set_lease(LeaseState::Idle);
     if !held {
@@ -125,7 +131,8 @@ pub(super) async fn lease_release<R: Runtime>(
         return Ok(());
     }
     stop_hue_stream(
-        state,
+        app,
+        ticket,
         driver,
         HueRuntimeTriggerSource::ModeControl,
         HueLightsAfterStop::Restore,

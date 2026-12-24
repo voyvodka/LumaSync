@@ -89,6 +89,9 @@ mod outputs_tests;
 mod away_tests;
 
 #[cfg(test)]
+mod off_first_tests;
+
+#[cfg(test)]
 mod transition_tests;
 
 #[cfg(test)]
