@@ -166,11 +166,9 @@ async function migrateStoredCredentialsToKeychain(storedState: ShellState): Prom
  * state object and one patchState, so they are not split further. */
 export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   const [state, setState] = useState<HueOnboardingState>(DEFAULT_STATE);
-  // Read by the async flows after an await, where the render's `state` is stale.
+  // Read by the async flows after an await, where the render's `state` is stale. `patchState` is the
+  // only writer, so it is current before the render that shows the change.
   const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
   const [readinessById, setReadinessById] = useState<Map<string, HueAreaReadiness>>(new Map());
   const [readinessCheckedAtById, setReadinessCheckedAtById] = useState<Map<string, number>>(new Map());
 
@@ -243,7 +241,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   );
 
   const patchState = useCallback((updater: (prev: HueOnboardingState) => HueOnboardingState) => {
-    setState(updater);
+    stateRef.current = updater(stateRef.current);
+    setState(stateRef.current);
   }, []);
 
   const publishStatus = useCallback(
@@ -418,6 +417,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         isValidatingCredential: false,
         status: validation.status,
       }));
+      if (stateRef.current.credentials !== credentials) return;
       // The status bar shows the monitor's verdict, and a probe that gave up looks again only when asked.
       if (monitorFindsBridgeSilent()) retryHueHealthProbe();
 
@@ -669,6 +669,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       selectedBridgeId: null,
       credentials: null,
       credentialState: HUE_CREDENTIAL_STATUS.UNKNOWN,
+      isValidatingCredential: false,
       bridgeUnreachable: false,
       areaGroups: [],
       selectedAreaId: null,
@@ -799,6 +800,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         patchState((prev) => ({
           ...prev,
           credentials: response.credentials ?? prev.credentials,
+          isValidatingCredential: response.credentials ? false : prev.isValidatingCredential,
           credentialState: response.credentials
             ? HUE_CREDENTIAL_STATUS.VALID
             : HUE_CREDENTIAL_STATUS.NEEDS_REPAIR,

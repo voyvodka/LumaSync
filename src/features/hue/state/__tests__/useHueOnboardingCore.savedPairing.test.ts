@@ -199,6 +199,41 @@ describe("useHueOnboardingCore — the saved pairing comes back", () => {
     expect(result.current.state).toMatchObject({ selectedBridgeId: null, credentials: null });
   });
 
+  it.each([
+    ["a new key arrives", (core: Core) => core.current.pair()],
+    ["the bridge is forgotten", (core: Core) => core.current.forgetBridge()],
+  ])("ends the check of the old key when %s", async (_what, replaceKey) => {
+    const { result } = await pairedCore();
+    pairBridgeMock.mockResolvedValue({
+      status: { code: "HUE_PAIRING_OK", message: "ok", details: null },
+      credentials: { username: "new-key", clientKey: "CCDD" },
+      credentialStorageBackend: "keychain",
+    });
+    forgetBridgeMock.mockResolvedValue({ code: HUE_FORGET_STATUS.OK, message: "", details: null });
+    let finish: () => void = () => {};
+    validateCredentialsMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ status: { code: "HUE_CREDENTIAL_INVALID", message: "refused", details: null }, valid: false });
+      }),
+    );
+    act(() => {
+      void result.current.recheckBridge();
+    });
+    expect(result.current.state.isValidatingCredential).toBe(true);
+
+    await act(async () => {
+      await replaceKey(result);
+    });
+    const { credentialState } = result.current.state;
+    await act(async () => {
+      finish();
+    });
+
+    expect(result.current.state).toMatchObject({ isValidatingCredential: false, credentialState });
+    expect(shellSaveMock).not.toHaveBeenCalledWith({ hueCredentialStatus: HUE_CREDENTIAL_STATUS.NEEDS_REPAIR });
+  });
+
   it("keeps the paired bridge selected when two scans spell its id differently", async () => {
     const { result, key } = await pairedCore();
     discoverBridgesMock.mockResolvedValue({
