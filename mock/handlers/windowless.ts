@@ -34,6 +34,7 @@ import type {
   PreviewSessionStatusCode,
 } from "../../src/shared/contracts/preview";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
+import { displaySnapshot } from "../displays";
 import { attachTwinChannel, emitMockEvent, mockTwinLayout } from "../events";
 import { getWorld } from "../state";
 import type { TypedHandlers } from "./types";
@@ -49,10 +50,9 @@ const sessionResult = (code: PreviewSessionStatusCode, message: string): Preview
   status: { code, message, details: null },
 });
 
-/** Where the twin would go: the saved display, else the first one. */
+/** Where the twin would go: where the light comes from. */
 function previewDisplayId(): string {
-  const world = getWorld();
-  return world.shellState.selectedDisplayId || world.displays[0]?.id || "display-1";
+  return displaySnapshot().capture.displayId ?? "display-1";
 }
 
 /** `notifications.rs` folds a prompt into `denied`, as the real command does. */

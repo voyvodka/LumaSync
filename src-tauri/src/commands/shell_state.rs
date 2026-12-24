@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+use super::displays::SavedDisplay;
 use super::hue::hue_config::{HueStartView, PlacementRecord, RoomPlacementView, ZoneFrame};
 use super::hue::light_restore::HueLightsAfterStop;
 use super::hue_intensity::LightingSmoothingPreset;
@@ -126,6 +127,17 @@ impl PersistedShellState {
 
     pub fn selected_display_id(&self) -> Option<String> {
         self.read("selectedDisplayId")
+    }
+
+    /// The chosen display's record, while it is about the choice `selectedDisplayId` holds. Every
+    /// write of the record writes both, so where they differ an older build, which reads only the
+    /// old key, has chosen since: the record is out of date and reads as absent.
+    #[allow(dead_code)] // Read once a listing can tell which display a record is about.
+    pub fn capture_display(&self) -> Option<SavedDisplay> {
+        self.read::<SavedDisplay>("captureDisplay")
+            .filter(|record| {
+                record.legacy_id.is_some() && record.legacy_id == self.selected_display_id()
+            })
     }
 
     pub fn update_channel(&self) -> Option<String> {
@@ -1635,6 +1647,45 @@ mod tests {
             persisted(r#"{"shell-state":{"chipType":"sk6812-rgbw","colorOrder":"bgr"}}"#).unwrap();
         assert_eq!(state.chip_type(), None);
         assert_eq!(state.color_order(), None);
+    }
+
+    #[test]
+    fn a_display_record_reads_as_the_shared_cases_say() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/shared/contracts/__tests__/fixtures/savedDisplay.json"
+        ))
+        .expect("fixture parses");
+        for case in fixture["cases"].as_array().expect("cases") {
+            let state = PersistedShellState(case["state"].as_object().unwrap().clone());
+            let read = state
+                .capture_display()
+                .map(|record| serde_json::to_value(record).unwrap());
+            assert_eq!(
+                read.unwrap_or(Value::Null),
+                case["reads"],
+                "case: {}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_choice_and_a_patch_of_another_key_leave_the_display_record_as_it_is() {
+        let record = json!({
+            "key": "k", "legacyId": "display-1", "twin": true, "fromALaterBuild": { "deep": [1] }
+        });
+        let store = ShellStateStore::in_memory();
+        patch(
+            &store,
+            json!({ "selectedDisplayId": "display-1", "captureDisplay": record }),
+        );
+        patch(&store, json!({ "uiZoom": 110 }));
+        patch(&store, json!({ "selectedDisplayId": "display-2" }));
+
+        let state = store.persisted().unwrap();
+        assert_eq!(state.0["captureDisplay"], record);
+        assert_eq!(state.selected_display_id().as_deref(), Some("display-2"));
+        assert_eq!(state.capture_display(), None, "the older key wins");
     }
 
     #[test]

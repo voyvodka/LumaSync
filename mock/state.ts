@@ -19,6 +19,7 @@ import type {
   SerialCommandStatusCode,
   WledProtocol,
 } from "../src/shared/contracts/device";
+import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -141,6 +142,11 @@ export interface MockWorld {
     activeStreamerReleasesAt: number | null;
   };
   displays: MockDisplay[];
+  /** Raised with every change of the displays or of the choice. Absent from a world saved before it
+   *  existed, which reads as the first one. */
+  displaysRevision?: number;
+  /** Forces what the snapshot says about the choice, for the states a list alone cannot produce. */
+  captureDisplayState?: CaptureDisplayState;
   capture: { permissionGranted: boolean };
   lighting: { mode: LightingModeConfig };
   /**

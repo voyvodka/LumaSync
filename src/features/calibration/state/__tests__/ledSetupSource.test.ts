@@ -1,23 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { DisplayInfo } from "@/shared/contracts/display";
+import type { DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { displaySnapshot } from "@/test/displays";
 
-const listDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplayInfo[]>>());
+const getDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplaySnapshot>>());
 const loadMock = vi.hoisted(() => vi.fn<() => Promise<Record<string, unknown>>>());
 
-vi.mock("../../calibrationApi", () => ({ listDisplays: () => listDisplaysMock() }));
+vi.mock("../../calibrationApi", () => ({ getDisplays: () => getDisplaysMock() }));
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
 
 import {
   __resetLedSetupSourceForTests,
   editedStripFacts,
+  noteDisplays,
   peekLedSetupSource,
   readLedSetupSource,
   type LedSetupSource,
 } from "../ledSetupSource";
 
-const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true };
+const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true };
 
 describe("ledSetupSource", () => {
   afterEach(() => {
@@ -26,8 +28,8 @@ describe("ledSetupSource", () => {
   });
 
   it("has nothing to open on until the first read lands, then keeps it for the session", async () => {
-    listDisplaysMock.mockResolvedValue([DISPLAY]);
-    loadMock.mockResolvedValue({ selectedDisplayId: "d1", selectedChipType: "sk6812-rgbw", lastWledSink: { ledCount: 150 } });
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], "d1"));
+    loadMock.mockResolvedValue({ selectedChipType: "sk6812-rgbw", lastWledSink: { ledCount: 150 } });
 
     expect(peekLedSetupSource()).toBeNull();
     const read = readLedSetupSource();
@@ -36,7 +38,7 @@ describe("ledSetupSource", () => {
 
     const source = peekLedSetupSource();
     expect(source?.displays).toEqual([DISPLAY]);
-    expect(source?.selectedDisplayId).toBe("d1");
+    expect(source?.capture).toMatchObject({ state: "chosen", displayId: "d1" });
     expect(source && editedStripFacts(source)).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 150 });
   });
 
@@ -44,7 +46,7 @@ describe("ledSetupSource", () => {
   it("reads the chip and the WLED count of the strip being laid out", () => {
     const source: LedSetupSource = {
       displays: [DISPLAY],
-      selectedDisplayId: null,
+      capture: displaySnapshot([DISPLAY]).capture,
       strips: [
         { id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: { chipType: "ws2812b-grb" } },
         { id: "b", enabled: false, transport: { kind: "wled", sink: { ip: "10.0.0.5", port: 4048, ledCount: 90, protocol: "ddp" } }, hardware: { chipType: "sk6812-rgbw" } },
@@ -57,25 +59,42 @@ describe("ledSetupSource", () => {
   });
 
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {
-    listDisplaysMock.mockResolvedValue([DISPLAY]);
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY]));
     loadMock.mockResolvedValue({});
 
     const first = readLedSetupSource();
     const second = readLedSetupSource();
     expect(second).toBe(first);
     await first;
-    expect(listDisplaysMock).toHaveBeenCalledTimes(1);
+    expect(getDisplaysMock).toHaveBeenCalledTimes(1);
 
     await readLedSetupSource();
-    expect(listDisplaysMock).toHaveBeenCalledTimes(2);
+    expect(getDisplaysMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Rust announces a change outside its lock, so it can arrive before the answer that preceded it.
+  it("drops a snapshot that is older than the one it holds, answered or announced", async () => {
+    const second: DisplayInfo = { ...DISPLAY, id: "d2", isPrimary: false };
+    loadMock.mockResolvedValue({});
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], null, 3));
+
+    const reading = readLedSetupSource();
+    noteDisplays(displaySnapshot([DISPLAY, second], "d2", 4));
+    await reading;
+    expect(peekLedSetupSource()?.capture.displayId).toBe("d2");
+
+    noteDisplays(displaySnapshot([DISPLAY], null, 2));
+    expect(peekLedSetupSource()?.displays).toHaveLength(2);
+    noteDisplays(displaySnapshot([DISPLAY], "d2", 5));
+    expect(peekLedSetupSource()?.capture).toMatchObject({ state: "earlierMissing", displayId: "d1" });
   });
 
   it("keeps the last good answer when a later read fails", async () => {
-    listDisplaysMock.mockResolvedValueOnce([DISPLAY]);
+    getDisplaysMock.mockResolvedValueOnce(displaySnapshot([DISPLAY]));
     loadMock.mockResolvedValue({});
     await readLedSetupSource();
 
-    listDisplaysMock.mockRejectedValueOnce(new Error("display list unavailable"));
+    getDisplaysMock.mockRejectedValueOnce(new Error("display list unavailable"));
     await expect(readLedSetupSource()).rejects.toThrow("display list unavailable");
     expect(peekLedSetupSource()?.displays).toEqual([DISPLAY]);
   });

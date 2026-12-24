@@ -1,5 +1,5 @@
 import type { ColorCorrectionConfig } from "./device";
-import type { DisplayId } from "./display";
+import type { DisplayId, SavedDisplay } from "./display";
 import type { LightingModeConfig, LightingModeKind, LitModeKind } from "./mode";
 import type {
   HueBridgeSummary,
@@ -382,8 +382,15 @@ export interface ShellState {
   /**
    * Display chosen for ambilight capture. Absent ⇒ capture
    * pipeline uses the OS primary display as it does today.
+   * Written with `captureDisplay`; an older build reads this one.
    */
   selectedDisplayId?: DisplayId;
+  /**
+   * The display the lights follow, as last seen. Absent, or about another choice than
+   * `selectedDisplayId`: `selectedDisplayId` decides, then the main display. Kept out of
+   * `DEFAULT_SHELL_STATE`. Additive, no schema bump.
+   */
+  captureDisplay?: SavedDisplay;
   /**
    * First-run onboarding completion flag. When `true`,
    * `useOnboardingStep` shows nothing; when `undefined` / `false`,

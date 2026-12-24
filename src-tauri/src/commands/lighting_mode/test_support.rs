@@ -659,6 +659,7 @@ impl Rig {
         app.manage(HueRuntimeStateStore::default());
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
+        app.manage(crate::commands::displays::DisplayState::default());
         app.manage(RuntimeTelemetryState::default());
         app.manage(ShellStateStore::in_memory());
 

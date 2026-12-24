@@ -23,12 +23,11 @@ use super::transition::{
     ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
-use crate::commands::displays::list_displays;
+use crate::commands::displays::{read_displays, resolve_display};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedColorOrder;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::session::resolve_display;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{self, PersistedShellState};
@@ -49,7 +48,7 @@ const LED_TEST_PATTERN_SCENE_ACTIVE: &str = "LED_TEST_PATTERN_SCENE_ACTIVE";
 /// the synthetic frame's perimeter. Prefers the user's selected display so it
 /// matches the twin overlay, then the primary one; falls back to 16:9.
 fn resolve_display_aspect<R: Runtime>(app: &AppHandle<R>) -> f32 {
-    let Ok(displays) = list_displays(app.clone()) else {
+    let Ok(displays) = read_displays(app) else {
         return DEFAULT_DISPLAY_ASPECT;
     };
     let selected = shell_state::persisted(app).and_then(|state| state.selected_display_id());

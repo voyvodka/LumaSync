@@ -22,6 +22,7 @@ use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
+use crate::commands::displays::{choose_capture_display, DisplayInfoPayload, TestDisplays};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -1238,19 +1239,70 @@ fn a_dead_capture_is_restarted_by_nothing_but_the_users_choice() {
 #[test]
 fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
     let (rig, opened) = running_on_pushed_capture();
-    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
-    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE + Duration::from_millis(200));
+    choose_display(&rig, Some("DISPLAY1:0:0"));
+    wait_until("the capture did not move", || {
+        opened.lock().unwrap().len() == 2
+    });
+    wait_until("the refresh did not end", || {
+        rig.state().tuning.is_current()
+    });
+
+    choose_display(&rig, Some("DISPLAY1:0:0"));
+    wait_until("the refresh did not end", || {
+        rig.state().tuning.is_current()
+    });
     assert_eq!(
         opened.lock().unwrap().len(),
-        1,
+        2,
         "a live capture was reopened"
     );
 
     fail_last(&opened);
-    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
+    choose_display(&rig, Some("DISPLAY1:0:0"));
     wait_until("the capture was not reopened", || {
-        opened.lock().unwrap().len() == 2
+        opened.lock().unwrap().len() == 3
     });
+}
+
+/// A write from Rust re-applies nothing by itself, so the command has to ask for it.
+#[test]
+fn choosing_another_display_moves_a_running_capture() {
+    let (rig, opened) = running_on_pushed_capture();
+    let captured = |rig: &Rig| rig.state().snapshot.read().mode.display_id;
+
+    choose_display(&rig, Some("DISPLAY2:1920:0"));
+    wait_until("the capture did not move", || {
+        captured(&rig).as_deref() == Some("DISPLAY2:1920:0")
+    });
+    assert_eq!(opened.lock().unwrap().len(), 2);
+
+    choose_display(&rig, None);
+    wait_until("the capture did not go back to the main display", || {
+        captured(&rig).is_none()
+    });
+    assert_eq!(opened.lock().unwrap().len(), 3);
+}
+
+/// LED Setup's pick, with two displays connected.
+fn choose_display(rig: &Rig, id: Option<&str>) {
+    let display = |id: &str, is_primary| DisplayInfoPayload {
+        id: id.into(),
+        label: id.into(),
+        built_in: false,
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        scale_factor: 1.0,
+        is_primary,
+    };
+    rig.handle().manage(TestDisplays(vec![
+        display("DISPLAY1:0:0", true),
+        display("DISPLAY2:1920:0", false),
+    ]));
+    let chosen = block_on(choose_capture_display(rig.handle(), id.map(str::to_string)))
+        .expect("the choice is saved");
+    assert_eq!(chosen.status.code, "CAPTURE_DISPLAY_SAVED");
 }
 
 #[test]

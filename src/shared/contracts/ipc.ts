@@ -41,9 +41,11 @@ import type {
   WledTestResponse,
 } from "./device";
 import type {
+  ChooseCaptureDisplayResult,
+  DISPLAY_COMMANDS,
   DISPLAY_OVERLAY_COMMANDS,
   DisplayId,
-  DisplayInfo,
+  DisplaySnapshot,
   DisplayOverlayCommandResult,
   OverlayPreviewPayload,
 } from "./display";
@@ -150,7 +152,8 @@ export interface CommandMap {
   forget_wled_device: Command<{ request: { ip: string } }, WledForgetResponse>;
 
   // --- display overlay ----------------------------------------------------
-  list_displays: NoArgs<DisplayInfo[]>;
+  get_displays: NoArgs<DisplaySnapshot>;
+  choose_capture_display: Command<{ displayId: DisplayId | null }, ChooseCaptureDisplayResult>;
   open_display_overlay: Command<
     { displayId: DisplayId; preview?: OverlayPreviewPayload },
     DisplayOverlayCommandResult
@@ -274,6 +277,7 @@ type ValuesOf<T> = T[keyof T];
 export type ContractCommandName =
   | ValuesOf<typeof CAPTURE_COMMANDS>
   | ValuesOf<typeof DEVICE_COMMANDS>
+  | ValuesOf<typeof DISPLAY_COMMANDS>
   | ValuesOf<typeof DISPLAY_OVERLAY_COMMANDS>
   | ValuesOf<typeof HUE_COMMANDS>
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>

@@ -18,6 +18,12 @@ vi.mock("../events", async (importOriginal) => ({
 
 import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent } from "../../src/shared/contracts/device";
 import {
+  DISPLAY_COMMANDS,
+  DISPLAY_EVENTS,
+  type ChooseCaptureDisplayResult,
+  type DisplaySnapshot,
+} from "../../src/shared/contracts/display";
+import {
   LIGHTING_EVENTS,
   LIGHTING_RUNTIME_COMMANDS,
   type LightingRuntimeSnapshot,
@@ -27,7 +33,7 @@ import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutp
 
 import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
 import { __resetMockLightingRuntime } from "../handlers/lighting";
-import { rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
+import { plugDisplay, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, setWorld } from "../state";
 
@@ -156,6 +162,38 @@ describe("boot-time port rejection", () => {
       expect(serialEntry(localOutputsSnapshot())).toMatchObject({ connected: false, status: { code: reason } });
     },
   );
+});
+
+describe("displays", () => {
+  const announced = () =>
+    emitted.filter((entry) => entry.event === DISPLAY_EVENTS.CHANGED).map((entry) => entry.payload as DisplaySnapshot);
+
+  const last = () => announced().slice(-1)[0];
+
+  it("follow the chosen one, stand the main one in while it is unplugged, and come back to it", async () => {
+    const chosen = await dispatch<ChooseCaptureDisplayResult>(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId: "display-2" });
+    expect(chosen.status.code).toBe("CAPTURE_DISPLAY_SAVED");
+    expect(chosen.snapshot.capture).toMatchObject({ state: "chosen", displayId: "display-2" });
+    expect(getWorld().shellState.selectedDisplayId).toBe("display-2");
+    const second = getWorld().displays[1]!;
+
+    unplugDisplay("display-2");
+    expect(last()?.capture).toMatchObject({ state: "earlierMissing", displayId: "display-1", name: null });
+    plugDisplay(second);
+
+    expect(last()?.capture).toMatchObject({ state: "chosen", displayId: "display-2" });
+    const revisions = announced().map((snapshot) => snapshot.revision);
+    expect(revisions).toEqual([...revisions].sort((a, b) => a - b));
+    expect(new Set(revisions).size).toBe(3);
+    expect(await dispatch(DISPLAY_COMMANDS.GET_DISPLAYS)).toEqual(last());
+  });
+
+  it("refuse a choice of one that is not connected, and save nothing", async () => {
+    const refused = await dispatch<ChooseCaptureDisplayResult>(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId: "gone" });
+    expect(refused.status.code).toBe("CAPTURE_DISPLAY_NOT_FOUND");
+    expect(getWorld().shellState.selectedDisplayId).toBeUndefined();
+    expect(announced()).toEqual([]);
+  });
 });
 
 describe("WLED binding", () => {

@@ -6,7 +6,7 @@ use super::AmbilightCaptureError;
 /// Stable handle for a capture target enumerated by the platform adapter.
 ///
 /// `id` must match the `DisplayInfoPayload.id` string produced by the
-/// `list_displays` Tauri command so the frontend selection round-trips
+/// `get_displays` Tauri command so the frontend selection round-trips
 /// losslessly. `is_primary` is the fallback beacon used by
 /// [`select_display_index`] when the requested id is missing (display
 /// unplugged / replugged with a different native handle, first launch

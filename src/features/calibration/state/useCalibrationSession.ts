@@ -69,6 +69,7 @@ import {
   type StartRule,
 } from "./layoutEdit";
 import {
+  chooseCaptureDisplay,
   closeDisplayOverlay,
   openDisplayOverlay,
   updateDisplayOverlayPreview,
@@ -79,8 +80,13 @@ import {
   type TestPatternSnapshot,
 } from "./testPatternFlow";
 import { createDisplayTargetState, type DisplayTargetSnapshot, type DisplayTargetState } from "./displayTargetState";
-import { editedStripFacts, peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "./ledSetupSource";
-import type { DisplayId, DisplayInfo, OverlayPreviewPayload } from "@/shared/contracts/display";
+import { editedStripFacts, noteDisplays, peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "./ledSetupSource";
+import {
+  CHOOSE_CAPTURE_DISPLAY_STATUS,
+  type DisplayId,
+  type DisplayInfo,
+  type OverlayPreviewPayload,
+} from "@/shared/contracts/display";
 import { LED_CHIP_TYPE, type LedChipType } from "@/shared/contracts/device";
 import { parseCommandError } from "@/shared/contracts/status";
 
@@ -122,16 +128,13 @@ function reportedStripTotal(ledCount: number | undefined): number | null {
   return Math.min(Math.floor(ledCount), MAX_COUNT);
 }
 
-/** The saved display when it is still attached, else the first one. */
-function selectSaved(target: DisplayTargetState, source: LedSetupSource): DisplayTargetSnapshot {
-  let next = target.setDisplays(source.displays);
-  const saved = source.selectedDisplayId;
-  if (saved && source.displays.some((candidate) => candidate.id === saved)) {
-    next = target.selectDisplay(saved);
-  } else if (source.displays[0] && !next.selectedDisplayId) {
-    next = target.selectDisplay(source.displays[0].id);
-  }
-  return next;
+/** The display the light comes from. */
+function selectCaptured(
+  target: DisplayTargetState,
+  { displays, capture }: Pick<LedSetupSource, "displays" | "capture">,
+): DisplayTargetSnapshot {
+  const next = target.setDisplays(displays);
+  return capture.displayId === null ? next : target.selectDisplay(capture.displayId);
 }
 
 /**
@@ -185,8 +188,10 @@ export function useCalibrationSession({
     createDisplayTargetState({ openDisplayOverlay, closeDisplayOverlay }),
   );
   const [displayTarget, setDisplayTarget] = useState<DisplayTargetSnapshot>(() =>
-    cached ? selectSaved(displayTargetRef.current, cached) : displayTargetRef.current.getSnapshot(),
+    cached ? selectCaptured(displayTargetRef.current, cached) : displayTargetRef.current.getSnapshot(),
   );
+  /** How many displays were picked on this visit. */
+  const picksRef = useRef(0);
   /** False until the displays and saved values are known; the page draws nothing true before. */
   const [loaded, setLoaded] = useState(cached !== null);
   const [editorState, setEditorState] = useState<CalibrationEditorState>(() => {
@@ -226,7 +231,11 @@ export function useCalibrationSession({
         if (cancelled) return;
         const facts = editedStripFacts(source, stripId);
         if (facts.chipType === LED_CHIP_TYPE.SK6812_RGBW) setChipType(LED_CHIP_TYPE.SK6812_RGBW);
-        const selected = selectSaved(displayTargetRef.current, source);
+        // A display picked since the read began stays picked.
+        const selected =
+          picksRef.current > 0
+            ? displayTargetRef.current.setDisplays(source.displays)
+            : selectCaptured(displayTargetRef.current, source);
         setDisplayTarget(selected);
         const reported = reportedStripTotal(facts.wledLedCount);
         setKnownTotal(reported);
@@ -493,11 +502,20 @@ export function useCalibrationSession({
     const again = display.id === displayTargetRef.current.getSnapshot().selectedDisplayId;
     const selected = displayTargetRef.current.selectDisplay(display.id);
     setDisplayTarget(selected);
-    // The save is what moves a running capture: Rust re-applies the mode
-    // once a setting it reads is saved (lighting-transaction.md).
-    void shellStore.save({ selectedDisplayId: display.id }).catch((error) => {
-      console.error("[LumaSync] LED Setup could not save the capture display:", error);
-    });
+    // The choice is what moves a running capture (lighting-transaction.md, "Settings refresh").
+    picksRef.current += 1;
+    const pick = picksRef.current;
+    void chooseCaptureDisplay(display.id)
+      .then(({ status, snapshot }) => {
+        const shown = noteDisplays(snapshot);
+        // Unplugged since the list was read, and not picked over since: back to what is connected.
+        if (status.code === CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND && picksRef.current === pick) {
+          setDisplayTarget(selectCaptured(displayTargetRef.current, shown));
+        }
+      })
+      .catch((error) => {
+        console.error("[LumaSync] LED Setup could not save the capture display:", error);
+      });
     if (again) return;
 
     // An untouched automatic split follows the display it was made for.

@@ -476,7 +476,7 @@ pub struct LightingModeConfig {
     /// Capture display selected by the user.
     /// Absent ⇒ the ambilight worker falls back to the OS primary
     /// display. Matched against the stable `DisplayInfoPayload.id`
-    /// produced by `list_displays`; a missing or unplugged id reverts
+    /// produced by `read_displays`; a missing or unplugged id reverts
     /// to primary rather than failing the command.
     #[serde(default)]
     pub display_id: Option<String>,

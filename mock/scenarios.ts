@@ -41,7 +41,7 @@ export interface Scenario {
   build: () => MockWorld;
 }
 
-const DISPLAYS = [
+export const DISPLAYS = [
   { id: "display-1", name: "Built-in Retina Display", width: 3600, height: 2338 },
   { id: "display-2", name: "DELL U2723QE", width: 2560, height: 1440 },
 ];

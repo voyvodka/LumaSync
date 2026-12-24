@@ -27,7 +27,7 @@ not just run on as unverified until you have run it yourself.**
 Vitest runs on the Linux runner only (`ci.yml`'s `Frontend checks` job), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
 regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the e2e
 job. The IPC tests have their own blind spots: `MockRuntime::available_monitors` is
-`unimplemented!()`, so nothing reaching `list_displays` or `open_display_overlay` can run there, nor
+`unimplemented!()`, so nothing reaching `read_displays` can run there without a `TestDisplays` list in its place, nor
 anything past a bridge command's input guards (a real request, the OS keychain). A non-finite guard
 cannot be reached over IPC either — NaN and infinity serialise to `null` and fail deserialisation
 first — so test it as a unit test on the validator.

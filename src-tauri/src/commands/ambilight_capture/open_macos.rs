@@ -126,7 +126,7 @@ fn select_display(display_id: Option<&str>) -> Result<SCDisplay, AmbilightCaptur
 /// Thin wrapper over CoreGraphics `CGMainDisplayID`. Declared inline
 /// to keep the macOS capture surface self-contained; the same call
 /// is used by tao/winit for primary detection so behaviour matches
-/// what `list_displays` considers primary.
+/// what `read_displays` considers primary.
 unsafe fn main_display_id_ffi() -> u32 {
     extern "C" {
         fn CGMainDisplayID() -> u32;

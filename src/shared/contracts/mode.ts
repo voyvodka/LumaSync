@@ -125,9 +125,8 @@ export interface LightingModeConfig {
   /**
    * Display the ambilight worker should sample from.
    * Absent ⇒ backend falls back to the OS primary display so existing
-   * single-monitor behaviour is unchanged. Matched platform-side against the
-   * stable `DisplayInfo.id` form returned by `list_displays`; a missing or
-   * unplugged display id reverts to primary instead of failing the command.
+   * single-monitor behaviour is unchanged. Matched platform-side against
+   * `DisplayInfo.id`. Where the light really comes from is `DisplaySnapshot.capture`.
    */
   displayId?: DisplayId | null;
   /**

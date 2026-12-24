@@ -1,15 +1,31 @@
 import { invokeCommand } from "@/shared/ipcApi";
 
 import {
+  DISPLAY_COMMANDS,
   DISPLAY_OVERLAY_COMMANDS,
+  type ChooseCaptureDisplayResult,
   type DisplayId,
-  type DisplayInfo,
   type DisplayOverlayCommandResult,
+  type DisplaySnapshot,
   type OverlayPreviewPayload,
 } from "@/shared/contracts/display";
 
-export async function listDisplays(): Promise<DisplayInfo[]> {
-  return invokeCommand(DISPLAY_OVERLAY_COMMANDS.LIST_DISPLAYS);
+/** The connected displays and where the light comes from. */
+export async function getDisplays(): Promise<DisplaySnapshot> {
+  return invokeCommand(DISPLAY_COMMANDS.GET_DISPLAYS);
+}
+
+let lastChoice: Promise<unknown> = Promise.resolve();
+
+/**
+ * Save which display the lights follow; `null` follows the main one. Each choice is sent once the
+ * one before it has answered: two invokes from one window are not ordered with each other, and the
+ * older one written last would stay saved and captured.
+ */
+export function chooseCaptureDisplay(displayId: DisplayId | null): Promise<ChooseCaptureDisplayResult> {
+  const answer = lastChoice.then(() => invokeCommand(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId }));
+  lastChoice = answer.catch(() => undefined);
+  return answer;
 }
 
 /** Open the fullscreen calibration overlay window on the given display. */

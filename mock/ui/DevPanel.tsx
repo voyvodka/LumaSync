@@ -40,12 +40,14 @@ import {
   subscribeToTwinFrameStream,
 } from "../events";
 import { dispatch } from "../dispatch";
-import { plugPort, rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
+import { announceDisplays } from "../displayEvents";
+import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
+import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
-import { FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
+import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
 import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
@@ -1046,6 +1048,34 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               >
                 + Add channel
               </button>
+            </Ctl>
+          </Section>
+
+          <Section title={`DISPLAYS · ${world.displays.length}`} query={q}>
+            <Ctl label="Connected" keywords="display monitor screen plug unplug hotplug" reach="live" query={q}>
+              {DISPLAYS.map((display) => {
+                const plugged = world.displays.some((d) => d.id === display.id);
+                return (
+                  <Toggle
+                    key={display.id}
+                    on={plugged}
+                    label={display.name}
+                    onClick={() => (plugged ? unplugDisplay(display.id) : plugDisplay(display))}
+                  />
+                );
+              })}
+            </Ctl>
+            <Ctl label="Choice state" keywords="capture display missing waiting unsure state" reach="live" query={q}>
+              <Pick
+                value={world.captureDisplayState ?? "from the list"}
+                options={["from the list", ...Object.values(CAPTURE_DISPLAY_STATE)]}
+                onChange={(v) => {
+                  mutate((w) => {
+                    w.captureDisplayState = v === "from the list" ? undefined : v;
+                  });
+                  announceDisplays();
+                }}
+              />
             </Ctl>
           </Section>
 

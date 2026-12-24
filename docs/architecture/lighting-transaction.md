@@ -541,6 +541,9 @@ run ahead of the request that took it: with an Off, or an output on its way out 
 run, the refresh and a strip's join leave the mode to that request. Applied first, the mode was refused
 on the strip that had just gone and ended there, Hue with it.
 
+- The captured display is chosen by a command, `choose_capture_display`, not by a window's write, and
+  Rust's own writes re-apply nothing. So the command calls `note_settings_saved` itself, and also when
+  the display is the one already saved: choosing it again is how a capture that died starts over.
 - `ledCalibration` joined the list because a layout saved while a mode ran never reached it: the
   mode kept the old layout until something else re-applied. LED Setup saves it while a test owns
   the strip, which the refresh already leaves alone, and on steps that change nothing, so a save

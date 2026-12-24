@@ -79,7 +79,7 @@ mod ipc_tests;
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
-use commands::displays::list_displays;
+use commands::displays::{choose_capture_display, get_displays, DisplayState};
 use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
@@ -729,6 +729,7 @@ pub fn run() {
             app.manage(LocalOutputRegistry::default());
             app.manage(SerialPortAccess::default());
             app.manage(OverlayState::default());
+            app.manage(DisplayState::default());
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
             app.manage(PreviewSessionState::default());
@@ -949,7 +950,8 @@ pub fn run() {
             open_log_dir,
             get_screen_capture_permission,
             open_screen_capture_settings,
-            list_displays,
+            get_displays,
+            choose_capture_display,
             open_display_overlay,
             close_display_overlay,
             update_display_overlay_preview,

@@ -15,11 +15,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as modeApiModule from "@/features/mode/modeApi";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
 import {
+  CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
+  type ChooseCaptureDisplayResult,
   type DisplayInfo,
   type DisplayOverlayCommandResult,
+  type DisplaySnapshot,
 } from "@/shared/contracts/display";
 import { LED_TEST_STATUS } from "@/shared/contracts/preview";
+import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
@@ -53,8 +57,8 @@ vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
 }));
 
 const DISPLAYS: DisplayInfo[] = [
-  { id: "display-1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
-  { id: "display-2", label: "Display 2", width: 2560, height: 1440, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
+  { id: "display-1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
+  { id: "display-2", label: "Display 2", builtIn: false, width: 2560, height: 1440, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
 ];
 
 const SAVED: LedCalibrationConfig = {
@@ -73,6 +77,18 @@ const OVERLAY_OPENED: DisplayOverlayCommandResult = {
   message: "",
 };
 
+/** Displays the lights were asked to follow, in order. */
+let chosen: Array<string | null> = [];
+/** What Rust answers a choice with; by default it saves it. */
+let answerChoice: (displayId: string | null) => ChooseCaptureDisplayResult = saveChoice;
+function saveChoice(displayId: string | null): ChooseCaptureDisplayResult {
+  return {
+    status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, message: "", details: null },
+    snapshot: displaySnapshot(DISPLAYS, displayId, chosen.length + 1),
+  };
+}
+/** The displays as the page reads them. */
+let shown: DisplaySnapshot = displaySnapshot(DISPLAYS);
 /** Displays the overlay was asked to open on, in order. */
 let openedOn: string[] = [];
 let startCount = 0;
@@ -85,6 +101,9 @@ let finishStarting: () => void = () => {};
 beforeEach(() => {
   __resetLedSetupSourceForTests();
   openedOn = [];
+  chosen = [];
+  answerChoice = saveChoice;
+  shown = displaySnapshot(DISPLAYS);
   startCount = 0;
   holdStart = false;
   const pending: Array<() => void> = [];
@@ -98,7 +117,11 @@ beforeEach(() => {
   saveMock.mockReset().mockResolvedValue(undefined);
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
-      list_displays: DISPLAYS,
+      get_displays: () => shown,
+      choose_capture_display: ({ displayId }) => {
+        chosen.push(displayId);
+        return answerChoice(displayId);
+      },
       open_display_overlay: ({ displayId }) => {
         openedOn.push(displayId);
         return new Promise<DisplayOverlayCommandResult>((resolve) => {
@@ -183,7 +206,7 @@ describe("CalibrationPage — while the overlay switches display", () => {
     await act(async () => finishOpening());
 
     await waitFor(() => expect(screen.getByRole("button", { name: "calibration:setup.stop" })).toBeInTheDocument());
-    expect(saveMock).not.toHaveBeenCalledWith({ selectedDisplayId: "display-2" });
+    expect(chosen).toEqual([]);
     expect(openedOn).toEqual(["display-1"]);
   });
 
@@ -251,12 +274,41 @@ describe("CalibrationPage — the monitor picker", () => {
     await user.click(screen.getByRole("option", { name: /Display 2/ }));
 
     // The tint lands on the pick first, then it is handed over and the list settles out.
-    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-2" }));
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+    expect(saveMock).not.toHaveBeenCalled();
     expect(monitorMenu()).toHaveTextContent("Display 2");
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   });
 
-  // Rust restarts a capture that died on this save; a live one is left alone.
+  it("opens on the display the light comes from, chosen or standing in", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const page = render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+    page.unmount();
+
+    __resetLedSetupSourceForTests();
+    shown = displaySnapshot(DISPLAYS, "gone");
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 1"));
+  });
+
+  it("goes back to what is connected when the pick was unplugged meanwhile", async () => {
+    answerChoice = (displayId) => ({
+      status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND, message: "", details: displayId },
+      snapshot: displaySnapshot([DISPLAYS[0]!], null, 2),
+    });
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 2");
+
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+    await waitFor(() => expect(screen.queryByText("Display 2")).toBeNull());
+    expect(screen.getByText("Display 1")).toBeInTheDocument();
+  });
+
+  // Rust restarts a capture that died on this choice; a live one is left alone.
   it("saves the selected monitor picked again, and moves nothing", async () => {
     const user = userEvent.setup();
     render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
@@ -264,7 +316,7 @@ describe("CalibrationPage — the monitor picker", () => {
 
     await pickMonitor(user, "Display 1");
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-1" }));
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
     expect(monitorMenu()).toHaveTextContent("Display 1");
     expect(openedOn).toEqual([]);
   });

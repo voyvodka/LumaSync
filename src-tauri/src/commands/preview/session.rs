@@ -23,7 +23,7 @@ use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
-use crate::commands::displays::{list_displays, DisplayInfoPayload};
+use crate::commands::displays::{read_displays, resolve_display, DisplayInfoPayload};
 use crate::commands::main_thread::on_main;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
@@ -564,19 +564,6 @@ fn failure(code: &str, message: &str, details: String) -> PreviewSessionResult {
     refusal(PreviewSession::Closed, code, message, Some(details))
 }
 
-/// Where Ambilight captures: the saved display, else the primary, else the
-/// first — the order the capture itself falls back in.
-pub(crate) fn resolve_display(
-    displays: &[DisplayInfoPayload],
-    saved: Option<&str>,
-) -> Option<DisplayInfoPayload> {
-    saved
-        .and_then(|id| displays.iter().find(|d| d.id == id))
-        .or_else(|| displays.iter().find(|d| d.is_primary))
-        .or_else(|| displays.first())
-        .cloned()
-}
-
 fn hide_main<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(main) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) else {
         return false;
@@ -777,7 +764,7 @@ fn open_preview_now<R: Runtime>(
     }
     let _opening = OpeningGuard(state.inner());
 
-    let displays = match list_displays(app.clone()) {
+    let displays = match read_displays(&app) {
         Ok(displays) => displays,
         Err(reason) => {
             return Ok(failure(
@@ -1102,32 +1089,6 @@ pub fn on_session_window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn display(id: &str, primary: bool) -> DisplayInfoPayload {
-        DisplayInfoPayload {
-            id: id.into(),
-            label: id.into(),
-            width: 1920,
-            height: 1080,
-            x: 0,
-            y: 0,
-            is_primary: primary,
-            scale_factor: 1.0,
-        }
-    }
-
-    #[test]
-    fn the_twin_goes_where_the_capture_falls_back_to() {
-        let displays = [display("a", false), display("b", true)];
-        assert_eq!(resolve_display(&displays, Some("a")).unwrap().id, "a");
-        assert_eq!(resolve_display(&displays, Some("gone")).unwrap().id, "b");
-        assert_eq!(resolve_display(&displays, None).unwrap().id, "b");
-        assert_eq!(
-            resolve_display(&[display("a", false)], None).unwrap().id,
-            "a"
-        );
-        assert!(resolve_display(&[], None).is_none());
-    }
 
     /// The worker builds twin frames only while a twin has subscribed, and an
     /// ending session takes the subscription with it.

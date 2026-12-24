@@ -40,6 +40,7 @@ import {
 } from "../src/shared/contracts/telemetry";
 import { SHELL_EVENTS, TRAY_EVENTS } from "../src/shared/contracts/shell";
 import { primaryStripOf } from "../src/features/strips/model/stripSelectors";
+import { displaySnapshot } from "./displays";
 import { getWorld } from "./state";
 
 /** ~10 Hz. The real worker feeds a subscribed twin at up to 60 Hz; the mock does not need to. */
@@ -138,7 +139,7 @@ export function mockTwinLayout(): TwinLayout {
   const world = getWorld();
   const layout = primaryStripOf(world.shellState)?.layout;
   return {
-    displayId: world.displays[0]?.id ?? "display-1",
+    displayId: displaySnapshot().capture.displayId ?? "display-1",
     layoutRevision: MOCK_LAYOUT_REVISION,
     leds: layout ? { ...layout, totalLeds: calibratedLedCount() } : null,
     // The row Rust draws unplaced lamps in: centred, just above the bottom.

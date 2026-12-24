@@ -265,6 +265,17 @@ through the `PersistedShellState` accessors.
   `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
+**The captured display is stored under two keys.** `selectedDisplayId` is the string every build
+reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
+so it can be known again under another name or port. Only Rust writes the record, and each write of it
+writes `selectedDisplayId` too and repeats that string as the record's `legacyId`. An older build
+writes the old key alone, so where the two differ the user has chosen since on such a build: the
+record is out of date and `capture_display()` reads it as absent. A record with a field of the wrong
+type reads as absent whole, because the old key always stands beside it. `savedDisplay.json` holds the
+cases. A window chooses through `choose_capture_display`; the picks go out one after the other
+(`calibrationApi.ts`), since two invokes from one window are not ordered and this write does not go
+through the window's queue.
+
 ## Gotchas
 
 - **A wire union is checked for *equality* with the emitted set, not containment.** `verify:shell-contracts` harvests the codes Rust puts on each status shape and fails in both directions — an emitted code missing from the union, and a union member no producer emits. Containment alone is what let a declared-but-unemitted member sit in a union indefinitely.

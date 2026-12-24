@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HUE_COMMANDS } from "@/shared/contracts/hue";
 import { HUE_HEALTH_COMMANDS } from "@/shared/contracts/hueHealth";
+import { displaySnapshot } from "@/test/displays";
 import { idleHealth } from "../features/hue/__tests__/fakeHueHealth";
 import { KEYBIND_ACTIONS, getKeybindDefinition, type ShellState } from "@/shared/contracts/shell";
 
@@ -166,7 +167,7 @@ beforeEach(() => {
   invokeMock.mockImplementation((command: string) => {
     const hue = hueIpc(command);
     if (hue !== undefined) return Promise.resolve(hue);
-    if (command === "list_displays") return Promise.resolve([]);
+    if (command === "get_displays") return Promise.resolve(displaySnapshot([]));
     if (command === "get_local_outputs") return Promise.resolve({ revision: 1, outputs: [], driven: null, wledRestore: null });
     return Promise.resolve({ connected: false, status: ok("OK"), ports: [] });
   });

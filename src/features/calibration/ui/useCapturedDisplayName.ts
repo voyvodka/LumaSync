@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { shellStore } from "@/features/persistence/shellStore";
-import { peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "../state/ledSetupSource";
+import type { CaptureDisplayStatus, DisplayInfo } from "@/shared/contracts/display";
+import { listenDisplaysChanged } from "../displayEventsApi";
+import { noteDisplays, peekLedSetupSource, readLedSetupSource } from "../state/ledSetupSource";
 import { displayName } from "./top/displayName";
 
 /**
@@ -11,28 +12,30 @@ import { displayName } from "./top/displayName";
  */
 export function useCapturedDisplayName(): string | null {
   const { t } = useTranslation();
-  const [source, setSource] = useState<LedSetupSource | null>(peekLedSetupSource);
+  const [source, setSource] = useState<{ displays: DisplayInfo[]; capture: CaptureDisplayStatus } | null>(
+    peekLedSetupSource,
+  );
   useEffect(() => {
     let cancelled = false;
-    const read = () => {
-      readLedSetupSource()
-        .then((next) => {
-          if (!cancelled) setSource(next);
-        })
-        .catch((error: unknown) => {
-          console.warn("[LumaSync] the captured display's name could not be read:", error);
-        });
-    };
-    read();
-    const stop = shellStore.onSaved((saved) => {
-      if ("selectedDisplayId" in saved) read();
+    readLedSetupSource()
+      .then((next) => {
+        if (!cancelled) setSource(next);
+      })
+      .catch((error: unknown) => {
+        console.warn("[LumaSync] the captured display's name could not be read:", error);
+      });
+    const listening = listenDisplaysChanged((snapshot) => {
+      if (!cancelled) setSource(noteDisplays(snapshot));
+    }).catch((error: unknown) => {
+      console.error("[LumaSync] listening for display changes failed:", error);
+      return null;
     });
     return () => {
       cancelled = true;
-      stop();
+      void listening.then((stop) => stop?.());
     };
   }, []);
   if (source === null || source.displays.length < 2) return null;
-  const display = source.displays.find((candidate) => candidate.id === source.selectedDisplayId) ?? source.displays[0]!;
-  return displayName(display, source.displays, t);
+  const display = source.displays.find((candidate) => candidate.id === source.capture.displayId);
+  return display ? displayName(display, source.displays, t) : null;
 }

@@ -1,14 +1,14 @@
 import { shellStore } from "@/features/persistence/shellStore";
 import type { LedChipType } from "@/shared/contracts/device";
-import type { DisplayInfo } from "@/shared/contracts/display";
+import type { CaptureDisplayStatus, DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { listDisplays } from "../calibrationApi";
+import { getDisplays } from "../calibrationApi";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
 
-/** What LED Setup reads before it can draw anything true: the displays, the saved one, and the strips. */
+/** What LED Setup reads before it can draw anything true: the displays, the one the light comes from, and the strips. */
 export interface LedSetupSource {
   displays: DisplayInfo[];
-  selectedDisplayId: string | null;
+  capture: CaptureDisplayStatus;
   strips: readonly LedStrip[];
 }
 
@@ -37,6 +37,7 @@ export function editedStripFacts(source: LedSetupSource, stripId?: string): Edit
 }
 
 let last: LedSetupSource | null = null;
+let newest: DisplaySnapshot | null = null;
 let reading: Promise<LedSetupSource> | null = null;
 
 /**
@@ -48,14 +49,21 @@ export function peekLedSetupSource(): LedSetupSource | null {
   return last;
 }
 
+/**
+ * Takes a display snapshot, whether a command answered it or Rust announced it, unless a newer one
+ * is held: events and answers can arrive out of order.
+ */
+export function noteDisplays(snapshot: DisplaySnapshot): DisplaySnapshot {
+  if (newest === null || snapshot.revision >= newest.revision) newest = snapshot;
+  if (last !== null) last = { ...last, displays: newest.displays, capture: newest.capture };
+  return newest;
+}
+
 export function readLedSetupSource(): Promise<LedSetupSource> {
-  reading ??= Promise.all([listDisplays(), shellStore.load()])
-    .then(([displays, shell]) => {
-      last = {
-        displays,
-        selectedDisplayId: shell.selectedDisplayId ?? null,
-        strips: stripsOf(shell),
-      };
+  reading ??= Promise.all([getDisplays(), shellStore.load()])
+    .then(([answer, shell]) => {
+      const { displays, capture } = noteDisplays(answer);
+      last = { displays, capture, strips: stripsOf(shell) };
       return last;
     })
     .finally(() => {
@@ -67,5 +75,6 @@ export function readLedSetupSource(): Promise<LedSetupSource> {
 /** Test-only: forget an earlier case's answer. */
 export function __resetLedSetupSourceForTests(): void {
   last = null;
+  newest = null;
   reading = null;
 }

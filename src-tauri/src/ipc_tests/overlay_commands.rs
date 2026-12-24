@@ -1,6 +1,6 @@
 //! Calibration overlay + Hue channel write-back over IPC.
 //!
-//! `list_displays` reaches `MockRuntime::available_monitors`, which is
+//! `read_displays` reaches `MockRuntime::available_monitors`, which is
 //! `unimplemented!()`, so `open_display_overlay` runs here on `TestDisplays`.
 //! Otherwise what is reachable is every path that answers before a monitor is
 //! needed — the no-overlay-open arms, and the two input guards on the Hue
@@ -40,6 +40,7 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     app.manage(TestDisplays(vec![DisplayInfoPayload {
         id: "display-1".into(),
         label: "Display 1".into(),
+        built_in: false,
         width: 1920,
         height: 1080,
         x: 0,
@@ -72,6 +73,7 @@ fn an_overlay_that_fell_back_to_another_display_closes_by_the_id_asked_for() {
     app.manage(TestDisplays(vec![DisplayInfoPayload {
         id: "display-1".into(),
         label: "Display 1".into(),
+        built_in: false,
         width: 1920,
         height: 1080,
         x: 0,

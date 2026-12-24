@@ -9,6 +9,7 @@ const t = ((key: string, options?: { n?: number }) => (options?.n ? `${key}:${op
 const display = (id: string, label: string, x: number, isPrimary = false): DisplayInfo => ({
   id,
   label,
+  builtIn: false,
   width: 1920,
   height: 1080,
   x,

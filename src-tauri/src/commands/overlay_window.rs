@@ -14,7 +14,7 @@ use tauri::{
     Runtime, Size, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::commands::displays::{list_displays, DisplayInfoPayload};
+use crate::commands::displays::{read_displays, DisplayInfoPayload};
 use crate::commands::main_thread::on_main;
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -45,6 +45,11 @@ pub struct OverlayPreviewPayload {
     pub sequence: Vec<OverlayPreviewSequenceItemPayload>,
     pub frame_ms: Option<u16>,
 }
+
+/// `DISPLAY_OVERLAY_STATUS.DISPLAY_NOT_FOUND`. An open for a display that is gone still lands on
+/// the main one, so nothing answers it yet.
+#[allow(dead_code)]
+pub(crate) const OVERLAY_DISPLAY_NOT_FOUND: &str = "OVERLAY_DISPLAY_NOT_FOUND";
 
 #[derive(Default)]
 pub struct OverlayRuntimeState {
@@ -634,7 +639,7 @@ pub(crate) fn open_display_overlay_now<R: Runtime>(
     display_id: String,
     preview: Option<OverlayPreviewPayload>,
 ) -> Result<DisplayOverlayCommandResult, String> {
-    let displays = list_displays(app.clone())?;
+    let displays = read_displays(&app)?;
     let target_display =
         if let Some(display) = displays.iter().find(|display| display.id == display_id) {
             display
@@ -839,6 +844,7 @@ mod tests {
         DisplayInfoPayload {
             id: "display".to_string(),
             label: "Display".to_string(),
+            built_in: false,
             width,
             height,
             x,
