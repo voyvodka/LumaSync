@@ -14,7 +14,7 @@ use crate::commands::led_output::correction::oklab::{oklab_of_lights, Oklab};
 use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{
-    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, StripStageConfig,
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, Reads, StageConfig,
 };
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
 use crate::commands::lighting_mode::output_profile::OutputProfile;
@@ -97,7 +97,7 @@ impl WarmUp {
 
 /// Every strip's pipeline stage by its place in `strips`, and the outputs that opened.
 pub(super) struct OpenedStrips {
-    pub(super) stages: Vec<StripStageConfig>,
+    pub(super) stages: Vec<StageConfig>,
     pub(super) warm_up: WarmUp,
     pub(super) outputs: Vec<StripOutput>,
 }
@@ -169,10 +169,13 @@ pub(super) fn open_strips(
             }
         }
         initial_sampled.push(sampled);
-        stages.push(StripStageConfig {
-            led_sequence,
-            strip_shape,
-            sample_window,
+        let leds = led_sequence.len();
+        stages.push(StageConfig {
+            reads: Reads::Strip {
+                sequence: led_sequence,
+                shape: strip_shape,
+                window: sample_window,
+            },
             topology: strip_topology_for(spec.layout.as_ref()),
             send_interval: Duration::ZERO,
         });
@@ -214,7 +217,7 @@ pub(super) fn open_strips(
         }
         outputs.push(StripOutput {
             stage,
-            leds: stages[stage].led_sequence.len(),
+            leds,
             pace,
             sink,
             color_order: spec.color_order,
@@ -229,7 +232,7 @@ pub(super) fn open_strips(
 
 /// The computation behind these strips, and behind Hue's `hue_channels`.
 pub(super) fn build_pipeline(
-    stages: Vec<StripStageConfig>,
+    stages: Vec<StageConfig>,
     strips: &[StripSpec],
     live_settings: &AmbilightLiveSettings,
     pacing: &WorkerPacing,
@@ -249,7 +252,7 @@ pub(super) fn build_pipeline(
         if scene_enabled { "on" } else { "off" }
     );
     AmbilightFramePipeline::new(FramePipelineConfig {
-        strips: stages,
+        stages,
         scene_enabled,
         hue_channels,
         room_geometry,
