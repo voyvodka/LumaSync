@@ -304,7 +304,7 @@ writes `selectedDisplayId` too and repeats that string as the record's `legacyId
 writes the old key alone, so where the two differ the user has chosen since on such a build: the
 record is out of date and `capture_display()` reads it as absent. A record with a field of the wrong
 type reads as absent whole, because the old key always stands beside it. `savedDisplay.json` holds the
-cases. `get_displays` writes the old key alone when it finds the saved display under a new id
+cases. Finding the saved display under a new id writes both as well
 ([`capture-source.md`](capture-source.md)). A window chooses through `choose_capture_display`; the picks go out one after the other
 (`calibrationApi.ts`), since two invokes from one window are not ordered and this write does not go
 through the window's queue. So the bridge itself reports a refused write to `writeHealth.ts`, which

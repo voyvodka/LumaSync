@@ -26,9 +26,8 @@ const HISTORY_CAPACITY: usize = 300;
 /// Defined in `crate::events`; re-exported here since this is the emit site.
 pub use crate::events::RUNTIME_HEALTH_CHANGED_EVENT;
 
-/// `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS` in `src/shared/contracts/telemetry.ts`:
-/// two windows plus slack, since one window can pass before a fresh failure
-/// is flushed and a one-window threshold would flicker.
+/// How old the last failure may be and still count as going on: two windows plus slack, since one
+/// window can pass before a fresh failure is flushed and a one-window threshold would flicker.
 pub const CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS: u64 = 3;
 
 /// Slot-overwrite pressure band, derived from `RuntimeTelemetryWindow`'s
