@@ -3,8 +3,8 @@
 // sitter. It faces the plan's foot, as it does in the room.
 import { useId } from "react";
 
-import { hexCss } from "@/features/room-view/model/furnitureModel";
-import { SCREEN_KINDS, type ScreenAspect, type ScreenKind, screenHeightPerWidth } from "@/shared/contracts/roomMap";
+import { hexCss, screenBend } from "@/features/room-view/model/furnitureModel";
+import { SCREEN_KINDS, type ScreenAspect, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 
 import styles from "./ScreenGlyph.module.css";
@@ -33,10 +33,10 @@ export function ScreenGlyph({
   const w = Math.max(width, 0.05);
   const d = Math.max(depth, 0.02);
   const monitor = kind === SCREEN_KINDS.MONITOR;
-  const curved = monitor && screenHeightPerWidth(aspect) < 0.45;
+  const curve = screenBend(kind, aspect, w);
   const mid = d / 2;
   // Twice the bend, where a quadratic's middle handle sits.
-  const bend = curved ? (w * w) / (8 * 1.8) : 0;
+  const bend = curve === null ? 0 : (w * w) / (8 * curve);
   const face = (y: number) => `M0 ${y + bend} Q${w / 2} ${y - bend} ${w} ${y + bend}`;
   const caseW = monitor ? Math.min(w * 0.5, 0.42) : w * 0.78;
   const front = mid + 0.014;
@@ -50,8 +50,8 @@ export function ScreenGlyph({
       </defs>
       <path d={`${face(front)} L${w * 1.04} ${front + THROW} L${w * -0.04} ${front + THROW} Z`} fill={`url(#${glow})`} />
       {monitor &&
-        (curved ? (
-          <path className={styles.foot} d={`M${w * 0.27} ${mid + 0.13} L${w / 2} ${mid - 0.05} L${w * 0.73} ${mid + 0.13}`} fill="none" stroke={FOOT} />
+        (curve !== null ? (
+          <path className={styles.foot} d={`M${w * 0.27} ${mid + 0.07} L${w / 2} ${mid - 0.05} L${w * 0.73} ${mid + 0.07}`} fill="none" stroke={FOOT} />
         ) : (
           <rect x={w / 2 - Math.min(0.125, w * 0.21)} y={mid - 0.09} width={Math.min(0.25, w * 0.42)} height={0.18} rx={0.01} fill={FOOT} />
         ))}
