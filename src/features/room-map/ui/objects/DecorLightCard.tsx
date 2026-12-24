@@ -68,8 +68,8 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
                 on: hung,
                 onPress: hang,
               },
-        onChange: (metres, { stop, typed }) => {
-          if (typed || !drag.hold({ height: metres })) save(stop ? undefined : metres);
+        onChange: (metres, { stop, held, typed }) => {
+          if (typed || !drag.hold({ height: metres })) actions.onDecorLightHeightChange(light.id, stop ? undefined : metres, held);
         },
         onRelease: drag.release,
       },

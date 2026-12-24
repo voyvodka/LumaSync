@@ -800,13 +800,13 @@ export function RoomMapEditor({
       apply(next);
       select(hueChannelObjectId(channelIndex));
     },
-    onHueChannelHeightChange: (channelIndex, worldZ) => {
+    onHueChannelHeightChange: (channelIndex, worldZ, held) => {
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       // A slider, like the opacity one.
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, setHueChannelWorldZ(target, docConfig.zones, worldZ)) },
-        { gesture: `hue-height:${channelIndex}` },
+        { gesture: `hue-height:${channelIndex}`, continued: held },
       );
     },
     onRename: handleRename,

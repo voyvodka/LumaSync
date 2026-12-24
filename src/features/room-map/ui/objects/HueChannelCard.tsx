@@ -195,9 +195,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         disabled: locked || range.max <= range.min,
         valueText: t("roomMap:inspector.hueHeightValueText", { metres: height.toFixed(2), label: band }),
         stop,
-        onChange: (m, { typed }) => {
+        onChange: (m, { held, typed }) => {
           const z = toZ(m);
-          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z);
+          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z, held);
         },
         onRelease: drag.release,
       },

@@ -36,16 +36,20 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
   const dragging = useRef(false);
   const stepped = useRef(false);
   const share = ((field.value - field.min) / Math.max(1e-6, field.max - field.min)) * 100;
-  const type = (metres: number | undefined) => {
-    if (metres === undefined) field.fallback?.onRestore();
-    else field.onChange(metres, { stop: false, held: false, typed: true });
+  const type = (metres: number | undefined, scrubbed = false) => {
+    if (metres === undefined) {
+      field.fallback?.onRestore();
+      return;
+    }
+    field.onChange(metres, { stop: false, held: scrubbed && stepped.current, typed: !scrubbed });
+    if (scrubbed) stepped.current = true;
   };
   const release = () => {
     dragging.current = false;
     stepped.current = false;
     field.onRelease?.();
   };
-  const typed = { label: field.label, unit: "m", min: field.min, max: field.max, disabled: field.disabled, describedBy, boxed: true, className: styles.heightNumber };
+  const typed = { label: field.label, unit: "m", min: field.min, max: field.max, disabled: field.disabled, describedBy, boxed: true, className: styles.heightNumber, onScrubEnd: release };
   return (
     <>
       {field.fallback ? (
