@@ -120,7 +120,9 @@ saved physical position, because 1.5.4 stored physical pixels and its id for a s
 screen matches none. The position can mislead the same way, since beside a 1920-point screen the first of
 two 4K monitors at 2x has the physical `x` the second has in points. So it counts only where a twin at the
 saved position would overlap the display. On macOS a choice of an older build has therefore to be made again
-where the display was moved since, where 1.5.4 saved it left of the main screen, or in the layout just named.
+(`earlierMissing`) where the display was moved since, where 1.5.4 saved it left of the main screen, or where
+it stands right of a screen as wide as itself or wider: a 2560-pixel monitor at 2x is 1280 points, beside a
+1512-point laptop. A 4K one there is 1920 points and is found.
 Where the id and the record's `legacyId` differ, an
 older build has chosen since, and its choice is taken over again. The match also keeps both fresh when
 the monitor has moved (`heal`), unless another choice was made meanwhile. If that write fails, the lights

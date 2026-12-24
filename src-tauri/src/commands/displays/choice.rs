@@ -59,12 +59,8 @@ pub(super) fn is_blind(displays: &[ConnectedDisplay]) -> bool {
     !displays.is_empty() && displays.iter().all(|display| display.identities.is_empty())
 }
 
-pub(super) fn resolve(saved: &SavedChoice, displays: &[ConnectedDisplay]) -> Match {
-    resolve_on(saved, displays, moved_id::BY_NAME)
-}
-
 /// `by_name`: as `moved_id::find` takes it.
-fn resolve_on(saved: &SavedChoice, displays: &[ConnectedDisplay], by_name: bool) -> Match {
+pub(super) fn resolve(saved: &SavedChoice, displays: &[ConnectedDisplay], by_name: bool) -> Match {
     let record = saved
         .record
         .as_ref()
@@ -450,7 +446,7 @@ mod tests {
             ),
         ];
         for (name, saved, displays, expected) in rows {
-            assert_eq!(resolve_on(&saved, &displays, true), expected, "{name}");
+            assert_eq!(resolve(&saved, &displays, true), expected, "{name}");
         }
     }
 
@@ -527,7 +523,7 @@ mod tests {
         ];
         for (name, saved, displays, expected) in rows {
             let by_name = !name.starts_with("macOS");
-            let found = resolve_on(&saved, &displays, by_name);
+            let found = resolve(&saved, &displays, by_name);
             assert_eq!(found, expected, "{name}");
         }
         // Chosen in a list without identities: no key, so it is taken over the same way.
@@ -538,15 +534,16 @@ mod tests {
                 ..SavedDisplay::default()
             }),
         };
-        assert_eq!(
-            resolve(&picked_blind, &[at("DP-1:0:0", "DP-1", LUMA, a)]),
-            found(0, 0)
-        );
+        for by_name in [true, false] {
+            let displays = [at("DP-1:0:0", "DP-1", LUMA, a)];
+            assert_eq!(resolve(&picked_blind, &displays, by_name), found(0, 0));
+        }
     }
 
-    /// What `resolve` found, saved as the next choice. `None` where there is nothing to save.
+    /// What `resolve` found, saved as the next choice. `None` where there is nothing to save. The old id
+    /// decides nothing here, so the rule for it does not matter.
     fn seen(saved: &SavedChoice, displays: &[ConnectedDisplay]) -> Option<SavedChoice> {
-        let Match::Found(found) = resolve(saved, displays) else {
+        let Match::Found(found) = resolve(saved, displays, true) else {
             return None;
         };
         let record = record_of(found, displays, saved.record.as_ref());
@@ -570,7 +567,10 @@ mod tests {
             assert_eq!(both.key(), Some("p1"));
             assert_eq!(both.record.as_ref().unwrap().twin, Some(true));
 
-            assert_eq!(resolve(&both, &[twin]), Match::Missing);
+            for by_name in [true, false] {
+                let left = std::slice::from_ref(&twin);
+                assert_eq!(resolve(&both, left, by_name), Match::Missing);
+            }
 
             let back = seen(&both, &[chosen]).unwrap();
             assert_eq!(back, both, "the twin is only unplugged");

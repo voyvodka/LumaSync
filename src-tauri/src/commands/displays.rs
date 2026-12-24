@@ -163,6 +163,9 @@ struct Known {
     missing: Option<Missing>,
     /// `None` is `MISSING_AFTER`; a test sets its own.
     missing_after: Option<Duration>,
+    /// How an old id is matched. `None` is `moved_id::BY_NAME`; a test sets its own, so that what macOS
+    /// does is run everywhere.
+    by_name: Option<bool>,
     /// The last `heal` could not write.
     save_failed: bool,
 }
@@ -195,6 +198,11 @@ impl DisplayState {
         self.known().missing_after = Some(wait);
     }
 
+    #[cfg(test)]
+    fn match_old_ids(&self, by_name: bool) {
+        self.known().by_name = Some(by_name);
+    }
+
     fn known(&self) -> MutexGuard<'_, Known> {
         self.known
             .lock()
@@ -203,13 +211,18 @@ impl DisplayState {
 }
 
 impl Known {
+    fn by_name(&self) -> bool {
+        self.by_name.unwrap_or(moved_id::BY_NAME)
+    }
+
     /// Takes over a look, unless a newer one was, or this one cannot tell where the chosen display is
     /// and an earlier one could: then everything stays as it was.
     fn take(&mut self, (look, displays): Look, saved: Option<&SavedChoice>) {
         if look < self.look {
             return;
         }
-        let cannot_tell = saved.is_some_and(|saved| resolve(saved, &displays) == Match::Unknown);
+        let cannot_tell =
+            saved.is_some_and(|saved| resolve(saved, &displays, self.by_name()) == Match::Unknown);
         let could_tell = self
             .displays
             .as_ref()
@@ -283,6 +296,7 @@ struct Verdict {
 fn judge(
     displays: &[ConnectedDisplay],
     saved: Option<&SavedChoice>,
+    by_name: bool,
     without: WithoutTheChosen,
 ) -> Verdict {
     let record = saved.and_then(|saved| saved.record.as_ref());
@@ -310,7 +324,7 @@ fn judge(
             healed: None,
         };
     };
-    let state = match resolve(saved, displays) {
+    let state = match resolve(saved, displays, by_name) {
         Match::Found(found) => {
             let display = &displays[found.display];
             let seen = record_of(found, displays, record);
@@ -427,7 +441,12 @@ fn settle_heard<R: Runtime>(
             }
             return None;
         };
-        let mut verdict = judge(displays, saved.as_ref(), WITHOUT_THE_CHOSEN);
+        let mut verdict = judge(
+            displays,
+            saved.as_ref(),
+            known.by_name(),
+            WITHOUT_THE_CHOSEN,
+        );
         let shown = displays
             .iter()
             .map(|display| display.info.clone())
@@ -1089,13 +1108,18 @@ mod tests {
             }),
         };
         let displays = [monitor("D1", "p1", "a", 1)];
-        let dark = judge(&displays, Some(&choice), WithoutTheChosen::StayDark);
+        let dark = judge(&displays, Some(&choice), true, WithoutTheChosen::StayDark);
         assert_eq!(dark.capture.state, CaptureDisplayState::Missing);
         assert_eq!(dark.capture.display_id, None);
         assert_eq!(dark.capture.name.as_deref(), Some("Luma 27"));
         assert_eq!(dark.target, CaptureTarget::Waiting);
 
-        let stands_in = judge(&displays, Some(&choice), WithoutTheChosen::MainStandsIn);
+        let stands_in = judge(
+            &displays,
+            Some(&choice),
+            true,
+            WithoutTheChosen::MainStandsIn,
+        );
         assert_eq!(stands_in.capture.state, CaptureDisplayState::Missing);
         assert_eq!(stands_in.target, stand_in("p9", 1));
     }
@@ -1235,12 +1259,17 @@ mod tests {
         assert_eq!(desk.saved(), newer);
     }
 
-    /// A second screen at 2x, right of a 1512 point one: 1.5.4 saved it as `TV:3024:0`.
+    /// By name, and by position as on macOS.
+    const EITHER_WAY: [bool; 2] = [true, false];
+
+    /// A 4K screen at 2x, 1920 points wide, right of a 1512 point one: 1.5.4 saved it as `TV:3024:0`.
     fn moved_tv() -> ConnectedDisplay {
         ConnectedDisplay {
             old_id: "TV:1512:0".into(),
             info: DisplayInfoPayload {
                 x: 3024,
+                width: 3840,
+                height: 2160,
                 scale_factor: 2.0,
                 ..display("p2", false)
             },
@@ -1250,10 +1279,13 @@ mod tests {
 
     #[test]
     fn a_choice_1_5_4_made_is_followed_and_saved_as_it_is_now() {
-        let desk = Desk::new(
-            json!({ "selectedDisplayId": "TV:3024:0" }),
-            vec![monitor("D1", "p1", "a", 1), moved_tv()],
-        );
+        EITHER_WAY.into_iter().for_each(follows_a_choice_of_1_5_4);
+    }
+
+    fn follows_a_choice_of_1_5_4(by_name: bool) {
+        let desk = Desk::new(json!({ "selectedDisplayId": "TV:3024:0" }), Vec::new());
+        desk.app.state::<DisplayState>().match_old_ids(by_name);
+        desk.connect(vec![monitor("D1", "p1", "a", 1), moved_tv()]);
         let shown = refresh(desk.app.handle()).unwrap();
         assert_eq!(shown.capture.state, CaptureDisplayState::Chosen);
         assert!(!shown.save_failed);
@@ -1266,14 +1298,47 @@ mod tests {
         assert_eq!(refresh(desk.app.handle()).unwrap(), shown);
     }
 
+    /// No wider than what it stands right of, so a twin next to it, unplugged now, would have been saved
+    /// under the very same id: the user says which it was.
+    #[test]
+    fn on_macos_a_narrow_second_screen_of_1_5_4_has_to_be_chosen_again() {
+        for (by_name, state) in [
+            (true, CaptureDisplayState::Chosen),
+            (false, CaptureDisplayState::EarlierMissing),
+        ] {
+            let narrow = moved_tv();
+            let narrow = ConnectedDisplay {
+                info: DisplayInfoPayload {
+                    width: 2560,
+                    height: 1440,
+                    ..narrow.info
+                },
+                ..narrow
+            };
+            let desk = Desk::new(
+                json!({ "selectedDisplayId": "TV:3024:0" }),
+                vec![monitor("D1", "p1", "a", 1), narrow],
+            );
+            desk.app.state::<DisplayState>().match_old_ids(by_name);
+            assert_eq!(desk.look().state, state, "by name: {by_name}");
+            desk.choose("p2");
+            assert_eq!(desk.look().state, CaptureDisplayState::Chosen);
+        }
+    }
+
     /// 1.5.4 finds the display by the id it wrote itself, and by nothing else.
     #[test]
     fn the_way_back_to_1_5_4_keeps_the_id_it_knows() {
+        EITHER_WAY.into_iter().for_each(keeps_the_id_1_5_4_knows);
+    }
+
+    fn keeps_the_id_1_5_4_knows(by_name: bool) {
         let app = tauri::test::mock_app();
         app.manage(TestDisplays::new(Vec::new()));
         app.state::<TestDisplays>()
             .answer_with(Ok(vec![monitor("D1", "p1", "a", 1), moved_tv()]));
         app.manage(DisplayState::default());
+        app.state::<DisplayState>().match_old_ids(by_name);
         app.manage(LightingRuntimeState::default());
         let folder = std::env::temp_dir().join(format!("lumasync-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1303,11 +1368,18 @@ mod tests {
     /// could be saved.
     #[test]
     fn a_new_id_that_cannot_be_written_is_said_until_it_is() {
+        EITHER_WAY
+            .into_iter()
+            .for_each(says_a_new_id_is_not_written);
+    }
+
+    fn says_a_new_id_is_not_written(by_name: bool) {
         let app = tauri::test::mock_app();
         app.manage(TestDisplays::new(Vec::new()));
         app.state::<TestDisplays>()
             .answer_with(Ok(vec![monitor("D1", "p1", "a", 1), moved_tv()]));
         app.manage(DisplayState::default());
+        app.state::<DisplayState>().match_old_ids(by_name);
         app.manage(LightingRuntimeState::default());
         let folder = std::env::temp_dir().join(format!("lumasync-{}", uuid::Uuid::new_v4()));
         let store = ShellStateStore::new(folder.join("shell-state.json"));
