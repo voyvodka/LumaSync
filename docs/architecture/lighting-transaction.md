@@ -317,7 +317,8 @@ nothing said. The return now waits for it as a launch does, for two minutes
 the Hue it already runs on. A strip that is listed and does not start is asked once more a moment
 later, for one that only answered too early. Nothing is said while it waits. Its end says that the strip
 is unplugged, or, where it is still listed, why its start failed: another program can hold the port, and
-plugging the strip in again is no advice for that. Anything the user chooses, and leaving again, ends
+plugging the strip in again is no advice for that. Someone who never added a strip (`strip_ever_added`)
+is told of none, though `usb` is still selected as a fresh install leaves it. Anything the user chooses, and leaving again, ends
 the wait.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
