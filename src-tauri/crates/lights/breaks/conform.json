@@ -1,0 +1,72 @@
+[
+  {
+    "rule": "a cut answer is read without a crash",
+    "file": "src/drivers/lifx.rs",
+    "find": "    let known = from == ANYBODY || bytes.get(8..14)? == from;",
+    "put": "    if bytes.len() > 8 {\n        std::hint::black_box(bytes[35]);\n    }\n    let known = from == ANYBODY || bytes.get(8..14)? == from;",
+    "test": "lifx"
+  },
+  {
+    "rule": "a script ends on a dead light",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "        let mut off = end == End::Dark;",
+    "put": "        while link.request(Request::get(API, ALL)).is_err() {}\n        let mut off = end == End::Dark;",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a light of the user's does not claim to be in our stream",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            before: Some(Before(now)),\n            streaming,",
+    "put": "            before: Some(Before(now)),\n            streaming: Some(true),",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a person is not fought",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            Some(_) => News::TakenOver,",
+    "put": "            Some(_) => News::SessionLost,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a layout shorter than the light leaves its end dark",
+    "file": "src/drivers/robobloq.rs",
+    "find": "let rest = usize::from(dark_from <= *count);",
+    "put": "let rest = 0;",
+    "test": "robobloq"
+  },
+  {
+    "rule": "a light that did not answer is still owed its end",
+    "file": "src/drivers/govee.rs",
+    "find": "    Err(trouble)\n",
+    "put": "    let _ = trouble;\n    Ok(())\n",
+    "test": "govee"
+  },
+  {
+    "rule": "an answer taken over a bad network is what it says",
+    "file": "src/drivers/govee.rs",
+    "find": "if holds(&state(link)?) {",
+    "put": "if state(link).is_ok() || holds(&Value::Null) {",
+    "test": "govee"
+  },
+  {
+    "rule": "a light switched off in its app is not called lit",
+    "file": "src/drivers/lifx.rs",
+    "find": "            Some(true) => News::TakenOver,",
+    "put": "            Some(true) => News::Alive,",
+    "test": "lifx"
+  },
+  {
+    "rule": "a damaged `Before` ends in an error",
+    "file": "src/drivers/openrgb.rs",
+    "find": ".and_then(|mode| u32::try_from(mode).ok());",
+    "put": ".map(|mode| u32::try_from(mode).expect(\"a mode\"));",
+    "test": "openrgb"
+  },
+  {
+    "rule": "a light that kept what the last session left is lit again",
+    "file": "src/drivers/sacn.rs",
+    "find": "const OPENING: [u8; 3] = [1, 86, 171];",
+    "put": "const OPENING: [u8; 3] = [1, 2, 3];",
+    "test": "artnet"
+  }
+]

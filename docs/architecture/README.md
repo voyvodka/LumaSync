@@ -17,6 +17,7 @@ in an area needs both.
 |---|---|
 | Working on Hue — pairing, streaming, zones, colour | [`hue.md`](hue.md) |
 | Working on USB serial, WLED, or any output sink | [`device-output.md`](device-output.md) |
+| Writing or changing a light driver in `src-tauri/crates/lights` | [`light-brands/README.md`](light-brands/README.md) |
 | Changing the serial wire format, the handshake, or writing firmware | [`serial-protocol.md`](serial-protocol.md) |
 | Touching screen capture, the worker, or anything per frame | [`capture-and-pipeline.md`](capture-and-pipeline.md) |
 | Changing how a mode choice reaches the outputs — order, Hue start/stop, retunes, the runtime snapshot | [`lighting-transaction.md`](lighting-transaction.md) |

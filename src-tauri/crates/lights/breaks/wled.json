@@ -1,0 +1,16 @@
+[
+  {
+    "rule": "the push flag is on the last packet alone",
+    "file": "src/drivers/wled.rs",
+    "find": "u8::from(index == last)",
+    "put": "u8::from(index <= last)",
+    "test": "wled"
+  },
+  {
+    "rule": "a busy controller is there",
+    "file": "src/drivers/wled.rs",
+    "find": "match device.or(setup.known_zones) {",
+    "put": "match device.filter(|_| status == 200) {",
+    "test": "wled"
+  }
+]

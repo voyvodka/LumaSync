@@ -1,0 +1,23 @@
+[
+  {
+    "rule": "no colour byte is 0",
+    "file": "src/drivers/lg_monitor.rs",
+    "find": "const DARKEST: u8 = 1;",
+    "put": "const DARKEST: u8 = 0;",
+    "test": "lg_monitor"
+  },
+  {
+    "rule": "an Off switches it off",
+    "file": "src/drivers/lg_monitor.rs",
+    "find": "End::Dark => order(link, POWER, OFF),",
+    "put": "End::Dark => Ok(()),",
+    "test": "lg_monitor"
+  },
+  {
+    "rule": "a still picture goes out before it falls back",
+    "file": "src/drivers/lg_monitor.rs",
+    "find": "refresh: ms(500),",
+    "put": "refresh: ms(2000),",
+    "test": "lg_monitor"
+  }
+]

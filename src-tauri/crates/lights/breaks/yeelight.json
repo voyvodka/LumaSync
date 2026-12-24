@@ -1,0 +1,58 @@
+[
+  {
+    "rule": "a session the lamp forgot is opened again",
+    "file": "src/drivers/yeelight.rs",
+    "find": "if session.open > MOST_OPEN {",
+    "put": "if session.open == u8::MAX {",
+    "test": "yeelight"
+  },
+  {
+    "rule": "an order waits until the lamp listens again",
+    "file": "src/drivers/yeelight.rs",
+    "find": "        link.pause(AFTER_FRAMES)?;\n        for",
+    "put": "        for",
+    "test": "yeelight"
+  },
+  {
+    "rule": "a Cube gets no frame",
+    "file": "src/drivers/yeelight.rs",
+    "find": "model.contains(\"cube\")",
+    "put": "model.contains(\"?\")",
+    "test": "yeelight"
+  },
+  {
+    "rule": "a lamp in white only is refused",
+    "file": "src/drivers/yeelight.rs",
+    "find": "can(\"set_rgb\").then_some(Self::Scene)",
+    "put": "Some(Self::Scene)",
+    "test": "yeelight"
+  },
+  {
+    "rule": "a running flow is started again",
+    "file": "src/drivers/yeelight.rs",
+    "find": "number(7) == Some(1)",
+    "put": "number(7) == Some(2)",
+    "test": "yeelight"
+  },
+  {
+    "rule": "a flow the lamp refuses leaves its plain colour",
+    "file": "src/drivers/yeelight.rs",
+    "find": "Err(Trouble::Refused(_)) => false,",
+    "put": "Err(Trouble::Refused(1)) => false,",
+    "test": "yeelight"
+  },
+  {
+    "rule": "a colour that nobody can dim is not streamed",
+    "file": "src/drivers/yeelight.rs",
+    "find": "can(\"bg_set_scene\").then_some(Self::RearScene)",
+    "put": "Some(Self::RearScene)",
+    "test": "yeelight"
+  },
+  {
+    "rule": "\"still here\" does not deny an off",
+    "file": "src/drivers/yeelight.rs",
+    "find": "News::Present",
+    "put": "News::Alive",
+    "test": "yeelight"
+  }
+]

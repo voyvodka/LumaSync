@@ -1,0 +1,72 @@
+[
+  {
+    "rule": "no frame leaves while the list is in doubt",
+    "file": "src/drivers/openrgb.rs",
+    "find": "if session.moved {\n            return;",
+    "put": "if session.moved && session.count == 0 {\n            return;",
+    "test": "openrgb"
+  },
+  {
+    "rule": "a controller is found by its name",
+    "file": "src/drivers/openrgb.rs",
+    "find": "Some(identity) => controller.identity == identity,",
+    "put": "Some(_) => *place == u32::from(part),",
+    "test": "openrgb"
+  },
+  {
+    "rule": "a list that changed before the first picture lights no other controller",
+    "file": "src/drivers/openrgb.rs",
+    "find": "if now.described != session.described {",
+    "put": "if session.count == 0 {",
+    "test": "openrgb"
+  },
+  {
+    "rule": "an Off does not rely on the last frame",
+    "file": "src/drivers/openrgb.rs",
+    "find": "if end == End::Dark {",
+    "put": "if end == End::Dark {\n            return Ok(());\n        }\n        if end == End::Dark {",
+    "test": "openrgb"
+  },
+  {
+    "rule": "an effect chosen in OpenRGB is a person",
+    "file": "src/drivers/openrgb.rs",
+    "find": "Some(_) => News::TakenOver,",
+    "put": "Some(_) => News::Alive,",
+    "test": "openrgb"
+  },
+  {
+    "rule": "a slow controller is not sent more than it shows",
+    "file": "src/drivers/openrgb.rs",
+    "find": "in_flight: Some(IN_FLIGHT),",
+    "put": "in_flight: None,",
+    "test": "openrgb"
+  },
+  {
+    "rule": "an end is settled only when the server has carried it out",
+    "file": "src/drivers/openrgb.rs",
+    "find": "        runs(link, index, mode.index)\n    }",
+    "put": "        answer(link, 0, COUNT, &[], long).map(drop)\n    }",
+    "test": "openrgb"
+  },
+  {
+    "rule": "a late answer about the mode is not believed",
+    "file": "src/drivers/openrgb.rs",
+    "find": "(there.mode == mode).then_some(())",
+    "put": "Some(())",
+    "test": "openrgb"
+  },
+  {
+    "rule": "no mode that writes flash by itself is used",
+    "file": "src/drivers/openrgb.rs",
+    "find": "&& field(4)? & SAVES_BY_ITSELF == 0",
+    "put": "&& field(4)? < u32::MAX",
+    "test": "openrgb"
+  },
+  {
+    "rule": "twins are told apart",
+    "file": "src/drivers/openrgb.rs",
+    "find": "if before > 0 {",
+    "put": "if before > 9 {",
+    "test": "openrgb"
+  }
+]

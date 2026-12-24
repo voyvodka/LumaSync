@@ -1,0 +1,19 @@
+[package]
+name = "lights"
+version = "0.1.0"
+description = "LumaSync's light drivers: one file per brand, no socket, no clock, no address"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# What a driver may reach is what stands here. A socket, a port or a HID handle belongs to the app.
+[dependencies]
+base64 = "0.22"
+serde_json = "1"
+
+[features]
+# The devices in virtual time and the checks every driver has to pass. Never in the app itself.
+sim = []
+
+[dev-dependencies]
+lights = { path = ".", features = ["sim"] }

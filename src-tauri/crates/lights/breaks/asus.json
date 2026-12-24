@@ -1,0 +1,16 @@
+[
+  {
+    "rule": "the channel of a header is asked",
+    "file": "src/drivers/asus.rs",
+    "find": "*place = Some(channel);",
+    "put": "*place = Some(channel - 5);",
+    "test": "asus"
+  },
+  {
+    "rule": "an answer to the choice of a channel says nothing of it",
+    "file": "src/drivers/asus.rs",
+    "find": "|| told[3] == 0 {",
+    "put": "{",
+    "test": "asus"
+  }
+]

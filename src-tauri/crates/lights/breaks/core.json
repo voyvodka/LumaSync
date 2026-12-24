@@ -1,0 +1,86 @@
+[
+  {
+    "rule": "a cable knows its wire time",
+    "file": "src/kit.rs",
+    "find": "gap: wire_time(packet.len(), setup.baud.unwrap_or(baud)),",
+    "put": "gap: ms(1),",
+    "test": "lumasync"
+  },
+  {
+    "rule": "the channel order reaches every byte colour",
+    "file": "src/light.rs",
+    "find": "Self(profile.order.map(|channel| rgb[channel].min(profile.top)))",
+    "put": "Self(rgb.map(|value| value.min(profile.top)))",
+    "test": "light"
+  },
+  {
+    "rule": "a stranger's length is not waited for",
+    "file": "src/framing.rs",
+    "find": "            .filter(|whole| *whole <= MOST)\n",
+    "put": "",
+    "test": "framing"
+  },
+  {
+    "rule": "a driver opens no socket",
+    "file": "src/drivers/wiz.rs",
+    "find": "pub struct Wiz;",
+    "put": "pub struct Wiz;\npub fn leak() -> bool {\n    std::net::UdpSocket::bind(\"127.0.0.1:0\").is_ok()\n}",
+    "clippy": true
+  },
+  {
+    "rule": "a driver reads no clock",
+    "file": "src/drivers/wiz.rs",
+    "find": "pub struct Wiz;",
+    "put": "pub struct Wiz;\npub fn late() -> bool {\n    std::time::Instant::now().elapsed().is_zero()\n}",
+    "clippy": true
+  },
+  {
+    "rule": "a driver does not panic",
+    "file": "src/drivers/wled.rs",
+    "find": ".and_then(|count| u16::try_from(count).ok())",
+    "put": ".map(|count| u16::try_from(count).unwrap())",
+    "clippy": true
+  },
+  {
+    "rule": "no light has more zones than memory is made for",
+    "file": "src/shape.rs",
+    "find": "(1..=MOST_ZONES).contains(&self.zones())",
+    "put": "self.zones() > 0",
+    "test": "link"
+  },
+  {
+    "rule": "a login never reaches a log",
+    "file": "src/driver.rs",
+    "find": "self.header.as_ref().map(|(name, _)| name)",
+    "put": "self.header.as_ref()",
+    "test": "link"
+  },
+  {
+    "rule": "white is taken out of the light, not out of its values",
+    "file": "src/light.rs",
+    "find": "white && profile.curve != Curve::Linear",
+    "put": "white && profile.curve == Curve::Linear",
+    "test": "light"
+  },
+  {
+    "rule": "LEDs on a header that are dark draw as well",
+    "file": "src/light.rs",
+    "find": "(2500.0 - leds)",
+    "put": "2500.0",
+    "test": "asus"
+  },
+  {
+    "rule": "a count set by hand wins over the one of the model",
+    "file": "src/kit.rs",
+    "find": "                (zones, CountFrom::Device) => (zones, CountFrom::Table),\n                by_hand => by_hand,",
+    "put": "                _ => (zones, CountFrom::Table),",
+    "test": "skydimo"
+  },
+  {
+    "rule": "a dimmed picture is not rounded up past the limit",
+    "file": "src/light.rs",
+    "find": "(most - half_a_step).max(0.0)",
+    "put": "(most - 0.0 * half_a_step).max(0.0)",
+    "test": "gigabyte"
+  }
+]

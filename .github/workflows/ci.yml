@@ -133,6 +133,15 @@ jobs:
         # spurious failures when other tests' workers bleed into the count.
         run: cargo test --all-features -- --test-threads=1
 
+      - name: Light driver checks
+        working-directory: src-tauri
+        # The steps above reach the crate's code but not its tests. bash on Windows too: pwsh goes on
+        # after a command that failed.
+        shell: bash
+        run: |
+          cargo clippy -p lights --all-targets -- -D warnings
+          cargo test -p lights
+
       - name: Build app for the launch smoke test
         if: runner.os != 'Windows'
         # Not `cargo build`: that emits a dev-cfg binary to the same path which

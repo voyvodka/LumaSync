@@ -1,0 +1,37 @@
+[
+  {
+    "rule": "a wrong count is not believed",
+    "file": "src/drivers/robobloq_serial.rs",
+    "find": "first[5..] != second[5..]",
+    "put": "first.len() != second.len()",
+    "test": "robobloq_serial"
+  },
+  {
+    "rule": "the KVM adapter with its id is not opened",
+    "file": "src/drivers/robobloq_serial.rs",
+    "find": "product: Some(\"WSB Serial\")",
+    "put": "product: None",
+    "test": "robobloq_serial"
+  },
+  {
+    "rule": "no LED it does not have is named",
+    "file": "src/drivers/robobloq.rs",
+    "find": "(1..=*count).zip(light)",
+    "put": "(1..=MOST as u8).zip(light)",
+    "test": "robobloq_serial"
+  },
+  {
+    "rule": "an old firmware gets no frame it does not know",
+    "file": "src/drivers/robobloq.rs",
+    "find": "old: answer[21..24] <= LAST_OLD[..]",
+    "put": "old: false",
+    "test": "robobloq_serial"
+  },
+  {
+    "rule": "an Off waits until the black picture is read",
+    "file": "src/drivers/robobloq_serial.rs",
+    "find": "            info(link)?;",
+    "put": "",
+    "test": "robobloq_serial"
+  }
+]

@@ -1,0 +1,37 @@
+{
+  "H16C0": { "curve": "srgb", "from": "andyed/suffuse, lan-razer.md, by photo" },
+  "H6022": {
+    "leds": 132,
+    "zones": 33,
+    "pace": [[12, 40], [33, 50], [44, 125], [66, 167], [132, 333]],
+    "mute": true,
+    "from": "damient/govee-toolkit, H6022: 133 is dropped; rates by eye"
+  },
+  "H6056": { "leds": 12, "from": "damient/govee-toolkit, H6056: a 13th shows nothing; others disagree" },
+  "H606A": {
+    "leds": 10,
+    "leds_blended": 90,
+    "pace": [[10, 56], [20, 59], [30, 71], [60, 125], [90, 143]],
+    "from": "OpenRGB issue 6071, by webcam"
+  },
+  "H6076": { "leds": 14, "from": "anirudhlath/dj-ledfx: with 15 two of three lamps stay dark" },
+  "H612D": {
+    "leds": 60,
+    "curve": "linear",
+    "from": "damient/govee-toolkit, listed: 60 LEDs; bbuuuiiii04/PYTHON-BRIDGE runs 60; pink reds in duudiis/Glim"
+  },
+  "H618A": {
+    "leds": 15,
+    "keeps_picture": true,
+    "from": "literallyJoel/tv-backlight, docs/govee-lan-protocol.md, DMXCore; more was not tried"
+  },
+  "H619A": { "leds": 20, "blend": true, "from": "OpenRGB; the vendor's program blends, in a capture" },
+  "H61A0": {
+    "leds": 42,
+    "pace": [[20, 33], [60, 40]],
+    "from": "damient/govee-toolkit, H61A0: each LED by itself; rates by eye"
+  },
+  "H61F2": { "leds": 20, "from": "damient/govee-toolkit, H61F2: 21 stays dark" },
+  "H705C": { "leds": 0, "from": "gdeboos/ha-liday-show issue 566: shows no stream" },
+  "H70C5": { "leds": 44, "from": "gdeboos/ha-liday-show: the first 44 of 300, 45 goes dark" }
+}
