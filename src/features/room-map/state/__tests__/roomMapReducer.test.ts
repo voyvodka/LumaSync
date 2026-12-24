@@ -6,11 +6,13 @@ import { landCarried, landCarriedWith } from "../../model/carryLanding";
 import { moveGroup } from "../../model/groupMove";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../../model/objectId";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter } from "../../model/roomObjectKinds";
+import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { resizeRoom, resizeRoomFromSide, shiftedContents } from "../../model/roomResize";
 import {
   GESTURE_COALESCE_MS,
   MAX_HISTORY,
   initialRoomMapState,
+  roomBeforeSizes,
   roomMapReducer,
   type RoomMapAction,
   type RoomMapState,
@@ -368,6 +370,69 @@ describe("roomMapReducer — gestures", () => {
       const s = run(loaded(), nudge(1.1, 1000), breaker, nudge(1.2, 1010));
       const expected = breaker.type === "undo" ? 1 : breaker.type === "adopt" ? 2 : 3;
       expect(s.past).toHaveLength(expected);
+    }
+  });
+});
+
+describe("roomMapReducer — sizes typed in a row", () => {
+  const bedroom = ROOM_TEMPLATES.find(({ id }) => id === "bedroom")!.config();
+  const light = { channelIndex: 0, entertainmentAreaId: "a", x: -0.55, y: -0.9, z: -0.4, zOrigin: "user" as const };
+  const room = { ...bedroom, hueChannels: [light, { ...light, channelIndex: 1, x: 0.4, y: 0.2 }] };
+  let at = 0;
+  /** Each a press of its own, unless it is the next step of a drag. */
+  const size = (side: Partial<RoomMapConfig["dimensions"]>, held = false): RoomMapAction => {
+    at += held ? 30 : 10_000;
+    return { type: "apply", patch: (_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, { ...base.dimensions, ...side }, 80) }), keepsLaidOut: true, fromFirstSize: true, gesture: { key: "room-size", at, continued: held } };
+  };
+  const wide = (widthMeters: number, held = false) => size({ widthMeters }, held);
+  const moveBed: RoomMapAction = { type: "apply", patch: (cfg) => ({ furniture: cfg.furniture.map((f) => (f.id === "bed-1" ? { ...f, x: 0.4 } : f)) }) };
+  const start = loaded(room);
+  const alone = run(start, wide(4.5)).config;
+
+  it("works each out from the first room, so a corrected number leaves no trace of the wrong one", () => {
+    const wrong = run(start, wide(2));
+    expect(wrong.config.furniture).not.toEqual(alone.furniture);
+    expect(run(wrong, wide(4.5)).config).toEqual(alone);
+    expect(run(start, wide(2), wide(3, true), wide(4.5, true)).config).toEqual(alone);
+  });
+
+  it("gives the same room back for the size it had, as one undo step each", () => {
+    const back = run(start, wide(2), wide(4));
+    expect(back.config).toEqual(start.config);
+    expect(back.past).toHaveLength(2);
+    expect(run(back, { type: "undo" }, { type: "undo" }).config).toBe(start.config);
+    expect(run(start, wide(3), wide(2.5, true), wide(5, true)).past).toHaveLength(1);
+  });
+
+  it("finds the first room again across an undo", () => {
+    expect(run(start, wide(2), wide(3), { type: "undo" }, wide(4.5)).config).toEqual(alone);
+  });
+
+  it("starts from the room as it is once anything else changed it, the bridge's lights too", () => {
+    const others: RoomMapAction[] = [moveBed, { type: "apply", patch: { surfaces: { walls: "sage" } }, keepsLaidOut: true }, { type: "adopt", patch: { hueChannels: room.hueChannels } }];
+    for (const other of others) {
+      const changed = run(start, wide(5), other);
+      expect(roomBeforeSizes(changed.config)).toBeUndefined();
+      const next = run(changed, wide(4.5));
+      expect(roomBeforeSizes(next.config)).toBe(changed.config);
+      expect(run(next, wide(5)).config).toEqual(changed.config);
+    }
+    const again = run(start, wide(5), moveBed, wide(4));
+    expect(again.config.furniture.find((f) => f.id === "bed-1")!.x).toBeLessThan(0.4);
+  });
+
+  it("keeps a width while a depth or a height is typed after it, and a template as good as untouched", () => {
+    const both = run(start, wide(5), size({ widthMeters: 5, depthMeters: 4.6 }), size({ widthMeters: 5, depthMeters: 4.6, heightMeters: 3 }));
+    expect(both.config.dimensions).toEqual({ widthMeters: 5, depthMeters: 4.6, heightMeters: 3 });
+    expect(both.config).toEqual(run(start, size({ widthMeters: 5, depthMeters: 4.6, heightMeters: 3 })).config);
+    expect(both.config.laidOut).toEqual({ template: "bedroom" });
+  });
+
+  it.each(["usb-tv", undefined])("leaves the screen's strip behind it through every size, bound to %s", (backlightStripId) => {
+    const lit = loaded({ ...room, tvAnchor: { ...room.tvAnchor!, backlightStripId } });
+    for (const { config } of [run(lit, wide(2.4)), run(lit, wide(2.4), wide(5.5)), run(lit, wide(5.5), size({ widthMeters: 5.5, depthMeters: 3 }))]) {
+      expect(backlightOf(config)?.strip.stripId).toBe("usb-tv");
+      expect(stripCentre(config.usbStrips[0]!).x).toBeCloseTo(config.tvAnchor!.x + config.tvAnchor!.width / 2, 2);
     }
   });
 });

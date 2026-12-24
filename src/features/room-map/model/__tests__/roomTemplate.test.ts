@@ -8,11 +8,13 @@ import {
   DEFAULT_ROOM_MAP,
   type HueChannelPlacement,
   type RoomMapConfig,
+  translateStrip,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
 import { resolveHueChannelWorld } from "../hueChannelPosition";
 import { newStripPlace } from "../newStripPlace";
+import { keepStripInside } from "../pieceGeometry";
 import { resizeRoom } from "../roomResize";
 import { applyRoomTemplate, isRoomMapEmpty, isRoomWorkedOn } from "../roomTemplate";
 import { ROOM_TEMPLATES } from "../roomTemplates";
@@ -258,6 +260,17 @@ describe("isRoomWorkedOn", () => {
     ["a blank room the user named", map(), "Salon", true],
   ])("reads %s", (_what, config, name, worked) => {
     expect(isRoomWorkedOn(config, name, [])).toBe(worked);
+  });
+
+  // An older build moved every strip by half the growth, and its file is still read here.
+  it("reads a blank room an older build gave its size as it reads one sized now", () => {
+    const moved = (own: UsbStripPlacement) => ({ ...BLANK, dimensions: { widthMeters: 3.2, depthMeters: 4.4, heightMeters: 2.5 }, usbStrips: [keepStripInside(translateStrip(own, -0.9, 0.2), { width: 3.2, depth: 4.4 })] });
+    const connected = BLANK.usbStrips[0]!;
+    const bent = strip({ portName: PORT, startX: 2, startY: 2, endX: 3, endY: 3, corners: [{ x: 3, y: 2 }] });
+    expect(isRoomWorkedOn(moved(connected), undefined, [])).toBe(false);
+    expect(isRoomWorkedOn(moved(bent), undefined, [])).toBe(true);
+    expect(isRoomWorkedOn(moved(bent), undefined, [map({ usbStrips: [bent] })])).toBe(false);
+    expect(isRoomWorkedOn(sized({ ...BLANK, usbStrips: [bent] }, 3.2, 4.4), undefined, [map({ usbStrips: [bent] })])).toBe(false);
   });
 
   it("reads a blank room by whether another holds its strip on that port, at that height, bent and placed the same", () => {

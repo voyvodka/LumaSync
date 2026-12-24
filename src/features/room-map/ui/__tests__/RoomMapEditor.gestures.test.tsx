@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP, stripCentre } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
-import { resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
+import { planMetresToHue, resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { buildFootprint } from "../../model/roomFootprint";
 import { GESTURE_COALESCE_MS } from "../../state/roomMapReducer";
 import { HueChannelOverlay } from "../HueChannelOverlay";
@@ -19,9 +19,9 @@ import { UsbStripObject } from "../objects/UsbStripObject";
 import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 import { fetchHueCards } from "../dock/DockCard";
 
-const RoomMapEditor = () => {
+const RoomMapEditor = ({ onNavigateToDevices }: { onNavigateToDevices?: () => void }) => {
   __openOnPlanForTests();
-  return <RoomMapSurface />;
+  return <RoomMapSurface onNavigateToDevices={onNavigateToDevices} />;
 };
 
 vi.mock("react-i18next", () => ({
@@ -99,8 +99,8 @@ function canvasSofa(): HTMLElement {
   return label.parentElement;
 }
 
-async function renderEditor() {
-  const view = render(<RoomMapEditor />);
+async function renderEditor(onNavigateToDevices?: () => void) {
+  const view = render(<RoomMapEditor onNavigateToDevices={onNavigateToDevices} />);
   await flush();
   const root = view.container.querySelector(".lm-room-editor") as HTMLElement;
   expect(root).not.toBeNull();
@@ -1671,6 +1671,101 @@ describe("RoomMapEditor — the line over the dock", () => {
   it("says nothing when every piece is still inside", async () => {
     await cutToL([SOFA]);
     expect(said()).toBe("");
+  });
+
+  const typeWidth = (...texts: string[]) => typeSize("room-width", texts);
+  async function typeSize(testId: string, texts: string[]) {
+    const field = screen.getByTestId(testId);
+    fireEvent.focus(field);
+    for (const value of texts) fireEvent.change(field, { target: { value } });
+    await flush();
+    const typing = roomMapSaves().length;
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    fireEvent.blur(field);
+    return typing;
+  }
+
+  it("says how many pieces a smaller size put over each other, and Show picks the first", async () => {
+    const pieces = [{ ...SOFA, id: "a", label: "Shelf", x: 0, y: 0 }, { ...SOFA, id: "b", label: "Desk", x: 2, y: 0 }, { ...SOFA, id: "c", label: "Wardrobe", x: 4, y: 0 }];
+    stored({ furniture: pieces });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    await typeWidth("4");
+    expect(said()).toBe("");
+    await typeWidth("2");
+    expect(said()).toBe("roomMap:notice.overlap");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "roomMap:notice.show" })));
+    expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Shelf");
+  });
+
+  // Moving nothing, a height read the width's line out again.
+  it("says nothing at a height typed after a width, or over a piece already outside", async () => {
+    stored({ furniture: [{ ...SOFA, id: "a", x: 0, y: 0 }, { ...SOFA, id: "b", x: 2, y: 0 }, { ...SOFA, id: "c", x: 4, y: 0 }] });
+    const view = await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    await typeWidth("2");
+    expect(said()).toBe("roomMap:notice.overlap");
+    await typeSize("room-height", ["2,8"]);
+    expect(screen.getByTestId("room-height")).toHaveValue("2.80");
+    expect(said()).toBe("");
+    view.unmount();
+
+    stored({ dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, footprint: buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 2 }, { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }), furniture: [under("a", "Lamp")] });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    await typeSize("room-height", ["2,8"]);
+    expect(said()).toBe("");
+  });
+
+  describe("Hue lights a size moved", () => {
+    const lamp = (channelIndex: number, x: number, y: number, bridge = true) => ({ channelIndex, ...planMetresToHue(x, y, 5, 4), z: 0, entertainmentAreaId: "a", ...(bridge ? { channelId: channelIndex } : {}) });
+    const typed = async (room: Partial<RoomMapConfig>, width: string, toDevices?: () => void) => {
+      stored(room, { lastHueAreaId: "a" });
+      await renderEditor(toDevices);
+      await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+      await typeWidth(width);
+    };
+    const sofa = { ...SOFA, x: 4 };
+
+    it("says that the bridge has their old places, and leads to Devices", async () => {
+      const toDevices = vi.fn<() => void>();
+      await typed({ furniture: [sofa], hueChannels: [lamp(0, 4.5, 2.5), lamp(1, 2, 1)] }, "7", toDevices);
+      expect(said()).toBe("roomMap:notice.lights");
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "roomMap:notice.openDevices" })));
+      expect(toDevices).toHaveBeenCalledTimes(1);
+      expect(said()).toBe("");
+    });
+
+    it("says it of one near a wall with no piece beside it", async () => {
+      await typed({ furniture: [{ ...SOFA, x: 3 }], hueChannels: [lamp(0, 0.14, 2)] }, "8");
+      expect(said()).toBe("roomMap:notice.lights");
+      expect(screen.queryByRole("button", { name: "roomMap:notice.openDevices" })).toBeNull();
+    });
+
+    it("says it after what a size did to the pieces", async () => {
+      const row = [0, 2, 4].map((x) => ({ ...SOFA, id: `s${x}`, x, y: 0 }));
+      await typed({ furniture: row, hueChannels: [lamp(0, 4.5, 0.7)] }, "2");
+      expect(said()).toBe("roomMap:notice.overlap. roomMap:notice.lights");
+      expect(screen.getByRole("button", { name: "roomMap:notice.show" })).toBeInTheDocument();
+    });
+
+    it("says nothing of one that kept its place on the bridge, or that the bridge cannot be sent", async () => {
+      await typed({ furniture: [sofa], hueChannels: [lamp(0, 2, 1), lamp(1, 4.5, 2.5, false)] }, "7");
+      expect(said()).toBe("");
+    });
+  });
+
+  // "4,5" passes through "4": the room follows the number once it is finished.
+  it("moves nothing while a size is typed digit by digit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [{ ...SOFA, x: 4 }] });
+    await renderEditor();
+    await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
+    expect(await typeWidth("2", "2,", "2,5")).toBe(0);
+    await pause(GESTURE_COALESCE_MS);
+    expect(await typeWidth("4", "4,", "4,5")).toBe(1);
+    await pause(GESTURE_COALESCE_MS);
+    expect(roomMapSaves().map((m) => [m.dimensions.widthMeters, m.furniture[0]!.x])).toEqual([[2.5, 1.5], [4.5, 3.5]]);
   });
 
   it("goes at an undo, and a rectangle again says nothing", async () => {
