@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CALIBRATION,
   PAIRED,
+  applyOutputsMock,
   bootDone,
   env,
   loadShellStateMock,
@@ -41,6 +42,7 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { resetHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { ConfirmDialog } from "../shared/ui/ConfirmDialog/ConfirmDialog";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -213,5 +215,49 @@ describe("App navigation", () => {
     await act(async () => env.heldLeave?.());
     await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
     expect(screen.getByTestId("led-setup")).toHaveTextContent("closed");
+  });
+});
+
+// "Leave without saving?" is modal, yet ⌥1 turned the lights off behind it, and ⌘, or a tab quietly
+// changed where its answer would lead.
+describe("App behind a confirm dialog", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    });
+
+  function tree(asking: boolean) {
+    return (
+      <>
+        <App />
+        {asking && (
+          <ConfirmDialog title="Leave?" body="Unsaved" confirmLabel="Leave" cancelLabel="Stay" onConfirm={() => {}} onCancel={() => {}} />
+        )}
+      </>
+    );
+  }
+
+  it("holds the shortcuts, the tabs and the mode toggle until it is answered", async () => {
+    loadShellStateMock.mockResolvedValue({ uiMode: "full", lastSection: "lights", ledCalibration: CALIBRATION });
+    const { rerender } = render(tree(true));
+    await bootDone();
+    const before = applyOutputsMock.mock.calls.length;
+    const devices = screen.getByTestId("section-tab-devices");
+
+    press({ code: "Digit1", key: "1", altKey: true });
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) press({ code: "Comma", key: ",", ...modifier });
+    act(() => devices.click());
+    act(() => screen.getByText("open-led-setup").click());
+
+    expect(devices.closest("[role=tablist]")).toHaveAttribute("data-locked");
+    expect(screen.getByTestId("ui-mode-toggle")).toHaveAttribute("data-locked");
+    expect(applyOutputsMock.mock.calls.length).toBe(before);
+    expect(screen.getByTestId("active-section")).toHaveTextContent("lights");
+
+    rerender(tree(false));
+    press({ code: "Digit1", key: "1", altKey: true });
+    await waitFor(() => expect(applyOutputsMock.mock.calls.length).toBe(before + 1));
+    act(() => devices.click());
+    await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("devices"));
   });
 });

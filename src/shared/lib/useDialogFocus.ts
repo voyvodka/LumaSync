@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
+import { raiseModal } from "./modalOpen";
+
 const FOCUSABLE = [
   "a[href]",
   "button:not([disabled])",
@@ -46,6 +48,7 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
   useEffect(() => {
     if (!open) return;
     const container = containerRef.current;
+    const lowerModal = raiseModal();
     restoreToRef.current = document.activeElement as HTMLElement | null;
 
     if (container) {
@@ -56,6 +59,7 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
     }
 
     return () => {
+      lowerModal();
       const restoreTo = restoreToRef.current;
       restoreToRef.current = null;
       if (restoreTo?.isConnected) restoreTo.focus();

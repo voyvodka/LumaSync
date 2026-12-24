@@ -35,6 +35,7 @@ import {
   resolveKeybindPlatform,
 } from "@/shared/contracts/shell";
 import { takesText } from "@/shared/lib/editableTarget";
+import { isModalOpen } from "@/shared/lib/modalOpen";
 
 /**
  * Callback map — each action in `KEYBIND_ACTIONS` maps to a handler the
@@ -50,8 +51,8 @@ interface UseGlobalKeybindsOptions {
    */
   platform?: KeybindPlatform;
   /**
-   * Disable the hook entirely — used while a modal owns the keyboard or
-   * during the UI-mode fade so shortcuts do not fire mid-transition.
+   * Disable the hook entirely — used during the UI-mode fade so shortcuts
+   * do not fire mid-transition.
    */
   disabled?: boolean;
 }
@@ -100,7 +101,8 @@ export function useGlobalKeybinds(
     ).map((action) => [action, getKeybindDefinition(action, resolvedPlatform)]);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (takesText(event.target)) return;
+      // A modal owns the keyboard: its focus trap holds Tab and Escape only.
+      if (isModalOpen() || takesText(event.target)) return;
 
       for (const [action, definition] of definitions) {
         if (!keyMatches(event, definition)) continue;
