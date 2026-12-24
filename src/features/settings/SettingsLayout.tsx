@@ -4,6 +4,7 @@ import { normalizeOutputTargets } from "@/shared/contracts/mode";
 import { SECTION_IDS, SECTION_ORDER, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { shallowEqual } from "@/shared/lib/store";
+import { useLights, useOpenLight } from "@/features/lights/state/lights";
 import { LightsPage } from "@/features/lights/ui/LightsPage";
 import { SettingsPage } from "./ui/SettingsPage";
 import { buildDiagnostics } from "./ui/diagnostics";
@@ -74,17 +75,24 @@ const selectLayoutNavigation = (state: NavigationState) => ({
 });
 
 const selectLighting = (state: LightingControlState) => state;
-const selectHue = (status: HueShellStatus) => status;
+const selectHue = (status: HueShellStatus) => ({
+  configured: status.configured,
+  reachable: status.reachable,
+  probeVerdict: status.probeVerdict,
+});
 
 const LightsPanel = memo(function LightsPanel() {
   const lighting = useLightingControlState(selectLighting);
-  const hue = useHueShellStatus(selectHue);
+  const hue = useHueShellStatus(selectHue, shallowEqual);
   const { changeMode, changeOutputTargets } = useLightingActions();
+  const lights = useLights();
+  const openLight = useOpenLight();
   const { goToSection } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
   return (
     <div className="h-full overflow-hidden">
       <LightsPage
+        lights={lights}
         mode={lighting.lightingMode}
         outputTargets={lighting.outputTargets}
         localOutputConnected={lighting.localSink !== null}
@@ -93,15 +101,13 @@ const LightsPanel = memo(function LightsPanel() {
         bootstrapDone={lighting.bootstrapDone}
         hueReachable={hue.reachable}
         hueProbeVerdict={hue.probeVerdict}
-        hueStreaming={hue.streaming}
-        hueReconnecting={hue.reconnecting}
-        hueStreamFailed={hue.streamFailed}
         calibration={lighting.calibration}
         modeLockReason={lighting.modeLockReason}
         isModeTransitioning={lighting.isModeTransitioning}
         onModeChange={changeMode}
         onOutputTargetsChange={changeOutputTargets}
         onAddOutput={openDevices}
+        onOpenLight={openLight}
       />
     </div>
   );

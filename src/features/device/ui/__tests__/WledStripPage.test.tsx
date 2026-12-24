@@ -92,7 +92,7 @@ describe("WledStripPage", () => {
     const sink = wled();
     renderPage({ wled: sink, connectDeps: deps });
 
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.disconnected");
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.notConnected");
     fireEvent.click(screen.getByTestId("strip-connect"));
 
     await waitFor(() => expect(sink.markConnected).toHaveBeenCalledWith(DEVICE));
@@ -141,6 +141,7 @@ describe("WledStripPage", () => {
     rerender(
       <WledStripPage isActive strip={strip} name="Panel" wled={{ ...sink, activeWledReachable: false }} connectDeps={deps} />,
     );
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.unreachable");
     const row = screen.getByTestId("wled-address");
     fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: moved.ip } });
     fireEvent.click(within(row).getByTestId("wled-address-add"));

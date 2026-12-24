@@ -34,11 +34,13 @@ export interface StatusAttention {
 }
 
 export interface StatusItem {
+  /** Tells two lights of one kind apart. */
+  key: string;
   /** Names the chip in its test id; the label is translated, so it cannot. */
   id: "cap" | "usb" | "wled" | "hue";
-  /** Short name, e.g. "USB", "Hue". */
+  /** Short name, e.g. "Strip", "Hue". */
   label: string;
-  /** One word, e.g. "Ready", "Streaming". */
+  /** One word, e.g. "Ready", "Lit". */
   state: string;
   /** Drives the dot and the word's colour. */
   kind: StatusKind;
@@ -74,7 +76,7 @@ export function StatusBar({ items, uiMode, lightingActive = true, trailing }: St
       data-nerd-stats={showNerdStats ? "on" : "off"}
     >
       {shownItems.map((item) => (
-        <StatusChip key={item.label} item={item} />
+        <StatusChip key={item.key} item={item} />
       ))}
       {showNerdStats && <FpsPill isCompact={isCompact} enabled={lightingActive} />}
       <div className={styles.spacer} />

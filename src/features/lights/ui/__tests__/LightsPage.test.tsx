@@ -13,8 +13,9 @@ import { readStoredScenes } from "@/features/scenes/model/sceneLibrary";
 import { __resetScenesForTests } from "@/features/scenes/state/scenesStore";
 import { __resetRuntimeHealthForTests } from "@/features/telemetry/runtimeHealthSource";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
-import { LightsPage } from "../LightsPage";
-import { hueUnavailableSubKey } from "../OutputsRail";
+import type { HueFacts, StripFacts } from "../../model/lightState";
+import { lightsOf } from "../../model/lights";
+import { LightsPage as Page, type LightsPageProps } from "../LightsPage";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 
 const { shellStateRef, saveMock, telemetryMock, healthListeners } = vi.hoisted(() => ({
@@ -77,13 +78,14 @@ vi.mock("react-i18next", () => ({
           "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
         "lights:signal.linkBudget.hint": "Shorten the strip or output over WLED.",
         "lights:dock.outputs": "Outputs",
-        "lights:dock.rows.usbName": "USB",
+        "lights:light.strip": "Strip",
+        "lights:light.wled": "WLED",
+        "lights:light.hue": "HUE",
+        "lights:state.lit": "Lit",
+        "lights:state.ready": "Ready",
+        "lights:state.notConnected": "Not connected",
         "lights:dock.rows.usbType": "CH340",
-        "lights:dock.rows.usbSubUnavailable": "No strip connected",
-        "lights:dock.rows.wledName": "WLED",
-        "lights:dock.rows.hueName": "HUE",
         "lights:dock.rows.hueType": "ENTERTAINMENT",
-        "lights:dock.rows.hueSubIdle": "Bridge · standby",
         "lights:dock.addAria": "Add Hue zone",
         "roomMap:hueZones.defaultName": "Zone {{N}}",
         "lights:scenes.suggested.movie": "Movie",
@@ -114,19 +116,47 @@ vi.mock("react-i18next", () => ({
   Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
 }));
 
-describe("hueUnavailableSubKey", () => {
-  it("only says not configured when no bridge is paired", () => {
-    expect(hueUnavailableSubKey(false, null, true)).toBe("lights:dock.rows.hueSubUnavailable");
-    expect(hueUnavailableSubKey(false, "credentialRejected", true)).toBe("lights:dock.rows.hueSubUnavailable");
-    expect(hueUnavailableSubKey(true, "credentialRejected", true)).toBe("lights:dock.rows.hueSubKeyRejected");
-    expect(hueUnavailableSubKey(true, "unreachable", true)).toBe("lights:dock.rows.hueSubUnreachable");
-    expect(hueUnavailableSubKey(true, null, true)).toBe("lights:dock.rows.hueSubChecking");
-  });
+type Facts = Omit<LightsPageProps, "lights"> & {
+  hueStreaming: boolean;
+  hueReconnecting?: boolean;
+  hueStreamFailed?: boolean;
+};
 
-  it("does not call a bridge unpaired before boot has read the saved pairing", () => {
-    expect(hueUnavailableSubKey(false, null, false)).toBe("lights:dock.rows.hueSubChecking");
+/** The page on the lights the shell would make of the same facts. */
+function LightsPage({ hueStreaming, hueReconnecting = false, hueStreamFailed = false, ...props }: Facts) {
+  const { outputTargets, localSink, hueConfigured, hueProbeVerdict = null, modeLockReason } = props;
+  const settled = props.bootstrapDone ?? true;
+  const strip: StripFacts = {
+    settled,
+    known: true,
+    sink: localSink,
+    restoring: null,
+    refused: false,
+    failing: false,
+    laidOut: modeLockReason === null,
+    on: outputTargets.includes("usb"),
+    driven: props.mode.kind !== "off" && outputTargets.includes("usb"),
+  };
+  const hue: HueFacts = {
+    settled,
+    paired: hueConfigured,
+    configured: hueConfigured,
+    reachable: props.hueReachable ?? true,
+    verdict: hueProbeVerdict,
+    on: outputTargets.includes("hue"),
+    streaming: hueStreaming,
+    reconnecting: hueReconnecting,
+    streamFailed: hueStreamFailed,
+    takenOver: false,
+    waiting: false,
+    leftOut: null,
+  };
+  const lights = lightsOf({
+    strips: [{ id: "strip-1", name: null, transport: null, ...strip }],
+    hue: [{ id: "hue", name: null, ...hue }],
   });
-});
+  return <Page {...props} lights={lights} />;
+}
 
 describe("LightsPage", () => {
   it("asks for a re-pair when a paired bridge rejects the key", () => {
@@ -146,8 +176,8 @@ describe("LightsPage", () => {
       />,
     );
 
-    expect(screen.getByText("lights:dock.rows.hueSubKeyRejected")).toBeInTheDocument();
-    expect(screen.queryByText("lights:dock.rows.hueSubUnavailable")).not.toBeInTheDocument();
+    expect(screen.getByText("lights:state.repair")).toBeInTheDocument();
+    expect(screen.queryByText("lights:state.notSetUp")).not.toBeInTheDocument();
   });
 
   // The dock row read "DTLS 20 Hz" beside a green dot for as long as the
@@ -169,9 +199,9 @@ describe("LightsPage", () => {
       />,
     );
 
-    expect(screen.getByText("lights:dock.rows.hueSubReconnecting")).toBeInTheDocument();
-    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "reconnecting");
-    expect(screen.queryByText("lights:dock.rows.hueSubStreaming")).not.toBeInTheDocument();
+    expect(screen.getByText("lights:state.connecting")).toBeInTheDocument();
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "connecting");
+    expect(screen.getByTestId("output-row-hue")).not.toHaveTextContent(/lit/i);
   });
 
   // The health reconciler drops "hue" from the active targets on Failed, so
@@ -193,9 +223,9 @@ describe("LightsPage", () => {
       />,
     );
 
-    expect(screen.getByText("lights:dock.rows.hueSubFailed")).toBeInTheDocument();
-    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "failed");
-    expect(screen.queryByText("Bridge · standby")).not.toBeInTheDocument();
+    expect(screen.getByText("lights:state.streamStopped")).toBeInTheDocument();
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "streamStopped");
+    expect(screen.getByTestId("output-row-hue")).not.toHaveTextContent(/ready/i);
   });
 
   it("names the page for a screen reader", () => {
@@ -343,7 +373,7 @@ describe("LightsPage", () => {
     await user.click(off);
     expect(onModeChange).toHaveBeenCalledWith(expect.objectContaining({ kind: "off" }));
 
-    const usbRow = screen.getByRole("switch", { name: "USB" });
+    const usbRow = screen.getByRole("switch", { name: "Strip" });
     expect(usbRow).toBeEnabled();
     await user.click(usbRow);
     expect(onOutputTargetsChange).toHaveBeenCalledWith(["hue"]);
@@ -401,7 +431,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
 
   /**
    * The defect: the row was gated on a serial port and hardcoded to say USB,
-   * so a WLED-only setup saw "No strip connected" on a disabled control while
+   * so a WLED-only setup saw "Not connected" on a disabled control while
    * Rust was perfectly able to drive the panel through `UsbOutputPlan::Wled`.
    */
   it("offers a WLED panel as a usable output rather than calling it a missing strip", () => {
@@ -410,16 +440,16 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect(text).toContain("WLED");
     expect(text).toContain("192.168.1.42");
     expect(text).not.toContain("CH340");
-    expect(text).not.toContain("No strip connected");
-    expect(row).not.toHaveAttribute("data-state", "unavailable");
+    expect(text).not.toContain("Not connected");
+    expect(row).toHaveAttribute("data-state", "ready");
   });
 
-  it("says a bound WLED panel is not answering, and keeps it usable", () => {
+  it("says a bound WLED panel is not answering", () => {
     const { row, text } = renderWithSink({ transport: "wled", id: "192.168.1.42", reachable: false });
 
-    expect(text).toContain("lights:dock.rows.wledSubSilent");
-    expect(row).not.toHaveAttribute("data-state", "unavailable");
-    expect(renderWithSink({ transport: "wled", id: "192.168.1.42" }).text).not.toContain("wledSubSilent");
+    expect(text).toContain("lights:state.unreachable");
+    expect(row).toHaveAttribute("data-state", "unreachable");
+    expect(renderWithSink({ transport: "wled", id: "192.168.1.42" }).text).not.toContain("unreachable");
   });
 
   it("still names the chip when the bound sink is a serial strip", () => {
@@ -428,7 +458,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
       id: "/dev/cu.usbserial-1420",
     });
 
-    expect(text).toContain("USB");
+    expect(text).toContain("Strip");
     expect(text).toContain("CH340");
     expect(text).not.toContain("WLED");
   });
@@ -448,11 +478,11 @@ describe("LightsPage — the local output row names what is actually bound", () 
   it("reports nothing connected when neither transport is bound", () => {
     const { row, text } = renderWithSink(null);
 
-    expect(text).toContain("No strip connected");
-    expect(row).toHaveAttribute("data-state", "unavailable");
+    expect(text).toContain("Not connected");
+    expect(row).toHaveAttribute("data-state", "notConnected");
   });
 
-  // The toggles read ON beside "No strip connected" / "Not configured". The
+  // The toggles read ON beside "Not connected" / "Not set up". The
   // saved selection still holds both; only what is shown follows availability.
   it("shows an unavailable output as off while it stays selected", async () => {
     const onOutputTargetsChange = vi.fn<(targets: HueRuntimeTarget[]) => void>();
@@ -473,13 +503,41 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const rows = view.container.querySelectorAll('[data-testid^="output-row-"]');
     expect(rows).toHaveLength(2);
     const user = userEvent.setup();
+    expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["notConnected", "notSetUp"]);
     for (const row of rows) {
-      expect(row).toHaveAttribute("data-state", "unavailable");
       const toggle = row.querySelector('[role="switch"]') as HTMLElement;
       expect(toggle).toHaveAttribute("aria-checked", "false");
       await user.click(toggle);
     }
     expect(onOutputTargetsChange).not.toHaveBeenCalled();
+  });
+
+  // The row said the trouble and could not be pressed; the way to it was a notice or the status bar.
+  it("opens the page of a light in trouble from its row, in place of a switch that cannot work", async () => {
+    const onOpenLight = vi.fn<NonNullable<LightsPageProps["onOpenLight"]>>();
+    render(
+      <LightsPage
+        mode={{ kind: "ambilight" }}
+        outputTargets={["usb", "hue"]}
+        localOutputConnected
+        localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
+        hueConfigured
+        hueReachable={false}
+        hueProbeVerdict="unreachable"
+        hueStreaming={false}
+        modeLockReason={null}
+        onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
+        onOutputTargetsChange={vi.fn<(targets: HueRuntimeTarget[]) => void>()}
+        onOpenLight={onOpenLight}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("switch", { name: "HUE" })).toBeNull();
+    // The strip is all that can light now, so it stays on.
+    expect(screen.getByRole("switch", { name: "Strip" })).toBeDisabled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /HUE.*lights:state\.unreachable/ }));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ page: "hue", state: "unreachable" }));
   });
 
   // USB selected but unplugged, Hue live: Hue was the last output reaching
@@ -675,7 +733,7 @@ describe("LightsPage — output availability gate", () => {
   it("says checking on the Hue row — not that nothing is paired — while the bridge's first probe runs", async () => {
     await renderWithOutputs({ hueConfigured: true, hueReachable: false, hueProbeVerdict: null });
 
-    expect(screen.getByText("lights:dock.rows.hueSubChecking")).toBeInTheDocument();
+    expect(screen.getByText("lights:state.checking")).toBeInTheDocument();
     expect(screen.queryByTestId("output-checking")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Ambilight/ })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /Solid/ })).toBeDisabled();

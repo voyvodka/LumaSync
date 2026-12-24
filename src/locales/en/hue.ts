@@ -4,9 +4,6 @@ export default {
     refreshAreas: "Refresh areas",
     stop: "Stop Hue",
   },
-  bridge: {
-    unreachable: "Unreachable",
-  },
   manualIp: {
     description: "If auto-discovery did not find your bridge, enter its IP address.",
     inputLabel: "Bridge IP address",
@@ -227,12 +224,8 @@ export default {
     stopFirst: "Stop Hue first; it is running on that bridge.",
   },
   state: {
-    streaming: "Streaming",
-    idle: "Ready",
     statusUnknown: "Status unknown",
     stale: "Needs a check",
-    reconnecting: "Reconnecting…",
-    streamFailed: "Stopped",
     stopPartial: "Didn't fully stop",
     gateBlocked: "Couldn't start",
     authError: "Key refused",
@@ -241,10 +234,7 @@ export default {
     pairingLinkButton: "Press the button",
     pairingTimedOut: "Timed out",
     pairingDeferred: "Try again soon",
-    areaSelect: "Paired",
-    areaBusy: "Area in use",
     unpaired: "Not paired",
-    checkingCredentials: "Checking…",
     offlineNote: "It isn't answering on the network. Its address may have changed.",
     searching: "Searching…",
     searchFailed: "Search failed",

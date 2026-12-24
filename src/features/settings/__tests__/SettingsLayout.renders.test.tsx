@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SECTION_IDS, type SectionId } from "@/shared/contracts/shell";
 import { normalizeOutputTargets, type LightingModeConfig } from "@/shared/contracts/mode";
-import { renderWithShellStores } from "@/test/shellProviders";
+import type { Light } from "@/features/lights/model/lights";
+import { DEFAULT_LIGHTS, renderWithShellStores } from "@/test/shellProviders";
 
 const renders: Record<string, number> = {};
 const count = (name: string) => {
@@ -25,12 +26,12 @@ vi.mock("@/features/persistence/shellStore", () => ({
 }));
 
 vi.mock("@/features/lights/ui/LightsPage", () => ({
-  LightsPage: ({ mode, hueStreaming }: { mode: LightingModeConfig; hueStreaming: boolean }) => {
+  LightsPage: ({ mode, lights }: { mode: LightingModeConfig; lights: readonly Light[] }) => {
     count("lights");
     return (
       <>
         <p data-testid="lights-mode">{mode.kind}</p>
-        <p data-testid="lights-hue-streaming">{String(hueStreaming)}</p>
+        <p data-testid="lights-states">{lights.map((light) => light.state).join(",")}</p>
       </>
     );
   },
@@ -297,13 +298,16 @@ describe("SettingsLayout render boundaries", () => {
     expect(renders.devices).toBe(before + 1);
   });
 
-  it("re-renders the Lights page for a Hue status change, which it does show", async () => {
+  it("re-renders the Lights page for a light whose state changes, and not for a list that says the same", async () => {
     const shell = await renderFull(SECTION_IDS.LIGHTS);
     const before = renders.lights;
 
     shell.setHue({ streaming: true });
+    shell.setLights(structuredClone([...DEFAULT_LIGHTS]));
+    expect(renders.lights).toBe(before);
 
-    expect(screen.getByTestId("lights-hue-streaming")).toHaveTextContent("true");
+    shell.setLights(DEFAULT_LIGHTS.map((light) => (light.id === "hue" ? { ...light, state: "unreachable" } : light)));
+    expect(screen.getByTestId("lights-states")).toHaveTextContent("lit,unreachable");
     expect(renders.lights).toBe(before + 1);
   });
 

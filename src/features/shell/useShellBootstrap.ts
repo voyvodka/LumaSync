@@ -6,7 +6,7 @@ import {
   type LedCalibrationConfig,
 } from "@/features/calibration/model/contracts";
 import { localOutputs } from "@/features/device/state/localOutputsStore";
-import { toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
+import { isHuePaired, toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
 import type { BootLightingInput } from "@/features/mode/state/useLightingModeOrchestrator";
 import {
   onboardingBootFacts,
@@ -19,7 +19,8 @@ import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/she
 import { pushTrayLabels } from "./useTrayIntegration";
 import { showAtLaunch } from "./launchShow";
 import { framedUiMode, initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
-import { primaryStripOf } from "@/features/strips/model/stripSelectors";
+import { primaryStripOf, stripsOf } from "@/features/strips/model/stripSelectors";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 /**
  * Every slice bootstrap writes. Passed as one bag so the ordering spine stays
@@ -33,6 +34,10 @@ export interface ShellBootstrapSink {
   setHasCompletedOnboarding: (completed: boolean) => void;
   setOnboardingBootFacts: (facts: OnboardingBootFacts) => void;
   setHueStartConfig: (config: HueStartConfig | null) => void;
+  /** A bridge is paired, with or without an area. */
+  setHuePaired: (paired: boolean) => void;
+  /** The saved strips, at boot and after every save of them. */
+  setStrips: (strips: readonly LedStrip[]) => void;
   /**
    * The launch restore. Rust reads the saved mode and outputs itself, waits
    * out a held Hue area once, and leaves the saved choice alone whatever runs.
@@ -116,6 +121,8 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         const hueStartConfig = toHueStartConfig(state);
         sink.setOnboardingBootFacts(onboardingBootFacts(state, hueStartConfig !== null));
         sink.setHueStartConfig(hueStartConfig);
+        sink.setHuePaired(isHuePaired(state));
+        sink.setStrips(stripsOf(state));
 
         // Restore window geometry immediately — before any heavy async work —
         // so the window settles into its saved position without a visible jump.
@@ -197,6 +204,7 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
       onShellStateSaved((saved) => {
         if (!("ledStrips" in saved)) return;
         sinkRef.current.setSavedCalibration(normalizeLedCalibrationConfig(primaryStripOf(saved)?.layout));
+        sinkRef.current.setStrips(stripsOf(saved));
       }),
     [],
   );

@@ -35,7 +35,10 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { buildStatusItems, resolveHueHeldOut } from "./features/shell/statusItems";
+import { buildStatusItems } from "./features/shell/statusItems";
+import { LightsProvider, openLight } from "./features/lights/state/lights";
+import { useShellLights } from "./features/lights/state/useShellLights";
+import type { LedStrip } from "./shared/contracts/strips";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
 import { currentNoticeView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
@@ -164,7 +167,9 @@ function Shell() {
     navigation.setUIMode(currentMode);
   }, [navigation, currentMode]);
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
+  const [strips, setStrips] = useState<readonly LedStrip[]>([]);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
+  const [huePaired, setHuePaired] = useState(false);
   const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
@@ -219,7 +224,7 @@ function Shell() {
   // a failed one retries sooner; see `updateCheckSchedule.ts`.
   useBackgroundUpdateChecks(checkForUpdatesInBackground);
 
-  const { runtimeState: hueRuntimeState } = useHueStreamHealth({
+  const { runtimeState: hueRuntimeState, code: hueStreamCode } = useHueStreamHealth({
     hueTargetSelected: selectedOutputTargets.includes("hue"),
   });
 
@@ -252,6 +257,8 @@ function Shell() {
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
+    setHuePaired,
+    setStrips,
     restoreLighting: mode.restoreAtBoot,
   });
 
@@ -269,7 +276,7 @@ function Shell() {
     onSelectTargets: handleOutputTargetsChange,
   });
 
-  useHueStartConfigSync(setHueStartConfig);
+  useHueStartConfigSync(setHueStartConfig, setHuePaired);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -426,9 +433,6 @@ function Shell() {
     });
     return "shown";
   };
-
-  const openDevicesSection = (category: DeviceCategory) =>
-    void handleSectionChange(SECTION_IDS.DEVICES, category);
 
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.
@@ -594,26 +598,25 @@ function Shell() {
     view: noticeView,
   });
 
+  const lights = useShellLights({
+    bootstrapDone,
+    strips,
+    localSink,
+    localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
+    ports,
+    laidOut: savedCalibration !== undefined,
+    outputFailing: outputHealth.outputFailureCode !== null,
+    selectedTargets: selectedOutputTargets,
+    activeTargets: activeOutputTargets,
+    usbHeldOut: mode.usbHeldOutReason,
+    hue: hueShellStatus,
+    huePaired,
+    hueStreamCode,
+    hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
+    hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+  });
   const statusItems = buildStatusItems(
-    {
-      ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT,
-      localSink,
-      // Before boot the remembered port and WLED sink are simply unread.
-      localEverConfigured:
-        !bootstrapDone || localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
-      hueStreaming,
-      hueReconnecting,
-      hueFailed: hueStreamFailed,
-      hueHeldOut: resolveHueHeldOut({
-        leftOutReason: mode.hueHeldOutReason,
-        bootHueRetry: mode.bootHueRetryNotice,
-        lightingRunning: lightingMode.kind !== LIGHTING_MODE_KIND.OFF,
-        hueSessionActive,
-      }),
-      hueReachable,
-      hueConfigured: hueStartConfig !== null,
-      onOpenDevices: openDevicesSection,
-    },
+    { ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, lights, onOpenLight: (light) => void openLight(navigationActions, light) },
     t,
   );
   const statusBarHeight = statusBarHeightPx(currentMode);
@@ -624,6 +627,7 @@ function Shell() {
     <NavigationProvider store={navigation} actions={navigationActions}>
       <LightingControlProvider state={lightingControlState} actions={lightingControlActions}>
         <HueShellStatusProvider status={hueShellStatus}>
+        <LightsProvider lights={lights}>
         <SetupGuideProvider actions={{ restart: restartSetupGuide }}>
         {/* Custom cross-platform title bar. Sits above everything. Handles
             native drag + double-click zoom, hosts the compact-mode toggle, and
@@ -709,6 +713,7 @@ function Shell() {
             queue waits under it, inert and outside its focus trap. */}
         <UpdateModalHost />
         </SetupGuideProvider>
+        </LightsProvider>
         </HueShellStatusProvider>
       </LightingControlProvider>
     </NavigationProvider>

@@ -85,7 +85,7 @@ describe("App boot", () => {
       await bootDone();
 
       publish({ bootHueRetry: "waiting" });
-      await waitFor(() => expect(hueChip()).toHaveTextContent("shell:statusBar.state.waiting"));
+      await waitFor(() => expect(hueChip()).toHaveTextContent("lights:state.waiting"));
       expect(screen.queryByTestId("shell-notice-slot")?.getAttribute("data-queue") ?? "").not.toContain(
         "hue-boot-retry",
       );

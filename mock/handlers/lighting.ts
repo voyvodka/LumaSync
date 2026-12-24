@@ -169,6 +169,15 @@ function releaseHue(): ApplyOutputsResult {
   return reply("OUTPUTS_APPLIED", outcome);
 }
 
+/** `hue_refusal_reason` in `outputs/transaction.rs`: what the start answered, as the reason Hue stays out. */
+function hueRefusal(): HueLeftOutReason {
+  const { hue } = getWorld();
+  if (!hue.credentialValid) return HUE_LEFT_OUT_REASON.AUTH;
+  if (!hue.reachable) return HUE_LEFT_OUT_REASON.UNREACHABLE;
+  if (activeStreamerHeld(hue)) return HUE_LEFT_OUT_REASON.IN_USE;
+  return HUE_LEFT_OUT_REASON.UNREACHABLE;
+}
+
 /** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream, with Hue in the running mode. */
 function restartHue(): ApplyOutputsResult {
   const outcome = emptyOutcome();
@@ -187,12 +196,7 @@ function restartHue(): ApplyOutputsResult {
     applyLightingMode({ ...running, targets: selection });
     return reply("OUTPUTS_APPLIED", outcome);
   }
-  const { hue } = getWorld();
-  const reason = !hue.credentialValid
-    ? HUE_LEFT_OUT_REASON.AUTH
-    : hue.reachable && activeStreamerHeld(hue)
-      ? HUE_LEFT_OUT_REASON.IN_USE
-      : HUE_LEFT_OUT_REASON.UNREACHABLE;
+  const reason = hueRefusal();
   if (!selection.includes("usb")) {
     // On Hue alone the mode keeps running, for the next try to join.
     outcome.hueNotStarted = reason;
@@ -348,7 +352,7 @@ export const lightingRuntimeHandlers = {
       if (applied.status.code === "HUE_NOT_READY" && run.includes("usb") && run.length > 1) {
         if (outcome.hueStartCode === HUE_RUNTIME_STATUS.TRANSIENT_RETRY_SCHEDULED) stopHueIfStreaming();
         run = ["usb"];
-        heldOut = HUE_LEFT_OUT_REASON.UNREACHABLE;
+        heldOut = hueRefusal();
         outcome.hueLeftOut = heldOut;
         outcome.droppedTargets = ["hue"];
         selection = run;
@@ -366,7 +370,7 @@ export const lightingRuntimeHandlers = {
       }
       outcome.applyStatus = applied.status;
       if (applied.status.code === "HUE_NOT_READY" && choice && run.length === 1 && run[0] === "hue") {
-        outcome.hueNotStarted = HUE_LEFT_OUT_REASON.UNREACHABLE;
+        outcome.hueNotStarted = hueRefusal();
       }
       // A gate refuses before the test's worker is stopped; a start that fails is after it.
       if (applied.status.code === "AMBILIGHT_MODE_START_FAILED") endTest();

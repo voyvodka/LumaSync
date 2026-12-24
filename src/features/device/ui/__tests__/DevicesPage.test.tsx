@@ -235,7 +235,7 @@ describe("DevicesPage — Hue page states", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("hue-area-row")).toHaveTextContent("Living Room");
-      expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.idle");
+      expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.ready");
     });
   });
 
@@ -291,7 +291,7 @@ describe("DevicesPage — Hue page states", () => {
     }));
 
     await waitFor(() => {
-      expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streaming");
+      expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
     });
   });
 

@@ -24,6 +24,8 @@ export function useHueHealth<T>(
 export const selectHueStreamState = (state: HueHealthState): HueRuntimeState | null =>
   state.snapshot?.stream?.status?.state ?? null;
 
+export const selectHueStreamCode = (state: HueHealthState): string | null => state.snapshot?.stream?.status?.code ?? null;
+
 export const selectHueRuntimeStatus = (state: HueHealthState): HueRuntimeStatusView | null =>
   state.snapshot?.stream?.status ?? null;
 

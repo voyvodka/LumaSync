@@ -34,6 +34,8 @@ function sink(overrides: Partial<ShellBootstrapSink> = {}): ShellBootstrapSink {
     setHasCompletedOnboarding: vi.fn(),
     setOnboardingBootFacts: vi.fn<ShellBootstrapSink["setOnboardingBootFacts"]>(),
     setHueStartConfig: vi.fn(),
+    setHuePaired: vi.fn<ShellBootstrapSink["setHuePaired"]>(),
+    setStrips: vi.fn<ShellBootstrapSink["setStrips"]>(),
     restoreLighting: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };

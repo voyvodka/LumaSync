@@ -13,23 +13,28 @@ export interface HueStartConfig {
   areaId: string;
 }
 
-/** Returns `null` unless bridge, area and a pairing are all present. */
-export function toHueStartConfig(state: {
+interface SavedPairing {
   lastHueBridge?: { ip: string };
   hueAppKey?: string;
   hueClientKey?: string;
   credentialStorageBackend?: HueCredentialBackend;
   lastHueAreaId?: string;
-}): HueStartConfig | null {
+}
+
+/** A bridge and its key are saved, with or without an area. An empty app key is the keychain signal,
+ *  so it can no longer stand in for "never paired" — the backend field has to answer that instead. */
+export function isHuePaired(state: SavedPairing): boolean {
+  if (!state.lastHueBridge?.ip?.trim()) return false;
+  return Boolean(state.hueAppKey?.trim()) || state.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
+}
+
+/** Returns `null` unless bridge, area and a pairing are all present. */
+export function toHueStartConfig(state: SavedPairing): HueStartConfig | null {
   const bridgeIp = state.lastHueBridge?.ip?.trim();
   const username = state.hueAppKey?.trim() ?? "";
   const clientKey = state.hueClientKey?.trim() ?? "";
   const areaId = state.lastHueAreaId?.trim();
-  // An empty app key is the keychain signal, so it can no longer stand in for
-  // "never paired" — the backend field has to answer that instead.
-  const paired =
-    !!username || state.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
-  if (!bridgeIp || !areaId || !paired) return null;
+  if (!bridgeIp || !areaId || !isHuePaired(state)) return null;
   return { bridgeIp, username, clientKey, areaId };
 }
 
