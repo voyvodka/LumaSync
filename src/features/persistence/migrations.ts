@@ -177,6 +177,30 @@ export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_
   return next;
 }
 
+/**
+ * A file at the current version that an older build has saved into since: it leaves the version as it
+ * is and writes its own shapes behind it, so no step would ever run on them. These are the steps that
+ * change nothing in what this version wrote. `10 → 11` is not one of them, since it would reset the
+ * height of every zone, and `7 → 8` is not: a strip changed over there stays as it is here.
+ */
+export function adoptOlderBuildWrites(state: ShellState): ShellState {
+  const steps: [to: number, step: (state: ShellState) => ShellState][] = [
+    [4, migrateV3ToV4],
+    [5, migrateV4ToV5],
+    [6, migrateV5ToV6],
+    [7, migrateV6ToV7],
+    [9, migrateV8ToV9],
+    [10, migrateV9ToV10],
+    [12, migrateV11ToV12],
+  ];
+  const next = steps.reduce((at, [to, step]) => runStep(at, to, step), dropDamagedRecords(state));
+  // It stores a new pairing in the clear, for the bridge it names. The marker says the keychain has
+  // the pair, which would leave the old one in use and the new one in the file for good.
+  if (next.hueAppKey && next.hueClientKey) delete next.credentialStorageBackend;
+  console.info("[LumaSync] migration: took over what an older build saved in this file");
+  return { ...next, schemaVersion: state.schemaVersion };
+}
+
 /** The last resort behind `dropDamagedRecords`: a step that still throws is passed over with its
  *  data as it was, since stopping there would hold back every later step at every launch. */
 function runStep(state: ShellState, to: number, step: (state: ShellState) => ShellState): ShellState {

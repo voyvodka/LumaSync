@@ -26,6 +26,10 @@ const WRITER_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice
  * re-migrated, which normally settles on the second try. */
 const MIGRATION_WRITE_ATTEMPTS = 3;
 
+/** Every build up to schema 6 puts this default back on each save and `6 → 7` deletes it, so in a
+ * file at the current version it says that an older build has saved since. */
+const OLDER_BUILD_MARK = "startupEnabled";
+
 /** A stored snapshot as the app reads it: defaults filled in, then migrated. The steps load only
  *  for a snapshot that needs them, so every window's entry does not carry them. */
 async function readSnapshot(saved: Partial<ShellState>): Promise<ShellState> {
@@ -39,10 +43,11 @@ async function readSnapshot(saved: Partial<ShellState>): Promise<ShellState> {
 
   // A damaged record is dropped and a failing step skipped inside `migrateShellState`. Caught
   // for the rest, the import included: the unmigrated shape boots and the next launch retries.
-  if (merged.schemaVersion >= SHELL_STATE_SCHEMA_VERSION) return merged;
+  const olderBuildSaved = merged.schemaVersion === SHELL_STATE_SCHEMA_VERSION && OLDER_BUILD_MARK in merged;
+  if (merged.schemaVersion >= SHELL_STATE_SCHEMA_VERSION && !olderBuildSaved) return merged;
   try {
-    const { migrateShellState } = await import("./migrations");
-    return migrateShellState(merged);
+    const { adoptOlderBuildWrites, migrateShellState } = await import("./migrations");
+    return olderBuildSaved ? adoptOlderBuildWrites(merged) : migrateShellState(merged);
   } catch (error) {
     console.warn(
       "[LumaSync] migration: schemaVersion upgrade failed; keeping legacy shape until next launch",
@@ -80,7 +85,11 @@ async function readShellState(): Promise<ShellState> {
 
     const migrated = await readSnapshot(saved);
 
-    if (saved.schemaVersion !== undefined && migrated.schemaVersion === saved.schemaVersion) {
+    if (
+      saved.schemaVersion !== undefined &&
+      migrated.schemaVersion === saved.schemaVersion &&
+      OLDER_BUILD_MARK in migrated === OLDER_BUILD_MARK in saved
+    ) {
       return migrated;
     }
 

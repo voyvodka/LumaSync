@@ -213,6 +213,15 @@ new install's first writes carry no version, and raising that one is not an upgr
 (`from_earlier_run`). To go back: quit the app, put the copy in the place of `shell-state.json`,
 install the older build.
 
+**A visit to an older build is taken over on the next load.** An older build leaves `schemaVersion`
+as it finds it and writes its own shapes behind it, so after a visit to 1.5.4 its zones, region choices
+and lights without an area stayed unread, and a key from pairing again stayed in the file in the
+clear. Every build up to schema 6 merges `startupEnabled: false` into each save and this one never
+writes it, so that key in a file at the current version is the sign. `adoptOlderBuildWrites` then runs
+the steps that change nothing in a current state, and drops `credentialStorageBackend` when both keys
+are in the clear so the normal move to the keychain takes the new pair. It skips `10 → 11`, which
+would reset every zone's height, and leaves the strips as this version stored them.
+
 **The format on disk did not change.** It is `{"shell-state": {...}}`, pretty-printed, exactly
 what `serde_json::to_vec_pretty` of plugin-store's map produced. Any other top-level key is
 carried through untouched. A downgrade to a plugin-store release reads the file as it always did
