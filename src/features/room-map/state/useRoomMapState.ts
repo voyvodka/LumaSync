@@ -51,8 +51,9 @@ export interface UseRoomMapStateReturn {
   /** The rooms as stored, `null` while the file keeps only the one map. */
   layouts: StoredRoomLayouts | null;
   changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
-  /** A change to the list that opens no room; false when it did not reach the file. */
-  editLayouts: (edit: RoomListEdit) => Promise<boolean>;
+  /** A change to the list about one room, which opens none; false when it did not reach the file. It is
+   *  then kept, and goes in with the next write that does, unless a later one about that room comes first. */
+  editLayouts: (roomId: string, edit: RoomListEdit) => Promise<boolean>;
   /** Another room is being opened. A change to the list alone holds nothing up: both go through the queue. */
   roomBusy: boolean;
   /** The last change of rooms, or to their list, did not reach the file. */
@@ -109,6 +110,16 @@ function settleOwed<T extends StoredRooms>(stored: T, owed: readonly OwedEdit[])
   return owed.reduce((rooms, { roomId, edit }) => ({ ...rooms, ...writeIntoRoom(rooms, roomId, edit) }), stored);
 }
 
+/** The rooms with changes to their list made, the same object when none makes a difference. */
+function settleList<T extends StoredRooms>(stored: T, edits: Iterable<RoomListEdit>): T {
+  let rooms = stored;
+  for (const edit of edits) {
+    const roomLayouts = edit(normalizeRoomLayouts(rooms.roomLayouts), rooms.roomMap ?? DEFAULT_ROOM_MAP);
+    if (roomLayouts) rooms = { ...rooms, roomLayouts };
+  }
+  return rooms;
+}
+
 /** A stored room as the editor holds it. */
 function openedRoom(stored: RoomMapConfig): RoomMapConfig {
   const loaded = { ...stored };
@@ -154,6 +165,8 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // its edit belongs there.
   const openRoomRef = useRef(FIRST_ROOM_ID);
   const owedRef = useRef<OwedEdit[]>([]);
+  // Changes to the list that have not reached the file, by the room each is about.
+  const owedListRef = useRef(new Map<string, RoomListEdit>());
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -207,13 +220,29 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     setError(reason);
   }, []);
 
-  /** One edit into the room it was made in, after any that room is still owed. */
+  const listLanded = useCallback((listed: StoredRoomLayouts | null) => {
+    owedListRef.current.clear();
+    if (listed) setLayouts(listed);
+    setRoomFailed(false);
+  }, []);
+
+  /** One edit into the room it was made in, after any that room is still owed, and what the list is owed
+   *  with it. */
   const writeEdit = useCallback(
     async (roomId: string, edit: OwedEdit["edit"]): Promise<boolean> => {
       const due = owedRef.current.filter((owed) => owed.roomId === roomId);
+      const list = owedListRef.current;
+      const write: { listed: StoredRoomLayouts | null } = { listed: null };
       try {
-        await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, owed) => owed.edit(at), room))));
+        await shellStore.update((current) => {
+          const own = writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, owed) => owed.edit(at), room)));
+          const rooms: StoredRooms = { ...current, ...own };
+          const { roomLayouts } = settleList(rooms, list.values());
+          write.listed = roomLayouts === rooms.roomLayouts ? null : (roomLayouts ?? null);
+          return write.listed ? { ...own, roomLayouts: write.listed } : own;
+        });
         owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+        if (list.size > 0) listLanded(write.listed);
         saved();
         return true;
       } catch (err) {
@@ -222,7 +251,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         return false;
       }
     },
-    [saved, failedToSave],
+    [saved, failedToSave, listLanded],
   );
 
   const persist = useCallback(
@@ -349,16 +378,27 @@ export function useRoomMapState(): UseRoomMapStateReturn {
       const due = owedRef.current;
       let result: RoomChangeResult = "refused";
       try {
-        const write: { opened: RoomLayoutsWrite | null } = { opened: null };
+        const list = owedListRef.current;
+        const write: { opened: RoomLayoutsWrite | null; listed: StoredRoomLayouts | null; undeleted: boolean } = { opened: null, listed: null, undeleted: false };
         await shellStore.update((stored) => {
           // First, so a room that opens has the edits it is owed on screen too.
           const current = settleOwed(stored, due);
+          const listed = settleList(current, list.values());
           const room = mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, leaving.config);
-          const known = normalizeRoomLayouts(current.roomLayouts);
-          write.opened = known.activeId === leaving.roomId ? request.change(known, room, stripsOf(current)) : null;
+          const openFrom = ({ roomLayouts }: StoredRooms) => {
+            const known = normalizeRoomLayouts(roomLayouts);
+            return known.activeId === leaving.roomId ? request.change(known, room, stripsOf(current)) : null;
+          };
+          write.opened = openFrom(listed);
+          if (!write.opened && listed !== current) {
+            // It opens a room whose delete never got through: the user went there after all.
+            write.opened = openFrom(current);
+            write.undeleted = write.opened !== null;
+          }
           if (write.opened) return write.opened;
-          const own = writeIntoRoom(current, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
-          return due.length > 0 ? { roomMap: current.roomMap, roomLayouts: current.roomLayouts, ...own } : own;
+          if (listed !== current) write.listed = listed.roomLayouts ?? null;
+          const own = writeIntoRoom(listed, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
+          return due.length > 0 || listed !== current ? { roomMap: listed.roomMap, roomLayouts: listed.roomLayouts, ...own } : own;
         });
         owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
         writtenRef.current.set(leaving.roomId, leaving.config);
@@ -370,7 +410,9 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           dispatch({ type: "open", roomId: roomLayouts.activeId, config: openedRoom(roomMap), written: leaving.config });
           setLayouts(roomLayouts);
         }
-        setRoomFailed(false);
+        // The rest the list is owed waits for the next write, where a delete of the open room comes to nothing.
+        if (write.undeleted) setRoomFailed(false);
+        else listLanded(write.listed);
         saved();
       } catch (err) {
         result = "failed";
@@ -385,27 +427,33 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     });
   }, [request]);
 
-  const editLayouts = useCallback((edit: RoomListEdit) => {
-    return new Promise<boolean>((resolve) => {
-      enqueue(async () => {
-        let ok = true;
-        try {
-          const write: { edited: StoredRoomLayouts | null } = { edited: null };
-          await shellStore.update((current) => {
-            write.edited = edit(normalizeRoomLayouts(current.roomLayouts), current.roomMap ?? DEFAULT_ROOM_MAP);
-            return write.edited && { roomLayouts: write.edited };
-          });
-          if (write.edited) setLayouts(write.edited);
-          setRoomFailed(false);
-        } catch (err) {
-          ok = false;
-          console.error(`[LumaSync] Room list save failed: ${parseCommandError(err).message}`);
-          setRoomFailed(true);
-        }
-        resolve(ok);
-      });
-    });
-  }, []);
+  const editLayouts = useCallback(
+    (about: string, edit: RoomListEdit) =>
+      new Promise<boolean>((resolve) => {
+        enqueue(async () => {
+          let ok = true;
+          const list = owedListRef.current;
+          // Last, whatever that room was owed before.
+          list.delete(about);
+          list.set(about, edit);
+          try {
+            const write: { listed: StoredRoomLayouts | null } = { listed: null };
+            await shellStore.update((current) => {
+              const listed = settleList(current, list.values());
+              write.listed = listed === current ? null : (listed.roomLayouts ?? null);
+              return write.listed && { roomLayouts: write.listed };
+            });
+            listLanded(write.listed);
+          } catch (err) {
+            ok = false;
+            console.error(`[LumaSync] Room list save failed: ${parseCommandError(err).message}`);
+            setRoomFailed(true);
+          }
+          resolve(ok);
+        });
+      }),
+    [listLanded],
+  );
 
   const apply = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {

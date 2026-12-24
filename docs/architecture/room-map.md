@@ -154,7 +154,10 @@ room's panel.
   window and Rust read the old pair or the new one, never half of each. If it fails the old room is
   still open, its edits still in it, and the line over the dock says so and tries again. An edit still owed
   to a room already left goes in with the next change of rooms, before the room opens: opened without it, the
-  next save from the screen took the edit away again.
+  next save from the screen took the edit away again. A new name or a delete in the list that failed is kept
+  the same way (`owedListRef`), by the room it is about, and goes in with the next write of any kind: a copy
+  pressed right after a name put its own line over the one that offered the retry, and the name was gone. A later
+  change about that room takes its place, and going to a room whose delete is owed drops the delete.
 - **An edit is saved into the room it was made in.** Every save names its room and `writeIntoRoom`
   looks up where that room is kept by the time the write runs: `roomMap`, or its own entry. An edit
   made while the switch was being written goes to the old room, and so does one from a callback that
