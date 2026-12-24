@@ -44,8 +44,8 @@ export interface RuntimeTelemetrySnapshot {
   /** `AmbilightCaptureReason` of the worker's last failed frame, sticky for its
    *  lifetime. A *start* failure rides `AMBILIGHT_MODE_START_FAILED` instead. */
   lastCaptureErrorCode: string | null;
-  /** Its age in seconds; every new failure resets it, so a value under
-   *  {@link CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS} means capture is failing *now*. */
+  /** Its age in seconds; every new failure resets it. Whether capture is failing *now* is
+   *  {@link RuntimeHealth}'s to say. */
   lastCaptureErrorAtSecs: number | null;
   /**
    * The most frames per second capture was asked for — a ceiling, not a goal:
@@ -65,19 +65,6 @@ export interface RuntimeTelemetrySnapshot {
 /** Sentinel for `captureTargetFps`: no worker has started yet. */
 export const CAPTURE_TARGET_FPS_ABSENT = 0;
 
-/** Two telemetry windows plus slack — one window can elapse before a fresh
- *  failure is flushed, so a one-window threshold would flicker. Mirrors the
- *  Rust constant of the same name, which decides {@link RuntimeHealth}. */
-export const CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS = 3;
-
-/** Whether the worker is failing to capture *right now*, as opposed to having
- *  failed at some point earlier in this worker's life. */
-export function isCaptureFailingNow(snapshot: RuntimeTelemetrySnapshot): boolean {
-  if (snapshot.lastCaptureErrorCode === null) return false;
-  const age = snapshot.lastCaptureErrorAtSecs;
-  return age !== null && age <= CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS;
-}
-
 /**
  * Pushed by Rust when {@link RuntimeHealth} changes: once at each Ambilight
  * worker's first flush, on a capture stall starting or clearing, and when the
@@ -92,6 +79,18 @@ export const TELEMETRY_EVENTS = {
 
 export type TelemetryEventName = (typeof TELEMETRY_EVENTS)[keyof typeof TELEMETRY_EVENTS];
 
+/** What is being done about a stopped capture, for {@link RuntimeHealth.captureRecovery}. */
+export const CAPTURE_RECOVERY = {
+  /** It is being opened again. With any reason but the ones `NEEDS_USER` goes with. */
+  RETRYING: "retrying",
+  /** It opens and stops, time after time, and is now asked for more slowly. */
+  KEEPS_STOPPING: "keepsStopping",
+  /** Stopped until the user acts: a refused or missing permission, or a stop they asked for. */
+  NEEDS_USER: "needsUser",
+} as const;
+
+export type CaptureRecovery = (typeof CAPTURE_RECOVERY)[keyof typeof CAPTURE_RECOVERY];
+
 /** What the UI must show whether or not stats for nerds is on. */
 export interface RuntimeHealth {
   /** `AmbilightCaptureReason` while capture is failing *now*, else `null`. */
@@ -104,6 +103,13 @@ export interface RuntimeHealth {
   /** The worker stopped on a panic: the lights hold or go dark while the mode reads as running.
    *  Cleared by the next start or stop. */
   workerStopped: boolean;
+  /** `null` while capture runs, or when nothing watches over it: beside a `captureFailureCode` that
+   *  is a plain stall. Rust sends no other value yet. */
+  captureRecovery: CaptureRecovery | null;
+  /** A full-screen black picture while a program keeps the display awake. */
+  pictureBlack: boolean;
+  /** The speed of the strip `linkMaxFps` is about; `null` with no serial link. */
+  linkBaud: number | null;
 }
 
 export const NO_RUNTIME_HEALTH_ISSUES: RuntimeHealth = {
@@ -112,25 +118,10 @@ export const NO_RUNTIME_HEALTH_ISSUES: RuntimeHealth = {
   linkMaxFps: LINK_MAX_FPS_ABSENT,
   outputFailureCode: null,
   workerStopped: false,
+  captureRecovery: null,
+  pictureBlack: false,
+  linkBaud: null,
 };
-
-/** Whether a send to a strip or WLED device is failing *now*. */
-export function isOutputFailingNow(snapshot: RuntimeTelemetrySnapshot): boolean {
-  if (snapshot.lastOutputErrorCode === null) return false;
-  const age = snapshot.lastOutputErrorAtSecs;
-  return age !== null && age <= CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS;
-}
-
-/** The same verdict Rust publishes, derived from a polled snapshot. */
-export function runtimeHealthFromSnapshot(snapshot: RuntimeTelemetrySnapshot): RuntimeHealth {
-  return {
-    captureFailureCode: isCaptureFailingNow(snapshot) ? snapshot.lastCaptureErrorCode : null,
-    linkConstrained: snapshot.linkConstrained,
-    linkMaxFps: snapshot.linkMaxFps,
-    outputFailureCode: isOutputFailingNow(snapshot) ? snapshot.lastOutputErrorCode : null,
-    workerStopped: snapshot.workerStopped,
-  };
-}
 
 /** Per-frame Hue entertainment stream health snapshot, sampled for the telemetry HUD. */
 export interface HueTelemetrySnapshot {
@@ -152,6 +143,8 @@ export interface FullTelemetrySnapshot {
   usb: RuntimeTelemetrySnapshot;
   /** `null` until Hue has been active at least once this session. */
   hue: HueTelemetrySnapshot | null;
+  /** The health as Rust last published it. A window that starts late reads it here. */
+  health: RuntimeHealth;
 }
 
 /** False for Hue-only sessions, where `linkMaxFps` carries no measurement. */

@@ -119,12 +119,12 @@ pub(in super::super) fn start_ambilight_worker(
     // The strips whose outputs run, by their place in `strips`.
     let started: Vec<usize> = outputs.iter().map(|output| output.stage).collect();
     // The link the slowest strip that runs leaves: what the telemetry reports for the run.
-    let worst_link = outputs
+    let slowest = outputs
         .iter()
         .filter_map(|output| output.link)
-        .reduce(|(fps, constrained), (other, tight)| (fps.min(other), constrained || tight));
-    if let Some((fps, constrained)) = worst_link {
-        telemetry_window.set_link_budget(fps, constrained);
+        .min_by(|one, other| one.max_fps.total_cmp(&other.max_fps));
+    if let Some(link) = slowest {
+        telemetry_window.set_link_budget(link.max_fps, link.constrained, link.baud);
     }
     if warmed {
         telemetry_window.record_send();

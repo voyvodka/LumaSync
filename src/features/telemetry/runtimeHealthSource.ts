@@ -10,15 +10,11 @@
 import { useEffect } from "react";
 
 import { parseCommandError } from "@/shared/contracts/status";
-import {
-  LINK_MAX_FPS_ABSENT,
-  NO_RUNTIME_HEALTH_ISSUES,
-  runtimeHealthFromSnapshot,
-  type RuntimeHealth,
-} from "@/shared/contracts/telemetry";
-import { createStore, useStoreSelector } from "@/shared/lib/store";
+import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
+import { createStore, shallowEqual, useStoreSelector } from "@/shared/lib/store";
 
 import { listenRuntimeHealth, type UnlistenFn } from "./runtimeHealthEventsApi";
+import { mapRuntimeHealth } from "./runtimeHealthShape";
 import { getFullTelemetrySnapshot } from "./telemetryApi";
 
 const store = createStore<RuntimeHealth>(NO_RUNTIME_HEALTH_ISSUES);
@@ -28,33 +24,8 @@ let started = false;
 let pushes = 0;
 let unlisten: UnlistenFn | null = null;
 
-function normalize(raw: RuntimeHealth): RuntimeHealth {
-  return {
-    captureFailureCode:
-      typeof raw.captureFailureCode === "string" && raw.captureFailureCode.length > 0
-        ? raw.captureFailureCode
-        : null,
-    linkConstrained: raw.linkConstrained === true,
-    linkMaxFps:
-      typeof raw.linkMaxFps === "number" && raw.linkMaxFps > 0 ? raw.linkMaxFps : LINK_MAX_FPS_ABSENT,
-    outputFailureCode:
-      typeof raw.outputFailureCode === "string" && raw.outputFailureCode.length > 0 ? raw.outputFailureCode : null,
-    workerStopped: raw.workerStopped === true,
-  };
-}
-
 function publish(next: RuntimeHealth): void {
-  const current = store.get();
-  if (
-    current.captureFailureCode === next.captureFailureCode &&
-    current.linkConstrained === next.linkConstrained &&
-    current.linkMaxFps === next.linkMaxFps &&
-    current.outputFailureCode === next.outputFailureCode &&
-    current.workerStopped === next.workerStopped
-  ) {
-    return;
-  }
-  store.set(next);
+  if (!shallowEqual(store.get(), next)) store.set(next);
 }
 
 function start(): void {
@@ -68,7 +39,7 @@ function start(): void {
     .then(() =>
       listenRuntimeHealth((health) => {
         pushes += 1;
-        publish(normalize(health));
+        publish(mapRuntimeHealth(health));
       }),
     )
     .then((stop) => {
@@ -86,7 +57,7 @@ function start(): void {
     .then(() => getFullTelemetrySnapshot())
     .then((snapshot) => {
       if (!started || pushes !== pushesBeforeSeed) return;
-      publish(runtimeHealthFromSnapshot(snapshot.usb));
+      publish(snapshot.health);
     })
     .catch((raw: unknown) => {
       console.error("[LumaSync] runtime health seed failed:", parseCommandError(raw).message);

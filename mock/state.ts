@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
-import type { TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
+import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { ScenarioId } from "./scenarios";
 
@@ -167,6 +167,8 @@ export interface MockWorld {
     lastOutputErrorCode: string | null;
     lastOutputErrorAtSecs: number | null;
     workerStopped: boolean;
+    captureRecovery?: CaptureRecovery | null;
+    pictureBlack?: boolean;
   };
   /** Every shell-state write fails, reproducing the persist banners. */
   persistFails: boolean;

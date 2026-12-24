@@ -5,7 +5,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
+import { NO_RUNTIME_HEALTH_ISSUES, type FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
 
 const { getFullTelemetrySnapshotMock, saveMock } = vi.hoisted(() => ({
   getFullTelemetrySnapshotMock: vi.fn<typeof telemetryApiModule.getFullTelemetrySnapshot>(),
@@ -60,6 +60,7 @@ const SNAPSHOT: FullTelemetrySnapshot = {
     workerStopped: false,
   },
   hue: null,
+  health: NO_RUNTIME_HEALTH_ISSUES,
 };
 
 function renderBar() {

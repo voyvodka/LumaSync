@@ -175,7 +175,7 @@ const lights: Catalogue<typeof enLights> = {
   },
   signal: {
     linkBudget: {
-      constrained: "USB bağlantı sınırı — 115.200 baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
+      constrained: "USB bağlantı sınırı — {{baud}} baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
       hint: "Daha akıcı bir efekt için şeridi kısalt, iki denetleyiciye böl ya da çıkışı WLED üzerinden ver.",
     },
     profile: {

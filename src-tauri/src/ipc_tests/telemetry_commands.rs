@@ -31,6 +31,9 @@ fn telemetry_snapshot_is_well_formed_when_idle() {
             "`usb.{field}` must be numeric even at rest, got: {response}"
         );
     }
+    assert_camel_case_keys(&response["health"]);
+    assert_eq!(response["health"]["captureFailureCode"], json!(null));
+    assert_eq!(response["health"]["linkBaud"], json!(null));
     assert_eq!(
         response["hue"],
         json!(null),

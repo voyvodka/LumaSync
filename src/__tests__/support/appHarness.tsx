@@ -31,7 +31,7 @@ import type {
   ApplyOutputsResult,
   LightingRuntimeSnapshot,
 } from "@/shared/contracts/lightingRuntime";
-import type { RuntimeHealth } from "@/shared/contracts/telemetry";
+import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 
 // ---------------------------------------------------------------------------
 // Per-test state. Reset by `resetAppHarness()` in every file's beforeEach.
@@ -378,6 +378,7 @@ export function installInvokeDispatch(serialConnected: boolean): void {
             captureTargetFps: 30,
           },
           hue: null,
+          health: NO_RUNTIME_HEALTH_ISSUES,
         });
       // A fresh revision per read: the registry store keeps the newest it has seen, across tests.
       case DEVICE_COMMANDS.GET_LOCAL_OUTPUTS:

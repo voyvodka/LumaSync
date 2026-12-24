@@ -27,7 +27,7 @@ pub use sink::SerialSink;
 pub use wire::{
     derive_base_interval_ms_for, effective_serial_baud, frame_wire_bytes, frame_wire_time_ms,
     link_max_fps, link_pacing, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
-    WirePixelLayout, SERIAL_BAUD_RATES,
+    WirePixelLayout, DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
 };
 
 #[cfg(test)]

@@ -172,7 +172,7 @@ export default {
   },
   signal: {
     linkBudget: {
-      constrained: "USB link limit — at 115,200 baud this strip carries about {{fps}} fps.",
+      constrained: "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
       hint: "Shorten the strip, split it across two controllers, or output over WLED for a smoother effect.",
     },
     profile: {

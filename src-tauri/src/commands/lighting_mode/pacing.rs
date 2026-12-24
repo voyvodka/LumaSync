@@ -9,7 +9,7 @@ use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
-    FirmwareProfile, LedChipType, WirePixelLayout,
+    FirmwareProfile, LedChipType, WirePixelLayout, DEFAULT_SERIAL_BAUD,
 };
 use crate::commands::runtime_quality::{RuntimeQualityConfig, RuntimeQualityController};
 
@@ -74,7 +74,25 @@ pub(super) struct SerialSendBudget {
     pub(super) link_max_fps: f32,
 }
 
+/// What the telemetry says of one strip's serial link, as one value: the frames it carries and the
+/// speed they are carried at are always the same strip's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SerialLink {
+    pub(super) max_fps: f32,
+    /// It holds the effect back (`is_link_constrained`).
+    pub(super) constrained: bool,
+    pub(super) baud: u32,
+}
+
 impl SerialSendBudget {
+    pub(super) fn link(self) -> SerialLink {
+        SerialLink {
+            max_fps: self.link_max_fps,
+            constrained: self.is_link_constrained(),
+            baud: DEFAULT_SERIAL_BAUD,
+        }
+    }
+
     pub(super) fn for_strip(
         total_leds: u16,
         profile: FirmwareProfile,

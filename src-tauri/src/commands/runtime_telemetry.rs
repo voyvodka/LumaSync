@@ -122,6 +122,17 @@ pub struct RuntimeTelemetryHistory {
     pub samples: Vec<CaptureFpsSample>,
 }
 
+/// `CAPTURE_RECOVERY` in `telemetry.ts`: what is being done about a stopped capture. Nothing watches
+/// over a capture yet, so none is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub enum CaptureRecovery {
+    Retrying,
+    KeepsStopping,
+    NeedsUser,
+}
+
 /// What the UI shows whether or not stats for nerds is on. Pushed through
 /// `RUNTIME_HEALTH_CHANGED_EVENT` when it changes; `RuntimeHealth` in
 /// `telemetry.ts`. The default is "nothing to report".
@@ -141,6 +152,13 @@ pub struct RuntimeHealth {
     /// dark, while the mode still reads as running. Cleared by the next start
     /// or stop.
     pub worker_stopped: bool,
+    /// `None` while capture runs, or when nothing watches over it: beside a
+    /// `capture_failure_code` it is a plain stall.
+    pub capture_recovery: Option<CaptureRecovery>,
+    /// A full-screen black picture while a program keeps the display awake.
+    pub picture_black: bool,
+    /// The speed of the strip `link_max_fps` is about; `None` with no serial link.
+    pub link_baud: Option<u32>,
 }
 
 pub type RuntimeHealthSink = Arc<dyn Fn(&RuntimeHealth) + Send + Sync>;
@@ -172,6 +190,9 @@ fn registered_runtime_health_sink() -> Option<RuntimeHealthSink> {
 pub struct TelemetryStore {
     snapshot: RuntimeTelemetrySnapshot,
     history: VecDeque<CaptureFpsSample>,
+    /// The health last given to the sink, for a window that starts late. Written before the push, and
+    /// also where no sink is registered.
+    health: RuntimeHealth,
 }
 
 impl Default for TelemetryStore {
@@ -180,6 +201,7 @@ impl Default for TelemetryStore {
             snapshot: RuntimeTelemetrySnapshot::default(),
             // Allocated once, so a flush never allocates.
             history: VecDeque::with_capacity(HISTORY_CAPACITY),
+            health: RuntimeHealth::default(),
         }
     }
 }
@@ -224,6 +246,8 @@ pub struct HueTelemetrySnapshot {
 pub struct FullTelemetrySnapshot {
     pub usb: RuntimeTelemetrySnapshot,
     pub hue: Option<HueTelemetrySnapshot>,
+    /// The health as last published. A window that starts late reads it here.
+    pub health: RuntimeHealth,
 }
 
 /// Collect Hue runtime health metrics from HueRuntimeStateStore.
@@ -302,6 +326,22 @@ pub fn read_runtime_telemetry(
         .map_err(|error| format!("RUNTIME_TELEMETRY_STATE_LOCK_FAILED: {error}"))
 }
 
+/// The health as last published.
+pub fn read_runtime_health(snapshot: &SharedRuntimeTelemetry) -> Result<RuntimeHealth, String> {
+    snapshot
+        .lock()
+        .map(|store| store.health.clone())
+        .map_err(|error| format!("RUNTIME_TELEMETRY_STATE_LOCK_FAILED: {error}"))
+}
+
+fn keep_health(snapshot: &SharedRuntimeTelemetry, health: &RuntimeHealth) {
+    snapshot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .health
+        .clone_from(health);
+}
+
 pub fn read_runtime_telemetry_history(
     snapshot: &SharedRuntimeTelemetry,
 ) -> Result<RuntimeTelemetryHistory, String> {
@@ -337,9 +377,11 @@ pub fn get_runtime_telemetry(
     telemetry_state: State<'_, RuntimeTelemetryState>,
     hue_state: State<'_, HueRuntimeStateStore>,
 ) -> Result<FullTelemetrySnapshot, String> {
-    let usb = read_runtime_telemetry(&telemetry_state.shared_snapshot())?;
+    let shared = telemetry_state.shared_snapshot();
+    let usb = read_runtime_telemetry(&shared)?;
+    let health = read_runtime_health(&shared)?;
     let hue = collect_hue_telemetry(&hue_state);
-    Ok(FullTelemetrySnapshot { usb, hue })
+    Ok(FullTelemetrySnapshot { usb, hue, health })
 }
 
 #[tauri::command]
@@ -364,6 +406,7 @@ pub struct RuntimeTelemetryWindow {
     /// window.
     link_constrained: bool,
     link_max_fps: f32,
+    link_baud: Option<u32>,
     /// Last capture failure, sticky across flushes like the link budget: a
     /// counter reset would erase the only evidence of an ongoing outage.
     last_capture_error: Option<(String, Instant)>,
@@ -396,6 +439,7 @@ impl RuntimeTelemetryWindow {
             latest_latency_ms: 0.0,
             link_constrained: false,
             link_max_fps: 0.0,
+            link_baud: None,
             last_capture_error: None,
             last_output_error: None,
             capture_target_fps: 0.0,
@@ -408,9 +452,10 @@ impl RuntimeTelemetryWindow {
 
     /// Record the resolved serial budget. Left unset on the Hue-only path,
     /// where there is no serial link to constrain the frame rate.
-    pub fn set_link_budget(&mut self, link_max_fps: f32, link_constrained: bool) {
+    pub fn set_link_budget(&mut self, link_max_fps: f32, link_constrained: bool, link_baud: u32) {
         self.link_max_fps = link_max_fps.max(0.0);
         self.link_constrained = link_constrained;
+        self.link_baud = Some(link_baud);
     }
 
     /// Capture's shortest gap between frames, from the output plan.
@@ -540,13 +585,19 @@ impl RuntimeTelemetryWindow {
             },
             sample,
         )?;
-        self.publish_health(RuntimeHealth {
-            capture_failure_code,
-            link_constrained: self.link_constrained,
-            link_max_fps,
-            output_failure_code,
-            worker_stopped: false,
-        });
+        self.publish_health(
+            RuntimeHealth {
+                capture_failure_code,
+                link_constrained: self.link_constrained,
+                link_max_fps,
+                output_failure_code,
+                worker_stopped: false,
+                capture_recovery: None,
+                picture_black: false,
+                link_baud: self.link_baud,
+            },
+            snapshot,
+        );
 
         self.started_at = now;
         self.capture_count = 0;
@@ -558,14 +609,14 @@ impl RuntimeTelemetryWindow {
 
     /// At most once per flush, and only on a change — a steady worker emits
     /// once, at its first flush.
-    fn publish_health(&mut self, health: RuntimeHealth) {
-        let Some(sink) = &self.health_sink else {
-            return;
-        };
+    fn publish_health(&mut self, health: RuntimeHealth, snapshot: &SharedRuntimeTelemetry) {
         if self.published_health.as_ref() == Some(&health) {
             return;
         }
-        sink(&health);
+        keep_health(snapshot, &health);
+        if let Some(sink) = &self.health_sink {
+            sink(&health);
+        }
         self.published_health = Some(health);
     }
 }
@@ -577,19 +628,21 @@ impl Drop for RuntimeTelemetryWindow {
     /// nothing after it overwrites what it says.
     fn drop(&mut self) {
         if std::thread::panicking() {
+            let stopped = RuntimeHealth {
+                worker_stopped: true,
+                ..RuntimeHealth::default()
+            };
             if let Some(snapshot) = &self.snapshot {
                 let mut store = snapshot
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 store.snapshot.worker_stopped = true;
+                store.health = stopped.clone();
             }
             if let Some(sink) = &self.health_sink {
                 // A second panic escaping a destructor mid-unwind aborts the whole app.
                 let published = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    sink(&RuntimeHealth {
-                        worker_stopped: true,
-                        ..RuntimeHealth::default()
-                    });
+                    sink(&stopped);
                 }));
                 if published.is_err() {
                     log::error!("[runtime-health] publishing the stopped worker panicked");
@@ -601,7 +654,13 @@ impl Drop for RuntimeTelemetryWindow {
             .published_health
             .as_ref()
             .is_some_and(|health| *health != RuntimeHealth::default());
-        if let (true, Some(sink)) = (reported_something, &self.health_sink) {
+        if !reported_something {
+            return;
+        }
+        if let Some(snapshot) = &self.snapshot {
+            keep_health(snapshot, &RuntimeHealth::default());
+        }
+        if let Some(sink) = &self.health_sink {
             sink(&RuntimeHealth::default());
         }
     }
@@ -629,7 +688,11 @@ pub fn clear_worker_stopped(snapshot: &SharedRuntimeTelemetry) {
         let mut store = snapshot
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::mem::replace(&mut store.snapshot.worker_stopped, false)
+        let was = std::mem::replace(&mut store.snapshot.worker_stopped, false);
+        if was {
+            store.health = RuntimeHealth::default();
+        }
+        was
     };
     if let (true, Some(sink)) = (was, registered_runtime_health_sink()) {
         sink(&RuntimeHealth::default());
@@ -709,7 +772,7 @@ mod tests {
         let metrics = shared();
         let base = Instant::now();
         let (mut window, published) = recording_window(base);
-        window.set_link_budget(22.996, true);
+        window.set_link_budget(22.996, true, 115_200);
 
         for second in 1..=5 {
             window.record_capture();
@@ -724,6 +787,7 @@ mod tests {
                 capture_failure_code: None,
                 link_constrained: true,
                 link_max_fps: 23.0,
+                link_baud: Some(115_200),
                 ..RuntimeHealth::default()
             }]
         );
@@ -800,13 +864,73 @@ mod tests {
         assert_eq!(published_so_far(&published), vec![RuntimeHealth::default()]);
     }
 
+    fn kept(metrics: &SharedRuntimeTelemetry) -> RuntimeHealth {
+        super::read_runtime_health(metrics).expect("health should be readable")
+    }
+
+    /// A window that starts late reads the health instead of hearing it, so the two must never differ.
+    #[test]
+    fn the_kept_health_is_the_last_one_published() {
+        let metrics = shared();
+        let base = Instant::now();
+        let (mut window, published) = recording_window(base);
+        window.attach(Arc::clone(&metrics));
+        window.set_link_budget(22.996, true, 500_000);
+        let last = || published_so_far(&published).last().cloned();
+
+        window.record_capture_error("AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE", base);
+        window
+            .flush_if_due(base + Duration::from_secs(1), &metrics)
+            .expect("flush should succeed");
+        assert_eq!(Some(kept(&metrics)), last());
+        assert_eq!(kept(&metrics).link_baud, Some(500_000));
+        assert!(kept(&metrics).capture_failure_code.is_some());
+
+        // The mode ended: neither the stall nor the link of the worker that is gone is left.
+        drop(window);
+        assert_eq!(Some(kept(&metrics)), last());
+        assert_eq!(kept(&metrics), RuntimeHealth::default());
+    }
+
+    #[test]
+    fn the_health_is_kept_where_nobody_listens_yet() {
+        let metrics = shared();
+        let base = Instant::now();
+        let mut window = RuntimeTelemetryWindow::with_health_sink(base, None);
+        window.attach(Arc::clone(&metrics));
+        window.record_output_error("WLED_SEND_FAILED: refused", base);
+        window
+            .flush_if_due(base + Duration::from_secs(1), &metrics)
+            .expect("flush should succeed");
+        assert_eq!(
+            kept(&metrics).output_failure_code.as_deref(),
+            Some("WLED_SEND_FAILED")
+        );
+    }
+
+    #[test]
+    fn a_worker_that_panicked_is_kept_until_it_is_let_go() {
+        let metrics = shared();
+        let worker = Arc::clone(&metrics);
+        let _ = thread::spawn(move || {
+            let mut window = RuntimeTelemetryWindow::with_health_sink(Instant::now(), None);
+            window.attach(worker);
+            panic!("the worker broke");
+        })
+        .join();
+        assert!(kept(&metrics).worker_stopped);
+
+        super::clear_worker_stopped(&metrics);
+        assert_eq!(kept(&metrics), RuntimeHealth::default());
+    }
+
     #[test]
     fn runtime_health_serializes_as_camel_case() {
         let json = serde_json::to_string(&stall("AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE"))
             .expect("health should serialize");
         assert_eq!(
             json,
-            r#"{"captureFailureCode":"AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE","linkConstrained":false,"linkMaxFps":0.0,"outputFailureCode":null,"workerStopped":false}"#
+            r#"{"captureFailureCode":"AMBILIGHT_CAPTURE_FRAME_UNAVAILABLE","linkConstrained":false,"linkMaxFps":0.0,"outputFailureCode":null,"workerStopped":false,"captureRecovery":null,"pictureBlack":false,"linkBaud":null}"#
         );
     }
 
@@ -850,7 +974,7 @@ mod tests {
         let metrics = shared();
         let base = Instant::now();
         let mut window = RuntimeTelemetryWindow::new(base);
-        window.set_link_budget(19.012, true);
+        window.set_link_budget(19.012, true, 115_200);
 
         window.record_capture();
         window
@@ -872,7 +996,7 @@ mod tests {
     #[test]
     fn link_max_fps_never_serializes_negative() {
         let mut window = RuntimeTelemetryWindow::new(Instant::now());
-        window.set_link_budget(-5.0, false);
+        window.set_link_budget(-5.0, false, 115_200);
         assert_eq!(window.link_max_fps, 0.0);
     }
 

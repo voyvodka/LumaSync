@@ -10,7 +10,9 @@ use crate::commands::led_calibration::sample_frame_for_sequence;
 use crate::commands::led_output::{LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, StripStageConfig};
 use crate::commands::lighting_mode::live::AmbilightLiveSettings;
-use crate::commands::lighting_mode::pacing::{resolve_quality_config, AmbilightWorkerQualityState};
+use crate::commands::lighting_mode::pacing::{
+    resolve_quality_config, AmbilightWorkerQualityState, SerialLink, SerialSendBudget,
+};
 use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::usb_output::{ActiveUsbSink, UsbOutputPlan};
@@ -24,8 +26,8 @@ pub(super) struct StripOutput {
     pub(super) sink: ActiveUsbSink,
     /// Its own colour order, or `None` to follow the live one.
     pub(super) color_order: Option<LedColorOrder>,
-    /// A serial link's top frame rate and whether it holds the effect back; `None` for WLED.
-    pub(super) link: Option<(f32, bool)>,
+    /// `None` for WLED, which rides no serial link.
+    pub(super) link: Option<SerialLink>,
     pub(super) gate: AmbilightWorkerQualityState,
     /// This output step's send time, for its gate's cost on a new frame.
     pub(super) send_ms: f32,
@@ -118,7 +120,7 @@ pub(super) fn open_strips(
             stage,
             sink,
             color_order: spec.color_order,
-            link: serial_budget.map(|budget| (budget.link_max_fps, budget.is_link_constrained())),
+            link: serial_budget.map(SerialSendBudget::link),
             gate: AmbilightWorkerQualityState::new(quality_config),
             send_ms: 0.0,
             send_count: 0,

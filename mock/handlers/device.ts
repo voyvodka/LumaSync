@@ -28,6 +28,7 @@ import type { LightingModeCommandResult, LightingModeConfig } from "../../src/sh
 import { LINK_MAX_FPS_ABSENT } from "../../src/shared/contracts/telemetry";
 import type { HealthStepResult } from "../../src/shared/contracts/device";
 import { localOutputsSnapshot } from "../localOutputs";
+import { runtimeHealth } from "../runtimeHealth";
 import { getWorld, mutate, type MockSerialPort } from "../state";
 import { hueRuntimeFault } from "./hue";
 import { status } from "./status";
@@ -257,7 +258,7 @@ export const deviceHandlers = {
   },
 
   /**
-   * `FullTelemetrySnapshot` is `{usb, hue|null}`. `hue: null` is a third state
+   * `FullTelemetrySnapshot` is `{usb, hue|null, health}`. `hue: null` is a third state
    * beyond streaming and idle — "Hue has not been active this session" — and
    * `linkMaxFps` uses a sentinel for absent rather than zero, which is exactly
    * the distinction the readout once got wrong.
@@ -309,6 +310,7 @@ export const deviceHandlers = {
             dtlsConnectedAtSecs: w.hue.streaming ? 128 : null,
           }
         : null,
+      health: runtimeHealth(),
     };
   },
 } satisfies TypedHandlers;

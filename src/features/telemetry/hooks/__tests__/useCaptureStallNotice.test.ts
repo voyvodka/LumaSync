@@ -27,7 +27,10 @@ import { __resetRuntimeHealthForTests } from "../../runtimeHealthSource";
 import { useCaptureStallNotice } from "../useCaptureStallNotice";
 import type * as telemetryApiModule from "@/features/telemetry/telemetryApi";
 
-function makeSnapshot(partial?: Partial<FullTelemetrySnapshot["usb"]>): FullTelemetrySnapshot {
+function makeSnapshot(
+  partial?: Partial<FullTelemetrySnapshot["usb"]>,
+  health: RuntimeHealth = NO_RUNTIME_HEALTH_ISSUES,
+): FullTelemetrySnapshot {
   return {
     usb: {
       captureFps: 60,
@@ -45,6 +48,7 @@ function makeSnapshot(partial?: Partial<FullTelemetrySnapshot["usb"]>): FullTele
       ...partial,
     },
     hue: null,
+    health,
   };
 }
 
@@ -110,7 +114,10 @@ describe("useCaptureStallNotice", () => {
 
   it("picks up a stall already running when the window started listening", async () => {
     getFullTelemetrySnapshotMock.mockResolvedValue(
-      makeSnapshot({ lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 0 }),
+      makeSnapshot(
+        { lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 0 },
+        stall("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+      ),
     );
 
     const { result } = renderHook(() => useCaptureStallNotice(true));
@@ -123,7 +130,7 @@ describe("useCaptureStallNotice", () => {
   });
 
   it("does not seed a failure the worker already recovered from", async () => {
-    // Sticky code, stale age — the exact case a code-only read would misreport.
+    // The poll's code is sticky, and the health beside it says it is over.
     getFullTelemetrySnapshotMock.mockResolvedValue(
       makeSnapshot({ lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 90 }),
     );
