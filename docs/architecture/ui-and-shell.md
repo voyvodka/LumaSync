@@ -295,7 +295,8 @@ window only; WebKit on macOS and Linux follows the window by itself.
   minute spares a window that is closed and opened at once. It is counted in Rust, one count per
   window, and asked again on the main thread, where a show that came first wins. A launch into the
   tray starts the same minute, because most computers start the app that way and its window was never
-  hidden by anybody.
+  hidden by anybody. The window itself is asked then too: a page that cannot read how it was launched
+  shows its window without `show_page`, and would go blank a minute later.
 - **The page is not suspended** (`TrySuspend`). The update check and some notices still live in it,
   and Rust's events would pile up. It fits once Rust owns all of that.
 

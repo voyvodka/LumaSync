@@ -31,7 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::report::{Report, Unit};
 use crate::commands::lighting_mode::test_support::Watchdog;
-use crate::commands::window_visibility::{hide_page, show_page, PageRest};
+use crate::commands::window_visibility::{hide_page, rest_unless_shown, show_page, PageRest};
 
 const CYCLES: usize = 50;
 const RELOADS: usize = 5;
@@ -185,6 +185,14 @@ fn measure(window: &WebviewWindow) -> Report {
             shows(window, cycle)
         });
     }
+
+    // A launch into the tray whose page shows the window itself, as it does when it cannot read how
+    // it was launched. No event says that a wait ended in nothing, so it is given ten of its length.
+    window.hide().expect("hidden");
+    rest_unless_shown(window);
+    window.show().expect("shown");
+    std::thread::sleep(REST_AFTER * 10);
+    assert!(!rests(window), "a page on screen was asked for its memory");
     report
 }
 

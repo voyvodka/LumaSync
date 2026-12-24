@@ -144,12 +144,13 @@ fn rest_now<R: Runtime>(_window: &WebviewWindow<R>, _turn: u64) {}
 
 #[cfg(windows)]
 fn rest_now<R: Runtime>(window: &WebviewWindow<R>, turn: u64) {
-    let rest = window.app_handle().clone();
-    let label = window.label().to_string();
+    let asked = window.clone();
     // Asked again on the main thread, where a show puts its own request behind this one: a page is
-    // never left resting in a window on screen.
+    // never left resting in a window on screen. The window itself is asked too, because the page
+    // shows it without `show_page` at a launch.
     webview2::tell_if(window, webview2::Page::Resting, move || {
-        rest.state::<PageRest>().still_hidden(&label, turn)
+        asked.state::<PageRest>().still_hidden(asked.label(), turn)
+            && !asked.is_visible().unwrap_or(false)
     });
 }
 
